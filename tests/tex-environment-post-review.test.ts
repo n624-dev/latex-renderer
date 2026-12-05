@@ -36,7 +36,7 @@ describe("post-review TeX environment regressions", () => {
     const internal = read("deploy/systemd/latex-renderer-internal-api.service");
     const remote = read("deploy/systemd/latex-renderer-remote-mcp.service");
     expect(manager).toContain(
-      "Environment=TMPDIR=/var/lib/latex-renderer/image-manager/tmp",
+      "Environment=TMPDIR=/var/lib/latex-renderer-image-manager/tmp",
     );
     expect(manager).toContain(
       "ExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh",
@@ -93,18 +93,26 @@ describe("post-review TeX environment regressions", () => {
     expect(prepare).toContain('[ "$renderer_env_preexisting" = true ]');
     expect(manager).toContain("legacyMigrationMarker");
     expect(manager).toContain("legacyLanguageMigrationRequested");
-    expect(manager).toContain("state.desired.languages = [...languages]");
+    expect(manager).toContain("next.desired.languages = [...languages]");
     expect(manager).toContain("languages: []");
   });
 
   it("reconciles saved selectors through the same manager path during deployment", () => {
     const manager = read("deploy/scripts/image-manager.mjs");
     const deploy = read("deploy/scripts/deploy-production-release.sh");
-    expect(manager).toContain("async function reconcileDesired(op)");
+    expect(manager).toMatch(/async function reconcileDesired\(op[,)]/);
     expect(manager).toContain('selector.mode === "latest"');
     expect(manager).toContain('rebuildIfMissing: selector.mode === "date"');
     expect(manager).toContain('url.pathname === "/v1/reconcile"');
-    expect(deploy).toContain("reconcile-managed-runtime.mjs");
+    expect(deploy).toContain("--bootstrap-initial-runtime");
+    expect(deploy).toContain("--reconcile-legacy");
+    // Update Manager deployments queue legacy migration as direct ones do.
+    const gated = deploy.indexOf('if [ "$runtime_restore" = gated ]; then');
+    const queued = deploy.indexOf("set -- --cold --defer-rebuild --reconcile-legacy", gated);
+    expect(gated).toBeGreaterThanOrEqual(0);
+    expect(queued).toBeGreaterThan(gated);
+    expect(queued).toBeLessThan(deploy.indexOf('if [ "$direct_mutation_lock" = true ]; then', gated));
+    expect(manager).toContain("await reconcileConfiguredRuntime(op, overrideSecurityUpdate)");
   });
 
   it("quiesces image mutations before production deploy changes the release or state", () => {
@@ -159,7 +167,7 @@ describe("post-review TeX environment regressions", () => {
     const manager = read("deploy/scripts/image-manager.mjs");
     const routes = read("apps/admin-api/src/routes/tex-environment.ts");
     const cli = read("apps/admin-cli/src/index.ts");
-    expect(manager).toContain('await runCapture("curl", [');
+    expect(manager).toContain('await runCapture("/usr/bin/curl", [');
     expect(manager).toMatch(/"--connect-timeout",\s*"10",\s*"--max-time"/);
     expect(manager).toContain('magic.toString("hex") !== "fd377a585a00"');
     expect(routes).toContain("registryUnavailable: true");
@@ -174,8 +182,9 @@ describe("post-review TeX environment regressions", () => {
 
   it("uses the policy-aware operation for refresh requests", () => {
     const manager = read("deploy/scripts/image-manager.mjs");
-    expect(manager).toContain(
-      'startOperation("refresh", refreshAutomaticUpdates)',
+    expect(manager).toMatch(/startOperation\("refresh", \(op\) => refreshAutomaticUpdates\(op, scheduled === true\)\)/);
+    expect(read("deploy/scripts/run-image-refresh.mjs")).toContain(
+      '"/v1/refresh", { scheduled: true }',
     );
   });
 

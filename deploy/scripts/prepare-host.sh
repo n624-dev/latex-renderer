@@ -73,7 +73,6 @@ install -d -o latex-renderer-backup -g latex-renderer -m 0750 /var/lib/latex-ren
 install -d -o latex-renderer-backup -g latex-renderer -m 0750 /var/lib/latex-renderer/audit
 chmod 00750 /var/lib/latex-renderer/backups /var/lib/latex-renderer/audit
 install -d -o root -g latex-renderer -m 0750 /etc/latex-renderer /etc/latex-renderer/secrets /etc/latex-renderer/ticket-keys
-install -d -o root -g latex-renderer -m 0750 /var/lib/latex-renderer/image-manager /var/lib/latex-renderer/image-manager/operations /var/lib/latex-renderer/image-manager/tmp
 install -d -o latex-renderer-update -g latex-renderer -m 0750 /var/lib/latex-renderer/update-manager /var/lib/latex-renderer/update-manager/operations /var/lib/latex-renderer/update-manager/staging
 chown -R latex-renderer-update:latex-renderer /var/lib/latex-renderer/update-manager
 chmod 0750 /var/lib/latex-renderer/update-manager
@@ -95,7 +94,7 @@ if [ ! -f /etc/latex-renderer/update-manager.env ]; then
 fi
 chown root:root /etc/latex-renderer/update-manager.env
 chmod 0600 /etc/latex-renderer/update-manager.env
-install -d -o "$worker_user" -g latex-renderer -m 0700 /var/lib/latex-renderer/image-manager/docker-config
+install -d -o "$worker_user" -g latex-renderer -m 0700 /var/lib/latex-renderer-image-manager/docker-config
 
 renderer_env_preexisting=false
 if [ -f /etc/latex-renderer/renderer.env ]; then
@@ -103,10 +102,10 @@ if [ -f /etc/latex-renderer/renderer.env ]; then
 else
   install -o root -g latex-renderer -m 0640 "$source_root/.env.example" /etc/latex-renderer/renderer.env
 fi
-if [ "$renderer_env_preexisting" = true ] && [ ! -f /var/lib/latex-renderer/image-manager/state.json ]; then
-  printf '%s\n' 'preserve-existing-legacy-languages' > /var/lib/latex-renderer/image-manager/migrate-legacy-languages
-  chown root:latex-renderer /var/lib/latex-renderer/image-manager/migrate-legacy-languages
-  chmod 0640 /var/lib/latex-renderer/image-manager/migrate-legacy-languages
+if [ "$renderer_env_preexisting" = true ] && [ ! -f /var/lib/latex-renderer-image-manager/state.json ]; then
+  printf '%s\n' 'preserve-existing-legacy-languages' > /var/lib/latex-renderer-image-manager/migrate-legacy-languages
+  chown root:latex-renderer /var/lib/latex-renderer-image-manager/migrate-legacy-languages
+  chmod 0640 /var/lib/latex-renderer-image-manager/migrate-legacy-languages
 fi
 sed -i "s|REPLACE_WORKER_UID|$worker_uid|g" /etc/latex-renderer/renderer.env
 if grep -Eq '^RENDERER_JOB_TIMEOUT_SECONDS=(180|300)$' /etc/latex-renderer/renderer.env; then

@@ -154,10 +154,10 @@ describe("managed TeX Live image pipeline", () => {
     expect(builder).not.toContain("CMD []");
     expect(manager).not.toContain("if (languages.length === 0) return");
     expect(manager).toContain(
-      "Derived runtime is missing the current renderer runtime fingerprint",
+      "Runtime image identity metadata does not match the requested environment",
     );
     expect(manager).toContain(
-      "Selected language collections were not installed",
+      "Local Runtime is missing selected language collections",
     );
     expect(manager).toContain('baseKind !== "texlive-only-v1"');
     expect(manager).toContain("base.ref,");
@@ -174,7 +174,6 @@ describe("managed TeX Live image pipeline", () => {
 
   it("includes every renderer script dependency in derived Runtime files and identity", () => {
     const builder = read("deploy/scripts/build-language-runtime.sh");
-    const restore = read("deploy/scripts/restore-managed-runtime.sh");
     const compile = read("renderer/compile.sh");
     const installer = read("renderer/install-language-packages.sh");
     const shellFiles = (source: string): string[] => {
@@ -183,7 +182,6 @@ describe("managed TeX Live image pipeline", () => {
       return declaration[1].split(" ");
     };
     const buildFiles = shellFiles(builder);
-    expect(shellFiles(restore)).toEqual(buildFiles);
     expect(RENDERER_RUNTIME_FILES).toEqual(buildFiles);
     const dependencies = new Set(
       Array.from(
@@ -274,10 +272,9 @@ describe("managed TeX Live image pipeline", () => {
     expect(manager).toContain(
       "effectiveLanguageCollections: runtime.effectiveLanguages",
     );
-    expect(manager).toContain("const missing = languages.filter");
+    expect(manager).toContain("const missing = expected.languages.filter");
     expect(manager).not.toContain("installed.length !== languages.length");
-    expect(restore).toContain("effectiveLanguageCollections");
-    expect(restore).toContain("effective_languages=$(rootless_docker run");
+    expect(manager).toContain("effectiveLanguages: installed");
     expect(restore).toContain("--tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m");
     expect(manager).toContain("desired = state.desired");
     expect(manager).not.toContain(
@@ -307,7 +304,9 @@ describe("managed TeX Live image pipeline", () => {
     expect(manager).toContain(
       "Image manager restarted while this operation was running",
     );
-    expect(manager).toContain("deploy/scripts/build-language-runtime.sh");
+    expect(manager).toMatch(
+      /runLogged\(\s*op,\s*"\/bin\/sh",\s*\[\s*deploymentScript\("build-language-runtime\.sh"\)/,
+    );
     expect(manager).toMatch(
       /"builder",\s*"prune",\s*"--force",\s*"--filter",\s*"until=168h"/,
     );
@@ -336,22 +335,13 @@ describe("managed TeX Live image pipeline", () => {
     const installHost = read("deploy/scripts/install-host.sh");
     const prepare = read("deploy/scripts/prepare-host.sh");
 
-    expect(restore).toContain("current.legacy === true");
+    expect(manager).toContain("const managed = current && !current.legacy");
+    expect(manager).toContain("Configured Runtime must be one immutable image ID");
+    expect(restore).toContain("restore_runtime --restore-runtime");
+    expect(manager).toContain("await reconcileConfiguredRuntime(op, overrideSecurityUpdate)");
+    expect(manager).toContain("await inspectRuntimeCandidate(localRef, expected)");
     expect(restore).toContain(
-      "Refusing to fall back silently to the legacy renderer image",
-    );
-    expect(restore).toContain(
-      "Managed Runtime refresh: reusing the exact locally built Runtime",
-    );
-    expect(restore).toContain(
-      "Managed Runtime refresh: building the selected language Runtime locally from the verified Base",
-    );
-    expect(restore).toContain('[ "$image_runtime_kind" != managed-local-v1 ]');
-    expect(restore).toContain('[ "$local_identity" = "$runtime_identity" ]');
-    expect(restore).toContain('[ "$reuse_local" = true ]');
-    expect(restore).not.toContain("matching public Runtime");
-    expect(restore).toContain(
-      "tmp_root=${TMPDIR:-/var/lib/latex-renderer/image-manager/tmp}",
+      "tmp_root=${TMPDIR:-/var/lib/latex-renderer-image-manager/tmp}",
     );
     expect(restore).toContain(
       'mktemp -d "$tmp_root/managed-environment.XXXXXX"',
@@ -359,22 +349,19 @@ describe("managed TeX Live image pipeline", () => {
     expect(restore).not.toContain(
       "mktemp -d /tmp/latex-renderer-managed-environment",
     );
-    expect(restore).toContain("RENDERER_RUNTIME_SOURCE");
-    expect(restore).toContain("smoke-test-renderer-basic.sh");
-    expect(restore).toContain("rendererRuntimeFingerprint");
-    expect(restore).toContain("RENDERER_IMAGE=");
+    expect(restore).toContain("RENDERER_IMAGE");
     expect(restore).toContain("packages.txt");
     expect(restore).toContain("fonts.txt");
     expect(manager).toContain("effectiveLanguageCollections");
     expect(prepare).toContain("migrate-legacy-languages");
     expect(managerUnit).toContain(
-      "ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh",
+      "ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh --cold",
     );
     expect(managerUnit).toContain(
-      "Environment=TMPDIR=/var/lib/latex-renderer/image-manager/tmp",
+      "Environment=TMPDIR=/var/lib/latex-renderer-image-manager/tmp",
     );
     expect(managerUnit).toContain(
-      "Environment=DOCKER_CONFIG=/var/lib/latex-renderer/image-manager/docker-config",
+      "Environment=DOCKER_CONFIG=/var/lib/latex-renderer-image-manager/docker-config",
     );
     expect(managerUnit).toContain("Before=latex-renderer-worker.service");
     for (const unit of [workerUnit, internalUnit, remoteUnit]) {
@@ -407,7 +394,7 @@ describe("managed TeX Live image pipeline", () => {
     expect(installHost).toContain("install-manager-tmpfiles.mjs");
     expect(
       read("deploy/tmpfiles.d/latex-renderer-image-manager.conf"),
-    ).toContain("e /var/lib/latex-renderer/image-manager/operations - - - 30d");
+    ).toContain("e /var/lib/latex-renderer-image-manager/operations - - - 30d");
   });
 
   it("uses a localhost-only privileged helper and refuses registry-failure cold rebuilds", () => {

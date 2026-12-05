@@ -24,6 +24,8 @@ Check these three things before starting.
 
 ## Apply a stable release {#正式版を適用する}
 
+Supported upgrades start from a published release.
+
 1. Sign in as an owner and open **Administration → Updates** (`/admin/updates/`).
 2. Leave the version field empty and choose **Check for updates** to see the current version and available stable release.
 3. Choose **Download, verify, and update**, enter the reason for the change, and choose **Start update**.
@@ -60,5 +62,13 @@ Open the detailed log and check the operation ID and failed stage. Check the cur
 
 - **Application-only rollback is available.** In **Administration → Updates**, check the rollback target and choose **Roll back to previous version** if available. Afterward, test sign-in and PDF conversion.
 - **The database change is incompatible.** Restore the database and storage together from the matching recovery point. Follow [Restore data](/en/docs/backups/#データを復旧する場合).
+
+Returning to v1.7.2 requires recovering the verified pre-upgrade database and complete storage together with the matching v1.7.2 release. The newer database schema prevents application-only rollback. Follow the [v1.7.2 recovery procedure](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172) to preserve the configured Runtime and record the pause in the recovery log.
+
+While v1.7.2 is active, signed TeX advisory checks, activation safeguards, automatic fixes and retries, and automatic image refresh are paused. Avoid **Check for the latest version**, **Apply**, and **TeX rollback**. These manual operations can replace the Runtime without a signed check.
+
+To restore protection, upgrade to a release that supports signed advisories. Open **Administration → TeX environment** to see the recheck result. The Image Manager checks the active Runtime against the current signed checkpoint. If it cannot safely replace an affected Runtime, rendering continues, a warning appears, and automatic security updates retry if enabled.
+
+The worker account and its rootless Docker daemon are trusted to build and run TeX Runtimes. Rendering uses that daemon, so a compromise of the account or daemon also makes the signed-fix evidence the Image Manager recorded from it unreliable. A manager-owned builder is planned in [issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
 
 See [Migration and special recovery procedures](/en/docs/reference/#旧版からの移行と特殊復旧) and the [updater specification and retention policy](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

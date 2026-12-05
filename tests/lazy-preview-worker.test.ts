@@ -1,3 +1,6 @@
+import console from "node:console";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { defined } from "./helpers/assert-defined.js";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
@@ -12,6 +15,7 @@ import {
   recoverPreviewRequests,
 } from "../apps/renderer-worker/src/preview-processor.js";
 import * as stage from "../apps/renderer-worker/src/renderer-stage.js";
+import * as commandOutput from "../deploy/scripts/command-output.mjs";
 import * as docker from "../apps/renderer-worker/src/docker.js";
 import * as artifacts from "../apps/renderer-worker/src/artifact-validator.js";
 
@@ -76,6 +80,363 @@ async function fixture() {
 }
 
 describe("bounded lazy preview publication (fixture conversion, no TeX)", () => {
+  it.skipIf(process.platform !== "linux").each([
+    ["signed index", "valid"],
+    ["signed index", "corrupt config"],
+    ["pruned alias", "valid"],
+    ["pruned alias", "corrupt manifest"],
+    ["pruned alias", "corrupt config"],
+  ] as const)(
+    "checks a retained %s using %s local metadata when manifest inspection is unavailable",
+    async (pin, metadata) => {
+      const f = await fixture();
+      try {
+        const hash = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
+        const mediaType = "application/vnd.oci.image.manifest.v1+json";
+        const platforms = ["amd64", "arm64"].map((architecture) => {
+          const config = JSON.stringify({ os: "linux", architecture });
+          const manifest = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: hash(config) } });
+          return { config, manifest, descriptor: {
+            mediaType, digest: hash(manifest), size: Buffer.byteLength(manifest),
+            platform: { os: "linux", architecture },
+          } };
+        });
+        const index = {
+          schemaVersion: 2, mediaType: "application/vnd.oci.image.index.v1+json",
+          manifests: platforms.map(({ descriptor }) => descriptor),
+        };
+        const signedIndex = hash(JSON.stringify(index));
+        const pinnedIndex = JSON.stringify(pin === "signed index" ? index : {
+          ...index, annotations: { "org.opencontainers.image.description": "Older Base index" },
+        });
+        const pinnedBase = hash(pinnedIndex);
+        const pinned = hash("pinned runtime"), current = hash("current runtime");
+        const currentBase = hash("current base"), currentDigest = hash("current registry digest");
+        const unrelated = hash("unrelated index");
+        const repo = "ghcr.io/n624-dev/latex-renderer-texlive";
+        const blobs = join(f.root, "blobs", "sha256");
+        await fs.mkdir(blobs, { recursive: true });
+        await fs.writeFile(join(blobs, pinnedBase.slice(7)), pinnedIndex);
+        for (const { config, manifest, descriptor } of platforms) {
+          await fs.writeFile(join(blobs, descriptor.digest.slice(7)), metadata === "corrupt manifest" ? "{}" : manifest);
+          await fs.writeFile(join(blobs, hash(config).slice(7)), metadata === "corrupt config" ? "{}" : config);
+        }
+        execFileSync("tar", ["--format=pax", "-C", f.root, "-cf", join(f.root, "base.tar"), "blobs"]);
+        const capture = commandOutput.runCapture;
+        const saved = vi.spyOn(commandOutput, "runCapture").mockImplementation((command, args, options) => {
+          expect(command).toBe("/usr/bin/docker");
+          expect(args).toEqual(["image", "save", "--", pinnedBase]);
+          return capture("/usr/bin/cat", ["--", join(f.root, "base.tar")], options);
+        });
+        vi.stubEnv("DOCKER_HOST", undefined);
+        vi.stubEnv("RENDERER_RUNTIME_MODE", "classic");
+        vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          return Promise.resolve(url.startsWith("https://ghcr.io/token?")
+            ? Response.json({ token: "fixture" }) : new Response(null, { status: 404 }));
+        });
+        const runtime = (Id: string, baseId: string) => ({
+          Id, Config: { Labels: { "jp.n624.latex-renderer.base-image-id": baseId } },
+        });
+        const base = (Id: string, digest: string) => ({
+          Id, RepoDigests: [`${repo}@${digest}`],
+          Os: "linux", Architecture: process.arch === "arm64" ? "arm64" : "amd64",
+          Config: { Labels: { "jp.n624.latex-renderer.base-kind": "texlive-only-v1" } },
+        });
+        const images = new Map<string, unknown>([
+          [pinned, runtime(pinned, pinnedBase)], [pinnedBase, { ...base(pinnedBase, pinnedBase), RepoDigests: [] }],
+          [current, runtime(current, currentBase)],
+          [currentBase, { ...base(currentBase, currentDigest), RepoDigests: [] }],
+        ]);
+        vi.spyOn(docker, "runDocker").mockImplementation((args) =>
+          Promise.resolve(JSON.stringify(images.get(args.at(-1) ?? ""))),
+        );
+        const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+        f.config.image = current;
+        f.config.imageManagerStatePath = join(f.root, "image-manager-state.json");
+        f.database.raw.prepare("UPDATE job_preview_documents SET runtime_image=? WHERE job_id=?").run(pinned, f.job.id);
+        const now = Date.now();
+        const publishedAt = new Date(now - 60_000).toISOString();
+        const expiresAt = new Date(now + 60_000).toISOString();
+        await fs.writeFile(f.config.imageManagerStatePath, JSON.stringify({
+          current: {
+            runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest,
+            baseNativeDigests: [hash("current manifest"), currentBase],
+            runtimeBuildProof: { version: 1, runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest },
+          },
+          securityCatalog: {
+            confirmedUntil: now + 60_000,
+            catalog: {
+              version: 2, sourceCommit: "a".repeat(40), publishedAt,
+              advisories: [
+                { id: "LR-PIN", cves: ["CVE-2026-12345"], affected: { digests: [signedIndex] }, fixedDigest: currentDigest, publishedAt, expiresAt },
+                { id: "LR-UNRELATED", cves: ["CVE-2026-23456"], affected: { digests: [unrelated] }, publishedAt, expiresAt },
+              ],
+              platformDigests: {
+                [signedIndex]: platforms.flatMap(({ config, descriptor }) => [hash(config), descriptor.digest]),
+                [unrelated]: [hash("unrelated config")],
+              },
+            },
+          },
+        }));
+        await processPreview(f.database, f.config, f.claim());
+        expect(saved).toHaveBeenCalled();
+        expect(f.spawn.mock.calls[0]?.[1].image).toBe(metadata === "valid" ? current : pinned);
+        expect(f.database.previews.get(f.job.id, 2)?.status).toBe("succeeded");
+        if (metadata !== "valid") {
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining("preview.advisory_applicability_unresolved"));
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining("LR-UNRELATED"));
+        } else expect(warning).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+        await f.close();
+      }
+    },
+  );
+
+  it.each([
+    "affected without replacement", "affected-only with separate signed fix", "unaffected",
+    "verified replacement", "verified replacement after Base cleanup",
+    "cleaned index ID with verified replacement", "cleaned index ID without replacement",
+    "replacement conversion failure", "replacement loses lease",
+    "missing build proof", "legacy build proof", "proof changed during inspection",
+    "missing checkpoint", "unconfirmed checkpoint", "stale checkpoint", "checkpoint changed during inspection",
+    "revoked checkpoint after new head download fails", "unresolved snapshot range",
+    "unresolved range alongside digest match", "verified recorded snapshot date",
+    "verified replacement for a locally built Base",
+    "verified replacement using a retired Base identity", "replacement lacks a pinned signed CVE",
+    "verified replacement for an older pin with no saved identity",
+    "verified replacement for an older pin whose signed index was pruned",
+  ] as const)(
+    "checks the document's pinned Runtime before starting conversion with %s evidence",
+    async (kind) => {
+      const f = await fixture();
+      try {
+        const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
+        const pinned = digest("1");
+        const current = digest("4"), currentBase = digest("5"), currentDigest = digest("6");
+        const affectedIndex = digest("9");
+        const cleanedIndex = kind === "cleaned index ID with verified replacement" ||
+          kind === "cleaned index ID without replacement";
+        const pinnedBase = cleanedIndex ? affectedIndex : digest("2");
+        const danglingPin = kind === "verified replacement for an older pin whose signed index was pruned";
+        const olderPin = kind === "verified replacement for an older pin with no saved identity" || danglingPin;
+        const manifest = JSON.stringify({
+          schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
+          config: { digest: pinnedBase },
+        });
+        const pinnedDigest = olderPin ? `sha256:${createHash("sha256").update(manifest).digest("hex")}` : digest("3");
+        const locallyBuilt = kind === "verified replacement for a locally built Base";
+        const retiredBase = kind === "verified replacement using a retired Base identity";
+        const storedCve = kind === "replacement lacks a pinned signed CVE";
+        const repo = "ghcr.io/n624-dev/latex-renderer-texlive";
+        f.config.image = current;
+        f.config.imageManagerStatePath = join(f.root, "image-manager-state.json");
+        f.database.raw.prepare("UPDATE job_preview_documents SET runtime_image=? WHERE job_id=?")
+          .run(pinned, f.job.id);
+        const now = Date.now();
+        const advisory = {
+          id: "LR-DEFERRED-PREVIEW",
+          cves: ["CVE-2026-12345"],
+          fixedDigest: kind === "affected without replacement" || kind === "cleaned index ID without replacement"
+            ? digest("7") : currentDigest,
+          affected: { digests: [kind === "unaffected" ? digest("8") : affectedIndex] },
+          publishedAt: new Date(now - 60_000).toISOString(),
+          expiresAt: new Date(now + 60_000).toISOString(),
+        };
+        const rangeAdvisory = {
+          ...advisory,
+          id: "LR-PINNED-RANGE",
+          cves: ["CVE-2026-23456"],
+          affected: { snapshotRange: { from: "2026-11-01", through: "2026-11-30" } },
+          fixedDigest: digest("a"),
+        };
+        const { id, cves, affected, publishedAt, expiresAt } = advisory;
+        const affectedOnly = { id, cves, affected, publishedAt, expiresAt };
+        const advisories = kind === "affected-only with separate signed fix"
+          ? [affectedOnly, { ...advisory, id: "LR-SEPARATE-FIX", affected: { digests: [digest("8")] } }]
+          : locallyBuilt || retiredBase || olderPin ? [advisory, { ...affectedOnly, id: "LR-UNRELATED", affected: { digests: [digest("8")] } }]
+          : kind === "unresolved snapshot range" ? [rangeAdvisory]
+          : kind === "unresolved range alongside digest match" || kind === "verified recorded snapshot date"
+            ? [advisory, rangeAdvisory] : [advisory];
+        const statePath = f.config.imageManagerStatePath;
+        const state = {
+          current: {
+            runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest,
+            baseNativeDigests: [digest("b"), currentBase],
+            ...(kind === "missing build proof" ? {} : { runtimeBuildProof: {
+              ...(kind === "legacy build proof" ? {} : { version: 1 }),
+              runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest,
+            } }),
+          },
+          ...(retiredBase ? {
+            retiredBases: { [pinnedBase]: { [pinnedDigest]: {
+              baseImageId: pinnedBase, baseDigest: pinnedDigest, baseRef: `${repo}@${pinnedDigest}`,
+              baseNativeDigests: [digest("c"), pinnedBase], snapshotDate: "2026-10-31",
+            } } },
+          } : olderPin ? {} : {
+            previous: {
+              runtimeImageId: pinned, baseImageId: pinnedBase, baseDigest: locallyBuilt ? pinnedBase : pinnedDigest,
+              baseRef: locallyBuilt ? pinnedBase : `${repo}@${pinnedDigest}`,
+              baseNativeDigests: locallyBuilt ? [pinnedBase] : [digest("c"), pinnedBase],
+              ...(locallyBuilt ? { baseLocalBuild: true } : {}),
+              ...(kind === "verified recorded snapshot date" ? { snapshotDate: "2026-10-31" } : {}),
+              ...(storedCve ? { securityUpdate: { cves: ["CVE-2026-88888"] } } : {}),
+            },
+          }),
+          securityCatalog: {
+            ...(kind === "unconfirmed checkpoint" ? {} : {
+              confirmedUntil: kind === "revoked checkpoint after new head download fails" ? null
+                : kind === "stale checkpoint" ? now : now + 60_000,
+            }),
+            catalog: {
+              publishedAt: advisory.publishedAt, advisories,
+              platformDigests: {
+                [affectedIndex]: danglingPin
+                  ? [pinnedDigest, pinnedBase, digest("7"), digest("a")].sort()
+                  : [pinnedDigest, digest("2")],
+                [digest("8")]: [digest("e")],
+              },
+            },
+          },
+        };
+        await fs.writeFile(statePath, JSON.stringify(kind === "missing checkpoint" ? {} : state));
+        const runtime = (Id: string, baseId: string) => ({
+          Id, Config: { Labels: {
+            "jp.n624.latex-renderer.base-image-id": baseId,
+            "jp.n624.latex-renderer.runtime-kind": "managed-local-v1",
+          } },
+        });
+        const base = (Id: string, registryDigest: string) => ({
+          Id, RepoDigests: (locallyBuilt || danglingPin) && Id === pinnedBase ? [] : [`${repo}@${registryDigest}`],
+          Os: "linux", Architecture: process.arch === "arm64" ? "arm64" : "amd64",
+          Config: { Labels: {
+            "jp.n624.latex-renderer.base-kind": "texlive-only-v1",
+            ...(Id === currentBase ? {
+              "jp.n624.latex-renderer.texlive.repository": "https://archive.example/tlnet-archive/2026/12/01/tlnet",
+            } : {}),
+          } },
+        });
+        const images = new Map<string, unknown>([
+          [pinned, runtime(pinned, pinnedBase)],
+          [pinnedBase, base(pinnedBase, pinnedDigest)],
+          [current, runtime(current, currentBase)],
+          [currentBase, base(currentBase, currentDigest)],
+        ]);
+        const fallback = kind === "replacement conversion failure";
+        const lost = kind === "replacement loses lease";
+        const replaced = fallback || lost || kind === "verified replacement" || kind === "verified replacement after Base cleanup" ||
+          kind === "cleaned index ID with verified replacement" || kind === "verified recorded snapshot date" ||
+          locallyBuilt || retiredBase || olderPin;
+        const manifestsURL = "https://ghcr.io/v2/n624-dev/latex-renderer-texlive/manifests";
+        const manifestURL = `${manifestsURL}/${pinnedDigest}`;
+        const registry = olderPin ? vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          if (url.startsWith("https://ghcr.io/token?"))
+            return Promise.resolve(Response.json({ token: "fixture" }));
+          if (url === manifestURL)
+            return Promise.resolve(new Response(manifest, { headers: { "docker-content-digest": pinnedDigest } }));
+          return Promise.resolve(new Response(null, { status: 404 }));
+        }) : undefined;
+        const inspect = vi.spyOn(docker, "runDocker").mockImplementation(async (args) => {
+          const reference = args.at(-1) ?? "";
+          if ((cleanedIndex || kind === "verified replacement after Base cleanup") && reference === pinnedBase)
+            throw new Error("Base image has been cleaned up");
+          if (kind === "checkpoint changed during inspection" && reference === currentBase)
+            await fs.writeFile(statePath, JSON.stringify({
+              ...state, securityCatalog: { ...state.securityCatalog, confirmedUntil: now },
+            }));
+          if (kind === "proof changed during inspection" && reference === currentBase)
+            await fs.writeFile(statePath, JSON.stringify({
+              ...state, current: { ...state.current, runtimeBuildProof: undefined },
+            }));
+          return JSON.stringify(images.get(reference));
+        });
+        const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const request = f.claim();
+        let elapsed = 0;
+        if (fallback || lost) {
+          if (fallback) {
+            vi.useFakeTimers({ toFake: ["Date"] });
+            vi.setSystemTime(now);
+          }
+          f.spawn.mockImplementationOnce(async (_db, _config, _job, _input, output) => {
+            await fs.writeFile(join(output, "replacement-output"), "discard me");
+            if (lost) f.database.raw.prepare("UPDATE job_preview_requests SET lease_expires_at=?").run("1970-01-01T00:00:00.000Z");
+            elapsed += 65_000;
+            if (fallback) vi.setSystemTime(now + elapsed);
+            return { exitCode: 1, timedOut: false, stderr: "Cannot convert retained PDF" };
+          });
+          if (fallback) f.spawn.mockImplementationOnce(async (_db, config, _job, _input, output) => {
+            expect(config.image).toBe(pinned);
+            expect(await fs.readdir(output)).toEqual([]);
+            await fs.mkdir(join(output, "previews"));
+            await fs.writeFile(join(output, "previews/page-2.png"), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+            elapsed += 60_000;
+            vi.setSystemTime(now + elapsed);
+            return { exitCode: 0, timedOut: false, stderr: "" };
+          });
+        }
+        await processPreview(f.database, f.config, request);
+        if (lost) {
+          expect(f.spawn).toHaveBeenCalledTimes(1);
+          expect(f.database.artifacts.getDownloadable(f.job.id, "previews/page-2.png")).toBeUndefined();
+          return;
+        }
+        if (kind !== "missing checkpoint") expect(inspect.mock.calls[0]?.[0].at(-1)).toBe(pinned);
+        expect(f.spawn.mock.calls[0]?.[1].image).toBe(replaced ? current : pinned);
+        if (registry) expect(registry).toHaveBeenCalledWith(manifestURL, expect.any(Object));
+        if (danglingPin) expect(registry).toHaveBeenCalledWith(`${manifestsURL}/${affectedIndex}`, expect.any(Object));
+        expect(f.database.previews.get(f.job.id, 2)?.status).toBe("succeeded");
+        if (fallback) {
+          expect(f.spawn).toHaveBeenCalledTimes(2);
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining(advisory.id));
+        } else if (storedCve) {
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining("lacks signed evidence for the required CVEs"));
+        } else if (replaced || kind === "unaffected") expect(warning).not.toHaveBeenCalled();
+        else if (kind === "unresolved snapshot range" || kind === "unresolved range alongside digest match") {
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining(rangeAdvisory.id));
+          expect(inspect.mock.calls.some(([args]) => args.at(-1) === current)).toBe(false);
+        } else if (kind === "missing checkpoint")
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining("No confirmed fresh signed advisory checkpoint"));
+        else expect(warning).toHaveBeenCalledWith(expect.stringContaining(advisory.id));
+        expect(f.database.artifacts.getDownloadable(f.job.id, "result.pdf")).toEqual(f.pdf);
+      } finally {
+        vi.useRealTimers();
+        await f.close();
+      }
+    },
+  );
+
+  it("keeps running ordinary renders on the affected image and warns with advisory and CVE IDs", async () => {
+    const f = await sourcePipelineFixture();
+    try {
+      const path = join(f.root, "image-manager-state.json");
+      f.config.imageManagerStatePath = path;
+      const affected = {
+        id: "LR-RENDER", cves: ["CVE-2026-12345"],
+        affected: { digests: ["sha256:" + "a".repeat(64)] },
+        fixedDigest: "sha256:" + "b".repeat(64),
+        publishedAt: new Date(Date.now() - 60_000).toISOString(),
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      };
+      await fs.writeFile(path, JSON.stringify({
+        current: { runtimeImageId: f.config.image, baseDigest: affected.affected.digests[0] },
+        securityCatalog: { confirmedUntil: 0, catalog: { advisories: [affected] } },
+      }));
+      const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const job = await f.renders.createRender(
+        { userId: "pipeline_user", scopes: ["mcp:render", "mcp:read"] },
+        { inlineSource: pipelineDocument(2) },
+      );
+      await f.runNext();
+      expect(f.database.artifacts.getDownloadable(job.id, "result.pdf")).toBeDefined();
+      expect(warning).toHaveBeenCalledWith(expect.stringMatching(/Running an affected image.*LR-RENDER.*CVE-2026-12345/));
+    } finally {
+      await f.close();
+    }
+  });
+
   it("queues only authenticated HTTP access, waits on the existing URL and advertises real metadata separately from page count", async () => {
     const f = await fixture();
     let pending: Promise<void> | undefined;

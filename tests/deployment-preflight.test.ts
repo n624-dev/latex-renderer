@@ -120,6 +120,18 @@ describe("deployment prerequisite failure boundary", () => {
     expect(prepare).toBeGreaterThan(normalize);
   });
 
+  it("keeps the v1.7.2 pause in the coordinated recovery procedure", () => {
+    expect(JSON.parse(readFileSync("deploy/release-policy.json", "utf8"))).toMatchObject({
+      rollbackCompatible: false,
+    });
+    const deployment = readFileSync("deploy/scripts/deploy-production-release.sh", "utf8");
+    expect(deployment).not.toContain("--record-recovery-pause");
+    expect(deployment).toContain('--prepare-deployment "$environment_file"\n');
+    const runbook = readFileSync("docs/update-recovery.md", "utf8");
+    expect(runbook).toMatch(/verified pre-upgrade SQLite database and complete\s+storage/);
+    expect(runbook).toContain("--record-recovery-pause /etc/latex-renderer/renderer.env");
+  });
+
   it.skipIf(process.platform === "win32")(
     "rejects maintenance before release mutation so the render smoke can run",
     () => {

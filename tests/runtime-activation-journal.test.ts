@@ -1,40 +1,40 @@
-import { readFileSync } from "node:fs";
+import { constants, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
-import * as imageUpdatePolicy from "../deploy/scripts/image-update-policy.mjs";
+import { parseEnv } from "node:util";
+import * as policy from "../deploy/scripts/image-update-policy.mjs";
+import { baseRepository } from "../deploy/scripts/ghcr-base-publication.mjs";
+import { affectedImageWarning, decideReplacement } from "../deploy/scripts/security-advisories.mjs";
+import { hasTrustedRuntimeBuildProof } from "../deploy/scripts/runtime-image-identity.mjs";
+import {
+  activationJournalRecord, restoreActivationJournalRecord, serializeManagerRecord,
+} from "../deploy/scripts/manager-demand.mjs";
 
 const source = readFileSync("deploy/scripts/image-manager.mjs", "utf8");
-const durableStorage = readFileSync("deploy/scripts/durable-storage.mjs", "utf8");
+const storage = readFileSync("deploy/scripts/durable-storage.mjs", "utf8");
 const functions = [
-  "emptyState", "loadState", "persistState", "syncParent",
+  "emptyState", "loadState", "restoreImageUpdateState", "persistState",
+  "writeAtomic", "syncPath", "syncDirectory", "syncParent",
   "clearActivationJournal", "serializeMutation", "operationView",
-  "operationMetaPath", "saveOperation", "loadOperation", "rendererImageFromEnv",
+  "operationMetaPath", "saveOperation", "loadOperation", "requireImageReference",
+  "rendererImageFromEnv",
   "rendererEnvWithImage", "readActivationJournal", "recoverPendingActivation",
   "recoverInterruptedOperation", "finishOperationFailed", "readInventorySnapshot",
   "writeInventory", "restoreInventory", "verifyRendererConsumers",
   "restoreInterruptedActivation", "restoreActivation", "activateAndPersistState",
-  "httpError", "setCountryOverride", "restoreImageUpdateState",
+  "recordedBase", "unresolvedAdvisoryApplicability", "nextSecurityRetry", "replacementCheckpoint",
+  "retainRetiredBases", "recordSecurityDecision", "securityIdentity",
+  "activateRuntimeState", "activationCommitted",
+  "httpError", "setCountryOverride",
 ].map((name) => {
   const declaration = name === "emptyState"
     ? /const emptyState = [\s\S]*?\n\}\);/.exec(source)?.[0]
-    : new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`).exec(source)?.[0];
+    : new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`).exec(source + storage)?.[0];
   if (!declaration) throw new Error(`Missing Manager declaration ${name}`);
   return declaration;
-}).join("\n") + "\n" + [
-  // The Manager imports writeAtomic from durable-storage.mjs; run the shipped
-  // implementation against the simulated filesystem below.
-  /async function writeAtomic\([\s\S]*?\n\}/.exec(durableStorage)?.[0] ??
-    (() => { throw new Error("Missing durable-storage writeAtomic"); })(),
-  `async function syncDirectory(path) {
-    const directory = await open(path, "r");
-    try {
-      await directory.sync();
-    } finally {
-      await directory.close();
-    }
-  }`,
-].join("\n");
+}).join("\n");
 
 const rendererEnv = "etc/renderer.env";
 const statePath = "manager/state.json";
@@ -65,7 +65,7 @@ const restarted = "Image manager restarted while this operation was running";
 
 type State = Omit<typeof previousState, "lastApplyError"> & { lastApplyError: string | null };
 type Manager = {
-  activate(): Promise<void>;
+  activate(confirm?: () => void): Promise<void>;
   recover(): Promise<void>;
   fail(error: unknown): Promise<void>;
   setCountryOverride(country: string): Promise<void>;
@@ -127,26 +127,35 @@ function fixture() {
       let lastOperationCompleted;
       let mutationGate = Promise.resolve();
       const journal = await readActivationJournal();
-      let quiescing = journal !== null;
+      let quiescing = false;
+      let activationRecoveryPending = journal !== null;
       return {
-        activate: () => activateAndPersistState({ ...op },
+        activate: (confirm) => activateAndPersistState({ ...op },
           JSON.parse(JSON.stringify(previousState)), JSON.parse(JSON.stringify(nextState)),
-          candidate, inventory(candidate), "Runtime apply"),
-        recover: () => journal ? restoreInterruptedActivation(journal) : recoverInterruptedOperation(),
+          candidate, inventory(candidate), "Runtime apply", confirm),
+        recover: () => journal ? restoreInterruptedActivation() : recoverInterruptedOperation(),
         fail: (error) => finishOperationFailed({ ...op }, error),
         setCountryOverride,
         get state() { return state; },
-        get quiescing() { return quiescing; },
+        get quiescing() { return quiescing || activationRecoveryPending; },
       };
     })()`, {
+      startupRebuild: false,
+      coldRestore: false,
+      bootstrapInitialRuntime: false,
+      imageRepository: baseRepository,
+      baseRepository, decideReplacement, affectedImageWarning, createHash, hasTrustedRuntimeBuildProof,
+      emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
+      activationJournalRecord, restoreActivationJournalRecord, serializeManagerRecord,
+      readManagerRecord: (path: string) => JSON.parse(read(path)) as unknown,
       activationJournalPath, rendererEnv, statePath, operationsRoot, environmentRoot,
       previousState, nextState, op, candidate, inventory, dirname, join, Error,
-      ...imageUpdatePolicy,
+      ...policy, parseEnv, constants,
       process: { pid: 123, env: {} },
       console: { log() {} },
-      open(path: string, flags: string) {
+      open(path: string, flags: string | number) {
         alive();
-        if (flags === "r") {
+        if (typeof flags === "number" || flags === "r") {
           return {
             close() {},
             sync() {
@@ -197,6 +206,7 @@ function fixture() {
         });
       },
       appendLog: () => Promise.resolve().then(alive),
+      auditAffectedRuntime() {},
       dockerCapture(args: string[]) { trace.push(`inspect ${args[2]}`); },
       collectInventory: inventory,
       restartRendererConsumers() {
@@ -235,11 +245,26 @@ function fixture() {
 const journalRemoval = `${activationJournalPath}:unlink`;
 const removalSynced = `${journalRemoval}:directory-sync`;
 const journalSynced = `${activationJournalPath}:directory-sync`;
+const stateSynced = `${statePath}:directory-sync`;
 const boundaries = [
   ...[activationJournalPath, rendererEnv, statePath].flatMap((path) =>
     ["write", "file-sync", "rename", "directory-sync"].map((step) => `${path}:${step}`)),
   journalRemoval, removalSynced,
 ];
+
+it("clears prepared activation without renaming renderer.env when confirmation fails", async () => {
+  const disk = fixture();
+  const manager = await disk.manager();
+  await expect(manager.activate(() => {
+    expect(disk.trace).toContain(journalSynced);
+    expect(disk.trace.at(-1)).toBe(`${rendererEnv}:file-sync`);
+    throw new Error("Advisory publication head changed");
+  })).rejects.toThrow("Advisory publication head changed");
+  expect(disk.trace).not.toContain(`${rendererEnv}:rename`);
+  expect(disk.trace).not.toContain("restart consumers");
+  disk.powerLoss();
+  disk.expectConsistent(previous);
+});
 
 it.each(boundaries)("recovers after a power cut at %s", async (at) => {
   const disk = fixture();
@@ -251,15 +276,16 @@ it.each(boundaries)("recovers after a power cut at %s", async (at) => {
   expect(manager.quiescing).toBe(pending);
   await manager.recover();
   expect(manager.quiescing).toBe(false);
-  const image = at === removalSynced ? candidate : previous;
+  const committed = [stateSynced, journalRemoval, removalSynced].includes(at);
+  const image = committed ? candidate : previous;
   disk.expectConsistent(image);
-  const error = pending ? restored : restarted;
+  const error = pending && !committed ? restored : restarted;
   expect(manager.state.lastApplyError).toBe(error);
   expect(disk.operation()).toMatchObject({ status: "failed", error });
   if (pending) {
     const remove = disk.trace.lastIndexOf(journalRemoval);
-    const verify = disk.trace.lastIndexOf(`verify ${previous}`);
-    const persist = disk.trace.lastIndexOf(`${statePath}:directory-sync`);
+    const verify = disk.trace.lastIndexOf(`verify ${image}`);
+    const persist = disk.trace.lastIndexOf(stateSynced);
     expect(verify).toBeGreaterThan(disk.trace.lastIndexOf("restart consumers"));
     expect(persist).toBeGreaterThan(verify);
     expect(remove).toBeGreaterThan(persist);
@@ -279,7 +305,7 @@ it.each(boundaries)("reports EIO at %s and leaves a recoverable Runtime", async 
     await expect(manager.setCountryOverride("JP")).rejects.toMatchObject({ code: "IMAGE_MANAGER_QUIESCING" });
     disk.powerLoss();
     await (await disk.manager()).recover();
-    disk.expectConsistent(at === journalRemoval ? previous : candidate);
+    disk.expectConsistent(candidate);
   } else {
     expect(manager.quiescing).toBe(false);
     disk.powerLoss();
@@ -301,8 +327,9 @@ it("keeps mutations blocked if a failed journal write cannot be cleaned up", asy
 
 it("makes an already-visible env rollback durable before clearing the journal", async () => {
   const disk = fixture();
-  await expect((await disk.manager({ at: `${statePath}:directory-sync`, mode: "cut" })).activate())
+  await expect((await disk.manager({ at: `${statePath}:rename`, mode: "cut" })).activate())
     .rejects.toThrow("Power cut");
+  disk.powerLoss();
   await expect((await disk.manager({ at: `${rendererEnv}:rename`, mode: "cut" })).recover())
     .rejects.toThrow("Power cut");
   expect(disk.contents(rendererEnv)).toBe(env(previous));
@@ -315,6 +342,8 @@ it.each([previous, candidate])("verifies live consumers before closing a replaye
   const disk = fixture();
   await expect((await disk.manager({ at: `${statePath}:directory-sync`, mode: "cut" })).activate())
     .rejects.toThrow("Power cut");
+  // A journal from before activation operation IDs has no commit marker.
+  disk.seed(statePath, JSON.stringify(nextState));
   disk.seed(rendererEnv, env(configured, "updated"));
   disk.blockRestart(true);
   const manager = await disk.manager();

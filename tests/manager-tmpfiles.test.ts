@@ -1,20 +1,23 @@
 import { spawnSync } from "node:child_process";
 import {
   chmod,
+  cp,
   link,
   lstat,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
+  rename,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it as baseIt } from "vitest";
-import { installManagerTmpfiles } from "../deploy/scripts/install-manager-tmpfiles.mjs";
+import { configureRuntimeRestore, installManagerTmpfiles, migrateManagerDirectory, validateManagerStateOverrides } from "../deploy/scripts/install-manager-tmpfiles.mjs";
 
 const it = baseIt.skipIf(process.platform === "win32");
 const roots: string[] = [];
@@ -132,10 +135,132 @@ it("uses one policy on initial install and upgrades, before changing current", a
     "deploy/scripts/install-manager-tmpfiles.mjs",
     "utf8",
   );
-  expect(implementation).toContain('["--create", path]');
+  expect(implementation).toContain('"/usr/bin/systemd-tmpfiles", ["--create", "--", path]');
   expect(implementation).toContain(
-    "process.getuid() !== 0 || process.argv.length !== 2",
+    "process.getuid() !== 0",
   );
+});
+
+async function migrationFixture() {
+  const { root } = await fixture();
+  const lib = join(root, "var/lib");
+  const shared = join(lib, "latex-renderer");
+  const old = join(shared, "image-manager");
+  const target = join(lib, "latex-renderer-image-manager");
+  const hidden = join(root, "simulated-underlying-mount");
+  await mkdir(join(old, "operations"), { recursive: true, mode: 0o750 });
+  await chmod(shared, 0o2770);
+  const uid = process.getuid?.() ?? 0, gid = process.getgid?.() ?? 0;
+  const options = {
+    verifyParent: async (parent: string) => {
+      expect(parent).toBe(lib);
+      expect((await lstat(parent)).mode & 0o022).toBe(0);
+    },
+    prepareAlias: () => {},
+    activateAlias: async (path: string, previous: string) => {
+      // Model the old directory hidden under a bind without requiring CAP_SYS_ADMIN.
+      if ((await lstat(previous)).isSymbolicLink()) return;
+      expect(await readFile(join(path, ".legacy-state-ready"), "utf8")).toBe("");
+      await rename(previous, hidden);
+      await symlink(path, previous);
+    },
+  };
+  const check = (overrides: Partial<Parameters<typeof migrateManagerDirectory>[4]> = {}) =>
+    migrateManagerDirectory(target, old, uid, gid, { ...options, ...overrides });
+  return { root, shared, old, target, hidden, check };
+}
+
+it("publishes one protected store, so a rolled-back writer and a re-upgrade share state", async () => {
+  const { old, target, shared, check } = await migrationFixture();
+  const catalog = { advisories: [{ id: "LR-OLD" }] };
+  const id = "imgop_migrated";
+  const initial = {
+    securityCatalog: { catalog, commit: "known-head", confirmedUntil: Date.now() + 60_000 },
+    lastOperationId: id,
+  };
+  await writeFile(join(old, "state.json"), JSON.stringify(initial), { mode: 0o640 });
+  await writeFile(join(old, "operations", `${id}.json`), "operator audit");
+  await check();
+  expect(await readFile(join(target, "state.json"), "utf8").then(JSON.parse)).toEqual({
+    ...initial, securityCatalog: { ...initial.securityCatalog, confirmedUntil: null },
+  });
+  expect((await lstat(target)).mode & 0o022).toBe(0);
+  expect(await readFile(join(target, "operations", `${id}.json`), "utf8")).toBe("operator audit");
+  const newer = { ...initial, desired: { normalAutoUpdateMode: "manual" }, previous: { runtimeImageId: "rollback" } };
+  await writeFile(join(old, "updated.json"), JSON.stringify(newer), { mode: 0o640 });
+  await rename(join(old, "updated.json"), join(old, "state.json"));
+  await check();
+  expect(await readFile(join(target, "state.json"), "utf8").then(JSON.parse)).toEqual(newer);
+  expect((await lstat(shared)).mode & 0o7777).toBe(0o2770);
+});
+
+it("retries an interrupted copy from the live legacy store and copies mounted sources in place", async () => {
+  const { old, target, hidden, check } = await migrationFixture();
+  const original = await stat(old);
+  await writeFile(join(old, "state.json"), '{"lastOperationId":"old"}', { mode: 0o640 });
+  await expect(check({
+    async copyDirectory(previous, stage) {
+      await cp(previous, stage, { recursive: true });
+      throw Object.assign(new Error("interrupted mounted copy"), { code: "EIO" });
+    },
+  })).rejects.toThrow("interrupted mounted copy");
+  await expect(lstat(target)).rejects.toMatchObject({ code: "ENOENT" });
+  await writeFile(join(old, "state.json"), '{"lastOperationId":"newer"}');
+  await expect(check({
+    activateAlias() { throw new Error("interrupted before compatibility mount"); },
+  })).rejects.toThrow("interrupted before compatibility mount");
+  expect((await stat(old)).ino).toBe(original.ino);
+  await check({
+    copyDirectory() { throw new Error("complete store must not be copied again"); },
+  });
+  expect((await stat(hidden)).ino).toBe(original.ino);
+  expect(await readFile(join(target, "state.json"), "utf8")).toBe('{"lastOperationId":"newer"}');
+  expect((await stat(old)).ino).toBe((await stat(target)).ino);
+  const unit = await readFile("deploy/systemd/latex-renderer-image-state-compatibility.service", "utf8");
+  expect(unit).toContain("Before=systemd-tmpfiles-setup.service");
+  expect(unit).toContain("WantedBy=sysinit.target");
+  expect(unit).toContain("mount --bind");
+});
+
+it("recovers the last configuration from two unmarked stores left by an earlier migration", async () => {
+  const { old, target, check } = await migrationFixture();
+  const configured = "sha256:" + "a".repeat(64);
+  const beforeRollback = { current: { runtimeImageId: "old-image" } };
+  const afterRollback = { current: { runtimeImageId: configured }, desired: { normalAutoUpdateMode: "manual" } };
+  await writeFile(join(old, "state.json"), JSON.stringify(afterRollback), { mode: 0o640 });
+  await mkdir(target, { mode: 0o750 });
+  await writeFile(join(target, "state.json"), JSON.stringify(beforeRollback), { mode: 0o640 });
+  await check({ environment: { RENDERER_IMAGE: configured } });
+  expect(await readFile(join(target, "state.json"), "utf8").then(JSON.parse)).toEqual(afterRollback);
+});
+
+it("validates effective overrides before copying and maps the legacy override to the same store", async () => {
+  const { root, old, target, check } = await migrationFixture();
+  const environment = {
+    IMAGE_MANAGER_STATE_ROOT: old,
+    IMAGE_MANAGER_STATE_FILE: join(old, "state.json"),
+  };
+  await expect(check({
+    environment: { ...environment, IMAGE_MANAGER_STATE_FILE: join(root, "other.json") },
+  })).rejects.toThrow("protected store");
+  await expect(lstat(target)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(() => validateManagerStateOverrides({ IMAGE_MANAGER_STATE_ROOT: root }, target, old)).toThrow("protected store");
+  await check({ environment });
+  await writeFile(environment.IMAGE_MANAGER_STATE_FILE, '{"legacyOverride":true}');
+  expect(await readFile(join(target, "state.json"), "utf8")).toBe('{"legacyOverride":true}');
+});
+
+it("refuses a replaced legacy directory and a writable checkpoint during migration", async () => {
+  const { root, old, target, check } = await migrationFixture();
+  await rm(old, { recursive: true });
+  await symlink(root, old);
+  await expect(check()).rejects.toThrow("Unsafe Image Manager directory");
+  await rm(old);
+  await mkdir(old, { mode: 0o750 });
+  await writeFile(join(old, "state.json"), "{}");
+  await chmod(join(old, "state.json"), 0o660);
+  await expect(check()).rejects.toThrow("Unsafe Image Manager state");
+  await expect(lstat(target)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 baseIt.skipIf(process.platform !== "linux")(
@@ -153,6 +278,7 @@ baseIt.skipIf(process.platform !== "linux")(
     await writeFile(join(root, "etc/group"), `latex-renderer:x:${gid}:\n`);
     const staging = join(root, "var/lib/latex-renderer/update-manager/staging");
     await mkdir(staging, { recursive: true });
+    await chmod(join(root, "var/lib"), 0o755);
     await chmod(staging, 0o750);
     await writeFile(join(staging, "in-progress"), "keep staged bytes");
     const apply = async () => {
@@ -173,6 +299,13 @@ baseIt.skipIf(process.platform !== "linux")(
     await writeFile(target, "# obsolete host policy\n");
     await installManagerTmpfiles(directory, apply);
     await apply();
+    const stateRoot = join(root, "var/lib/latex-renderer-image-manager");
+    const manager = await lstat(stateRoot);
+    expect(manager.uid).toBe(uid);
+    expect(manager.gid).toBe(gid);
+    expect(manager.mode & 0o7777).toBe(0o2750);
+    expect((await lstat(join(root, "var/lib"))).mode & 0o022).toBe(0);
+    expect((await lstat(join(root, "var/lib/latex-renderer"))).mode & 0o7777).toBe(0o2770);
     const info = await lstat(staging);
     expect(info.mode & 0o777).toBe(0o700);
     expect(info.uid).toBe(uid);
@@ -181,3 +314,196 @@ baseIt.skipIf(process.platform !== "linux")(
     );
   },
 );
+
+it("preserves the configured Runtime during v1.7.2 recovery and restores the guard on upgrade", async () => {
+  const { root } = await fixture();
+  const legacy = join(root, "v1.7.2");
+  const scripts = join(legacy, "deploy/scripts");
+  const units = join(root, "systemd");
+  const managerUnit = "latex-renderer-image-manager.service";
+  const refreshUnit = "latex-renderer-image-refresh.service";
+  // These are the v1.7.2 files. Daily CI checks out only the tested commit.
+  const tagged = (path: string) => readFile(join("tests/fixtures/v1.7.2", path), "utf8");
+  const [legacyUnit, legacyRefresh, legacyRestore] = await Promise.all([
+    tagged(managerUnit), tagged(refreshUnit), tagged("restore-managed-runtime.sh"),
+  ]);
+  await mkdir(scripts, { recursive: true });
+  await writeFile(join(scripts, "restore-managed-runtime.sh"), legacyRestore);
+  expect(await configureRuntimeRestore(legacy, units, {})).toBe(false);
+  const managerDropIn = join(units, managerUnit + ".d");
+  const guardPath = join(managerDropIn, "preserve-runtime.conf");
+  const guard = await readFile(guardPath, "utf8");
+  const commands: string[] = [];
+  for (const line of (legacyUnit + "\n" + guard).matchAll(/^ExecStartPre=(.*)$/gm)) {
+    if (line[1]) commands.push(line[1]);
+    else commands.length = 0;
+  }
+  expect(legacyUnit).toContain("ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh");
+  expect(commands).toHaveLength(2);
+  expect(commands[0]).toBe("/bin/sh deploy/scripts/wait-rootless-docker.sh");
+  const command = commands[1];
+  if (!command) throw new Error("Missing conditional restore command");
+  const guardedRestore = (cwd: string) => spawnSync("sh", ["-c", command], { cwd, encoding: "utf8" });
+  expect(guardedRestore(legacy).status).toBe(0);
+  // Exercise the tagged script's ordinary inventory restore in an isolated
+  // host fixture. The effective downgraded unit above omits that call.
+  const envPath = join(root, "renderer.env");
+  const image = `sha256:${"1".repeat(64)}`;
+  await writeFile(envPath, `RENDERER_IMAGE=${image}\n`);
+  const inventory = join(root, "inventory");
+  const oldRestore = spawnSync("sh", ["-s"], {
+    input: `
+id() { if [ "$#" = 1 ]; then echo 0; else echo 1000; fi; }
+chown() { :; }
+getent() { printf 'worker:x:1000:1000::%s:/bin/sh\n' "$TMPDIR"; }
+runuser() {
+  case "$*" in
+    *"image inspect"*) return 0 ;;
+    *"tlmgr info"*) printf 'amsmath\n' ;;
+    *"fc-list"*) printf 'Noto Serif\n' ;;
+    *) return 1 ;;
+  esac
+}
+` + (await readFile(join(scripts, "restore-managed-runtime.sh"), "utf8"))
+      .replaceAll("/usr/local/bin/node", JSON.stringify(process.execPath))
+      .replaceAll("-o root -g latex-renderer ", ""),
+    env: { ...process.env, TMPDIR: join(root, "restore-tmp"),
+      IMAGE_MANAGER_STATE_ROOT: join(root, "legacy-state"),
+      IMAGE_MANAGER_STATE_FILE: join(root, "legacy-state/state.json"),
+      RENDERER_ENV_FILE: envPath, RENDERER_ENVIRONMENT_ROOT: inventory },
+    encoding: "utf8",
+  });
+  expect(oldRestore.status, oldRestore.stderr).toBe(0);
+  expect(await readFile(join(inventory, "runtime-image.txt"), "utf8")).toBe(`${image}\n`);
+  expect(await readFile(envPath, "utf8")).toBe(`RENDERER_IMAGE=${image}\n`);
+  expect(legacyRefresh).toContain("ExecStart=/usr/local/bin/node deploy/scripts/run-image-refresh.mjs");
+  expect(await readFile(join(units, refreshUnit + ".d/preserve-runtime.conf"), "utf8"))
+    .toContain("ConditionPathExists=/opt/latex-renderer/current/deploy/scripts/security-advisories.mjs");
+
+  // A crash after switching current leaves both files installed. Run the
+  // same manager pre-start command with the forward release selected.
+  expect(await configureRuntimeRestore(legacy, units, {
+    RENDERER_RUNTIME_MODE: "compact", WORKER_IDLE_ENABLED: "true",
+  })).toBe(false);
+  expect(await readFile(guardPath, "utf8")).toBe("[Service]\nExecStartPre=\n");
+
+  const forward = join(root, "releases", "forward");
+  const forwardScripts = join(forward, "deploy/scripts");
+  await mkdir(forwardScripts, { recursive: true });
+  await writeFile(join(forwardScripts, "security-advisories.mjs"), "");
+  await writeFile(join(forwardScripts, "restore-managed-runtime.sh"), "printf '%s\\n' \"$@\"\n");
+  const activeRelease = join(root, "current");
+  await symlink(forward, activeRelease);
+  const resumed = guardedRestore(activeRelease);
+  expect(resumed.status, resumed.stderr).toBe(0);
+  expect(resumed.stdout.trim()).toBe("--cold");
+  const forwardUnits = join(forward, "deploy/systemd");
+  await mkdir(forwardUnits, { recursive: true });
+  await writeFile(join(forwardUnits, managerUnit), await readFile(join("deploy/systemd", managerUnit)));
+  const deferred = guardedRestore(activeRelease);
+  expect(deferred.status, deferred.stderr).toBe(0);
+  expect(deferred.stdout.trim().split("\n")).toEqual(["--cold", "--defer-rebuild"]);
+
+  const deployment = await readFile("deploy/scripts/deploy-production-release.sh", "utf8");
+  const prepare = deployment.indexOf('sh "$tools_root/deploy/scripts/prepare-host.sh" "$release_id"');
+  expect(prepare).toBeGreaterThan(deployment.indexOf('--configure-runtime-restore "$source_root"'));
+  const migration = '--configure-runtime-restore /opt/latex-renderer/current';
+  expect(deployment.indexOf(migration)).toBeLessThan(prepare);
+  // A first upgrade from a legacy release has no guard yet; install it
+  // before preparation so a failed preparation cannot restart the legacy
+  // manager without it.
+  const firstGuard = deployment.lastIndexOf("\n  if [", deployment.indexOf(migration));
+  expect(deployment.slice(firstGuard, deployment.indexOf(migration))).toBe(
+    "\n  if [ ! -f /opt/latex-renderer/current/deploy/scripts/security-advisories.mjs ]; then\n    /usr/local/bin/node \"$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs\" \\\n      ",
+  );
+  expect(prepare).toBeLessThan(deployment.lastIndexOf(migration));
+  const updater = join(root, "updater-slot");
+  const updaterScripts = join(updater, "deploy/scripts");
+  const imagePolicyPath = join(updaterScripts, "image-update-policy.mjs");
+  await mkdir(updaterScripts, { recursive: true });
+  await writeFile(imagePolicyPath, "");
+  await writeFile(join(forwardScripts, "install-manager-tmpfiles.mjs"), "");
+  const beforePrepare = deployment.slice(deployment.indexOf('image_policy_tool="$tools_root'), deployment.indexOf("LATEX_RENDERER_PREPARE_SOURCE="))
+    .replaceAll("/opt/latex-renderer", root).replaceAll("/usr/local/bin/node", "node");
+  const forwardDeployment = spawnSync("sh", ["-s"], {
+    input: `set -eu
+node() { printf '%s\n' "$*"; }
+${beforePrepare}
+`,
+    env: { ...process.env, source_root: forward, tools_root: updater, environment_file: envPath },
+    encoding: "utf8",
+  });
+  expect(forwardDeployment.status, forwardDeployment.stderr).toBe(0);
+  expect(forwardDeployment.stdout.trim()).toBe(`${imagePolicyPath} --prepare-deployment ${envPath}`);
+  const start = deployment.indexOf('if [ "$runtime_restore" = gated ] || [ "$runtime_mode" = compact ]');
+  const end = deployment.indexOf("\nhttp_control enable latex-renderer-image-manager.service", start);
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  const direct = spawnSync("sh", ["-s"], {
+    input: `set -eu
+sh() {
+  case "$1" in */wait-rootless-docker.sh) return 0 ;; esac
+  printf 'unexpected legacy restore invocation\\n' >&2
+  return 1
+}
+${deployment.slice(start, end)}
+`,
+    env: { ...process.env, source_root: legacy, runtime_mode: "classic",
+      runtime_restore: "preserve", parent_mutation_lock: "application-update" },
+    encoding: "utf8",
+  });
+  expect(direct.status, direct.stderr).toBe(0);
+  expect(direct.stdout).toContain("Preserving the configured TeX Runtime");
+
+  const runtimePreparation = deployment.slice(start, end)
+    .replaceAll("/usr/local/bin/node", JSON.stringify(process.execPath));
+  const unconfigured = join(root, "unconfigured.env");
+  await writeFile(unconfigured, `RENDERER_IMAGE=sha256:${"0".repeat(64)}\n`);
+  for (const [directLock, environment, flags] of [
+    ["false", envPath, ["--defer-rebuild", "--reconcile-legacy"]],
+    ["true", envPath, ["--defer-rebuild", "--reconcile-legacy"]],
+    ["true", unconfigured, ["--bootstrap-initial-runtime"]],
+  ] as const) {
+    const deploymentRestore = spawnSync("sh", ["-s"], {
+      input: `set -eu
+sh() {
+  case "$1" in
+    */wait-rootless-docker.sh) return 0 ;;
+    */restore-managed-runtime.sh)
+      shift
+      printf '%s\n' "$LATEX_RENDERER_RESTORE_LOCK_HELD" "$@"
+      ;;
+    *) return 1 ;;
+  esac
+}
+${runtimePreparation}
+`,
+      env: { ...process.env, source_root: forward, runtime_mode: "classic", runtime_restore: "gated",
+        parent_mutation_lock: directLock === "true" ? "" : "application-update",
+        direct_mutation_lock: directLock, environment_file: environment },
+      encoding: "utf8",
+    });
+    expect(deploymentRestore.status, deploymentRestore.stderr).toBe(0);
+    expect(deploymentRestore.stdout.trim().split("\n")).toEqual(["1", "--cold", ...flags]);
+  }
+
+  const compatibility = await readFile(join(managerDropIn, "state-compatibility.conf"), "utf8");
+  expect(legacyUnit).toContain("ProtectSystem=strict");
+  const writable = [...(legacyUnit + "\n" + compatibility).matchAll(/^ReadWritePaths=(.*)$/gm)]
+    .flatMap((line) => line[1]?.split(" ") ?? []);
+  const canonical = "/var/lib/latex-renderer-image-manager";
+  const previous = "/var/lib/latex-renderer/image-manager";
+  for (const stateRoot of [undefined, canonical, previous]) {
+    for (const stateFile of [undefined, `${canonical}/state.json`, `${previous}/state.json`]) {
+      validateManagerStateOverrides({
+        IMAGE_MANAGER_STATE_ROOT: stateRoot, IMAGE_MANAGER_STATE_FILE: stateFile,
+      });
+      for (const path of [stateRoot ?? previous, stateFile ?? `${stateRoot ?? previous}/state.json`])
+        expect(writable.some((dir) => path === dir || path.startsWith(dir + "/"))).toBe(true);
+    }
+  }
+  expect(compatibility).toContain("After=latex-renderer-image-state-compatibility.service");
+  expect(await configureRuntimeRestore(process.cwd(), units)).toBe(true);
+  await expect(readFile(guardPath)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(join(managerDropIn, "state-compatibility.conf"), "utf8")).toBe(compatibility);
+});

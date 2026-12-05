@@ -27,13 +27,13 @@ Substitute the actual configured paths if they differ from these defaults.
 | -------------------------- | ------------------------------------------------------------------------------------------- |
 | `DATABASE_PATH`            | `/var/lib/latex-renderer/renderer.sqlite3` with sibling `-wal` and `-shm` files when in use |
 | `STORAGE_ROOT`             | `/var/lib/latex-renderer/storage`                                                           |
-| `IMAGE_MANAGER_STATE_ROOT` | `/var/lib/latex-renderer/image-manager` for the activation journal and state                |
+| `IMAGE_MANAGER_STATE_ROOT` | `/var/lib/latex-renderer-image-manager` for the activation journal and state                |
 | `RENDERER_ENV_FILE`        | `/etc/latex-renderer/renderer.env`                                                          |
 
 ```sh
 findmnt -T /var/lib/latex-renderer -o TARGET,SOURCE,FSTYPE,OPTIONS
 findmnt -T /var/lib/latex-renderer/storage -o TARGET,SOURCE,FSTYPE,OPTIONS
-findmnt -T /var/lib/latex-renderer/image-manager -o TARGET,SOURCE,FSTYPE,OPTIONS
+findmnt -T /var/lib/latex-renderer-image-manager -o TARGET,SOURCE,FSTYPE,OPTIONS
 findmnt -T /etc/latex-renderer -o TARGET,SOURCE,FSTYPE,OPTIONS
 ```
 

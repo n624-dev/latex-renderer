@@ -213,6 +213,206 @@ async function fixture(kind: "initial" | "ingress" = "initial", lan = false) {
   };
 }
 
+it.each([false, true])("gates first publication again after owner-ready recovery (boot=%s)", async (beforeStart) => {
+  const f = await fixture();
+  const checkpoint = vi.fn<NonNullable<InstallationHost["confirmInitialRuntime"]>>()
+    .mockRejectedValue(new Error("Signed advisory checkpoint unavailable"));
+  f.host.confirmInitialRuntime = checkpoint;
+  const review = await reviewInstallation(f.store, f.host, model());
+  await expect(applyInstallation(f.store, f.host, review, {})).rejects.toThrow("RECOVERY_REQUIRED");
+  expect(await f.store.journal()).toMatchObject({ phase: "owner-ready" });
+  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+  await expect(recoverInstallation(f.store, f.host, beforeStart)).rejects.toThrow("checkpoint unavailable");
+  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+  checkpoint.mockImplementation(() => {});
+  const recovered = await recoverInstallation(f.store, f.host, beforeStart);
+  expect(recovered.recovered).toBe(true);
+  expect(await f.store.read(f.store.slot("environment"))).not.toBeNull();
+  expect(checkpoint).toHaveBeenCalledTimes(3);
+  if (beforeStart) {
+    const service = await readFile("deploy/systemd/latex-renderer-authentication-recovery.service", "utf8");
+    expect(service).toContain("ReadWritePaths=-/var/lib/latex-renderer-image-manager");
+    checkpoint.mockRejectedValue(new Error("Expired after publication"));
+    await expect(recoverInstallation(f.store, f.host)).resolves.toMatchObject({ committed: true });
+    expect(checkpoint).toHaveBeenCalledTimes(3);
+  }
+});
+
+it.each([false, true])("durably replaces an affected unpublished Runtime without recreating the owner (boot=%s)", async (beforeStart) => {
+  const f = await fixture();
+  const affected = Object.assign(new Error("Affected by a newly signed advisory"), { code: "AFFECTED_INITIAL_RUNTIME" });
+  const review = await reviewInstallation(f.store, f.host, model());
+  const confirm = vi.fn<NonNullable<InstallationHost["confirmInitialRuntime"]>>((files) => {
+    if (files.environment === "new-environment") throw affected;
+  });
+  f.host.confirmInitialRuntime = confirm;
+  await expect(applyInstallation(f.store, f.host, review, {})).rejects.toThrow("RECOVERY_REQUIRED");
+  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+  const journal = await f.store.journal();
+  const replaceRuntime = vi.fn((files: InstallationFiles) => ({ ...files, environment: "fixed-environment" }));
+  f.host.replaceAffectedInitialRuntime = replaceRuntime;
+  confirm.mockImplementation(async (files) => {
+    if (files.environment === "new-environment") throw affected;
+    expect(await f.store.journal()).toMatchObject({
+      id: journal?.id, phase: "owner-ready", after: { environment: "fixed-environment" },
+    });
+    throw new Error("Interrupted before publication");
+  });
+  await expect(recoverInstallation(f.store, f.host, beforeStart)).rejects.toThrow("Interrupted");
+  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+  confirm.mockImplementation(() => {});
+  await expect(recoverInstallation(f.store, f.host, beforeStart)).resolves.toMatchObject({ recovered: true });
+  expect(await f.store.read(f.store.slot("environment"))).toBe("fixed-environment");
+  expect(replaceRuntime).toHaveBeenCalledExactlyOnceWith(journal?.after);
+  expect(f.host.createOwner).toHaveBeenCalledOnce();
+});
+
+async function initialRuntimePreflightFixture() {
+  const f = await fixture();
+  const candidate = model();
+  const image = candidate.runtime.rendererImage;
+  const fixedImage = `sha256:${"b".repeat(64)}`;
+  const environment = serverSetupEnvironmentFile("initial", "", candidate, 1000);
+  vi.mocked(f.host.files).mockReturnValue({
+    ...(await f.store.snapshot(candidate)),
+    environment,
+  });
+  const envelope = await reviewInstallation(f.store, f.host, candidate, { readOnly: true });
+
+  const advisoryRejection = Object.assign(new Error("Target Base is affected by signed advisories"), { status: 79 });
+  const inspectImage = vi.fn<(image: string) => void>();
+  const confirmImage = vi.fn((candidateImage: string) => {
+    if (candidateImage === image) throw advisoryRejection;
+  });
+  const prepareImage = vi.fn<(image: string) => string>(() => `${fixedImage}\n`);
+  const socket = vi.fn(() => ({ isSocket: () => true, uid: 1980 }));
+  const source = await readFile(new URL("../deploy/scripts/server-setup-initial-host.mjs", import.meta.url), "utf8");
+  const section = (start: string, end: string) => {
+    const from = source.indexOf(start);
+    const to = source.indexOf(end, from);
+    assert(from >= 0 && to > from);
+    return source.slice(from, to);
+  };
+  // Use the production preflight and publication hooks with unprivileged host commands.
+  const hooks = new Script(`(() => {
+    ${section("function preflightInitialRuntime(", "/** Fresh application setup")}
+    const hooks = {
+      ${section("    async preflight(review, before, after)", "    validateCredentials:")}
+      ${section("    async confirmInitialRuntime(files)", "    async validatePublished(")}
+    };
+    const adapter = { ...hooks, active: activeUnit };
+    return hooks;
+  })()`).runInNewContext({
+    kind: "initial",
+    release: "/fixture-release",
+    store: f.store,
+    runtimeUnits: f.host.units(candidate),
+    managers: [],
+    maintenanceUnits: [],
+    ingressUnit: "latex-renderer-ingress.service",
+    activeUnit: (unit: string) => unit === "latex-renderer-authentication-recovery.service",
+    systemctl: (_action: string, property: string) => property === "--property=LoadState"
+      ? "loaded" : "latex-renderer-authentication-recovery.service",
+    requireServerSetupRecoveryOrdering: vi.fn(),
+    withScopedContainerEngine: (operation: () => unknown) => operation(),
+    lstat: socket,
+    workerUid: 1980,
+    rendererUid: 1981,
+    gid: 1981,
+    bootRecovery: false,
+    childEnvironment: {},
+    importServerSetupReview,
+    runtimeEnvironment,
+    command: (path: string, [script, option, image]: [string, string?, string?]) => {
+      if (path === "/usr/bin/ss" || script.endsWith("/wait-rootless-docker.sh")) return "";
+      if (image !== undefined) {
+        if (option === "--check-initial-image") return inspectImage(image);
+        if (option === "--confirm-initial-image") return confirmImage(image);
+        if (option === "--prepare-initial-runtime") return prepareImage(image);
+      }
+      throw new Error(`Unexpected preflight command ${path} ${script} ${option}`);
+    },
+    verifyIngressInterface: vi.fn(),
+    assertServerSetupSockets: vi.fn(),
+    checkServerSetupOidc: vi.fn(),
+    keys: { directory: vi.fn() },
+    tickets: { directory: vi.fn() },
+    prepareServerSetupDirectory: vi.fn(),
+    preflightStagedInstallationIngress: vi.fn(),
+  }) as Pick<InstallationHost, "preflight" | "confirmInitialRuntime" | "replaceAffectedInitialRuntime">;
+  Object.assign(f.host, hooks);
+  return {
+    ...f, envelope, image, fixedImage, advisoryRejection, inspectImage, confirmImage, prepareImage, socket,
+  };
+}
+
+it("installs the verified signed fix when the selected first-install Runtime is affected during preflight", async () => {
+  const f = await initialRuntimePreflightFixture();
+  const saveJournal = vi.spyOn(f.store, "saveJournal");
+  await expect(applyInstallation(f.store, f.host, f.envelope, {})).resolves.toEqual({ installed: true });
+  expect(f.inspectImage).toHaveBeenCalledExactlyOnceWith(f.image);
+  expect(f.prepareImage).toHaveBeenCalledExactlyOnceWith(f.image);
+  expect(f.confirmImage.mock.calls).toEqual([[f.image], [f.fixedImage], [f.fixedImage]]);
+  const published = await f.store.read(f.store.slot("environment"));
+  expect(published).toContain(`RENDERER_IMAGE=${f.fixedImage}\n`);
+  const [firstSave] = saveJournal.mock.calls;
+  expect(firstSave?.[0]).toMatchObject({ phase: "pending", after: { environment: published } });
+  expect(await f.store.journal()).toBeNull();
+});
+
+it("commits the signed fix when a pending first-install journal predates the advisory", async () => {
+  const f = await initialRuntimePreflightFixture();
+  const affected = f.confirmImage.getMockImplementation();
+  assert(affected);
+  f.confirmImage.mockImplementation(() => undefined);
+  const save = f.store.saveJournal.bind(f.store);
+  const crash = new Error("interrupted after journaling");
+  vi.spyOn(f.store, "saveJournal").mockImplementationOnce(async (journal) => {
+    await save(journal);
+    throw crash;
+  });
+  await expect(applyInstallation(f.store, f.host, f.envelope, {})).rejects.toBe(crash);
+  const pending = await f.store.journal();
+  expect(pending).toMatchObject({ phase: "pending" });
+  expect(JSON.stringify(pending?.after)).toContain(f.image);
+
+  f.confirmImage.mockImplementation(affected);
+  await expect(applyInstallation(f.store, f.host, f.envelope, {})).resolves.toEqual({ installed: true });
+  expect(await f.store.read(f.store.slot("environment"))).toContain(`RENDERER_IMAGE=${f.fixedImage}\n`);
+  expect(await f.store.journal()).toBeNull();
+});
+
+it.each(["no signed fix", "fix verification failed"])("preserves status 79 and its error before journaling when %s", async (failure) => {
+  const cause = new Error(failure);
+  const f = await initialRuntimePreflightFixture();
+  if (failure === "no signed fix") {
+    f.prepareImage.mockImplementationOnce(() => { throw cause; });
+  } else {
+    f.confirmImage.mockImplementation((image) => {
+      throw image === f.image ? f.advisoryRejection : cause;
+    });
+  }
+  await expect(applyInstallation(f.store, f.host, f.envelope, {})).rejects.toBe(f.advisoryRejection);
+  expect(f.advisoryRejection).toMatchObject({ status: 79, message: "Target Base is affected by signed advisories", cause });
+  expect(f.prepareImage).toHaveBeenCalledExactlyOnceWith(f.image);
+  expect(await f.store.journal()).toBeNull();
+  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+  expect(f.host.createOwner).not.toHaveBeenCalled();
+});
+
+it.each(["invalid image", "unverified checkpoint", "missing Docker"])("keeps %s fatal during first-install preflight", async (failure) => {
+  const f = await initialRuntimePreflightFixture();
+  const error = Object.assign(new Error(failure), { status: failure === "invalid image" ? 64 : 1 });
+  const check = failure === "invalid image" ? f.inspectImage :
+    failure === "unverified checkpoint" ? f.confirmImage : f.socket;
+  check.mockImplementationOnce(() => { throw error; });
+  await expect(applyInstallation(f.store, f.host, f.envelope, {})).rejects.toBe(error);
+  expect(f.prepareImage).not.toHaveBeenCalled();
+  expect(await f.store.journal()).toBeNull();
+  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+  expect(f.host.createOwner).not.toHaveBeenCalled();
+});
+
 it("rejects a local image without TeX before journaling, then restores inventory during initial apply and recovery", async () => {
   const f = await fixture();
   const release = join(f.root, "release");
@@ -255,6 +455,7 @@ esac
 scripts=$(dirname "$0")
 fixture_root="$scripts/../../.."
 IMAGE_MANAGER_STATE_ROOT="$fixture_root/image-manager"
+IMAGE_MANAGER_REPO_ROOT="$fixture_root/release"
 RENDERER_ENV_FILE="$fixture_root/environment"
 RENDERER_ENVIRONMENT_ROOT="$fixture_root/inventory"
 TMPDIR="$fixture_root/restore-tmp"
@@ -267,6 +468,19 @@ getent() { echo 'latex-render-worker:x:1980:1980::/home/latex-render-worker:/bin
       .replaceAll("/usr/sbin/runuser", '"$scripts/runuser"')
       .replaceAll("-o root -g latex-renderer ", ""),
   );
+  await writeFile(join(scripts, "image-manager.mjs"), `
+import { mkdirSync, writeFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+import { readFileSync } from "node:fs";
+if (process.argv.slice(2).join(" ") !== "--restore-runtime --cold")
+  throw new Error("Expected a cold Image Manager restore");
+const root = process.env.RENDERER_ENVIRONMENT_ROOT;
+const { RENDERER_IMAGE } = parseEnv(readFileSync(process.env.RENDERER_ENV_FILE, "utf8"));
+mkdirSync(root, { recursive: true });
+for (const [name, value] of [["packages", "amsmath"], ["fonts", "Noto"], ["runtime-image", RENDERER_IMAGE]])
+  writeFileSync(root + "/" + name + ".txt", value + "\\n", { mode: 0o640 });
+console.log(RENDERER_IMAGE);
+`);
   const source = await readFile(
     new URL("../deploy/scripts/server-setup-initial-host.mjs", import.meta.url),
     "utf8",

@@ -3,11 +3,31 @@ import { controlService, httpServiceStatus } from "./http-services.mjs";
 import { withContainerEngine } from "./on-demand-engine.mjs";
 import { collectDocumentRequirementsInventory } from "./document-requirements-inventory.mjs";
 import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
+import {
+  activationJournalRecord, readManagerRecord, restoreActivationJournalRecord, serializeManagerRecord,
+} from "./manager-demand.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
-import { registryClient } from "./ghcr-base-publication.mjs";
+import { baseDigestIdentities, baseRepository, periodPinStore, registryClient } from "./ghcr-base-publication.mjs";
+import { readLocalBaseMetadata, resolveBaseIdentity } from "./base-native-identity.mjs";
+import { runCapture } from "./command-output.mjs";
 import { currentPeriodTags } from "./ghcr-period-tags.mjs";
 import {
+  admitAdvisoryEntries,
+  affectedImageWarning,
+  advisoryIsFresh,
+  advisoryPolicy,
+  bindAdvisoryPlatforms,
+  confirmAdvisoryHead,
+  effectiveAdvisories,
+  decideReplacement,
+  fetchAdvisoryCatalog,
+  hasFreshAdvisoryCheckpoint,
+  needsNativeBaseIdentity,
+  selectAndPrepareCandidate,
+} from "./security-advisories.mjs";
+import {
   effectiveNormalUpdateMode,
+  freshImageUpdatePolicy,
   imageUpdatePolicyNeedsInitialization,
   installedImageUpdatePolicy,
   normalizeMonthlyImageSelectors,
@@ -16,27 +36,36 @@ import {
   restoreLegacyImageUpdatePolicy,
 } from "./image-update-policy.mjs";
 import { syncDirectory, writeAtomic } from "./durable-storage.mjs";
-import { timingSafeEqual } from "node:crypto";
+import { githubCliEnvironment } from "./github-cli-environment.mjs";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
+import { constants as fsConstants } from "node:fs";
 import {
   chmod,
   chown,
   cp,
+  link,
+  lstat,
   mkdir,
   mkdtemp,
   open,
   readFile,
+  readdir,
   rm,
   stat,
+  writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath, URL } from "node:url";
 import { parseEnv } from "node:util";
 import {
   rendererRuntimeFingerprint,
   runtimeIdentity,
+  snapshotDateFromRepository,
+  hasTrustedRuntimeBuildProof,
 } from "./runtime-image-identity.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
 import { readWorkerHealth } from "./worker-health.mjs";
@@ -55,6 +84,24 @@ const host = process.env.IMAGE_MANAGER_HOST ?? "127.0.0.1";
 const idleConfiguration = managerIdleConfiguration();
 const activity = createHttpActivity();
 let lastOperationCompleted = Date.now();
+const command = process.argv[2];
+const emptyRuntimeImage = `sha256:${"0".repeat(64)}`;
+const startupRebuild = command === "--restore-runtime";
+const coldRestore = startupRebuild && process.argv.includes("--cold");
+const bootstrapInitialRuntime = coldRestore && process.argv.includes("--bootstrap-initial-runtime");
+const confirmingInitialRuntime = command === "--confirm-initial-runtime";
+const preparingInitialRuntime = command === "--prepare-initial-runtime";
+// Acquire before reading or initializing state. Deployment and the initial
+// setup transaction can call this process while they already hold the lock.
+if ((startupRebuild || confirmingInitialRuntime || preparingInitialRuntime) && process.geteuid?.() !== 0)
+  throw new Error("Offline Runtime operations require root");
+const offlineLock = (startupRebuild || confirmingInitialRuntime || preparingInitialRuntime) &&
+    process.env.LATEX_RENDERER_RESTORE_LOCK_HELD !== "1"
+  ? await acquireMutationLock().catch((error) => {
+      if (startupRebuild && error.code === "MUTATION_LOCK_BUSY") process.exit(75);
+      throw error;
+    })
+  : null;
 const cleanupPolicy = imageCleanupPolicy(process.env);
 const port = validPortEnvironment(process.env, "IMAGE_MANAGER_PORT", 3110);
 const tokenFile =
@@ -66,9 +113,18 @@ const repoRoot =
   process.env.IMAGE_MANAGER_REPO_ROOT ?? "/opt/latex-renderer/current";
 const stateRoot =
   process.env.IMAGE_MANAGER_STATE_ROOT ??
-  "/var/lib/latex-renderer/image-manager";
-const dockerConfigRoot =
+  "/var/lib/latex-renderer-image-manager";
+const workerDockerConfig =
   process.env.DOCKER_CONFIG ?? join(stateRoot, "docker-config");
+const dockerBuildProxyPath = "/etc/latex-renderer/docker-build-proxies.json";
+const dockerBuildProxyKeys = {
+  httpProxy: "HTTP_PROXY",
+  httpsProxy: "HTTPS_PROXY",
+  noProxy: "NO_PROXY",
+  ftpProxy: "FTP_PROXY",
+  allProxy: "ALL_PROXY",
+};
+const maxDockerConfigBytes = 64 * 1024;
 const environmentRoot =
   process.env.RENDERER_ENVIRONMENT_ROOT ??
   "/var/lib/latex-renderer/environment";
@@ -83,6 +139,13 @@ const fetchTimeoutMs = boundedIntegerEnvironment(
   1_000,
   120_000,
 );
+const baseMetadataTimeoutMs = 10_000;
+const baseExportTimeoutMs = boundedIntegerEnvironment(
+  process.env, "IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS", 300_000, 1_000, 600_000,
+);
+const advisoryMaxAgeMs = boundedIntegerEnvironment(
+  process.env, "IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS", 259_200, 60, 604_800,
+) * 1000;
 const maxOperationLogBytes = boundedIntegerEnvironment(
   process.env,
   "IMAGE_MANAGER_MAX_OPERATION_LOG_BYTES",
@@ -95,31 +158,44 @@ const [ghcrOwner, ...ghcrNameParts] = ghcrPath.split("/");
 const ghcrName = ghcrNameParts.join("/");
 if (!["127.0.0.1", "::1"].includes(host))
   throw new Error("IMAGE_MANAGER_HOST must be a loopback address");
-if (!imageRepository.startsWith("ghcr.io/") || !ghcrOwner || !ghcrName)
+if (!/^ghcr\.io\/[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:[._/-]+[a-z0-9]+)*$/.test(imageRepository))
   throw new Error("TEXLIVE_IMAGE_REPOSITORY must point to ghcr.io/owner/name");
 
+if (!/^[a-z_][a-z0-9_-]{0,30}\$?$/i.test(workerUser))
+  throw new Error("Invalid renderer worker account name");
+requireAbsolutePath(stateRoot);
+requireAbsolutePath(workerDockerConfig);
 await mkdir(stateRoot, { recursive: true, mode: 0o750 });
-await mkdir(environmentRoot, { recursive: true, mode: 0o750 });
 const token = (await readFile(tokenFile, "utf8")).trim();
 if (token.length < 32) throw new Error("Image manager token is too short");
-const workerUid = Number((await runCapture("id", ["-u", workerUser])).trim());
-if (!Number.isInteger(workerUid) || workerUid < 1)
+const workerUid = Number((await runCapture("/usr/bin/id", ["-u", "--", workerUser])).trim());
+if (!Number.isSafeInteger(workerUid) || workerUid < 1 || workerUid >= 2 ** 32 - 1)
   throw new Error("Could not resolve renderer worker uid");
-const workerGid = Number((await runCapture("id", ["-g", workerUser])).trim());
-if (!Number.isInteger(workerGid) || workerGid < 1)
+const workerGid = Number((await runCapture("/usr/bin/id", ["-g", "--", workerUser])).trim());
+if (!Number.isSafeInteger(workerGid) || workerGid < 1 || workerGid >= 2 ** 32 - 1)
   throw new Error("Could not resolve renderer worker gid");
-await mkdir(dockerConfigRoot, { recursive: true, mode: 0o700 });
-await chown(dockerConfigRoot, workerUid, workerGid);
-await chmod(dockerConfigRoot, 0o700);
-const workerPasswd = (await runCapture("getent", ["passwd", workerUser]))
+await mkdir(workerDockerConfig, { recursive: true, mode: 0o700 });
+await chown(workerDockerConfig, workerUid, workerGid);
+await chmod(workerDockerConfig, 0o700);
+// Deployment invokes cold restore from a root shell. Match the
+// service group when atomically replacing renderer.env and the inventory.
+if (startupRebuild && process.geteuid?.() === 0) process.setgid(workerGid);
+await mkdir(environmentRoot, { recursive: true, mode: 0o750 });
+if (startupRebuild) {
+  if (!(await lstat(environmentRoot)).isDirectory())
+    throw new Error("Runtime inventory must use a real directory");
+  await chmod(environmentRoot, 0o750);
+  await chown(environmentRoot, 0, workerGid);
+}
+const workerPasswd = (await runCapture("/usr/bin/getent", ["--", "passwd", workerUser]))
   .trim()
   .split(":");
 const workerHome = workerPasswd[5];
-if (!workerHome?.startsWith("/"))
-  throw new Error("Could not resolve renderer worker home");
+requireAbsolutePath(workerHome);
 const runtimeDir = `/run/user/${workerUid}`;
 const dockerHost = `unix://${runtimeDir}/docker.sock`;
-const statePath = join(stateRoot, "state.json");
+if (process.geteuid?.() === 0) await migrateDockerBuildProxies();
+const statePath = process.env.IMAGE_MANAGER_STATE_FILE ?? join(stateRoot, "state.json");
 const operationsRoot = join(stateRoot, "operations");
 const activationJournalPath = join(stateRoot, "activation-journal.json");
 const legacyMigrationMarker = join(stateRoot, "migrate-legacy-languages");
@@ -142,20 +218,26 @@ const emptyState = () => ({
   updatedAt: new Date().toISOString(),
 });
 
-let state = await loadState();
+const startupLock = command ? null : await acquireMutationLock().catch((error) => {
+  if (error.code !== "MUTATION_LOCK_BUSY") throw error;
+  return null;
+});
+let state = await loadState(Boolean(command || startupLock));
 const operations = new Map();
 let activeOperationId = null;
 let languageCache = null;
 const interruptedActivation = await readActivationJournal();
-let quiescing = interruptedActivation !== null;
+let activationRecoveryPending = interruptedActivation !== null;
+let quiescing = false;
 let mutationGate = Promise.resolve();
-if (!interruptedActivation) {
+if (!interruptedActivation && (command || startupLock)) {
   await restoreImageUpdateState();
   await recoverInterruptedOperation();
   await seedCurrentRuntimeIfNeeded();
 }
+await startupLock?.release();
 
-async function loadState() {
+async function loadState(writable = true) {
   let stored = null;
   try {
     stored = JSON.parse(await readFile(statePath, "utf8"));
@@ -170,16 +252,50 @@ async function loadState() {
   delete desired.runtimeBuildIfMissing;
   const loaded = { ...initial, ...stored, desired };
   let setupPolicy = null;
-  if (imageUpdatePolicyNeedsInitialization(stored)) {
+  if (imageUpdatePolicyNeedsInitialization(stored, bootstrapInitialRuntime)) {
     const environment = await readFile(rendererEnv, "utf8").catch((error) => {
       if (error.code !== "ENOENT") throw error;
       return "";
     });
-    setupPolicy = installedImageUpdatePolicy(parseEnv(environment));
+    const values = parseEnv(environment);
+    const placeholder = bootstrapInitialRuntime && values.RENDERER_IMAGE === emptyRuntimeImage;
+    if (imageUpdatePolicyNeedsInitialization(stored, placeholder))
+      setupPolicy = installedImageUpdatePolicy(values) ?? (placeholder ? freshImageUpdatePolicy : null);
     if (setupPolicy) Object.assign(desired, setupPolicy);
   }
-  if (!stored || setupPolicy) await persistState(loaded);
+  const checkpoint = loaded.securityCatalog;
+  const migrateAdmissions = checkpoint && !checkpoint.admittedAdvisoryIds;
+  if (migrateAdmissions)
+    checkpoint.admittedAdvisoryIds = await recoverAdvisoryAdmissions(loaded);
+  if (writable && (!stored || setupPolicy || migrateAdmissions)) await persistState(loaded);
   return loaded;
+}
+
+async function recoverAdvisoryAdmissions({ securityCatalog: checkpoint, securityCheck }) {
+  const checkedAt = securityCheck?.checkpointDigest === checkpoint.digest
+    ? Date.parse(securityCheck.checkedAt) : NaN;
+  const admitted = new Set(admitAdvisoryEntries(
+    checkpoint.catalog, undefined, Number.isFinite(checkedAt) ? checkedAt : Date.now(),
+  ));
+  const pending = new Map(checkpoint.catalog.advisories
+    .filter((entry) => !admitted.has(entry.id)).map((entry) => [entry.id, entry]));
+  if (!pending.size) return [...admitted];
+  // The last check may have revisited the same checkpoint after expiry.
+  // Recover warnings from operation records created while the entry was valid.
+  for (const file of await readdir(operationsRoot)) {
+    if (!/^imgop_\d{13}_[a-z0-9]{1,16}\.json$/.test(file)) continue;
+    const op = await readManagerRecord(join(operationsRoot, file)).catch(() => null);
+    if (op?.id !== file.slice(0, -5) || !Array.isArray(op.runningAffectedImage?.advisoryIds)) continue;
+    for (const id of op.runningAffectedImage.advisoryIds) {
+      const entry = pending.get(id);
+      if (entry && advisoryIsFresh(entry, Date.parse(op.startedAt))) {
+        admitted.add(id);
+        pending.delete(id);
+      }
+    }
+    if (!pending.size) break;
+  }
+  return [...admitted];
 }
 
 async function restoreImageUpdateState(interruptedOperationId) {
@@ -194,7 +310,9 @@ async function restoreImageUpdateState(interruptedOperationId) {
 }
 
 function cloneState(value = state) {
-  return JSON.parse(JSON.stringify(value));
+  // State holds only JSON values. A structured clone copies each field
+  // separately, so diagnostic text never becomes part of another field.
+  return globalThis.structuredClone(value);
 }
 
 async function persistState(value = state, onRename) {
@@ -202,7 +320,7 @@ async function persistState(value = state, onRename) {
   value.updatedAt = new Date().toISOString();
   await writeAtomic(
     statePath,
-    `${JSON.stringify(value, null, 2)}\n`,
+    serializeManagerRecord(value),
     0o640,
     onRename,
   );
@@ -231,21 +349,214 @@ async function serializeMutation(task) {
   }
 }
 
+function requireAbsolutePath(path) {
+  if (typeof path !== "string" || !/^\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/.test(path) ||
+      normalize(path) !== path)
+    throw new Error("Invalid absolute deployment path");
+  return path;
+}
+
+function deploymentScript(name) {
+  return fileURLToPath(new URL(`./${name}`, import.meta.url));
+}
+
+function requireImageReference(reference) {
+  // One anchored allowlist test guards the returned value. A value starting
+  // with "sha256:" must be a complete image ID, never a repository name.
+  if (typeof reference === "string" && reference.length <= 512 &&
+      /^(?:sha256:[a-f0-9]{64}|(?!sha256:)(?:(?:[a-z0-9.-]+(?::[0-9]{1,5})?)\/)?[a-z0-9]+(?:[._/-]+[a-z0-9]+)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?)$/.test(reference))
+    return reference;
+  throw new Error("Invalid Docker image reference");
+}
+
+function requireSnapshotRepository(value) {
+  const repositoryUrl = URL.canParse(value) && new URL(value);
+  if (!repositoryUrl || !["http:", "https:"].includes(repositoryUrl.protocol) ||
+      repositoryUrl.username || repositoryUrl.password || repositoryUrl.search || repositoryUrl.hash ||
+      !/^https?:\/\/[A-Za-z0-9._:[\]%-]+(?:\/[A-Za-z0-9._~%-]+)*\/?$/.test(value))
+    throw new Error("Invalid TeX Live snapshot repository");
+  return value;
+}
+
 function safeToken(received) {
   const a = Buffer.from(received ?? "");
   const b = Buffer.from(token);
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function rootlessEnv(extra = {}) {
-  return {
-    ...process.env,
-    HOME: workerHome,
-    XDG_RUNTIME_DIR: runtimeDir,
-    DOCKER_HOST: dockerHost,
-    DOCKER_CONFIG: dockerConfigRoot,
-    ...extra,
-  };
+async function withPrivilegedDocker(task) {
+  // The daemon belongs to the worker. The root client's configuration and
+  // Buildx state must be private, so Docker discovers only system CLI plugins.
+  const stage = await mkdtemp(join(operationsRoot, "docker-client-"));
+  try {
+    return await task({
+      ...process.env,
+      PATH: "/usr/local/bin:/usr/bin:/bin",
+      HOME: stage,
+      XDG_CONFIG_HOME: stage,
+      XDG_RUNTIME_DIR: runtimeDir,
+      DOCKER_HOST: dockerHost,
+      DOCKER_CONFIG: stage,
+      DOCKER_CONTEXT: "",
+      DOCKER_DEFAULT_PLATFORM: "",
+      DOCKER_BUILDKIT: "1",
+      BUILDX_CONFIG: join(stage, "buildx"),
+      BUILDX_BUILDER: "",
+      BUILDKIT_HOST: "",
+      RUNTIME_BUILDX_BUILDER: "",
+    });
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}
+
+function migratedBuildProxyValue(key, value) {
+  if (typeof value !== "string" || !value || value.length > 4096)
+    return null;
+  if (key === "noProxy") {
+    // Host patterns, IPv4/IPv6, optional ports, and CIDR ranges.
+    const entries = value.split(",").map((entry) => entry.trim()).filter(Boolean);
+    return entries.every((entry) =>
+      /^(?:[\w.*-]+|\[[\da-f:.]+\]|[\da-f:.]+)(?::\d{1,5}|\/\d{1,3})?$/i.test(entry))
+      ? entries.join(",") : null;
+  }
+  // Copy proxy endpoints only. User info, paths, queries and fragments can carry credentials.
+  if (/[^ -~]/.test(value)) return null;
+  const endpoint = /^(?:(?:https?|ftp|socks(?:4a?|5h?)?):\/\/)?([\w.-]+|\[[\da-f:.]+\])(?::(\d{1,5}))?\/?$/i.exec(value);
+  if (!endpoint) return null;
+  const [, hostname, port] = endpoint;
+  return URL.canParse(`http://${hostname}${port ? `:${port}` : ""}`) ? value : null;
+}
+
+async function readWorkerDockerProxies(path, source) {
+  try {
+    requireAbsolutePath(path);
+    const info = await stat(path).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (!info) return;
+    if (!info.isFile() || info.size > maxDockerConfigBytes)
+      throw new Error("Docker client config must be a bounded regular file");
+    // Read as the worker even if its config path changes after the stat.
+    const contents = await runCapture("/usr/bin/head", ["-c", String(maxDockerConfigBytes + 1), "--", path], {
+      uid: workerUid, gid: workerGid, env: {}, timeoutMs: 3_000, maxOutputBytes: maxDockerConfigBytes,
+    });
+    return JSON.parse(contents).proxies;
+  } catch {
+    console.warn(`Docker build proxy migration skipped unreadable or invalid ${source}`);
+  }
+}
+
+async function migrateDockerBuildProxies() {
+  const existing = await lstat(dockerBuildProxyPath).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  if (existing) return;
+
+  const managerConfig = join(workerDockerConfig, "config.json");
+  const homeConfig = join(workerHome, ".docker", "config.json");
+  const paths = [["Image Manager Docker config", managerConfig]];
+  if (managerConfig !== homeConfig)
+    paths.push(["worker home Docker config", homeConfig]);
+  const sources = [];
+  for (const [source, path] of paths) {
+    const config = await readWorkerDockerProxies(path, source);
+    // Docker selects an exact daemon scope in place of that file's default.
+    const scope = config && Object.hasOwn(config, dockerHost) ? dockerHost : "default";
+    const settings = config?.[scope];
+    if (settings && typeof settings === "object" && !Array.isArray(settings))
+      sources.push([`${scope}, ${source}`, settings]);
+  }
+  const deployment = parseEnv(await readFile(rendererEnv, "utf8").catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  }));
+  const settings = {};
+  const migrated = [];
+  for (const [key, variable] of Object.entries(dockerBuildProxyKeys)) {
+    const candidates = [
+      ...sources.map(([source, config]) => [source, config[key]]),
+      ["renderer.env", deployment[variable] ?? deployment[variable.toLowerCase()]],
+      ["process environment", process.env[variable] ?? process.env[variable.toLowerCase()]],
+    ];
+    for (const [source, value] of candidates) {
+      if (value === undefined || value === "") continue;
+      const validated = migratedBuildProxyValue(key, value);
+      if (validated === null) {
+        console.warn(`Docker build proxy migration skipped invalid or credentialed ${key} (${source})`);
+        continue;
+      }
+      if (!validated) continue;
+      settings[key] = validated;
+      migrated.push(`${key} (${source})`);
+      break;
+    }
+  }
+  const proxies = Object.keys(settings).length ? { default: settings } : {};
+
+  const parent = dirname(dockerBuildProxyPath);
+  const directory = await lstat(parent);
+  if (!directory.isDirectory() || directory.uid !== 0 || (directory.mode & 0o022))
+    throw new Error("Docker build proxy migration requires a root-owned configuration directory");
+  const stage = await mkdtemp(join(parent, "docker-build-proxies-"));
+  try {
+    const path = join(stage, "config.json");
+    await writeFile(path, `${JSON.stringify({ proxies }, null, 2)}\n`, { mode: 0o600, flag: "wx", flush: true });
+    try {
+      await link(path, dockerBuildProxyPath);
+    } catch (error) {
+      if (error.code === "EEXIST") return;
+      throw error;
+    }
+    await syncDirectory(parent);
+    console.error(`Initialized ${dockerBuildProxyPath}: ${migrated.join(", ") || "no eligible proxy settings"}`);
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}
+
+async function configureDockerBuildProxies(directory) {
+  const file = await open(dockerBuildProxyPath,
+    fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  if (!file) return;
+  let config;
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.uid !== 0 || info.size > maxDockerConfigBytes)
+      throw new Error("Docker build proxy configuration must be a root-owned regular file within the size limit");
+    if (info.mode & 0o077)
+      throw new Error(`Docker build proxy configuration must be private to root. Set permissions to 0600 on ${dockerBuildProxyPath}`);
+    const contents = await file.readFile("utf8");
+    try {
+      config = JSON.parse(contents);
+    } catch {
+      throw new Error("Invalid Docker build proxy configuration JSON");
+    }
+  } finally {
+    await file.close();
+  }
+  const proxies = {};
+  for (const scope of ["default", dockerHost]) {
+    const settings = config?.proxies?.[scope];
+    if (settings === undefined) continue;
+    if (!settings || typeof settings !== "object" || Array.isArray(settings))
+      throw new Error(`Docker build proxy settings for ${scope} must be an object`);
+    proxies[scope] = {};
+    for (const key of Object.keys(dockerBuildProxyKeys)) {
+      if (!Object.hasOwn(settings, key)) continue;
+      const value = settings[key];
+      if (typeof value !== "string")
+        throw new Error(`Docker build proxy setting ${key} must be a string`);
+      proxies[scope][key] = value;
+    }
+  }
+  if (Object.keys(proxies).length)
+    await writeFile(join(directory, "config.json"), JSON.stringify({ proxies }), { mode: 0o600, flag: "wx" });
 }
 
 function fetchWithTimeout(url, init = {}) {
@@ -255,48 +566,11 @@ function fetchWithTimeout(url, init = {}) {
   });
 }
 
-function runCapture(command, args, options = {}) {
-  const { maxOutputBytes = 32 * 1024 * 1024, ...spawnOptions } = options;
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      ...spawnOptions,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    let capturedBytes = 0;
-    let captureError = null;
-    const capture = (target, chunk) => {
-      if (captureError) return target;
-      capturedBytes += chunk.length;
-      if (capturedBytes > maxOutputBytes) {
-        captureError = new Error(
-          `${command} output exceeds the configured capture limit`,
-        );
-        child.kill("SIGKILL");
-        return target;
-      }
-      return target + String(chunk);
-    };
-    child.stdout.on("data", (chunk) => {
-      stdout = capture(stdout, chunk);
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr = capture(stderr, chunk);
-    });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (captureError) return reject(captureError);
-      if (code === 0) resolve(stdout);
-      else reject(new Error(`${command} exited ${code}: ${stderr.trim()}`));
-    });
-  });
-}
-
 async function runLogged(op, command, args, options = {}) {
   await appendLog(op, `$ ${command} ${args.join(" ")}\n`);
   const child = spawn(command, args, {
-    ...options,
+    env: options.env ?? { ...process.env, PATH: "/usr/local/bin:/usr/bin:/bin" },
+    shell: false,
     stdio: ["ignore", "pipe", "pipe"],
   });
   const consume = async (stream) => {
@@ -324,27 +598,28 @@ function dockerRunuserArgs(args) {
     "-u",
     workerUser,
     "--",
-    "env",
+    "/usr/bin/env",
     `HOME=${workerHome}`,
     `XDG_RUNTIME_DIR=${runtimeDir}`,
     `DOCKER_HOST=${dockerHost}`,
-    // Root-run build scripts share registry credentials, but their Buildx
-    // metadata must not make the worker's cleanup client inaccessible.
+    `DOCKER_CONFIG=${process.env.DOCKER_CONFIG ?? join(workerHome, ".docker")}`,
+    // Older root-run builds may have left private metadata in buildx/.
     `BUILDX_CONFIG=${join(workerHome, ".docker", "buildx-worker")}`,
-    "docker",
+    "/usr/bin/docker",
     ...args,
   ];
 }
 
-async function dockerCapture(args) {
+async function dockerCapture(args, trustedEnv, options = {}) {
   return withContainerEngine(() =>
-    runCapture("runuser", dockerRunuserArgs(args)),
+    trustedEnv ? runCapture("/usr/bin/docker", args, { ...options, env: trustedEnv })
+      : runCapture("/usr/sbin/runuser", dockerRunuserArgs(args), options),
   );
 }
 
 async function dockerLogged(op, args) {
   return withContainerEngine(() =>
-    runLogged(op, "runuser", dockerRunuserArgs(args)),
+    runLogged(op, "/usr/sbin/runuser", dockerRunuserArgs(args)),
   );
 }
 
@@ -389,6 +664,14 @@ function operationView(op) {
     startedAt: op.startedAt,
     finishedAt: op.finishedAt ?? null,
     error: op.error ?? null,
+    ...(op.securityUpdate ? { securityUpdate: op.securityUpdate } : {}),
+    ...(op.activeSecurityUpdate ? { activeSecurityUpdate: op.activeSecurityUpdate } : {}),
+    ...(op.securityUpdateOutcomes ? { securityUpdateOutcomes: op.securityUpdateOutcomes } : {}),
+    ...(op.securityActivationTarget ? { securityActivationTarget: op.securityActivationTarget } : {}),
+    ...(op.securityActivationBlocked ? { securityActivationBlocked: true } : {}),
+    ...(op.keptConfiguredRuntime ? { keptConfiguredRuntime: true } : {}),
+    ...(op.securityOverride ? { securityOverride: op.securityOverride } : {}),
+    ...(op.runningAffectedImage ? { runningAffectedImage: op.runningAffectedImage } : {}),
   };
 }
 
@@ -399,7 +682,7 @@ function operationMetaPath(id) {
 async function saveOperation(op) {
   await writeAtomic(
     operationMetaPath(op.id),
-    `${JSON.stringify(operationView(op), null, 2)}\n`,
+    serializeManagerRecord(operationView(op)),
     0o640,
   );
 }
@@ -448,19 +731,20 @@ function rendererImageFromEnv(contents) {
   const assignments = contents.match(/^RENDERER_IMAGE=.*$/gm);
   if (assignments && assignments.length > 1)
     throw new Error("Runtime configuration has duplicate image assignments");
-  return assignments?.[0].slice("RENDERER_IMAGE=".length).trim() ?? "";
+  const image = assignments?.[0].slice("RENDERER_IMAGE=".length).trim();
+  return image ? requireImageReference(image) : "";
 }
 
 async function readActivationJournal() {
   let journal;
   try {
-    journal = JSON.parse(await readFile(activationJournalPath, "utf8"));
+    journal = await readManagerRecord(activationJournalPath);
   } catch (error) {
     if (error?.code === "ENOENT") return null;
     throw error;
   }
   if (
-    journal?.version !== 1 ||
+    ![1, 2].includes(journal?.version) ||
     !/^sha256:[a-f0-9]{64}$/.test(journal?.newImageId ?? "") ||
     !journal.previousState ||
     !journal.nextState ||
@@ -470,7 +754,7 @@ async function readActivationJournal() {
     typeof journal.oldEnv !== "string"
   )
     throw new Error("Image activation journal is invalid");
-  return journal;
+  return restoreActivationJournalRecord(journal);
 }
 
 async function recoverPendingActivation(journal) {
@@ -482,7 +766,40 @@ async function recoverPendingActivation(journal) {
       journal.previousState.current.runtimeImageId !== oldImage)
     throw new Error("Image activation journal does not identify the previous Runtime");
 
-  await dockerCapture(["image", "inspect", oldImage]);
+  const intended = journal.nextState.current;
+  if (configured === journal.newImageId && activationCommitted(journal.operationId, {
+    baseDigest: intended.baseDigest ?? null, runtimeImageId: journal.newImageId,
+  })) {
+    if (!coldRestore) {
+      await restartRendererConsumers(oldImage === emptyRuntimeImage);
+      await verifyRendererConsumers(configured);
+    }
+    await recoverInterruptedOperation();
+    await clearActivationJournal();
+    return;
+  }
+
+  if (oldImage === emptyRuntimeImage) {
+    // The placeholder cannot be restored as a Runtime. If publication already
+    // happened, its gate ran before the env rename. Otherwise leave the
+    // placeholder in place and let the next attempt verify again.
+    if (configured === journal.newImageId) {
+      await dockerCapture(["image", "inspect", requireImageReference(configured)]);
+      await writeInventory(await collectInventory(configured, intended.engineCapabilities), configured);
+      state = { ...journal.nextState, securityCatalog: state.securityCatalog };
+      recordSecurityDecision(state);
+      await persistState();
+      if (!coldRestore) {
+        await restartRendererConsumers(true);
+        await verifyRendererConsumers(configured);
+      }
+    }
+    await recoverInterruptedOperation();
+    await clearActivationJournal();
+    return;
+  }
+
+  await dockerCapture(["image", "inspect", requireImageReference(oldImage)]);
   const inventory = await collectInventory(
     oldImage, journal.previousState.current?.engineCapabilities,
   );
@@ -496,12 +813,23 @@ async function recoverPendingActivation(journal) {
     // A prior recovery can stop after the env rename but before directory sync.
     await syncParent(rendererEnv);
   }
-  await writeInventory(inventory);
+  await writeInventory(inventory, oldImage);
   // Even if renderer.env already contains the old image, a crash may have
   // interrupted the previous restore before live consumers were restarted.
-  await restartRendererConsumers();
-  await verifyRendererConsumers(oldImage);
-  state = journal.previousState;
+  if (!coldRestore) {
+    await restartRendererConsumers();
+    await verifyRendererConsumers(oldImage);
+  }
+  // Head confirmation can revoke the checkpoint after the journal is written.
+  // Roll back the Runtime without reviving an older checkpoint authorization.
+  const retry = state.securityRetry;
+  state = {
+    ...journal.previousState,
+    securityCatalog: state.securityCatalog,
+    ...(retry && retry.baseDigest === journal.previousState.current?.baseDigest
+      ? { securityRetry: retry } : {}),
+  };
+  if (state.securityCatalog) recordSecurityDecision(state);
   await restoreImageUpdateState(journal.operationId);
   await recoverInterruptedOperation(journal.operationId);
   await clearActivationJournal();
@@ -517,10 +845,22 @@ async function recoverInterruptedOperation(restoredOperationId = null) {
     return;
   }
   if (!op || (op.status !== "running" && restoredOperationId !== op.id)) return;
+  const committed = restoredOperationId !== op.id &&
+    activationCommitted(op.id, op.securityActivationTarget);
   op.status = "failed";
   op.error = restoredOperationId === op.id
     ? "Image activation was interrupted; the previous Runtime was restored"
     : "Image manager restarted while this operation was running";
+  if (op.securityUpdateOutcomes) {
+    for (const phase of Object.keys(op.securityUpdateOutcomes)) {
+      const outcome = op.securityUpdateOutcomes[phase];
+      if (outcome === "running" || (phase === "activation" && outcome === "succeeded")) {
+        op.securityUpdateOutcomes[phase] =
+          phase === "activation" && committed ? "succeeded" : "interrupted";
+      }
+    }
+  }
+  await auditAffectedRuntime(op);
   op.finishedAt = new Date().toISOString();
   await saveOperation(op);
   state.lastApplyError = op.error;
@@ -565,9 +905,40 @@ async function finishOperationFailed(op, error) {
   });
 }
 
+async function acquireImageMutation() {
+  let lock;
+  try {
+    lock = await acquireMutationLock();
+    // An offline restore can have changed the checkpoint or Runtime since
+    // this listener started. Never write the listener's cached copy back.
+    state = await loadState();
+    if (await readActivationJournal()) {
+      activationRecoveryPending = true;
+      throw httpError(503, "IMAGE_MANAGER_QUIESCING", "An interrupted Runtime activation requires recovery");
+    }
+    await recoverInterruptedOperation();
+    await seedCurrentRuntimeIfNeeded();
+    return lock;
+  } catch (error) {
+    await lock?.release();
+    if (error?.code === "MUTATION_LOCK_BUSY")
+      throw httpError(409, "MUTATION_LOCK_BUSY", error.message);
+    throw error;
+  }
+}
+
+async function withImageMutation(task) {
+  const lock = await acquireImageMutation();
+  try {
+    return await task();
+  } finally {
+    await lock.release();
+  }
+}
+
 async function startOperation(type, task) {
   return serializeMutation(async () => {
-    if (quiescing) {
+    if (quiescing || activationRecoveryPending) {
       throw httpError(
         503,
         "IMAGE_MANAGER_QUIESCING",
@@ -581,15 +952,7 @@ async function startOperation(type, task) {
         "Another image operation is already running",
       );
     }
-    let mutationLock;
-    try {
-      mutationLock = await acquireMutationLock();
-    } catch (error) {
-      if (error?.code === "MUTATION_LOCK_BUSY") {
-        throw httpError(409, "MUTATION_LOCK_BUSY", error.message);
-      }
-      throw error;
-    }
+    const mutationLock = await acquireImageMutation();
     const id = `imgop_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
     const op = {
       id,
@@ -687,6 +1050,7 @@ function validateSelector(value) {
 }
 
 function selectorReference(selector) {
+  selector = validateSelector(selector);
   if (selector.mode === "latest") return `${imageRepository}:latest`;
   if (selector.mode === "date") return `${imageRepository}:${selector.value}`;
   if (selector.mode === "weekly" || selector.mode === "monthly")
@@ -694,30 +1058,37 @@ function selectorReference(selector) {
   return `${imageRepository}@${selector.value}`;
 }
 
-function snapshotDateFromRepository(repository) {
-  const match = /tlnet-archive\/(\d{4})\/(\d{2})\/(\d{2})\/tlnet/.exec(
-    repository ?? "",
-  );
-  return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
-}
-
 async function resolveSnapshot(requested, op) {
+  if (requested !== "latest" && !validDate(requested))
+    throw new Error("Invalid TeX Live snapshot date");
+  if (process.env.TEXLIVE_ARCHIVE_ROOT)
+    requireSnapshotRepository(process.env.TEXLIVE_ARCHIVE_ROOT);
   const output = await runCapture(
-    "sh",
-    [join(repoRoot, "deploy/scripts/resolve-texlive-snapshot.sh"), requested],
-    { env: process.env },
+    "/bin/sh",
+    [deploymentScript("resolve-texlive-snapshot.sh"), requested],
+    { env: { ...process.env, PATH: "/usr/local/bin:/usr/bin:/bin" } },
   );
   if (op) await appendLog(op, output);
-  return Object.fromEntries(
+  const snapshot = Object.fromEntries(
     output
       .trim()
       .split(/\r?\n/)
       .map((line) => line.split(/=(.*)/s).slice(0, 2)),
   );
+  requireSnapshotRepository(snapshot.repository);
+  if (!/^[a-f0-9]{128}$/.test(snapshot.installer_sha512 ?? ""))
+    throw new Error("Invalid TeX Live snapshot installer checksum");
+  return snapshot;
 }
 
 async function pullOrRebuildBase(op, selector, rebuildIfMissing) {
-  const ref = selectorReference(selector);
+  let ref = selectorReference(selector);
+  if (["weekly", "monthly"].includes(selector.mode)) {
+    const tag = `${selector.mode}-${selector.value}`;
+    const pinned = await publishedUpdateCandidate(tag);
+    if (!pinned) throw new Error(`No published Base is available for ${tag}`);
+    ref = selectorReference({ mode: "digest", value: pinned.digest });
+  }
   try {
     await dockerLogged(op, ["pull", ref]);
     return inspectBase(ref);
@@ -759,15 +1130,7 @@ async function pullOrRebuildBase(op, selector, rebuildIfMissing) {
   }
 }
 
-async function inspectBase(ref) {
-  const raw = await dockerCapture([
-    "image",
-    "inspect",
-    ref,
-    "--format",
-    "{{json .}}",
-  ]);
-  const info = JSON.parse(raw);
+function baseRepositoryLabel(info) {
   const labels = info.Config?.Labels ?? {};
   const repository = labels["jp.n624.latex-renderer.texlive.repository"];
   const profileKind = labels["jp.n624.latex-renderer.texlive.profile-kind"];
@@ -782,26 +1145,18 @@ async function inspectBase(ref) {
       "Selected image is not a validated renderer-free language-neutral latex-renderer TeX Live base",
     );
   }
-  const digestReference = ref.startsWith(`${imageRepository}@`);
-  const matchingDigest = Array.isArray(info.RepoDigests)
-    ? info.RepoDigests.find((item) =>
-        digestReference ? item === ref : item.startsWith(`${imageRepository}@`),
-      )
-    : undefined;
-  if (digestReference && !matchingDigest)
-    throw new Error("Pulled Base does not match the requested registry digest");
-  const digest = matchingDigest?.split("@")[1] ?? info.Id;
-  // A tag is only a discovery selector. Carry the registry's
-  // digest-qualified reference into every subsequent build so a later tag
-  // mutation cannot change the Base used by the derived Runtime. Locally
-  // built Bases have no RepoDigest and are addressed by their image ID.
-  return {
-    ref: matchingDigest ?? info.Id,
-    imageId: info.Id,
-    digest,
-    repository,
-    snapshotDate: snapshotDateFromRepository(repository),
-  };
+  return repository;
+}
+
+async function inspectBase(ref, { localConfig } = {}) {
+  const info = await inspectRuntimeImage(ref);
+  const requestedDigest = ref.startsWith(`${imageRepository}@`) ? ref.split("@")[1] : undefined;
+  const localBuild = localConfig === info.Id;
+  const base = await resolveManagedBase(info.Id, localBuild ? {
+    imageId: info.Id, ref: info.Id, digest: info.Id, localBuild, nativeDigests: [localConfig],
+  } : undefined, { requestedDigest });
+  if (base.localMissing) throw new Error("Selected Base is unavailable by immutable image ID");
+  return base;
 }
 
 async function rebuildDatedBase(op, date) {
@@ -810,30 +1165,36 @@ async function rebuildDatedBase(op, date) {
   const context = join(work, "renderer");
   try {
     await cp(join(repoRoot, "renderer"), context, { recursive: true });
-    await runLogged(op, "sh", [
-      join(repoRoot, "deploy/scripts/generate-texlive-profile.sh"),
+    await runLogged(op, "/bin/sh", [
+      deploymentScript("generate-texlive-profile.sh"),
       snapshot.repository,
       join(context, "texlive.profile"),
     ]);
-    await runLogged(op, "chmod", ["-R", "a+rX", work]);
+    await runLogged(op, "/usr/bin/chmod", ["-R", "a+rX", work]);
     const tag = `latex-renderer:base-${date}-local`;
-    await dockerLogged(op, [
-      "build",
-      "--no-cache",
-      "--pull",
-      "--file",
-      join(context, "Dockerfile.base"),
-      "--build-arg",
-      `TEXLIVE_REPOSITORY=${snapshot.repository}`,
-      "--build-arg",
-      `TEXLIVE_INSTALLER_SHA512=${snapshot.installer_sha512}`,
-      "--build-arg",
-      "TEXLIVE_PROFILE_KIND=language-neutral-maximal",
-      "--tag",
-      tag,
-      context,
-    ]);
-    return inspectBase(tag);
+    const metadata = join(work, "metadata.json");
+    await withPrivilegedDocker(async (env) => {
+      await configureDockerBuildProxies(env.DOCKER_CONFIG);
+      await withContainerEngine(() => runLogged(op, "/usr/bin/docker", [
+        "build",
+        "--metadata-file", metadata,
+        "--no-cache",
+        "--pull",
+        "--file",
+        join(context, "Dockerfile.base"),
+        "--build-arg",
+        `TEXLIVE_REPOSITORY=${snapshot.repository}`,
+        "--build-arg",
+        `TEXLIVE_INSTALLER_SHA512=${snapshot.installer_sha512}`,
+        "--build-arg",
+        "TEXLIVE_PROFILE_KIND=language-neutral-maximal",
+        "--tag",
+        tag,
+        context,
+      ], { env }));
+    });
+    const built = JSON.parse(await readFile(metadata, "utf8"));
+    return inspectBase(tag, { localConfig: built["containerimage.config.digest"] });
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -845,7 +1206,7 @@ async function installedLanguageCollections(ref) {
     "--rm",
     "--entrypoint",
     "/bin/sh",
-    ref,
+    requireImageReference(ref),
     "-c",
     "tlmgr info --only-installed --data name 2>/dev/null | sed 's/^name: //' | grep '^collection-lang' || true",
   ]);
@@ -862,54 +1223,114 @@ async function legacyLanguageMigrationRequested() {
   }
 }
 
+function verifiedBaseFields(base) {
+  return {
+    baseRef: base.ref,
+    baseDigest: base.digest,
+    baseRepoDigests: base.digests,
+    baseNativeDigests: base.nativeDigests,
+    baseNativePlatform: base.nativePlatform,
+    baseLocalBuild: base.localBuild,
+    baseImageId: base.imageId,
+    snapshotDate: base.snapshotDate,
+  };
+}
+
+async function inspectDockerImage(reference, trustedEnv, options) {
+  return JSON.parse(await dockerCapture([
+    "image", "inspect", requireImageReference(reference), "--format", "{{json .}}",
+  ], trustedEnv, options));
+}
+
+async function inspectRuntimeImage(reference, trustedEnv, options) {
+  const info = await inspectDockerImage(reference, trustedEnv, options);
+  if (!/^sha256:[a-f0-9]{64}$/.test(info.Id ?? "") ||
+      (reference.startsWith("sha256:") && info.Id !== reference))
+    throw new Error("Could not verify the immutable Runtime image ID");
+  return info;
+}
+
+async function inspectInstalledRuntime(reference, saved) {
+  const info = await inspectRuntimeImage(reference);
+  const labels = info.Config?.Labels ?? {};
+  const baseId = labels["jp.n624.latex-renderer.base-image-id"];
+  const repository = labels["jp.n624.latex-renderer.texlive.repository"];
+  const managed = labels["jp.n624.latex-renderer.runtime-kind"] === "managed-local-v1" &&
+    /^sha256:[a-f0-9]{64}$/.test(baseId ?? "");
+  const snapshotDate = snapshotDateFromRepository(repository);
+  if ((saved?.imageId && saved.imageId !== baseId) ||
+      (saved?.snapshotDate && saved.snapshotDate !== snapshotDate))
+    throw new Error("Runtime labels do not match the saved Base");
+  const identity = managed ? await resolveManagedBase(baseId, { ...saved, snapshotDate }) : null;
+  const base = identity && !identity.localMissing ? identity : null;
+  if (base && base.repository !== repository)
+    throw new Error("Runtime labels do not match the local Base");
+  return { info, labels, base, identity, baseId: managed ? baseId : null, snapshotDate };
+}
+
 async function seedCurrentRuntimeIfNeeded() {
-  if (state.current) return;
-  let contents;
-  try {
-    contents = await readFile(rendererEnv, "utf8");
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
-    return;
-  }
+  const seeded = state.current;
+  if (seeded && !seeded.legacy && !state.pendingInitialRuntime) return;
+  const contents = await readFile(rendererEnv, "utf8").catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  });
   const configured = rendererImageFromEnv(contents);
-  if (!configured) return;
+  if (!configured || configured === emptyRuntimeImage) return;
 
   try {
-    const raw = await dockerCapture([
-      "image",
-      "inspect",
-      configured,
-      "--format",
-      "{{json .}}",
-    ]);
-    const info = JSON.parse(raw);
-    const labels = info.Config?.Labels ?? {};
-    const repository =
-      labels["jp.n624.latex-renderer.texlive.repository"] ?? null;
-    const snapshotDate = snapshotDateFromRepository(repository);
-    const languages = await installedLanguageCollections(info.Id);
+    const pending = initialPreparationFor(configured);
+    const inspected = await inspectInstalledRuntime(configured, recordedBase(pending ?? seeded));
+    const { info, labels, base, snapshotDate } = inspected;
+    const prepared = matchingInitialPreparation(configured, inspected);
+    if (!prepared && seeded && (!seeded.legacy || seeded.runtimeImageId !== info.Id || !base)) return;
+    const installed = prepared?.runtime.effectiveLanguageCollections ?? await installedLanguageCollections(info.Id);
     const migrateLanguages = await legacyLanguageMigrationRequested();
-    state.current = {
-      selector: snapshotDate ? { mode: "date", value: snapshotDate } : null,
-      baseRef: null,
-      baseDigest: null,
-      baseImageId: null,
-      runtimeRef: configured,
+    const languages = prepared?.runtime.languages ?? (base ? validateLanguages(
+      (labels["jp.n624.latex-renderer.languages"] ?? "").split(",").filter(Boolean),
+    ) : installed);
+    const next = cloneState();
+    next.current = {
+      ...seeded,
+      selector: seeded?.selector ?? (snapshotDate ? { mode: "date", value: snapshotDate } : null),
+      ...(base ? verifiedBaseFields(base) : { baseRef: null, baseDigest: null, baseImageId: inspected.baseId, snapshotDate }),
+      runtimeRef: info.Id,
       runtimeImageId: info.Id,
-      snapshotDate,
       languages,
-      effectiveLanguageCollections: languages,
+      effectiveLanguageCollections: installed,
       appliedAt: null,
-      legacy: true,
+      legacy: !prepared && !base,
+      ...(base ? {
+        rendererRuntimeFingerprint: labels["jp.n624.latex-renderer.renderer-runtime-fingerprint"],
+        runtimeIdentity: labels["jp.n624.latex-renderer.runtime-identity"],
+        runtimeSource: "local-build",
+        runtimePackageRef: null,
+      } : {}),
+      ...prepared?.runtime,
     };
+    const adopted = prepared?.base ?? inspected.identity ?? recordedBase(next.current);
+    const source = prepared && await refreshInitialSource(prepared);
+    if (prepared) Object.assign(next.current, verifiedBaseFields(adopted));
+    const observation = decideReplacement(adopted, null, replacementCheckpoint());
+    const verdict = prepared && initialPublicationDecision(source, adopted, prepared.runtime);
+    recordSecurityDecision(next, observation);
+    if (verdict?.reason) {
+      next.securityReplacementWarning = {
+        runtimeImageId: info.Id, checkpointDigest: replacementCheckpoint()?.digest, message: verdict.reason,
+      };
+    }
+    if (verdict?.reason || observation.unresolved.length || observation.warnings.source.affected.length)
+      next.securityRetry = nextSecurityRetry(next);
+    delete next.pendingInitialRuntime;
+    delete next.initialRuntimeRecovery;
     const initialPolicy = installedImageUpdatePolicy(parseEnv(contents));
     if (
       (migrateLanguages || initialPolicy) &&
-      (state.desired.languages?.length ?? 0) === 0
+      (next.desired.languages?.length ?? 0) === 0
     ) {
-      state.desired.languages = [...languages];
+      next.desired.languages = [...languages];
     }
-    await persistState();
+    await persistState(next, () => { state = next; });
     if (migrateLanguages) await rm(legacyMigrationMarker, { force: true });
   } catch (error) {
     console.warn(
@@ -921,73 +1342,57 @@ async function seedCurrentRuntimeIfNeeded() {
   }
 }
 
-async function buildRuntime(op, base, languages) {
-  const rendererFingerprint = await rendererRuntimeFingerprint(
-    join(repoRoot, "renderer"),
-  );
-  const identity = runtimeIdentity({
-    baseImageId: base.imageId,
-    rendererFingerprint,
-    languages,
-    snapshotDate: base.snapshotDate,
+async function buildRuntime(op, base, languages, expected, requireBuildProof) {
+  const tag = `latex-renderer:${expected.tag}`;
+  return withPrivilegedDocker(async (trustedEnv) => {
+    const metadataFile = join(trustedEnv.DOCKER_CONFIG, "build-metadata.json");
+    const buildRef = requireBuildProof ? await verifyFixBase(op, base, trustedEnv) : base.buildRef;
+    const originalBase = await inspectRuntimeImage(base.imageId, trustedEnv);
+    await configureDockerBuildProxies(trustedEnv.DOCKER_CONFIG);
+    await runLogged(
+      op,
+      "/bin/sh",
+      [
+        deploymentScript("build-language-runtime.sh"),
+        requireImageReference(buildRef),
+        requireSnapshotRepository(base.repository),
+        tag,
+        ...validateLanguages(languages),
+      ],
+      { env: {
+        ...trustedEnv,
+        ...(requireBuildProof ? { RUNTIME_NO_CACHE: "true" } : {}),
+        RUNTIME_BUILD_METADATA_FILE: metadataFile,
+        RUNTIME_EXPECTED_BASE_ID: base.imageId,
+      } },
+    );
+    const metadata = JSON.parse(await readFile(metadataFile, "utf8"));
+    // BuildKit records both content identities. The image store determines
+    // which one can address the loaded Runtime.
+    const ids = [metadata["containerimage.digest"], metadata["containerimage.config.digest"]]
+      .filter((id) => /^sha256:[a-f0-9]{64}$/.test(id ?? ""));
+    if (!ids.length)
+      throw new Error("Build did not return an immutable Runtime ID");
+    const built = await inspectRuntimeImage(ids[0], trustedEnv).catch((error) => {
+      if (ids.length < 2 || ids[0] === ids[1]) throw error;
+      return inspectRuntimeImage(ids[1], trustedEnv);
+    });
+    const baseLayers = originalBase.RootFS?.Layers;
+    const runtimeLayers = built.RootFS?.Layers;
+    if (!baseLayers?.length || !runtimeLayers ||
+        runtimeLayers.length <= baseLayers.length ||
+        !baseLayers.every((layer, i) => runtimeLayers[i] === layer))
+      throw new Error("Built Runtime layers do not extend the selected Base");
+    const runtime = await inspectRuntimeCandidate(built.Id, expected, trustedEnv);
+    if (requireBuildProof) runtime.runtimeBuildProof = {
+      version: 1, runtimeImageId: built.Id, baseImageId: base.imageId, baseDigest: base.digest,
+    };
+    return runtime;
   });
-  const tag = `latex-renderer:${identity.tag}`;
-  await runLogged(
-    op,
-    "sh",
-    [
-      join(repoRoot, "deploy/scripts/build-language-runtime.sh"),
-      base.ref,
-      base.repository,
-      tag,
-      ...languages,
-    ],
-    { env: rootlessEnv() },
-  );
-  const imageId = (
-    await dockerCapture(["image", "inspect", tag, "--format", "{{.Id}}"])
-  ).trim();
-  const installed = await installedLanguageCollections(tag);
-  const missing = languages.filter((language) => !installed.includes(language));
-  if (missing.length > 0) {
-    throw new Error(
-      `Selected language collections were not installed: ${missing.join(",")}`,
-    );
-  }
-  const builtRendererFingerprint = (
-    await dockerCapture([
-      "image",
-      "inspect",
-      tag,
-      "--format",
-      '{{index .Config.Labels "jp.n624.latex-renderer.renderer-runtime-fingerprint"}}',
-    ])
-  ).trim();
-  if (builtRendererFingerprint !== rendererFingerprint) {
-    throw new Error(
-      "Derived runtime is missing the current renderer runtime fingerprint",
-    );
-  }
-  return {
-    ref: tag,
-    imageId,
-    rendererFingerprint,
-    effectiveLanguages: installed,
-    identity: identity.digest,
-    source: "local-build",
-    packageRef: null,
-  };
 }
 
-async function inspectRuntimeCandidate(ref, expected) {
-  const raw = await dockerCapture([
-    "image",
-    "inspect",
-    ref,
-    "--format",
-    "{{json .}}",
-  ]);
-  const info = JSON.parse(raw);
+async function inspectRuntimeCandidate(ref, expected, trustedEnv) {
+  const info = await inspectRuntimeImage(ref, trustedEnv);
   const labels = info.Config?.Labels ?? {};
   const languages = validateLanguages(
     String(labels["jp.n624.latex-renderer.languages"] ?? "")
@@ -1026,7 +1431,7 @@ async function inspectRuntimeCandidate(ref, expected) {
   };
 }
 
-async function acquireRuntime(op, base, languages) {
+async function acquireRuntime(op, base, languages, requireBuildProof = false) {
   const expected = runtimeIdentity({
     baseImageId: base.imageId,
     rendererFingerprint: await rendererRuntimeFingerprint(
@@ -1038,6 +1443,11 @@ async function acquireRuntime(op, base, languages) {
   const localRef = `latex-renderer:${expected.tag}`;
   try {
     const runtime = await inspectRuntimeCandidate(localRef, expected);
+    const record = [state.current, state.previous, state.pendingInitialRuntime].find(
+      (entry) => entry?.runtimeImageId === runtime.imageId && hasTrustedRuntimeBuildProof(entry, base),
+    );
+    if (requireBuildProof && !record) throw new Error("Runtime has no protected build record");
+    if (record) runtime.runtimeBuildProof = record.runtimeBuildProof;
     await appendLog(
       op,
       `Reusing the verified local TeX Runtime for ${base.snapshotDate ?? "the selected Base"} with ${expected.languages.length} optional language collection(s).\n`,
@@ -1051,18 +1461,18 @@ async function acquireRuntime(op, base, languages) {
     op,
     `Building a local TeX Runtime from the verified ${base.snapshotDate ?? "selected"} Base with ${expected.languages.length} optional language collection(s).\n`,
   );
-  return buildRuntime(op, base, languages);
+  return buildRuntime(op, base, languages, expected, requireBuildProof);
 }
 
 async function validateRuntime(op, runtimeRef) {
-  await runLogged(
+  await withPrivilegedDocker((env) => runLogged(
     op,
-    "sh",
-    [join(repoRoot, "deploy/scripts/smoke-test-renderer-basic.sh"), runtimeRef],
-    { env: rootlessEnv() },
-  );
+    "/bin/sh",
+    [deploymentScript("smoke-test-renderer-basic.sh"), requireImageReference(runtimeRef)],
+    { env },
+  ));
   const info = JSON.parse(
-    await dockerCapture(["image", "inspect", runtimeRef]),
+    await dockerCapture(["image", "inspect", requireImageReference(runtimeRef)]),
   )[0];
   const labels = info?.Config?.Labels ?? {};
   if (labels["jp.n624.latex-renderer.engine-entrypoint"] !== "1") return null;
@@ -1071,16 +1481,16 @@ async function validateRuntime(op, runtimeRef) {
   const japanese = (labels["jp.n624.latex-renderer.languages"] ?? "")
     .split(",")
     .includes("collection-langjapanese");
-  await runLogged(
+  await withPrivilegedDocker((env) => runLogged(
     op,
-    "sh",
+    "/bin/sh",
     [
-      join(repoRoot, "deploy/scripts/smoke-test-renderer-engines.sh"),
+      deploymentScript("smoke-test-renderer-engines.sh"),
       info.Id,
       japanese ? "japanese" : "standard",
     ],
-    { env: rootlessEnv() },
-  );
+    { env },
+  ));
   const engines = ["lualatex", "pdflatex", "xelatex"];
   if (japanese) engines.push("uplatex", "platex");
   return {
@@ -1104,7 +1514,7 @@ async function collectInventory(runtimeRef, engineCapabilities = null) {
     "--read-only",
     "--entrypoint",
     "/bin/sh",
-    runtimeRef,
+    requireImageReference(runtimeRef),
     "-c",
     "{ tlmgr info --only-installed --data name 2>/dev/null | sed 's/^name: //' | sed '/^$/d'; find /opt/texlive/2026/texmf-dist/tex -type f \\( -name '*.sty' -o -name '*.cls' -o -name '*.tex' -o -name '*.lua' -o -name '*.bst' \\) -printf '%f\\n' | sed 's/\\.[^.]*$//'; } | LC_ALL=C sort -fu",
   ]);
@@ -1116,14 +1526,14 @@ async function collectInventory(runtimeRef, engineCapabilities = null) {
     "--read-only",
     "--entrypoint",
     "/bin/sh",
-    runtimeRef,
+    requireImageReference(runtimeRef),
     "-c",
     "{ fc-list --format '%{family}\\n'; find /opt/texlive/2026/texmf-dist/fonts -type f \\( -name '*.otf' -o -name '*.ttf' \\) -print0 | xargs -0 -r fc-scan --format '%{family}\\n'; } | tr ',' '\\n' | sed '/^[[:space:]]*$/d' | LC_ALL=C sort -fu",
   ]);
   if (!packages.trim() || !fonts.trim())
     throw new Error("Renderer environment inventory generation failed");
   const documentRequirements = await collectDocumentRequirementsInventory(
-    engineCapabilities?.runtimeImage ?? runtimeRef,
+    requireImageReference(engineCapabilities?.runtimeImage ?? runtimeRef),
     dockerCapture,
   ).catch((error) => {
     console.warn(
@@ -1141,7 +1551,7 @@ async function collectInventory(runtimeRef, engineCapabilities = null) {
 
 async function readInventorySnapshot() {
   const result = {};
-  for (const name of ["packages", "fonts"]) {
+  for (const name of ["packages", "fonts", "runtime-image"]) {
     try {
       result[name] = await readFile(
         join(environmentRoot, `${name}.txt`),
@@ -1169,7 +1579,7 @@ async function readInventorySnapshot() {
   return result;
 }
 
-async function writeInventory(inventory) {
+async function writeInventory(inventory, imageId) {
   await writeAtomic(
     join(environmentRoot, "packages.txt"),
     inventory.packages,
@@ -1190,12 +1600,13 @@ async function writeInventory(inventory) {
       JSON.stringify(inventory.engineCapabilities) + "\n",
       0o640,
     );
+  if (imageId) await writeAtomic(join(environmentRoot, "runtime-image.txt"), `${imageId}\n`, 0o640);
 }
 
 async function restoreInventory(snapshot) {
-  for (const name of ["packages", "fonts"]) {
+  for (const name of ["packages", "fonts", "runtime-image"]) {
     const path = join(environmentRoot, `${name}.txt`);
-    if (snapshot[name] === null) await rm(path, { force: true });
+    if (snapshot[name] == null) await rm(path, { force: true });
     else await writeAtomic(path, snapshot[name], 0o640);
   }
   const requirementsPath = join(environmentRoot, "document-requirements.json");
@@ -1216,9 +1627,12 @@ function rendererEnvWithImage(contents, imageId) {
     : `${contents.replace(/\s*$/, "")}\n${line}\n`;
 }
 
-async function restartRendererConsumers() {
+const runtimeHttpConsumers = ["internal-api", "admin-api", "remote-mcp"]
+  .map((name) => `latex-renderer-${name}.service`);
+
+async function restartRendererConsumers(firstActivation = false) {
   const gateway = "latex-renderer-standalone-gateway.service";
-  const restoreGateway = await runCapture("systemctl", [
+  const restoreGateway = await runCapture("/usr/bin/systemctl", [
     "is-enabled",
     "--quiet",
     gateway,
@@ -1226,18 +1640,14 @@ async function restartRendererConsumers() {
     () => true,
     () => false,
   );
-  await runCapture("systemctl", ["restart", "latex-renderer-worker.service"]);
-  for (const unit of [
-    "latex-renderer-internal-api.service",
-    "latex-renderer-admin-api.service",
-    "latex-renderer-remote-mcp.service",
-  ])
-    controlService("try-restart", unit);
+  await runCapture("/usr/bin/systemctl", ["restart", "latex-renderer-worker.service"]);
+  for (const unit of runtimeHttpConsumers)
+    controlService(firstActivation ? "restart" : "try-restart", unit);
   // Requires=Internal API stops this dependent during a restart; try-restart
   // cannot bring back a unit already stopped by that dependency transition.
   if (restoreGateway) {
-    await runCapture("systemctl", ["start", gateway]);
-    await runCapture("systemctl", ["is-active", "--quiet", gateway]);
+    await runCapture("/usr/bin/systemctl", ["start", gateway]);
+    await runCapture("/usr/bin/systemctl", ["is-active", "--quiet", gateway]);
   }
 }
 
@@ -1254,7 +1664,7 @@ async function verifyRendererConsumers(expectedImage) {
         ready = false;
         continue;
       }
-      const pid = (await runCapture("systemctl", [
+      const pid = (await runCapture("/usr/bin/systemctl", [
         "show", "--property=MainPID", "--value", unit,
       ])).trim();
       if (!/^[1-9][0-9]*$/.test(pid)) {
@@ -1284,14 +1694,14 @@ async function verifyRendererConsumers(expectedImage) {
   }
 }
 
-async function restoreInterruptedActivation(journal) {
+async function restoreInterruptedActivation() {
   // Consumers are ordered after this unit in classic installations. The
   // HTTP listener is available during ExecStartPost, so wait for systemd to
   // finish that phase before requesting a blocking consumer restart.
   if (process.env.NOTIFY_SOCKET !== undefined) {
     const deadline = Date.now() + 60_000;
     for (;;) {
-      const active = (await runCapture("systemctl", [
+      const active = (await runCapture("/usr/bin/systemctl", [
         "show", "--property=ActiveState", "--value",
         "latex-renderer-image-manager.service",
       ])).trim();
@@ -1303,15 +1713,64 @@ async function restoreInterruptedActivation(journal) {
   }
   const lock = await acquireMutationLock();
   try {
-    await recoverPendingActivation(journal);
+    state = await loadState();
+    const pending = await readActivationJournal();
+    if (pending) {
+      await recoverPendingActivation(pending);
+      console.log(JSON.stringify({
+        event: "image_manager.activation_restored", operationId: pending.operationId,
+      }));
+    } else {
+      await syncParent(activationJournalPath);
+    }
+    activationRecoveryPending = false;
   } finally {
     await lock.release();
   }
-  quiescing = false;
   lastOperationCompleted = Date.now();
-  console.log(JSON.stringify({
-    event: "image_manager.activation_restored", operationId: journal.operationId,
-  }));
+}
+
+async function retryActivationRecovery() {
+  if (quiescing || activeOperationId) return;
+  if (!activationRecoveryPending) {
+    const pending = await lstat(activationJournalPath).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (!pending) return;
+    activationRecoveryPending = true;
+  }
+  await serializeMutation(async () => {
+    if (!activationRecoveryPending || quiescing || activeOperationId) return;
+    await restoreInterruptedActivation();
+  });
+}
+
+async function monitorRuntimeRecovery() {
+  try {
+    await retryActivationRecovery();
+  } catch (error) {
+    if (error.code !== "MUTATION_LOCK_BUSY") console.error(JSON.stringify({
+      event: "image_manager.activation_recovery_required",
+      message: error instanceof Error ? error.message : String(error),
+    }));
+  }
+  if (state.securityDowngradePause && !activeOperationId && !quiescing && !activationRecoveryPending) {
+    // Deployment enables the timer after starting the Runtime consumers.
+    // A deployment preserving its Runtime holds the mutation lock until it ends.
+    const refreshEnabled = await runCapture("/usr/bin/systemctl", [
+      "is-active", "--quiet", "latex-renderer-image-refresh.timer",
+    ]).then(() => true, () => false);
+    if (refreshEnabled) {
+      try {
+        await startOperation("refresh", resumeSecurityAfterDowngrade);
+      } catch (error) {
+        if (!["MUTATION_LOCK_BUSY", "IMAGE_OPERATION_ACTIVE", "IMAGE_MANAGER_QUIESCING"].includes(error.code))
+          console.error(`Unable to start the TeX security recheck after application recovery: ${error.message}`);
+      }
+    }
+  }
+  globalThis.setTimeout(() => { void monitorRuntimeRecovery(); }, 5_000).unref();
 }
 
 async function restoreActivation(snapshot) {
@@ -1325,10 +1784,16 @@ async function restoreActivation(snapshot) {
       `renderer.env: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  if (snapshot.envChanged && envRestored) {
+  if (!coldRestore && snapshot.envChanged && envRestored) {
     try {
-      await restartRendererConsumers();
-      await verifyRendererConsumers(rendererImageFromEnv(snapshot.oldEnv));
+      const oldImage = rendererImageFromEnv(snapshot.oldEnv);
+      if (oldImage === emptyRuntimeImage) {
+        for (const unit of [...runtimeHttpConsumers, "latex-renderer-worker.service"])
+          controlService("stop", unit);
+      } else {
+        await restartRendererConsumers();
+        await verifyRendererConsumers(oldImage);
+      }
     } catch (error) {
       failures.push(
         `service restart: ${error instanceof Error ? error.message : String(error)}`,
@@ -1352,14 +1817,58 @@ async function activateAndPersistState(
   imageId,
   inventory,
   context,
+  confirmActivation,
 ) {
-  await dockerCapture(["image", "inspect", imageId]);
+  nextState.current.activationOperationId = op.id;
+  retainRetiredBases(previousState, nextState);
+  const decision = decideReplacement(recordedBase(nextState.current), null, replacementCheckpoint(nextState));
+  recordSecurityDecision(nextState, decision);
+  delete nextState.securityReplacementWarning;
+  if (decision.warnings.source.affected.length || decision.unresolved.length) {
+    if (!nextState.securityRetry || nextState.securityRetry.baseDigest !== nextState.current.baseDigest)
+      nextState.securityRetry = nextSecurityRetry(nextState);
+  } else {
+    delete nextState.securityRetry;
+  }
+  if (op.securityUpdate) {
+    op.securityActivationTarget = {
+      baseDigest: nextState.current.baseDigest ?? null,
+      runtimeImageId: imageId,
+    };
+    op.securityUpdateOutcomes ??= {};
+    op.securityUpdateOutcomes.activation = "running";
+    await saveOperation(op);
+  }
+  try {
+    await activateRuntimeState(op, previousState, nextState, imageId, inventory, context, confirmActivation);
+    await auditAffectedRuntime(op);
+  } finally {
+    if (op.securityActivationTarget) {
+      op.securityUpdateOutcomes.activation = activationCommitted(op.id, op.securityActivationTarget)
+        ? "succeeded" : "failed";
+      await saveOperation(op);
+    }
+    await auditAffectedRuntime(op);
+  }
+}
+
+function activationCommitted(operationId, target) {
+  return Boolean(target && state.current?.activationOperationId === operationId &&
+    (state.current.baseDigest ?? null) === target.baseDigest &&
+    state.current.runtimeImageId === target.runtimeImageId);
+}
+
+async function activateRuntimeState(
+  op, previousState, nextState, imageId, inventory, context, confirmActivation,
+) {
+  await dockerCapture(["image", "inspect", requireImageReference(imageId)]);
   const oldEnv = await readFile(rendererEnv, "utf8");
+  if (previousState.current && rendererImageFromEnv(oldEnv) !== previousState.current.runtimeImageId)
+    throw new Error("Configured Runtime changed before activation");
   const oldInventory = await readInventorySnapshot();
   const newEnv = rendererEnvWithImage(oldEnv, imageId);
   const snapshot = { oldEnv, oldInventory, envChanged: newEnv !== oldEnv };
-  const journal = {
-    version: 1,
+  const journal = activationJournalRecord({
     operationId: op.id,
     context,
     oldEnv,
@@ -1367,32 +1876,46 @@ async function activateAndPersistState(
     previousState,
     nextState,
     preparedAt: new Date().toISOString(),
-  };
+  });
   try {
     await writeAtomic(
       activationJournalPath,
-      `${JSON.stringify(journal, null, 2)}\n`,
+      serializeManagerRecord(journal),
       0o640,
     );
   } catch (error) {
     // The rename may have succeeded before the directory sync failed.
     // Discard the journal durably before allowing another mutation.
     await clearActivationJournal().catch(() => {
-      quiescing = true;
+      activationRecoveryPending = true;
     });
     throw error;
   }
 
+  let confirmed = !confirmActivation;
+  const confirm = confirmActivation && (async () => {
+    await confirmActivation();
+    confirmed = true;
+  });
   try {
     if (newEnv !== oldEnv) {
-      await writeAtomic(rendererEnv, newEnv, 0o640);
-      await restartRendererConsumers();
-      await verifyRendererConsumers(imageId);
+      await writeAtomic(rendererEnv, newEnv, 0o640, undefined, undefined, confirm);
+      if (!coldRestore) {
+        await restartRendererConsumers(rendererImageFromEnv(oldEnv) === emptyRuntimeImage);
+        await verifyRendererConsumers(imageId);
+      }
+    } else {
+      await confirm?.();
     }
-    await writeInventory(inventory);
-    state = nextState;
-    await persistState();
+    await writeInventory(inventory, imageId);
+    if (state.securityCatalog) nextState.securityCatalog = state.securityCatalog;
+    await persistState(nextState, () => { state = nextState; });
   } catch (error) {
+    if (!confirmed) {
+      await clearActivationJournal().catch(() => { activationRecoveryPending = true; });
+      throw error;
+    }
+    if (state.securityCatalog) previousState.securityCatalog = state.securityCatalog;
     state = previousState;
     let restoreError;
     try {
@@ -1407,7 +1930,7 @@ async function activateAndPersistState(
       restoreError ??= inner;
     }
     if (restoreError !== undefined) {
-      quiescing = true;
+      activationRecoveryPending = true;
       const restoreMessage =
         restoreError instanceof Error
           ? restoreError.message
@@ -1438,7 +1961,7 @@ async function activateAndPersistState(
     // The selected image and consumers are already verified and persisted.
     // A failed directory sync may have unlinked the journal in this boot.
     // Do not begin a second mutation without its recovery record.
-    quiescing = true;
+    activationRecoveryPending = true;
     throw new Error("Runtime activation was persisted but journal cleanup could not be confirmed", { cause: error });
   }
 }
@@ -1452,8 +1975,13 @@ async function applyRuntime(
     desired = state.desired,
     updateReason = "manual",
     rebuildIfMissing = false,
+    preservePrevious = startupRebuild,
+    overrideSecurityUpdate,
+    source,
+    reconcileLegacy,
   },
   resolvedBase = null,
+  preparedRuntime = null,
 ) {
   await appendLog(
     op,
@@ -1461,25 +1989,32 @@ async function applyRuntime(
   );
   const base =
     resolvedBase ?? (await pullOrRebuildBase(op, selector, rebuildIfMissing));
-  const runtime = await acquireRuntime(op, base, languages);
-  const engineCapabilities = await validateRuntime(op, runtime.ref);
-  const inventory = await collectInventory(runtime.ref, engineCapabilities);
+  source ??= await prepareReplacementSource(op);
+  const mode = replacementMode({ overrideSecurityUpdate, reconcileLegacy, rebuildActiveBase: Boolean(state.current) });
+  const decision = await gateReplacement(op, source, base, mode);
+  const securityUpdate = securityEvidence(
+    op, base, source?.digest, decision.warnings.candidate.fixes,
+    decision.sameBase ? source.securityUpdate : undefined,
+  );
+  const { runtime, engineCapabilities, inventory } = preparedRuntime ??
+    await prepareRuntimeCandidate(op, base, languages, Boolean(securityUpdate));
+  await auditTargetFix(op, securityUpdate);
   const previousState = cloneState();
   const nextState = {
     ...previousState,
-    previous: previousState.current,
+    previous: preservePrevious ? previousState.previous : previousState.current,
     desired,
     current: {
       selector,
       ...(periodSelector ? { periodSelector } : {}),
       updateReason,
-      baseRef: base.ref,
-      baseDigest: base.digest,
-      baseImageId: base.imageId,
+      ...(securityUpdate ? { securityUpdate } : {}),
+      ...verifiedBaseFields(base),
       runtimeRef: runtime.ref,
       runtimeImageId: runtime.imageId,
       rendererRuntimeFingerprint: runtime.rendererFingerprint,
       runtimeIdentity: runtime.identity,
+      runtimeBuildProof: runtime.runtimeBuildProof,
       runtimeSource: runtime.source,
       runtimePackageRef: runtime.packageRef,
       engineCapabilities,
@@ -1490,6 +2025,11 @@ async function applyRuntime(
       legacy: false,
     },
   };
+  delete nextState.pendingReconciliation;
+  if (op.securityUpdateOutcomes?.validation === "running") {
+    op.securityUpdateOutcomes.validation = "succeeded";
+    await saveOperation(op);
+  }
   await activateAndPersistState(
     op,
     previousState,
@@ -1497,47 +2037,81 @@ async function applyRuntime(
     runtime.imageId,
     inventory,
     "Runtime apply",
+    () => confirmReplacement(op, source, { ...base, runtimeImageId: runtime.imageId }, mode, decision),
   );
 }
 
-async function rollback(op) {
+async function prepareRuntimeCandidate(op, base, languages, requireBuildProof) {
+  const runtime = await acquireRuntime(op, base, languages, requireBuildProof);
+  const engineCapabilities = await validateRuntime(op, runtime.ref);
+  const inventory = await collectInventory(runtime.ref, engineCapabilities);
+  return { runtime, engineCapabilities, inventory };
+}
+
+async function rollback(op, overrideSecurityUpdate) {
+  const source = await prepareReplacementSource(op);
   const target = state.previous;
   if (!target?.runtimeImageId)
     throw new Error("No previous known-good runtime is available");
   const previousState = cloneState();
   const current = previousState.current;
+  const seeded = target.legacy === true || !target.baseImageId;
+  const inspected = seeded ? await inspectInstalledRuntime(target.runtimeImageId, recordedBase(target)) : null;
+  const base = inspected
+    ? inspected.identity ?? { imageId: inspected.baseId, snapshotDate: inspected.snapshotDate }
+    : await resolveManagedBase(target.baseImageId, recordedBase(target));
+  const targetBase = { ...base, runtimeImageId: target.runtimeImageId };
+  if (!seeded && targetBase.localMissing)
+    throw new Error("Previous Base is unavailable for a verified Runtime build");
+  const mode = {
+    ...replacementMode({ overrideSecurityUpdate, rebuildActiveBase: !seeded }),
+    candidateCanProveFix: !seeded || hasTrustedRuntimeBuildProof(target, targetBase),
+  };
+  const decision = await gateReplacement(op, source, targetBase, mode);
+  const securityUpdate = securityEvidence(
+    op, targetBase, source?.digest, decision.warnings.candidate.fixes,
+    target.securityUpdate, decision.sameBase ? source.securityUpdate : undefined,
+  );
+
+  if (seeded && securityUpdate && mode.candidateCanProveFix)
+    await withPrivilegedDocker((env) => verifyFixBase(op, targetBase, env));
   let nextCurrent;
   let imageId;
   let inventory;
 
-  if (target.legacy === true || !target.baseImageId) {
-    await dockerLogged(op, ["image", "inspect", target.runtimeImageId]);
+  if (seeded) {
+    await dockerLogged(op, ["image", "inspect", requireImageReference(target.runtimeImageId)]);
     const engineCapabilities = await validateRuntime(op, target.runtimeImageId);
     imageId = target.runtimeImageId;
     inventory = await collectInventory(
       target.runtimeImageId,
       engineCapabilities,
     );
-    nextCurrent = { ...cloneState(target), engineCapabilities };
+    nextCurrent = {
+      ...cloneState(target),
+      ...verifiedBaseFields(targetBase),
+      baseDigest: targetBase.digest ?? null,
+      baseImageId: targetBase.imageId,
+      runtimeRef: imageId,
+      engineCapabilities,
+    };
   } else {
-    const base = await inspectBase(target.baseImageId);
     const languages = validateLanguages(target.languages ?? []);
-    const runtime = await acquireRuntime(op, base, languages);
+    const runtime = await acquireRuntime(op, targetBase, languages, Boolean(securityUpdate));
     const engineCapabilities = await validateRuntime(op, runtime.ref);
     imageId = runtime.imageId;
     inventory = await collectInventory(runtime.ref, engineCapabilities);
     nextCurrent = {
       ...cloneState(target),
-      baseRef: target.baseRef ?? base.ref,
-      baseDigest: target.baseDigest ?? base.digest,
-      baseImageId: base.imageId,
+      ...verifiedBaseFields(targetBase),
       runtimeRef: runtime.ref,
       runtimeImageId: runtime.imageId,
       rendererRuntimeFingerprint: runtime.rendererFingerprint,
       runtimeIdentity: runtime.identity,
+      runtimeBuildProof: runtime.runtimeBuildProof,
       runtimeSource: runtime.source,
       runtimePackageRef: runtime.packageRef,
-      snapshotDate: target.snapshotDate ?? base.snapshotDate,
+      snapshotDate: targetBase.snapshotDate,
       languages,
       effectiveLanguageCollections: runtime.effectiveLanguages,
       engineCapabilities,
@@ -1546,9 +2120,15 @@ async function rollback(op) {
     };
   }
 
+  await auditTargetFix(op, securityUpdate);
+  delete nextCurrent.securityUpdate;
   const nextState = {
     ...previousState,
-    current: { ...nextCurrent, updateReason: "rollback" },
+    current: {
+      ...nextCurrent,
+      updateReason: "rollback",
+      ...(securityUpdate ? { securityUpdate } : {}),
+    },
     previous: current,
     desired: {
       ...previousState.desired,
@@ -1566,6 +2146,7 @@ async function rollback(op) {
     imageId,
     inventory,
     "Runtime rollback",
+    () => confirmReplacement(op, source, { ...targetBase, runtimeImageId: imageId }, mode, decision),
   );
 }
 
@@ -1615,7 +2196,7 @@ async function cleanup(op, automatic = false) {
     ...new Set(
       (await dockerCapture(["image", "ls", "--all", "--no-trunc", "--quiet"]))
         .split(/\r?\n/)
-        .filter(Boolean),
+        .filter((id) => /^sha256:[a-f0-9]{64}$/.test(id)),
     ),
   ];
   let removed = 0;
@@ -1708,15 +2289,126 @@ async function currentRuntimeMatches(languages) {
   );
 }
 
-async function reconcileDesired(op) {
+async function selectInitialBase(op, languages, { pendingBase, pendingRuntime, recoverySource } = {}) {
+  const source = pendingBase && recoverySource
+    ? { ...pendingBase, securityUpdate: recoverySource.securityUpdate }
+    : await pullOrRebuildBase(op, { mode: "latest", value: null }, false);
+  const mode = replacementMode({ initial: true });
+  const sourceForCandidate = (base) => initialSourceWithRequirements(recoverySource ?? source, source, base);
+  const replacementSource = sourceForCandidate(source);
+  const decision = decideReplacement(replacementSource, source, replacementCheckpoint(), mode);
+  if (decision.allowed && (!decision.warnings.candidate.fixes.length ||
+      hasTrustedRuntimeBuildProof(pendingRuntime, source)))
+    return { base: source, source, replacementSource, decision };
+  const fixed = await selectSignedReplacement(op, source, mode, languages, {
+    preferSource: decision.allowed, sourceForCandidate,
+  });
+  if (fixed) return { ...fixed, source };
+  return { base: source, source, replacementSource, decision: await gateReplacement(op, replacementSource, source, mode) };
+}
+
+function initialPreparationFor(image) {
+  return state.pendingInitialRuntime?.runtimeImageId === image
+    ? state.pendingInitialRuntime : state.initialRuntimeRecovery?.[image];
+}
+
+function matchingInitialPreparation(image, { info, identity, baseId, labels, snapshotDate }) {
+  const pending = initialPreparationFor(image);
+  if (!pending) return null;
+  if (pending.runtimeImageId !== info.Id || pending.baseImageId !== baseId ||
+      !pending.runtimeIdentity || pending.runtimeIdentity !== labels["jp.n624.latex-renderer.runtime-identity"] ||
+      pending.snapshotDate !== snapshotDate)
+    throw new Error("Prepared Runtime identity changed before setup");
+  const { initialReplacementSource, ...runtime } = pending;
+  return { pending, runtime, base: identity, source: initialReplacementSource ?? identity };
+}
+
+async function inspectInitialRuntime(image) {
+  const inspected = await inspectInstalledRuntime(image, recordedBase(initialPreparationFor(image)));
+  const prepared = matchingInitialPreparation(image, inspected);
+  if (prepared) return prepared;
+  const { identity, baseId, snapshotDate } = inspected;
+  const base = { ...(identity ?? { imageId: baseId, snapshotDate }), runtimeImageId: image };
+  return { base, source: base };
+}
+
+function initialSourceWithRequirements(source, ...bases) {
+  const verified = bases.find((base) => base.imageId && base.imageId === source.imageId &&
+    base.digest && base.digest === source.digest && base.nativeDigests?.length === 2 &&
+    !needsNativeBaseIdentity(base));
+  if (verified) source = {
+    ...source, nativeDigests: verified.nativeDigests, nativePlatform: verified.nativePlatform,
+    localBuild: verified.localBuild,
+  };
+  // An unresolved match still gates this decision. Only positive matches and
+  // previously established CVEs carry forward as durable requirements.
+  const cves = [...new Set([source, ...bases].flatMap((base) =>
+    decideReplacement(base, null, replacementCheckpoint()).establishedCoverage))];
+  return { ...source, ...(cves.length ? { securityUpdate: { cves } } : {}) };
+}
+
+async function refreshInitialSource(prepared) {
+  const { base, source } = prepared;
+  Object.assign(base, await resolveManagedBase(base.imageId, base));
+  const original = source === base ? base : await resolveManagedBase(source.imageId, source);
+  return initialSourceWithRequirements(original, base);
+}
+
+function initialPublicationMode(runtime, base) {
+  return {
+    ...replacementMode({ initial: true }),
+    candidateCanProveFix: hasTrustedRuntimeBuildProof(runtime, base),
+  };
+}
+
+function initialPublicationDecision(source, base, runtime) {
+  return decideReplacement(initialSourceWithRequirements(source, base), base,
+    replacementCheckpoint(), initialPublicationMode(runtime, base));
+}
+
+async function rememberInitialSource(prepared, source) {
+  if (!prepared.pending) return;
+  const updated = {
+    ...prepared.pending,
+    ...verifiedBaseFields(prepared.base),
+    initialReplacementSource: source,
+  };
+  if (state.pendingInitialRuntime === prepared.pending) state.pendingInitialRuntime = updated;
+  else state.initialRuntimeRecovery[updated.runtimeImageId] = updated;
+  await persistState();
+}
+
+async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupRebuild, source) {
   const selector = validateSelector(state.desired.selector);
-  const languages = validateLanguages(state.desired.languages ?? []);
   const current = state.current;
-  const runtimeMatches = await currentRuntimeMatches(languages);
+  const languages = validateLanguages((rebuild ? current?.languages : state.desired.languages) ?? []);
+  const runtimeMatches = !startupRebuild && await currentRuntimeMatches(languages);
+
+  let initialCheckpoint;
+  if (!current && (bootstrapInitialRuntime || state.desired.securityAutoUpdateEnabled === true)) {
+    try {
+      initialCheckpoint = await refreshAdvisoryCheckpoint();
+    } catch (error) {
+      if (!overrideSecurityUpdate) throw error;
+      await revokeCheckpoint();
+      await appendLog(op, `Initial advisory verification failed: ${error.message}\n`);
+    }
+  }
+
+  source ??= await prepareReplacementSource(op);
+  const reconcileLegacy = current?.legacy === true;
+  if (reconcileLegacy && !overrideSecurityUpdate) {
+    const fixed = await selectSignedReplacement(op, source, replacementMode({ reconcileLegacy }), languages);
+    if (fixed) return applyRuntime(op,
+      { selector, languages, updateReason: "reconcile", source, reconcileLegacy }, fixed.base, fixed.preparedRuntime);
+  }
 
   // Application deployment can rebuild the local Runtime without selecting
   // a new Base or undoing a prior automatic selection.
-  if (state.desired.normalAutoUpdateMode != null && current?.baseImageId) {
+  if (
+    current?.baseImageId &&
+    (rebuild || state.desired.normalAutoUpdateMode != null || state.securityCatalog || current.securityUpdate)
+  ) {
     if (runtimeMatches) {
       await appendLog(
         op,
@@ -1724,7 +2416,16 @@ async function reconcileDesired(op) {
       );
       return;
     }
-    const base = await inspectBase(current.baseImageId);
+    let base = await resolveManagedBase(current.baseImageId, recordedBase(current));
+    if (base.localMissing) {
+      if (!rebuild) throw new Error("Active Base is unavailable for a verified Runtime build");
+      await gateReplacement(op, source, base, replacementMode({ overrideSecurityUpdate, rebuildActiveBase: true }));
+      if (current.baseRef !== `${baseRepository}@${current.baseDigest}`)
+        throw new Error("Active Base is unavailable for a verified Runtime build");
+      await dockerLogged(op, ["pull", requireImageReference(current.baseRef)]);
+      base = await resolveManagedBase(current.baseImageId, recordedBase(current));
+      if (base.localMissing) throw new Error("Managed Base does not match the reconciliation target");
+    }
     await applyRuntime(
       op,
       {
@@ -1732,12 +2433,11 @@ async function reconcileDesired(op) {
         periodSelector: current.periodSelector,
         languages,
         updateReason: current.updateReason ?? "reconcile",
+        preservePrevious: rebuild,
+        overrideSecurityUpdate,
+        source, reconcileLegacy,
       },
-      {
-        ...base,
-        ref: current.baseRef ?? base.ref,
-        digest: current.baseDigest ?? base.digest,
-      },
+      base,
     );
     return;
   }
@@ -1745,15 +2445,20 @@ async function reconcileDesired(op) {
   const currentMatches =
     runtimeMatches && sameSelector(selector, current?.selector);
   if (selector.mode === "latest") {
-    const latest = await pullOrRebuildBase(op, selector, false);
+    const { base: latest, replacementSource, preparedRuntime } = initialCheckpoint && !overrideSecurityUpdate
+      ? await selectInitialBase(op, languages)
+      : { base: await pullOrRebuildBase(op, selector, false) };
     if (currentMatches && state.current?.baseImageId === latest.imageId) {
       await appendLog(op, "Desired latest TeX Runtime is already active.\n");
       return;
     }
     await applyRuntime(
       op,
-      { selector, languages, updateReason: "reconcile" },
-      latest,
+      {
+        selector, languages, updateReason: "reconcile", overrideSecurityUpdate,
+        source: replacementSource ?? source, reconcileLegacy,
+      },
+      latest, preparedRuntime,
     );
     return;
   }
@@ -1766,13 +2471,50 @@ async function reconcileDesired(op) {
     selector,
     languages,
     updateReason: "reconcile",
+    overrideSecurityUpdate,
+    source, reconcileLegacy,
     rebuildIfMissing: selector.mode === "date",
   });
 }
 
-function securityAutoUpdateStatus(desired) {
+async function reconcileConfiguredRuntime(op, overrideSecurityUpdate, rebuild = startupRebuild, source) {
+  const expected = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
+  const hasRuntime = /^sha256:[a-f0-9]{64}$/.test(expected) && expected !== emptyRuntimeImage;
+  if (hasRuntime) {
+    state.pendingReconciliation = { message: "A TeX Runtime rebuild is pending" };
+    await persistState();
+  }
+  try {
+    await reconcileDesired(op, overrideSecurityUpdate, rebuild, source);
+    if (state.pendingReconciliation) {
+      delete state.pendingReconciliation;
+      await persistState();
+    }
+  } catch (error) {
+    const configured = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
+    if (!hasRuntime || configured !== expected) throw error;
+    await inspectRuntimeImage(configured);
+    const warning = `Keeping the configured Runtime. Rebuild will be retried. ${error.message}`;
+    state.pendingReconciliation = { message: warning };
+    op.keptConfiguredRuntime = true;
+    if (state.current && state.desired.securityAutoUpdateEnabled === true && !state.securityRetry)
+      await scheduleAffectedRuntimeRetry(op);
+    else await persistState();
+    await auditAffectedRuntime(op);
+    await appendLog(op, `WARNING: ${warning}\n`);
+    throw error;
+  }
+}
+
+function securityAutoUpdateStatus(desired, check, current, checkpoint) {
   if (desired.securityAutoUpdateEnabled === true)
-    return "awaiting-trusted-evidence";
+    return check && check.runtimeImageId === current?.runtimeImageId &&
+      check.identity === securityIdentity(current) &&
+      (check.status.endsWith("-failed") ||
+        (hasFreshAdvisoryCheckpoint(checkpoint) &&
+          check.checkpointDigest === checkpoint.digest))
+      ? check.status
+      : "awaiting-trusted-evidence";
   if (desired.securityAutoUpdateEnabled === false) return "disabled";
   return "unconfigured";
 }
@@ -1786,13 +2528,509 @@ function normalUpdateTarget(mode, date) {
   return { tag, selector: { mode, value: tag.slice(mode.length + 1) } };
 }
 
-async function refreshAutomaticUpdates(op) {
-  const { desired, current } = state;
-  // A tag conveys no evidence that a fix applies to the running Base.
-  await appendLog(
-    op,
-    `Security automatic update: ${securityAutoUpdateStatus(desired)}.\n`,
-  );
+async function verifyCurrentSecurityBase(current) {
+  if (!current?.runtimeImageId)
+    throw new Error("Cannot identify the Base of the configured Runtime");
+  const configured = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
+  if (configured !== current.runtimeImageId)
+    throw new Error("Managed Base does not match the configured Runtime");
+  const { identity, baseId, snapshotDate } = await inspectInstalledRuntime(configured, recordedBase(current));
+  if ((current.baseImageId && current.baseImageId !== baseId) ||
+      (current.securityUpdate && current.securityUpdate.fixedDigest !== current.baseDigest) ||
+      (current.snapshotDate && current.snapshotDate !== snapshotDate))
+    throw new Error("Managed Base does not match the configured Runtime");
+  await verifyRendererConsumers(current.runtimeImageId);
+  return identity ?? { imageId: baseId, snapshotDate };
+}
+
+function recordedBase(runtime) {
+  return runtime && {
+    ref: runtime.baseRef,
+    digest: runtime.baseDigest, imageId: runtime.baseImageId,
+    digests: runtime.baseRepoDigests, nativeDigests: runtime.baseNativeDigests,
+    nativePlatform: runtime.baseNativePlatform, localBuild: runtime.baseLocalBuild,
+    snapshotDate: runtime.snapshotDate, legacy: runtime.legacy,
+    securityUpdate: runtime.securityUpdate, runtimeImageId: runtime.runtimeImageId,
+  };
+}
+
+function retainRetiredBases(previousState, nextState) {
+  for (const runtime of [previousState.current, previousState.previous]) {
+    if (!runtime?.baseImageId || !runtime.baseDigest ||
+        [nextState.current, nextState.previous].some((row) =>
+          row?.baseImageId === runtime.baseImageId && row.baseDigest === runtime.baseDigest)) continue;
+    nextState.retiredBases ??= {};
+    const { baseImageId, baseDigest, baseRef, baseRepoDigests, baseNativeDigests, baseNativePlatform, baseLocalBuild, snapshotDate, securityUpdate } = runtime;
+    const identities = nextState.retiredBases[baseImageId] ??= {};
+    const retained = identities[baseDigest];
+    const cves = [...new Set([...(retained?.securityUpdate?.cves ?? []), ...(securityUpdate?.cves ?? [])])];
+    identities[baseDigest] = {
+      baseImageId, baseDigest, baseRef, baseRepoDigests, snapshotDate,
+      baseNativeDigests: baseNativeDigests?.length === 2 ? baseNativeDigests : retained?.baseNativeDigests ?? baseNativeDigests,
+      baseNativePlatform: baseNativePlatform ?? retained?.baseNativePlatform,
+      ...(baseLocalBuild || retained?.baseLocalBuild ? { baseLocalBuild: true } : {}),
+      ...(cves.length ? { securityUpdate: { cves } } : {}),
+    };
+  }
+}
+
+function replacementCheckpoint(value = state) {
+  return imageRepository === baseRepository ? value.securityCatalog : undefined;
+}
+
+function replacementMode({ overrideSecurityUpdate, reconcileLegacy, initial, rebuildActiveBase } = {}) {
+  return {
+    override: overrideSecurityUpdate === true, reconcileLegacy, rebuildActiveBase,
+    requireCheckpoint: initial || bootstrapInitialRuntime || state.desired.securityAutoUpdateEnabled === true,
+  };
+}
+
+function runningAffectedImage(value = state) {
+  const decision = decideReplacement(recordedBase(value.current), null, replacementCheckpoint(value));
+  return affectedImageWarning(decision.warnings.source.affected);
+}
+
+function unresolvedAdvisoryApplicability(value = state) {
+  const warning = value.unresolvedAdvisoryApplicability;
+  return warning?.runtimeImageId === value.current?.runtimeImageId ? warning : undefined;
+}
+
+function securityIdentity(current) {
+  const base = recordedBase(current);
+  return createHash("sha256").update(JSON.stringify([
+    base?.runtimeImageId, base?.ref, base?.digest, base?.imageId, base?.digests, base?.nativeDigests, base?.snapshotDate,
+    current?.runtimeBuildProof, base?.securityUpdate?.cves,
+  ])).digest("hex");
+}
+
+function recordSecurityDecision(value, decision = decideReplacement(recordedBase(value.current), null, replacementCheckpoint(value)), failure) {
+  const { affected, unresolved, identified } = decision.warnings.source;
+  const warning = affectedImageWarning(unresolved);
+  const current = value.current;
+  if (warning && current) {
+    value.unresolvedAdvisoryApplicability = {
+      ...warning,
+      message: "Cannot verify advisory applicability for the configured Runtime",
+      runtimeImageId: current.runtimeImageId,
+    };
+  } else {
+    delete value.unresolvedAdvisoryApplicability;
+  }
+  const status = failure ?? (unresolved.length ? "base-unidentified" : affected.length ? "affected" :
+    !identified ? "base-unidentified" :
+    current?.securityUpdate && hasTrustedRuntimeBuildProof(current, recordedBase(current))
+      ? "security-update-applied" : "no-applicable-advisory");
+  value.securityCheck = {
+    status, checkedAt: new Date().toISOString(), baseDigest: current?.baseDigest ?? null,
+    runtimeImageId: current?.runtimeImageId, identity: securityIdentity(current),
+    checkpointDigest: replacementCheckpoint(value)?.digest,
+  };
+  return status;
+}
+
+async function auditAffectedRuntime(op) {
+  const warning = runningAffectedImage();
+  if (!warning || op.runningAffectedImage?.runtimeImageId === state.current.runtimeImageId) return;
+  op.runningAffectedImage = { ...warning, runtimeImageId: state.current.runtimeImageId };
+  await saveOperation(op);
+  await appendLog(op, `WARNING: ${warning.message} (${[...warning.advisoryIds, ...warning.cves].join(", ")}).\n`);
+}
+
+async function keepCurrentRuntime(op, reason) {
+  if (state.current) {
+    state.securityReplacementWarning = {
+      runtimeImageId: state.current.runtimeImageId, checkpointDigest: replacementCheckpoint()?.digest, message: reason,
+    };
+    recordSecurityDecision(state);
+    if (!state.securityRetry || Date.now() >= Date.parse(state.securityRetry.retryAt))
+      await scheduleAffectedRuntimeRetry(op);
+    else await persistState();
+  }
+  await appendLog(op, `WARNING: Keeping the configured Runtime. ${reason}.\n`);
+}
+
+async function gateReplacement(op, source, base, mode) {
+  const decision = decideReplacement(source, base, replacementCheckpoint(), mode);
+  if (!decision.reason) return decision;
+  const { affected, unresolved } = decision.warnings.candidate;
+  if (!decision.allowed) {
+    if (op?.id) {
+      op.securityActivationBlocked = true;
+      await keepCurrentRuntime(op, decision.reason);
+    }
+    throw Object.assign(new Error(`${decision.reason}. This activation requires an explicit security override`), {
+      code: affected.length ? "AFFECTED_BASE" : "SECURITY_ACTIVATION_BLOCKED",
+    });
+  }
+  await recordSecurityOverride(op, base.digest, [
+    ...decision.requiredCoverage, ...[...affected, ...unresolved].flatMap((entry) => entry.cves),
+  ], [...affected, ...decision.warnings.source.affected].map((entry) => entry.id), {
+    ...(base.runtimeImageId ? { targetRuntimeImageId: base.runtimeImageId } : {}),
+    ...(decision.unresolved.length ? { unresolvedAdvisoryIds: decision.unresolved.map((entry) => entry.id) } : {}),
+    ...(decision.warnings.checkpointUnavailable ? { checkpointUnavailable: true } : {}),
+  });
+  return decision;
+}
+
+async function confirmReplacement(op, source, base, mode, decision) {
+  if (hasFreshAdvisoryCheckpoint(replacementCheckpoint()) && (mode.requireCheckpoint ||
+      (!(decision.sameBase && mode.rebuildActiveBase) && decision.requiredCoverage.length))) {
+    try {
+      await confirmCheckpoint(replacementCheckpoint(), { allowUnavailable: mode.override });
+    } catch (error) {
+      if (op.id) await keepCurrentRuntime(op, error.message);
+      throw error;
+    }
+  }
+  await gateReplacement(op, source, base, mode);
+}
+
+function securityEvidence(op, base, fromDigest, fixes, previous, inherited) {
+  if (inherited && previous) {
+    previous = {
+      ...previous,
+      advisoryIds: [...new Set([...previous.advisoryIds, ...inherited.advisoryIds])],
+      cves: [...new Set([...previous.cves, ...inherited.cves])],
+    };
+  } else {
+    previous ??= inherited;
+  }
+  if (!fixes.length || fixes.every((entry) => previous?.advisoryIds?.includes(entry.id)))
+    return previous;
+  // Expiry ends an offer to install a fix. Historical matches still establish
+  // signed requirements for the next Base.
+  return {
+    operationId: op.id,
+    advisoryIds: [...new Set([...(previous?.advisoryIds ?? []), ...fixes.map((entry) => entry.id)])],
+    cves: [...new Set([...(previous?.cves ?? []), ...fixes.flatMap((entry) => entry.cves)])],
+    fromDigest: fromDigest ?? base.digest,
+    fixedDigest: base.digest,
+    catalogDigest: state.securityCatalog.digest,
+    catalogCommit: state.securityCatalog.commit,
+  };
+}
+
+async function inspectBaseIndex(imageId) {
+  if (!/^sha256:[a-f0-9]{64}$/.test(imageId))
+    throw new Error("Invalid immutable Base image ID");
+  const output = await withContainerEngine(() => runCapture("/usr/bin/curl", [
+    "--disable", "--silent", "--show-error", "--fail", "--noproxy", "*",
+    "--unix-socket", join(runtimeDir, "docker.sock"),
+    `http://localhost/v1.48/images/${encodeURIComponent(imageId)}/json?manifests=true`,
+  ], { timeoutMs: baseMetadataTimeoutMs, maxOutputBytes: 2 * 1024 * 1024 }));
+  return JSON.parse(output);
+}
+
+async function resolveManagedBase(imageId, saved, { requestedDigest, env } = {}) {
+  const catalog = advisoryPolicy(replacementCheckpoint());
+  const retained = state.retiredBases?.[imageId]?.[saved?.digest];
+  const record = saved && saved.nativeDigests?.length !== 2 && !saved.localBuild && retained ? {
+    ...saved, nativeDigests: retained.baseNativeDigests,
+    nativePlatform: retained.baseNativePlatform, localBuild: retained.baseLocalBuild,
+  } : saved;
+  const { local, identity, ...base } = await resolveBaseIdentity(imageId, record, {
+    os: "linux", architecture: process.arch === "x64" ? "amd64" : process.arch,
+  }, {
+    inspect: (id) => inspectDockerImage(id, env, { timeoutMs: baseMetadataTimeoutMs }),
+    validateLocal: baseRepositoryLabel,
+    inspectIndex: inspectBaseIndex,
+    repository: imageRepository, requestedDigest, bindings: catalog?.platformDigests,
+    resolveMetadata: Boolean(catalog?.advisories.length),
+    registry: publicBaseRegistry(),
+    metadataTimeoutMs: baseExportTimeoutMs,
+    readMetadata: (id, digests, timeoutMs) => withPrivilegedDocker((dockerEnv) => withContainerEngine(() =>
+      readLocalBaseMetadata(id, digests, { env: dockerEnv, timeoutMs }))),
+  });
+  if (requestedDigest && !local?.RepoDigests?.includes(`${imageRepository}@${requestedDigest}`) &&
+      ![identity?.index, identity?.manifest, identity?.config].includes(requestedDigest))
+    throw new Error("Pulled Base does not match the requested registry digest");
+  const repository = local && baseRepositoryLabel(local);
+  const snapshotDate = local ? snapshotDateFromRepository(repository) : saved?.snapshotDate;
+  if (saved?.snapshotDate && snapshotDate !== saved.snapshotDate)
+    throw new Error("Local Base snapshot does not match the saved Base");
+  return { ...base, repository, snapshotDate };
+}
+
+async function verifyFixBase(op, base, env) {
+  const verified = await resolveManagedBase(base.imageId, base, { env });
+  if (!verified.localMissing && !needsNativeBaseIdentity(verified) &&
+      JSON.stringify(verified.nativeDigests) === JSON.stringify(base.nativeDigests))
+    return verified.buildRef;
+  await appendLog(op, "Local native Base identities do not match the verified fix.\n");
+  throw new Error("Local Base image does not match signed fix evidence");
+}
+
+async function prepareReplacementSource(op) {
+  const current = state.current;
+  if (!current) return null;
+  if (!replacementCheckpoint() && !current.securityUpdate) return recordedBase(current);
+
+  const base = await verifyCurrentSecurityBase(current);
+  const source = { ...base, legacy: current.legacy, securityUpdate: current.securityUpdate };
+  const decision = decideReplacement(source, null, replacementCheckpoint());
+  const securityUpdate = securityEvidence(op, base, current.baseDigest, decision.warnings.source.fixes, current.securityUpdate);
+  if (securityUpdate !== current.securityUpdate) {
+    op.activeSecurityUpdate = securityUpdate;
+    await saveOperation(op);
+  }
+  const next = {
+    ...state,
+    current: { ...current, ...verifiedBaseFields(base), securityUpdate },
+  };
+  recordSecurityDecision(next, decision);
+  await persistState(next, () => { state = next; });
+  return { ...source, securityUpdate };
+}
+
+async function auditTargetFix(op, evidence) {
+  if (!evidence) return;
+  op.securityUpdate = evidence;
+  await saveOperation(op);
+}
+
+async function revokeCheckpoint() {
+  if (!state.securityCatalog?.confirmedUntil) return;
+  const next = { ...state, securityCatalog: { ...state.securityCatalog, confirmedUntil: null } };
+  await persistState(next, () => { state = next; });
+}
+
+async function confirmCheckpoint(verified, { allowUnavailable = false } = {}) {
+  try {
+    await confirmAdvisoryHead(verified, fetchWithTimeout, advisoryMaxAgeMs);
+    return true;
+  } catch (error) {
+    await revokeCheckpoint();
+    if (!allowUnavailable) throw error;
+    return false;
+  }
+}
+
+async function selectSignedReplacement(op, source, mode, languages, options = {}) {
+  const { preferSource = false, sourceForCandidate = () => source } = options;
+  const checkpoint = replacementCheckpoint();
+  const observation = decideReplacement(source, null, checkpoint);
+  if (!hasFreshAdvisoryCheckpoint(checkpoint) || !observation.requiredCoverage.length ||
+      (observation.unresolved.length && !(mode.reconcileLegacy && source.legacy)) ||
+      observation.warnings.affectedOnly.length) return null;
+  const required = new Set(observation.requiredCoverage);
+  const digests = effectiveAdvisories(advisoryPolicy(checkpoint))
+    .filter((entry) => advisoryIsFresh(entry) && entry.cves.some((cve) => required.has(cve)))
+    .map((entry) => entry.fixedDigest).filter((digest) => digest && digest !== source.digest);
+  if (preferSource) digests.push(source.digest);
+  return selectAndPrepareCandidate(digests, async (digest) => {
+    if (op.id) {
+      const offered = decideReplacement({ digest }, null, checkpoint).warnings.source.fixes;
+      op.securityUpdate = securityEvidence(op, { digest }, source.digest, offered);
+      op.securityUpdateOutcomes = { pull: "running", validation: "pending", activation: "pending" };
+      await saveOperation(op);
+    }
+    let base = source;
+    if (digest !== source.digest || source.localMissing) {
+      const ref = selectorReference({ mode: "digest", value: digest });
+      await dockerLogged(op, ["pull", ref]);
+      base = await inspectBase(ref);
+    }
+    if (op.id) {
+      op.securityUpdateOutcomes.pull = "succeeded";
+      op.securityUpdateOutcomes.validation = "running";
+    }
+    const replacementSource = sourceForCandidate(base);
+    const decision = decideReplacement(replacementSource, base, checkpoint, mode);
+    if (!decision.allowed) throw new Error(decision.reason);
+    const preparedRuntime = await prepareRuntimeCandidate(op, base, languages, true);
+    return { base, decision, preparedRuntime, replacementSource };
+  }, async (digest, error) => {
+    if (op.id) {
+      const outcomes = op.securityUpdateOutcomes;
+      if (outcomes.pull === "running") outcomes.pull = "failed";
+      else outcomes.validation = "failed";
+      await saveOperation(op);
+    }
+    await appendLog(op, `Signed fix ${digest} could not be prepared: ${error.message}\n`);
+  }, preferSource ? source.digest : undefined);
+}
+
+async function refreshAdvisoryCheckpoint() {
+  if (imageRepository !== baseRepository)
+    throw new Error("Signed advisories require the project Base repository");
+  const verified = await fetchAdvisoryCatalog({
+    fetchImpl: fetchWithTimeout,
+    directory: tmpdir(),
+    previous: state.securityCatalog,
+    maxAgeMs: advisoryMaxAgeMs,
+    onHead: async (head) => {
+      const saved = state.securityCatalog;
+      if (head?.commit !== saved?.commit || head?.tree !== saved?.tree)
+        await revokeCheckpoint();
+    },
+    verify: async (args, stage) => runCapture("/usr/local/bin/gh", args, {
+      cwd: stage,
+      env: await githubCliEnvironment(stage),
+      signal: globalThis.AbortSignal.timeout(fetchTimeoutMs),
+      maxOutputBytes: 128 * 1024,
+    }),
+  });
+  const previous = state.securityCatalog;
+  const priorBindings = advisoryPolicy(previous)?.platformDigests;
+  let platformDigests;
+  let bindingError;
+  try {
+    platformDigests = await bindAdvisoryPlatforms(
+      advisoryPolicy({ ...verified, admittedAdvisoryIds: previous?.admittedAdvisoryIds }),
+      priorBindings, publicBaseRegistry(), false,
+    );
+  } catch (error) {
+    // Legacy checkpoints did not sign platform bindings. Retain confirmed
+    // affected scope even if an old registry version cannot be resolved.
+    platformDigests = { ...priorBindings, ...verified.catalog.platformDigests };
+    bindingError = error;
+  }
+  await confirmCheckpoint(verified);
+  const additionalBindings = Object.fromEntries(Object.entries(platformDigests)
+    .filter(([digest]) => !Object.hasOwn(verified.catalog.platformDigests ?? {}, digest)));
+  const checkpoint = {
+    ...verified,
+    admittedAdvisoryIds: admitAdvisoryEntries(verified.catalog, previous?.admittedAdvisoryIds),
+    ...(Object.keys(additionalBindings).length ? { platformDigests: additionalBindings } : {}),
+    confirmedUntil: bindingError ? null : Date.parse(verified.catalog.publishedAt) + advisoryMaxAgeMs,
+  };
+  const next = { ...state, securityCatalog: checkpoint };
+  await persistState(next, () => { state = next; });
+  if (bindingError) throw bindingError;
+  return checkpoint;
+}
+
+function nextSecurityRetry(value) {
+  const baseDigest = value.current.baseDigest;
+  const previous = value.securityRetry;
+  const attempts = previous && previous.baseDigest === baseDigest ? Math.min(previous.attempts + 1, 3) : 1;
+  const retryAt = new Date(Date.now() + 3_600_000 * 2 ** (attempts - 1)).toISOString();
+  return { baseDigest, attempts, retryAt };
+}
+
+async function scheduleAffectedRuntimeRetry(op) {
+  state.securityRetry = nextSecurityRetry(state);
+  await persistState();
+  await auditAffectedRuntime(op);
+  await appendLog(op, `Next scheduled security retry is due at ${state.securityRetry.retryAt}.\n`);
+}
+
+async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
+  let failure = "advisory-check-failed";
+  try {
+    await refreshAdvisoryCheckpoint();
+    const source = await prepareReplacementSource(op);
+    const decision = decideReplacement(source, null, replacementCheckpoint());
+    const { affected, unresolved, identified } = decision.warnings.source;
+    await auditAffectedRuntime(op);
+    await appendLog(op, `Security automatic update: ${state.securityCheck?.status ?? "base-unidentified"}.\n`);
+    if (unresolved.length || !identified) {
+      await appendLog(op, "WARNING: Cannot verify advisory applicability for the configured Runtime.\n");
+      if (applyFixes && !state.pendingReconciliation && affected.length === 0)
+        await scheduleAffectedRuntimeRetry(op);
+    }
+    if (!applyFixes || (state.pendingReconciliation && state.current?.legacy)) return source;
+    if (decision.warnings.affectedOnly.length) {
+      await keepCurrentRuntime(op, "A signed advisory for the configured Runtime has no verified fixed Base yet");
+      return null;
+    }
+    if (!affected.length) {
+      if (!unresolved.length && identified) {
+        if (state.securityReplacementWarning?.checkpointDigest !== replacementCheckpoint()?.digest)
+          delete state.securityReplacementWarning;
+        if (!state.securityReplacementWarning) delete state.securityRetry;
+      }
+      return unresolved.length && identified && !state.pendingReconciliation ? null : source;
+    }
+    failure = "security-update-failed";
+    const languages = validateLanguages(state.desired.languages ?? []);
+    const fixed = await selectSignedReplacement(op, source, replacementMode(), languages);
+    if (!fixed) throw new Error("Applicable signed advisory has expired or has no qualifying fixed Base");
+    await applyRuntime(op, {
+      selector: { mode: "digest", value: fixed.base.digest },
+      languages, updateReason: "security", source,
+    }, fixed.base, fixed.preparedRuntime);
+    await appendLog(op, "Security automatic update: security-update-applied.\n");
+    return null;
+  } catch (error) {
+    if (op.securityUpdateOutcomes?.validation === "running") {
+      op.securityUpdateOutcomes.validation = "failed";
+      await saveOperation(op);
+    }
+    if (!activationCommitted(op.id, op.securityActivationTarget)) {
+      recordSecurityDecision(state, undefined, failure);
+      await appendLog(op, `Security automatic update: ${failure}.\n`);
+      if (state.current && (runningAffectedImage() || unresolvedAdvisoryApplicability()))
+        await scheduleAffectedRuntimeRetry(op);
+    }
+    throw error;
+  }
+}
+
+async function resumeSecurityAfterDowngrade(op) {
+  const pause = state.securityDowngradePause;
+  if (!pause) return;
+  await appendLog(op, `${pause.reason} Recovery release ${pause.releaseId}, recorded at ${pause.pausedAt}.\n`);
+  try {
+    await refreshSecurityUpdate(op, { applyFixes: state.desired.securityAutoUpdateEnabled === true });
+  } finally {
+    const { status, checkedAt } = state.securityCheck;
+    const next = {
+      ...state,
+      lastSecurityDowngradeCheck: { ...pause, status, checkedAt, operationId: op.id },
+    };
+    delete next.securityDowngradePause;
+    await persistState(next, () => { state = next; });
+    console.log(`TeX security recheck after application recovery completed at ${checkedAt} with result ${status} (${op.id}).`);
+  }
+}
+
+function publicBaseRegistry() {
+  return registryClient({
+    repository: imageRepository,
+    fetchImpl: async (url, init) => {
+      const response = await fetchWithTimeout(url, { ...init, signal: undefined });
+      assertPublicRegistryResponse(response);
+      return response;
+    },
+  });
+}
+
+async function publishedUpdateCandidate(tag) {
+  const candidate = await publicBaseRegistry().manifest(tag);
+  if (!candidate || tag === "latest") return candidate;
+  const pinned = await periodPinStore({ fetchImpl: fetchWithTimeout }).read(tag);
+  if (candidate.digest !== pinned)
+    throw new Error(`${tag} does not match its recorded period pin`);
+  return candidate;
+}
+
+async function refreshAutomaticUpdates(op, scheduled = false) {
+  if (state.securityDowngradePause) return resumeSecurityAfterDowngrade(op);
+  const { desired } = state;
+  let source;
+  if (desired.securityAutoUpdateEnabled === true) {
+    if (!state.current &&
+        rendererImageFromEnv(await readFile(rendererEnv, "utf8")) === emptyRuntimeImage)
+      return reconcileDesired(op);
+    const retry = state.securityRetry;
+    if (scheduled && retry?.baseDigest === state.current?.baseDigest &&
+        Date.now() < Date.parse(retry?.retryAt)) {
+      await auditAffectedRuntime(op);
+      await appendLog(op, `Security retry deferred until ${retry.retryAt}.\n`);
+      return;
+    }
+    source = await refreshSecurityUpdate(op);
+    if (!source) return;
+  } else {
+    await appendLog(op, `Security automatic update: ${securityAutoUpdateStatus(desired)}.\n`);
+    source = await prepareReplacementSource(op);
+  }
+  if (state.pendingReconciliation) {
+    await reconcileConfiguredRuntime(op, false, Boolean(state.current && !state.current.legacy), source);
+    return;
+  }
+  const { current } = state;
   const target = normalUpdateTarget(
     effectiveNormalUpdateMode(desired),
     new Date(),
@@ -1801,18 +3039,7 @@ async function refreshAutomaticUpdates(op) {
     await appendLog(op, "Normal automatic updates are disabled.\n");
     return;
   }
-  const registry = registryClient({
-    repository: imageRepository,
-    fetchImpl: async (url, init) => {
-      const response = await fetchWithTimeout(url, {
-        ...init,
-        signal: undefined,
-      });
-      assertPublicRegistryResponse(response);
-      return response;
-    },
-  });
-  const candidate = await registry.manifest(target.tag);
+  const candidate = await publishedUpdateCandidate(target.tag);
   if (!candidate) {
     await appendLog(op, `No published Base is available for ${target.tag}.\n`);
     return;
@@ -1827,6 +3054,24 @@ async function refreshAutomaticUpdates(op) {
       `Already using the Base for ${target.tag} with the desired Runtime.\n`,
     );
     return;
+  }
+  // Avoid pulling a normal update when none of its published platforms
+  // can provide the required CVEs. Activation still verifies local identity.
+  const checkpoint = replacementCheckpoint();
+  if (source && source.digest !== candidate.digest &&
+      decideReplacement(source, null, checkpoint).requiredCoverage.length) {
+    const digests = await baseDigestIdentities(candidate.digest, {
+      manifest(digest) {
+        return digest === candidate.digest ? candidate : publicBaseRegistry().manifest(digest);
+      },
+    }).catch(() => null);
+    if (digests && decideReplacement(source, {
+      digest: candidate.digest, digests,
+    }, checkpoint).missingCoverage.length) {
+      await keepCurrentRuntime(op, "Candidate lacks signed evidence for the required CVEs");
+      await appendLog(op, `Keeping the active Base because ${target.tag} lacks signed evidence for the installed CVEs.\n`);
+      return;
+    }
   }
   const ref = selectorReference({ mode: "digest", value: candidate.digest });
   await dockerLogged(op, ["pull", ref]);
@@ -1843,23 +3088,42 @@ async function refreshAutomaticUpdates(op) {
     );
     return;
   }
-  await applyRuntime(
-    op,
-    { selector: target.selector, languages, updateReason: "normal" },
-    base,
-  );
+  try {
+    await applyRuntime(op, { selector: target.selector, languages, updateReason: "normal", source }, base);
+  } catch (error) {
+    if (!["AFFECTED_BASE", "SECURITY_ACTIVATION_BLOCKED"].includes(error.code)) throw error;
+    if (error.message.includes("Candidate lacks signed evidence"))
+      await appendLog(op, `Keeping the active Base because ${target.tag} lacks signed evidence for the installed CVEs.\n`);
+  }
 }
 
 function legacyAutoUpdateFlag(mode, selector) {
   return mode === "daily" && selector?.mode === "latest";
 }
 
+async function recordSecurityOverride(op, targetDigest, cves, advisoryIds, details) {
+  const current = state.current;
+  const ids = [...new Set([...(op.securityOverride?.advisoryIds ?? []), ...(advisoryIds ?? [])])];
+  op.securityOverride = {
+    ...op.securityOverride,
+    ...details,
+    fromDigest: current?.baseDigest ?? null,
+    targetDigest: targetDigest ?? null,
+    cves: [...new Set([...(op.securityOverride?.cves ?? []), ...cves])],
+    ...(ids.length ? { advisoryIds: ids } : {}),
+    ...(current?.securityUpdate ? { securityUpdateOperationId: current.securityUpdate.operationId } : {}),
+  };
+  await saveOperation(op);
+}
+
 async function startApply(body) {
   const selector = validateSelector(body?.selector);
   const languages = validateLanguages(body.languages ?? []);
-  const { autoUpdate } = body;
+  const { autoUpdate, overrideSecurityUpdate } = body;
   if (autoUpdate !== undefined && typeof autoUpdate !== "boolean")
     throw httpError(400, "INVALID_AUTO_UPDATE", "autoUpdate must be a boolean");
+  if (overrideSecurityUpdate !== undefined && typeof overrideSecurityUpdate !== "boolean")
+    throw httpError(400, "INVALID_SECURITY_OVERRIDE", "overrideSecurityUpdate must be a boolean");
   if (autoUpdate === true && selector.mode !== "latest")
     throw httpError(
       400,
@@ -1868,14 +3132,19 @@ async function startApply(body) {
     );
 
   return startOperation("apply", async (op) => {
+    const source = await prepareReplacementSource(op);
     const previous = state.desired;
     const current = state.current;
     const activeSelector = current?.periodSelector ?? current?.selector;
-    // The active Monthly Base remains usable if its registry tag moves or expires.
-    const activeBase = selector.mode === "monthly" &&
-      current?.baseRef && sameSelector(selector, activeSelector)
-      ? await inspectBase(current.baseRef)
+    // Keep the active Monthly Base even after its tag moves or expires.
+    const activeMonthlyRef = selector.mode === "monthly" && sameSelector(selector, activeSelector)
+      ? current?.baseRef
       : null;
+    const signedFixRef = source?.securityUpdate && !overrideSecurityUpdate &&
+      sameSelector(selector, previous.selector) ? source.ref : null;
+    const retainedRef = activeMonthlyRef ?? signedFixRef;
+    const base = retainedRef ? await resolveManagedBase(current.baseImageId, recordedBase(current)) : null;
+    if (base?.localMissing) throw new Error("Active Base is unavailable for a verified Runtime build");
     let normalAutoUpdateMode = previous.normalAutoUpdateMode;
     const followsLatest = selector.mode === "latest" &&
       (autoUpdate ?? effectiveNormalUpdateMode(previous) === "daily");
@@ -1889,6 +3158,8 @@ async function startApply(body) {
     await applyRuntime(
       op,
       {
+        source,
+        overrideSecurityUpdate,
         selector,
         languages,
         rebuildIfMissing: body.rebuildIfMissing !== false,
@@ -1902,7 +3173,7 @@ async function startApply(body) {
             : legacyAutoUpdateFlag(normalAutoUpdateMode, selector),
         },
       },
-      activeBase,
+      base,
     );
   });
 }
@@ -1944,7 +3215,7 @@ async function setUpdatePolicy(input) {
   }
 
   return serializeMutation(async () => {
-    if (quiescing)
+    if (quiescing || activationRecoveryPending)
       throw httpError(
         503,
         "IMAGE_MANAGER_QUIESCING",
@@ -1956,59 +3227,68 @@ async function setUpdatePolicy(input) {
         "IMAGE_OPERATION_ACTIVE",
         "Update policy cannot change while an image operation is running",
       );
-    const next = {
-      ...state,
-      desired: {
-        ...state.desired,
-        ...input,
-        autoUpdate:
-          normalAutoUpdateMode === undefined
-            ? state.desired.autoUpdate
-            : legacyAutoUpdateFlag(normalAutoUpdateMode, state.desired.selector),
-      },
-    };
-    let renamed = false;
-    try {
-      await persistState(next, () => {
-        renamed = true;
-      });
-    } catch (error) {
-      if (renamed) {
-        state = next;
-        quiescing = true;
+    return withImageMutation(async () => {
+      const next = {
+        ...state,
+        desired: {
+          ...state.desired,
+          ...input,
+          autoUpdate:
+            normalAutoUpdateMode === undefined
+              ? state.desired.autoUpdate
+              : legacyAutoUpdateFlag(normalAutoUpdateMode, state.desired.selector),
+        },
+      };
+      let renamed = false;
+      try {
+        await persistState(next, () => {
+          renamed = true;
+        });
+      } catch (error) {
+        if (renamed) {
+          state = next;
+          quiescing = true;
+        }
+        const failure = renamed
+          ? httpError(
+              503,
+              "IMAGE_UPDATE_POLICY_RECOVERY_REQUIRED",
+              "Update policy durability is unconfirmed. Restart the Image Manager and verify the policy before retrying",
+            )
+          : httpError(
+              503,
+              "IMAGE_UPDATE_POLICY_WRITE_FAILED",
+              "Image Manager could not save the update policy",
+            );
+        failure.cause = error;
+        throw failure;
       }
-      const failure = renamed
-        ? httpError(
-            503,
-            "IMAGE_UPDATE_POLICY_RECOVERY_REQUIRED",
-            "Update policy durability is unconfirmed. Restart the Image Manager and verify the policy before retrying",
-          )
-        : httpError(
-            503,
-            "IMAGE_UPDATE_POLICY_WRITE_FAILED",
-            "Image Manager could not save the update policy",
-          );
-      failure.cause = error;
-      throw failure;
-    }
-    state = next;
-    return updatePolicyView();
+      state = next;
+      return updatePolicyView();
+    });
   });
 }
 
-function updatePolicyView() {
-  const { desired } = state;
+function updatePolicyView(value = state) {
+  const { desired, current, securityCatalog } = value;
+  const securityCheck = value.securityCheck?.identity === securityIdentity(current) ? value.securityCheck : null;
   return {
     normalAutoUpdateMode: desired.normalAutoUpdateMode ?? null,
     effectiveNormalAutoUpdateMode: effectiveNormalUpdateMode(desired),
     securityAutoUpdateEnabled: desired.securityAutoUpdateEnabled ?? null,
-    securityAutoUpdateStatus: securityAutoUpdateStatus(desired),
+    securityAutoUpdateStatus: value.securityDowngradePause ? "paused-for-downgrade" :
+      securityAutoUpdateStatus(desired, securityCheck, current, securityCatalog),
+    ...(securityCheck ? {
+      securityCheckedAt: securityCheck.checkedAt,
+      lastSecurityCheckStatus: securityCheck.status,
+      lastSecurityCheckBaseDigest: securityCheck.baseDigest,
+    } : {}),
   };
 }
 
 async function setCountryOverride(country) {
   return serializeMutation(async () => {
-    if (quiescing) {
+    if (quiescing || activationRecoveryPending) {
       throw httpError(
         503,
         "IMAGE_MANAGER_QUIESCING",
@@ -2029,8 +3309,10 @@ async function setCountryOverride(country) {
         "country must be a two-letter ISO code or null",
       );
     }
-    state.desired.countryOverride = country;
-    await persistState();
+    await withImageMutation(async () => {
+      state.desired.countryOverride = country;
+      await persistState();
+    });
   });
 }
 
@@ -2112,12 +3394,16 @@ async function languageCatalog() {
   if (languageCache && Date.now() - languageCache.createdAt < 15 * 60_000)
     return languageCache.items;
   const snapshot = await resolveSnapshot("latest");
-  const work = await mkdtemp(join(tmpdir(), "texlive-languages-"));
+  const work = await mkdtemp(join(requireAbsolutePath(tmpdir()), "texlive-languages-"));
   const compressed = join(work, "tlpdb.xz");
   try {
     const catalogUrl = `${snapshot.repository}/tlpkg/texlive.tlpdb.xz`;
     const curlMaxTimeSeconds = Math.max(5, Math.ceil(fetchTimeoutMs / 1000));
-    await runCapture("curl", [
+    await runCapture("/usr/bin/curl", [
+      "--disable",
+      "--proto", "=http,https",
+      "--proto-redir", "=http,https",
+      "--globoff",
       "--fail",
       "--location",
       "--retry",
@@ -2132,6 +3418,7 @@ async function languageCatalog() {
       "--show-error",
       "--output",
       compressed,
+      "--",
       catalogUrl,
     ]);
     const handle = await open(compressed, "r");
@@ -2149,7 +3436,7 @@ async function languageCatalog() {
     } finally {
       await handle.close();
     }
-    const text = await runCapture("xz", ["-dc", compressed]);
+    const text = await runCapture("/usr/bin/xz", ["-dc", "--", compressed]);
     const items = [];
     let current = null;
     for (const line of text.split(/\r?\n/)) {
@@ -2220,38 +3507,176 @@ function send(res, status, value) {
   res.end(body);
 }
 
+if (startupRebuild) {
+  const flags = process.argv.slice(3);
+  const overrideSecurityUpdate = flags.includes("--override-security-update");
+  const deferRebuild = flags.includes("--defer-rebuild");
+  const reconcileLegacy = flags.includes("--reconcile-legacy");
+  if (flags.some((flag) => !["--cold", "--override-security-update", "--defer-rebuild",
+    "--reconcile-legacy", "--bootstrap-initial-runtime"].includes(flag)) ||
+      new Set(flags).size !== flags.length || (deferRebuild && (!coldRestore || overrideSecurityUpdate)) ||
+      (reconcileLegacy && !deferRebuild) ||
+      (flags.includes("--bootstrap-initial-runtime") && (!coldRestore || deferRebuild || overrideSecurityUpdate)))
+    throw new Error("Usage as root: image-manager.mjs --restore-runtime [--cold] [--override-security-update] or --restore-runtime --cold [--defer-rebuild [--reconcile-legacy] | --bootstrap-initial-runtime]");
+  async function finishRestore() {
+    await offlineLock?.release();
+    process.exit(0);
+  }
+  if (interruptedActivation) {
+    if (coldRestore && !bootstrapInitialRuntime) await finishRestore();
+    await recoverPendingActivation(interruptedActivation);
+    if (!bootstrapInitialRuntime) await finishRestore();
+  }
+  const current = state.current;
+  const configured = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
+  if (bootstrapInitialRuntime) {
+    if (configured !== emptyRuntimeImage || current || state.previous)
+      throw new Error("Runtime bootstrap requires an unconfigured first installation");
+  } else if (configured === emptyRuntimeImage) {
+    await finishRestore();
+  }
+  if (!/^sha256:[a-f0-9]{64}$/.test(configured))
+    throw new Error("Configured Runtime must be one immutable image ID");
+  const managed = current && !current.legacy;
+  if (managed && configured !== current.runtimeImageId)
+    throw new Error("Saved Runtime does not match renderer.env");
+  const labels = bootstrapInitialRuntime ? {} : (await inspectRuntimeImage(configured)).Config?.Labels ?? {};
+  async function refreshInventory() {
+    await writeInventory(await collectInventory(configured, current?.engineCapabilities ?? null), configured);
+    console.log(configured);
+  }
+  if ((!managed && !reconcileLegacy && !bootstrapInitialRuntime) ||
+      (labels["jp.n624.latex-renderer.runtime-kind"] === "managed-local-v1" &&
+      labels["jp.n624.latex-renderer.renderer-runtime-fingerprint"] ===
+        await rendererRuntimeFingerprint(join(repoRoot, "renderer")))) {
+    await refreshInventory();
+    await finishRestore();
+  }
+  if (deferRebuild) {
+    // Boot and deployment order consumers after this preflight. Leave any rebuild
+    // to the scheduled refresh, which runs after the consumers have started.
+    if (!state.pendingReconciliation) {
+      state.pendingReconciliation = { message: "A TeX Runtime rebuild is pending" };
+      await persistState();
+    }
+    await refreshInventory();
+    await finishRestore();
+  }
+
+  // Offline deployment runs with the regular mutation callers stopped.
+  // Application Update can hold the shared lock across this service start.
+  const id = `imgop_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  const op = {
+    id, type: "reconcile", status: "running", startedAt: new Date().toISOString(),
+    logPath: join(operationsRoot, `${id}.log`),
+  };
+  state.lastOperationId = id;
+  await saveOperation(op);
+  await persistState();
+  try {
+    await reconcileConfiguredRuntime(op, overrideSecurityUpdate);
+    await finishOperationSucceeded(op);
+    console.log(state.current.runtimeImageId);
+  } catch (error) {
+    await finishOperationFailed(op, error);
+    if (!op.keptConfiguredRuntime) throw error;
+    console.error(`WARNING: ${state.pendingReconciliation.message}`);
+    if (!activationRecoveryPending) await refreshInventory();
+  }
+  await finishRestore();
+}
+
+if (confirmingInitialRuntime) {
+  const image = process.argv[3];
+  if (process.geteuid?.() !== 0 || process.argv.length !== 4 || !/^sha256:[a-f0-9]{64}$/.test(image ?? ""))
+    throw new Error("Initial Runtime confirmation requires root and an immutable image ID");
+  const prepared = await inspectInitialRuntime(image);
+  const { base, runtime } = prepared;
+  const checkpoint = await refreshAdvisoryCheckpoint();
+  const source = await refreshInitialSource(prepared);
+  await rememberInitialSource(prepared, source);
+  await confirmCheckpoint(checkpoint);
+  try {
+    await gateReplacement(null, source, base, initialPublicationMode(runtime, base));
+  } catch (error) {
+    if (!["AFFECTED_BASE", "SECURITY_ACTIVATION_BLOCKED"].includes(error.code)) throw error;
+    console.error(error.message);
+    await offlineLock?.release();
+    process.exit(79);
+  }
+  await offlineLock?.release();
+  process.exit(0);
+}
+
 // Initial installation needs a verified Runtime before the first owner and
 // renderer.env are committed. Build it through the same Base and Runtime path
 // as the manager without starting its listener or activating that Runtime.
-if (process.argv.slice(2).join(" ") === "--prepare-initial-runtime") {
-  if (process.geteuid?.() !== 0)
-    throw new Error("Initial Runtime setup requires root");
+if (preparingInitialRuntime) {
+  const pendingImage = process.argv[3];
+  if (process.argv.length > 4 || (pendingImage !== undefined && !/^sha256:[a-f0-9]{64}$/.test(pendingImage)))
+    throw new Error("Initial Runtime recovery requires an immutable Runtime image ID");
   const existing = await stat(rendererEnv).catch((error) => {
     if (error.code !== "ENOENT") throw error;
   });
   if (existing)
     throw new Error("Use TeX Environment to change an installed Runtime");
-  const lock = await acquireMutationLock();
   let work;
   try {
     work = await mkdtemp(join(operationsRoot, "initial-runtime-"));
     const op = { logPath: join(work, "operations.log") };
-    const base = await pullOrRebuildBase(
-      op,
-      { mode: "latest", value: null },
-      false,
-    );
-    const runtime = await acquireRuntime(op, base, [
-      "collection-langenglish",
-      "collection-langjapanese",
-    ]);
-    await validateRuntime(op, runtime.ref);
-    console.log(runtime.imageId);
+    await refreshAdvisoryCheckpoint();
+    const prepared = pendingImage ? await inspectInitialRuntime(pendingImage) : null;
+    const pendingBase = prepared?.base;
+    const recoverySource = prepared && await refreshInitialSource(prepared);
+    if (prepared) await rememberInitialSource(prepared, recoverySource);
+    // Derive applicability from the unpublished Runtime and the current signed
+    // checkpoint. Latest may have moved, disappeared, or need a different fix.
+    const languages = prepared?.runtime?.languages ?? ["collection-langenglish", "collection-langjapanese"];
+    const { base, source, decision, preparedRuntime, replacementSource } = await selectInitialBase(op, languages, {
+      pendingBase, recoverySource, pendingRuntime: prepared?.runtime,
+    });
+    const fix = securityEvidence(op, base, source.digest, decision.warnings.candidate.fixes,
+      base.imageId === source.imageId && base.digest === source.digest ? prepared?.runtime?.securityUpdate : undefined);
+    const reuse = prepared?.runtime && base === source &&
+      (!fix || hasTrustedRuntimeBuildProof(prepared.runtime, base));
+    let pendingInitialRuntime;
+    if (reuse) {
+      pendingInitialRuntime = { ...prepared.runtime, ...verifiedBaseFields(base), securityUpdate: fix };
+    } else {
+      if (base.localMissing) throw new Error("Prepared Base is unavailable for a verified Runtime build");
+      const { runtime, engineCapabilities } = preparedRuntime ??
+        await prepareRuntimeCandidate(op, base, languages, Boolean(fix));
+      pendingInitialRuntime = {
+        ...verifiedBaseFields(base),
+        ...(fix ? { securityUpdate: fix } : {}),
+        runtimeRef: runtime.ref,
+        runtimeImageId: runtime.imageId,
+        rendererRuntimeFingerprint: runtime.rendererFingerprint,
+        runtimeIdentity: runtime.identity,
+        runtimeBuildProof: runtime.runtimeBuildProof,
+        runtimeSource: runtime.source,
+        runtimePackageRef: runtime.packageRef,
+        effectiveLanguageCollections: runtime.effectiveLanguages,
+        languages,
+        engineCapabilities,
+      };
+    }
+    await confirmReplacement(op, replacementSource, base,
+      initialPublicationMode(pendingInitialRuntime, base), decision);
+    pendingInitialRuntime.initialReplacementSource = replacementSource;
+    // Keep the journal's Runtime evidence if setup stops before saving the
+    // new Runtime ID in the installation journal.
+    if (state.pendingInitialRuntime && state.pendingInitialRuntime.runtimeImageId !== pendingInitialRuntime.runtimeImageId) {
+      state.initialRuntimeRecovery ??= {};
+      state.initialRuntimeRecovery[state.pendingInitialRuntime.runtimeImageId] = state.pendingInitialRuntime;
+    }
+    await persistState({ ...state, pendingInitialRuntime });
+    console.log(pendingInitialRuntime.runtimeImageId);
   } finally {
     try {
       if (work) await rm(work, { recursive: true, force: true });
     } finally {
-      await lock.release();
+      await offlineLock?.release();
     }
   }
   process.exit(0);
@@ -2274,13 +3699,39 @@ const server = createServer(
       );
 
       if (req.method === "GET" && url.pathname === "/v1/state") {
-        const publicState = { ...state };
+        const stored = await loadState(false);
+        const publicState = { ...stored };
         delete publicState.normalUpdatePolicyCheckpoint;
+        delete publicState.pendingInitialRuntime;
+        delete publicState.initialRuntimeRecovery;
+        delete publicState.retiredBases;
+        delete publicState.securityReplacementWarning;
+        delete publicState.securityCatalog;
+        delete publicState.securityCheck;
+        delete publicState.securityRetry;
+        delete publicState.unresolvedAdvisoryApplicability;
+        delete publicState.pendingReconciliation;
+        if (stored.current?.securityUpdate && !hasTrustedRuntimeBuildProof(stored.current, recordedBase(stored.current))) {
+          publicState.current = { ...stored.current };
+          delete publicState.current.securityUpdate;
+        }
+        const warning = runningAffectedImage(stored);
+        const unresolved = unresolvedAdvisoryApplicability(stored);
+        const retryAt = stored.desired.securityAutoUpdateEnabled === true &&
+          stored.securityRetry?.baseDigest === stored.current?.baseDigest
+          ? stored.securityRetry?.retryAt ?? null : null;
         return send(res, 200, {
           ...publicState,
-          updatePolicy: updatePolicyView(),
+          lastApplyError: activationRecoveryPending
+            ? "Interrupted Runtime activation requires recovery"
+            : stored.pendingReconciliation?.message ??
+              (stored.securityReplacementWarning?.runtimeImageId === stored.current?.runtimeImageId
+                ? stored.securityReplacementWarning?.message : undefined) ?? stored.lastApplyError,
+          ...(warning ? { runningAffectedImage: { ...warning, retryAt } } : {}),
+          ...(unresolved ? { unresolvedAdvisoryApplicability: { ...unresolved, retryAt } } : {}),
+          updatePolicy: updatePolicyView(stored),
           activeOperationId,
-          quiescing,
+          quiescing: quiescing || activationRecoveryPending,
         });
       }
       if (req.method === "GET" && url.pathname === "/v1/images") {
@@ -2342,15 +3793,21 @@ const server = createServer(
       }
 
       if (req.method === "POST" && url.pathname === "/v1/reconcile") {
+        const overrideSecurityUpdate = (await readJson(req))?.overrideSecurityUpdate;
+        if (overrideSecurityUpdate !== undefined && typeof overrideSecurityUpdate !== "boolean")
+          throw httpError(400, "INVALID_SECURITY_OVERRIDE", "overrideSecurityUpdate must be a boolean");
         return send(
           res,
           202,
-          await startOperation("reconcile", reconcileDesired),
+          await startOperation("reconcile", (op) => reconcileConfiguredRuntime(op, overrideSecurityUpdate)),
         );
       }
 
       if (req.method === "POST" && url.pathname === "/v1/rollback") {
-        return send(res, 202, await startOperation("rollback", rollback));
+        const overrideSecurityUpdate = (await readJson(req))?.overrideSecurityUpdate;
+        if (overrideSecurityUpdate !== undefined && typeof overrideSecurityUpdate !== "boolean")
+          throw httpError(400, "INVALID_SECURITY_OVERRIDE", "overrideSecurityUpdate must be a boolean");
+        return send(res, 202, await startOperation("rollback", (op) => rollback(op, overrideSecurityUpdate)));
       }
       if (req.method === "POST" && url.pathname === "/v1/revalidate") {
         return send(res, 202, await startOperation("revalidate", revalidate));
@@ -2359,10 +3816,11 @@ const server = createServer(
         return send(res, 202, await startOperation("cleanup", cleanup));
       }
       if (req.method === "POST" && url.pathname === "/v1/refresh") {
+        const scheduled = (await readJson(req))?.scheduled;
         return send(
           res,
           202,
-          await startOperation("refresh", refreshAutomaticUpdates),
+          await startOperation("refresh", (op) => refreshAutomaticUpdates(op, scheduled === true)),
         );
       }
 
@@ -2395,7 +3853,7 @@ startHttpService(server, {
   activity,
   configuration: idleConfiguration,
   busyUntil: () =>
-    activeOperationId || quiescing
+    activeOperationId || quiescing || activationRecoveryPending || state.securityDowngradePause
       ? Date.now() + 1000
       : lastOperationCompleted + idleConfiguration.timeoutMs,
   onListening: () => {
@@ -2407,16 +3865,7 @@ startHttpService(server, {
         dockerHost,
       }),
     );
-    if (interruptedActivation) {
-      void restoreInterruptedActivation(interruptedActivation).catch((error) => {
-        state.lastApplyError = "Interrupted Runtime activation requires recovery";
-        console.error(JSON.stringify({
-          event: "image_manager.activation_recovery_required",
-          operationId: interruptedActivation.operationId,
-          message: error instanceof Error ? error.message : String(error),
-        }));
-      });
-    }
+    void monitorRuntimeRecovery();
   },
 });
 

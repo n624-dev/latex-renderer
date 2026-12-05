@@ -46,14 +46,37 @@ export interface PeriodPins {
   claim(tag: string, digest: string): Promise<string>;
 }
 export function periodPinStore(options: {
-  token: string;
+  token?: string;
   commit?: string;
   fetchImpl?: typeof fetch;
 }): PeriodPins;
+export interface BaseBindingArchive {
+  read(digest: string): Promise<string[] | null>;
+  save(manifestBytes: string, registry: Pick<Registry, "manifest">): Promise<void>;
+}
+export function baseBindingArchive(options?: {
+  readHistorical?: (digest: string) => string | null | Promise<string | null>;
+  token?: string;
+  commit?: string;
+  fetchImpl?: typeof fetch;
+}): BaseBindingArchive;
 export const baseRepository: string;
+export const advisoryKeepTagPattern: RegExp;
+export const releasedAdvisoryIndex: string;
+export const releasedAdvisoryDigest: string;
 export function basePlatforms(
   manifest: unknown,
 ): Record<Architecture, Descriptor>;
+export function baseDigestIdentities(
+  digest: string,
+  registry: Pick<Registry, "manifest">,
+): Promise<string[]>;
+export function nativeBaseIdentities(
+  digest: string,
+  arch: Architecture,
+  registry: Pick<Registry, "manifest">,
+  options?: { local?: boolean },
+): Promise<{ index?: string; manifest: string; config: string }>;
 export function registryClient(options?: {
   fetchImpl?: typeof fetch;
   repository?: string;
@@ -79,6 +102,7 @@ export function publishBase(
   records: Receipt[],
   expected: Identity,
   registry?: Registry,
+  archive?: BaseBindingArchive,
 ): Promise<string>;
 export function promoteBase(
   digest: string,
@@ -109,3 +133,10 @@ export function nativeBaseDigest(
   arch: Architecture,
   registry?: Registry,
 ): Promise<string>;
+
+export function verifyPeriodTag(
+  tag: string,
+  registry: Registry,
+  pins: ReturnType<typeof periodPinStore>,
+  inventoryDigest: string,
+): Promise<void>;

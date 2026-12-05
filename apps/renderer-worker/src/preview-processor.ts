@@ -33,6 +33,7 @@ import {
   RendererCleanupDeferred,
 } from "./docker.js";
 import { runRendererStage } from "./renderer-stage.js";
+import { previewRuntimeSelection } from "./preview-runtime-policy.js";
 
 // Separate from the small generations used by PDF/SVG, but still an exact JS
 // and SQLite integer. Sequence+attempt makes publication paths immutable.
@@ -245,8 +246,6 @@ export async function processPreview(
     const input = join(p.work, "input"),
       staging = join(p.work, "staging"),
       candidate = join(p.work, "candidate");
-    await mkdir(input, { recursive: true, mode: 0o770 });
-    await mkdir(staging, { recursive: true, mode: 0o770 });
     const lifecycle = {
       owns: () =>
         owns() &&
@@ -256,41 +255,54 @@ export async function processPreview(
           db.previews.get(request.job_id, request.page)?.lease_expires_at ?? "",
         ) > Date.now(),
     };
-    if (!lifecycle.owns()) throw new Error("Preview ownership lost");
+    const selection = await previewRuntimeSelection(config, document.runtime_image);
     const job = {
       id: request.job_id,
       lease_generation: request.attempt,
       entrypoint: "main.tex",
     };
-    const result = await runRendererStage(
-      db,
-      { ...config, image: document.runtime_image, maxOutputBytes: limit },
-      job,
-      input,
-      staging,
-      { mode: "preview", page: request.page, pdfDirectory: dirname(source) },
-      65_000,
-      lifecycle,
-    );
-    if (!lifecycle.owns() || result.exitCode !== 0 || result.timedOut)
-      throw new AppError(
-        "PREVIEW_CONVERSION_FAILED",
-        "Preview conversion failed",
-        503,
+    const path = `previews/page-${request.page}.png`;
+    async function prepareConversion() {
+      if (!lifecycle.owns() || !db.previews.renew(request, config.workerId, nowIso()))
+        throw new Error("Preview ownership lost");
+      await mkdir(input, { recursive: true, mode: 0o770 });
+      await mkdir(staging, { recursive: true, mode: 0o770 });
+    }
+    async function convert(image: string) {
+      if (!lifecycle.owns()) throw new Error("Preview ownership lost");
+      const result = await runRendererStage(
+        db,
+        { ...config, image, maxOutputBytes: limit },
+        job,
+        input,
+        staging,
+        { mode: "preview", page: request.page, pdfDirectory: dirname(source) },
+        65_000,
+        lifecycle,
       );
-    await inspectOutputTree({ ...config, maxOutputBytes: limit }, staging);
-    const path = `previews/page-${request.page}.png`,
-      file = join(staging, path),
-      pngInfo = await lstat(file),
-      validated = await readArtifactSinglePass(file, "preview", pngInfo);
-    if (pngInfo.size > limit)
-      throw new AppError("OUTPUT_LIMIT", "Preview exceeds limit");
-    const artifact = {
-      path,
-      type: "preview",
-      size: pngInfo.size,
-      sha256: validated.sha256,
-    };
+      if (!lifecycle.owns() || result.exitCode !== 0 || result.timedOut)
+        throw new AppError("PREVIEW_CONVERSION_FAILED", "Preview conversion failed", 503);
+      await inspectOutputTree({ ...config, maxOutputBytes: limit }, staging);
+      const file = join(staging, path);
+      const pngInfo = await lstat(file);
+      const validated = await readArtifactSinglePass(file, "preview", pngInfo);
+      if (pngInfo.size > limit)
+        throw new AppError("OUTPUT_LIMIT", "Preview exceeds limit");
+      return { path, type: "preview", size: pngInfo.size, sha256: validated.sha256 };
+    }
+
+    await prepareConversion();
+    let artifact;
+    try {
+      artifact = await convert(selection.image);
+    } catch (error) {
+      if (!selection.usePinned || !lifecycle.owns() || error instanceof RendererCleanupDeferred ||
+          ["ENOSPC", "EDQUOT"].includes(String(code(error))))
+        throw error;
+      await cleanup(db, config, request, lifecycle.owns, true);
+      await prepareConversion();
+      artifact = await convert(selection.usePinned());
+    }
     await publishArtifacts(staging, candidate, [artifact]);
     await syncArtifactTree(candidate, [artifact.path]);
     await mkdir(dirname(p.output), { recursive: true, mode: 0o770 });

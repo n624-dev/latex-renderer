@@ -16,9 +16,9 @@ EnvironmentFile=/etc/latex-renderer/renderer.env
 Environment=IMAGE_MANAGER_HOST=127.0.0.1
 Environment=IMAGE_MANAGER_PORT=3110
 Environment=IMAGE_MANAGER_TOKEN_FILE=%d/image-manager-token
-Environment=TMPDIR=/var/lib/latex-renderer/image-manager/tmp
+Environment=TMPDIR=/var/lib/latex-renderer-image-manager/tmp
 Environment=HOME=/var/lib/latex-render-worker
-Environment=DOCKER_CONFIG=/var/lib/latex-renderer/image-manager/docker-config
+Environment=DOCKER_CONFIG=/var/lib/latex-renderer-image-manager/docker-config
 LoadCredential=image-manager-token:/etc/latex-renderer/secrets/image-manager-token
 RuntimeDirectory=latex-renderer
 RuntimeDirectoryMode=0770
@@ -26,14 +26,12 @@ RuntimeDirectoryMode=0770
 # the directory across Image Manager restarts so systemd does not unlink it.
 RuntimeDirectoryPreserve=yes
 ExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh
-ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh
+ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh --cold --defer-rebuild
 ExecStart=/bin/sh deploy/scripts/start-image-manager.sh
 ExecStartPost=/bin/sh deploy/scripts/wait-image-manager-http.sh
 Restart=on-failure
 RestartSec=5
-# ExecStartPre may need to build the selected language Runtime locally.
-# Rootless-Docker
-# readiness has its own bounded wait; Runtime validation may take longer.
+# Allow time for rootless Docker and the existing Runtime inventory to load.
 TimeoutStartSec=1h
 # The manager deliberately drops from root to latex-render-worker with runuser
 # for every rootless-Docker command. NoNewPrivileges blocks that UID transition
@@ -48,7 +46,7 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-ReadWritePaths=/etc/latex-renderer /var/lib/latex-renderer /run/latex-renderer /var/lib/latex-render-worker/.docker
+ReadWritePaths=/etc/latex-renderer /var/lib/latex-renderer /var/lib/latex-renderer-image-manager /run/latex-renderer /var/lib/latex-render-worker/.docker
 UMask=0007
 
 [Install]

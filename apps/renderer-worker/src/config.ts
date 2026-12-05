@@ -17,7 +17,7 @@ export interface WorkerConfig extends ResourceLimits {
   workerId: string;
   healthFile?: string;
   hostRuntimeRoot?: string;
-  runtimeActivationJournal?: string;
+  imageManagerStatePath?: string;
   seccompProfile: string;
   apparmorProfile: string | undefined;
   maxOutputBytes: number;
@@ -52,6 +52,7 @@ export interface WorkerConfig extends ResourceLimits {
 }
 
 export function loadWorkerConfig(): WorkerConfig {
+  const imageManagerRoot = process.env.IMAGE_MANAGER_STATE_ROOT ?? "/var/lib/latex-renderer-image-manager";
   const config: WorkerConfig = {
     ...loadResourceLimits(process.env),
     databasePath: required("DATABASE_PATH"),
@@ -61,11 +62,7 @@ export function loadWorkerConfig(): WorkerConfig {
       ? {
           healthFile: process.env.WORKER_HEALTH_FILE,
           hostRuntimeRoot: "/opt/latex-renderer/host-runtime",
-          runtimeActivationJournal: join(
-            process.env.IMAGE_MANAGER_STATE_ROOT ??
-              "/var/lib/latex-renderer/image-manager",
-            "activation-journal.json",
-          ),
+          imageManagerStatePath: join(imageManagerRoot, "state.json"),
         }
       : {}),
     workerId: process.env.WORKER_ID ?? `worker_${randomUUID()}`,

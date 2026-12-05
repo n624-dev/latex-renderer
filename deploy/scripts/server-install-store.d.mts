@@ -23,7 +23,7 @@ export class ServerInstallStore implements InstallationStore {
     slot: InstallationSlot,
     options?: { allowMissingParents?: boolean },
   ): Promise<string | null>;
-  write(slot: InstallationSlot, contents: string | null): Promise<void>;
+  write(slot: InstallationSlot, contents: string | null, beforeRename?: () => void | Promise<void>): Promise<void>;
   journal(): Promise<InstallationJournal | null>;
   saveJournal(value: InstallationJournal): Promise<void>;
   clear(): Promise<void>;
@@ -32,6 +32,6 @@ export class ServerInstallStore implements InstallationStore {
     options?: { allowMissingParents?: boolean },
   ): Promise<InstallationFiles>;
   snapshotFiles(entries: InstallationFiles): Promise<InstallationFiles>;
-  replace(entries: InstallationFiles): Promise<void>;
+  replace(entries: InstallationFiles, beforeRename?: (name: string) => void | Promise<void>): Promise<void>;
   assertCompatible(journal: InstallationJournal): Promise<void>;
 }

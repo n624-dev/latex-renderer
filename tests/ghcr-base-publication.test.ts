@@ -11,7 +11,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { bindAdvisoryPlatforms, parseAdvisoryCatalog } from "../deploy/scripts/security-advisories.mjs";
+import { publishWithAdvisoryKeeps, readReviewedAdvisories, verifyFixedBases } from "../deploy/ci/publish-renderer-advisories.mjs";
 import {
+  baseBindingArchive,
   basePlatforms,
   nativeBaseDigest,
   planBase,
@@ -21,8 +24,11 @@ import {
   publicationIndex,
   publishBase,
   registryClient,
+  releasedAdvisoryDigest,
+  releasedAdvisoryIndex,
   stageBase,
   verifyBaseConfig,
+  verifyPeriodTag,
   type Architecture,
   type Identity,
   type ImageConfig,
@@ -120,6 +126,180 @@ function fixture() {
     manifest,
   };
 }
+
+describe("advisory publication", () => {
+  it("publishes an authenticated binding after the affected daily index and children age out of GHCR", async () => {
+    const { registry, documents, manifest } = fixture();
+    const annotations = new Map<string, { tag: string; message: string }>();
+    const references = new Map<string, { ref: string; object: { type: string; sha: string } }>();
+    const fetchImpl: typeof fetch = (url, init) => {
+      const path = new URL(url instanceof Request ? url.url : url).pathname.split("/git/")[1] ?? "";
+      if (path === "tags" && typeof init?.body === "string") {
+        const annotation = JSON.parse(init.body) as { tag: string; message: string };
+        const sha = hash(annotation.tag).slice(7, 47);
+        annotations.set(sha, annotation);
+        return Promise.resolve(Response.json({ sha }, { status: 201 }));
+      }
+      if (path === "refs" && typeof init?.body === "string") {
+        const { ref, sha } = JSON.parse(init.body) as { ref: string; sha: string };
+        const reference = { ref, object: { type: "tag", sha } };
+        references.set(ref, reference);
+        return Promise.resolve(Response.json(reference, { status: 201 }));
+      }
+      if (path.startsWith("tags/")) {
+        const sha = path.slice(5);
+        const annotation = annotations.get(sha);
+        if (annotation)
+          return Promise.resolve(Response.json({ ...annotation, sha, object: { type: "commit", sha: pin.commit } }));
+      }
+      const reference = references.get("refs/" + path.slice(4));
+      if (reference) return Promise.resolve(Response.json(reference));
+      return Promise.resolve(new Response(null, { status: 404 }));
+    };
+    const archive = baseBindingArchive({ token: "fixture", commit: pin.commit, fetchImpl });
+    const affected = await publishBase(receipts(), pin, registry, archive);
+    expect(references.has(`refs/tags/ghcr-base-bindings/${affected.slice(7)}`)).toBe(true);
+    const child = receipt("amd64");
+    // Simulate an index archived by the previous publication code.
+    references.delete(`refs/tags/ghcr-base-bindings/${child.manifest.digest.slice(7)}`);
+    const indexBytes = documents.get(pin.date);
+    if (!indexBytes) throw new Error("Missing published index");
+    documents.clear();
+    await archive.save(indexBytes, registry);
+    expect(await archive.read(child.manifest.digest)).toEqual([child.imageId]);
+    const fixedManifests = receipts().map((record) => {
+      const imageId = hash(`fixed-${record.architecture}`);
+      const contents = JSON.stringify({ schemaVersion: 2, mediaType: imageType, config: { digest: imageId } });
+      const { digest, size } = remote(contents);
+      documents.set(digest, contents);
+      return { ...record, imageId, manifest: { digest, size, mediaType: imageType } };
+    });
+    const fixedIndex = publicationIndex(fixedManifests, pin);
+    const fixed = hash(fixedIndex);
+    documents.set(fixed, fixedIndex);
+    const now = Date.now();
+    const publishedAt = new Date(now - 1_000).toISOString();
+    const reviewed = parseAdvisoryCatalog(JSON.stringify({
+      version: 2, sourceCommit: pin.commit, publishedAt, advisories: [{
+        id: "LR-AGED-OUT", cves: ["CVE-2026-12345"], fixedDigest: fixed,
+        affected: { digests: [affected, child.manifest.digest].sort() }, publishedAt,
+        expiresAt: new Date(now + 60_000).toISOString(),
+      }],
+    }));
+    expect(await manifest(affected)).toBeNull();
+    manifest.mockClear();
+    const bindings = await bindAdvisoryPlatforms(
+      reviewed, undefined, registry, true, baseBindingArchive({ fetchImpl }),
+    );
+    const signedPayload = parseAdvisoryCatalog(JSON.stringify({ ...reviewed, platformDigests: bindings }));
+    expect(signedPayload.platformDigests?.[affected]).toEqual(receipts().flatMap((item) =>
+      [item.manifest.digest, item.imageId]).sort());
+    expect(signedPayload.platformDigests?.[fixed]).toEqual(fixedManifests.flatMap((item) =>
+      [item.manifest.digest, item.imageId]).sort());
+    expect(signedPayload.platformDigests?.[child.manifest.digest]).toEqual([child.imageId]);
+    expect(manifest).not.toHaveBeenCalledWith(affected);
+    expect(manifest).not.toHaveBeenCalledWith(child.manifest.digest);
+    const annotation = [...annotations.values()].find((value) => value.tag.endsWith(affected.slice(7)));
+    if (!annotation) throw new Error("Missing archived metadata");
+    const [index, firstChild, secondChild] = JSON.parse(annotation.message) as [string, string, string];
+    annotation.message = JSON.stringify([index, firstChild + " ", secondChild]);
+    await expect(archive.read(affected)).rejects.toThrow("Cannot verify advisory Base platform manifest");
+  });
+
+  it("verifies legacy-compatible keep tags before publishing and releases superseded and expired holds", async () => {
+    const { documents, registry } = fixture();
+    const original = publicationIndex(receipts(), pin);
+    const replacement = JSON.stringify({ ...remote(original).manifest, annotations: { fixture: "replacement" } });
+    const first = hash(original), second = hash(replacement);
+    expect(first).not.toBe(second);
+    documents.set(first, original);
+    documents.set(second, replacement);
+    const oldTag = `advisory-keep-${first.slice(7)}`, newTag = `advisory-keep-${second.slice(7)}`;
+    documents.set(oldTag, original);
+    const publishedAt = "2026-12-01T00:00:00.000Z";
+    const expiresAt = "2026-12-03T00:00:00.000Z";
+    const catalog = { advisories: [
+      { id: "LR-FIRST", fixedDigest: first, publishedAt, expiresAt },
+      { id: "LR-SECOND", supersedes: ["LR-FIRST"], fixedDigest: second, publishedAt, expiresAt },
+    ] };
+    const inventory = () => new Map([...documents].filter(([tag]) => tag.startsWith("advisory-keep-"))
+      .map(([tag, bytes]) => [tag, hash(bytes)]));
+    const now = Date.parse("2026-12-02T00:00:00.000Z");
+    const wait = vi.fn(() => Promise.resolve());
+    const readKeepTags = vi.fn(inventory).mockReturnValueOnce(new Map([[oldTag, first]]));
+    await publishWithAdvisoryKeeps(catalog, {
+      registry, publicRegistry: registry, readKeepTags, now, wait,
+      publish() {
+        expect(inventory()).toEqual(new Map([[oldTag, first], [newTag, second]]));
+      },
+    });
+    expect(wait).toHaveBeenCalledTimes(1);
+    expect(inventory()).toEqual(new Map([[oldTag, releasedAdvisoryDigest], [newTag, second]]));
+
+    await expect(publishWithAdvisoryKeeps(catalog, {
+      registry, publicRegistry: registry, readKeepTags: inventory, now: Date.parse(expiresAt),
+      publish() { throw new Error("Publication rejected"); },
+    })).rejects.toThrow("Publication rejected");
+    expect(inventory().get(newTag)).toBe(second);
+    await publishWithAdvisoryKeeps(catalog, {
+      registry, publicRegistry: registry, readKeepTags: inventory, now: Date.parse(expiresAt),
+      publish() { expect(inventory().get(newTag)).toBe(second); },
+    });
+    expect(inventory().get(newTag)).toBe(releasedAdvisoryDigest);
+    expect((await registry.manifest(newTag))?.manifest.manifests).toEqual([]);
+    expect(documents.get(second)).toBe(replacement);
+  });
+
+  it("reads advisory claims only from the selected regular file at the reviewed commit", () => {
+    const path = "deploy/advisories/catalog.json";
+    const git = vi.fn((command: string) => command === "ls-tree"
+      ? `100644 blob ${"a".repeat(40)}\t${path}` : '[{"id":"LR-REVIEWED"}]');
+    expect(readReviewedAdvisories("catalog", pin.commit, git)).toEqual([{ id: "LR-REVIEWED" }]);
+    expect(git.mock.calls).toEqual([
+      ["ls-tree", pin.commit, "--", path], ["show", `${pin.commit}:${path}`],
+    ]);
+    expect(() => readReviewedAdvisories("../other", pin.commit, git)).toThrow("catalog ID");
+    git.mockReturnValue(`120000 blob ${"a".repeat(40)}\t${path}`);
+    expect(() => readReviewedAdvisories("catalog", pin.commit, git)).toThrow("committed regular file");
+  });
+
+  it("checks both platform manifests before offering a long-lived fix", async () => {
+    const { documents, registry } = fixture();
+    const bytes = publicationIndex(receipts(), pin);
+    const fixedDigest = hash(bytes);
+    documents.set(fixedDigest, bytes);
+    const catalog = { advisories: [{
+      fixedDigest, publishedAt: "2026-10-15T00:00:00.000Z", expiresAt: "2027-01-12T00:00:00.000Z",
+    }] };
+    const now = Date.parse("2026-12-01T00:00:00.000Z");
+    await expect(verifyFixedBases(catalog, registry, now)).resolves.toBeUndefined();
+    expect(registry.config).toHaveBeenCalledTimes(2);
+    documents.delete(receipt("arm64").manifest.digest);
+    await expect(verifyFixedBases(catalog, registry, now)).rejects.toThrow("Published native Base is missing");
+  });
+
+  it("publishes affected-only evidence without looking up or holding a fixed Base", async () => {
+    const { registry } = fixture();
+    const publishedAt = "2026-12-01T00:00:00.000Z";
+    const affected = hash("affected index");
+    const platformDigests = { [affected]: [hash("affected platform")] };
+    const catalog = parseAdvisoryCatalog(JSON.stringify({
+      version: 2, sourceCommit: pin.commit, publishedAt,
+      advisories: [{
+        id: "LR-AFFECTED", cves: ["CVE-2026-12345"], affected: { digests: [affected] },
+        publishedAt, expiresAt: "2026-12-30T00:00:00.000Z",
+      }],
+    }), Date.parse(publishedAt));
+    expect(await bindAdvisoryPlatforms(catalog, platformDigests, registry)).toEqual(platformDigests);
+    const publish = vi.fn();
+    await publishWithAdvisoryKeeps({ ...catalog, platformDigests }, {
+      registry, publicRegistry: registry, readKeepTags: () => new Map(), publish, now: Date.parse(publishedAt),
+    });
+    expect(publish).toHaveBeenCalledOnce();
+    expect(registry.manifest).not.toHaveBeenCalled();
+    expect(registry.put).not.toHaveBeenCalled();
+  });
+});
 
 function pinApiFixture() {
   const root = "https://api.github.com/repos/n624-dev/latex-renderer/git/";
@@ -228,6 +408,8 @@ describe("immutable dual-native Base publication", () => {
       .mockResolvedValueOnce(null);
     documents.set(weekly, previous.bytes);
     documents.set(monthly, previous.bytes);
+    await pins.claim(weekly, previous.digest);
+    await pins.claim(monthly, previous.digest);
     await expect(
       promoteBase(index.digest, pin.date, registry, pins, pause, now),
     ).resolves.toBeUndefined();
@@ -460,11 +642,36 @@ describe("immutable dual-native Base publication", () => {
     ]);
   });
 
-  it("preserves existing legacy Weekly tags and pins the reused Base across UTC period boundaries", async () => {
+  it("requires independent pins for existing period tags in promotion and retention", async () => {
+    const { registry, index, put, pause, documents } = promotionFixture();
+    const api = pinApiFixture();
+    const pins = api.connect();
+    const expectedRef = `refs/tags/ghcr-period/${weekly}`;
+    const backfill = readFileSync(resolve("docs/renderer-image-ci.md"), "utf8").split("## Server image update policy")[0];
+    expect(backfill).toContain("`refs/tags/ghcr-period/<tag>`");
+    const repointed = remote(JSON.stringify({ ...index.manifest, annotations: { fixture: "repointed" } }));
+    documents.set(weekly, repointed.bytes);
+    documents.set(repointed.digest, repointed.bytes);
+    await expect(promoteBase(index.digest, pin.date, registry, pins, pause, now))
+      .rejects.toThrow(expectedRef);
+    await expect(verifyPeriodTag(weekly, registry, pins, repointed.digest))
+      .rejects.toThrow(expectedRef);
+    expect(await pins.read(weekly)).toBeNull();
+    expect(put).not.toHaveBeenCalled();
+    await pins.claim(weekly, index.digest);
+    expect(api.refs.has(expectedRef)).toBe(true);
+    await expect(verifyPeriodTag(weekly, registry, pins, repointed.digest))
+      .rejects.toThrow("does not match its recorded period pin");
+    documents.set(weekly, index.bytes);
+    await expect(verifyPeriodTag(weekly, registry, pins, index.digest)).resolves.toBeUndefined();
+  });
+
+  it("preserves a reviewed legacy Weekly tag and pins new tags across UTC period boundaries", async () => {
     const { registry, index, put, pins, pause, documents } = promotionFixture();
     const legacy = documents.get(receipt("amd64").manifest.digest);
     if (!legacy) throw new Error("Missing legacy fixture");
     documents.set("weekly-2026-W52", legacy);
+    await pins.claim("weekly-2026-W52", hash(legacy));
     for (const at of [
       "2026-12-27T23:59:59Z",
       "2026-12-28T00:00:00Z",
@@ -486,6 +693,7 @@ describe("immutable dual-native Base publication", () => {
       ["weekly-2027-W01", index.bytes],
     ]);
     expect(documents.get("weekly-2026-W52")).toBe(legacy);
+    expect(await pins.read("weekly-2026-W52")).toBe(hash(legacy));
   });
 
   it.each(["amd64", "arm64"] as const)(
@@ -765,6 +973,26 @@ describe("bounded registry metadata transport", () => {
         bytes,
       ),
     ).rejects.toThrow("date");
+  });
+  it("allows keep tags only for their exact Base or the shared release index", async () => {
+    const bytes = publicationIndex(receipts(), pin);
+    const fixed = hash(bytes);
+    const tag = `advisory-keep-${fixed.slice(7)}`;
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ token: "fixture" }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 201, headers: { "docker-content-digest": fixed },
+      }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 201, headers: { "docker-content-digest": releasedAdvisoryDigest },
+      }));
+    const registry = registryClient({ fetchImpl, actor: "fixture", token: "fixture" });
+    await expect(registry.put(`advisory-keep-${"0".repeat(64)}`, bytes)).rejects.toThrow("must identify");
+    await expect(registry.put("latest", releasedAdvisoryIndex)).rejects.toThrow("exactly amd64 and arm64");
+    await registry.put(tag, bytes);
+    await registry.put(tag, releasedAdvisoryIndex);
+    expect(fetchImpl.mock.calls.slice(1).map(([url]) => url))
+      .toEqual(Array<string>(2).fill(`https://ghcr.io/v2/n624-dev/latex-renderer-texlive/manifests/${tag}`));
   });
   it.each(["weekly-2026-W53", "monthly-2027-01"])(
     "reads and writes a fixed tag %s with the verified index bytes and media type",

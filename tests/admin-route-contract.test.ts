@@ -312,6 +312,9 @@ describe("admin route contract", () => {
     const imageApply = vi.fn(() =>
       Promise.resolve({ id: "imgop_test", ...operation }),
     );
+    const imageRollback = vi.fn(() =>
+      Promise.resolve({ ...operation, id: "imgop_rollback", type: "rollback" }),
+    );
     const texPolicy = {
       normalAutoUpdateMode: "monthly",
       effectiveNormalAutoUpdateMode: "monthly",
@@ -369,7 +372,7 @@ describe("admin route contract", () => {
         policy: updatePolicy,
         state: vi.fn(() => Promise.resolve({})),
       } as never,
-      imageManager: { apply: imageApply, updatePolicy: imagePolicy } as never,
+      imageManager: { apply: imageApply, rollback: imageRollback, updatePolicy: imagePolicy } as never,
     });
     const post = (path: string, body: unknown) =>
       app.request(`/admin/api/v1${path}`, {
@@ -461,6 +464,7 @@ describe("admin route contract", () => {
       selector: { mode: "latest" },
       languages: [],
       autoUpdate: false,
+      overrideSecurityUpdate: true,
       reason: "  refresh runtime  ",
     });
     await conform("POST /tex-environment/apply", await applyTex(), 202);
@@ -471,6 +475,7 @@ describe("admin route contract", () => {
       selector: { mode: "latest" },
       languages: [],
       autoUpdate: false,
+      overrideSecurityUpdate: true,
       rebuildIfMissing: true,
     });
     expect(authenticate).toHaveBeenCalledWith(
@@ -479,7 +484,24 @@ describe("admin route contract", () => {
     );
     expect(audits.at(-1)).toMatchObject({
       action: "tex_environment.apply_requested",
-      metadata: { reason: "refresh runtime" },
+      metadata: { reason: "refresh runtime", overrideSecurityUpdate: true },
+    });
+
+    const rollbackPath = "/tex-environment/rollback";
+    const rollback = { reason: "  Recover prior Runtime  " };
+    const override = { ...rollback, overrideSecurityUpdate: true };
+    expect((await post(rollbackPath, override)).status).toBe(403);
+    expect(imageRollback).not.toHaveBeenCalled();
+    role = "owner";
+    expect((await post(rollbackPath, { ...rollback, overrideSecurityUpdate: "true" })).status).toBe(400);
+    await conform(`POST ${rollbackPath}`, await post(rollbackPath, rollback), 202);
+    expect(imageRollback).toHaveBeenLastCalledWith({});
+    await conform(`POST ${rollbackPath}`, await post(rollbackPath, override), 202);
+    expect(imageRollback).toHaveBeenLastCalledWith({ overrideSecurityUpdate: true });
+    expect(audits.at(-1)).toMatchObject({
+      action: "tex_environment.rollback_requested",
+      targetId: "imgop_rollback",
+      metadata: { reason: "Recover prior Runtime", overrideSecurityUpdate: true },
     });
 
     const imagePolicyPath = "/tex-environment/update-policy";
@@ -488,6 +510,7 @@ describe("admin route contract", () => {
     };
     const postImagePolicy = () => post(imagePolicyPath, imagePolicyInput);
     const auditsBeforeImagePolicy = audits.length;
+    role = "admin";
     await expect(conform(`POST ${imagePolicyPath}`, await postImagePolicy(), 403))
       .resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
     role = "owner";

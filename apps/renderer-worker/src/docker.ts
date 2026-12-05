@@ -6,6 +6,7 @@ import {
   type ContainerObservation,
 } from "./container-memory.js";
 import { MIB, RENDER_MEMORY_MAX } from "./memory-plan.js";
+import { readLocalBaseMetadata } from "../../../deploy/scripts/base-native-identity.mjs";
 import { withContainerEngine } from "../../../deploy/scripts/on-demand-engine.mjs";
 import type { WorkerJobRow } from "@latex-renderer/database";
 
@@ -451,6 +452,13 @@ export function runDocker(
 }
 
 export class RendererCleanupDeferred extends Error {}
+
+export function readDockerBaseMetadata(ref: string, digests: string[], timeoutMs: number) {
+  return withContainerEngine(() =>
+    readLocalBaseMetadata(ref, digests, { env: dockerEnvironment(), timeoutMs }),
+  );
+}
+
 function dockerEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? "/usr/bin:/bin" };
   for (const name of [

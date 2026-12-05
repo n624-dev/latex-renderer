@@ -883,7 +883,16 @@ const tex = program
   .description(humanText("manageTheTexLiveBaseImage"));
 tex
   .command("status")
-  .action(async () => print(await request("GET", "/tex-environment/state")));
+  .action(async () => {
+    const state = await request("GET", "/tex-environment/state");
+    const warning = asRecord(asRecord(state).runningAffectedImage);
+    const advisoryIdentifiers = [warning.advisoryIds, warning.cves].flatMap((values) =>
+      Array.isArray(values) ? values.filter((id): id is string => typeof id === "string") : [],
+    );
+    if (!jsonOutput() && advisoryIdentifiers.length)
+      process.stderr.write(`WARNING: Running an affected image (${advisoryIdentifiers.join(", ")}).\n`);
+    print(state);
+  });
 tex
   .command("images")
   .action(async () => print(await request("GET", "/tex-environment/images")));
@@ -957,6 +966,7 @@ tex
     humanText("selectZeroOptionalLanguageCollections"),
   )
   .option("--auto-update <on|off>", "use on with latest for Daily, or off for Manual")
+  .option("--override-security-update", "allow an affected image or removal of an active signed fix")
   .option(
     "--rebuild-if-missing <on|off>",
     humanText("rebuildAnUnavailableDatedImageLocally"),
@@ -971,6 +981,7 @@ tex
       allLanguages?: boolean;
       clearLanguages?: boolean;
       autoUpdate?: string;
+      overrideSecurityUpdate?: boolean;
       rebuildIfMissing: string;
       reason: string;
     }) => {
@@ -1008,6 +1019,7 @@ tex
         ...(o.autoUpdate === undefined ? {} : {
           autoUpdate: parseOnOff(o.autoUpdate, "auto-update"),
         }),
+        ...(o.overrideSecurityUpdate ? { overrideSecurityUpdate: true } : {}),
         rebuildIfMissing: parseOnOff(o.rebuildIfMissing, "rebuild-if-missing"),
         reason: o.reason,
       });
@@ -1024,8 +1036,18 @@ tex
       ),
     ),
   );
+tex
+  .command("rollback")
+  .option("--override-security-update", "allow an affected image or removal of an active signed fix")
+  .requiredOption("--reason <reason>", "reason recorded in the audit log")
+  .requiredOption("--yes")
+  .action(async (o: { reason: string; overrideSecurityUpdate?: boolean }) =>
+    runTexMutation("/tex-environment/rollback", {
+      reason: o.reason,
+      ...(o.overrideSecurityUpdate ? { overrideSecurityUpdate: true } : {}),
+    }),
+  );
 for (const [action, path] of [
-  ["rollback", "/tex-environment/rollback"],
   ["revalidate", "/tex-environment/revalidate"],
   ["cleanup", "/tex-environment/cleanup"],
   ["refresh", "/tex-environment/refresh"],

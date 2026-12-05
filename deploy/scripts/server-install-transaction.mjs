@@ -157,11 +157,36 @@ async function stop(host, units) {
   for (const unit of units)
     if (await host.active(unit)) throw new Error("Consumer did not stop");
 }
-async function finish(store, host, journal) {
+async function publishInitialInstallation(store, host, journal, recover = false) {
+  if (journal.kind === "initial" && host.confirmInitialRuntime) {
+    const { environment } = await store.snapshotFiles({ environment: null });
+    if (environment !== journal.after.environment) {
+      const publish = (files) => store.replace(files, (name) => {
+        if (name === "environment") return host.confirmInitialRuntime(files);
+      });
+      try {
+        await publish(journal.after);
+      } catch (error) {
+        if (!recover || environment !== journal.before.environment ||
+            error.code !== "AFFECTED_INITIAL_RUNTIME" || !host.replaceAffectedInitialRuntime)
+          throw error;
+        const after = await host.replaceAffectedInitialRuntime(journal.after);
+        journal = validateInstallationJournal({ ...journal, phase: "owner-ready", after });
+        await store.saveJournal(journal);
+        await publish(after);
+      }
+      return journal;
+    }
+  }
+  await store.replace(journal.after);
+  return journal;
+}
+
+async function finish(store, host, journal, recover = false) {
   await stop(host, journal.units);
   // Also covers a crash between SQLite commit and the owner's phase update.
   await store.saveJournal({ ...journal, phase: "owner-ready" });
-  await store.replace(journal.after);
+  journal = await publishInitialInstallation(store, host, journal, recover);
   await host.validatePublished(journal.after);
   await host.prepareServices?.(journal.after, journal.units);
   await host.activateEngine?.(journal.after, journal.units);
@@ -294,13 +319,13 @@ export async function recoverInstallation(
       for (const unit of journal.units)
         if (await host.active(unit))
           throw new Error("Boot recovery requires stopped services");
-      await store.replace(journal.after);
-      await host.validatePublished(journal.after, true);
-      await host.prepareServices?.(journal.after, journal.units, true);
+      const updated = await publishInitialInstallation(store, host, journal, true);
+      await host.validatePublished(updated.after, true);
+      await host.prepareServices?.(updated.after, updated.units, true);
       // Keep the journal until an explicit foreground recovery proves health.
       return { recovered: true, pendingHealth: true };
     }
-    await finish(store, host, journal);
+    await finish(store, host, journal, true);
     return { recovered: true, committed: true };
   }
   if (journal.phase !== "pending")
@@ -364,19 +389,21 @@ export async function applyInstallation(
     throw Object.assign(new Error("Installation review is stale"), {
       code: "STALE_APPROVAL",
     });
+  // A staged signed fix replaces the reviewed Runtime in the applied state.
+  const appliedAfter = recovery?.initialRuntimeReplacement ?? after;
+  // A pending journal may predate the replacement or already record it.
   if (
     pending &&
-    (installationSnapshotDigest(pending.after) !==
-      installationSnapshotDigest(after) ||
+    (![after, appliedAfter].some((snapshot) =>
+      installationSnapshotDigest(pending.after) === installationSnapshotDigest(snapshot)) ||
       installationSnapshotDigest(pending.before) !==
         installationSnapshotDigest(before))
   )
     throw new Error(
       "Pending installation differs; recover the reviewed configuration first",
     );
-  const journal =
-    pending ??
-    validateInstallationJournal({
+  const journal = validateInstallationJournal({
+    ...(pending ?? {
       format: 1,
       kind: host.kind ?? "initial",
       id: randomBytes(24).toString("hex"),
@@ -384,9 +411,10 @@ export async function applyInstallation(
       ...(recovery?.recoverForward === true ? { recoverForward: true } : {}),
       ...(recovery?.rollback ? { rollback: recovery.rollback } : {}),
       before,
-      after,
       units: host.units(envelope.candidate, before, after),
-    });
+    }),
+    after: appliedAfter,
+  });
   const previouslyActive = [];
   if (verifyQuiesced)
     for (const unit of journal.units)

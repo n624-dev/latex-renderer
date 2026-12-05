@@ -14,22 +14,47 @@ allow deletion. A digest pin is usable for as long as the registry retains that
 version. Local Runtime, the TeX Live CI mirror and VPS backups have their own
 retention policies.
 
-Deletion requires package Admin for this repository in **Manage Actions access**,
-not just registry push/Write. CLI classic tokens need `read:packages` and
-`delete:packages`. A read-only deleted-inventory preflight catches missing access;
-reading deleted inventory does not prove Admin, so every DELETE still logs its
-status and must be verified against an active list.
+Project Base deletion uses the `registry-maintenance` job under the advisory
+publication lock. Its dedicated classic token needs package Admin for the
+maintenance identity and the `read:packages` and `delete:packages` scopes. The
+ordinary workflow token reads package inventory. Each DELETE logs its status
+and is verified against a fresh active-version list.
 An HTTP 404 never counts as a newly deleted version. Remaining versions after
 three bounded checks fail the job, and retention errors are not hidden by daily.
 Untagged manifests reachable from retained indexes/subjects are preserved.
+
+Complete the cutover before enabling advisory publication and registry maintenance.
+
+1. Pause the daily and advisory workflows. Cancel or drain queued and running
+   jobs that could delete GHCR versions, including older cleanup jobs and
+   reruns. Wait for their API requests to finish before relying on keep tags.
+2. In the Base package settings, disable inherited repository access if needed
+   and reduce the publishing repository's **Manage Actions access** to Write.
+   Revoke any other deletion credentials that old workflows could still use.
+   GitHub reruns use the original revision and can run for up to 30 days.
+   [GitHub rerun behavior](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+   [GitHub package permissions](https://docs.github.com/en/packages/learn-github-packages/deleting-and-restoring-a-package)
+3. Put `GHCR_MAINTENANCE_TOKEN` in the protected
+   `renderer-registry-maintenance` Actions environment restricted to
+   protected `main`. Confirm the repository token has Write access and the
+   maintenance identity has Admin. Set the repository variable
+   `GHCR_RETENTION_CUTOVER_COMPLETE` to `true` and re-enable the workflows.
 
 For cleanup without any image build/publication, manually dispatch
 `renderer-image-daily` with `texlive_date=latest`, `publish=true`,
 `maintenance_only=true`, and `purge_legacy_runtimes=true`. Source checks still run,
 and the same workflow concurrency group serializes publication and retention.
 The default `maintenance_only=false` keeps ordinary daily validation/publication.
-Locally, `GHCR_DRY_RUN=true` plans retention without DELETE. Maintenance only
-reads existing tags and never promotes a date tag.
+Locally, `GHCR_DRY_RUN=true` plans retention without DELETE. Maintenance
+verifies existing unexpired Weekly and Monthly tags against their independent
+Git pins. Before cutover, review any existing unpinned tag against the original
+publication record. If the assignment is confirmed, create the annotated Git
+tag `ghcr-period/<tag>` at the reviewed publication commit with the original
+`sha256:…` digest as its message, then push `refs/tags/ghcr-period/<tag>`.
+For example, the GHCR tag `weekly-2026-W48` uses
+`refs/tags/ghcr-period/weekly-2026-W48`. If the assignment
+cannot be established, resolve it explicitly before proceeding. Promotion
+and maintenance stop when they encounter an existing period tag without a pin.
 For a completed ISO week still within the 90-day window with Daily images and
 no Weekly tag, retention holds the newest dated source. This covers the
 cutover from the delayed Weekly policy. Dry runs report the source tag and
@@ -94,10 +119,97 @@ An explicit normal mode keeps the active Base during application reconciliation.
 `desired.selector` records the saved manual selection, while `current` records
 the applied selector, Base digest and update reason.
 
-Security opt-in reports `awaiting-trusted-evidence`. Security activation
-requires a trusted source that binds a verified fix to the affected running
-Base and provides evidence that later candidates preserve the fix. That source
-and its verification are pending. The application updater has its own policy.
+### Signed Base security advisories
+
+Once a maintainer confirms that a CVE affects a project Base, publish the
+affected scope even if a fix is still in progress. Dispatch
+`renderer-security-advisories` on `main` after merging a PR that updates
+`deploy/advisories/catalog.json`. Dispatch accepts the ID of a committed
+catalog in that directory, with `catalog` as the default. The daily checkpoint
+uses the default catalog, so it must include every published entry. Each entry
+has the following fields.
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `cves` | Unique advisory ID and array of CVE IDs |
+| `affected` | Either `{"digests":["sha256:…"]}` or `{"snapshotRange":{"from":"2026-11-30","through":"2026-12-02"}}` (both dates inclusive) |
+| `fixedDigest` | Optional exact project Base index digest approved for this fix. Omit the field while a fix is unavailable. A matching fixed digest is excluded from that entry's affected range. |
+| `publishedAt`, `expiresAt` | UTC ISO timestamps with milliseconds. A fix can be offered for up to 90 days after publication. |
+| `supersedes` | Optional IDs of earlier entries replaced by this entry. List those entries first and include their CVEs. |
+| `withdrawsAffectedScope` | Optional subset of `supersedes`. Use only when the review approves dropping part of an earlier entry's affected scope. Without this field, each superseded digest list or snapshot range must be fully covered. |
+
+Include every previously published entry unchanged. Append a new advisory to
+extend, correct or replace earlier evidence. When a fixed Base passes the
+native publication checks and a maintainer confirms remediation of every
+listed CVE on amd64 and arm64, append an entry with the fixed digest that
+supersedes the affected-only entry and preserves its affected scope. Use a
+common fixed digest when several advisories affect the same Base.
+For each active fix, CI confirms the public GHCR digest has an amd64/arm64
+index and validates each platform's Base provenance.
+The dedicated workflow signs the catalog with GitHub Artifact Attestations and
+binds it to the reviewed `main` commit. Before publishing the exact payload
+and its bundle on the `renderer-security-advisories` branch, the workflow
+verifies a GHCR `advisory-keep-<digest>` tag for each fixed index in the package
+inventory and stages the signed catalog on `renderer-security-advisory-holds`.
+The signed catalog also binds named Base digests to verified platform manifest
+and image identities. The publisher carries these bindings forward after the
+referenced versions age out.
+After expiry or published supersession, the publisher moves unused keep tags to
+an empty index so the original Base can age out. Registry maintenance
+shares the publication job's concurrency group. It retains the fixed index
+and its platform manifests through expiry or published supersession, including
+when the index loses its Daily tag. Require PR review on `main` and restrict
+updates and deletion of the publication and hold branches to the publisher.
+
+The hourly refresh (also available in Admin and `n624-latex admin tex refresh`)
+checks the advisory catalog when security updates are enabled, including in
+Manual mode. It resolves the publication head through GitHub's API, verifies
+the catalog bytes at that immutable commit and checks the signed checkpoint's
+age. Set `IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS` to change the default 72-hour
+limit. The manager rejects checkpoints older than its last accepted one,
+verifies the configured Runtime, live consumers and Base before determining
+applicability, and reconfirms the publication head and fix expiry immediately
+before replacing `renderer.env`. Publish the initial checkpoint and set up a
+managed Runtime before enabling security refresh on a legacy installation.
+
+When a signed entry confirms that the configured Runtime is affected,
+rendering continues on that Runtime while a verified fix is unavailable.
+Admin Web, CLI status and the Admin API show **Running an affected image**
+with the advisory and CVE IDs, including after restart and activation recovery.
+With security updates enabled, the host checks later checkpoints for a fix,
+spacing scheduled retries by one, two, and then four hours. Owners can retry
+immediately with a manual refresh. Automatic security activation requires a
+verified fixed digest that covers all applicable advisories and installed CVEs.
+
+When signed evidence identifies the active or selected Base as a fix, the
+manager records its CVEs. A normal refresh can replace that Base only with a
+digest that has current signed coverage for all recorded CVEs. An affected
+target requires an explicit override before apply, rollback, or reconciliation.
+For manual host reconciliation, root can pass `--override-security-update` to
+`deploy/scripts/reconcile-managed-runtime.mjs`. Owners can supply the override
+for apply or rollback in Admin or with
+`n624-latex admin tex apply --override-security-update` or
+`n624-latex admin tex rollback --override-security-update`. Rollback also
+requires an override when it would drop recorded CVE coverage. The operation
+records the advisory and CVE IDs, and the Admin request audit records the
+owner and reason.
+
+A deferred preview uses its pinned Runtime unless the pinned Base is known
+affected and the configured Runtime is a verified replacement. Replacement
+requires a confirmed, fresh checkpoint and signed coverage for every
+applicable CVE. When no verified replacement is available, conversion
+continues and logs a warning with the known advisory and CVE IDs.
+
+`n624-latex admin tex operation <id>` includes the advisory IDs, CVEs, previous
+and target Base digests, signed catalog commit and digest, and activation
+target and outcome. Signed refresh also records pull and validation outcomes.
+The manager records authorization before attempting a signed fix pull.
+
+Runtime builds and rendering both use the worker account's rootless Docker
+daemon. The Image Manager trusts the account and daemon when it records evidence
+that a locally built Runtime uses the signed fix. If either is compromised,
+that evidence is unreliable because the same daemon also runs the Runtime. A
+manager-owned builder is planned in [issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
 
 ## Base validation
 
@@ -484,3 +596,13 @@ The temporary containers and output volume are removed on success and failure;
 failure to remove them fails the smoke test rather than reporting success.
 Base fixtures also copy input to their temporary workspace, so Docker does not
 need access to a caller's private checkout directory.
+
+If a newly reviewed advisory names a deleted Base with no archive record, the
+publisher logs the advisory ID and digest. When the original OCI metadata is
+available, commit `deploy/advisories/manifests/<digest-without-sha256-prefix>.json`
+with a JSON array of the original manifest text. For an index, include its
+original text first, followed by both original platform manifest texts. CI
+checks the exact bytes against the advisory digest and index descriptors before
+signing the platform identities. Use the advisory workflow's
+`renew_previous=true` dispatch to renew the last verified catalog while
+resolving an unbindable new entry.

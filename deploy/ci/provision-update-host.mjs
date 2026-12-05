@@ -146,7 +146,7 @@ run("/usr/bin/chown", [
   "/etc/latex-renderer/renderer.env",
 ]);
 await writeFile(
-  "/var/lib/latex-renderer/image-manager/state.json",
+  "/var/lib/latex-renderer-image-manager/state.json",
   JSON.stringify({
     version: 1,
     desired: {

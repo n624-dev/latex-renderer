@@ -11,6 +11,7 @@
 - Update the public guides in all 18 languages and pin new manual self-hosted installations to the verified Stable release.
 - Application updates preserve Standalone reverse proxy rules. The Renderer forwards moved environment, PDF comparison, and one-off Source download requests from retained v1.7.2 proxies, with a per-client limit of 120 requests per minute and a burst of 20.
 - Admin Web, CLI, and API status warn when the reverse proxy still uses Renderer forwarding. Re-run the server setup ingress step for setup-managed configurations, or merge the documented Gateway routes into an operator-owned proxy.
+- Receive project-signed security advisories for TeX images. New installations default to Weekly image updates with security updates enabled; existing installations keep their settings. When an affected image cannot be replaced, rendering continues on the working Runtime with a persistent warning and automatic retries. Returning to v1.7.2 is a recovery from the pre-upgrade point and pauses advisory protection; see the update recovery guide.
 
 ## 1.7.2 - 2026-11-27
 

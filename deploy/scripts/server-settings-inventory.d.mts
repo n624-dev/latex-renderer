@@ -4,6 +4,8 @@ import type {
 } from "../../packages/server-setup-core/src/index.mjs";
 
 type Inventory = NonNullable<SetupHostSettings["inventory"]>;
+
+export const imageUpdateStateMaxBytes: number;
 export function supplementalInventory(
   files?: Record<string, Record<string, string> | null>,
   options?: { initial?: boolean; imageUpdateState?: { desired: Record<string, unknown> } | null | false },

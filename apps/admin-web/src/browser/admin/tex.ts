@@ -14,6 +14,7 @@ interface TexRuntime {
   periodSelector?: TexSelector | null;
   appliedAt?: string | null;
   baseDigest?: string | null;
+  securityUpdate?: { advisoryIds: string[]; cves: string[] };
 }
 
 export const cadenceLabels = {
@@ -22,6 +23,23 @@ export const cadenceLabels = {
   monthly: "texUpdateMonthly",
   manual: "texUpdateManual",
 } as const;
+
+const securityStatusLabels = {
+  "paused-for-downgrade": "texSecurityAwaitingEvidence",
+  "awaiting-trusted-evidence": "texSecurityAwaitingEvidence",
+  "no-applicable-advisory": "texSecurityNoApplicableAdvisory",
+  "base-unidentified": "texSecurityBaseUnidentified",
+  "security-update-applied": "texSecurityUpdateApplied",
+  affected: "texRunningAffectedImage",
+  "advisory-check-failed": "failed",
+  "security-update-failed": "failed",
+} as const;
+
+interface TexDowngradePause {
+  releaseId: string;
+  pausedAt: string;
+  reason: string;
+}
 
 interface TexState {
   desired?: {
@@ -32,10 +50,19 @@ interface TexState {
   updatePolicy?: {
     effectiveNormalAutoUpdateMode: keyof typeof cadenceLabels;
     securityAutoUpdateEnabled: boolean | null;
-    securityAutoUpdateStatus: string;
+    securityAutoUpdateStatus: keyof typeof securityStatusLabels | "disabled" | "unconfigured";
+    securityCheckedAt?: string;
+    lastSecurityCheckStatus?: keyof typeof securityStatusLabels;
   };
   current?: TexRuntime | null;
   previous?: TexRuntime | null;
+  securityDowngradePause?: TexDowngradePause;
+  lastSecurityDowngradeCheck?: TexDowngradePause & {
+    status: keyof typeof securityStatusLabels;
+    checkedAt: string;
+  };
+  runningAffectedImage?: { advisoryIds: string[]; cves: string[]; retryAt: string | null };
+  unresolvedAdvisoryApplicability?: TexState["runningAffectedImage"];
   lastApplyError?: string | null;
   activeOperationId?: string | null;
   lastOperationId?: string | null;
@@ -116,9 +143,41 @@ async function texEnvironment(){
   const savedCountry=languages.countryOverride||'';
   const normalMode = state.updatePolicy?.effectiveNormalAutoUpdateMode ??
     (desired.autoUpdate && (desired.selector?.mode ?? "latest") === "latest" ? "daily" : "manual");
-  const refreshDisabled = normalMode === "manual";
-  const refreshTitle = adminMessage("checkForScheduledTexUpdates");
   const securityEnabled = state.updatePolicy?.securityAutoUpdateEnabled;
+  const refreshDisabled = normalMode === "manual" && securityEnabled !== true;
+  const signedCheck = adminMessage("checkForSignedTexSecurityAdvisories");
+  const refreshTitle = normalMode === "manual" && securityEnabled === true
+    ? signedCheck : adminMessage("checkForScheduledTexUpdates");
+  const refreshDescription = [
+    ...(normalMode === "manual" ? [] : [adminMessage("checkUsingSavedTexCadence", {
+      cadence: adminMessage(cadenceLabels[normalMode]),
+    })]),
+    ...(securityEnabled === true ? [signedCheck] : []),
+  ].join(" ");
+  const status = state.updatePolicy?.securityAutoUpdateStatus;
+  const statusLabel = status && status !== "disabled" && status !== "unconfigured"
+    ? securityStatusLabels[status] : undefined;
+  const checkedAt = state.updatePolicy?.securityCheckedAt;
+  const lastStatus = state.updatePolicy?.lastSecurityCheckStatus;
+  const lastStatusLabel = lastStatus ? securityStatusLabels[lastStatus] : undefined;
+  const checkTime = checkedAt ? `<time datetime="${esc(checkedAt)}">${esc(fmt(checkedAt))}</time>` : "";
+  const securityUpdate = state.current?.securityUpdate;
+  const pause = state.securityDowngradePause ?? state.lastSecurityDowngradeCheck;
+  const downgradeCheck = state.securityDowngradePause ? undefined : state.lastSecurityDowngradeCheck;
+  const downgradeNotice = pause ? `<div class="notice wide">
+    <p>${esc(pause.reason)} <code>${esc(pause.releaseId)}</code> · ${esc(fmt(pause.pausedAt))}</p>
+    ${downgradeCheck ? `<p>${esc(adminMessage("lastVerification"))} · ${esc(fmt(downgradeCheck.checkedAt))}
+      · ${esc(adminMessage(securityStatusLabels[downgradeCheck.status]))}</p>` : ""}
+  </div>` : "";
+  const advisoryNotices = ([
+    [state.runningAffectedImage, "texRunningAffectedImage"],
+    [state.unresolvedAdvisoryApplicability, "texSecurityBaseUnidentified"],
+  ] as const).map(([warning, label]) => warning
+    ? `<div class="notice warning" role="alert"><strong>${esc(adminMessage(label))}</strong>
+        <p><code>${esc([...warning.advisoryIds, ...warning.cves].join(", "))}</code></p>
+        ${warning.retryAt ? `<p>${esc(adminMessage("texSecurityRetryDue", { time: fmt(warning.retryAt) }))}</p>` : ""}
+      </div>`
+    : "").join("");
   const securityValue = securityEnabled == null ? "" : String(securityEnabled);
   const owner = me.role === "owner";
   const policyForm = `
@@ -136,10 +195,15 @@ async function texEnvironment(){
           <option value="true" ${securityEnabled === true ? "selected" : ""}>${esc(adminMessage("enabled"))}</option>
           <option value="false" ${securityEnabled === false ? "selected" : ""}>${esc(adminMessage("disabled"))}</option>
         </select>
-        ${state.updatePolicy?.securityAutoUpdateStatus === "awaiting-trusted-evidence"
-          ? `<small>${esc(adminMessage("texSecurityAwaitingEvidence"))}</small>`
+        ${statusLabel
+          ? `<small>${esc(adminMessage(statusLabel))}${checkTime && (!lastStatus || status === lastStatus) ? ` · ${checkTime}` : ""}</small>`
+          : ""}
+        ${lastStatusLabel && lastStatus !== status && checkTime
+          ? `<small>${esc(adminMessage("lastVerification"))} — ${esc(adminMessage(lastStatusLabel))} · ${checkTime}</small>`
           : ""}
       </label>
+      ${downgradeNotice}
+      ${securityUpdate ? `<p class="wide"><code>${esc([...securityUpdate.advisoryIds, ...securityUpdate.cves].join(", "))}</code></p>` : ""}
       ${owner ? `
         <label class="wide">${esc(adminMessage("reasonForTheChangeSavedIn"))}
           <textarea name="reason" required maxlength="500"></textarea>
@@ -148,7 +212,7 @@ async function texEnvironment(){
       ` : ""}
     </form>`;
   out.innerHTML=("<div class=\"page-heading\"><h1>"+esc(adminMessage("texEnvironment"))+"</h1></div>")+
-    section(adminMessage("currentStatus"),(state.lastApplyError?("<div class=\"notice warning\"><strong>"+esc(adminMessage("thePreviousTexEnvironmentChangeFailed"))+"</strong><p>")+esc(state.lastApplyError)+'</p></div>':'')+'<div class="grid">'+texRuntimeCard(state.current,adminMessage("currentEnvironment"))+texRuntimeCard(state.previous,adminMessage("previousWorkingEnvironment"))+'</div>'+(images.registryUnavailable?("<p class=\"notice warning\">"+esc(adminMessage("couldNotFetchTheListOf"))+"</p>"):'')+("<details><summary>"+esc(adminMessage("distributionSourceDetails"))+"</summary><code>")+esc(images.repository||'—')+'</code></details>')+
+    section(adminMessage("currentStatus"),advisoryNotices+(state.lastApplyError?("<div class=\"notice warning\"><strong>"+esc(adminMessage("thePreviousTexEnvironmentChangeFailed"))+"</strong><p>")+esc(state.lastApplyError)+'</p></div>':'')+'<div class="grid">'+texRuntimeCard(state.current,adminMessage("currentEnvironment"))+texRuntimeCard(state.previous,adminMessage("previousWorkingEnvironment"))+'</div>'+(images.registryUnavailable?("<p class=\"notice warning\">"+esc(adminMessage("couldNotFetchTheListOf"))+"</p>"):'')+("<details><summary>"+esc(adminMessage("distributionSourceDetails"))+"</summary><code>")+esc(images.repository||'—')+'</code></details>')+
     section(adminMessage("version"), `
       <form id="tex-image-form" class="form-grid">
         <label>${esc(adminMessage("selectionMethod"))}
@@ -174,6 +238,10 @@ async function texEnvironment(){
           <input id="tex-rebuild-missing" type="checkbox" checked>
           <span>${esc(adminMessage("buildOnThisServerIfNo"))}</span>
         </label>
+        ${owner ? `<label class="check">
+          <input id="tex-override-security-update" type="checkbox">
+          <span>${esc(adminMessage("overrideTexSecurityUpdate"))}</span>
+        </label>` : ""}
         <p class="notice warning wide">${esc(adminMessage("buildingTheEnvironmentCanTakeTens"))}</p>
       </form>`)+
     section(adminMessage("updatePolicy"), policyForm)+
@@ -247,7 +315,8 @@ async function texEnvironment(){
   requireElement<HTMLButtonElement>(document,'#tex-country-clear').onclick=adminAction(async()=>{await request('/tex-environment/country',{method:'POST',...jsonBody({country:null})});ok.textContent=adminMessage("countryOverrideRemoved");await texEnvironment()});
   requireElement<HTMLButtonElement>(document, "#tex-apply").onclick = () => {
     try {
-      const input = collectTexApply();
+      const override = document.querySelector<HTMLInputElement>("#tex-override-security-update")?.checked;
+      const input = { ...collectTexApply(), ...(override ? { overrideSecurityUpdate: true } : {}) };
       const details: Array<[string, string]> = [
         [adminMessage("version"), texSelectorDisplay(input.selector)],
         [adminMessage("language"), input.languages.join(", ") || adminMessage("none")],
@@ -258,6 +327,7 @@ async function texEnvironment(){
         adminMessage("buildImagesForUnpublishedDates"),
         adminMessage(input.rebuildIfMissing ? "allow" : "doNotAllow"),
       ]);
+      if (override) details.push([adminMessage("overrideTexSecurityUpdate"), adminMessage("allow")]);
       confirmDialog({
         title: adminMessage("changeTexEnvironment"),
         description: adminMessage("buildAndVerifyTheEnvironmentUsing"),
@@ -278,11 +348,31 @@ async function texEnvironment(){
       err.textContent = error instanceof Error ? error.message : String(error);
     }
   };
+  requireElement<HTMLButtonElement>(document, "#tex-rollback").onclick = () => {
+    const title = adminMessage("restoreThePreviousWorkingEnvironment");
+    confirmDialog({
+      title,
+      reason: true,
+      summary: `<p>${esc(adminMessage("switchToThePreviousWorkingEnvironment"))}</p>`
+        + (owner && state.previous
+          ? `<label class="check"><input type="checkbox" name="overrideSecurityUpdate">
+              <span>${esc(adminMessage("overrideTexSecurityUpdate"))}</span></label>` : ""),
+      submitLabel: title,
+      danger: true,
+      successMessage: adminMessage("operationStarted"),
+      reload: false,
+      onSubmit: form => request("/tex-environment/rollback", {
+        method: "POST",
+        ...jsonBody({
+          reason: formText(form, "reason").trim(),
+          ...(form.has("overrideSecurityUpdate") ? { overrideSecurityUpdate: true } : {}),
+        }),
+      }) as Promise<TexOperation>,
+      afterSuccess: watchNewOperation,
+    });
+  };
   for(const [id,path,title,danger,description] of [
-    ['tex-refresh','refresh',refreshTitle,false,adminMessage("checkUsingSavedTexCadence", {
-      cadence: adminMessage(cadenceLabels[normalMode]),
-    })],
-    ['tex-rollback','rollback',adminMessage("restoreThePreviousWorkingEnvironment"),true,adminMessage("switchToThePreviousWorkingEnvironment")],
+    ['tex-refresh','refresh',refreshTitle,false,refreshDescription],
     ['tex-revalidate','revalidate',adminMessage("verifyTheCurrentEnvironmentAgain"),false,adminMessage("runVerificationInTheCurrentEnvironment")],
     ['tex-cleanup','cleanup',adminMessage("cleanUpUnusedImages"),false,adminMessage("removeUnusedLocalImagesWhileProtecting")]
   ] as const){const button=document.querySelector<HTMLButtonElement>('#'+id);if(!button)continue;button.onclick=()=>confirmDialog({title,reason:true,summary:'<p>'+esc(description)+'</p>',submitLabel:title,danger,successMessage:adminMessage("operationStarted"),reload:false,onSubmit:f=>request('/tex-environment/'+path,{method:'POST',...jsonBody({reason:formText(f,'reason').trim()})}) as Promise<TexOperation>,afterSuccess:watchNewOperation})}

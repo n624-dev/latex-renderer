@@ -27,7 +27,7 @@ assert marker["bootId"] == Path("/proc/sys/kernel/random/boot_id").read_text().s
 current = Path("/opt/latex-renderer/current")
 release = json.loads((current / ".latex-renderer-release.json").read_text())
 assert release["commit"] == os.environ["SOURCE_COMMIT"]
-image_state_path = Path("/var/lib/latex-renderer/image-manager/state.json")
+image_state_path = Path("/var/lib/latex-renderer-image-manager/state.json")
 image_state = json.loads(image_state_path.read_text())
 assert image_state.get("desired", {}).get("autoUpdate") is not True
 image = image_state["current"]["runtimeImageId"]

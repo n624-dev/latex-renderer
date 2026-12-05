@@ -5,7 +5,9 @@ import {
   serverSetupChangeReview,
   serverSetupChangeUnits,
 } from "../deploy/scripts/authentication-change.mjs";
+import { maxAdvisoryBytes } from "../deploy/scripts/security-advisories.mjs";
 import {
+  imageUpdateStateMaxBytes,
   setupEnvironmentInventory,
   supplementalInventory,
 } from "../deploy/scripts/server-settings-inventory.mjs";
@@ -174,6 +176,10 @@ describe("effective setup environment inventory", () => {
       { environment: "normalAutoUpdateMode", default: "weekly", effective: "manual", source: "unset" },
       { environment: "securityAutoUpdateEnabled", default: true, effective: null, source: "unset" },
     ]);
+  });
+
+  it("reads Image Manager state that holds a maximum-size signed advisory catalog", () => {
+    expect(imageUpdateStateMaxBytes).toBeGreaterThanOrEqual(4 * maxAdvisoryBytes);
   });
 
   it("reports saved policy and legacy Latest behavior independently of the fresh defaults", () => {

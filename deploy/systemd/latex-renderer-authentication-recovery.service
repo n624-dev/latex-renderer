@@ -19,12 +19,17 @@ RuntimeDirectoryPreserve=yes
 WorkingDirectory=/opt/latex-renderer/current
 Environment=NODE_USE_SYSTEM_CA=1
 ExecStart=/usr/local/bin/node deploy/scripts/server-setup-recovery.mjs
-TimeoutStartSec=60
+# Initial forward recovery can build a signed fix before publishing
+# renderer.env for the first time.
+TimeoutStartSec=85min
 UMask=0077
 NoNewPrivileges=true
+# Runtime recovery delegates Docker access to a transient helper that sees
+# only the dedicated worker's runtime directory.
 ProtectHome=true
 PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths=/etc/latex-renderer /run/latex-renderer /var/lib/latex-renderer
 ReadWritePaths=/etc/systemd/system
+ReadWritePaths=-/var/lib/latex-renderer-image-manager
 ReadWritePaths=-/var/lib/latex-renderer-lan

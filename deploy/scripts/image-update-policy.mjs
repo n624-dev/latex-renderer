@@ -37,17 +37,18 @@ export function installedImageUpdatePolicy(environment) {
   };
 }
 
-export function imageUpdatePolicyNeedsInitialization(state) {
+export function imageUpdatePolicyNeedsInitialization(state, placeholder = false) {
   const desired = state?.desired;
   // Older Runtime preparation could write an empty state before setup committed.
   // A running installation or a saved choice takes precedence over setup.
   return (
     !state?.current &&
     !state?.previous &&
-    !state?.lastOperationId &&
+    (placeholder || !state?.lastOperationId) &&
     desired?.normalAutoUpdateMode == null &&
     desired?.securityAutoUpdateEnabled == null &&
-    !desired?.autoUpdate
+    !desired?.autoUpdate &&
+    (desired?.selector == null || (desired.selector.mode === "latest" && desired.selector.value == null))
   );
 }
 
@@ -191,20 +192,22 @@ export async function restoreLegacyImageUpdatePolicy(
   return next;
 }
 
-async function prepareImageUpdateStateForDeployment(stateRoot) {
-  const path = join(stateRoot, "state.json");
+async function prepareImageUpdateState(stateRoot, path, recoveryReleaseId) {
   const owner = await lstat(path).catch((error) => {
     if (error.code === "ENOENT") return null;
     throw error;
   });
-  if (!owner) return;
+  if (!owner) {
+    if (recoveryReleaseId) throw new Error("Cannot record the recovery pause without Image Manager state");
+    return;
+  }
   if (!owner.isFile()) throw new Error("Invalid Image Manager state file");
   const stored = JSON.parse(await readFile(path, "utf8"));
   const normalized = normalizeMonthlyImageSelectors(stored);
   const needsCheckpoint =
     !normalized.normalUpdatePolicyCheckpoint &&
     normalUpdateModes.includes(normalized.desired?.normalAutoUpdateMode);
-  if (normalized === stored && !needsCheckpoint) return;
+  if (normalized === stored && !needsCheckpoint && !recoveryReleaseId) return;
   const journal = await lstat(join(stateRoot, "activation-journal.json")).catch(
     (error) => {
       if (error.code === "ENOENT") return null;
@@ -216,6 +219,16 @@ async function prepareImageUpdateStateForDeployment(stateRoot) {
       "Recover the interrupted TeX activation before changing releases",
     );
   if (needsCheckpoint) recordImageUpdatePolicyCheckpoint(normalized);
+  if (recoveryReleaseId) {
+    normalized.securityDowngradePause = {
+      releaseId: recoveryReleaseId,
+      pausedAt: new Date().toISOString(),
+      reason: "Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active.",
+    };
+    if (normalized.securityCatalog) normalized.securityCatalog.confirmedUntil = null;
+    delete normalized.securityCheck;
+    delete normalized.securityRetry;
+  }
   await writeAtomic(
     path,
     `${JSON.stringify(normalized, null, 2)}\n`,
@@ -223,17 +236,25 @@ async function prepareImageUpdateStateForDeployment(stateRoot) {
     undefined,
     owner,
   );
+  if (recoveryReleaseId) {
+    const { releaseId, pausedAt, reason } = normalized.securityDowngradePause;
+    console.log(`WARNING: ${reason} Recovery release ${releaseId}, recorded at ${pausedAt}. Avoid Check for the latest version, Apply, and TeX rollback while this release is active.`);
+  }
 }
 
 if (isMainModule(import.meta.url)) {
-  const [command, rendererEnvironment] = process.argv.slice(2);
-  if (command !== "--prepare-deployment" || !rendererEnvironment)
+  const [command, rendererEnvironment, releaseId, ...extra] = process.argv.slice(2);
+  const prepare = command === "--prepare-deployment" && releaseId === undefined;
+  const recovery = command === "--record-recovery-pause" && /^[A-Za-z0-9._-]+$/.test(releaseId ?? "");
+  if ((!prepare && !recovery) || !rendererEnvironment || extra.length)
     throw new Error(
-      "usage: image-update-policy.mjs --prepare-deployment RENDERER_ENV",
+      "usage: image-update-policy.mjs --prepare-deployment RENDERER_ENV or --record-recovery-pause RENDERER_ENV RELEASE_ID",
     );
   const environment = parseEnv(await readFile(rendererEnvironment, "utf8"));
-  await prepareImageUpdateStateForDeployment(
-    environment.IMAGE_MANAGER_STATE_ROOT ??
-      "/var/lib/latex-renderer/image-manager",
+  const stateRoot = environment.IMAGE_MANAGER_STATE_ROOT ?? "/var/lib/latex-renderer-image-manager";
+  await prepareImageUpdateState(
+    stateRoot,
+    environment.IMAGE_MANAGER_STATE_FILE ?? join(stateRoot, "state.json"),
+    releaseId,
   );
 }

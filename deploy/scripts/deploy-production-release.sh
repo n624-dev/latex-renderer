@@ -82,15 +82,29 @@ if [ "$parent_mutation_lock" = application-update ]; then
     exit 78
   fi
 fi
-temporary_root=$(mktemp -d /tmp/latex-renderer-deploy.XXXXXX)
+temporary_root=
 admin_local_root=
 client_smoke_root=
 mcpb_verify_root=
 gateway_runtime_config=
 deployment_quiesced=false
 deployment_finished=false
+direct_mutation_lock=false
 . "$source_root/deploy/scripts/deployment-checks.sh"
 deployment_checkpoint preflight
+
+acquire_direct_mutation_lock() {
+  /usr/local/bin/node --input-type=module -e '
+    import { prepareServerSetupMutationLock } from "./deploy/scripts/server-setup-prepare.mjs";
+    await prepareServerSetupMutationLock();
+  '
+  exec 9</run/latex-renderer/mutation.lock
+  /usr/bin/flock --exclusive --nonblock --conflict-exit-code 75 9 || {
+    echo "Another application or TeX environment mutation is already running" >&2
+    exit 75
+  }
+  direct_mutation_lock=true
+}
 
 # The final production smoke submits a real render job. Reject maintenance
 # before changing the active release, and recheck after the build in case an
@@ -180,13 +194,17 @@ cleanup() {
   [ -z "$admin_local_root" ] || rm -rf -- "$admin_local_root" || cleanup_failed=true
   [ -z "$client_smoke_root" ] || rm -rf -- "$client_smoke_root" || cleanup_failed=true
   [ -z "$mcpb_verify_root" ] || rm -rf -- "$mcpb_verify_root" || cleanup_failed=true
-  rm -rf -- "$temporary_root" || cleanup_failed=true
+  [ -z "$temporary_root" ] || rm -rf -- "$temporary_root" || cleanup_failed=true
   if [ "$cleanup_failed" = true ]; then
     echo "Deployment temporary-file cleanup failed; inspect private host state." >&2
     [ "$status" -ne 0 ] || status=1
   fi
   if [ "$deployment_quiesced" = true ] && [ "$deployment_finished" != true ]; then
     restore_services_after_failure
+  fi
+  if [ "$direct_mutation_lock" = true ]; then
+    /usr/bin/flock --unlock 9 || status=1
+    exec 9<&-
   fi
   exit "$status"
 }
@@ -200,6 +218,10 @@ if [ ! -f "$environment_file" ]; then
   echo "renderer environment file not found: $environment_file" >&2
   exit 66
 fi
+if [ -z "$parent_mutation_lock" ]; then
+  acquire_direct_mutation_lock
+fi
+temporary_root=$(mktemp -d /tmp/latex-renderer-deploy.XXXXXX)
 profile_validator="$source_root/deploy/scripts/validate-production-profile.mjs"
 profile_plan=$(/usr/local/bin/node "$profile_validator" "$environment_file" --profile-plan)
 preflight_password_enabled=$(/usr/local/bin/node "$profile_validator" --plan-field passwordEnabled "$profile_plan")
@@ -356,8 +378,32 @@ if [ "$tools_root" != "$source_root" ] &&
    [ -f "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" ]; then
   install -o root -g root -m 0644 "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" /etc/systemd/
 fi
+if [ -f "$source_root/deploy/scripts/security-advisories.mjs" ]; then
+  runtime_policy_root=$source_root
+  runtime_restore=gated
+  # Install the guard, or replace an older unconditional one, while the
+  # legacy release is still selected, before host preparation can fail and
+  # cleanup restarts the legacy manager. The guard follows current across
+  # the switch.
+  if [ ! -f /opt/latex-renderer/current/deploy/scripts/security-advisories.mjs ]; then
+    /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
+      --configure-runtime-restore /opt/latex-renderer/current
+    systemctl daemon-reload
+  fi
+else
+  runtime_policy_root=$tools_root
+  runtime_restore=preserve
+  /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
+    --configure-runtime-restore "$source_root"
+fi
 LATEX_RENDERER_PREPARE_SOURCE="$source_root" \
   sh "$tools_root/deploy/scripts/prepare-host.sh" "$release_id"
+# Keep the guard through a failed forward deployment that still points to
+# the legacy application. Host preparation switches current before returning.
+if [ "$runtime_restore" = gated ]; then
+  /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
+    --configure-runtime-restore /opt/latex-renderer/current
+fi
 if [ -f "$source_root/deploy/systemd/latex-renderer-backup-control.socket" ]; then
   install -o root -g root -m 0644 \
     "$source_root/deploy/systemd/latex-renderer-backup.service" \
@@ -388,7 +434,7 @@ if [ -f "$source_root/deploy/scripts/http-idle-server.mjs" ]; then
       "$source_root/deploy/systemd/latex-renderer-engine-idle.timer" \
       "$source_root/deploy/systemd/latex-renderer-image-operation-watchdog.service" /etc/systemd/system/
     install -o root -g root -m 0644 "$source_root/deploy/systemd/latex-renderer-status@.service" /etc/systemd/system/
-    /usr/local/bin/node "$source_root/deploy/scripts/install-manager-tmpfiles.mjs"
+    /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs"
   fi
   systemctl daemon-reload
   http_control prepare "$source_root"
@@ -447,17 +493,35 @@ fi
 runtime_mode=$(/usr/local/bin/node "$source_root/deploy/scripts/runtime-mode.mjs")
 if [ "$runtime_mode" = compact ]; then
   sh "$source_root/deploy/scripts/configure-rootless-docker.sh"
+fi
+if [ "$runtime_restore" = gated ] || [ "$runtime_mode" = compact ] || [ "$parent_mutation_lock" = application-update ]; then
   sh "$source_root/deploy/scripts/wait-rootless-docker.sh"
-  sh "$source_root/deploy/scripts/restore-managed-runtime.sh"
+fi
+if [ "$runtime_restore" = gated ]; then
+  # Every deployment path, including the Update Manager, queues migration of a
+  # Runtime seeded from an older release for the scheduled refresh.
+  set -- --cold --defer-rebuild --reconcile-legacy
+  if [ "$direct_mutation_lock" = true ]; then
+    configured_image=$(/usr/local/bin/node --input-type=module - "$environment_file" <<'NODE'
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+console.log(parseEnv(readFileSync(process.argv[2], "utf8")).RENDERER_IMAGE ?? "");
+NODE
+    )
+    if [ "$configured_image" = sha256:0000000000000000000000000000000000000000000000000000000000000000 ]; then
+      # Let the offline Image Manager initialize policy and bootstrap the first
+      # Runtime under our lock, before starting its HTTP service or consumers.
+      set -- --cold --bootstrap-initial-runtime
+    fi
+  fi
+  LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" "$@"
+else
+  echo "Preserving the configured TeX Runtime for the legacy application release."
 fi
 http_control enable latex-renderer-image-manager.service
 http_control restart latex-renderer-image-manager.service
 http_control ready latex-renderer-image-manager.service
-if [ "$parent_mutation_lock" = application-update ]; then
-  echo "Application update owns the shared mutation lock; Image Manager startup restored the saved TeX Runtime."
-else
-  /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/reconcile-managed-runtime.mjs
-fi
+echo "Application deployment is using the configured TeX Runtime."
 http_control enable latex-renderer-api.service latex-renderer-internal-api.service \
   latex-renderer-admin-api.service "$web_service" latex-renderer-remote-mcp.service latex-renderer-worker.service
 http_control restart latex-renderer-api.service latex-renderer-internal-api.service \

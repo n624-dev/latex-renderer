@@ -124,6 +124,7 @@ it.skipIf(process.platform === "win32")(
             ...process.env,
             source_root: source,
             tools_root: tools,
+            runtime_restore: "preserve",
             release_id: "fixture",
             UNIT_ROOT: units,
             NODE_BINARY: process.execPath,

@@ -7,7 +7,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileSyncOptions } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
@@ -18,6 +18,9 @@ import { serverSetupChildEnvironment } from "../deploy/scripts/server-setup.mjs"
 import { requireServerSetupRecoveryOrdering } from "../deploy/scripts/configure-authentication.mjs";
 import { serverSetupUnits } from "../deploy/scripts/authentication-change.mjs";
 import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-activation.mjs";
+import { recoverSetupRuntime, setupRuntimeRecoveryArgs } from "../deploy/scripts/setup-runtime-recovery.mjs";
+import { withScopedContainerEngine } from "../deploy/scripts/on-demand-engine.mjs";
+import { runtimeMode } from "../deploy/scripts/runtime-mode.mjs";
 import { signedIngressTlsFixture } from "./fixtures/server-ingress.js";
 const directories: string[] = [];
 
@@ -178,6 +181,74 @@ it("sets system CA trust on both systemd recovery entry points", async () => {
     ]),
     expect.anything(),
   );
+});
+
+it.each(["classic", "compact"])("uses a scoped worker Docker helper during %s boot recovery", async (mode) => {
+  const guard = await readFile("deploy/systemd/latex-renderer-authentication-recovery.service", "utf8");
+  expect(guard).toContain("ProtectHome=true");
+  expect(guard).toContain("NoNewPrivileges=true");
+  expect(guard).not.toContain("BindReadOnlyPaths=/run/user");
+  const image = `sha256:${"a".repeat(64)}`;
+  const args = setupRuntimeRecoveryArgs("/opt/latex-renderer/releases/v1.7.3", 1234, mode, "confirm", image);
+  expect(args).toEqual(expect.arrayContaining([
+    "--pipe", "--wait", "--property=Requires=user@1234.service",
+    "--property=After=user@1234.service network-online.target",
+    "--property=BindReadOnlyPaths=/run/user/1234", "--property=ProtectHome=tmpfs",
+    "--property=ProtectSystem=strict", "--property=PrivateDevices=yes", "--setenv=NODE_USE_SYSTEM_CA=1",
+  ]));
+  expect(args.slice(-3)).toEqual([mode, "confirm", image]);
+  expect(setupRuntimeRecoveryArgs("/opt/latex-renderer/current", 1234, mode, "replace", image).slice(-3))
+    .toEqual([mode, "replace", image]);
+});
+
+it.each([
+  ["unsupported", "restore", undefined],
+  ["classic", "unsupported", undefined],
+  ["classic", "replace", "--help"],
+  ["classic", "restore", ""],
+])("rejects invalid recovery requests before preparing a subprocess (%s, %s, %s)", async (mode, action, image) => {
+  expect(() => setupRuntimeRecoveryArgs("/opt/latex-renderer/current", 1000, mode, action, image))
+    .toThrow("Invalid privileged Runtime recovery request");
+  const exec = vi.fn();
+  const withEngine = vi.fn();
+  await expect(recoverSetupRuntime(mode, action, image, { exec, withEngine }))
+    .rejects.toThrow("Invalid privileged Runtime recovery request");
+  expect(exec).not.toHaveBeenCalled();
+  expect(withEngine).not.toHaveBeenCalled();
+});
+
+it("rejects unmanaged release paths and invalid worker UIDs", () => {
+  expect(() => setupRuntimeRecoveryArgs("/opt/latex-renderer/releases/..", 1000, "classic", "restore"))
+    .toThrow("Invalid Runtime recovery release or worker UID");
+  expect(() => setupRuntimeRecoveryArgs("/opt/latex-renderer/current", -1, "classic", "restore"))
+    .toThrow("Invalid Runtime recovery release or worker UID");
+});
+
+it.each([
+  ["confirm", "restore-managed-runtime.sh", "--confirm-initial-image"],
+  ["replace", "image-manager.mjs", "--prepare-initial-runtime"],
+  ["restore", "restore-managed-runtime.sh", "--cold"],
+])("passes compact activation settings through boot recovery for %s", async (action, script, flag) => {
+  const image = action === "restore" ? undefined : `sha256:${"a".repeat(64)}`;
+  const release = vi.fn(() => Promise.resolve());
+  const prepare = vi.fn(() => Promise.resolve({ release }));
+  const exec = vi.fn<(command: string, args: string[], options: ExecFileSyncOptions) => void>();
+  await recoverSetupRuntime("compact", action, image, {
+    exec,
+    withEngine: (operation, values) => withScopedContainerEngine(operation, values, { prepare }),
+  });
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(exec).toHaveBeenCalledTimes(2);
+  const [wait, run] = exec.mock.calls;
+  expect(wait?.[1]).toEqual([expect.stringMatching(/\/wait-rootless-docker\.sh$/)]);
+  expect(run?.[1]).toEqual([expect.stringContaining(`/${script}`), flag, ...(image ? [image] : [])]);
+  for (const [, , options] of exec.mock.calls) {
+    expect(runtimeMode(options.env)).toBe("compact");
+    expect(options.env).toMatchObject({
+      HTTP_IDLE_ENABLED: "true", WORKER_IDLE_ENABLED: "true", LATEX_RENDERER_RESTORE_LOCK_HELD: "1",
+    });
+  }
+  expect(release).toHaveBeenCalledOnce();
 });
 
 describe("prepared settings child environment", () => {

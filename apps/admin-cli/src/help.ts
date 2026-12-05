@@ -86,7 +86,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "tex rollback": ["Roll back the TeX image and wait for its operation", "tex rollback --reason Recovery --yes"],
   "tex revalidate": ["Revalidate the TeX image and wait for its operation", "tex revalidate --reason Testing --yes"],
   "tex cleanup": ["Clean up unused images and wait for its operation", "tex cleanup --reason Maintenance --yes"],
-  "tex refresh": ["Refresh the image catalog and wait for its operation", "tex refresh --reason Maintenance --yes"],
+  "tex refresh": ["Check for signed security advisories and scheduled Base updates", "tex refresh --reason Maintenance --yes"],
   "tex packages": ["List or search installed TeX packages", "tex packages latex"],
   "tex fonts": ["List or search available fonts", "tex fonts serif"],
   update: ["Manage application releases and update policy", "update status"],

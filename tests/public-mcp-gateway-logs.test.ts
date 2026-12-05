@@ -55,7 +55,7 @@ it.skipIf(process.platform === "win32").each([
   {
     script: "deploy-production-release.sh",
     from: "# Older host tools install the gateway unit",
-    to: 'LATEX_RENDERER_PREPARE_SOURCE="$source_root"',
+    to: 'if [ -f "$source_root/deploy/scripts/security-advisories.mjs" ]; then',
   },
 ])(
   "$script installs the gateway journal policy",

@@ -209,6 +209,7 @@ it.each([
     mcpb_verify_root=
     deployment_quiesced=true
     deployment_finished=false
+    direct_mutation_lock=false
     rm() { :; }
     restore_services_after_failure() { echo fixture-services-restored; }
     ${cleanup}
@@ -218,7 +219,7 @@ it.each([
   `,
       encoding: "utf8",
     });
-    expect(result.status).toBe(expected);
+    expect(result.status, result.stderr).toBe(expected);
     expect(result.stderr).toContain(
       `Deployment failed: step=client-doctor exit=${expected}`,
     );

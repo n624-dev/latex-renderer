@@ -79,6 +79,7 @@ import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { prepareBackupSchedule } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
 import { withScopedContainerEngine } from "./on-demand-engine.mjs";
+import { setupRuntimeRecoveryArgs } from "./setup-runtime-recovery.mjs";
 import { runtimeEnvironment, runtimeMode } from "./runtime-mode.mjs";
 import {
   prepareApplicationDatabase,
@@ -335,12 +336,12 @@ export function serverSetupEnvironmentFile(
     );
   return result;
 }
-function command(path, args, timeout = 60_000) {
+function command(path, args, timeout = 60_000, env = childEnvironment) {
   return execFileSync(path, args, {
     encoding: "utf8",
     timeout,
     maxBuffer: 64 * 1024,
-    env: childEnvironment,
+    env,
     stdio: ["ignore", "pipe", "ignore"],
   });
 }
@@ -784,16 +785,18 @@ async function runOwner(release, input) {
   );
 }
 
-function preflightInitialRuntime(release, image) {
-  // Collect a scratch inventory before journaling or provisioning the Owner.
+function preflightInitialRuntime(release, image, confirm = false) {
+  // Collect a scratch inventory during preflight and gate the publication
+  // separately, immediately before the first renderer.env write.
   command(
     "/bin/sh",
     [
       `${release}/deploy/scripts/restore-managed-runtime.sh`,
-      "--check-initial-image",
+      confirm ? "--confirm-initial-image" : "--check-initial-image",
       image,
     ],
     5 * 60_000,
+    { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" },
   );
 }
 /** Fresh application setup on prepared infrastructure. No OS installer, user
@@ -801,7 +804,7 @@ function preflightInitialRuntime(release, image) {
  */
 export async function createInitialServerSetupHost(
   kind = "initial",
-  { readOnly = false } = {},
+  { readOnly = false, bootRecovery = false } = {},
 ) {
   if (!["initial", "ingress", "auto"].includes(kind))
     throw new Error("Invalid setup scope");
@@ -816,6 +819,11 @@ export async function createInitialServerSetupHost(
   account("latex-renderer-update");
   account("latex-renderer-backup");
   const release = await controlledServerSetupRelease();
+  const recoverRuntime = (values, action, image) => command(
+    "/usr/bin/systemd-run",
+    setupRuntimeRecoveryArgs(release, workerUid, runtimeMode(values), action, image),
+    (action === "replace" ? 67 : 7) * 60_000,
+  );
   if (!readOnly) await prepareServerSetupDirectory(journalRoot, 0, 0o700);
   const file = (path, mode, maximum, group = gid) => ({
     path,
@@ -919,6 +927,7 @@ export async function createInitialServerSetupHost(
     },
     async preflight(review, before, after) {
       const pending = await store.journal();
+      let initialRuntimeRejection;
       const env = await store.read(store.slot("environment"));
       const previous =
         kind === "ingress" ? importServerSetupReview(env) : undefined;
@@ -997,6 +1006,12 @@ export async function createInitialServerSetupHost(
             throw new Error("Rootless Docker is not prepared");
           if (kind === "initial" && after) {
             preflightInitialRuntime(release, review.runtime.rendererImage);
+            try {
+              preflightInitialRuntime(release, review.runtime.rendererImage, true);
+            } catch (error) {
+              if (error.status !== 79) throw error;
+              initialRuntimeRejection = error;
+            }
             return;
           }
           const inspected = command("/usr/sbin/runuser", [
@@ -1102,6 +1117,18 @@ export async function createInitialServerSetupHost(
             "latex-renderer-ingress-staged-check",
           ),
         );
+      if (initialRuntimeRejection) {
+        // Stage and confirm a signed fix before journaling or creating the owner.
+        // Publication checks the replacement again before writing renderer.env.
+        try {
+          const initialRuntimeReplacement =
+            await adapter.replaceAffectedInitialRuntime(after);
+          await adapter.confirmInitialRuntime(initialRuntimeReplacement);
+          return { initialRuntimeReplacement };
+        } catch (cause) {
+          throw Object.assign(initialRuntimeRejection, { cause });
+        }
+      }
       if (kind === "ingress") {
         await checkAuthenticationHealth(env, true);
         if (!ingressRepair)
@@ -1227,8 +1254,22 @@ export async function createInitialServerSetupHost(
         kind === "initial" &&
         beforeStart &&
         runtimeMode(values) === "compact"
-      )
-        await verifyInitialRuntime(files.environment);
+      ) {
+        try {
+          await verifyInitialRuntime(files.environment);
+        } catch {
+          // Forward recovery can publish renderer.env for the first time during
+          // this boot. Compact startup has no Image Manager ExecStartPre.
+          if (bootRecovery) recoverRuntime(values, "restore");
+          else await withScopedContainerEngine(() => command(
+            "/bin/sh",
+            [`${release}/deploy/scripts/restore-managed-runtime.sh`, "--cold"],
+            5 * 60_000,
+            { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" },
+          ), values);
+          await verifyInitialRuntime(files.environment);
+        }
+      }
     },
     activateEngine: async (files, units) => {
       const values = runtimeEnvironment(files.environment);
@@ -1239,8 +1280,9 @@ export async function createInitialServerSetupHost(
       if (kind === "initial" && runtimeMode(values) === "compact") {
         command(
           "/bin/sh",
-          [`${release}/deploy/scripts/restore-managed-runtime.sh`],
+          [`${release}/deploy/scripts/restore-managed-runtime.sh`, "--cold"],
           5 * 60_000,
+          { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" },
         );
         await verifyInitialRuntime(files.environment);
       }
@@ -1451,6 +1493,44 @@ export async function createInitialServerSetupHost(
           before.lanConfig === null ? before.lanInvitation : null;
       }
       return result;
+    },
+    async confirmInitialRuntime(files) {
+      const { runtime } = importServerSetupReview(files.environment);
+      const values = runtimeEnvironment(files.environment);
+      try {
+        if (bootRecovery) recoverRuntime(values, "confirm", runtime.rendererImage);
+        else await withScopedContainerEngine(() => {
+          command("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`], 5 * 60_000);
+          preflightInitialRuntime(release, runtime.rendererImage, true);
+        }, values);
+      } catch (error) {
+        if (error.status === 79)
+          throw Object.assign(new Error("Signed advisories do not authorize the unpublished Runtime"), {
+            code: "AFFECTED_INITIAL_RUNTIME",
+          });
+        throw error;
+      }
+    },
+    async replaceAffectedInitialRuntime(files) {
+      const values = runtimeEnvironment(files.environment);
+      const { runtime } = importServerSetupReview(files.environment);
+      const output = bootRecovery
+        ? recoverRuntime(values, "replace", runtime.rendererImage)
+        : await withScopedContainerEngine(() => {
+          command("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`], 5 * 60_000);
+          return command("/usr/local/bin/node", [
+            `${release}/deploy/scripts/image-manager.mjs`,
+            "--prepare-initial-runtime",
+            runtime.rendererImage,
+          ], 60 * 60_000, { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" });
+        }, values);
+      const image = output.trim();
+      if (!/^sha256:[a-f0-9]{64}$/.test(image))
+        throw new Error("Invalid prepared TeX Runtime identity");
+      return {
+        ...files,
+        environment: files.environment.replace(/^RENDERER_IMAGE=.*$/m, `RENDERER_IMAGE=${image}`),
+      };
     },
     async validatePublished(files, beforeStart = false) {
       const review = importServerSetupReview(files.environment);

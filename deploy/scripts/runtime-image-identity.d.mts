@@ -9,6 +9,17 @@ export function validatedReleaseRendererFingerprint(rendererRoot: string, manife
 }): Promise<string>;
 export function normalizeRuntimeLanguages(values: readonly unknown[]): string[];
 export function rendererRuntimeFingerprint(rendererRoot: string): Promise<string>;
+export function snapshotDateFromRepository(repository: string | null | undefined): string | null;
+export type RuntimeBuildProof = {
+  version?: number;
+  runtimeImageId: string;
+  baseImageId: string;
+  baseDigest: string;
+};
+export function hasTrustedRuntimeBuildProof(runtime: {
+  runtimeImageId: string;
+  runtimeBuildProof?: RuntimeBuildProof;
+} | null | undefined, base: { imageId: string; digest: string }): boolean;
 export function runtimeIdentity(input: {
   baseImageId: string;
   rendererFingerprint: string;

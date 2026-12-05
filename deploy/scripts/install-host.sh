@@ -26,7 +26,6 @@ install -d -o root -g latex-renderer -m 2770 /var/lib/latex-renderer
 install -d -o latex-renderer -g latex-renderer -m 2770 /var/lib/latex-renderer/storage
 sh "$source_root/deploy/scripts/configure-renderer-storage-acl.sh" \
   /var/lib/latex-renderer/storage /etc/latex-renderer/renderer.env
-install -d -o root -g latex-renderer -m 0750 /var/lib/latex-renderer/image-manager /var/lib/latex-renderer/image-manager/tmp /var/lib/latex-renderer/image-manager/operations
 install -d -o latex-renderer-update -g latex-renderer -m 0750 /var/lib/latex-renderer/update-manager /var/lib/latex-renderer/update-manager/operations /var/lib/latex-renderer/update-manager/staging
 install -d -o root -g root -m 0711 /opt/latex-renderer/update-staging
 install -d -o root -g latex-renderer -m 0750 /etc/latex-renderer /etc/latex-renderer/secrets

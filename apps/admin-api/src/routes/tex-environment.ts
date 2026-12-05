@@ -28,11 +28,16 @@ const selectorSchema = z.discriminatedUnion("mode", [
 export const texCountryRequestSchema = z.strictObject({
   country: countrySchema.nullable(),
 });
+export const texRollbackRequestSchema = z.strictObject({
+  reason: adminMutationReasonSchema,
+  overrideSecurityUpdate: z.boolean().optional(),
+});
 export const texApplyRequestSchema = z
   .object({
     selector: selectorSchema,
     languages: z.array(languageSchema).max(100),
     autoUpdate: z.boolean().optional(),
+    overrideSecurityUpdate: z.boolean().optional(),
     rebuildIfMissing: z.boolean().default(true),
     reason: adminMutationReasonSchema,
   })
@@ -395,14 +400,22 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
         selector: input.selector,
         languages: input.languages,
         ...(input.autoUpdate === undefined ? {} : { autoUpdate: input.autoUpdate }),
+        ...(input.overrideSecurityUpdate === undefined ? {} : { overrideSecurityUpdate: input.overrideSecurityUpdate }),
         rebuildIfMissing: input.rebuildIfMissing,
         reason,
       },
     );
     return c.json(result, 202);
   });
+  r.post("/rollback", async (c) => {
+    const actor = await requireOwnerActor(deps, c, "admin:tex-environment:write");
+    const { reason, ...input } = parse(texRollbackRequestSchema, await readJson(c));
+    const result = (await serializeMutation(() => manager().rollback(input))) as OperationResponse;
+    audit(deps, actor, "tex_environment.rollback_requested", result.id ?? "rollback",
+      "requested", { reason, ...input });
+    return c.json(result, 202);
+  });
   for (const action of [
-    "rollback",
     "revalidate",
     "cleanup",
     "refresh",

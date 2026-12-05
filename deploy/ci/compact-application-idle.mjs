@@ -319,7 +319,7 @@ export async function verifyCompactApplicationIdle() {
     );
     const imageState = JSON.parse(
       await readFile(
-        "/var/lib/latex-renderer/image-manager/state.json",
+        "/var/lib/latex-renderer-image-manager/state.json",
         "utf8",
       ),
     );

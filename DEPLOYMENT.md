@@ -431,7 +431,10 @@ intentionally excludes optional language collections and application renderer
 files. Before publishing a Base, the daily workflow derives an English/Japanese
 Runtime inside the hosted runner and requires its PDF, PNG, standard renderer,
 and SVG smoke tests to pass. That Runtime is a temporary validation artifact: it
-is never pushed to GHCR and is removed during job cleanup.
+is never pushed to GHCR and is removed during job cleanup. The publication
+workflow archives the Base index and its platform manifests in GitHub before
+publishing the dated tag. The advisory publisher verifies those manifests by
+digest so it can bind advisories for archived Bases after GHCR retention.
 
 Legacy `runtime-v1-*` package versions are preserved during the transition so
 an older server is not broken by the publication change. After every server
@@ -463,7 +466,7 @@ When applying a new image or language set, the Image Manager reuses an exact
 local Runtime when one exists; otherwise it always builds the Runtime locally
 from the clean selected Base, selected optional languages, and currently
 installed renderer code. Derived Runtimes are not registry packages.
-It does not accumulate `tlmgr install`/`remove` mutations in the active runtime. Language collection identifiers
+The Image Manager does not accumulate `tlmgr install`/`remove` mutations in the active runtime. Language collection identifiers
 are schema/syntax-validated before privileged execution, then `tlmgr` verifies
 each requested collection against the **exact selected TeX Live snapshot** before
 installing it. This means applying a historical Base is not gated on whatever
@@ -471,6 +474,47 @@ collections happen to exist in today's latest catalog. The state records the
 user's selected collections separately from `effectiveLanguageCollections`,
 which may also contain dependencies pulled by TeX Live (for example CJK
 dependencies of a selected language).
+
+During setup or upgrade, the Image Manager initializes
+`/etc/latex-renderer/docker-build-proxies.json` as a root-owned `0600` file if
+the path is absent. For each proxy setting, it checks the Image Manager's
+worker Docker client configuration (`$DOCKER_CONFIG/config.json`, normally
+`/var/lib/latex-renderer-image-manager/docker-config/config.json`), the worker's
+`~/.docker/config.json`, then proxy environment variables in `renderer.env` and
+inherited by the manager or setup command. The environment fallback accepts
+`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `FTP_PROXY`, and `ALL_PROXY` in uppercase
+or lowercase. Within each Docker configuration, migration uses the local
+daemon's entry when present and otherwise uses the default scope. The startup
+log records the migrated setting names and sources.
+
+Migration copies proxy endpoints and `noProxy` lists. It skips credentials,
+including URLs with user information, paths, query strings, or fragments, and
+all unrelated Docker client settings. The file starts with an empty `proxies`
+object if no proxy settings were configured. Edit this file as root to change
+build proxies or configure an authenticated proxy. When provisioning this file
+manually, set root ownership and mode `0600` before adding credentials. The Image
+Manager preserves an existing file and checks its ownership and permissions
+when reading it for each Runtime build.
+
+```json
+{
+  "proxies": {
+    "default": {
+      "httpProxy": "http://proxy.example.net:3128",
+      "httpsProxy": "http://proxy.example.net:3128",
+      "noProxy": "localhost,127.0.0.1,.example.net"
+    }
+  }
+}
+```
+
+The build client accepts `httpProxy`, `httpsProxy`, `noProxy`, `ftpProxy`, and
+`allProxy` under `default` or under the worker daemon's exact endpoint
+(`unix:///run/user/<worker-uid>/docker.sock`). An exact daemon entry takes
+precedence over `default`. Docker injects the selected values as build
+arguments. The worker's existing Docker configuration still applies to its
+pulls, and the managed Base uses anonymous registry access.
+[Docker CLI proxy configuration](https://docs.docker.com/engine/cli/proxy/#build-with-a-proxy-configuration)
 
 An explicit apply is transactional: its requested selector, language set, and
 auto-update setting become the persisted desired configuration only after the
@@ -491,14 +535,20 @@ or other transient lookup failure therefore returns an error instead of silently
 starting a multi-gigabyte cold build. Before switching, the new runtime is
 smoke-tested and its package/font inventory is generated.
 
-A Runtime always contains the **currently installed renderer code** over the
+A newly built Runtime contains the **installed renderer code** over the
 selected TeX Live Base, even when zero optional languages are selected. A normal
-application deployment compares the renderer runtime fingerprint, resolves the
-exact local Runtime identity, and either reuses that local cache or rebuilds it
-from the persisted Base before renderer consumers start. The production release command then
-reconciles the saved desired selector through the same Image Manager operation
-used by Web and CLI. It does not build or activate a separate fixed bootstrap
-image.
+application deployment compares the renderer runtime fingerprint and starts
+consumers on the configured Runtime. The scheduled Image Manager refresh
+rebuilds a pending Runtime from its persisted Base after deployment releases
+the mutation lock. Direct deployment also queues reconciliation of a legacy
+Runtime using the saved selector and language settings.
+
+On classic service startup, the Worker starts with the configured Runtime and
+the scheduled image refresh retries pending rebuilds. Signed Base verification
+uses local Docker manifest metadata when available. On engines that need the
+archive fallback, the Image Manager cancels the export pipeline after five
+minutes by default. Set `IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS` in
+`renderer.env` to adjust the deadline from 1000 to 600000 milliseconds.
 
 ### Updating the TeX environment
 
@@ -556,10 +606,13 @@ latex-render-admin tex operation <operation-id>
 ```
 
 Application releases preserve this desired selector, language list, and
-automatic-update setting. Running `deploy-production-release.sh` after a code
-update asks Image Manager to reconcile those saved values before renderer
-consumers start: `latest` is checked for a new digest, pinned selectors remain
-pinned, and changed renderer files are overlaid on the selected clean Base.
+automatic-update setting. For direct deployment, `deploy-production-release.sh`
+takes the shared mutation lock before quiescing services or preparing the host.
+With the empty Runtime
+placeholder, the Image Manager uses the verified installer's defaults of
+Weekly with security updates enabled. It checks the signed advisory checkpoint
+and prepares the initial Runtime under the deployment lock before starting
+consumers.
 Credentials, `/etc/latex-renderer`, Image Manager state, databases, and
 host-specific Worker/Tunnel configuration remain outside Git.
 
@@ -813,12 +866,46 @@ The Image Manager runs as a separate localhost-only privileged service. The
 Admin API does not receive the Docker socket or arbitrary command execution; it
 can call only the Image Manager's allowlisted operations. The helper itself
 connects only to the dedicated `latex-render-worker` rootless Docker daemon. Its
-systemd sandbox uses `/var/lib/latex-renderer/image-manager/tmp` as the explicit
+systemd sandbox uses `/var/lib/latex-renderer-image-manager/tmp` as the explicit
 shared writable temporary root so paths passed to the separate rootless Docker
 daemon remain visible while `ProtectSystem=strict` stays enabled. Worker,
 Internal API, and Remote MCP require successful Image Manager startup/restoration
 before they can start, preventing persisted managed state from silently falling
 back to the legacy bootstrap image.
+
+The signed advisory checkpoint and its verification history live in the
+root-owned `/var/lib/latex-renderer-image-manager` directory. Host preparation
+migrates existing manager state and checks that the worker can read it and the
+service accounts cannot modify it or replace its directory entry. Migration
+retains known affected scope and requires a successful refresh to renew
+checkpoint authorization.
+
+Only entries valid when accepted can add warnings or withdraw affected scope.
+An established warning survives entry expiry until a verified replacement or
+valid withdrawal clears it. On a host that records a Base index, the Image
+Manager saves the verified native manifest and config digests with the Runtime.
+It retains that Base identity and its signed CVE requirements when the Runtime
+ages out of the current and rollback records, so pinned previews can still match
+platform-specific advisories after Base cleanup.
+
+A replacement Base needs fresh signed coverage for the source Base's stored
+CVEs and its applicable or unresolved advisories. An affected-only entry keeps
+its scope in force until a signed supersession remediates or explicitly
+withdraws it. If the manager cannot determine applicability or verify coverage,
+it keeps the configured Runtime, records a warning, and retries. Deferred
+previews keep the pinned Runtime, log the reason, and check again on subsequent
+requests.
+
+The worker account and its rootless Docker daemon are trusted to build and run
+Runtimes. Rendering already uses that daemon, so if the account or daemon is
+compromised, the signed-fix evidence the Image Manager recorded from it is
+unreliable. A manager-owned builder is planned in [issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
+
+With security updates enabled, a new Runtime activation requires a current
+verified checkpoint or an explicit, audited override. If a deployment rebuild
+is blocked, the configured Runtime continues rendering and the Image Manager
+records the reason. Rebuilding the same immutable Base preserves its stored
+coverage and still requires verified build provenance for an installed fix.
 
 Image operations normally complete or fail through their retained operation
 record. A five-minute watchdog checks for an operation that has remained running
@@ -973,6 +1060,31 @@ The second request must return `401` with a `WWW-Authenticate` link to the prote
 For a trusted MCPB release, set `MCPB_SIGNING_CERT_FILE` and `MCPB_SIGNING_KEY_FILE` to a code-signing certificate and its private key while running the client build. Builds without both variables use an ephemeral self-signed certificate so CI and local clean-install tests still verify cryptographic integrity, but Claude Desktop may show an untrusted-publisher warning.
 
 ## Rollback
+
+Managed upgrades and rollbacks start from released versions.
+
+### Recovering v1.7.2
+
+The release's database schema prevents application-only rollback. To return to
+v1.7.2, restore the verified pre-upgrade database and complete storage from the
+same recovery point, together with the attested v1.7.2 release recorded there.
+Follow the [v1.7.2 recovery procedure](docs/update-recovery.md#recovering-v172),
+which preserves the configured TeX Runtime and records the pause in Image
+Manager state and the operator's recovery log. While v1.7.2 is active,
+signed-advisory checks, Runtime activation safeguards, automatic fixes and
+retries, and automatic image refresh are paused. The legacy timer can still
+show as active. Avoid **Check for the latest version**, **Apply**, and **TeX
+rollback** in the legacy Web UI, CLI, or API. These operations remain available
+at the operator's risk and can change the Runtime without a signed check.
+
+Upgrade to a release that supports signed advisories to restore protection.
+After the upgrade, the Image Manager checks the active Runtime against the
+current signed checkpoint, clears the pause, and records the recheck result in
+**TeX environment**, `latex-render-admin tex status`, and the operation log. If an
+affected Runtime cannot be safely replaced, it keeps rendering with a warning
+and automatic security updates retry if enabled.
+
+### Public routing and manual recovery
 
 The public-only emergency commands do not require a clean main checkout:
 

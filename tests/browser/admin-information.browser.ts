@@ -1722,6 +1722,145 @@ it.each(["saved selector", "active digest"])(
   },
 );
 
+it("labels an expired checkpoint's previous security check as history", async () => {
+  const { page, errors } = await fixture("tex");
+  await page.route(origin + texApi + "/state", route => route.fulfill({
+    json: {
+      updatePolicy: {
+        effectiveNormalAutoUpdateMode: "weekly",
+        securityAutoUpdateEnabled: true,
+        securityAutoUpdateStatus: "awaiting-trusted-evidence",
+        lastSecurityCheckStatus: "no-applicable-advisory",
+        securityCheckedAt: "2026-12-03T12:00:00.000Z",
+      },
+    },
+  }));
+  await page.locator("#refresh").click();
+  const form = page.locator("#tex-update-policy-form");
+  await expect.poll(() => form.textContent()).toContain(messages("texSecurityAwaitingEvidence"));
+  expect(await form.textContent()).toContain(
+    `${messages("lastVerification")} — ${messages("texSecurityNoApplicableAdvisory")}`,
+  );
+  expect(await form.locator("time").getAttribute("datetime")).toBe("2026-12-03T12:00:00.000Z");
+  expect(errors).toEqual([]);
+});
+
+it("shows the signed fix and enables the security check in Manual mode", async () => {
+  const { page, errors } = await fixture("tex");
+  await page.route(origin + texApi + "/state", route => route.fulfill({
+    json: {
+      current: { securityUpdate: { advisoryIds: ["LR-1"], cves: ["CVE-2026-12345"] } },
+      updatePolicy: {
+        effectiveNormalAutoUpdateMode: "manual",
+        securityAutoUpdateEnabled: true,
+        securityAutoUpdateStatus: "security-update-applied",
+        securityCheckedAt: "2026-12-03T12:00:00.000Z",
+      },
+    },
+  }));
+  await page.locator("#refresh").click();
+  await expect.poll(() => page.locator("#tex-update-policy-form").textContent())
+    .toContain(messages("texSecurityUpdateApplied"));
+  expect(await page.getByText("LR-1, CVE-2026-12345").isVisible()).toBe(true);
+  const override = page.getByRole("checkbox", { name: messages("overrideTexSecurityUpdate") });
+  expect(await override.isChecked()).toBe(false);
+  await override.check();
+  await page.locator("#tex-apply").click();
+  const dialog = page.getByRole("dialog");
+  expect(await dialog.locator("dl").textContent()).toContain(messages("overrideTexSecurityUpdate"));
+  await page.keyboard.press("Escape");
+  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
+  expect(await page.getByRole("button", {
+    name: messages("checkForSignedTexSecurityAdvisories"),
+  }).isEnabled()).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+it.each([true, false])("shows the advisory warning and retry time (confirmed affected: %s)", async (affected) => {
+  const { page, errors } = await fixture("tex");
+  const status = affected ? "affected" : "advisory-check-failed";
+  await page.route(origin + texApi + "/state", (route) => route.fulfill({
+    json: {
+      updatePolicy: {
+        effectiveNormalAutoUpdateMode: "manual",
+        securityAutoUpdateEnabled: true,
+        securityAutoUpdateStatus: status,
+        lastSecurityCheckStatus: status,
+        securityCheckedAt: "2026-12-03T12:00:00.000Z",
+      },
+      [affected ? "runningAffectedImage" : "unresolvedAdvisoryApplicability"]: {
+        message: affected ? "Running an affected image" : "Cannot verify advisory applicability for the configured Runtime",
+        advisoryIds: ["LR-RENDER"], cves: ["CVE-2026-12345"],
+        retryAt: "2026-12-03T13:00:00.000Z",
+      },
+    },
+  }));
+  await page.locator("#refresh").click();
+  const warning = page.getByRole("alert").filter({
+    hasText: messages(affected ? "texRunningAffectedImage" : "texSecurityBaseUnidentified"),
+  });
+  await expect.poll(() => warning.textContent()).toContain("LR-RENDER, CVE-2026-12345");
+  expect(await warning.locator("p").count()).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+it("shows the advisory recheck result after recovery to v1.7.2", async () => {
+  const { page, errors } = await fixture("tex");
+  const reason = "Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active.";
+  await page.route(origin + texApi + "/state", (route) => route.fulfill({
+    json: {
+      lastSecurityDowngradeCheck: {
+        reason, releaseId: "v1.7.2", pausedAt: "2026-12-03T11:00:00.000Z",
+        checkedAt: "2026-12-03T12:00:00.000Z", status: "no-applicable-advisory",
+      },
+    },
+  }));
+  await page.locator("#refresh").click();
+  const notice = page.locator("#tex-update-policy-form .notice").filter({ hasText: reason });
+  await expect.poll(() => notice.textContent()).toContain(messages("texSecurityNoApplicableAdvisory"));
+  expect(await notice.textContent()).toContain("v1.7.2");
+  expect(errors).toEqual([]);
+});
+
+it("asks separately before sending a TeX rollback security override", async () => {
+  const { page, errors } = await fixture("tex");
+  await page.route(origin + texApi + "/state", (route) => route.fulfill({
+    json: {
+      current: {
+        baseDigest: `sha256:${"a".repeat(64)}`,
+        securityUpdate: { advisoryIds: ["LR-1"], cves: ["CVE-2026-12345"] },
+      },
+      previous: { baseDigest: `sha256:${"b".repeat(64)}` },
+    },
+  }));
+  const requests: unknown[] = [];
+  await page.route(origin + texApi + "/rollback", (route) => {
+    requests.push(route.request().postDataJSON() as unknown);
+    return route.fulfill({
+      status: 409,
+      json: { error: { code: "ROLLBACK_BLOCKED", message: "Rollback blocked" } },
+    });
+  });
+  await page.locator("#refresh").click();
+  await page.locator("#tex-override-security-update").check();
+  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
+  await page.locator("#tex-rollback").click();
+  const dialog = page.getByRole("dialog");
+  const override = dialog.getByRole("checkbox", { name: messages("overrideTexSecurityUpdate") });
+  expect(await override.isChecked()).toBe(false);
+  await dialog.locator("textarea").fill("Recover the prior runtime");
+  await dialog.locator('button[type="submit"]').click();
+  await expect.poll(() => requests.length).toBe(1);
+  await override.check();
+  await dialog.locator('button[type="submit"]').click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests).toEqual([
+    { reason: "Recover the prior runtime" },
+    { reason: "Recover the prior runtime", overrideSecurityUpdate: true },
+  ]);
+  expect(errors).toEqual([]);
+});
+
 it.each([
   ["daily", "retentionDaily"],
   ["weekly", "retentionWeekly"],

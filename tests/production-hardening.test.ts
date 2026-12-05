@@ -63,14 +63,14 @@ describe("production hardening", () => {
       ),
       parent = "d /var/lib/latex-renderer 2770 root latex-renderer -",
       imageManager =
-        "d /var/lib/latex-renderer/image-manager 0750 root latex-renderer -",
+        "d /var/lib/latex-renderer-image-manager 2750 root latex-renderer -",
       updateManager =
         "d /var/lib/latex-renderer/update-manager 0750 latex-renderer-update latex-renderer -";
     expect(tmpfiles.indexOf(parent)).toBeLessThan(
       tmpfiles.indexOf(imageManager),
     );
     expect(tmpfiles.indexOf(imageManager)).toBeLessThan(
-      tmpfiles.indexOf("/var/lib/latex-renderer/image-manager/tmp"),
+      tmpfiles.indexOf("/var/lib/latex-renderer-image-manager/tmp"),
     );
     expect(tmpfiles.indexOf(updateManager)).toBeLessThan(
       tmpfiles.indexOf("/var/lib/latex-renderer/update-manager/operations"),
@@ -341,31 +341,28 @@ describe("production hardening", () => {
     expect(wait).toContain('[ -S "$socket_path" ]');
     expect(wait).toContain('sleep "$retry_delay"');
   });
-  it("reconciles the saved TeX configuration before renderer consumers restart", () => {
+  it("defers rebuilding the configured Runtime for both updater and direct deployments", () => {
     const deploy = read("deploy/scripts/deploy-production-release.sh"),
-      managerRestart = "systemctl restart latex-renderer-image-manager",
-      reconcile = "reconcile-managed-runtime.mjs",
+      managerReady = "http_control ready latex-renderer-image-manager.service",
       consumers = "http_control restart latex-renderer-api.service";
     expect(deploy).not.toContain(
       'docker build --tag latex-renderer:texlive-2026 "$source_root/renderer"',
     );
-    expect(deploy.indexOf(managerRestart)).toBeLessThan(
-      deploy.indexOf(reconcile),
-    );
-    const resume = deploy.indexOf(
-      consumers,
-      deploy.indexOf("http_control enable"),
-    );
-    expect(resume).toBeGreaterThan(deploy.indexOf(reconcile));
-    expect(deploy).toContain(
-      'if [ "$parent_mutation_lock" = application-update ]',
-    );
+    const ready = deploy.indexOf(managerReady);
+    expect(ready).toBeGreaterThanOrEqual(0);
+    const restore = 'LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" "$@"';
+    const lock = deploy.indexOf("\n  acquire_direct_mutation_lock\n");
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(lock).toBeLessThan(deploy.indexOf("quiesce-image-manager.sh"));
+    expect(deploy.indexOf('set -- --cold --defer-rebuild')).toBeGreaterThan(lock);
+    expect(deploy.indexOf('set -- --cold --bootstrap-initial-runtime')).toBeLessThan(deploy.indexOf(restore));
+    expect(deploy.indexOf(restore)).toBeLessThan(ready);
+    expect(deploy).not.toContain("reconcile-managed-runtime.mjs");
+    expect(deploy.indexOf("latex-renderer-image-refresh.timer", deploy.indexOf(consumers, ready)))
+      .toBeGreaterThan(deploy.indexOf("http_control restart latex-renderer-worker.service", ready));
     expect(deploy).toContain("${UPDATE_MANAGER_STATE_ROOT:-}");
     expect(deploy).toContain("/var/lib/latex-renderer/update-manager");
     expect(deploy).toContain("${UPDATE_MANAGER_SOCKET:-}");
-    expect(deploy).toContain(
-      "Image Manager startup restored the saved TeX Runtime",
-    );
   });
   it("restores local services when deployment fails after Image Manager quiesce", () => {
     const deploy = read("deploy/scripts/deploy-production-release.sh");

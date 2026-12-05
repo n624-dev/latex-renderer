@@ -297,12 +297,13 @@ const cases: Record<string, Case | null> = {
     "/tex-environment/apply",
     "/tex-environment/operations",
     texResult,
-    `--image latest --clear-languages --auto-update off ${reason}`,
+    `--image latest --clear-languages --auto-update off --override-security-update ${reason}`,
   ),
   "tex rollback": operation(
     "/tex-environment/rollback",
     "/tex-environment/operations",
     texResult,
+    `--override-security-update ${reason}`,
   ),
   "tex revalidate": operation(
     "/tex-environment/revalidate",
@@ -401,7 +402,7 @@ async function fixture(
     const path = req.url?.replace(/^\/admin\/api\/v1/, "") ?? "";
     const call = `${req.method ?? ""} ${path}`;
     requests.push(call);
-    if (call === "POST /tex-environment/update-policy" || call === "POST /tex-environment/apply") {
+    if (["POST /tex-environment/update-policy", "POST /tex-environment/apply", "POST /tex-environment/rollback"].includes(call)) {
       let body = "";
       req.setEncoding("utf8");
       req.on("data", (chunk: string) => { body += chunk; });
@@ -553,8 +554,10 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
       if (path === "tex apply")
         expect(texBodies.splice(0)).toEqual([{
           selector: { mode: "latest", value: null }, languages: [], autoUpdate: false,
-          rebuildIfMissing: true, reason: "Maintenance",
+          overrideSecurityUpdate: true, rebuildIfMissing: true, reason: "Maintenance",
         }]);
+      if (path === "tex rollback")
+        expect(texBodies.splice(0)).toEqual([{ overrideSecurityUpdate: true, reason: "Maintenance" }]);
       expect(invoked.stdout + invoked.stderr, path).not.toContain(password);
       expect(invoked.stdout + invoked.stderr, path).not.toContain(loginKey);
       if (
@@ -613,6 +616,33 @@ it("shows localized configured and capped retention durations", async () => {
       key: "log_retention_hours", currentValue: 24, proposedValue: 48, unit: "hours", existingItemsChanged: 0,
       effectiveHours: { oneOff: { current: 12, proposed: 12 }, project: { current: 24, proposed: 36 } },
     });
+  });
+});
+
+it("shows the affected image warning in TeX status without changing JSON output", async () => {
+  const state = {
+    updatePolicy: {
+      securityAutoUpdateEnabled: true,
+      securityAutoUpdateStatus: "affected",
+      lastSecurityCheckStatus: "affected",
+      securityCheckedAt: "2026-12-03T12:00:00.000Z",
+    },
+    runningAffectedImage: {
+      message: "Running an affected image", advisoryIds: ["LR-CLI"], cves: ["CVE-2026-12345"],
+      retryAt: "2026-12-03T13:00:00.000Z",
+    },
+  };
+  await fixture(async (env) => {
+    const human = await run(["tex", "status"], env);
+    expect(human.code).toBe(0);
+    expect(human.stderr).toContain("WARNING: Running an affected image (LR-CLI, CVE-2026-12345).");
+    const json = await run(["tex", "status", "--json"], env);
+    expect(json.code).toBe(0);
+    expect(json.stderr).toBe("");
+    expect(JSON.parse(json.stdout)).toEqual(state);
+  }, (call, res) => {
+    expect(call).toBe("GET /tex-environment/state");
+    send(res, state);
   });
 });
 

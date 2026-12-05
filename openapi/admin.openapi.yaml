@@ -749,7 +749,24 @@ paths:
       responses:
         "200":
           description: "TeX environment state"
-          content: { application/json: { schema: { type: object, required: [desired, activeOperationId], properties: { desired: { type: object }, activeOperationId: { type: [string, "null"] }, updatePolicy: { $ref: "#/components/schemas/TexImageUpdatePolicy" } } } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [desired, activeOperationId]
+                properties:
+                  desired: { type: object }
+                  activeOperationId: { type: [string, "null"] }
+                  updatePolicy: { $ref: "#/components/schemas/TexImageUpdatePolicy" }
+                  runningAffectedImage: { $ref: "#/components/schemas/TexAffectedImageWarning" }
+                  unresolvedAdvisoryApplicability:
+                    description: Signed advisories whose applicability to the configured Runtime could not be established.
+                    allOf:
+                      - $ref: "#/components/schemas/TexAffectedImageWarning"
+                      - required: [runtimeImageId, retryAt]
+                  current: { type: [object, "null"], properties: { securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" } } }
+                  securityDowngradePause: { $ref: "#/components/schemas/TexSecurityDowngradePause" }
+                  lastSecurityDowngradeCheck: { $ref: "#/components/schemas/TexSecurityDowngradeCheck" }
         "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/images:
@@ -881,12 +898,12 @@ paths:
     post:
       x-admin-cli: [tex rollback]
       summary: Validate and activate the previous known-good runtime
-      description: Requires admin:tex-environment:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
+      description: Requires admin:tex-environment:write and an owner actor. A rollback that drops signed CVE coverage requires explicit authorization. The request reason and authorization are recorded in audit metadata.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/AdminMutationReasonRequest" }
+            schema: { $ref: "#/components/schemas/TexEnvironmentRollback" }
       responses:
         "202": { $ref: "#/components/responses/AcceptedOperation", description: "Rollback operation accepted" }
         default: { $ref: "#/components/responses/Error" }
@@ -1520,6 +1537,31 @@ components:
         finishedAt: { type: [string, "null"], format: date-time }
         error: { type: [string, "null"] }
         log: { type: string }
+        securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
+        activeSecurityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
+        runningAffectedImage: { $ref: "#/components/schemas/TexAffectedImageWarning" }
+        securityActivationTarget:
+          type: object
+          required: [baseDigest, runtimeImageId]
+          properties:
+            baseDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
+            runtimeImageId: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+        securityUpdateOutcomes:
+          type: object
+          required: [activation]
+          properties:
+            pull: { $ref: "#/components/schemas/TexSecurityPhaseStatus" }
+            validation: { $ref: "#/components/schemas/TexSecurityPhaseStatus" }
+            activation: { $ref: "#/components/schemas/TexSecurityPhaseStatus" }
+        securityOverride:
+          type: object
+          required: [fromDigest, targetDigest, cves]
+          properties:
+            fromDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
+            targetDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
+            cves: { type: array, items: { type: string } }
+            advisoryIds: { type: array, items: { type: string } }
+            securityUpdateOperationId: { type: string }
     UpdateRelease:
       { type: object, required: [version, installable], properties: { version: { type: string }, installable: { type: boolean } } }
     UpdatePolicy:
@@ -1842,7 +1884,59 @@ components:
         normalAutoUpdateMode: { enum: [daily, weekly, monthly, manual, null] }
         effectiveNormalAutoUpdateMode: { enum: [daily, weekly, monthly, manual] }
         securityAutoUpdateEnabled: { type: [boolean, "null"] }
-        securityAutoUpdateStatus: { enum: [unconfigured, disabled, awaiting-trusted-evidence] }
+        securityAutoUpdateStatus:
+          enum: [unconfigured, disabled, paused-for-downgrade, awaiting-trusted-evidence, affected, base-unidentified, no-applicable-advisory, advisory-check-failed, security-update-failed, security-update-applied]
+        securityCheckedAt: { type: string, format: date-time }
+        lastSecurityCheckStatus: { $ref: "#/components/schemas/TexSecurityCheckStatus" }
+        lastSecurityCheckBaseDigest: { type: [string, 'null'] }
+    TexSecurityCheckStatus:
+      description: The affected result records a signed advisory that applies to the running Base when the catalog offers no fixed digest for an applicable advisory or automatic fixes are disabled.
+      type: string
+      enum: [affected, no-applicable-advisory, base-unidentified, security-update-applied, advisory-check-failed, security-update-failed]
+    TexSecurityDowngradePause:
+      description: Recorded when downgrading to a release without signed-advisory support. Automatic TeX image refresh remains paused until the re-upgraded Image Manager runs its security recheck.
+      type: object
+      required: [releaseId, pausedAt, reason]
+      properties:
+        releaseId: { type: string }
+        pausedAt: { type: string, format: date-time }
+        reason: { type: string }
+    TexSecurityDowngradeCheck:
+      description: Result of the first signed-advisory recheck on re-upgrade, including the original pause record.
+      allOf:
+        - $ref: "#/components/schemas/TexSecurityDowngradePause"
+        - type: object
+          required: [status, checkedAt, operationId]
+          properties:
+            status: { $ref: "#/components/schemas/TexSecurityCheckStatus" }
+            checkedAt: { type: string, format: date-time }
+            operationId: { type: string }
+    TexSecurityPhaseStatus:
+      enum: [pending, running, succeeded, failed, interrupted]
+    TexAffectedImageWarning:
+      description: Persisted signed advisory evidence for the running Base, including advisories published before a fixed digest is available.
+      type: object
+      required: [message, advisoryIds, cves]
+      properties:
+        message: { type: string }
+        advisoryIds: { type: array, items: { type: string } }
+        cves: { type: array, items: { type: string } }
+        retryAt:
+          type: [string, "null"]
+          format: date-time
+          description: Next scheduled check for a verified fix, when a retry is scheduled.
+        runtimeImageId: { type: string }
+    TexSecurityUpdate:
+      type: object
+      required: [operationId, advisoryIds, cves, fromDigest, fixedDigest, catalogDigest]
+      properties:
+        operationId: { type: string }
+        advisoryIds: { type: array, items: { type: string } }
+        cves: { type: array, items: { type: string } }
+        fromDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+        fixedDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+        catalogDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+        catalogCommit: { type: string, pattern: "^[a-f0-9]{40}$" }
     TexEnvironmentApply:
       type: object
       additionalProperties: false
@@ -1865,6 +1959,9 @@ components:
         autoUpdate:
           type: boolean
           description: Legacy setting. False selects Manual. True selects Daily and requires the latest selector.
+        overrideSecurityUpdate:
+          type: boolean
+          description: Explicitly allow the requested operation to select an affected Base or replace an active signed fix.
         rebuildIfMissing:
           type: boolean
           default: true
@@ -1874,6 +1971,15 @@ components:
       type: string
       pattern: '^\s*\S[\s\S]{0,499}\s*$'
       description: Human-readable change reason of 1 to 500 characters after trimming, recorded in audit metadata. Do not include secrets or credentials.
+    TexEnvironmentRollback:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { $ref: "#/components/schemas/AdminMutationReason" }
+        overrideSecurityUpdate:
+          type: boolean
+          description: Explicitly allow the requested rollback to select an affected Base or drop signed CVE coverage.
     AdminMutationReasonRequest:
       type: object
       additionalProperties: false

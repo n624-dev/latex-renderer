@@ -30,7 +30,7 @@ const release = JSON.parse(
 );
 assert.equal(release.commit, process.env.SOURCE_COMMIT);
 const state = JSON.parse(
-  await readFile("/var/lib/latex-renderer/image-manager/state.json", "utf8"),
+  await readFile("/var/lib/latex-renderer-image-manager/state.json", "utf8"),
 );
 const image = state.current?.runtimeImageId;
 assert(/^sha256:[a-f0-9]{64}$/.test(image));
