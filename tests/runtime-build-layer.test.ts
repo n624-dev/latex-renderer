@@ -128,6 +128,17 @@ describe.skipIf(process.platform === "win32")(
         "image rm latex-renderer:base-lock-",
       );
     });
+    it("routes metadata-producing builds through Buildx without a named builder", () => {
+      const f = fixture(),
+        metadata = join(f.root, "metadata.json"),
+        built = f.build(undefined, { RUNTIME_BUILDX_BUILDER: "", RUNTIME_BUILD_METADATA_FILE: metadata });
+      expect(built.result.status, built.result.stderr).toBe(0);
+      expect(readFileSync(f.trace, "utf8")).toMatch(/^buildx build --no-cache --metadata-file /m);
+      expect(built.args).toContain(`--metadata-file\n${metadata}\n`);
+      const plain = fixture().build(undefined, { RUNTIME_BUILDX_BUILDER: "" });
+      expect(plain.result.status, plain.result.stderr).toBe(0);
+      expect(plain.args).not.toContain("--metadata-file");
+    });
     it("renderer changes leave language-layer inputs identical but change the full Runtime identity", () => {
       const f = fixture(),
         before = f.build();

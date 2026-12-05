@@ -160,6 +160,10 @@ DOCKERFILE
 chmod 0644 "$tmp/Dockerfile"
 
 set -- docker build
+if [ -n "${RUNTIME_BUILD_METADATA_FILE:-}" ]; then
+  # --metadata-file is a Buildx option. Do not rely on the build alias.
+  set -- docker buildx build
+fi
 if [ -n "${RUNTIME_BUILDX_BUILDER:-}" ]; then
   case "$RUNTIME_BUILDX_BUILDER" in
     [!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) echo "RUNTIME_BUILDX_BUILDER is invalid" >&2; exit 64 ;;

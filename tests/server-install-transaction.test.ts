@@ -360,6 +360,28 @@ it("installs the verified signed fix when the selected first-install Runtime is 
   expect(await f.store.journal()).toBeNull();
 });
 
+it("commits the signed fix when a pending first-install journal predates the advisory", async () => {
+  const f = await initialRuntimePreflightFixture();
+  const affected = f.confirmImage.getMockImplementation();
+  assert(affected);
+  f.confirmImage.mockImplementation(() => undefined);
+  const save = f.store.saveJournal.bind(f.store);
+  const crash = new Error("interrupted after journaling");
+  vi.spyOn(f.store, "saveJournal").mockImplementationOnce(async (journal) => {
+    await save(journal);
+    throw crash;
+  });
+  await expect(applyInstallation(f.store, f.host, f.envelope, {})).rejects.toBe(crash);
+  const pending = await f.store.journal();
+  expect(pending).toMatchObject({ phase: "pending" });
+  expect(JSON.stringify(pending?.after)).toContain(f.image);
+
+  f.confirmImage.mockImplementation(affected);
+  await expect(applyInstallation(f.store, f.host, f.envelope, {})).resolves.toEqual({ installed: true });
+  expect(await f.store.read(f.store.slot("environment"))).toContain(`RENDERER_IMAGE=${f.fixedImage}\n`);
+  expect(await f.store.journal()).toBeNull();
+});
+
 it.each(["no signed fix", "fix verification failed"])("preserves status 79 and its error before journaling when %s", async (failure) => {
   const cause = new Error(failure);
   const f = await initialRuntimePreflightFixture();

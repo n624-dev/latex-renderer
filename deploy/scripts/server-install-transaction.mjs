@@ -391,10 +391,11 @@ export async function applyInstallation(
     });
   // A staged signed fix replaces the reviewed Runtime in the applied state.
   const appliedAfter = recovery?.initialRuntimeReplacement ?? after;
+  // A pending journal may predate the replacement or already record it.
   if (
     pending &&
-    (installationSnapshotDigest(pending.after) !==
-      installationSnapshotDigest(appliedAfter) ||
+    (![after, appliedAfter].some((snapshot) =>
+      installationSnapshotDigest(pending.after) === installationSnapshotDigest(snapshot)) ||
       installationSnapshotDigest(pending.before) !==
         installationSnapshotDigest(before))
   )
