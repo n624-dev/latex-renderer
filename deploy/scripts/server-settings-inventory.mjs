@@ -162,6 +162,10 @@ function inventoryRow(environment, file, defaultValue, effective, source, scopes
   return { environment, file, default: defaultValue, effective, source, changes: changes(scopes), reason, secret };
 }
 
+// The state holds the signed advisory checkpoint (catalog up to 512 KiB)
+// next to the update policy, so allow well beyond that bound.
+export const imageUpdateStateMaxBytes = 4 * 1024 * 1024;
+
 async function readImageUpdateState(directory) {
   try {
     if (resolve(directory) !== directory)
@@ -178,7 +182,7 @@ async function readImageUpdateState(directory) {
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     );
     try {
-      const maximum = 128 * 1024;
+      const maximum = imageUpdateStateMaxBytes;
       const info = await handle.stat();
       if (
         !info.isFile() ||
