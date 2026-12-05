@@ -359,10 +359,11 @@ fi
 if [ -f "$source_root/deploy/scripts/security-advisories.mjs" ]; then
   runtime_policy_root=$source_root
   runtime_restore=gated
-  # Replace older unconditional recovery guards while the legacy release
-  # is still selected. The new guards follow current across the switch.
-  if [ -e /etc/systemd/system/latex-renderer-image-manager.service.d/preserve-runtime.conf ] &&
-     [ ! -f /opt/latex-renderer/current/deploy/scripts/security-advisories.mjs ]; then
+  # Install the guard, or replace an older unconditional one, while the
+  # legacy release is still selected, before host preparation can fail and
+  # cleanup restarts the legacy manager. The guard follows current across
+  # the switch.
+  if [ ! -f /opt/latex-renderer/current/deploy/scripts/security-advisories.mjs ]; then
     /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
       --configure-runtime-restore /opt/latex-renderer/current
     systemctl daemon-reload
