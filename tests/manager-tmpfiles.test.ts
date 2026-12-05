@@ -453,7 +453,7 @@ ${deployment.slice(start, end)}
   const unconfigured = join(root, "unconfigured.env");
   await writeFile(unconfigured, `RENDERER_IMAGE=sha256:${"0".repeat(64)}\n`);
   for (const [directLock, environment, flags] of [
-    ["false", envPath, ["--defer-rebuild"]],
+    ["false", envPath, ["--defer-rebuild", "--reconcile-legacy"]],
     ["true", envPath, ["--defer-rebuild", "--reconcile-legacy"]],
     ["true", unconfigured, ["--bootstrap-initial-runtime"]],
   ] as const) {
