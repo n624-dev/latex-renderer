@@ -359,11 +359,12 @@ function deploymentScript(name) {
 }
 
 function requireImageReference(reference) {
-  if (typeof reference !== "string" || reference.length > 512 ||
-      (reference.startsWith("sha256:") ? !/^sha256:[a-f0-9]{64}$/.test(reference) :
-        !/^(?:(?:[a-z0-9.-]+(?::[0-9]{1,5})?)\/)?[a-z0-9]+(?:[._/-]+[a-z0-9]+)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$/.test(reference)))
-    throw new Error("Invalid Docker image reference");
-  return reference;
+  // One anchored allowlist test guards the returned value. A value starting
+  // with "sha256:" must be a complete image ID, never a repository name.
+  if (typeof reference === "string" && reference.length <= 512 &&
+      /^(?:sha256:[a-f0-9]{64}|(?!sha256:)(?:(?:[a-z0-9.-]+(?::[0-9]{1,5})?)\/)?[a-z0-9]+(?:[._/-]+[a-z0-9]+)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?)$/.test(reference))
+    return reference;
+  throw new Error("Invalid Docker image reference");
 }
 
 function requireSnapshotRepository(value) {
