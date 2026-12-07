@@ -285,7 +285,9 @@ def verify():
         completed = [fixture.wait(ticket) for ticket in batch]
         assert all(job["status"] == "succeeded" for job in completed)
         result["threeJobBurstSeconds"] = time.monotonic() - started
-        assert fixture.wait(fixture.queue(fixture.upload(biber=True)))["status"] == "succeeded"
+        biber = fixture.wait(fixture.queue(fixture.upload(biber=True)))
+        assert biber["status"] == "succeeded", json.dumps(
+            {key: biber.get(key) for key in ("status", "errorCode", "errorMessage")})
         result["biberPdfPassed"] = True
         ticket = batch[0]
         pdf = next(item for item in completed[0]["artifacts"] if item["type"] == "pdf")
