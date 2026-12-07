@@ -431,7 +431,7 @@ describe("CLI structured output", () => {
       expect(JSON.parse(result.stdout)).toMatchObject({
         success: false,
         command: "render",
-        error: { code: "INTERNAL_ERROR", message: "fetch failed" },
+        error: { code: "INTERNAL_ERROR", message: "fetch failed (ECONNREFUSED)" },
       });
     } finally {
       if (listener.listening)

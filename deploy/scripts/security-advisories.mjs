@@ -451,7 +451,12 @@ export async function fetchAdvisoryCatalog({ fetchImpl, verify, directory, previ
   const verified = await readHeadCatalog({
     fetchImpl, verify, directory, branch: advisoryPublicationBranch, onHead, allowMissing: true,
   });
-  if (!verified) throw new Error("Advisory publication head is unavailable");
+  // GitHub answers 404 for the publication branch until the first catalog is
+  // published. Callers decide whether that confirmed absence is acceptable.
+  if (!verified)
+    throw Object.assign(new Error("Advisory publication head is unavailable"), {
+      code: "ADVISORY_UNPUBLISHED",
+    });
   validateAdvisoryProgress(previous?.catalog, verified.catalog);
   requireValid(
     !previous || previous.catalog.publishedAt !== verified.catalog.publishedAt ||

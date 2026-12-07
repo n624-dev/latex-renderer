@@ -974,9 +974,16 @@ function normalizeError(error: unknown) {
       message: error.message,
       status: 400,
     };
+  // A failed fetch only says "fetch failed"; keep the network cause code
+  // (such as ECONNREFUSED or ECONNRESET) without any URL or response body.
+  const cause = error instanceof Error ? (error.cause as { code?: unknown } | undefined) : undefined;
+  const causeCode =
+    typeof cause?.code === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(cause.code)
+      ? ` (${cause.code})`
+      : "";
   return {
     code: "INTERNAL_ERROR",
-    message: error instanceof Error ? error.message : "Unknown error",
+    message: (error instanceof Error ? error.message : "Unknown error") + causeCode,
   };
 }
 

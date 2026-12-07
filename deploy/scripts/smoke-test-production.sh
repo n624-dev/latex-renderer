@@ -99,7 +99,12 @@ printf '%s' "$token" | run_smoke_render auth login --api-key-stdin >/dev/null
 token=
 
 printf 'Production smoke check: render-and-preview\n' >&2
-run_smoke_render render "$temporary_root/project" --json > "$temporary_root/render.json"
+run_smoke_render render "$temporary_root/project" --json > "$temporary_root/render.json" || {
+  # The client output names the failing stage without credentials or tickets.
+  head -c 16384 "$temporary_root/render.json" >&2
+  echo "Production smoke render failed" >&2
+  exit 1
+}
 cat "$temporary_root/render.json"
 
 printf 'Production smoke check: artifact-verification\n' >&2

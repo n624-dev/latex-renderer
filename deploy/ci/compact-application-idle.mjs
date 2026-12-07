@@ -20,6 +20,13 @@ const run = (command, args, timeout = 180000) =>
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 1024 * 1024,
   });
+// The CI driver trusts the disposable host CA with --use-system-ca, which a
+// child Node process does not inherit; pass it to the smoke client explicitly.
+const smokeArgs = [
+  "NODE_USE_SYSTEM_CA=1",
+  "/bin/sh",
+  "/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh",
+];
 const roles = [
   "api",
   "web",
@@ -282,11 +289,7 @@ export async function verifyCompactApplicationIdle() {
     await reconcile();
     await warmManagers();
     const warm = await processSnapshot();
-    run(
-      "/bin/sh",
-      ["/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh"],
-      15 * 60_000,
-    );
+    run("/usr/bin/env", smokeArgs, 15 * 60_000);
     await until(
       () => units.every((unit) => httpServiceStatus(unit).state === "idle"),
       () => `Compact application process did not become idle: ${JSON.stringify(units.map((unit) => httpServiceStatus(unit)))}`,
@@ -374,11 +377,7 @@ export async function verifyCompactApplicationIdle() {
       assert.equal(workerEngineCommand("/usr/bin/systemctl", ["--user", "show", "--property=ActiveState", "--value", "docker.service"]).trim(), "inactive", "Maintenance-only activation started Docker");
     }
     const coldStart = performance.now();
-    run(
-      "/bin/sh",
-      ["/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh"],
-      15 * 60_000,
-    );
+    run("/usr/bin/env", smokeArgs, 15 * 60_000);
     const coldPdfPngTotalMs = performance.now() - coldStart;
     assert.equal(
       httpServiceStatus("latex-renderer-image-manager.service").state,

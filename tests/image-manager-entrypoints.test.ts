@@ -211,6 +211,7 @@ chown() { :; }`)
     securityDowngradePause?: DowngradePause;
     lastOperationId: string;
     securityCatalog?: { confirmedUntil: number | null; catalog: { advisories: unknown[] }; admittedAdvisoryIds?: string[] };
+    advisoryPublicationAbsentAt?: number;
   };
   const lastOperation = async () => JSON.parse(await readFile(
     join(stateRoot, "operations", `${(await state()).lastOperationId}.json`), "utf8",
@@ -804,6 +805,54 @@ it("retries a deferred deployment rebuild after verification even in Manual mode
 `);
   expect((await f.state()).pendingReconciliation).toBeUndefined();
   expect((await f.state()).previous?.runtimeImageId).toBe(legacy);
+});
+
+async function unpublishAdvisories(f: Awaited<ReturnType<typeof fixture>>) {
+  await writeFile(join(f.root, "publication.json"), JSON.stringify({ unpublished: true }));
+}
+
+it("rebuilds a deferred Runtime once GitHub confirms no advisory catalog was ever published", async () => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  await unpublishAdvisories(f);
+  const result = f.restoreRuntime();
+  expect(result.status, result.stderr).toBe(0);
+  // The offline deployment restore still defers; it does not reach GitHub.
+  expect(result.stderr).toContain("No current verified signed advisory checkpoint");
+  await f.service(async (request) => {
+    const retry = await operation(request, "refresh");
+    expect(retry.status, retry.log).toBe("succeeded");
+  });
+  expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${rebuilt}
+`);
+  const state = await f.state();
+  expect(state.pendingReconciliation).toBeUndefined();
+  expect(state.securityCatalog).toBeUndefined();
+  expect(state.advisoryPublicationAbsentAt).toEqual(expect.any(Number));
+});
+
+it("keeps requiring a checkpoint when a previously verified publication disappears", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+  await writeFile(f.statePath, JSON.stringify({
+    desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages }, current,
+  }));
+  await f.service(async (request) => {
+    expect((await operation(request, "refresh")).status).toBe("succeeded");
+    await unpublishAdvisories(f);
+    const refresh = await operation(request, "refresh");
+    expect(refresh.status).toBe("failed");
+    expect(refresh.error).toContain("Advisory publication head is unavailable");
+  });
+  const state = await f.state();
+  expect(state.securityCatalog).toMatchObject({ confirmedUntil: null });
+  expect(state.advisoryPublicationAbsentAt).toBeUndefined();
+  await f.service(async (request) => {
+    const applied = await operation(request, "apply", { selector: { mode: "digest", value: affectedDigest }, languages });
+    expect(applied.status).toBe("failed");
+    expect(applied.error).toContain("No current verified signed advisory checkpoint");
+  });
+  expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${built}\n`);
 });
 
 it("defers direct reconciliation of a legacy Runtime and retries with the saved Manual policy", async () => {

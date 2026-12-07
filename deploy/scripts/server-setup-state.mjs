@@ -14,9 +14,10 @@ function sqliteFileIdentity(path) {
     const info = lstatSync(path, { bigint: true });
     if (!info.isFile() || info.nlink !== 1n)
       throw new Error("Invalid setup database file");
-    return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(
-      ":",
-    );
+    // Content changes update size or mtime. Leave ctime out: SQLite running as
+    // root fchowns the WAL to the database owner whenever it opens it, which
+    // updates ctime without any write, including for this reader.
+    return [info.dev, info.ino, info.size, info.mtimeNs].join(":");
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -26,12 +27,18 @@ function sqliteFileIdentity(path) {
 // unix-none with exclusive locking mode uses an in-memory WAL index even if the
 // writers left no -shm file. It takes no SQLite locks, so discard any result if
 // the main DB or WAL changed during the read, and retry against fresh handles.
+const setupDatabaseReadAttempts = 12;
+const pause = new Int32Array(new SharedArrayBuffer(4));
+
 export function readSetupDatabase(path, read) {
   const identity = () =>
     [path, path + "-wal", path + "-journal"].map(sqliteFileIdentity).join(",");
   const url = pathToFileURL(path);
   url.search = "?mode=ro&vfs=unix-none";
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < setupDatabaseReadAttempts; attempt++) {
+    // Services commit briefly while a setup change is applied. Back off so a
+    // retry can observe a quiet database instead of the same burst.
+    if (attempt > 0) Atomics.wait(pause, 0, 0, Math.min(200, 10 * 2 ** (attempt - 1)));
     const before = identity();
     let result;
     let failure;

@@ -285,7 +285,14 @@ def verify():
         completed = [fixture.wait(ticket) for ticket in batch]
         assert all(job["status"] == "succeeded" for job in completed)
         result["threeJobBurstSeconds"] = time.monotonic() - started
-        assert fixture.wait(fixture.queue(fixture.upload(biber=True)))["status"] == "succeeded"
+        biber_ticket = fixture.queue(fixture.upload(biber=True))
+        biber = fixture.wait(biber_ticket)
+        if biber["status"] != "succeeded":
+            # The fixture's own TeX log carries no credentials; show its tail.
+            logs = [fixture.request("GET", item["downloadUrl"], biber_ticket["jobTicket"])[1][-6000:].decode(errors="replace")
+                    for item in biber.get("artifacts", []) if item.get("type") == "log"]
+            raise AssertionError(json.dumps({**{key: biber.get(key) for key in ("status", "errorCode", "errorMessage")},
+                                             "logTail": logs}))
         result["biberPdfPassed"] = True
         ticket = batch[0]
         pdf = next(item for item in completed[0]["artifacts"] if item["type"] == "pdf")
