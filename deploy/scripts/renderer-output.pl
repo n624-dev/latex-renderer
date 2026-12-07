@@ -12,6 +12,10 @@ $mode //= 'tmpfs';
 chdir($output) or die "Cannot enter renderer output: $!";
 
 sub cleanup_entries {
+    # Disk workspaces belong to the Worker account and grant the renderer
+    # access only through POSIX ACLs. Mode-bit file tests ignore those ACLs,
+    # and the renderer cannot chmod a directory it does not own.
+    use filetest 'access';
     my $handle;
     if (!(-w '.' && -x '.' && opendir($handle, '.'))) {
         chmod(0700, '.') && opendir($handle, '.')

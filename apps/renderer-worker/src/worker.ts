@@ -330,7 +330,10 @@ export async function runWorker(
           diagnostic({ event: "renderer_worker.source_tree_gc_failed" });
         }
         nextSourceTreeCollection = Date.now() + 15 * 60_000;
+        // A maintenance-only activation has no work to admit. Probing output
+        // would start a container and wake the engine an idle host keeps asleep.
         if (starting && (config.outputTmpfs || config.outputDisk) && !isShuttingDown() &&
+            !(maintenanceOnly && !workerHasDemand(database.raw)) &&
             !awaitingRecovery.size && !database.pdfInspections.hasRunning() &&
             !database.documentProbes.running())
           await canClaim();

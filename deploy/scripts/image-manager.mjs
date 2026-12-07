@@ -1909,6 +1909,8 @@ async function activateRuntimeState(
     }
     await writeInventory(inventory, imageId);
     if (state.securityCatalog) nextState.securityCatalog = state.securityCatalog;
+    if (state.advisoryPublicationAbsentAt !== undefined)
+      nextState.advisoryPublicationAbsentAt = state.advisoryPublicationAbsentAt;
     await persistState(nextState, () => { state = nextState; });
   } catch (error) {
     if (!confirmed) {
@@ -1916,6 +1918,8 @@ async function activateRuntimeState(
       throw error;
     }
     if (state.securityCatalog) previousState.securityCatalog = state.securityCatalog;
+    if (state.advisoryPublicationAbsentAt !== undefined)
+      previousState.advisoryPublicationAbsentAt = state.advisoryPublicationAbsentAt;
     state = previousState;
     let restoreError;
     try {
@@ -2581,8 +2585,18 @@ function replacementCheckpoint(value = state) {
 function replacementMode({ overrideSecurityUpdate, reconcileLegacy, initial, rebuildActiveBase } = {}) {
   return {
     override: overrideSecurityUpdate === true, reconcileLegacy, rebuildActiveBase,
-    requireCheckpoint: initial || bootstrapInitialRuntime || state.desired.securityAutoUpdateEnabled === true,
+    requireCheckpoint: (initial || bootstrapInitialRuntime || state.desired.securityAutoUpdateEnabled === true) &&
+      !advisoryPublicationAbsent(),
   };
+}
+
+// Before the project publishes its first signed catalog there is nothing to
+// verify. Accept that only while GitHub recently confirmed the absence and no
+// checkpoint was ever held; once one exists, a missing head blocks as before.
+function advisoryPublicationAbsent(value = state, now = Date.now()) {
+  const observed = value.advisoryPublicationAbsentAt;
+  return !value.securityCatalog && typeof observed === "number" &&
+    observed <= now && now - observed < advisoryMaxAgeMs;
 }
 
 function runningAffectedImage(value = state) {
@@ -2853,7 +2867,21 @@ async function selectSignedReplacement(op, source, mode, languages, options = {}
 async function refreshAdvisoryCheckpoint() {
   if (imageRepository !== baseRepository)
     throw new Error("Signed advisories require the project Base repository");
-  const verified = await fetchAdvisoryCatalog({
+  let verified;
+  try {
+    verified = await fetchSignedAdvisoryCatalog();
+  } catch (error) {
+    if (error?.code !== "ADVISORY_UNPUBLISHED" || state.securityCatalog) throw error;
+    const next = { ...state, advisoryPublicationAbsentAt: Date.now() };
+    await persistState(next, () => { state = next; });
+    console.error("WARNING: No signed advisory catalog has been published yet; Runtime builds continue without a checkpoint.");
+    return null;
+  }
+  return storeAdvisoryCheckpoint(verified);
+}
+
+function fetchSignedAdvisoryCatalog() {
+  return fetchAdvisoryCatalog({
     fetchImpl: fetchWithTimeout,
     directory: tmpdir(),
     previous: state.securityCatalog,
@@ -2870,6 +2898,9 @@ async function refreshAdvisoryCheckpoint() {
       maxOutputBytes: 128 * 1024,
     }),
   });
+}
+
+async function storeAdvisoryCheckpoint(verified) {
   const previous = state.securityCatalog;
   const priorBindings = advisoryPolicy(previous)?.platformDigests;
   let platformDigests;
@@ -2895,6 +2926,7 @@ async function refreshAdvisoryCheckpoint() {
     confirmedUntil: bindingError ? null : Date.parse(verified.catalog.publishedAt) + advisoryMaxAgeMs,
   };
   const next = { ...state, securityCatalog: checkpoint };
+  delete next.advisoryPublicationAbsentAt;
   await persistState(next, () => { state = next; });
   if (bindingError) throw bindingError;
   return checkpoint;
@@ -3595,7 +3627,7 @@ if (confirmingInitialRuntime) {
   const checkpoint = await refreshAdvisoryCheckpoint();
   const source = await refreshInitialSource(prepared);
   await rememberInitialSource(prepared, source);
-  await confirmCheckpoint(checkpoint);
+  if (checkpoint) await confirmCheckpoint(checkpoint);
   try {
     await gateReplacement(null, source, base, initialPublicationMode(runtime, base));
   } catch (error) {
