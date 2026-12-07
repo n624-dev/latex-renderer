@@ -12,10 +12,21 @@
 - Application updates preserve Standalone reverse proxy rules. The Renderer forwards moved environment, PDF comparison, and one-off Source download requests from retained v1.7.2 proxies, with a per-client limit of 120 requests per minute and a burst of 20.
 - Admin Web, CLI, and API status warn when the reverse proxy still uses Renderer forwarding. Re-run the server setup ingress step for setup-managed configurations, or merge the documented Gateway routes into an operator-owned proxy.
 - Receive project-signed security advisories for TeX images. New installations default to Weekly image updates with security updates enabled; existing installations keep their settings. When an affected image cannot be replaced, rendering continues on the working Runtime with a persistent warning and automatic retries. Returning to v1.7.2 is a recovery from the pre-upgrade point and pauses advisory protection; see the update recovery guide.
+- Enforce a storage limit for each render's output. Choose the output storage mode in server setup.
+- Count recorded input hashes and Draft PDF source positions toward the account storage quota, within fixed size limits.
+- Limit retained Draft replies to 3 MiB each, 32 MiB per user, and 128 MiB per server. Expired replies are reclaimed automatically.
+- Queue ZIP uploads while extraction capacity is busy. Busy requests return `503` with `Retry-After`.
+- Coordinate application, TeX environment, and setup changes through a host lock in a root-owned directory.
+- Build future releases from the verified archive in an isolated builder. Releases from v1.7.4 require the v1.7.3 transition release first.
 
-## 1.7.3-rc.1
+## 1.7.3-rc.1 - 2026-12-07
 
-- Install the next Updater slot as part of the normal application update. The new Updater builds future releases from the verified archive and preserves configured MCPB signing.
+- Mark a final Project version, set separate retention for one-off Sources and render outputs, and download one-off Sources from the Web, the HTTP API, and MCP.
+- Select fixed Weekly or Monthly TeX images. New installations receive project-signed security advisories for TeX images and update affected images automatically.
+- Keep older Standalone reverse proxy rules working after the update. Admin status shows a warning until the ingress setup step is re-run.
+- Limit the storage used by render outputs, Draft replies, and recorded input metadata, and queue ZIP uploads while extraction capacity is busy.
+- Install the next Updater slot as part of the normal application update. The new Updater builds future releases from the verified archive and preserves configured MCPB signing. v1.7.4 and later require this release first.
+- Update the public guides in all 18 languages.
 
 ## 1.7.2 - 2026-11-27
 
