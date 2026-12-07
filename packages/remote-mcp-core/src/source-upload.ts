@@ -1,17 +1,15 @@
 import { randomUUID } from "node:crypto";
 import {
   mkdir,
-  mkdtemp,
   link,
   open,
   readdir,
   readFile,
-  rename,
   rm,
   stat,
   writeFile,
 } from "node:fs/promises";
-import { createReadStream } from "node:fs";
+import { createReadStream, renameSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
   assertSourceWritable,
@@ -29,6 +27,8 @@ import {
 import {
   isZipLimitError,
   validateAndExtract,
+  withZipIntake,
+  zipExtractionFootprint,
 } from "@latex-renderer/zip-validation";
 import {
   SOURCE_UPLOAD_CHUNK_MAX_BYTES,
@@ -576,7 +576,8 @@ export class RemoteSourceUploads {
       );
     heartbeat.unref();
     try {
-      const path = this.sources.sourcePath(leased),
+      const limits = this.sources.zipLimits(),
+        path = this.sources.sourcePath(leased),
         directory = dirname(path),
         current = await stat(path);
       if (!current.isFile() || leased.upload_received_bytes !== leased.size)
@@ -591,99 +592,105 @@ export class RemoteSourceUploads {
           "Source upload storage does not match the durable upload offset",
           422,
         );
-      const assemblyPrefix = `${basename(path)}.finalizing-`,
-        assemblyName = `${assemblyPrefix}${leaseOwner}`;
+      const assemblyPrefix = `${basename(path)}.finalizing-`;
       for (const name of await readdir(directory)) {
         if (/^\.inspect-[a-zA-Z0-9]{6}$/.test(name)) {
           await rm(join(directory, name), { recursive: true, force: true });
-        } else if (
-          name.startsWith(`${assemblyPrefix}remote-mcp:`) &&
-          name !== assemblyName
-        ) {
+        } else if (name.startsWith(`${assemblyPrefix}remote-mcp:`)) {
           await rm(join(directory, name), { force: true });
         }
       }
-      const assembled =
+      const staged =
         current.size === leased.size
-          ? path
-          : await assembleUploadChunks(
-              this.sourceUploadChunkRoot(leased),
-              join(directory, assemblyName),
-              leased.size,
+          ? undefined
+          : join(directory, `${assemblyPrefix}${leaseOwner}`);
+      return await withZipIntake(
+        this.storageRoot,
+        userId,
+        {
+          ...zipExtractionFootprint(limits),
+          requestKey: `chunks:${uploadId}`,
+          ...(staged !== undefined && {
+            destination: { directory, bytes: leased.size, inodes: 1 },
+          }),
+        },
+        async (workspace) => {
+          const assembled =
+            staged === undefined
+              ? path
+              : await assembleUploadChunks(
+                  this.sourceUploadChunkRoot(leased),
+                  staged,
+                  leased.size,
+                );
+          try {
+            const digest = await sha256File(assembled),
+              verified = await stat(assembled);
+            assertHeartbeat();
+            renewLease();
+            if (verified.size !== leased.size || digest !== leased.sha256)
+              throw new AppError(
+                "SOURCE_UPLOAD_MISMATCH",
+                "Uploaded Source size or SHA-256 does not match",
+                422,
+              );
+            const inspection = join(workspace, "inspection");
+            const result = await validateAndExtract(
+              assembled,
+              inspection,
+              limits,
+              "",
             );
-      let inspection: string | undefined;
-      try {
-        const digest = await sha256File(assembled),
-          verified = await stat(assembled);
-        assertHeartbeat();
-        renewLease();
-        if (verified.size !== leased.size || digest !== leased.sha256)
-          throw new AppError(
-            "SOURCE_UPLOAD_MISMATCH",
-            "Uploaded Source size or SHA-256 does not match",
-            422,
-          );
-        inspection = await mkdtemp(join(directory, ".inspect-"));
-        const result = await validateAndExtract(
-          assembled,
-          inspection,
-          this.sources.zipLimits(),
-          "",
-        );
-        await rm(inspection, { recursive: true, force: true });
-        inspection = undefined;
-        assertHeartbeat();
-        renewLease();
-        if (assembled !== path) {
-          await rename(assembled, path);
-        } else {
-          // A retry may find the renamed archive before its sync completed.
-          await syncFile(path);
-        }
-        await syncPublishedAncestors(path, this.storageRoot);
-        assertHeartbeat();
-        renewLease();
-        // The archive now survives interruption and is enough to resume a
-        // finalize. Discard the chunks before committing the ready row.
-        await rm(this.sourceUploadChunkRoot(leased), {
-          recursive: true,
-          force: true,
-        });
-        await syncDirectory(directory);
-        assertHeartbeat();
-        const timestamp = nowIso(),
-          expiresAt = this.sources.sourceRetentionExpiresAt();
-        if (
-          this.database.transaction(() => {
-            assertSourceWritable(this.database);
-            return this.database.sources.completeUpload(
-              leased.id,
-              leaseOwner,
-              timestamp,
-              expiresAt,
-              JSON.stringify([...result.paths].sort()),
-            );
-          }) !== 1
-        )
-          throw new AppError(
-            "SOURCE_UPLOAD_CONCURRENT",
-            "Source upload lease expired or changed while finalizing",
-            409,
-          );
-        clearInterval(heartbeat);
-        const ready = this.database.sources.get(leased.id);
-        if (ready === undefined)
-          throw new AppError("SOURCE_CREATE_FAILED", "Source creation failed");
-        return summarizeSource(this.database, ready, null);
-      } finally {
-        // The temporary assembled archive is only promoted after all checks.
-        await Promise.all([
-          ...(assembled !== path ? [rm(assembled, { force: true })] : []),
-          ...(inspection !== undefined
-            ? [rm(inspection, { recursive: true, force: true })]
-            : []),
-        ]);
-      }
+            await rm(inspection, { recursive: true, force: true });
+            assertHeartbeat();
+            this.database.transaction(() => {
+              renewLease();
+              if (assembled !== path) renameSync(assembled, path);
+            });
+            // A retry may find the renamed archive before its sync completed.
+            if (assembled === path) await syncFile(path);
+            await syncPublishedAncestors(path, this.storageRoot);
+            assertHeartbeat();
+            renewLease();
+            // A retry can validate the durable archive after the chunks are gone.
+            await rm(this.sourceUploadChunkRoot(leased), {
+              recursive: true,
+              force: true,
+            });
+            await syncDirectory(directory);
+            assertHeartbeat();
+            const timestamp = nowIso(),
+              expiresAt = this.sources.sourceRetentionExpiresAt();
+            if (
+              this.database.transaction(() => {
+                assertSourceWritable(this.database);
+                return this.database.sources.completeUpload(
+                  leased.id,
+                  leaseOwner,
+                  timestamp,
+                  expiresAt,
+                  JSON.stringify([...result.paths].sort()),
+                );
+              }) !== 1
+            )
+              throw new AppError(
+                "SOURCE_UPLOAD_CONCURRENT",
+                "Source upload lease expired or changed while finalizing",
+                409,
+              );
+            clearInterval(heartbeat);
+            const ready = this.database.sources.get(leased.id);
+            if (ready === undefined)
+              throw new AppError(
+                "SOURCE_CREATE_FAILED",
+                "Source creation failed",
+              );
+            return summarizeSource(this.database, ready, null);
+          } finally {
+            if (staged !== undefined) await rm(staged, { force: true });
+          }
+        },
+      );
     } catch (error) {
       if (isZipLimitError(error)) {
         assertHeartbeat();

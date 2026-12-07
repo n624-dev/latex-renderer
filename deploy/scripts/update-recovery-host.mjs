@@ -21,6 +21,7 @@ import {
 } from "./release-retention.mjs";
 
 const root = "/var/lib/latex-renderer-update-recovery";
+const applicationStorage = "/var/lib/latex-renderer/storage";
 const timers = [
   "backup",
   // Stopping the hourly timer also stops its dependent cleanup follow-up.
@@ -188,6 +189,7 @@ export async function withQuiescedRecovery(
     run = systemctl,
     owner = ownerIdentity,
     preflight,
+    zipIntake,
   },
   action,
 ) {
@@ -247,6 +249,7 @@ export async function withQuiescedRecovery(
       if (original.includes(unit) || inspect(unit)) run("stop", unit);
     if (writers.some(inspect))
       throw new Error("Recovery writers did not quiesce");
+    if (zipIntake) await reclaimInstalledZipIntake(zipIntake);
     point = await create();
     await store.atomic("operation.json", { ...journal, pointId: point.id });
     const result = await action(point);
@@ -275,6 +278,30 @@ export async function withQuiescedRecovery(
       }
     }
   }
+}
+
+async function reclaimInstalledZipIntake({
+  releasePath,
+  storage,
+  run = execFileSync,
+}) {
+  const script = join(releasePath, "deploy/scripts/reclaim-zip-intake.mjs");
+  try {
+    await lstat(script);
+  } catch (error) {
+    if (error.code === "ENOENT") return; // Installed releases predating ZIP intake.
+    throw error;
+  }
+  run(
+    "/usr/sbin/runuser",
+    ["-u", "latex-renderer", "--", "/usr/local/bin/node", script],
+    {
+      cwd: releasePath,
+      env: { STORAGE_ROOT: storage },
+      stdio: "pipe",
+      timeout: 15 * 60_000,
+    },
+  );
 }
 
 export async function assertNormalMaintenanceForDeployment(
@@ -346,7 +373,7 @@ export async function withHostRecovery(
       create: () =>
         store.create({
           database: "/var/lib/latex-renderer/renderer.sqlite3",
-          storage: "/var/lib/latex-renderer/storage",
+          storage: applicationStorage,
           recipient,
           identity,
           release: { version: release.version, commit: release.commit },
@@ -354,6 +381,7 @@ export async function withHostRecovery(
       preflight: requireNormalMaintenance
         ? () => assertNormalMaintenanceForDeployment()
         : undefined,
+      zipIntake: { releasePath: source, storage: applicationStorage },
     },
     async (point) => {
       console.log(

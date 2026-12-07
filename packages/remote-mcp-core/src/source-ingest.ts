@@ -1,4 +1,3 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   assertSourceWritable,
@@ -8,16 +7,18 @@ import {
   type SourceRow,
 } from "@latex-renderer/database";
 import { AppError, nowIso, type ResourceLimits } from "@latex-renderer/shared";
+import { sourceZipSizeBound } from "@latex-renderer/shared/source-zip";
 import {
   validateAndExtract,
   validateSourceFilePath,
+  withZipIntake,
 } from "@latex-renderer/zip-validation";
 import {
   directSourceLimits,
   INLINE_SOURCE_MAX_BYTES,
   decodeSourceBase64,
   type RendererSourceStore,
-  zipFiles,
+  writeZipFiles,
 } from "@latex-renderer/renderer-core";
 import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
 
@@ -138,8 +139,7 @@ export class RemoteSourceIngest {
     }
     prepared.sort((left, right) => left.path.localeCompare(right.path));
     assertTexSource(prepared.map((file) => file.path));
-    const archive = await zipFiles(prepared, this.sources.zipLimits());
-    const source = await this.validateAndStoreSource(identity.userId, archive);
+    const source = await this.validateAndStoreSource(identity.userId, prepared);
     return {
       ...summarizeSource(this.database, source, null),
       ...(source.legacy_origin_unknown === 1 && source.one_off_download === 0
@@ -177,40 +177,52 @@ export class RemoteSourceIngest {
       );
     return this.validateAndStoreSource(
       userId,
-      await zipFiles(
-        [{ path: entrypoint, bytes: Buffer.from(content, "utf8") }],
-        this.sources.zipLimits(),
-      ),
+      [{ path: entrypoint, bytes: Buffer.from(content, "utf8") }],
       outputReservationBytes,
     );
   }
 
   private async validateAndStoreSource(
     userId: string,
-    archive: Buffer,
+    files: readonly { path: string; bytes: Buffer }[],
     outputReservationBytes = 0,
   ): Promise<SourceRow> {
-    if (archive.byteLength > this.resourceLimits.maxUploadBytes)
-      throw new AppError(
-        "SOURCE_ARCHIVE_SIZE",
-        "Source archive exceeds the configured upload limit",
-        422,
-      );
-    const archiveRoot = await mkdtemp(
-      join(this.storageRoot, ".remote-direct-"),
+    const limits = this.sources.zipLimits();
+    const archiveBytes = Math.min(
+      limits.maxArchiveBytes,
+      sourceZipSizeBound(files),
     );
-    try {
-      const archivePath = join(archiveRoot, "source.zip");
-      await writeFile(archivePath, archive, { flag: "wx", mode: 0o660 });
-      const verified = await validateAndExtract(
+    const inputBytes = files.reduce(
+      (sum, file) => sum + file.bytes.byteLength,
+      0,
+    );
+    const depth = Math.max(...files.map(({ path }) => path.split("/").length));
+    return withZipIntake(
+      this.storageRoot,
+      userId,
+      this.sources.archivePublicationFootprint({
+        ...limits,
+        maxArchiveBytes: archiveBytes,
+        maxExtractedBytes: Math.min(limits.maxExtractedBytes, inputBytes),
+        maxFiles: Math.min(limits.maxFiles, files.length),
+        maxEntries: Math.min(limits.maxEntries, files.length),
+        maxDepth: Math.min(limits.maxDepth, depth),
+      }),
+      async (workspace) => {
+        const archivePath = join(workspace, "source.zip");
+        await writeZipFiles(files, archivePath, {
+          ...limits,
+          maxArchiveBytes: archiveBytes,
+        });
+        const verified = await validateAndExtract(
           archivePath,
-          join(archiveRoot, "inspection"),
-          this.sources.zipLimits(),
+          join(workspace, "inspection"),
+          limits,
           "",
-        ),
-        source = await this.sources.storeReadySource(
+        );
+        return this.sources.storeReadySourceArchive(
           userId,
-          archive,
+          archivePath,
           verified.paths,
           {
             oneOffDownload: true,
@@ -218,10 +230,8 @@ export class RemoteSourceIngest {
             outputReservationBytes,
           },
         );
-      return source;
-    } finally {
-      await rm(archiveRoot, { recursive: true, force: true });
-    }
+      },
+    );
   }
 }
 

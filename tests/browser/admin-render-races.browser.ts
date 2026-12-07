@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Browser, Route } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
@@ -363,6 +364,78 @@ it.each(["zip", "tex"])(
     expect(f.errors).toEqual([]);
   },
 );
+
+it("queues the third Source upload and waits for Retry-After before retrying", async () => {
+  let releaseUploads!: () => void;
+  const firstUploads = new Promise<void>((resolve) => {
+    releaseUploads = resolve;
+  });
+  let reservations = 0;
+  let firstUploadsHeld = true;
+  const attempts: number[] = [];
+  let rejectedAt: number | undefined;
+  let retryDelay: number | undefined;
+  const { page, errors } = await fixture(async (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/source-tickets")) {
+      const id = `source_${String(++reservations).padStart(32, "0")}`;
+      await route.fulfill({
+        json: {
+          sourceId: id,
+          uploadRequired: true,
+          uploadTicket: "fixture-source-upload-ticket",
+          uploadUrl: `${origin}/api/v1/sources/${id}/content`,
+          expiresAt: "2099-01-01T00:00:00Z",
+        },
+      });
+      return true;
+    }
+    if (request.method() !== "PUT") return false;
+    const upload = Number(
+      request.url().split("/").at(-2)?.slice("source_".length),
+    );
+    attempts.push(upload);
+    if (upload <= 2) await firstUploads;
+    if (upload === 3 && (firstUploadsHeld || rejectedAt === undefined)) {
+      rejectedAt ??= performance.now();
+      await route.fulfill({
+        status: 503,
+        headers: { "Retry-After": "2" },
+        json: { error: { code: "ZIP_INTAKE_BUSY", message: "Retry shortly." } },
+      });
+    } else {
+      if (upload === 3 && rejectedAt !== undefined)
+        retryDelay = performance.now() - rejectedAt;
+      await route.fulfill({ status: 204 });
+    }
+    return true;
+  });
+  try {
+    await page.locator("#project-files").setInputFiles(
+      ["a", "b", "c"].map((name) => ({
+        name: `${name}.tex`,
+        mimeType: "text/plain",
+        buffer: Buffer.from(`Document ${name}`),
+      })),
+    );
+    await page.locator("#inspect-files").click();
+    await page.locator("#render-target").selectOption("key_fixture");
+    await page.locator("#render-now").uncheck();
+    await page.locator("#start-render").click();
+    await expect.poll(() => attempts.slice().sort()).toContain(2);
+    await delay(2_300);
+    expect(attempts.slice().sort()).toEqual([1, 2]);
+  } finally {
+    firstUploadsHeld = false;
+    releaseUploads();
+  }
+  await expect
+    .poll(() => page.locator("#render-items a").count(), { timeout: 8_000 })
+    .toBe(3);
+  expect(attempts.slice().sort()).toEqual([1, 2, 3, 3]);
+  expect(retryDelay).toBeGreaterThanOrEqual(2_000);
+  expect(errors).toEqual([]);
+});
 
 it.each(
   ["main.tex", "other.tex"].flatMap((entrypoint) => [

@@ -9,6 +9,15 @@ export function withQuiescedRecovery<T>(
       pid?: number,
     ) => Promise<{ pid: number; start: string; boot: string }>;
     preflight?: () => Promise<void> | void;
+    zipIntake?: {
+      releasePath: string;
+      storage: string;
+      run?: (
+        command: string,
+        args: readonly string[],
+        options: import("node:child_process").ExecFileSyncOptions,
+      ) => unknown;
+    };
   },
   action: (point: RecoveryPoint) => Promise<T>,
 ): Promise<T>;

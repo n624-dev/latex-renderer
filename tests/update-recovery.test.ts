@@ -11,9 +11,10 @@ import {
   readlink,
 } from "node:fs/promises";
 import { join } from "node:path";
+import { cwd, execPath } from "node:process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { execFileSync } from "node:child_process";
+import { execFileSync, type ExecFileSyncOptions } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, writeFileSync, statSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
@@ -1076,11 +1077,46 @@ it("finds the custom-TLS listener in the live v1.7.2 snapshot journal", async ()
   });
   await expect(wasIngressActiveBeforeSnapshot({ readJournal })).resolves.toBe(false);
 });
-it("quiesces writers through deployment, restores only original units, and removes the completed journal", async () => {
+it("reclaims an abandoned ZIP workspace before snapshotting an update and restores the original units", async () => {
   const f = await quiescedFixture();
-  await withQuiescedRecovery(f.options, () => {
+  const workspace = join(f.storage, ".zip-intake", "0", "work");
+  const reservation = join(workspace, "..", "reservation.json");
+  await mkdir(workspace, { recursive: true });
+  await writeFile(join(workspace, "abandoned.zip"), "Staged ZIP");
+  await writeFile(reservation, "{}");
+  const releasePath = cwd();
+  const runReclaimer = vi.fn((
+    command: string,
+    args: readonly string[],
+    options: ExecFileSyncOptions,
+  ) => {
     expect(f.enabled.size).toBe(0);
-    return Promise.resolve();
+    expect(f.options.create).not.toHaveBeenCalled();
+    expect(command).toBe("/usr/sbin/runuser");
+    expect(args).toEqual([
+      "-u", "latex-renderer", "--", "/usr/local/bin/node",
+      join(releasePath, "deploy/scripts/reclaim-zip-intake.mjs"),
+    ]);
+    expect(options.env).toEqual({ STORAGE_ROOT: f.storage });
+    execFileSync(execPath, args.slice(4), {
+      ...options,
+      env: { ...process.env, ...options.env },
+    });
+  });
+  const create = async () => {
+    await expect(lstat(workspace)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(lstat(reservation)).rejects.toMatchObject({ code: "ENOENT" });
+    return f.options.create();
+  };
+  await withQuiescedRecovery({
+    ...f.options,
+    create,
+    zipIntake: { releasePath, storage: f.storage, run: runReclaimer },
+  }, async () => {
+    expect(runReclaimer).toHaveBeenCalledOnce();
+    expect(f.enabled.size).toBe(0);
+    await expect(readFile(join(f.storage, "jobs/result/output.pdf"), "utf8"))
+      .resolves.toBe("PDF fixture");
   });
   expect([...f.enabled].sort()).toEqual(f.original.sort());
   expect(f.calls).toContainEqual(["stop", "latex-renderer-web.service"]);

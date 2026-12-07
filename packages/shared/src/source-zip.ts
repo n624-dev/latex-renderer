@@ -10,6 +10,21 @@ export function zipPath(path: string): Uint8Array {
   return encoder.encode(path.replaceAll("\\", "/"));
 }
 
+export function sourceZipSizeBound(
+  files: readonly { path: string; bytes: Uint8Array }[],
+): number {
+  let size = 98; // End records, including ZIP64.
+  for (const { path, bytes } of files) {
+    // fflate chooses stored, fixed or dynamic blocks by cost. Twice the input
+    // plus 128 bytes allows for fixed codes, block headers and stream ending.
+    const compressed = 2 * bytes.byteLength + 128;
+    // Both headers contain the UTF-8 name. Allow for timestamp and ZIP64 fields.
+    const headers = 30 + 46 + 2 * zipPath(path).length;
+    size += compressed + headers + sourceTimestamp.length + 20 + 28;
+  }
+  return size;
+}
+
 export function sortZipFiles<T>(
   files: readonly T[],
   path: (file: T) => string,

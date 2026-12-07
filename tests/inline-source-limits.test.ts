@@ -1,5 +1,22 @@
+import { join } from "node:path";
 import { readdir } from "node:fs/promises";
 import { expect, it } from "vitest";
+
+// The shared intake area keeps its coordination files; only leftover work matters.
+async function storageEntries(root: string) {
+  const entries = (await readdir(root)).filter(
+    (name) => name !== ".zip-intake",
+  );
+  const intake = join(root, ".zip-intake");
+  const slots = await readdir(intake).catch(() => [] as string[]);
+  for (const slot of slots) {
+    const work = await readdir(join(intake, slot, "work")).catch(
+      () => [] as string[],
+    );
+    expect(work).toEqual([]);
+  }
+  return entries;
+}
 import {
   pipelineDocument,
   sourcePipelineFixture,
@@ -15,7 +32,7 @@ it("validates highly compressible inline content before reserving a Source or Jo
     scopes: ["mcp:render", "mcp:read"] as const,
   };
   try {
-    const before = await readdir(f.storage);
+    const before = await storageEntries(f.storage);
     const content = pipelineDocument() + "%".repeat(2457);
     await expect(
       f.renders.createSource(identity, [{ path: "main.tex", text: content }]),
@@ -29,7 +46,7 @@ it("validates highly compressible inline content before reserving a Source or Jo
     expect(
       f.database.raw.prepare("SELECT COUNT(*) AS n FROM jobs").get(),
     ).toEqual({ n: 0 });
-    expect(await readdir(f.storage)).toEqual(before);
+    expect(await storageEntries(f.storage)).toEqual(before);
     // The same exact file-size boundary is accepted by both producers.
     const boundary = pipelineDocument().padEnd(1024, "%");
     const direct = await f.renders.createSource(identity, [
@@ -59,7 +76,7 @@ it("rejects oversized ZIP metadata and the fixed 64KiB inline boundary without l
       scopes: ["mcp:render", "mcp:read"] as const,
     };
     try {
-      const before = await readdir(f.storage);
+      const before = await storageEntries(f.storage);
       await expect(
         f.renders.createRender(identity, {
           inlineSource: uploadLimit === 100 ? "x" : "%".repeat(64 * 1024 + 1),
@@ -74,7 +91,7 @@ it("rejects oversized ZIP metadata and the fixed 64KiB inline boundary without l
       expect(
         f.database.raw.prepare("SELECT COUNT(*) AS n FROM jobs").get(),
       ).toEqual({ n: 0 });
-      expect(await readdir(f.storage)).toEqual(before);
+      expect(await storageEntries(f.storage)).toEqual(before);
     } finally {
       await f.close();
     }

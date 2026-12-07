@@ -14,12 +14,12 @@ import {
   truncate,
   writeFile,
 } from "node:fs/promises";
-import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { readZipBytes, readZipTextFiles } from "./fixtures/zip-text-files.mjs";
+import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 import guideFiles from "../packages/contracts/src/authoring-guide-files.json" with { type: "json" };
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
@@ -53,7 +53,12 @@ import {
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
 } from "@latex-renderer/database";
-import { AppError, DEFAULT_RESOURCE_LIMITS, sha256Hex, type ResourceLimits } from "@latex-renderer/shared";
+import {
+  AppError,
+  DEFAULT_RESOURCE_LIMITS,
+  sha256Hex,
+  type ResourceLimits,
+} from "@latex-renderer/shared";
 import { displayLocales } from "@latex-renderer/shared/locale";
 import { RendererDrafts } from "../packages/renderer-core/src/drafts.js";
 import { RendererSourceStore } from "../packages/renderer-core/src/source-store.js";
@@ -61,7 +66,7 @@ import {
   rendererMcpToolDefinitions,
   renderLogSchema,
 } from "../packages/contracts/src/renderer-mcp-definitions.js";
-import { validateAndExtract } from "@latex-renderer/zip-validation";
+import { validateAndExtract, withZipIntake } from "@latex-renderer/zip-validation";
 import {
   RemoteOAuthService,
   RemoteRenderService,
@@ -1184,8 +1189,8 @@ describe("Remote MCP HTTP server", () => {
         .get(),
     ).toMatchObject({ n: 0 });
   });
-  it.each(["hash", "missing-chunk", "existing-archive"] as const)(
-    "cleans up failed finalization without losing another writer's data: %s",
+  it.each(["hash", "missing-chunk", "legacy-staging"] as const)(
+    "isolates chunk finalization workspaces and releases them on %s",
     async (failure) => {
       const fixture = await createFixture();
       const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
@@ -1206,42 +1211,63 @@ describe("Remote MCP HTTP server", () => {
         payload.toString("base64"),
       );
       const directory = join(fixture.storage, "sources", upload.uploadId);
-      let existing: string | undefined;
       if (failure === "missing-chunk")
         await rm(join(directory, ".chunks", "0"));
-      if (failure === "existing-archive") {
-        const original = fixture.database.sources.claimUploadLease.bind(
-          fixture.database.sources,
+      const finalize = () =>
+        fixture.renders.finalizeSourceUpload(identity, upload.uploadId);
+      if (failure === "legacy-staging") {
+        const existing = join(directory, "source.zip.finalizing-previous");
+        await writeFile(existing, "previous-writer", { flag: "wx" });
+        await writeFile(
+          join(directory, "source.zip.finalizing-remote-mcp:123:previous"),
+          "abandoned archive",
+          { flag: "wx" },
         );
-        vi.spyOn(
-          fixture.database.sources,
-          "claimUploadLease",
-        ).mockImplementation((...args) => {
-          existing = join(directory, `source.zip.finalizing-${args[2]}`);
-          writeFileSync(existing, "other-writer", { flag: "wx" });
-          return original(...args);
+        await mkdir(join(directory, ".inspect-ABC123"));
+        await expect(finalize()).resolves.toMatchObject({ status: "ready" });
+        expect((await readdir(directory)).sort()).toEqual([
+          "source.zip",
+          "source.zip.finalizing-previous",
+        ]);
+        await expect(readFile(existing, "utf8")).resolves.toBe(
+          "previous-writer",
+        );
+      } else {
+        await expect(finalize()).rejects.toMatchObject({
+          code: failure === "hash" ? "SOURCE_UPLOAD_MISMATCH" : "ENOENT",
         });
       }
-      await expect(
-        fixture.renders.finalizeSourceUpload(identity, upload.uploadId),
-      ).rejects.toMatchObject({
-        code:
-          failure === "hash"
-            ? "SOURCE_UPLOAD_MISMATCH"
-            : failure === "missing-chunk"
-              ? "ENOENT"
-              : "EEXIST",
-      });
       expect(
         fixture.database.sources.get(upload.uploadId)?.upload_lease_owner,
       ).toBeNull();
-      const leftovers = (await readdir(directory)).filter((name) =>
-        name.includes(".finalizing-"),
-      );
-      if (existing) {
-        expect(leftovers).toHaveLength(1);
-        expect(await readFile(existing, "utf8")).toBe("other-writer");
-      } else expect(leftovers).toEqual([]);
+      await expect(zipIntakeWorkspaces(fixture.storage)).resolves.toEqual([]);
+    },
+  );
+
+  it.each(["before", "after"] as const)(
+    "keeps one durable archive when chunk finalization stops %s publication",
+    async (phase) => {
+      const { database, renders, storage } = await createFixture(undefined, false, ORIGIN, true);
+      const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+      const payload = await testZip([{ path: "main.tex", bytes: Buffer.from("Test") }]);
+      const upload = await renders.beginSourceUpload(identity, payload.length, sha256Hex(payload));
+      await renders.uploadSourceChunk(identity, upload.uploadId, 0, payload.toString("base64"));
+      await expect(promisify(execFile)(process.execPath, [
+        "--import", "tsx", "tests/fixtures/chunk-publication-child.mjs",
+        storage, upload.uploadId, phase,
+      ], { timeout: 10_000 })).rejects.toMatchObject({ signal: "SIGKILL" });
+
+      const directory = join(storage, "sources", upload.sourceId);
+      await expect(readdir(directory)).resolves.toEqual(["source.zip"]);
+      await expect(readFile(join(directory, "source.zip"))).resolves.toEqual(payload);
+      expect(database.sources.get(upload.sourceId)?.status).toBe(phase === "after" ? "ready" : "uploading");
+      if (phase === "before")
+        database.raw.prepare("UPDATE sources SET upload_lease_expires_at=? WHERE id=?")
+          .run("2000-01-01T00:00:00.000Z", upload.sourceId);
+      await expect(renders.finalizeSourceUpload(identity, upload.uploadId)).resolves.toMatchObject({
+        id: upload.sourceId, status: "ready",
+      });
+      await expect(readdir(directory)).resolves.toEqual(["source.zip"]);
     },
   );
 
@@ -5067,6 +5093,48 @@ describe("Remote MCP HTTP server", () => {
     ]);
   });
 
+  it("shares intake slots for rebuilt Drafts and preserves source reuse", async () => {
+    const { database, renders, storage } = await createFixture();
+    const identity = { userId: "user_test", scopes: ["mcp:render", "mcp:read"] as const };
+    const actor = { userId: identity.userId, type: "user", id: identity.userId };
+    const source = await renders.createSource(identity, [
+      { path: "main.tex", text: "Main" },
+      { path: "ref.bib", text: "References" },
+    ]);
+    const project = renders.createProject(identity, "Draft intake");
+    renders.attachProjectRevision(identity, {
+      projectId: project.id, sourceId: source.id, entrypoint: "main.tex",
+      displayName: "Original", originalFilename: "source.zip", outputs: ["pdf"],
+    });
+    const draft = new ProjectDraftOperations(database).open(actor, project.id);
+    const footprint = { bytes: 1, inodes: 1 };
+    const save = (version: number) =>
+      renders.draftFiles.saveDraftRevision(actor, project.id, version, "Saved");
+    const changed = await withZipIntake(storage, "a", footprint, () =>
+      withZipIntake(storage, "b", footprint, () =>
+        withZipIntake(storage, "c", footprint, async () => {
+          await expect(save(draft.version)).resolves.toMatchObject({ source_id: source.id });
+          const edited = await renders.draftFiles.saveDraftText(actor, project.id, draft.version, "ref.bib", "Updated");
+          await expect(save(edited.version)).rejects.toMatchObject({ code: "ZIP_INTAKE_BUSY" });
+          return edited;
+        }),
+      ),
+    );
+    const originalArchive = join(storage, "sources", source.id, "source.zip");
+    const originalBytes = await readFile(originalArchive);
+    await writeFile(originalArchive, "Incomplete source");
+    try {
+      await expect(save(changed.version)).rejects.toMatchObject({
+        code: "SOURCE_CHECKSUM_INVALID",
+      });
+      await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
+    } finally {
+      await writeFile(originalArchive, originalBytes);
+    }
+    await expect(save(changed.version)).resolves.toMatchObject({ entrypoint: "main.tex" });
+    await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
+  });
+
   it("streams large Draft files and preserves the previous version on malformed uploads", async () => {
     const { database, renders } = await createFixture();
     const identity = {
@@ -5496,11 +5564,7 @@ describe("Remote MCP HTTP server", () => {
           .prepare("SELECT COUNT(*) AS count FROM sources")
           .get(),
       ).toMatchObject({ count: 0 });
-      expect(
-        (await readdir(fixture.storage)).filter((path) =>
-          path.startsWith(".remote-direct-"),
-        ),
-      ).toEqual([]);
+      await expect(zipIntakeWorkspaces(fixture.storage)).resolves.toEqual([]);
     },
   );
 
@@ -5859,6 +5923,87 @@ describe("Remote MCP HTTP server", () => {
     "commit",
   ];
 
+  it("reserves the Sources volume and publishes chunked uploads across volumes", async () => {
+    const { database, storage, sourceId, directory, bytes } =
+      await stagedSourcePublication();
+    await expect(
+      runSourcePublication(storage, sourceId, "", "destination-space"),
+    ).rejects.toThrow("ZIP_INTAKE_BUSY");
+    expect(database.sources.get(sourceId)?.status).toBe("uploading");
+    await expect(
+      runSourcePublication(storage, sourceId, "", "split-volume"),
+    ).resolves.toMatchObject({ id: sourceId, status: "ready" });
+    expect(await readdir(directory)).toEqual(["source.zip"]);
+    expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
+    await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
+  });
+
+  it.each(["direct", "inline"])(
+    "reserves the Sources volume and publishes new %s Sources across volumes",
+    async (action) => {
+      const { database, storage } = await createFixture(
+        undefined,
+        false,
+        ORIGIN,
+        true,
+      );
+      await expect(
+        runSourcePublication(storage, "", "", "destination-space", action),
+      ).rejects.toThrow("ZIP_INTAKE_BUSY");
+      expect(await readdir(join(storage, "sources"))).toEqual([]);
+      expect(database.raw.prepare("SELECT id FROM sources").all()).toEqual([]);
+      await expect(
+        runSourcePublication(storage, "", "", "split-volume", action),
+      ).resolves.toMatchObject({
+        status: action === "direct" ? "ready" : "queued",
+      });
+      const [source] = await readdir(join(storage, "sources"));
+      expect(source).toBeDefined();
+      if (source === undefined) throw new Error("Missing published Source");
+      expect(database.sources.get(source)).toMatchObject({ status: "ready" });
+      expect(await readdir(join(storage, "sources", source))).toEqual([
+        "source.zip",
+      ]);
+      await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
+    },
+  );
+
+  it("recovers a durable chunked archive with only extraction space available", async () => {
+    const { database, storage, sourceId, directory, bytes } =
+      await stagedSourcePublication();
+    await expect(
+      runSourcePublication(storage, sourceId, "stop", "chunk-removal-sync"),
+    ).rejects.toMatchObject({ signal: "SIGKILL" });
+    expect(await readdir(directory)).toEqual(["source.zip"]);
+    expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
+    database.raw
+      .prepare("UPDATE sources SET upload_lease_expires_at=? WHERE id=?")
+      .run("2000-01-01T00:00:00.000Z", sourceId);
+    await expect(
+      runSourcePublication(storage, sourceId, "", "recovery-space"),
+    ).resolves.toMatchObject({ id: sourceId, status: "ready" });
+    expect(await readdir(directory)).toEqual(["source.zip"]);
+    await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
+  });
+
+  it.each(["direct", "inline"])(
+    "publishes a %s Source when only the prepared files fit available storage",
+    async (action) => {
+      const { storage, database } = await createFixture(undefined, false, ORIGIN, true);
+      await expect(
+        runSourcePublication(storage, "", "", "small-source-space", action),
+      ).resolves.toMatchObject(
+        action === "direct"
+          ? { status: "ready", paths: ["main.tex", "資料/画像.png"] }
+          : { status: "queued" },
+      );
+      expect(database.sources.list()).toEqual([
+        expect.objectContaining({ status: "ready" }),
+      ]);
+      await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
+    },
+  );
+
   it.each(finalizeBoundaries)(
     "keeps a chunked Source retryable after EIO at %s",
     async (phase) => {
@@ -5874,6 +6019,7 @@ describe("Remote MCP HTTP server", () => {
         upload_received_bytes: bytes.length,
         upload_lease_owner: null,
       });
+      await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
       if (phase === "directory-sync") {
         // The final name is visible and the retry must still sync it and all ancestors.
         expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
@@ -5916,23 +6062,24 @@ describe("Remote MCP HTTP server", () => {
       } else {
         expect(database.sources.get(sourceId)?.status).toBe("uploading");
         if (phase === "file-sync" || phase === "extraction") {
-          const files = await readdir(directory);
-          const assembly = files.find((name) =>
-            name.startsWith("source.zip.finalizing-"),
+          const workspaces = await zipIntakeWorkspaces(storage);
+          expect(workspaces).toHaveLength(1);
+          const [workspace] = workspaces;
+          if (workspace === undefined) throw new Error("Missing intake workspace");
+          const assembly = (await readdir(directory)).find((name) =>
+            name.startsWith("source.zip.finalizing-remote-mcp:"),
           );
-          expect(
-            await readFile(join(directory, assembly ?? "missing assembly")),
-          ).toEqual(bytes);
+          if (assembly === undefined) throw new Error("Missing staged archive");
+          await expect(readFile(join(directory, assembly))).resolves.toEqual(
+            bytes,
+          );
           if (phase === "extraction") {
-            const inspection = files.find((name) =>
-              name.startsWith(".inspect-"),
-            );
-            expect(
-              await readFile(
-                join(directory, inspection ?? "missing inspection", "main.tex"),
+            await expect(
+              readFile(
+                join(workspace, "inspection", "main.tex"),
                 "utf8",
               ),
-            ).toBe("Publication");
+            ).resolves.toBe("Publication");
           }
         }
         database.raw
@@ -5945,6 +6092,8 @@ describe("Remote MCP HTTP server", () => {
       expect(database.sources.get(sourceId)?.status).toBe("ready");
       expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
       expect(await readdir(directory)).toEqual(["source.zip"]);
+      if (phase !== "committed")
+        await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
     },
   );
 
@@ -6009,6 +6158,7 @@ describe("Remote MCP HTTP server", () => {
     await runStagedSourceCleanup(storage);
     expect(database.sources.get(sourceId)?.status).toBe("deleted");
     await expect(stat(directory)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
     expect(database.sources.get(prior.id)?.status).toBe("ready");
     expect(await readFile(priorPath)).toEqual(priorBytes);
   });

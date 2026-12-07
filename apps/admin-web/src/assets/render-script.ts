@@ -731,9 +731,17 @@ export async function responseError(response: Response): Promise<Error> {
   const error = new Error(`${code}: ${message}`) as Error & {
     code?: string;
     status?: number;
+    retryAfterMs?: number;
   };
   error.code = code;
   error.status = response.status;
+  const retryAfter = response.headers.get("Retry-After");
+  if (code === "ZIP_INTAKE_BUSY" && response.status === 503 && retryAfter) {
+    const ms = /^\d+$/.test(retryAfter)
+      ? Number(retryAfter) * 1_000
+      : Date.parse(retryAfter) - Date.now();
+    if (ms >= 0 && ms <= 2_147_483_647) error.retryAfterMs = ms;
+  }
   return error;
 }
 
@@ -1632,7 +1640,8 @@ export function installRenderWorkflow(
       } catch (caught) {
         last = caught;
         if (!retryable(caught) || attempt === 3) throw caught;
-        await sleep(300 * 2 ** attempt);
+        const { retryAfterMs = 0 } = caught as { retryAfterMs?: number };
+        await sleep(Math.max(retryAfterMs, 300 * 2 ** attempt));
       }
     }
     throw last;
@@ -1875,6 +1884,22 @@ export function installRenderWorkflow(
     task.sourceId = ticket.sourceId;
     return ticket.sourceId;
   };
+  const sourceReservations = new Set<Promise<void>>();
+  const reserveBatchSource = async (task: Task, apiKeyId: string) => {
+    while (sourceReservations.size >= 2) await Promise.race(sourceReservations);
+    if (task.canceled) return;
+    const reservation = reserveSource(task, apiKeyId);
+    const settled = reservation.then(
+      () => {},
+      () => {},
+    );
+    sourceReservations.add(settled);
+    try {
+      return await reservation;
+    } finally {
+      sourceReservations.delete(settled);
+    }
+  };
   const poll = async (task: Task, current: number) => {
     let failures = 0;
     while (current === generation && task.jobId && task.jobTicket) {
@@ -1931,8 +1956,9 @@ export function installRenderWorkflow(
     try {
       task.state = "preparing";
       renderRows();
-      const sourceId = task.sourceId ?? (await reserveSource(task, apiKeyId));
-      if (isCanceled()) {
+      const sourceId =
+        task.sourceId ?? (await reserveBatchSource(task, apiKeyId));
+      if (sourceId === undefined || isCanceled()) {
         renderRows();
         return;
       }

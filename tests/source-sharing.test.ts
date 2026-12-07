@@ -18,9 +18,13 @@ import yazl from "yazl";
 import type { AuthenticatedServiceAccount } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
 import { TicketService } from "@latex-renderer/ticket";
+import { withZipIntake } from "@latex-renderer/zip-validation";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import { RenderTicketsService } from "../apps/internal-api/src/services/render-tickets.js";
 import { SourceTicketsService } from "../apps/internal-api/src/services/source-tickets.js";
+import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
+import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
+import { responseContract } from "./helpers/openapi-response.js";
 
 const execFileAsync = promisify(execFile),
   databases: RendererDatabase[] = [],
@@ -43,6 +47,137 @@ afterEach(async () => {
 });
 
 describe("immutable shared Sources", () => {
+  it("shares per-user intake capacity across HTTP uploads, chunk completion and direct Sources", async () => {
+    const { database, actor, tickets, sourceService, storageRoot } =
+      await fixture();
+    const app = createRendererApp({
+      database,
+      tickets,
+      storageRoot,
+      maxUploadBytes: 20 * 1024 * 1024,
+      minFreeStorageBytes: 1,
+      artifactRetentionHours: 24,
+    });
+    const remote = new RemoteRenderService(
+      database,
+      storageRoot,
+      "test",
+      "https://latex.example.test",
+    );
+    const identity = { userId: actor.userId, scopes: ["mcp:render"] as const };
+    const reserve = async (content: string) => {
+      const bytes = await zip([["main.tex", content]]);
+      const { value } = await sourceService.create(
+        actor,
+        {
+          size: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+        },
+        `parallel-intake-${content}`,
+      );
+      const upload = async (body: BodyInit, signal?: AbortSignal) => {
+        const init: RequestInit & { duplex: "half" } = {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${value.uploadTicket}`,
+            "Content-Type": "application/zip",
+            "Content-Length": String(bytes.length),
+          },
+          body,
+          duplex: "half",
+        };
+        if (signal) init.signal = signal;
+        return await app.request(
+          `/api/v1/sources/${value.sourceId}/content`,
+          init,
+        );
+      };
+      return {
+        bytes: Uint8Array.from(bytes),
+        sourceId: value.sourceId,
+        upload,
+      };
+    };
+    const first = await reserve("first"),
+      second = await reserve("second"),
+      third = await reserve("third");
+    const chunkBytes = await zip([["main.tex", "chunked"]]);
+    const chunk = await remote.beginSourceUpload(
+      identity,
+      chunkBytes.length,
+      createHash("sha256").update(chunkBytes).digest("hex"),
+    );
+    await remote.uploadSourceChunk(
+      identity,
+      chunk.uploadId,
+      0,
+      chunkBytes.toString("base64"),
+    );
+    const firstAbort = new AbortController(),
+      secondAbort = new AbortController();
+    const pending = [
+      first.upload(new ReadableStream(), firstAbort.signal),
+      second.upload(new ReadableStream(), secondAbort.signal),
+    ];
+    try {
+      await vi.waitFor(() => {
+        for (const { sourceId } of [first, second])
+          expect(database.sources.get(sourceId)?.status).toBe("uploading");
+      });
+      const denied = await third.upload(third.bytes);
+      expect(denied.status).toBe(503);
+      expect(denied.headers.get("Retry-After")).toBe("2");
+      await expect(denied.json()).resolves.toMatchObject({
+        error: { code: "ZIP_INTAKE_BUSY" },
+      });
+      expect(database.sources.get(third.sourceId)?.status).toBe("reserved");
+      const busy = {
+        code: "ZIP_INTAKE_BUSY",
+        details: { retryAfterSeconds: 2 },
+      };
+      await expect(
+        remote.finalizeSourceUpload(identity, chunk.uploadId),
+      ).rejects.toMatchObject(busy);
+      expect(
+        database.sources.get(chunk.uploadId)?.upload_lease_owner,
+      ).toBeNull();
+      await expect(
+        remote.createSource(identity, [{ path: "main.tex", text: "direct" }]),
+      ).rejects.toMatchObject(busy);
+      vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://attachments.example.test");
+      try {
+        await expect(
+          remote.importSourceAttachment(
+            identity,
+            {
+              file: {
+                file_id: "fixture",
+                download_url: "https://attachments.example.test/source.zip",
+              },
+            },
+            "parallel-intake-attachment",
+          ),
+        ).rejects.toMatchObject(busy);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    } finally {
+      firstAbort.abort();
+      secondAbort.abort();
+      await Promise.allSettled(pending);
+    }
+    expect(database.sources.get(first.sourceId)?.status).toBe("reserved");
+    expect(database.sources.get(second.sourceId)?.status).toBe("reserved");
+    await expect(zipIntakeWorkspaces(storageRoot)).resolves.toEqual([]);
+    expect((await third.upload(third.bytes)).status).toBe(204);
+    await expect(
+      remote.finalizeSourceUpload(identity, chunk.uploadId),
+    ).resolves.toMatchObject({ status: "ready" });
+    await expect(
+      remote.createSource(identity, [{ path: "main.tex", text: "direct" }]),
+    ).resolves.toMatchObject({ status: "ready" });
+  });
+
   it.each(["configured limit", "ticket size"] as const)(
     "immediately clears a Source reservation when HTTP upload exceeds the %s",
     async (limit) => {
@@ -96,7 +231,11 @@ describe("immutable shared Sources", () => {
     },
   );
 
-  it.each(uploadCases)(
+  it.each([
+    ...uploadCases,
+    ["source", "mkdir"],
+    ["legacy-job", "mkdir"],
+  ] as const)(
     "rolls back %s publication on a %s error and allows a retry",
     async (kind, phase) => {
       const f = await publicationFixture(kind);
@@ -104,6 +243,50 @@ describe("immutable shared Sources", () => {
       expect(f.state()).toEqual(["reserved", "released"]);
       expect(await f.files()).toEqual([]);
       expect(await f.upload()).toBe(204);
+      await f.expectPublished();
+    },
+  );
+
+  it.each(["source", "legacy-job"] as const)(
+    "checks the destination volume and stages %s uploads beside the archive",
+    async (kind) => {
+      const f = await publicationFixture(kind);
+      const { response } = await f.uploadResponse("", "destination-space");
+      const operation =
+        kind === "source"
+          ? "PUT /api/v1/sources/{sourceId}/content"
+          : "PUT /api/v1/jobs/{jobId}/source";
+      const assertResponse = responseContract("renderer");
+      const body = await assertResponse(operation, response, 503);
+      expect(body).toMatchObject({ error: { code: "ZIP_INTAKE_BUSY" } });
+      expect(response.headers.get("Retry-After")).toBe("2");
+      const invalid = Response.json(body, {
+        status: 503,
+        headers: { "Retry-After": "0" },
+      });
+      await expect(assertResponse(operation, invalid, 503)).rejects.toThrow(
+        /header Retry-After/,
+      );
+      expect(f.state()[0]).toBe("reserved");
+      expect(await f.upload("", "split-volume")).toBe(204);
+      await f.expectPublished();
+    },
+  );
+
+  it.each(["source", "job-backed-source"] as const)(
+    "returns success and reclaims staging after a committed %s workspace removal fails",
+    async (kind) => {
+      const f = await publicationFixture(kind);
+      const { response, stderr } = await f.uploadResponse(
+        "error",
+        "workspace-removal",
+      );
+      expect(response.status).toBe(204);
+      expect(stderr).toContain('"event":"zip_intake.cleanup_failed","code":"EIO"');
+      expect(f.state()).toEqual(["ready", "consumed"]);
+      if (f.jobId) expect(f.database.jobs.get(f.jobId)?.status).toBe("queued");
+      await expect(f.workspaceFiles()).resolves.toEqual([["inspection"]]);
+      await f.recover(0);
       await f.expectPublished();
     },
   );
@@ -121,28 +304,30 @@ describe("immutable shared Sources", () => {
       stderr: expect.stringContaining(`Stopped at ${phase}\n`) as unknown,
     });
     if (phase === "committed") {
+      await expect(f.workspaceFiles()).resolves.toEqual([
+        kind === "legacy-job" ? [] : ["inspection"],
+      ]);
       await f.recover(0);
       await f.expectPublished();
     } else {
       expect(f.state()).toEqual(["uploading", "claimed"]);
       const files = await f.files();
-      expect(files).toContainEqual(
+      expect(files).toEqual(
         ["write", "file-sync"].includes(phase)
-          ? expect.stringMatching(/^source\.zip\.upload_.*\.tmp$/)
-          : "source.zip",
+          ? [expect.stringMatching(/^source\.zip\.upload_.*\.tmp$/) as unknown]
+          : ["source.zip"],
       );
-      if (
-        kind !== "legacy-job" &&
-        (phase === "file-sync" || phase === "rename")
-      )
-        expect(files).toContainEqual(
-          expect.stringMatching(/^\.inspect-upload_/),
-        );
+      const staged = [];
+      if (kind !== "legacy-job" && phase !== "write") staged.push("inspection");
+      await expect(f.workspaceFiles()).resolves.toEqual([staged]);
+      if (kind === "source" && phase === "file-sync")
+        await f.checkNextIntakeReclaimsWorkspace();
       await f.recover(1);
       expect(f.state()).toEqual(["reserved", "released"]);
       if (f.jobId)
         expect(f.database.jobs.get(f.jobId)?.status).toBe("reserved");
       expect(await f.files()).toEqual([]);
+      await expect(f.workspaceFiles()).resolves.toEqual([]);
       await f.recover(0);
     }
     expect(await f.upload()).toBe(204);
@@ -528,7 +713,7 @@ describe("immutable shared Sources", () => {
   });
 
   it.each(["source", "legacy"] as const)(
-    "releases claims and stops heartbeats after mkdir fails (%s)",
+    "leaves the claim and heartbeat untouched when the destination path is invalid (%s)",
     async (kind) => {
       const {
         database,
@@ -597,7 +782,7 @@ describe("immutable shared Sources", () => {
           .prepare(`SELECT state,claim_owner,claim_expires_at FROM ${table}`)
           .get(),
       ).toMatchObject({
-        state: "released",
+        state: "unused",
         claim_owner: null,
         claim_expires_at: null,
       });
@@ -859,7 +1044,30 @@ async function publicationFixture(
     jobId,
     state,
     files,
+    async workspaceFiles() {
+      return Promise.all(
+        (await zipIntakeWorkspaces(storageRoot)).map(async (path) =>
+          (await readdir(path)).sort(),
+        ),
+      );
+    },
+    async checkNextIntakeReclaimsWorkspace() {
+      await withZipIntake(
+        storageRoot,
+        "another-user",
+        { bytes: 1, inodes: 1 },
+        async (workspace) => {
+          await expect(zipIntakeWorkspaces(storageRoot)).resolves.toEqual([
+            workspace,
+          ]);
+          await expect(readdir(workspace)).resolves.toEqual([]);
+        },
+      );
+    },
     async upload(mode = "", phase = "") {
+      return (await this.uploadResponse(mode, phase)).response.status;
+    },
+    async uploadResponse(mode = "", phase = "") {
       const { stdout, stderr } = await execFileAsync(
         process.execPath,
         [
@@ -875,8 +1083,14 @@ async function publicationFixture(
         ],
         { env, timeout: 10_000 },
       );
-      if (mode === "error") expect(stderr).toContain(`Injected ${phase} failure`);
-      return Number(stdout.trim());
+      if (mode === "error")
+        expect(stderr).toContain(`Injected ${phase} failure`);
+      const { status, headers, body } = JSON.parse(stdout) as {
+        status: number;
+        headers: [string, string][];
+        body: string | null;
+      };
+      return { response: new Response(body, { status, headers }), stderr };
     },
     async recover(count: number) {
       database.raw
@@ -900,6 +1114,7 @@ async function publicationFixture(
       expect(state()).toEqual([legacy ? "queued" : "ready", "consumed"]);
       if (jobId) expect(database.jobs.get(jobId)?.status).toBe("queued");
       expect(await files()).toEqual(["source.zip"]);
+      await expect(this.workspaceFiles()).resolves.toEqual([]);
       expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
     },
   };

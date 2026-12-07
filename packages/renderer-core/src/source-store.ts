@@ -1,4 +1,5 @@
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   assertSourceWritable,
@@ -14,6 +15,7 @@ import {
   sha256Hex,
   type ResourceLimits,
 } from "@latex-renderer/shared";
+import { zipIntakeFootprint } from "@latex-renderer/zip-validation";
 import {
   syncFile,
   syncPublishedAncestors,
@@ -21,6 +23,13 @@ import {
 import { sha256File, type SourceZipLimits } from "./source-archive.js";
 
 export const SOURCE_UPLOAD_MS = 10 * 60_000;
+
+interface SourcePublicationOptions {
+  oneOffDownload: boolean;
+  allowUnknownLegacyOrigin?: boolean;
+  outputReservationBytes?: number;
+  onReady?: (sourceId: string) => void;
+}
 
 export class RendererSourceStore {
   constructor(
@@ -39,12 +48,7 @@ export class RendererSourceStore {
       allowUnknownLegacyOrigin = false,
       outputReservationBytes = 0,
       onReady,
-    }: {
-      oneOffDownload: boolean;
-      allowUnknownLegacyOrigin?: boolean;
-      outputReservationBytes?: number;
-      onReady?: (sourceId: string) => void;
-    },
+    }: SourcePublicationOptions,
   ): Promise<SourceRow> {
     assertSourceWritable(this.database);
     const sha256 = sha256Hex(archive),
@@ -68,21 +72,15 @@ export class RendererSourceStore {
         onReady?.(match.id);
         return match;
       }
-      try {
-        // Leave room for inline render output when deciding whether to copy a legacy Source.
-        this.assertStorageQuota(
-          userId,
-          archive.byteLength + (legacyMatch ? outputReservationBytes : 0),
-        );
-      } catch (error) {
-        if (
-          match === undefined ||
-          !(error instanceof AppError) ||
-          error.code !== "USER_STORAGE_QUOTA"
-        )
-          throw error;
-        onReady?.(match.id);
-        return match;
+      const fallback = this.reuseLegacySourceIfNeeded(
+        userId,
+        archive.byteLength,
+        match,
+        outputReservationBytes,
+      );
+      if (fallback !== undefined) {
+        onReady?.(fallback.id);
+        return fallback;
       }
       this.database.sources.insertReserved({
         id: sourceId,
@@ -133,16 +131,18 @@ export class RendererSourceStore {
     return source;
   }
 
-  /** Promote a revision archive that was streamed to local storage. */
+  /** Promote an archive that was streamed to local storage. */
   async storeReadySourceArchive(
     userId: string,
     archive: string,
     paths: readonly string[],
-    { oneOffDownload, onReady, expectedSha256 }: {
-      oneOffDownload: boolean;
-      onReady?: (sourceId: string) => void;
-      expectedSha256?: string;
-    },
+    {
+      oneOffDownload,
+      allowUnknownLegacyOrigin = false,
+      outputReservationBytes = 0,
+      onReady,
+      expectedSha256,
+    }: SourcePublicationOptions & { expectedSha256?: string },
   ): Promise<SourceRow> {
     assertSourceWritable(this.database);
     const metadata = await stat(archive);
@@ -171,13 +171,16 @@ export class RendererSourceStore {
         "Source archive does not match the expected SHA-256",
         409,
       );
-    const existing = this.database.sources.findReady(
-      userId,
-      sha256,
-      metadata.size,
-      nowIso(),
-      { oneOffDownload },
-    );
+    const findMatch = () =>
+      this.database.sources.findReady(
+        userId,
+        sha256,
+        metadata.size,
+        nowIso(),
+        { oneOffDownload, allowUnknownLegacyOrigin },
+      );
+    const canReuseLegacySource = oneOffDownload && allowUnknownLegacyOrigin;
+    const existing = canReuseLegacySource ? undefined : findMatch();
     if (existing !== undefined) {
       if (onReady !== undefined)
         this.database.transaction(() => onReady(existing.id));
@@ -189,8 +192,23 @@ export class RendererSourceStore {
       timestamp = nowIso(),
       expiresAt = this.sourceRetentionExpiresAt(),
       stagingExpiresAt = new Date(Date.now() + SOURCE_UPLOAD_MS).toISOString();
-    this.database.transaction(() => {
-      this.assertStorageQuota(userId, metadata.size);
+    const reused = this.database.transaction(() => {
+      if (canReuseLegacySource) assertSourceWritable(this.database);
+      const match = canReuseLegacySource ? findMatch() : undefined;
+      if (match?.one_off_download === 1) {
+        onReady?.(match.id);
+        return match;
+      }
+      const fallback = this.reuseLegacySourceIfNeeded(
+        userId,
+        metadata.size,
+        match,
+        outputReservationBytes,
+      );
+      if (fallback !== undefined) {
+        onReady?.(fallback.id);
+        return fallback;
+      }
       assertSourceWritable(this.database);
       this.database.sources.insertReserved({
         id: sourceId,
@@ -202,11 +220,21 @@ export class RendererSourceStore {
         expiresAt: stagingExpiresAt,
         oneOffDownload,
       });
+      return undefined;
     });
+    if (reused !== undefined) return reused;
     try {
       await mkdir(dirname(path), { recursive: true, mode: 0o770 });
-      await rename(archive, path);
-      await syncFile(path);
+      await syncFile(archive);
+      try {
+        await rename(archive, path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+        const staged = `${path}.tmp`;
+        await copyFile(archive, staged, constants.COPYFILE_EXCL);
+        await syncFile(staged);
+        await rename(staged, path);
+      }
       await syncPublishedAncestors(path, this.storageRoot);
       this.database.transaction(() => {
         assertSourceWritable(this.database);
@@ -236,6 +264,30 @@ export class RendererSourceStore {
     return source;
   }
 
+  private reuseLegacySourceIfNeeded(
+    userId: string,
+    size: number,
+    legacySource: SourceRow | undefined,
+    outputReservationBytes: number,
+  ): SourceRow | undefined {
+    try {
+      // Leave room for inline render output when deciding whether to copy a legacy Source.
+      this.assertStorageQuota(
+        userId,
+        size + (legacySource === undefined ? 0 : outputReservationBytes),
+      );
+      return undefined;
+    } catch (error) {
+      if (
+        legacySource === undefined ||
+        !(error instanceof AppError) ||
+        error.code !== "USER_STORAGE_QUOTA"
+      )
+        throw error;
+      return legacySource;
+    }
+  }
+
   assertStorageQuota(userId: string, bytes: number): void {
     assertUserStorageQuota(
       this.database,
@@ -254,6 +306,18 @@ export class RendererSourceStore {
       maxFiles: this.resourceLimits.maxFileCount,
       maxDepth: 10,
       maxNameLength: 200,
+    };
+  }
+
+  archivePublicationFootprint(limits: SourceZipLimits) {
+    return {
+      ...zipIntakeFootprint(limits, limits.maxArchiveBytes),
+      // A cross-mount rename requires both the validated archive and its copy.
+      destination: {
+        directory: join(this.storageRoot, "sources"),
+        bytes: limits.maxArchiveBytes,
+        inodes: 2, // The Source directory and a staged archive.
+      },
     };
   }
 

@@ -31,6 +31,7 @@ paths:
         "413": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/UploadUnavailable" }
   /api/v1/jobs/{jobId}/source:
     put:
       summary: Upload the project ZIP
@@ -52,6 +53,7 @@ paths:
         "413": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/UploadUnavailable" }
   /api/v1/jobs/{jobId}:
     get:
       summary: Get job state
@@ -283,6 +285,19 @@ components:
             message: { type: string }
             requestId: { type: string }
   responses:
+    UploadUnavailable:
+      description: Upload temporarily unavailable. ZIP_INTAKE_BUSY indicates that intake capacity is unavailable.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying after ZIP_INTAKE_BUSY.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error:
+              code: ZIP_INTAKE_BUSY
+              message: Source intake capacity is in use. Retry shortly.
     Error:
       description: Error response
       content:

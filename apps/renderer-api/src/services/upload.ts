@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { isAbsolute, join } from "node:path";
-import { mkdir, rename, rm } from "node:fs/promises";
+import { createWriteStream, renameSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
+import { mkdir, rm } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
@@ -19,6 +19,8 @@ import {
 import {
   isZipLimitError,
   validateAndExtract,
+  withZipIntake,
+  zipExtractionFootprint,
 } from "@latex-renderer/zip-validation";
 import {
   syncFile,
@@ -88,168 +90,204 @@ async function uploadSharedSource(
       "Source storage path is invalid",
       500,
     );
-  const nonce = claims.nonce as string,
-    claimOwner = newId("upload"),
-    claimUntil = new Date(Date.now() + 120_000).toISOString();
-  deps.database.transaction(() => {
-    assertSourceWritable(deps.database);
-    if (context.nonceKind === "source")
-      deps.database.claimSourceNonce(nonce, sourceId, claimOwner, claimUntil);
-    else {
-      deps.database.claimNonce(nonce, context.jobId, claimOwner, claimUntil);
-      deps.database.transitionJob(context.jobId, ["reserved"], "uploading");
-    }
-    deps.database.sources.transition(
-      sourceId,
-      ["reserved"],
-      "uploading",
-      nowIso(),
-    );
-  });
-  const heartbeat = startUploadClaimHeartbeat(
-    deps,
-    context.nonceKind,
-    nonce,
-    claimOwner,
-  );
+  const limits = {
+    maxExtractedBytes:
+      deps.maxExtractedBytes ?? DEFAULT_RESOURCE_LIMITS.maxExtractedBytes,
+    maxFileBytes: deps.maxUploadBytes,
+    maxEntries: deps.maxZipEntries ?? DEFAULT_RESOURCE_LIMITS.maxZipEntries,
+    maxFiles: deps.maxFileCount ?? DEFAULT_RESOURCE_LIMITS.maxFileCount,
+    maxDepth: 10,
+    maxNameLength: 200,
+  };
   const finalPath = join(deps.storageRoot, source.storage_key),
-    directory = finalPath.slice(0, finalPath.lastIndexOf("/"));
-  const temporaryPath = `${finalPath}.${claimOwner}.tmp`,
-    inspectionPath = join(directory, `.inspect-${claimOwner}`);
-  try {
-    if (sizeError) throw sizeError;
-    await mkdir(directory, { recursive: true, mode: 0o770 });
-    await writeVerifiedBody(
-      deps,
-      request,
-      temporaryPath,
-      source.size,
-      source.sha256,
-    );
-    const inspection = await validateAndExtract(
-      temporaryPath,
-      inspectionPath,
-      {
-        maxExtractedBytes:
-          deps.maxExtractedBytes ?? DEFAULT_RESOURCE_LIMITS.maxExtractedBytes,
-        maxFileBytes: deps.maxUploadBytes,
-        maxEntries: deps.maxZipEntries ?? DEFAULT_RESOURCE_LIMITS.maxZipEntries,
-        maxFiles: deps.maxFileCount ?? DEFAULT_RESOURCE_LIMITS.maxFileCount,
-        maxDepth: 10,
-        maxNameLength: 200,
-      },
-      "",
-    );
-    await syncFile(temporaryPath);
-    heartbeat.assertOwned();
-    assertSourceWritable(deps.database);
-    await rename(temporaryPath, finalPath);
-    // A committed upload has no stale claim for cleanup to recover.
-    await rm(inspectionPath, { recursive: true, force: true });
-    await syncPublishedAncestors(finalPath, deps.storageRoot);
-    const timestamp = nowIso(),
-      orphanRetentionMinutes = deps.database.settings.value(
-        "source_orphan_retention_minutes",
-        defaultSourceOrphanRetentionMinutes,
-      ),
-      expiresAt = new Date(
-        Date.now() + orphanRetentionMinutes * 60_000,
-      ).toISOString();
-    deps.database.transaction(() => {
-      assertSourceWritable(deps.database);
-      if (context.nonceKind === "source")
-        deps.database.consumeSourceNonce(nonce, claimOwner);
-      else deps.database.consumeNonce(nonce, claimOwner);
-      deps.database.sources.transition(
-        sourceId,
-        ["uploading"],
-        "ready",
-        timestamp,
-        {
-          uploaded_at: timestamp,
-          expires_at: expiresAt,
-          paths_json: JSON.stringify(inspection.paths),
+    directory = dirname(finalPath);
+  await withZipIntake(
+    deps.storageRoot,
+    claims.user_id,
+    sizeError
+      ? { bytes: 0, inodes: 0 }
+      : {
+          ...zipExtractionFootprint(limits),
+          requestKey: `source:${sourceId}`,
+          destination: { directory, bytes: source.size, inodes: 1 },
         },
-      );
-      if (context.nonceKind === "job")
-        deps.database.transitionJob(context.jobId, ["uploading"], "queued", {
-          queued_at: timestamp,
-        });
-      deps.database.audit({
-        actorType: "service_account",
-        actorId: claims.service_account_id,
-        action: "source.uploaded",
-        targetType: "source",
-        targetId: sourceId,
-        result: "success",
-        metadata: {
-          size: source.size,
-          sha256: source.sha256,
-          files: inspection.files,
-        },
-      });
-    });
-  } catch (error) {
-    const limitError = uploadLimitError(error);
-    await rm(temporaryPath, { force: true }).catch(() => {});
-    await rm(inspectionPath, { recursive: true, force: true }).catch(() => {});
-    // A timed-out writer must never remove an archive or reset state owned by
-    // a recovery/retry writer. Retain the durable claim before touching shared
-    // state; otherwise leave recovery to the scheduled cleanup process.
-    if (heartbeat.tryRetain()) {
-      await rm(finalPath, { force: true }).catch(() => {});
-      if (limitError && source.storage_key === `sources/${sourceId}/source.zip`)
-        await rm(directory, { recursive: true, force: true });
+    async (workspace) => {
+      const nonce = claims.nonce as string,
+        claimOwner = newId("upload"),
+        claimUntil = new Date(Date.now() + 120_000).toISOString();
       deps.database.transaction(() => {
+        assertSourceWritable(deps.database);
+        if (context.nonceKind === "source")
+          deps.database.claimSourceNonce(
+            nonce,
+            sourceId,
+            claimOwner,
+            claimUntil,
+          );
+        else {
+          deps.database.claimNonce(
+            nonce,
+            context.jobId,
+            claimOwner,
+            claimUntil,
+          );
+          deps.database.transitionJob(context.jobId, ["reserved"], "uploading");
+        }
+        deps.database.sources.transition(
+          sourceId,
+          ["reserved"],
+          "uploading",
+          nowIso(),
+        );
+      });
+      const heartbeat = startUploadClaimHeartbeat(
+        deps,
+        context.nonceKind,
+        nonce,
+        claimOwner,
+      );
+      const temporaryPath = `${finalPath}.${claimOwner}.tmp`,
+        inspectionPath = join(workspace, "inspection");
+      try {
+        if (sizeError) throw sizeError;
+        await mkdir(directory, { recursive: true, mode: 0o770 });
+        await writeVerifiedBody(
+          deps,
+          request,
+          temporaryPath,
+          source.size,
+          source.sha256,
+        );
+        const inspection = await validateAndExtract(
+          temporaryPath,
+          inspectionPath,
+          limits,
+          "",
+        );
+        await syncFile(temporaryPath);
+        // Serialize promotion with stale-claim cleanup before making the ZIP durable.
+        deps.database.transaction(() => {
+          heartbeat.assertOwned();
+          assertSourceWritable(deps.database);
+          renameSync(temporaryPath, finalPath);
+        });
+        await syncPublishedAncestors(finalPath, deps.storageRoot);
         const timestamp = nowIso(),
-          released =
-            context.nonceKind === "source"
-              ? deps.database.releaseSourceNonce(nonce, claimOwner, timestamp)
-              : deps.database.releaseNonce(nonce, claimOwner, timestamp);
-        if (released !== 1) return;
-        if (limitError) {
-          if (context.nonceKind === "source") {
-            deps.database.raw
-              .prepare("DELETE FROM source_upload_nonces WHERE source_id=?")
-              .run(sourceId);
-            deps.database.sources.discardReservation(sourceId);
-          } else {
-            deps.database.sources.transition(
-              sourceId,
+          orphanRetentionMinutes = deps.database.settings.value(
+            "source_orphan_retention_minutes",
+            defaultSourceOrphanRetentionMinutes,
+          ),
+          expiresAt = new Date(
+            Date.now() + orphanRetentionMinutes * 60_000,
+          ).toISOString();
+        deps.database.transaction(() => {
+          assertSourceWritable(deps.database);
+          if (context.nonceKind === "source")
+            deps.database.consumeSourceNonce(nonce, claimOwner);
+          else deps.database.consumeNonce(nonce, claimOwner);
+          deps.database.sources.transition(
+            sourceId,
+            ["uploading"],
+            "ready",
+            timestamp,
+            {
+              uploaded_at: timestamp,
+              expires_at: expiresAt,
+              paths_json: JSON.stringify(inspection.paths),
+            },
+          );
+          if (context.nonceKind === "job")
+            deps.database.transitionJob(
+              context.jobId,
               ["uploading"],
-              "deleted",
-              timestamp,
+              "queued",
               {
-                deletion_status: "deleted",
-                deleted_at: timestamp,
+                queued_at: timestamp,
               },
             );
-            rejectJobUpload(
-              deps,
-              context.jobId,
-              limitError,
-              timestamp,
-              sourceId,
-            );
-          }
-          return;
-        }
-        deps.database.raw
-          .prepare(
-            "UPDATE sources SET status='reserved',updated_at=? WHERE id=? AND status='uploading'",
+          deps.database.audit({
+            actorType: "service_account",
+            actorId: claims.service_account_id,
+            action: "source.uploaded",
+            targetType: "source",
+            targetId: sourceId,
+            result: "success",
+            metadata: {
+              size: source.size,
+              sha256: source.sha256,
+              files: inspection.files,
+            },
+          });
+        });
+      } catch (error) {
+        const limitError = uploadLimitError(error);
+        await removeStagedUpload(temporaryPath);
+        // A timed-out writer must never remove an archive or reset state owned by
+        // a recovery/retry writer. Retain the durable claim before touching shared
+        // state; otherwise leave recovery to the scheduled cleanup process.
+        if (heartbeat.tryRetain()) {
+          await rm(finalPath, { force: true }).catch(() => {});
+          if (
+            limitError &&
+            source.storage_key === `sources/${sourceId}/source.zip`
           )
-          .run(timestamp, sourceId);
-        if (context.nonceKind === "job")
-          deps.database.jobs.restoreReservedAfterUploadFailure(
-            context.jobId,
-            timestamp,
-          );
-      });
-    }
-    throw error;
-  } finally {
-    heartbeat.stop();
-  }
+            await rm(directory, { recursive: true, force: true });
+          deps.database.transaction(() => {
+            const timestamp = nowIso(),
+              released =
+                context.nonceKind === "source"
+                  ? deps.database.releaseSourceNonce(
+                      nonce,
+                      claimOwner,
+                      timestamp,
+                    )
+                  : deps.database.releaseNonce(nonce, claimOwner, timestamp);
+            if (released !== 1) return;
+            if (limitError) {
+              if (context.nonceKind === "source") {
+                deps.database.raw
+                  .prepare("DELETE FROM source_upload_nonces WHERE source_id=?")
+                  .run(sourceId);
+                deps.database.sources.discardReservation(sourceId);
+              } else {
+                deps.database.sources.transition(
+                  sourceId,
+                  ["uploading"],
+                  "deleted",
+                  timestamp,
+                  {
+                    deletion_status: "deleted",
+                    deleted_at: timestamp,
+                  },
+                );
+                rejectJobUpload(
+                  deps,
+                  context.jobId,
+                  limitError,
+                  timestamp,
+                  sourceId,
+                );
+              }
+              return;
+            }
+            deps.database.raw
+              .prepare(
+                "UPDATE sources SET status='reserved',updated_at=? WHERE id=? AND status='uploading'",
+              )
+              .run(timestamp, sourceId);
+            if (context.nonceKind === "job")
+              deps.database.jobs.restoreReservedAfterUploadFailure(
+                context.jobId,
+                timestamp,
+              );
+          });
+        }
+        throw error;
+      } finally {
+        heartbeat.stop();
+      }
+    },
+  );
 }
 
 async function uploadLegacyJobSource(
@@ -268,76 +306,104 @@ async function uploadLegacyJobSource(
   }
   if (current?.status !== "reserved")
     throw new AppError("JOB_NOT_UPLOADABLE", "Job is not awaiting upload", 409);
-  const claimOwner = newId("upload");
-  deps.database.transaction(() => {
-    assertSourceWritable(deps.database);
-    deps.database.claimNonce(
-      claims.nonce as string,
-      jobId,
-      claimOwner,
-      new Date(Date.now() + 120_000).toISOString(),
-    );
-    deps.database.transitionJob(jobId, ["reserved"], "uploading");
-  });
-  const heartbeat = startUploadClaimHeartbeat(
-    deps,
-    "job",
-    claims.nonce as string,
-    claimOwner,
-  );
-  const temporaryPath = `${finalPath}.${claimOwner}.tmp`;
-  try {
-    if (sizeError) throw sizeError;
-    await mkdir(join(deps.storageRoot, "jobs", jobId, "input"), {
-      recursive: true,
-      mode: 0o770,
-    });
-    await writeVerifiedBody(
-      deps,
-      request,
-      temporaryPath,
-      claims.size as number,
-      claims.sha256 as string,
-    );
-    await syncFile(temporaryPath);
-    heartbeat.assertOwned();
-    assertSourceWritable(deps.database);
-    await rename(temporaryPath, finalPath);
-    await syncPublishedAncestors(finalPath, deps.storageRoot);
-    deps.database.transaction(() => {
-      assertSourceWritable(deps.database);
-      deps.database.consumeNonce(claims.nonce as string, claimOwner);
-      deps.database.transitionJob(jobId, ["uploading"], "queued", {
-        queued_at: nowIso(),
-      });
-    });
-  } catch (error) {
-    const limitError = uploadLimitError(error);
-    await rm(temporaryPath, { force: true }).catch(() => {});
-    if (heartbeat.tryRetain()) {
-      await rm(finalPath, { force: true }).catch(() => {});
+  await withZipIntake(
+    deps.storageRoot,
+    claims.user_id,
+    {
+      bytes: 0,
+      inodes: 0,
+      requestKey: `job:${jobId}`,
+      ...(!sizeError && {
+        destination: {
+          directory: dirname(finalPath),
+          bytes: claims.size as number,
+          inodes: 1,
+        },
+      }),
+    },
+    async () => {
+      const claimOwner = newId("upload");
       deps.database.transaction(() => {
-        const timestamp = nowIso();
-        if (
-          deps.database.releaseNonce(
-            claims.nonce as string,
-            claimOwner,
-            timestamp,
-          ) === 1
-        ) {
-          if (limitError)
-            rejectJobUpload(deps, jobId, limitError, timestamp, null);
-          else
-            deps.database.jobs.restoreReservedAfterUploadFailure(
-              jobId,
-              timestamp,
-            );
-        }
+        assertSourceWritable(deps.database);
+        deps.database.claimNonce(
+          claims.nonce as string,
+          jobId,
+          claimOwner,
+          new Date(Date.now() + 120_000).toISOString(),
+        );
+        deps.database.transitionJob(jobId, ["reserved"], "uploading");
       });
-    }
-    throw error;
-  } finally {
-    heartbeat.stop();
+      const heartbeat = startUploadClaimHeartbeat(
+        deps,
+        "job",
+        claims.nonce as string,
+        claimOwner,
+      );
+      const temporaryPath = `${finalPath}.${claimOwner}.tmp`;
+      try {
+        if (sizeError) throw sizeError;
+        await mkdir(dirname(finalPath), {
+          recursive: true,
+          mode: 0o770,
+        });
+        await writeVerifiedBody(
+          deps,
+          request,
+          temporaryPath,
+          claims.size as number,
+          claims.sha256 as string,
+        );
+        await syncFile(temporaryPath);
+        deps.database.transaction(() => {
+          heartbeat.assertOwned();
+          assertSourceWritable(deps.database);
+          renameSync(temporaryPath, finalPath);
+        });
+        await syncPublishedAncestors(finalPath, deps.storageRoot);
+        deps.database.transaction(() => {
+          assertSourceWritable(deps.database);
+          deps.database.consumeNonce(claims.nonce as string, claimOwner);
+          deps.database.transitionJob(jobId, ["uploading"], "queued", {
+            queued_at: nowIso(),
+          });
+        });
+      } catch (error) {
+        const limitError = uploadLimitError(error);
+        await removeStagedUpload(temporaryPath);
+        if (heartbeat.tryRetain()) {
+          await rm(finalPath, { force: true }).catch(() => {});
+          deps.database.transaction(() => {
+            const timestamp = nowIso();
+            if (
+              deps.database.releaseNonce(
+                claims.nonce as string,
+                claimOwner,
+                timestamp,
+              ) === 1
+            ) {
+              if (limitError)
+                rejectJobUpload(deps, jobId, limitError, timestamp, null);
+              else
+                deps.database.jobs.restoreReservedAfterUploadFailure(
+                  jobId,
+                  timestamp,
+                );
+            }
+          });
+        }
+        throw error;
+      } finally {
+        heartbeat.stop();
+      }
+    },
+  );
+}
+
+async function removeStagedUpload(path: string): Promise<void> {
+  try {
+    await rm(path, { force: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOTDIR") throw error;
   }
 }
 
@@ -485,9 +551,12 @@ async function writeVerifiedBody(
       },
     });
   await pipeline(
-    Readable.from(readWebBody(request.body)),
+    Readable.fromWeb(
+      request.body as unknown as Parameters<typeof Readable.fromWeb>[0],
+    ),
     meter,
     createWriteStream(path, { flags: "wx", mode: 0o660 }),
+    { signal: request.signal },
   );
   if (received !== claimedSize || digest.digest("hex") !== claimedHash)
     throw new AppError(
@@ -495,19 +564,4 @@ async function writeVerifiedBody(
       "Upload size or SHA-256 mismatch",
       422,
     );
-}
-
-async function* readWebBody(
-  body: ReadableStream<Uint8Array>,
-): AsyncGenerator<Uint8Array> {
-  const reader = body.getReader();
-  try {
-    for (;;) {
-      const result = await reader.read();
-      if (result.done) return;
-      yield result.value;
-    }
-  } finally {
-    reader.releaseLock();
-  }
 }

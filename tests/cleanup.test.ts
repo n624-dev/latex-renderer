@@ -46,6 +46,28 @@ afterEach(async () => {
 });
 
 describe("scheduled cleanup", () => {
+  it("reclaims abandoned intake workspaces before rollback without opening the database", async () => {
+    const storage = await mkdtemp(join(tmpdir(), "rollback-intake-"));
+    roots.push(storage);
+    const intake = join(storage, ".zip-intake"),
+      workspace = join(intake, "0", "work"),
+      archive = join(storage, "sources", "source.zip");
+    await mkdir(join(workspace, "inspection"), { recursive: true });
+    await writeFile(join(workspace, "inspection", "main.tex"), "Staged");
+    await writeFile(join(intake, "0", "reservation.json"), "{}");
+    await mkdir(dirname(archive), { recursive: true });
+    await writeFile(archive, "Published");
+    const database = join(storage, "renderer.sqlite3");
+    await execFileAsync(
+      process.execPath,
+      ["deploy/scripts/reclaim-zip-intake.mjs"],
+      { env: { ...process.env, DATABASE_PATH: database, STORAGE_ROOT: storage } },
+    );
+    expect(await readdir(join(intake, "0"))).toEqual([]);
+    await expect(readFile(archive, "utf8")).resolves.toBe("Published");
+    await expect(stat(database)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("releases storage for expired Draft replies and retains active replies", async () => {
     const root = await mkdtemp(join(tmpdir(), "latex-cleanup-draft-replies-"));
     roots.push(root);

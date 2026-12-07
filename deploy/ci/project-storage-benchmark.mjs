@@ -17,6 +17,7 @@ import {
 } from "../../apps/renderer-worker/dist/draft-work-cache.js";
 import { prepareSourceInput } from "../../apps/renderer-worker/dist/source-tree-cache.js";
 import { RemoteRenderService } from "../../packages/remote-mcp-core/dist/remote-render-service.js";
+import { isMainModule } from "../scripts/is-main-module.mjs";
 
 const editCount = 6;
 const entrypoint = "main.tex";
@@ -38,54 +39,58 @@ const fixtureAux = Buffer.from("\\relax\n");
 const cleanupScript = fileURLToPath(new URL("../scripts/cleanup.mjs", import.meta.url));
 const execFileAsync = promisify(execFile);
 
-assert(process.env.TMPDIR, "Set TMPDIR to a writable scratch directory");
-const root = await mkdtemp(join(process.env.TMPDIR, "project-storage-benchmark-"));
-try {
-  process.env.RENDERER_IMAGE = image;
-  const initial = [
-    { path: entrypoint, text: mainTex(0) },
-    ...parts.map((path, i) => ({ path, text: `Fixture section ${i + 1}.\n` })),
-    { path: imagePath, base64: fixturePng(0).toString("base64") },
-  ];
-  const scenarios = [];
-  for (const kind of ["text", "image"]) {
-    const edits = Array.from({ length: editCount }, (_, i) =>
-      kind === "text"
-        ? { path: entrypoint, text: mainTex(i + 1) }
-        : { path: imagePath, base64: fixturePng(i + 1).toString("base64") },
-    );
-    const saved = await runScenario(kind, "save-each-edit", initial, edits);
-    const draft = await runScenario(kind, "draft-preview-and-save", initial, edits);
-    assert.equal(draft.finalArchiveSha256, saved.finalArchiveSha256);
-    scenarios.push(saved, draft);
+if (isMainModule(import.meta.url)) await runBenchmark();
+
+async function runBenchmark() {
+  assert(process.env.TMPDIR, "Set TMPDIR to a writable scratch directory");
+  const root = await mkdtemp(join(process.env.TMPDIR, "project-storage-benchmark-"));
+  try {
+    process.env.RENDERER_IMAGE = image;
+    const initial = [
+      { path: entrypoint, text: mainTex(0) },
+      ...parts.map((path, i) => ({ path, text: `Fixture section ${i + 1}.\n` })),
+      { path: imagePath, base64: fixturePng(0).toString("base64") },
+    ];
+    const scenarios = [];
+    for (const kind of ["text", "image"]) {
+      const edits = Array.from({ length: editCount }, (_, i) =>
+        kind === "text"
+          ? { path: entrypoint, text: mainTex(i + 1) }
+          : { path: imagePath, base64: fixturePng(i + 1).toString("base64") },
+      );
+      const saved = await runScenario(root, kind, "save-each-edit", initial, edits);
+      const draft = await runScenario(root, kind, "draft-preview-and-save", initial, edits);
+      assert.equal(draft.finalArchiveSha256, saved.finalArchiveSha256);
+      scenarios.push(saved, draft);
+    }
+    const report = {
+      environment: {
+        node: process.version,
+        platform: platform(),
+        arch: arch(),
+        cpu: cpus()[0]?.model,
+      },
+      fixture: {
+        edits: editCount,
+        files: initial.length,
+        inputBytes: initial.reduce((sum, file) => sum + fileBytes(file).length, 0),
+        pngBytes: fileBytes(initial.at(-1)).length,
+        imageSide,
+        sampleIntervalMs,
+        previewGenerations,
+        previewRetentionHours,
+        fixturePdfBytes: fixturePdf.length,
+        fixtureAuxBytes: fixtureAux.length,
+      },
+      scenarios,
+    };
+    console.log(JSON.stringify(report, null, 2));
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
-  const report = {
-    environment: {
-      node: process.version,
-      platform: platform(),
-      arch: arch(),
-      cpu: cpus()[0]?.model,
-    },
-    fixture: {
-      edits: editCount,
-      files: initial.length,
-      inputBytes: initial.reduce((sum, file) => sum + fileBytes(file).length, 0),
-      pngBytes: fileBytes(initial.at(-1)).length,
-      imageSide,
-      sampleIntervalMs,
-      previewGenerations,
-      previewRetentionHours,
-      fixturePdfBytes: fixturePdf.length,
-      fixtureAuxBytes: fixtureAux.length,
-    },
-    scenarios,
-  };
-  console.log(JSON.stringify(report, null, 2));
-} finally {
-  await rm(root, { recursive: true, force: true });
 }
 
-async function runScenario(kind, workflow, initial, edits) {
+async function runScenario(root, kind, workflow, initial, edits) {
   const directory = join(root, `${kind}-${workflow}`);
   const storageRoot = join(directory, "storage");
   const databasePath = join(directory, "renderer.sqlite3");
@@ -93,12 +98,16 @@ async function runScenario(kind, workflow, initial, edits) {
   const db = new RendererDatabase(databasePath);
   try {
     db.migrate();
+    const timestamp = nowIso();
+    // Draft Jobs record the retention settings in effect at admission.
+    db.settings.upsert("draft_preview_retention_hours", previewRetentionHours, "benchmark", timestamp);
+    db.settings.upsert("draft_preview_keep_generations", previewGenerations, "benchmark", timestamp);
     db.users.insertInvitation({
       id: userId,
       displayName: "Storage benchmark",
       role: "user",
       createdBy: userId,
-      timestamp: nowIso(),
+      timestamp,
     });
     const service = new RemoteRenderService(
       db,
@@ -378,10 +387,11 @@ async function snapshot(db, root, projectId) {
   return { revisions, sourceZips, artifacts, draftCache, quota };
 }
 
+function ignoreMissing(error) {
+  if (error.code !== "ENOENT") throw error;
+}
+
 async function storedFiles(root) {
-  const ignoreMissing = (error) => {
-    if (error.code !== "ENOENT") throw error;
-  };
   const files = [];
   const entries = await readdir(root, { withFileTypes: true }).catch(ignoreMissing);
   for (const entry of entries ?? []) {
@@ -420,15 +430,22 @@ function difference(before, after) {
   };
 }
 
+export async function measureZipIntakeScratch(storageRoot) {
+  const intake = join(storageRoot, ".zip-intake");
+  const slots = await readdir(intake, { withFileTypes: true }).catch(ignoreMissing);
+  const files = [];
+  for (const slot of slots ?? []) {
+    if (slot.isDirectory() && /^\d+$/.test(slot.name))
+      files.push(...(await storedFiles(join(intake, slot.name, "work"))));
+  }
+  return summarize(files);
+}
+
 async function sampleScratch(storageRoot, operation) {
   let scratch = summarize([]);
   let pending, error;
   const sample = async () => {
-    const entries = await readdir(storageRoot);
-    const files = [];
-    for (const name of entries.filter((name) => name.startsWith(".remote-")))
-      files.push(...(await storedFiles(join(storageRoot, name))));
-    const current = summarize(files);
+    const current = await measureZipIntakeScratch(storageRoot);
     for (const key of Object.keys(scratch)) scratch[key] = Math.max(scratch[key], current[key]);
   };
   const timer = setInterval(() => {

@@ -1,13 +1,5 @@
 import { createReadStream } from "node:fs";
-import {
-  mkdir,
-  mkdtemp,
-  open,
-  realpath,
-  rm,
-  rmdir,
-  stat,
-} from "node:fs/promises";
+import { mkdir, open, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import {
   assertSourceWritable,
@@ -25,6 +17,7 @@ import {
   validateAndExtract,
   validateEntrypointPath,
   validateSourceFilePath,
+  withZipIntake,
 } from "@latex-renderer/zip-validation";
 import {
   pdfCropRequestSchema,
@@ -219,8 +212,13 @@ export class RemoteAttachments {
         501,
       );
     // Native retries have the same upload IDs even after the chunks are gone.
-    const stagedRequest = readStaged &&
-      operationRequest("remote_mcp.import_staged_source_attachment", idempotencyKey, input);
+    const stagedRequest =
+      readStaged &&
+      operationRequest(
+        "remote_mcp.import_staged_source_attachment",
+        idempotencyKey,
+        input,
+      );
     const stagedEncodingRequest = stagedRequest && {
       ...stagedRequest,
       operation: "remote_mcp.import_staged_source_attachment_encoding" as const,
@@ -279,141 +277,165 @@ export class RemoteAttachments {
     if (this.attachmentImportsInFlight >= 2)
       throw new AppError(
         "ATTACHMENT_IMPORT_BUSY",
-        "Attachment import capacity is in use",
+        "Attachment import capacity is in use. Retry shortly.",
         503,
+        { retryAfterSeconds: 2 },
       );
     this.attachmentImportsInFlight += 1;
-    let root: string | undefined;
     try {
-      root = await mkdtemp(join(this.storageRoot, ".remote-attachment-"));
-      const archive = join(root, "source.zip");
-      const loose =
-        input.file === undefined
-          ? await this.assembleLooseAttachments(input, origins, root, archive, readStaged)
-          : undefined;
-      if (input.file !== undefined)
-        await receiveAttachment(
-          input.file,
-          origins,
-          archive,
-          this.resourceLimits.maxUploadBytes,
-          "ZIP",
-        );
-      const sha256 = await sha256File(archive);
-      const request = operationRequest(
-        sourceAttachmentOperation,
-        idempotencyKey,
-        { sha256, ...loose },
-      );
-      const findReplay = (timestamp: string) => {
-        const accepted = findOperationRequestRecord(
-          this.database,
-          actor,
-          request,
-          timestamp,
-          // Older records used the URL. Their owned Source retains the ZIP digest.
-          (id, responseJson) =>
-            loose === undefined &&
-            responseJson === null &&
-            this.database.sources.getOwned(id, identity.userId)?.sha256 ===
-              sha256,
-        );
-        if (!accepted) return undefined;
-        const replay = this.acceptedImport(identity.userId, accepted);
-        if (replay.source.sha256 !== sha256)
-          throw new AppError(
-            "SOURCE_FILE_CHANGED",
-            "The accepted Source does not match the attachment",
-            409,
+      const limits = this.sources.zipLimits();
+      return await withZipIntake(
+        this.storageRoot,
+        identity.userId,
+        {
+          ...this.sources.archivePublicationFootprint(limits),
+          requestKey: `attachment:${sha256Hex(idempotencyKey)}`,
+        },
+        async (root) => {
+          const archive = join(root, "source.zip");
+          const loose =
+            input.file === undefined
+              ? await this.assembleLooseAttachments(
+                  input,
+                  origins,
+                  root,
+                  archive,
+                  readStaged,
+                )
+              : undefined;
+          if (input.file !== undefined)
+            await receiveAttachment(
+              input.file,
+              origins,
+              archive,
+              this.resourceLimits.maxUploadBytes,
+              "ZIP",
+            );
+          const sha256 = await sha256File(archive);
+          const request = operationRequest(
+            sourceAttachmentOperation,
+            idempotencyKey,
+            { sha256, ...loose },
           );
-        return replay;
-      };
-      const replay = findReplay(nowIso());
-      if (replay) {
-        // A completion recorded before native reservations were discarded
-        // can still be verified from the original chunks on its first retry.
-        if (stagedRequest)
-          return this.database.transaction(() => {
-            const timestamp = nowIso();
-            const existing = replayStaged(timestamp);
-            if (existing) return existing;
-            recordStaged(replay.source.id, timestamp, loose, replay.nonUtf8Paths);
-            return replay;
-          });
-        return replay;
-      }
-      assertSourceWritable(this.database);
-      const inspectionRoot = join(root, "inspection");
-      const validated = await validateAndExtract(
-        archive,
-        inspectionRoot,
-        this.sources.zipLimits(),
-        loose?.entrypoint ?? "",
-      );
-      const nonUtf8Paths: string[] = [];
-      for (const path of validated.paths) {
-        if (
-          sourceFileKind(path) === "text" &&
-          !(await isUtf8(join(inspectionRoot, path)))
-        )
-          nonUtf8Paths.push(path);
-      }
-      const receipt: SourceAttachmentReceipt = {
-        ...loose,
-        ...(input.file && {
-          archiveReceipt: { originalName: input.file.file_name || null, sha256 },
-        }),
-        nonUtf8Paths,
-      };
-      let accepted: SourceAttachmentResult | undefined;
-      return await this.sources
-        .storeReadySourceArchive(
-          identity.userId,
-          archive,
-          validated.paths,
-          {
-            oneOffDownload: true,
-            expectedSha256: sha256,
-            onReady: (sourceId) => {
-              const timestamp = nowIso();
-              accepted = replayStaged(timestamp) ?? findReplay(timestamp);
-              if (accepted !== undefined && accepted.source.id !== sourceId)
-                throw new AppError(
-                  "ATTACHMENT_REPLAY",
-                  "The attachment was already accepted",
-                  409,
-                );
-              if (accepted !== undefined) return;
-              if (stagedRequest) {
-                recordStaged(sourceId, timestamp, loose, nonUtf8Paths);
-                return;
-              }
-              recordRemoteOperationRequest(
-                this.database,
-                identity.userId,
-                request,
-                sourceId,
-                timestamp,
-                receipt,
+          const findReplay = (timestamp: string) => {
+            const accepted = findOperationRequestRecord(
+              this.database,
+              actor,
+              request,
+              timestamp,
+              // Older records used the URL. Their owned Source retains the ZIP digest.
+              (id, responseJson) =>
+                loose === undefined &&
+                responseJson === null &&
+                this.database.sources.getOwned(id, identity.userId)?.sha256 ===
+                  sha256,
+            );
+            if (!accepted) return undefined;
+            const replay = this.acceptedImport(identity.userId, accepted);
+            if (replay.source.sha256 !== sha256)
+              throw new AppError(
+                "SOURCE_FILE_CHANGED",
+                "The accepted Source does not match the attachment",
+                409,
               );
-            },
-          },
-        )
-        .then((source) =>
-          accepted ?? {
-            source: summarizeSource(this.database, source, null),
-            ...receipt,
-          },
-        )
-        .catch((error: unknown) => {
-          if (
-            error instanceof AppError &&
-            error.code === "ATTACHMENT_REPLAY" &&
-            accepted !== undefined
-          )
-            return accepted;
-          throw error;
-        });
+            return replay;
+          };
+          const replay = findReplay(nowIso());
+          if (replay) {
+            // A completion recorded before native reservations were discarded
+            // can still be verified from the original chunks on its first retry.
+            if (stagedRequest)
+              return this.database.transaction(() => {
+                const timestamp = nowIso();
+                const existing = replayStaged(timestamp);
+                if (existing) return existing;
+                recordStaged(
+                  replay.source.id,
+                  timestamp,
+                  loose,
+                  replay.nonUtf8Paths,
+                );
+                return replay;
+              });
+            return replay;
+          }
+          assertSourceWritable(this.database);
+          const inspectionRoot = join(root, "inspection");
+          const validated = await validateAndExtract(
+            archive,
+            inspectionRoot,
+            limits,
+            loose?.entrypoint ?? "",
+          );
+          const nonUtf8Paths: string[] = [];
+          for (const path of validated.paths) {
+            if (
+              sourceFileKind(path) === "text" &&
+              !(await isUtf8(join(inspectionRoot, path)))
+            )
+              nonUtf8Paths.push(path);
+          }
+          const receipt: SourceAttachmentReceipt = {
+            ...loose,
+            ...(input.file && {
+              archiveReceipt: {
+                originalName: input.file.file_name || null,
+                sha256,
+              },
+            }),
+            nonUtf8Paths,
+          };
+          let accepted: SourceAttachmentResult | undefined;
+          return await this.sources
+            .storeReadySourceArchive(
+              identity.userId,
+              archive,
+              validated.paths,
+              {
+                oneOffDownload: true,
+                expectedSha256: sha256,
+                onReady: (sourceId) => {
+                  const timestamp = nowIso();
+                  accepted = replayStaged(timestamp) ?? findReplay(timestamp);
+                  if (accepted !== undefined && accepted.source.id !== sourceId)
+                    throw new AppError(
+                      "ATTACHMENT_REPLAY",
+                      "The attachment was already accepted",
+                      409,
+                    );
+                  if (accepted !== undefined) return;
+                  if (stagedRequest) {
+                    recordStaged(sourceId, timestamp, loose, nonUtf8Paths);
+                    return;
+                  }
+                  recordRemoteOperationRequest(
+                    this.database,
+                    identity.userId,
+                    request,
+                    sourceId,
+                    timestamp,
+                    receipt,
+                  );
+                },
+              },
+            )
+            .then((source) =>
+              accepted ?? {
+                source: summarizeSource(this.database, source, null),
+                ...receipt,
+              },
+            )
+            .catch((error: unknown) => {
+              if (
+                error instanceof AppError &&
+                error.code === "ATTACHMENT_REPLAY" &&
+                accepted !== undefined
+              )
+                return accepted;
+              throw error;
+            });
+        },
+      );
     } catch (error) {
       // Another completion may have published the result and removed the chunks.
       const replay = replayStaged();
@@ -430,12 +452,7 @@ export class RemoteAttachments {
         );
       throw error;
     } finally {
-      try {
-        if (root !== undefined)
-          await rm(root, { recursive: true, force: true });
-      } finally {
-        this.attachmentImportsInFlight -= 1;
-      }
+      this.attachmentImportsInFlight -= 1;
     }
   }
 
@@ -534,6 +551,7 @@ export class RemoteAttachments {
       });
     }
     await writeZipFiles(entries, archive, limits);
+    for (const { absolutePath } of entries) await rm(absolutePath);
     return { entrypoint: validatedEntrypoint, receipts };
   }
 

@@ -15,6 +15,7 @@ import {
   sha256Hex,
 } from "@latex-renderer/shared";
 import { validateAndExtract } from "@latex-renderer/zip-validation";
+import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 
 const identity = { userId: "attachment-user", scopes: ["mcp:render"] as const };
 const origin = "https://attachments.example.test";
@@ -120,7 +121,10 @@ describe("ChatGPT ZIP attachment replay", () => {
     await expect(
       readFile(join(storage, "sources", accepted.id, "source.zip")),
     ).resolves.toEqual(original);
-    await expect(readdir(storage)).resolves.toEqual(["sources"]);
+    await expect(readdir(join(storage, "sources"))).resolves.toEqual([
+      accepted.id,
+    ]);
+    await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
   });
 
   it("verifies reissued bytes against the Source for an existing URL-bound record", async () => {
@@ -180,7 +184,8 @@ describe("ChatGPT ZIP attachment replay", () => {
       status: "unknown",
     });
     expect(database.sources.list()).toEqual([]);
-    await expect(readdir(storage)).resolves.toEqual([]);
+    await expect(readdir(storage)).resolves.toEqual([".zip-intake"]);
+    await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
     const accepted = await importZip(reissuedFile);
     expect(accepted).toMatchObject({ status: "ready", sha256: sha256Hex(original) });
     expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
@@ -249,7 +254,7 @@ describe("ChatGPT ZIP attachment replay", () => {
       code: "SOURCE_FILE_CHANGED",
     });
     expect(database.sources.list()).toEqual([]);
-    await expect(readdir(storage)).resolves.toEqual([]);
+    await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
     await expect(importZip(reissuedFile)).resolves.toMatchObject({
       sha256: sha256Hex(original),
       status: "ready",
@@ -394,7 +399,7 @@ describe("ChatGPT ZIP attachment replay", () => {
         importLoose({ files, paths, entrypoint }),
       ).rejects.toMatchObject({ code });
       expect(database.sources.list()).toEqual([]);
-      await expect(readdir(storage)).resolves.toEqual([]);
+      await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
     },
   );
 
@@ -413,7 +418,7 @@ describe("ChatGPT ZIP attachment replay", () => {
       code: "ATTACHMENT_EXPIRED",
     });
     expect(database.sources.list()).toEqual([]);
-    await expect(readdir(storage)).resolves.toEqual([]);
+    await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
     const accepted = await importLoose(input);
     expect(accepted.entrypoint).toBe(paths[0]);
     expect(accepted.nonUtf8Paths).toEqual([]);

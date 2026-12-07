@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -29,6 +29,7 @@ import {
   readValidatedSourceFile,
   validateSourceFilePath,
   withValidatedSourceFile,
+  withZipIntake,
 } from "@latex-renderer/zip-validation";
 import {
   syncFile,
@@ -120,7 +121,10 @@ export class RendererDrafts {
           400,
         );
       return this.operations().replaceFromRevision(
-        actor, projectId, revisionId, replaceVersion,
+        actor,
+        projectId,
+        revisionId,
+        replaceVersion,
       );
     }
     return revisionId === undefined
@@ -147,10 +151,7 @@ export class RendererDrafts {
     };
   }
 
-  async applyProjectChanges(
-    actor: ProjectActor,
-    input: DraftChangeBatch,
-  ) {
+  async applyProjectChanges(actor: ProjectActor, input: DraftChangeBatch) {
     const drafts = this.operations();
     const draft = drafts.get(actor, input.projectId);
     if (draft === null)
@@ -909,69 +910,89 @@ export class RendererDrafts {
           return replay(timestamp) ?? save(source.id, timestamp);
         });
     }
-    const directory = await mkdtemp(
-      join(this.sources.storageRoot, ".remote-archive-"),
-    );
-    // If another save won while this archive was being prepared, roll back
-    // publication of this archive and return the already committed revision.
-    const alreadySaved = new Error("Draft save already committed");
-    let revision: ProjectRevisionRow | undefined;
-    try {
-      const input = join(directory, "input");
-      await mkdir(input, { mode: 0o700 });
-      const limits = this.sources.zipLimits();
-      let remaining = limits.maxExtractedBytes;
-      for (const [sourceId, files] of groups) {
-        const source = this.sources.resolveOwnedSource(actor.userId, sourceId);
-        const archive = this.sources.sourcePath(source);
-        const info = await stat(archive);
-        if (
-          !info.isFile() ||
-          info.size !== source.size ||
-          (await sha256File(archive)) !== source.sha256
-        )
-          throw new AppError(
-            "SOURCE_CHECKSUM_INVALID",
-            "Source changed after validation",
-            409,
+    const limits = this.sources.zipLimits();
+    // A draft can predate a lower configured file limit. Reserve for the
+    // selected paths until the rebuilt tree has passed the current limits.
+    const footprint = this.sources.archivePublicationFootprint({
+      ...limits,
+      maxFiles: draft.files.length,
+      maxEntries: draft.files.length,
+    });
+    return withZipIntake(
+      this.sources.storageRoot,
+      actor.userId,
+      {
+        ...footprint,
+        requestKey: `draft:${projectId}:${version}`,
+      },
+      async (directory) => {
+        const input = join(directory, "input");
+        await mkdir(input, { mode: 0o700 });
+        let remaining = limits.maxExtractedBytes;
+        for (const [sourceId, files] of groups) {
+          const source = this.sources.resolveOwnedSource(
+            actor.userId,
+            sourceId,
           );
-        remaining -= await extractValidatedSourceFiles(archive, input, files, {
-          ...limits,
-          maxExtractedBytes: remaining,
+          const archive = this.sources.sourcePath(source);
+          const info = await stat(archive);
+          if (
+            !info.isFile() ||
+            info.size !== source.size ||
+            (await sha256File(archive)) !== source.sha256
+          )
+            throw new AppError(
+              "SOURCE_CHECKSUM_INVALID",
+              "Source changed after validation",
+              409,
+            );
+          remaining -= await extractValidatedSourceFiles(
+            archive,
+            input,
+            files,
+            {
+              ...limits,
+              maxExtractedBytes: remaining,
+            },
+          );
+        }
+        const files = await readDirectoryFiles(input, "", {
+          files: 0,
+          bytes: 0,
+          maxFiles: limits.maxFiles,
+          maxBytes: limits.maxExtractedBytes,
+          maxFileBytes: limits.maxFileBytes,
         });
-      }
-      const files = await readDirectoryFiles(input, "", {
-        files: 0,
-        bytes: 0,
-        maxFiles: limits.maxFiles,
-        maxBytes: limits.maxExtractedBytes,
-        maxFileBytes: limits.maxFileBytes,
-      });
-      const archive = join(directory, "source.zip");
-      await writeZipFiles(files, archive, limits);
-      await this.sources.storeReadySourceArchive(
-        actor.userId,
-        archive,
-        draft.files.map(({ path }) => path),
-        {
-          oneOffDownload: false,
-          onReady: (sourceId) => {
-            const timestamp = nowIso();
-            revision = replay(timestamp);
-            if (revision !== undefined) throw alreadySaved;
-            revision = save(sourceId, timestamp);
-          },
-        },
-      );
-      if (revision === undefined)
-        throw new Error("Draft revision did not commit");
-      return revision;
-    } catch (error) {
-      if (error === alreadySaved && revision !== undefined) return revision;
-      throw error;
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
+        // If another save won during preparation, return the committed
+        // revision and roll back publication of this archive.
+        const alreadySaved = new Error("Draft save already committed");
+        let revision: ProjectRevisionRow | undefined;
+        try {
+          const archive = join(directory, "source.zip");
+          await writeZipFiles(files, archive, limits);
+          await this.sources.storeReadySourceArchive(
+            actor.userId,
+            archive,
+            draft.files.map(({ path }) => path),
+            {
+              oneOffDownload: false,
+              onReady: (sourceId) => {
+                const timestamp = nowIso();
+                revision = replay(timestamp);
+                if (revision !== undefined) throw alreadySaved;
+                revision = save(sourceId, timestamp);
+              },
+            },
+          );
+          if (revision === undefined)
+            throw new Error("Draft revision did not commit");
+          return revision;
+        } catch (error) {
+          if (error === alreadySaved && revision !== undefined) return revision;
+          throw error;
+        }
+      },
+    );
   }
 
   private requireDraftVersion(

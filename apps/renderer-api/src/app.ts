@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
+  AppError,
   publicPreviewErrorDetails,
   safeError,
 } from "@latex-renderer/shared";
@@ -39,6 +40,11 @@ export function createRendererApp(
     const language = c.req.header("Accept-Language");
     if (safe.status === 503 && safe.code.startsWith("PREVIEW_"))
       c.header("Retry-After", "2");
+    if (
+      error instanceof AppError &&
+      typeof error.details?.retryAfterSeconds === "number"
+    )
+      c.header("Retry-After", String(error.details.retryAfterSeconds));
     console.error(
       JSON.stringify({
         event: "renderer_api.error",

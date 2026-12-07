@@ -1,13 +1,31 @@
 import fs from "node:fs";
 import filesystem from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { basename } from "node:path";
+import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { Buffer } from "node:buffer";
 
 const [archive, sourceId, jobId, ticket, mode, phase] = process.argv.slice(2);
 const storageRoot = process.env.STORAGE_ROOT;
+const destinationRoot = join(storageRoot, sourceId ? "sources" : "jobs");
+const isDestination = (path) =>
+  path === destinationRoot || path.startsWith(`${destinationRoot}/`);
+if (phase === "split-volume" || phase === "destination-space") {
+  await filesystem.mkdir(destinationRoot, { recursive: true });
+  const { stat, statfs } = filesystem;
+  filesystem.stat = async (path, options) => {
+    const result = await stat(path, options);
+    if (options?.bigint && isDestination(path)) result.dev += 1n;
+    return result;
+  };
+  filesystem.statfs = async (path, options) => {
+    const result = await statfs(path, options);
+    if (phase === "destination-space" && isDestination(path))
+      result.bavail = 0n;
+    return result;
+  };
+}
 const ioError = (at) => {
   const message = `Injected ${at} failure`;
   fs.writeSync(2, `${message}\n`);
@@ -21,6 +39,13 @@ const stop = (at) => {
     fs.writeSync(2, `Stopped at ${at}\n`);
     process.kill(process.pid, "SIGKILL");
   }
+};
+
+const mkdir = filesystem.mkdir;
+filesystem.mkdir = async (path, options) => {
+  const result = await mkdir(path, options);
+  if (isDestination(path)) fail("mkdir");
+  return result;
 };
 
 const createWriteStream = fs.createWriteStream;
@@ -67,12 +92,20 @@ filesystem.open = async (path, flags, permissions) => {
   }
   return handle;
 };
-const rename = filesystem.rename;
-filesystem.rename = async (from, to) => {
-  if (basename(to) !== "source.zip") return rename(from, to);
+const renameSync = fs.renameSync;
+fs.renameSync = (from, to) => {
+  if (basename(to) !== "source.zip") return renameSync(from, to);
+  if (phase === "split-volume" && dirname(from) !== dirname(to))
+    throw Object.assign(new Error("Rename crossed volumes"), { code: "EXDEV" });
   fail("rename");
-  await rename(from, to);
+  renameSync(from, to);
   stop("rename");
+};
+let committed = false;
+const rm = filesystem.rm;
+filesystem.rm = async (path, options) => {
+  if (committed && basename(path) === "work") fail("workspace-removal");
+  return rm(path, options);
 };
 const exec = DatabaseSync.prototype.exec;
 DatabaseSync.prototype.exec = function (sql) {
@@ -88,7 +121,10 @@ DatabaseSync.prototype.exec = function (sql) {
     stop("commit");
   }
   exec.call(this, sql);
-  if (publishing) stop("committed");
+  if (publishing) {
+    committed = true;
+    stop("committed");
+  }
 };
 syncBuiltinESMExports();
 
@@ -130,7 +166,11 @@ try {
       body: bytes,
     },
   );
-  process.stdout.write(String(response.status));
+  process.stdout.write(JSON.stringify({
+    status: response.status,
+    headers: [...response.headers],
+    body: response.body === null ? null : await response.text(),
+  }));
 } finally {
   database.close();
 }

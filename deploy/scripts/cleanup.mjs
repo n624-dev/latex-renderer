@@ -19,6 +19,7 @@ import {
 import { sourceExpirySql, sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
 import { StorageFileMismatchError, verifyStorageFile } from "../../packages/database/dist/storage-file.js";
 import { scrubDeletedProjectContent } from "../../packages/database/dist/project-document-state.js";
+import { reclaimZipIntake } from "../../packages/zip-validation/dist/intake.js";
 import { JobsRepository } from "../../packages/database/dist/repositories/jobs.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import { claimUnprotectedSources, withBackupJobProtection } from "./backup-source-protection.mjs";
@@ -121,6 +122,11 @@ try {
 }
 const [staleJobUploadsRecovered, staleSourceUploadsRecovered] =
   await recoverUploadClaims(now);
+try {
+  await reclaimZipIntake(storageRoot);
+} catch (error) {
+  recordFailure("zip-intake", "workspaces", error);
+}
 const reservationCutoff = new Date(
   Date.now() - positive("UPLOAD_RESERVATION_MINUTES", 30) * 60_000,
 ).toISOString();

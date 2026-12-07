@@ -15,6 +15,12 @@ import { Readable, Transform } from "node:stream";
 import yauzl, { type Entry, type ZipFile } from "yauzl";
 import { AppError } from "@latex-renderer/shared";
 export {
+  reclaimZipIntake,
+  withZipIntake,
+  zipExtractionFootprint,
+  zipIntakeFootprint,
+} from "./intake.js";
+export {
   captureValidatedSourceTree,
   hashValidatedSourceFile,
   verifyValidatedSourceTree,

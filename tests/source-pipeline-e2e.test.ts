@@ -25,6 +25,7 @@ import { defined } from "./helpers/assert-defined.js";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 import { dirname, join } from "node:path";
 import {
   inspectZipCandidates,
@@ -2067,11 +2068,7 @@ Measured sandbox. $x^2+y^2=z^2$
           f.database.raw.prepare("SELECT COUNT(*) AS n FROM sources").get(),
         ).toMatchObject({ n: 0 });
         expect(await readdir(f.storage)).not.toContain("sources");
-        expect(
-          (await readdir(f.storage)).filter((path) =>
-            path.startsWith(".remote-direct-"),
-          ),
-        ).toEqual([]);
+        await expect(zipIntakeWorkspaces(f.storage)).resolves.toEqual([]);
 
         const source = await f.renders.createSource(identity, [
           { path: entrypoint, text: pipelineDocument(1, "\\input{body.tex}") },
@@ -2449,7 +2446,8 @@ Measured sandbox. $x^2+y^2=z^2$
         await expect(readdir(uploadRoot)).rejects.toMatchObject({
           code: "ENOENT",
         });
-        expect(await readdir(f.storage)).toEqual(["sources"]);
+        await expect(readdir(join(f.storage, "sources"))).resolves.toEqual([]);
+        await expect(zipIntakeWorkspaces(f.storage)).resolves.toEqual([]);
         expect(f.database.jobs.countActiveForUser(identity.userId)).toBe(0);
         expect(f.database.jobs.storageUsageForUser(identity.userId)).toBe(0);
       } finally {

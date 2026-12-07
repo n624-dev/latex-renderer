@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ProjectRevisionChangeInput } from "@latex-renderer/contracts";
 import {
@@ -16,6 +16,7 @@ import {
 import {
   validateAndExtract,
   validateSourceFilePath,
+  withZipIntake,
 } from "@latex-renderer/zip-validation";
 import {
   decodeSourceBase64,
@@ -307,39 +308,45 @@ export class RemoteSourceRevisions {
   ): Promise<RemoteSourceSummary> {
     assertSourceWritable(this.database);
     const source = this.sources.resolveOwnedSource(userId, sourceId),
-      root = await mkdtemp(
-        join(this.storageRoot, `.remote-revision-${source.id}-`),
-      );
-    try {
-      await validateAndExtract(
-        this.sources.sourcePath(source),
-        root,
-        this.sources.zipLimits(),
-        "",
-      );
-      await mutation(root);
-      const files = (
-          await readDirectoryFiles(root, "", {
-            files: 0,
-            bytes: 0,
-            maxFiles: this.resourceLimits.maxFileCount,
-            maxBytes: this.resourceLimits.maxExtractedBytes,
-            maxFileBytes: this.resourceLimits.maxUploadBytes,
-          })
-        ).sort((left, right) => left.path.localeCompare(right.path)),
-        paths = files.map((file) => file.path),
-        archiveRoot = await mkdtemp(join(this.storageRoot, ".remote-archive-")),
-        archive = join(archiveRoot, "source.zip");
-      try {
+      limits = this.sources.zipLimits(),
+      footprint = this.sources.archivePublicationFootprint(limits);
+    // The edit can briefly add a file and its parents before the size and
+    // count checks run. The old tree is removed before the second extraction.
+    footprint.inodes += limits.maxDepth;
+    return withZipIntake(
+      this.storageRoot,
+      userId,
+      footprint,
+      async (workspace) => {
+        const root = join(workspace, "original");
+        await validateAndExtract(
+          this.sources.sourcePath(source),
+          root,
+          limits,
+          "",
+        );
+        await mutation(root);
+        const files = (
+            await readDirectoryFiles(root, "", {
+              files: 0,
+              bytes: 0,
+              maxFiles: this.resourceLimits.maxFileCount,
+              maxBytes: this.resourceLimits.maxExtractedBytes,
+              maxFileBytes: this.resourceLimits.maxUploadBytes,
+            })
+          ).sort((left, right) => left.path.localeCompare(right.path)),
+          paths = files.map((file) => file.path),
+          archive = join(workspace, "source.zip");
         assertTexSource(paths);
-        await writeZipFiles(files, archive, this.sources.zipLimits());
+        await writeZipFiles(files, archive, limits);
+        await rm(root, { recursive: true, force: true });
         // A mutation can introduce case- or Unicode-colliding paths even
         // though each path passed validation on its own. Validate the exact
         // archive the worker will consume before making the Source ready.
         const verified = await validateAndExtract(
           archive,
-          join(archiveRoot, "inspection"),
-          this.sources.zipLimits(),
+          join(workspace, "inspection"),
+          limits,
           "",
         );
         const revision = await this.sources.storeReadySourceArchive(
@@ -352,11 +359,7 @@ export class RemoteSourceRevisions {
           },
         );
         return summarizeSource(this.database, revision, source.id);
-      } finally {
-        await rm(archiveRoot, { recursive: true, force: true });
-      }
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+      },
+    );
   }
 }
