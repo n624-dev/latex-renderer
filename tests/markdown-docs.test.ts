@@ -216,9 +216,10 @@ describe("Markdown public documentation", () => {
       href: null,
     },
     {
+      // CommonMark excludes only ASCII spaces and controls from a destination.
       label: "Unicode whitespace after the destination",
       markdown: `[docs](/docs/${"\u2000".repeat(128)})`,
-      href: "/docs/",
+      href: `/docs/${"%E2%80%80".repeat(128)}`,
     },
   ])(
     "renders $label through the actual documentation renderer",
