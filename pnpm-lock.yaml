@@ -75,8 +75,8 @@ importers:
         specifier: ^10.15.0
         version: 10.15.0(supports-color@10.2.2)
       jose:
-        specifier: ^6.2.18
-        version: 6.2.18
+        specifier: ^6.2.19
+        version: 6.2.19
       playwright:
         specifier: 1.65.1
         version: 1.65.1
@@ -115,7 +115,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.22)
+        version: 2.1.11(hono@4.13.23)
       '@latex-renderer/auth':
         specifier: workspace:*
         version: link:../../packages/auth
@@ -138,8 +138,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/zip-validation
       hono:
-        specifier: ^4.13.22
-        version: 4.13.22
+        specifier: ^4.13.23
+        version: 4.13.23
       yazl:
         specifier: ^3.3.1
         version: 3.3.1
@@ -188,7 +188,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.22)
+        version: 2.1.11(hono@4.13.23)
       '@latex-renderer/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -199,11 +199,11 @@ importers:
         specifier: 4.0.3
         version: 4.0.3
       hono:
-        specifier: ^4.13.22
-        version: 4.13.22
+        specifier: ^4.13.23
+        version: 4.13.23
       marked:
-        specifier: 18.3.0
-        version: 18.3.0
+        specifier: 18.4.0
+        version: 18.4.0
     devDependencies:
       '@codemirror/autocomplete':
         specifier: 6.20.4
@@ -260,8 +260,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/gateway-core
       hono:
-        specifier: ^4.13.22
-        version: 4.13.22
+        specifier: ^4.13.23
+        version: 4.13.23
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -270,7 +270,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.22)
+        version: 2.1.11(hono@4.13.23)
       '@latex-renderer/auth':
         specifier: workspace:*
         version: link:../../packages/auth
@@ -293,8 +293,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/zip-validation
       hono:
-        specifier: ^4.13.22
-        version: 4.13.22
+        specifier: ^4.13.23
+        version: 4.13.23
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -325,7 +325,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.22)
+        version: 2.1.11(hono@4.13.23)
       '@latex-renderer/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -333,8 +333,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
       ws:
-        specifier: 8.23.0
-        version: 8.23.0
+        specifier: 8.23.1
+        version: 8.23.1
     devDependencies:
       '@types/ws':
         specifier: ^8.18.1
@@ -344,7 +344,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.22)
+        version: 2.1.11(hono@4.13.23)
       '@latex-renderer/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -355,11 +355,11 @@ importers:
         specifier: ^2.4.0
         version: 2.4.0
       jose:
-        specifier: ^6.2.18
-        version: 6.2.18
+        specifier: ^6.2.19
+        version: 6.2.19
       ws:
-        specifier: 8.23.0
-        version: 8.23.0
+        specifier: 8.23.1
+        version: 8.23.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -381,7 +381,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.22)
+        version: 2.1.11(hono@4.13.23)
       '@latex-renderer/auth':
         specifier: workspace:*
         version: link:../../packages/auth
@@ -401,8 +401,8 @@ importers:
         specifier: ^2.4.0
         version: 2.4.0
       hono:
-        specifier: ^4.13.22
-        version: 4.13.22
+        specifier: ^4.13.23
+        version: 4.13.23
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -411,7 +411,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.22)
+        version: 2.1.11(hono@4.13.23)
       '@latex-renderer/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -428,8 +428,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/zip-validation
       hono:
-        specifier: ^4.13.22
-        version: 4.13.22
+        specifier: ^4.13.23
+        version: 4.13.23
 
   apps/renderer-worker:
     dependencies:
@@ -456,7 +456,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.22)
+        version: 2.1.11(hono@4.13.23)
       '@latex-renderer/gateway-core':
         specifier: workspace:*
         version: link:../../packages/gateway-core
@@ -464,8 +464,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
       hono:
-        specifier: ^4.13.22
-        version: 4.13.22
+        specifier: ^4.13.23
+        version: 4.13.23
 
   packages/api-client:
     dependencies:
@@ -491,8 +491,8 @@ importers:
         specifier: workspace:*
         version: link:../shared
       jose:
-        specifier: ^6.2.18
-        version: 6.2.18
+        specifier: ^6.2.19
+        version: 6.2.19
 
   packages/client-core:
     dependencies:
@@ -631,8 +631,8 @@ importers:
         specifier: workspace:*
         version: link:../shared
       jose:
-        specifier: ^6.2.18
-        version: 6.2.18
+        specifier: ^6.2.19
+        version: 6.2.19
 
   packages/zip-validation:
     dependencies:
@@ -1931,8 +1931,8 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hono@4.13.22:
-    resolution: {integrity: sha512-wncKd5/40Pj8grx0RZ2fgNIicFEmVFwIHT5UFLTnphR8I6AQWFf9c2JoM6ZJ9g8y4pMzg3sNlCVNe0m2Yclg0Q==}
+  hono@4.13.23:
+    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
     engines: {node: '>=16.9.0'}
 
   hookified@1.15.1:
@@ -1972,8 +1972,8 @@ packages:
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
 
-  jose@6.2.18:
-    resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
+  jose@6.2.19:
+    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
 
   js-yaml@3.15.2:
     resolution: {integrity: sha512-6EuL879VkRA+1Cz578mKMiKvjPNEuk6+r1JaFzoSWejZmtf7xWbIyw1e3KkxlkzTIt9Taw6JBhEppG7utc1P+w==}
@@ -2084,8 +2084,8 @@ packages:
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
 
-  marked@18.3.0:
-    resolution: {integrity: sha512-ed8zmPXlBb3UfGXN5iHMQyMhFpdqLgoV5umUXx/Q1R+FW3q8VpqpyoKUwlENL9appo2UMvNLURDVaT3AMOryGA==}
+  marked@18.4.0:
+    resolution: {integrity: sha512-evbvoaiBPFO2lk2kSkIbrwjPMuX/HjKyefPdZbtwccsJWY91xlLF/SzB5hRsAOwStztmKC09i+IGsUcTYMt//A==}
     engines: {node: '>= 20'}
     hasBin: true
 
@@ -2471,8 +2471,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -2716,9 +2716,9 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
-  '@hono/node-server@2.1.11(hono@4.13.22)':
+  '@hono/node-server@2.1.11(hono@4.13.23)':
     dependencies:
-      hono: 4.13.22
+      hono: 4.13.23
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -3640,7 +3640,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hono@4.13.22: {}
+  hono@4.13.23: {}
 
   hookified@1.15.1: {}
 
@@ -3669,7 +3669,7 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  jose@6.2.18: {}
+  jose@6.2.19: {}
 
   js-yaml@3.15.2(patch_hash=d340e337f72801215a8dd2daf6d3b8c8dbaa4d41b74cfe7b648789475f3db592):
     dependencies:
@@ -3752,7 +3752,7 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  marked@18.3.0: {}
+  marked@18.4.0: {}
 
   math-intrinsics@1.1.0: {}
 
@@ -4097,7 +4097,7 @@ snapshots:
 
   ws@8.21.0: {}
 
-  ws@8.23.0: {}
+  ws@8.23.1: {}
 
   xmlchars@2.2.0: {}
 

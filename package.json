@@ -46,7 +46,7 @@
     "ajv-formats": "3.0.1",
     "esbuild": "0.28.2",
     "eslint": "^10.15.0",
-    "jose": "^6.2.18",
+    "jose": "^6.2.19",
     "playwright": "1.65.1",
     "prettier": "^3.10.1",
     "tsx": "^4.23.15",

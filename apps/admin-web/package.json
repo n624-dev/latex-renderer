@@ -22,8 +22,8 @@
     "@latex-renderer/contracts": "workspace:*",
     "@latex-renderer/shared": "workspace:*",
     "gray-matter": "4.0.3",
-    "hono": "^4.13.22",
-    "marked": "18.3.0"
+    "hono": "^4.13.23",
+    "marked": "18.4.0"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "6.20.4",
