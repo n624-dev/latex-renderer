@@ -17,7 +17,9 @@ import {
 } from "../packages/contracts/src/index.js";
 import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import {
+  ProjectOperations,
   RendererDatabase,
+  SecurityRepository,
   artifactStoragePath,
 } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
@@ -29,7 +31,7 @@ import {
   gatewayRoute,
   proxyGatewayJson,
 } from "../packages/gateway-core/src/index.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import legacyManifestSchema from "./fixtures/legacy-local-mcp-render-manifest.schema.json" with { type: "json" };
 import { responseContract } from "./helpers/openapi-response.js";
 
@@ -204,6 +206,7 @@ async function fixture(withStorage = true) {
     return row;
   }
   return {
+    app,
     database,
     environmentRoot,
     rendererVersion,
@@ -219,6 +222,180 @@ async function fixture(withStorage = true) {
 }
 
 describe("Local MCP parity Internal API routes", () => {
+  it("replays accepted Draft edits at capacity and reclaims expired replies after rollback", async () => {
+    const f = await fixture();
+    const owner = { type: "user", id: "user_local", userId: "user_local" };
+    const project = new ProjectOperations(f.database).create(
+      owner,
+      "Draft reply storage",
+    );
+    const path = `/projects/${project.id}/draft`;
+    const post = (suffix: string, payload: object) =>
+      f.request(f.author.token, "POST", path + suffix, payload);
+    expect((await post("/open", {})).status).toBe(200);
+
+    const limits = {
+      replyBytes: 16_384,
+      userBytes: 4_096,
+      totalBytes: 16_384,
+    };
+    const records = new SecurityRepository(f.database.raw, limits);
+    const write = vi
+      .spyOn(f.database.security, "insertIdempotency")
+      .mockImplementation((input) => records.insertIdempotency(input));
+    const capacity = vi
+      .spyOn(f.database.security, "hasDraftReplyCapacity")
+      .mockImplementation((...args) => records.hasDraftReplyCapacity(...args));
+    const reclaim = vi
+      .spyOn(f.database.security, "makeDraftReplyRoom")
+      .mockImplementation((...args) => records.makeDraftReplyRoom(...args));
+    const reserve = vi.spyOn(f.database.sources, "insertReserved");
+    const read = vi.spyOn(f.database.sources, "getOwnedReady");
+    try {
+      const edit = {
+        version: 1,
+        idempotencyKey: "draft-settings-reply",
+        files: [],
+      };
+      const accepted = await post("/changes", edit);
+      expect(accepted.status).toBe(200);
+      const original: unknown = await accepted.json();
+      const sourceUsage = f.database.sources.storageUsageForUser(owner.userId);
+      const next = { version: 2, idempotencyKey: "draft-next-reply" };
+      for (const files of [[], [{ path: "main.tex", text: "Draft notes" }]]) {
+        const result = await post("/changes", { ...next, files });
+        expect(result.status).toBe(429);
+        expect(await result.json()).toMatchObject({
+          error: { code: "DRAFT_REPLY_STORAGE_QUOTA" },
+        });
+      }
+      expect(read).not.toHaveBeenCalled();
+      expect(reserve).not.toHaveBeenCalled();
+      expect(f.database.sources.storageUsageForUser(owner.userId)).toBe(
+        sourceUsage,
+      );
+      expect(f.database.drafts.getOwned(project.id, owner.userId)).toMatchObject({
+        version: 2,
+      });
+      expect(await (await post("/changes", edit)).json()).toEqual(original);
+      expect(
+        f.database.raw
+          .prepare(
+            "SELECT actor_type, draft_owner_user_id, draft_retained_bytes FROM idempotency_records",
+          )
+          .all(),
+      ).toEqual([
+        {
+          actor_type: "api_key",
+          draft_owner_user_id: owner.userId,
+          draft_retained_bytes: 4_096,
+        },
+      ]);
+
+      // Leave room for the preliminary charge alongside the expired receipt.
+      limits.userBytes = 8_192;
+      f.database.raw
+        .prepare("UPDATE idempotency_records SET expires_at=? WHERE key_hash=?")
+        .run("2000-01-01T00:00:00.000Z", sha256Hex(edit.idempotencyKey));
+      const draftBefore = f.database.drafts.snapshotOwned(
+        project.id,
+        owner.userId,
+      );
+      // The serialized reply exceeds the user budget even after reclamation.
+      const files = Array.from({ length: 30 }, (_, index) => ({
+        path: `chapters/${"supplement-".repeat(10)}${index}.tex`,
+        text: "Supplementary notes",
+      }));
+      const result = await post("/changes", { ...next, files });
+      expect(result.status).toBe(429);
+      expect(await result.json()).toMatchObject({
+        error: { code: "DRAFT_REPLY_STORAGE_QUOTA" },
+      });
+      expect(capacity).toHaveLastReturnedWith(true);
+      expect(reserve).toHaveBeenCalledTimes(1);
+      expect(f.database.sources.storageUsageForUser(owner.userId)).toBe(
+        sourceUsage,
+      );
+      expect(f.database.drafts.snapshotOwned(project.id, owner.userId)).toEqual(
+        draftBefore,
+      );
+      expect(
+        f.database.raw.prepare("SELECT key_hash FROM idempotency_records").all(),
+      ).toEqual([]);
+    } finally {
+      read.mockRestore();
+      reserve.mockRestore();
+      reclaim.mockRestore();
+      capacity.mockRestore();
+      write.mockRestore();
+    }
+  });
+
+  it("forwards a large accepted Draft reply and its replay through the gateway", async () => {
+    const f = await fixture();
+    const owner = { type: "user", id: "user_local", userId: "user_local" };
+    const project = new ProjectOperations(f.database).create(
+      owner,
+      "Research collection",
+    );
+    const path = `/projects/${project.id}/draft`;
+    expect(
+      (await f.request(f.author.token, "POST", path + "/open", {})).status,
+    ).toBe(200);
+    const title = '研究資料 "参考" '.repeat(11).trimEnd();
+    const directory = Array.from({ length: 9 }, () => title).join("/");
+    const files = Array.from({ length: 200 }, (_, index) => ({
+      path: `${directory}/${title} ${index}.tex`,
+      remove: true,
+    }));
+    f.database.transaction(() => {
+      for (const file of files)
+        f.database.drafts.putFile(project.id, {
+          path: file.path,
+          source_id: sourceId,
+          source_path: file.path,
+        });
+    });
+
+    const body = JSON.stringify({
+      version: 1,
+      idempotencyKey: "draft-collection-edit",
+      files,
+    });
+    const call = () =>
+      proxyGatewayJson({
+        request: new Request(
+          `https://renderer.example.test/api/v1${path}/changes`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${f.author.token}`,
+              "Content-Type": "application/json",
+              "Content-Length": String(Buffer.byteLength(body)),
+            },
+            body,
+          },
+        ),
+        upstreamPath: `/internal/v1${path}/changes`,
+        requestId: "draft-collection-edit",
+        fetchUpstream: (url, init) => Promise.resolve(f.app.request(url, init)),
+      });
+    const accepted = await call();
+    expect(accepted.status).toBe(200);
+    const reply = await accepted.text();
+    expect(Buffer.byteLength(reply)).toBeGreaterThan(1024 ** 2);
+    expect(JSON.parse(reply) as unknown).toMatchObject({
+      baseVersion: 1,
+      version: 2,
+    });
+    const replay = await call();
+    expect(replay.status).toBe(200);
+    expect(await replay.text()).toBe(reply);
+    expect(f.database.drafts.getOwned(project.id, owner.userId)).toMatchObject({
+      version: 2,
+    });
+  });
+
   it("reports Local MCP operations and preview limits for the authenticated key", async () => {
     const f = await fixture();
     const get = async (token: string, prefer?: string): Promise<unknown> =>

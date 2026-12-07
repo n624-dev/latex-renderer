@@ -346,7 +346,8 @@ never recorded.
 
 After the backup, restore test and migration preflight, stop the cleanup timer
 and any active cleanup service before deploying the application and cleanup
-together. Verify migration 045 is applied, restart the timer, and run
+together. After startup, verify that migration 045 is recorded and that the
+highest schema version matches the release. Then restart the timer and run
 `latex-renderer-cleanup.service` to reconcile in-flight deletions during the
 upgrade. Check the cleanup log for archive verification failures.
 
@@ -361,8 +362,21 @@ Clears stored PDF source-map path lists larger than 32 KiB before render
 admission resumes. PDFs, map checksums, and path lists within the limit are
 preserved. Scheduled cleanup uses a partial index for oversized lists.
 
-Verify schema 46 after deploying the application and cleanup together.
+Verify that migration 046 is recorded after deploying the application and cleanup together.
 Downgrading requires the matching pre-upgrade database and storage recovery point.
+
+## Migration 047: Draft reply storage limits
+
+Adds owner and retained-byte accounting to Draft edit receipts. Existing
+receipts count toward the global limit, and receipts whose owners can be
+identified also count toward the per-user limit. New replies are subject to a
+3 MiB size limit and retained storage limits of 32 MiB per user and
+128 MiB per database. Indexed cleanup reclaims expired Draft replies.
+
+Deploy the application and scheduled cleanup together after the backup, restore
+test and migration preflight. Verify schema 47 after startup. Keep
+`rollbackCompatible` set to `false`. Restore the pre-migration backup to
+downgrade.
 
 ## Migration 022: PDF-bound preview requests
 

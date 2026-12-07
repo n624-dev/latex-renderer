@@ -40,6 +40,9 @@
       "@latex-renderer/contracts/authoring-guide": [
         "./packages/contracts/src/authoring-guide.ts"
       ],
+      "@latex-renderer/contracts/draft-replies": [
+        "./packages/contracts/src/draft-replies.ts"
+      ],
       "@latex-renderer/contracts/renderer-mcp-definitions": [
         "./packages/contracts/src/renderer-mcp-definitions.ts"
       ],

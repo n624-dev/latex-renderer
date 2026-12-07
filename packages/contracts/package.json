@@ -15,6 +15,10 @@
       "types": "./dist/authoring-guide.d.ts",
       "import": "./dist/authoring-guide.js"
     },
+    "./draft-replies": {
+      "types": "./dist/draft-replies.d.ts",
+      "import": "./dist/draft-replies.js"
+    },
     "./renderer-mcp-definitions": {
       "types": "./dist/renderer-mcp-definitions.d.ts",
       "import": "./dist/renderer-mcp-definitions.js"

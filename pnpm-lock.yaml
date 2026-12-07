@@ -524,7 +524,11 @@ importers:
         specifier: workspace:*
         version: link:../zip-validation
 
-  packages/gateway-core: {}
+  packages/gateway-core:
+    dependencies:
+      '@latex-renderer/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/log-parser:
     dependencies:

@@ -1371,8 +1371,12 @@ describe("numbered SQL application lifecycle", () => {
         native_attachment: 0,
       });
       expect(
-        db.prepare("SELECT version FROM schema_migrations WHERE version IN (37, 38) ORDER BY version").all(),
-      ).toEqual([{ version: 37 }, { version: 38 }]);
+        db
+          .prepare(
+            "SELECT version FROM schema_migrations WHERE version IN (37, 38, 47) ORDER BY version",
+          )
+          .all(),
+      ).toEqual([{ version: 37 }, { version: 38 }, { version: 47 }]);
       const indexNames = db.prepare("PRAGMA index_list(idempotency_records)")
         .all()
         .map(({ name }) => name);
@@ -1380,6 +1384,9 @@ describe("numbered SQL application lifecycle", () => {
         "idx_idempotency_remote_render_created_at",
         "idx_idempotency_other_expires_at",
         "idx_idempotency_resource_id",
+        "idx_idempotency_draft_storage",
+        "idx_draft_reply_expiry",
+        "idx_draft_reply_owner_expiry",
       ]));
     },
   );

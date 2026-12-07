@@ -2623,6 +2623,14 @@ describe("Remote MCP HTTP server", () => {
     expect(replay.result.structuredContent).toEqual(
       first.result.structuredContent,
     );
+    expect(
+      f.database.raw
+        .prepare(
+          `SELECT draft_owner_user_id AS owner, draft_retained_bytes AS bytes
+       FROM idempotency_records WHERE operation='remote_mcp.apply_project_changes'`,
+        )
+        .all(),
+    ).toEqual([{ owner: identity.userId, bytes: 4_096 }]);
     const stale = await call(4, "open_project_draft", {
       revisionId: base.id,
       replaceVersion: 1,

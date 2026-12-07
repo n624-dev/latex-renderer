@@ -1,3 +1,5 @@
+import { maxDraftReplyBytes } from "@latex-renderer/contracts/draft-replies";
+
 const MAX_JSON_BYTES = 1024;
 const MAX_REQUIREMENTS_JSON_BYTES = 64 * 1024;
 const MAX_PROJECT_JSON_BYTES = 4096;
@@ -33,13 +35,14 @@ export async function proxyGatewayJson(input: {
 }): Promise<Response> {
   const bodyRequired = input.bodyRequired !== false;
   const pdfReviews = input.upstreamPath.endsWith("/pdf-reviews");
+  const draftEdit = input.upstreamPath.endsWith("/draft/changes");
   const sourceZip = !bodyRequired && input.upstreamPath.endsWith("/source.zip");
   const sourceDownload = !bodyRequired && input.upstreamPath.startsWith("/internal/v1/sources/downloads/");
   const sourceFile = sourceDownload && input.upstreamPath.endsWith("/file");
   const downloadType = sourceFile
     ? "application/octet-stream"
     : sourceZip || sourceDownload ? "application/zip" : undefined;
-  const maxJsonBytes = input.upstreamPath.endsWith("/draft/changes")
+  const maxJsonBytes = draftEdit
     ? MAX_DRAFT_EDIT_JSON_BYTES
     : pdfReviews || input.upstreamPath.endsWith("/document-state/conditions")
       ? MAX_PROJECT_STATE_JSON_BYTES
@@ -191,6 +194,8 @@ export async function proxyGatewayJson(input: {
       maxBytes: pdfReviews && input.request.method === "GET"
         ? MAX_PDF_REVIEWS_RESPONSE_BYTES
         : MAX_RESPONSE_BYTES,
+      // A successful Draft edit returns the reply within its own size limit.
+      ...(draftEdit ? { okMaxBytes: maxDraftReplyBytes } : {}),
     });
   } catch (error) {
     if (timeout?.aborted && signal.reason === timeout.reason)
@@ -201,11 +206,12 @@ export async function proxyGatewayJson(input: {
 
 async function gatewayUpstreamResponse(
   response: Response,
-  { downloadType, sourceZip, sourceDownload, maxBytes }: {
+  { downloadType, sourceZip, sourceDownload, maxBytes, okMaxBytes }: {
     downloadType: string | undefined;
     sourceZip: boolean;
     sourceDownload: boolean;
     maxBytes: number;
+    okMaxBytes?: number;
   },
 ): Promise<Response> {
   if (response.status >= 300 && response.status < 400)
@@ -245,7 +251,10 @@ async function gatewayUpstreamResponse(
     headers.set("X-Content-Type-Options", "nosniff");
     return new Response(response.body, { status: 200, headers });
   }
-  const responseBody = await readLimited(response.body, maxBytes);
+  const responseBody = await readLimited(
+    response.body,
+    response.ok && okMaxBytes !== undefined ? okMaxBytes : maxBytes,
+  );
   if (mediaType(response.headers.get("Content-Type")) !== "application/json")
     return errorResponse(
       "UPSTREAM_RESPONSE_INVALID",

@@ -641,7 +641,9 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     post:
       summary: Apply an idempotent batch to the exact draft version
-      description: Requires the render:draft:write scope. Use the same idempotencyKey and body after an interrupted response.
+      description: >-
+        Requires the render:draft:write scope. For 24 hours after acceptance, use the same
+        idempotencyKey and body to replay the stored reply, even when reply storage is full.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
@@ -699,6 +701,25 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
+        "422":
+          description: DRAFT_REPLY_TOO_LARGE when the serialized reply exceeds 3 MiB.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: >-
+            DRAFT_REPLY_STORAGE_QUOTA when storing a new reply would exceed the 32 MiB
+            per-user or 128 MiB database-wide quota for retained Draft replies.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: >-
+            DRAFT_REPLY_STORAGE_RETRY when expired Draft replies are still being
+            reclaimed to make room. Retry the request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/draft/preview:
     parameters:

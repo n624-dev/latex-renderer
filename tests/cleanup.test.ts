@@ -46,6 +46,66 @@ afterEach(async () => {
 });
 
 describe("scheduled cleanup", () => {
+  it("releases storage for expired Draft replies and retains active replies", async () => {
+    const root = await mkdtemp(join(tmpdir(), "latex-cleanup-draft-replies-"));
+    roots.push(root);
+    const databasePath = join(root, "renderer.sqlite3");
+    const storageRoot = join(root, "storage");
+    await mkdir(storageRoot);
+    const database = new RendererDatabase(databasePath);
+    try {
+      database.migrate();
+      const record = {
+        actorType: "oauth",
+        actorId: "user_editor",
+        draftOwnerUserId: "user_editor",
+        operation: "remote_mcp.apply_project_changes",
+        requestHash: "request-hash",
+        resourceId: "2",
+        responseCode: 202,
+        responseJson: '{"version":2}',
+      };
+      database.transaction(() => {
+        database.security.insertIdempotency({
+          ...record,
+          keyHash: "expired",
+          createdAt: "2000-01-01T00:00:00.000Z",
+          expiresAt: "2000-01-02T00:00:00.000Z",
+        });
+        database.security.insertIdempotency({
+          ...record,
+          keyHash: "active",
+          createdAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        });
+      });
+      const retained = () =>
+        database.raw
+          .prepare(
+            "SELECT key_hash AS key, draft_retained_bytes AS bytes FROM idempotency_records ORDER BY key_hash",
+          )
+          .all();
+      expect(retained()).toEqual([
+        { key: "active", bytes: 4_096 },
+        { key: "expired", bytes: 4_096 },
+      ]);
+      await execFileAsync(
+        process.execPath,
+        [join(process.cwd(), "deploy/scripts/cleanup.mjs")],
+        {
+          env: {
+            ...process.env,
+            DATABASE_PATH: databasePath,
+            STORAGE_ROOT: storageRoot,
+          },
+        },
+      );
+      expect(retained()).toEqual([{ key: "active", bytes: 4_096 }]);
+    } finally {
+      database.close();
+    }
+  });
+
   it("leaves expired Job artifacts intact when the schema upgrade is pending", async () => {
     const f = await cleanupBacklogFixture(1);
     try {

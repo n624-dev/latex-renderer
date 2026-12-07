@@ -8,9 +8,15 @@ import { AppError, sha256Hex } from "@latex-renderer/shared";
 
 type RequestActor = Pick<ProjectActor, "type" | "id">;
 
-export function draftOperationActor(actor: ProjectActor): RequestActor {
+export function draftOperationActor(
+  actor: ProjectActor,
+): Pick<ProjectActor, "type" | "id" | "userId"> {
   return actor.jobReader?.kind === "api-key"
-    ? { type: "api_key", id: actor.jobReader.credentialOwnerId }
+    ? {
+        type: "api_key",
+        id: actor.jobReader.credentialOwnerId,
+        userId: actor.userId,
+      }
     : actor;
 }
 
@@ -31,6 +37,16 @@ export type OperationRequest = {
     | "remote_mcp.import_staged_source_attachment_encoding";
 };
 
+export function operationRequest(
+  operation: OperationRequest["operation"],
+  key: string,
+  input: object,
+): OperationRequest;
+export function operationRequest(
+  operation: OperationRequest["operation"],
+  key: string | undefined,
+  input: object,
+): OperationRequest | undefined;
 export function operationRequest(
   operation: OperationRequest["operation"],
   key: string | undefined,
@@ -111,7 +127,7 @@ export function findOperationRequestRecord(
 
 export function recordOperationRequest(
   database: RendererDatabase,
-  actor: RequestActor,
+  actor: RequestActor & Partial<Pick<ProjectActor, "userId">>,
   request: OperationRequest | undefined,
   resourceId: string,
   timestamp: string,
@@ -125,6 +141,7 @@ export function recordOperationRequest(
     resourceId,
     responseCode: 202,
     responseJson: response === undefined ? null : JSON.stringify(response),
+    draftOwnerUserId: actor.userId,
     createdAt: timestamp,
     expiresAt: idempotencyStorageDeadline(request.operation, timestamp),
   });

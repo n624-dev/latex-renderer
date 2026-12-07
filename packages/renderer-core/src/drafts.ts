@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
+  DraftReplyQuotaError,
   ProjectDocumentState,
   ProjectDraftOperations,
   ProjectOperations,
@@ -191,10 +192,23 @@ export class RendererDrafts {
         ? result(Number(accepted.resourceId))
         : draftChangeResultSchema.parse(JSON.parse(accepted.responseJson));
     };
-    const replay = replayResult(nowIso());
+    const timestamp = nowIso();
+    const replay = replayResult(timestamp);
     if (replay !== undefined) return replay;
     if (draft.version !== input.version)
       throw draftVersionConflict(draft.version);
+    const replyKey = {
+      ownerUserId: actor.userId,
+      actorType: requestActor.type,
+      actorId: requestActor.id,
+      keyHash: request.keyHash,
+    };
+    if (!this.database.security.hasDraftReplyCapacity(replyKey, timestamp)) {
+      const quotaError = this.database.transaction(() =>
+        this.database.security.makeDraftReplyRoom(replyKey, nowIso()),
+      );
+      if (quotaError) throw quotaError;
+    }
     const limits = directSourceLimits(this.sources.resourceLimits);
     const names = new Set<string>(),
       files: { path: string; bytes: Buffer }[] = [];
@@ -325,10 +339,10 @@ export class RendererDrafts {
       );
       return response;
     };
-    if (files.length === 0) return this.database.transaction(() => apply(""));
-    const archive = await zipFiles(files, this.sources.zipLimits());
     let accepted: ReturnType<typeof apply> | undefined;
     try {
+      if (files.length === 0) return this.database.transaction(() => apply(""));
+      const archive = await zipFiles(files, this.sources.zipLimits());
       await this.sources.storeReadySource(
         actor.userId,
         archive,
@@ -342,6 +356,17 @@ export class RendererDrafts {
       );
     } catch (error) {
       if (error instanceof DraftEditReplayed) return error.result;
+      // Keep reclamation progress when the edit transaction had to roll back.
+      if (error instanceof DraftReplyQuotaError) {
+        const quotaError = this.database.transaction(() =>
+          this.database.security.makeDraftReplyRoom(
+            replyKey,
+            nowIso(),
+            error.replyBytes,
+          ),
+        );
+        throw quotaError ?? new DraftReplyQuotaError(error.replyBytes, true);
+      }
       throw error;
     }
     if (accepted === undefined) throw new Error("Draft changes did not commit");

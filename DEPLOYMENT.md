@@ -29,8 +29,10 @@ Migration 043 records Project final-version selections and their verified artifa
 Migration 044 records Admin retention settings and Draft retention policy revisions at Job admission.
 Migration 045 preserves the later Source deadline at render admission and repairs previously shortened deadlines.
 Migration 046 clears oversized Draft PDF source-map path lists before they count toward storage quota and adds a cleanup index.
+Migration 047 adds retained storage accounting and expiry indexes for Draft
+replies.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 46 after
+application services and scheduled cleanup together. Verify schema 47 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
@@ -43,8 +45,9 @@ startup. See the migration notes for
 [042](MIGRATIONS.md#migration-042-legacy-source-origin),
 [043](MIGRATIONS.md#migration-043-project-final-versions),
 [044](MIGRATIONS.md#migration-044-admin-retention-overrides),
-[045](MIGRATIONS.md#migration-045-source-retention-deadline), and
-[046](MIGRATIONS.md#migration-046-pdf-source-map-path-limit).
+[045](MIGRATIONS.md#migration-045-source-retention-deadline),
+[046](MIGRATIONS.md#migration-046-pdf-source-map-path-limit), and
+[047](MIGRATIONS.md#migration-047-draft-reply-storage-limits).
 
 Render manifests record up to 100 input file hashes in path order, with a
 32 KiB limit on serialized input metadata. These bytes count toward the account

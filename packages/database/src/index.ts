@@ -49,7 +49,11 @@ import {
 } from "./migrations.js";
 import { notifyWorkerAfterCommit } from "../../../deploy/scripts/worker-demand.mjs";
 export * from "./operation-requests.js";
-export { draftRequestOperation } from "./repositories/security.js";
+export {
+  DraftReplyQuotaError,
+  SecurityRepository,
+  draftRequestOperation,
+} from "./repositories/security.js";
 export { ProjectOperations, type ProjectActor } from "./project-operations.js";
 export { ProjectDraftOperations, type DraftUpdate } from "./project-drafts.js";
 export {
