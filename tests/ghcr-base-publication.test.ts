@@ -27,6 +27,7 @@ import {
   releasedAdvisoryDigest,
   releasedAdvisoryIndex,
   stageBase,
+  uploadBase,
   verifyBaseConfig,
   verifyPeriodTag,
   type Architecture,
@@ -1123,16 +1124,17 @@ fs.writeFileSync(path.join(target,'manifest.json'),process.env.FIXTURE_MODE==='b
           { mode: 0o700 },
         );
         const trace = join(root, "trace");
+        const transferDirectory = join(root, "transfer");
         writeFileSync(trace, "");
         const staged = stageBase(
           "fixture-base",
           "arm64",
           pin,
           "",
-          false,
           fixture().registry,
           {
             temporaryRoot: root,
+            transferDirectory,
             space: () => Promise.resolve({ bavail: 12 * 1024 ** 3, bsize: 1 }),
             run: (program, args) =>
               execFileSync(join(bin, program), args, {
@@ -1165,12 +1167,56 @@ fs.writeFileSync(path.join(target,'manifest.json'),process.env.FIXTURE_MODE==='b
               } as Record<string, string>
             )[mode],
           );
+        expect(readdirSync(root).includes("transfer")).toBe(mode === "success");
         expect(
           readdirSync(root).filter((name) => name.startsWith("base-transfer-")),
         ).toEqual([]);
         const commands = readFileSync(trace, "utf8");
         expect(commands).not.toContain("docker://");
         if (mode === "peak-blocked") expect(commands).toBe("");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+    it("checks the receipt before uploading the exact validated layout by digest", async () => {
+      const root = mkdtempSync(join(tmpdir(), "base-upload-fixture-"));
+      try {
+        const published = fixture();
+        const staged = receipt(
+          "arm64",
+          "application/vnd.docker.distribution.manifest.v2+json",
+        );
+        const bytes = JSON.stringify({
+          schemaVersion: 2,
+          mediaType: staged.manifest.mediaType,
+          config: { digest: staged.imageId },
+        });
+        published.documents.set(staged.manifest.digest, bytes);
+        const manifest = join(root, "manifest.json");
+        const run = vi.fn<(program: string, args: string[]) => void>();
+
+        writeFileSync(manifest, bytes + "\n");
+        await expect(
+          uploadBase(root, staged, "arm64", pin, published.registry, run),
+        ).rejects.toThrow("manifest does not match receipt");
+        expect(run).not.toHaveBeenCalled();
+
+        writeFileSync(manifest, bytes);
+        await expect(
+          uploadBase(root, staged, "arm64", pin, published.registry, run),
+        ).resolves.toBeUndefined();
+        expect(run).toHaveBeenCalledTimes(1);
+        expect(run.mock.lastCall?.slice(0, 2)).toEqual([
+          "skopeo",
+          [
+            "copy",
+            "--retry-times",
+            "3",
+            "--preserve-digests",
+            `dir:${root}`,
+            `docker://ghcr.io/n624-dev/latex-renderer-texlive@${staged.manifest.digest}`,
+          ],
+        ]);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
@@ -1203,7 +1249,8 @@ it("separates native validation, immutable publication, anonymous pulls and late
   expect(daily).toContain(
     "architecture: ${{ fromJSON(needs.validate-source.outputs.architectures) }}",
   );
-  expect(daily).toContain("needs: [validate-source, build-and-publish]");
+  expect(daily).toContain("needs: [validate-source, build-base]");
+  expect(daily).toContain("needs: [validate-source, build-base, upload-base]");
   expect(daily).toContain(
     "needs: [validate-source, publish-index, verify-public]",
   );
@@ -1244,7 +1291,7 @@ it("separates native validation, immutable publication, anonymous pulls and late
     "if: always() && needs.validate-source.result == 'success'",
   );
   expect(daily).toMatch(
-    /needs:\s*\[\s*validate-source,\s*build-and-publish,\s*publish-index,\s*verify-public,\s*promote-latest,?\s*\]/,
+    /needs:\s*\[\s*validate-source,\s*build-base,\s*upload-base,\s*publish-index,\s*verify-public,\s*promote-latest,?\s*\]/,
   );
   expect(daily).not.toMatch(/setup-qemu|cache-to:|cache-from:/);
   expect(daily.indexOf("ci-validate-texlive-base.sh")).toBeLessThan(

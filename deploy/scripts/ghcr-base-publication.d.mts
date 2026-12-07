@@ -117,7 +117,6 @@ export function stageBase(
   arch: Architecture,
   expected: Identity,
   existingDigest: string,
-  publish: boolean,
   registry: Registry,
   options?: {
     run?: (
@@ -126,9 +125,22 @@ export function stageBase(
       options?: Record<string, unknown>,
     ) => string;
     temporaryRoot?: string;
+    transferDirectory?: string;
     space?: (path: string) => Promise<{ bavail: number; bsize: number }>;
   },
 ): Promise<Receipt>;
+export function uploadBase(
+  layout: string,
+  record: Receipt,
+  arch: Architecture,
+  expected: Identity,
+  registry: Registry,
+  run?: (
+    program: string,
+    args: string[],
+    options?: Record<string, unknown>,
+  ) => void,
+): Promise<void>;
 export function nativeBaseDigest(
   arch: Architecture,
   registry?: Registry,

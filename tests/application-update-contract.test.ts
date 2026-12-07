@@ -109,14 +109,11 @@ describe("Base-only package and local Runtime delivery", () => {
   it("proves GHCR push scope before starting the expensive image build", () => {
     const workflow = read(".github/workflows/renderer-image-daily.yml");
     const accessWorkflow = read(".github/workflows/ghcr-publish-access.yml");
-    const preflight = workflow.indexOf("Verify GHCR package write access");
-    const build = workflow.indexOf("Build and validate");
-    expect(preflight).toBeGreaterThan(0);
-    expect(preflight).toBeLessThan(build);
-    expect(workflow).toContain(
-      'node deploy/scripts/verify-ghcr-write-access.mjs "$IMAGE_REPOSITORY"',
-    );
+    expect(workflow).toContain("uses: ./.github/workflows/ghcr-publish-access.yml");
+    expect(workflow).toContain("needs: [validate-source, check-publish-access]");
+    expect(workflow).toContain("needs.check-publish-access.result == 'success'");
     expect(accessWorkflow).toContain("workflow_dispatch:");
+    expect(accessWorkflow).toContain("workflow_call:");
     expect(accessWorkflow).toContain("packages: write");
     expect(accessWorkflow).toContain("verify-ghcr-write-access.mjs");
     expect(accessWorkflow).not.toContain("docker build");

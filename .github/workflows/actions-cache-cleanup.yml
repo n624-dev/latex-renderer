@@ -5,8 +5,7 @@ on:
     - cron: "23 19 * * *"
   workflow_dispatch:
 
-permissions:
-  actions: write
+permissions: {}
 
 concurrency:
   group: actions-cache-cleanup
@@ -16,6 +15,8 @@ jobs:
   cleanup:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      actions: write
     steps:
       # Daily/manual safety net only; workflows do not intentionally save caches.
       # No checkout, artifacts or code from other workflows are used.

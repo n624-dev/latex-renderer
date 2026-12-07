@@ -96,18 +96,26 @@ jobs:
           SNAPSHOT_DATE: ${{ steps.snapshot.outputs.date }}
         run: node deploy/scripts/ghcr-base-publication.mjs plan "$SNAPSHOT_DATE"
 
-  build-and-publish:
-    if: github.event_name != 'workflow_dispatch' || inputs.maintenance_only != true
+  check-publish-access:
+    if: github.event_name == 'schedule' || (inputs.publish && !inputs.maintenance_only)
     needs: validate-source
+    uses: ./.github/workflows/ghcr-publish-access.yml
+    permissions:
+      contents: read
+      packages: write
+
+  build-base:
+    if: >-
+      !cancelled() && needs.validate-source.result == 'success' &&
+      (needs.check-publish-access.result == 'success' || needs.check-publish-access.result == 'skipped') &&
+      (github.event_name != 'workflow_dispatch' || inputs.maintenance_only != true)
+    needs: [validate-source, check-publish-access]
     strategy:
       fail-fast: false
       matrix:
         architecture: ${{ fromJSON(needs.validate-source.outputs.architectures) }}
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 360
-    permissions:
-      contents: read
-      packages: write
     env:
       IMAGE_REPOSITORY: ghcr.io/n624-dev/latex-renderer-texlive
       CI_ARCHITECTURE: ${{ matrix.architecture }}
@@ -152,13 +160,6 @@ jobs:
           set -euo pipefail
           [[ "$PUBLISH_REQUESTED" == true ]]
           [[ "$REQUESTED_DATE" == latest ]]
-
-      - name: Verify GHCR package write access
-        if: env.PUBLISH_REQUESTED == 'true'
-        env:
-          GHCR_ACTOR: ${{ github.actor }}
-          GHCR_TOKEN: ${{ github.token }}
-        run: node deploy/scripts/verify-ghcr-write-access.mjs "$IMAGE_REPOSITORY"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
         if: env.CI_RENDERER_DRIVER == 'docker-container'
@@ -221,14 +222,10 @@ jobs:
         env:
           TEXLIVE_DOWNLOAD_REPOSITORY: ${{ steps.mirror.outputs.repository }}
           BUILDX_BUILDER: ${{ steps.renderer-builder.outputs.name }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_OWNER: n624-dev
-          GHCR_PACKAGE: latex-renderer-texlive
         run: |
           set -euo pipefail
           sh deploy/scripts/ci-renderer-disk.sh before-base-build 12
           base="latex-renderer:base-$SNAPSHOT_DATE"
-          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
           if [[ "$CI_DATABASE_SAVE_BATCH" == 16 && -n "$EXISTING_MANIFEST_DIGEST" ]]; then
             echo 'Database save comparison requires a cold build; use non-publishing renderer-image.' >&2
             exit 64
@@ -284,13 +281,17 @@ jobs:
           upload-artifact: true
           dependency-snapshot: false
 
-      - name: Register only the validated Base by digest, without public tags
+      - name: Prepare the validated Base receipt and any new publication layers
         if: needs.validate-source.outputs.mode != 'legacy'
         run: |
           set -euo pipefail
           base=$(cat "$RUNNER_TEMP/validated-base-image")
           sh deploy/scripts/ci-renderer-disk.sh before-base-transfer 6
-          node deploy/scripts/ghcr-base-publication.mjs stage "$base" "$RUNNER_TEMP/native-receipt"
+          transfer=()
+          if [[ "$PUBLISH_REQUESTED" == true && -z "$EXISTING_MANIFEST_DIGEST" ]]; then
+            transfer=("$RUNNER_TEMP/native-image")
+          fi
+          node deploy/scripts/ghcr-base-publication.mjs stage "$base" "$RUNNER_TEMP/native-receipt" "${transfer[@]}"
 
       - name: Transfer bounded validation receipt, not image layers or a cache
         if: needs.validate-source.outputs.mode != 'legacy'
@@ -302,6 +303,17 @@ jobs:
           path: ${{ runner.temp }}/native-receipt/
           overwrite: true
           retention-days: 1
+          if-no-files-found: error
+
+      - name: Transfer new Base layers for digest-only publication
+        if: needs.validate-source.outputs.mode == 'create' && env.PUBLISH_REQUESTED == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-image-${{ matrix.architecture }}-${{ github.run_id }}-${{ needs.validate-source.outputs.validation-attempt }}
+          path: ${{ runner.temp }}/native-image/
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
           if-no-files-found: error
 
       - name: Clean local image state
@@ -323,7 +335,6 @@ jobs:
             docker buildx prune --builder "$BUILDX_BUILDER" --all --force >/dev/null 2>&1 || true
             docker buildx rm --force "$BUILDX_BUILDER" >/dev/null 2>&1 || true
           fi
-          docker logout ghcr.io >/dev/null 2>&1 || true
 
       - name: Release CI mirror reservation
         if: always() && steps.mirror.outputs.token != ''
@@ -336,9 +347,65 @@ jobs:
           TEXLIVE_CI_ACCESS_CLIENT_SECRET: ${{ secrets.TEXLIVE_CI_ACCESS_CLIENT_SECRET }}
         run: sh deploy/scripts/ci-texlive-mirror-lease.sh release '${{ steps.mirror.outputs.token }}' '${{ steps.mirror.outputs.owner }}'
 
+  upload-base:
+    if: needs.validate-source.outputs.mode == 'create' && (github.event_name == 'schedule' || inputs.publish == true)
+    needs: [validate-source, build-base]
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [amd64, arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.13.0"
+      - name: Install digest-only transfer tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes skopeo
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-image-${{ matrix.architecture }}-${{ github.run_id }}-${{ needs.validate-source.outputs.validation-attempt }}
+          path: ${{ runner.temp }}/native-image
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-base-${{ matrix.architecture }}-${{ github.run_id }}-${{ needs.validate-source.outputs.validation-attempt }}
+          path: ${{ runner.temp }}/receipts
+          digest-mismatch: error
+      - name: Upload the validated Base by digest
+        env:
+          CI_ARCHITECTURE: ${{ matrix.architecture }}
+          SNAPSHOT_DATE: ${{ needs.validate-source.outputs.date }}
+          TEXLIVE_REPOSITORY: ${{ needs.validate-source.outputs.repository }}
+          TEXLIVE_INSTALLER_SHA512: ${{ needs.validate-source.outputs.installer }}
+          BASE_VALIDATION_ATTEMPT: ${{ needs.validate-source.outputs.validation-attempt }}
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          export REGISTRY_AUTH_FILE="$RUNNER_TEMP/ghcr-auth.json"
+          trap 'rm -f -- "$REGISTRY_AUTH_FILE"' EXIT
+          printf '%s' "$GHCR_TOKEN" | skopeo login --username "$GHCR_ACTOR" --password-stdin ghcr.io
+          # Later commands use the auth file, not the token.
+          unset GHCR_TOKEN
+          node deploy/scripts/ghcr-base-publication.mjs upload "$RUNNER_TEMP/native-image" "$RUNNER_TEMP/receipts"
+
   publish-index:
-    if: needs.validate-source.outputs.mode != 'legacy' && (github.event_name == 'schedule' || inputs.publish == true)
-    needs: [validate-source, build-and-publish]
+    if: >-
+      !cancelled() && needs.build-base.result == 'success' &&
+      (needs.upload-base.result == 'success' ||
+        (needs.validate-source.outputs.mode == 'reuse' && needs.upload-base.result == 'skipped')) &&
+      (github.event_name == 'schedule' || inputs.publish == true)
+    needs: [validate-source, build-base, upload-base]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -372,6 +439,9 @@ jobs:
         run: node deploy/scripts/ghcr-base-publication.mjs publish "$RUNNER_TEMP/receipts"
 
   verify-public:
+    if: >-
+      !cancelled() && needs.validate-source.result == 'success' &&
+      needs.publish-index.result == 'success'
     needs: [validate-source, publish-index]
     strategy:
       fail-fast: false
@@ -406,7 +476,10 @@ jobs:
           sh deploy/scripts/smoke-test-texlive-base.sh "$base"
 
   promote-latest:
-    if: github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule'
+    if: >-
+      !cancelled() && needs.validate-source.result == 'success' &&
+      needs.publish-index.result == 'success' && needs.verify-public.result == 'success' &&
+      (github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule')
     needs: [validate-source, publish-index, verify-public]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -435,7 +508,8 @@ jobs:
     needs:
       [
         validate-source,
-        build-and-publish,
+        build-base,
+        upload-base,
         publish-index,
         verify-public,
         promote-latest,

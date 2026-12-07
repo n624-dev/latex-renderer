@@ -26,7 +26,39 @@ import {
 
 const ref = `refs/heads/${advisoryPublicationBranch}`;
 const holdRef = `refs/heads/${advisoryHoldBranch}`;
-const git = (...args) => execFileSync("/usr/bin/git", args, { encoding: "utf8" }).trim();
+// Git needs no credentials except for the publication pushes. Remove tokens
+// and tracing from its environment so a child process cannot record them.
+const credentialVariables = new Set([
+  "GH_TOKEN", "GITHUB_TOKEN", "GHCR_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+  "ACTIONS_RUNTIME_TOKEN", "GIT_CURL_VERBOSE",
+]);
+export function gitEnvironment(environment = process.env) {
+  return Object.fromEntries(Object.entries(environment).filter(([name]) =>
+    !credentialVariables.has(name) && !name.startsWith("GIT_TRACE") && !name.startsWith("GIT_CONFIG")));
+}
+const git = (...args) => execFileSync("/usr/bin/git", args, {
+  encoding: "utf8", env: gitEnvironment(),
+}).trim();
+// The checkout keeps no credentials. Authenticate only the publication pushes,
+// through process-scoped Git configuration rather than argv or .git/config.
+export function authenticatedPushInvocation(refspecs, environment = process.env) {
+  const token = environment.GH_TOKEN;
+  if (!token) throw new Error("GH_TOKEN is required to publish advisories");
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  return {
+    args: ["push", "origin", ...refspecs],
+    env: {
+      ...gitEnvironment(environment),
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+    },
+  };
+}
+const authenticatedPush = (...refspecs) => {
+  const { args, env } = authenticatedPushInvocation(refspecs);
+  execFileSync("/usr/bin/git", args, { encoding: "utf8", env });
+};
 const verify = (args) => execFileSync("/usr/bin/gh", args, { stdio: "inherit", timeout: 90_000 });
 
 /** @returns {unknown} */
@@ -192,7 +224,7 @@ async function publish(phase, directory, bundlePath) {
     await writeFile(input, contents);
     const blob = git("hash-object", "-w", "--", input);
     const tree = execFileSync("/usr/bin/git", ["mktree"], {
-      input: `100644 blob ${blob}\t${advisoryFilename}\n`, encoding: "utf8",
+      input: `100644 blob ${blob}\t${advisoryFilename}\n`, encoding: "utf8", env: gitEnvironment(),
     }).trim();
     const commit = (parent, message) => git("-c", "user.name=github-actions[bot]",
       "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
@@ -209,8 +241,8 @@ async function publish(phase, directory, bundlePath) {
           throw new Error("Advisory publication head changed after preparation");
         const priorHold = remoteHead(holdRef);
         if (priorHold) git("fetch", "--no-tags", "origin", priorHold);
-        git("push", "origin", `${commit(priorHold, "Hold fixed renderer Bases")}:${holdRef}`);
-        git("push", "origin", `${commit(parent, "Publish signed renderer advisories")}:${ref}`);
+        authenticatedPush(`${commit(priorHold, "Hold fixed renderer Bases")}:${holdRef}`);
+        authenticatedPush(`${commit(parent, "Publish signed renderer advisories")}:${ref}`);
       },
     });
   } else {

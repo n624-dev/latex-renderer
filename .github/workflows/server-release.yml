@@ -23,9 +23,7 @@ on:
         type: string
 
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 
 concurrency:
   group: server-release-${{ inputs.version || github.event.release.tag_name }}
@@ -36,6 +34,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      attestations: read
     outputs:
       artifact-id: ${{ steps.assets.outputs.artifact-id }}
       commit: ${{ steps.source.outputs.commit }}
@@ -164,15 +165,120 @@ jobs:
             install -m 0644 "client-dist/$plugin" "$RUNNER_TEMP/release-assets/$plugin"
           done
           (cd "$RUNNER_TEMP/release-assets" && sha256sum n624-latex-*-windows-*.zip latex-renderer-*-plugin-*.zip >> SHA256SUMS)
+      - name: Transfer built release assets
+        id: assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-assets/
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  attest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      artifact-id: ${{ steps.proof.outputs.artifact-id }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/release-assets
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Derive and check the release subject checksums
+        working-directory: ${{ runner.temp }}/release-assets
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" ]]
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]]
+          version=${RELEASE_TAG#v}
+          assets=(
+            "latex-renderer-server-$version.tar.gz"
+            "latex-renderer-client-$version.zip"
+            "latex-renderer-local-$version.mcpb"
+            "latex-renderer-authoring-plugin-$version.zip"
+            "latex-renderer-chatgpt-plugin-$version.zip"
+            "latex-renderer-claude-plugin-$version.zip"
+            "n624-latex-$version-windows-x64.zip"
+            "n624-latex-$version-windows-arm64.zip"
+          )
+          [[ -f SHA256SUMS && ! -L SHA256SUMS && $(stat -c %s -- SHA256SUMS) -le 4096 ]]
+          for asset in "${assets[@]}"; do
+            [[ -f "$asset" && ! -L "$asset" ]] || exit 65
+          done
+          sha256sum -- "${assets[@]}" | LC_ALL=C sort > "$RUNNER_TEMP/attestation-checksums"
+          if ! LC_ALL=C sort -- SHA256SUMS | cmp -s -- "$RUNNER_TEMP/attestation-checksums" -; then
+            echo "Transferred checksums do not match the expected release assets." >&2
+            exit 65
+          fi
       - name: Attest release assets with Sigstore provenance
         id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-checksums: ${{ runner.temp }}/release-assets/SHA256SUMS
+          subject-checksums: ${{ runner.temp }}/attestation-checksums
+      - name: Prepare provenance bundle for transfer
+        env:
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: jq -c . "$ATTESTATION_BUNDLE" > "$RUNNER_TEMP/PROVENANCE.jsonl"
+      - name: Transfer provenance bundle
+        id: proof
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provenance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/PROVENANCE.jsonl
+          retention-days: 3
+          if-no-files-found: error
+
+  verify:
+    needs: [build, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.assets.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.13.0"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/release-assets
+          merge-multiple: true
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.attest.outputs.artifact-id }}
+          path: ${{ runner.temp }}/provenance
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Check assets and attach the transferred provenance bundle
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/release-assets" && sha256sum --strict --check SHA256SUMS)
+          cp "$RUNNER_TEMP/provenance/PROVENANCE.jsonl" "$RUNNER_TEMP/release-assets/PROVENANCE.jsonl"
       - name: Verify release attestations before upload
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.version }}
+          SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           set -euo pipefail
           version=${RELEASE_TAG#v}
@@ -185,32 +291,37 @@ jobs:
             "$RUNNER_TEMP/release-assets/latex-renderer-claude-plugin-$version.zip" \
             "$RUNNER_TEMP/release-assets/n624-latex-$version-windows-x64.zip" \
             "$RUNNER_TEMP/release-assets/n624-latex-$version-windows-arm64.zip"; do
-            gh attestation verify "$asset" \
+            gh attestation verify "$asset" --bundle "$RUNNER_TEMP/release-assets/PROVENANCE.jsonl" \
               --repo n624-dev/latex-renderer \
               --signer-workflow n624-dev/latex-renderer/.github/workflows/server-release.yml \
-              --source-ref "refs/tags/$RELEASE_TAG" \
+              --source-ref "refs/tags/$RELEASE_TAG" --source-digest "$SOURCE_COMMIT" \
+              --predicate-type https://slsa.dev/provenance/v1 \
               --deny-self-hosted-runners
           done
       - name: Verify pinned pre-publication server artifact
         env:
-          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.version }}
+          SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           set -euo pipefail
           artifact="$RUNNER_TEMP/release-assets/latex-renderer-server-${RELEASE_TAG#v}.tar.gz"
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           node deploy/scripts/ci-release-artifact.mjs \
-            "$artifact" "$RELEASE_TAG" "$(git rev-parse HEAD)" "$digest" "$ATTESTATION_BUNDLE"
-          # Normalize the action's single JSON bundle to a compact JSONL record.
-          node -e 'const fs=require("node:fs");fs.writeFileSync(process.argv[2],JSON.stringify(JSON.parse(fs.readFileSync(process.argv[1],"utf8")))+"\n")' \
-            "$ATTESTATION_BUNDLE" "$RUNNER_TEMP/release-assets/PROVENANCE.jsonl"
+            "$artifact" "$RELEASE_TAG" "$SOURCE_COMMIT" "$digest" "$RUNNER_TEMP/release-assets/PROVENANCE.jsonl"
           cp "$RUNNER_TEMP/release-assets/SHA256SUMS" "$RUNNER_TEMP/release-assets/VERIFIED-SHA256SUMS"
+      - name: Build the checked-out source for fresh setup
+        run: |
+          corepack enable
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes age acl libarchive-tools nginx-light unzip
+          pnpm install --frozen-lockfile
+          pnpm build:workspaces
       - name: Check fresh setup with real systemd and an idle rootless engine
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.version }}
-          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+          SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           set -euo pipefail
           sudo install -o root -g root -m 0755 "$(command -v node)" /usr/local/bin/node
@@ -233,7 +344,7 @@ jobs:
           if-no-files-found: error
 
   update-e2e:
-    needs: build
+    needs: [build, verify]
     strategy:
       fail-fast: false
       matrix:
@@ -272,14 +383,16 @@ jobs:
           node-version: "26.13.0"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          artifact-ids: ${{ needs.verify.outputs.artifact-id }}
           path: ${{ runner.temp }}/release-assets
           merge-multiple: true
           digest-mismatch: error
       - name: Provision disposable standalone validation host
+        env:
+          CI_ARCHITECTURE: ${{ matrix.architecture }}
         run: |
           set -euo pipefail
-          case '${{ matrix.architecture }}':$(uname -m) in amd64:x86_64|arm64:aarch64) ;; *) exit 65 ;; esac
+          case "$CI_ARCHITECTURE:$(uname -m)" in amd64:x86_64|arm64:aarch64) ;; *) exit 65 ;; esac
           sh deploy/scripts/ci-renderer-disk.sh before-update-e2e 12
           sudo install -o root -g root -m 0755 "$(command -v node)" /usr/local/bin/latex-renderer-ci-node26
           sudo install -o root -g root -m 0755 /usr/local/bin/latex-renderer-ci-node24 /usr/local/bin/node
@@ -314,7 +427,7 @@ jobs:
             /usr/local/bin/node deploy/ci/update-diagnostics.mjs
 
   client-migration:
-    needs: build
+    needs: [build, verify]
     strategy:
       fail-fast: false
       matrix:
@@ -328,7 +441,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.version }}
+          ref: ${{ needs.build.outputs.commit }}
           persist-credentials: false
       - name: Check out macOS diagnostics from the workflow revision
         if: runner.os == 'macOS'
@@ -349,7 +462,7 @@ jobs:
           node-version: "26.13.0"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          artifact-ids: ${{ needs.verify.outputs.artifact-id }}
           path: ${{ runner.temp }}/release-assets
           merge-multiple: true
           digest-mismatch: error
@@ -392,7 +505,7 @@ jobs:
           phase: finish
 
   winget:
-    needs: build
+    needs: [build, verify]
     strategy:
       fail-fast: false
       matrix:
@@ -421,7 +534,7 @@ jobs:
           cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          artifact-ids: ${{ needs.verify.outputs.artifact-id }}
           path: ${{ runner.temp }}/release-assets
           merge-multiple: true
           digest-mismatch: error
@@ -453,7 +566,7 @@ jobs:
           ./deploy/winget/check-native.ps1 -CandidateArchive $archive -PreviousClientArchive $previousArchive -Architecture $env:WINGET_ARCH
 
   homebrew:
-    needs: build
+    needs: [build, verify]
     strategy:
       fail-fast: false
       matrix:
@@ -490,7 +603,7 @@ jobs:
           node-version: "26.13.0"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          artifact-ids: ${{ needs.verify.outputs.artifact-id }}
           path: ${{ runner.temp }}/release-assets
           merge-multiple: true
           digest-mismatch: error
@@ -529,7 +642,7 @@ jobs:
           phase: finish
 
   upload-draft:
-    needs: [build, update-e2e, client-migration, winget, homebrew]
+    needs: [build, verify, update-e2e, client-migration, winget, homebrew]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -539,7 +652,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          artifact-ids: ${{ needs.verify.outputs.artifact-id }}
           path: ${{ runner.temp }}/release-assets
           merge-multiple: true
           digest-mismatch: error

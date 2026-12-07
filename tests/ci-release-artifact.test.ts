@@ -269,6 +269,9 @@ it("keeps validation manual, source-pinned, short-lived and unable to publish", 
   expect(workflow).toContain(
     "artifact-ids: ${{ needs.build.outputs.artifact-id }}",
   );
+  expect(workflow).toContain(
+    "artifact-ids: ${{ needs.verify.outputs.artifact-id }}",
+  );
   expect(workflow).toContain("ref: ${{ github.sha }}");
   expect(workflow).toContain("ref: ${{ needs.build.outputs.commit }}");
   expect(workflow).toContain("deploy/ci/update-e2e.mjs");

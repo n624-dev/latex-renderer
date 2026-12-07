@@ -6,6 +6,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   rm,
   statfs,
   writeFile,
@@ -561,17 +562,11 @@ export function publicationIndex(records, expected) {
     throw new Error("Both native validation receipts are required");
   const selected = {};
   for (const record of records) {
-    if (
-      record?.schema !== 1 ||
-      record.validated !== true ||
-      !architectures.includes(record.architecture) ||
-      selected[record.architecture] ||
-      !digestPattern.test(record.imageId ?? "") ||
-      Object.entries(pin).some(([key, value]) => record[key] !== value)
-    )
+    const manifest = validateReceipt(record, pin);
+    if (selected[record.architecture])
       throw new Error("Stale, duplicate or mismatched validation receipt");
     selected[record.architecture] = {
-      ...descriptor(record.manifest),
+      ...manifest,
       platform: { os: "linux", architecture: record.architecture },
     };
   }
@@ -582,6 +577,18 @@ export function publicationIndex(records, expected) {
   };
   basePlatforms(result);
   return JSON.stringify(result);
+}
+
+function validateReceipt(record, pin) {
+  if (
+    record?.schema !== 1 ||
+    record.validated !== true ||
+    !architectures.includes(record.architecture) ||
+    !digestPattern.test(record.imageId ?? "") ||
+    Object.entries(pin).some(([key, value]) => record[key] !== value)
+  )
+    throw new Error("Stale, duplicate or mismatched validation receipt");
+  return descriptor(record.manifest);
 }
 
 export async function publishBase(
@@ -641,16 +648,34 @@ const execute = (program, args, options = {}) =>
     timeout: 1_200_000,
     ...options,
   });
+
+async function transferManifest(layout, imageId) {
+  const metadata = join(layout, "manifest.json");
+  const info = await lstat(metadata);
+  if (!info.isFile() || info.size > 2 * 1024 ** 2)
+    throw new Error("Unbounded Base transfer manifest");
+  const bytes = await readFile(metadata);
+  const content = JSON.parse(bytes);
+  if (
+    content.schemaVersion !== 2 ||
+    content.mediaType !==
+      "application/vnd.docker.distribution.manifest.v2+json" ||
+    content.config?.digest !== imageId
+  )
+    throw new Error("Transfer changed validated Base");
+  return descriptor({ ...content, digest: hash(bytes), size: bytes.length });
+}
+
 export async function stageBase(
   base,
   arch,
   expected,
   existingDigest,
-  publish,
   registry,
   {
     run = execute,
     temporaryRoot = process.env.RUNNER_TEMP,
+    transferDirectory,
     space = statfs,
   } = {},
 ) {
@@ -707,45 +732,8 @@ export async function stageBase(
         ],
         { env: { ...process.env, TMPDIR: temporary } },
       );
-      const metadata = join(layout, "manifest.json"),
-        info = await lstat(metadata);
-      if (!info.isFile() || info.size > 2 * 1024 ** 2)
-        throw new Error("Unbounded Base transfer manifest");
-      const bytes = await readFile(metadata);
-      const content = JSON.parse(bytes);
-      manifest = descriptor({
-        ...content,
-        digest: hash(bytes),
-        size: bytes.length,
-      });
-      if (
-        content.schemaVersion !== 2 ||
-        content.mediaType !==
-          "application/vnd.docker.distribution.manifest.v2+json" ||
-        content.config?.digest !== local.Id
-      )
-        throw new Error("Transfer changed validated Base");
-      if (publish) {
-        run(
-          "skopeo",
-          [
-            "copy",
-            "--retry-times",
-            "3",
-            "--preserve-digests",
-            `dir:${layout}`,
-            `docker://${baseRepository}@${manifest.digest}`,
-          ],
-          { env: { ...process.env, TMPDIR: temporary } },
-        );
-        const remote = await registry.manifest(manifest.digest);
-        if (
-          !remote ||
-          remote.digest !== manifest.digest ||
-          remote.manifest.config?.digest !== local.Id
-        )
-          throw new Error("Digest-only Base upload not confirmed");
-      }
+      manifest = await transferManifest(layout, local.Id);
+      if (transferDirectory) await rename(layout, transferDirectory);
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }
@@ -758,6 +746,55 @@ export async function stageBase(
     imageId: local.Id,
     manifest,
   };
+}
+
+export async function uploadBase(
+  layout,
+  record,
+  arch,
+  expected,
+  registry,
+  run = execute,
+) {
+  const checked = validateReceipt(record, identity(expected));
+  if (record.architecture !== arch)
+    throw new Error("Base transfer architecture does not match receipt");
+  const manifest = await transferManifest(layout, record.imageId);
+  if (
+    manifest.digest !== checked.digest ||
+    manifest.mediaType !== checked.mediaType ||
+    manifest.size !== checked.size
+  )
+    throw new Error("Base transfer manifest does not match receipt");
+  run(
+    "skopeo",
+    [
+      "copy",
+      "--retry-times",
+      "3",
+      "--preserve-digests",
+      `dir:${layout}`,
+      `docker://${baseRepository}@${manifest.digest}`,
+    ],
+    { env: { ...process.env, TMPDIR: process.env.RUNNER_TEMP } },
+  );
+  const remote = await registry.manifest(manifest.digest);
+  if (
+    !remote ||
+    remote.digest !== manifest.digest ||
+    remote.manifest.config?.digest !== record.imageId
+  )
+    throw new Error("Digest-only Base upload not confirmed");
+}
+
+async function readReceipt(directory, arch) {
+  if (!architectures.includes(arch))
+    throw new Error("Unsupported native Base architecture");
+  const path = join(directory, `${arch}.json`);
+  const info = await lstat(path);
+  if (!info.isFile() || info.size > 16_384 || info.nlink !== 1)
+    throw new Error("Invalid validation receipt file");
+  return JSON.parse(await readFile(path, "utf8"));
 }
 
 async function confirmTag(tag, digest, registry, pause) {
@@ -834,7 +871,7 @@ async function main() {
     process.env.RUNNER_ENVIRONMENT !== "github-hosted"
   )
     throw new Error("Publication entry requires a disposable hosted runner");
-  const [verb, argument, directory] = process.argv.slice(2);
+  const [verb, argument, directory, transferDirectory] = process.argv.slice(2);
   const expected = {
     date: process.env.SNAPSHOT_DATE,
     installer: process.env.TEXLIVE_INSTALLER_SHA512,
@@ -863,8 +900,8 @@ async function main() {
       process.env.CI_ARCHITECTURE,
       expected,
       process.env.EXISTING_MANIFEST_DIGEST,
-      process.env.PUBLISH_REQUESTED === "true",
       registryClient(),
+      { transferDirectory },
     );
     await mkdir(directory, { recursive: true });
     await writeFile(
@@ -872,15 +909,19 @@ async function main() {
       JSON.stringify(receipt) + "\n",
       { flag: "wx" },
     );
+  } else if (verb === "upload") {
+    const arch = process.env.CI_ARCHITECTURE;
+    await uploadBase(
+      argument,
+      await readReceipt(directory, arch),
+      arch,
+      expected,
+      registryClient(),
+    );
   } else if (verb === "publish") {
-    const records = [];
-    for (const arch of architectures) {
-      const path = join(argument, `${arch}.json`),
-        info = await lstat(path);
-      if (!info.isFile() || info.size > 16_384 || info.nlink !== 1)
-        throw new Error("Invalid validation receipt file");
-      records.push(JSON.parse(await readFile(path, "utf8")));
-    }
+    const records = await Promise.all(
+      architectures.map((arch) => readReceipt(argument, arch)),
+    );
     const digest = await publishBase(
       records,
       expected,
@@ -906,7 +947,7 @@ async function main() {
     );
   } else
     throw new Error(
-      "usage: ghcr-base-publication.mjs plan DATE | stage BASE RECEIPTS | publish RECEIPTS | promote DIGEST",
+      "usage: ghcr-base-publication.mjs plan DATE | stage BASE RECEIPTS [LAYOUT] | upload LAYOUT RECEIPTS | publish RECEIPTS | promote DIGEST",
     );
 }
 

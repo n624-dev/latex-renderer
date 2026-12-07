@@ -541,6 +541,6 @@ esac
     expect(daily.indexOf("Verify anonymous pull")).toBeLessThan(
       daily.indexOf('ghcr-base-publication.mjs promote "$IMAGE_DIGEST"'),
     );
-    expect(daily).toContain("needs: [validate-source, build-and-publish]");
+    expect(daily).toContain("needs: [validate-source, build-base, upload-base]");
   });
 });

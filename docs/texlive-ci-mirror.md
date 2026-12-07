@@ -86,9 +86,19 @@ Only its validated, renderer-free Base is copied to a temporary compressed
 image layout, checked against the validated Docker image/config ID, and uploaded by
 digest without a discovery tag. The temporary layout is removed on success or
 failure; its peak-space admission requires twice the image's apparent size plus
-2 GiB of free headroom. No image layers are transferred through Actions artifacts
-or retained on the mirror VPS. Each validation receipt is bounded to 16 KiB and
-retained for one day, separately from its architecture-specific SBOM.
+2 GiB of free headroom. When a new Base is published, each native job transfers
+its new layers to the `upload-base` job through a `native-image-<architecture>-*`
+Actions artifact retained for one day; `upload-base` pushes them to GHCR by
+digest. Diagnose a failed handoff in the native job that uploaded the artifact
+and in `upload-base`. Nothing is retained on the mirror VPS. Each validation
+receipt is bounded to 16 KiB and retained for one day, separately from its
+architecture-specific SBOM.
+
+Workflow artifacts between jobs are short-lived: one day in the daily image and
+branch validation workflows, and three days in the server release workflow. A
+job retried after its producer's artifact has expired fails at download. In that
+case re-run the workflow from the producing job (for example `build`) or choose
+**Re-run all jobs** instead of re-running only the failed job.
 
 After both native jobs succeed, the coordinator rechecks the run/attempt,
 commit, date, installer, config IDs and uploaded manifest digests before creating

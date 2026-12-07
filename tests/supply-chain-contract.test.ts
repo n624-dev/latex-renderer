@@ -1,9 +1,211 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 const read = (path: string): string => readFileSync(path, "utf8");
 
+type Permissions = "read-all" | "write-all" | Record<string, string>;
+type Workflow = {
+  permissions?: Permissions;
+  jobs: Record<
+    string,
+    {
+      permissions?: Permissions;
+      if?: string;
+      needs?: string[];
+      steps?: {
+        uses?: string;
+        with?: Record<string, unknown>;
+        run?: string;
+        env?: Record<string, string>;
+        if?: string;
+        "continue-on-error"?: boolean;
+      }[];
+    }
+  >;
+};
+
+function writeScopes(permissions: Permissions): string[] {
+  if (typeof permissions === "string")
+    return permissions === "read-all" ? [] : [permissions];
+  return Object.entries(permissions)
+    .filter(([, access]) => access === "write")
+    .map(([scope]) => scope)
+    .sort();
+}
+
 describe("public supply-chain controls", () => {
+  it("verifies reused renderer indexes before promoting latest on a retry", () => {
+    const { jobs } = parse(
+      read(".github/workflows/renderer-image-daily.yml"),
+    ) as Workflow;
+    const publication = jobs["publish-index"];
+    const verification = jobs["verify-public"];
+    const promotion = jobs["promote-latest"];
+    expect(publication?.if).toContain(
+      "(needs.validate-source.outputs.mode == 'reuse' && needs.upload-base.result == 'skipped')",
+    );
+    const verifiedIndex =
+      "!cancelled() && needs.validate-source.result == 'success' && needs.publish-index.result == 'success'";
+    expect(verification?.needs).toEqual(["validate-source", "publish-index"]);
+    expect(verification?.if).toBe(verifiedIndex);
+    expect(promotion?.needs).toEqual([
+      "validate-source",
+      "publish-index",
+      "verify-public",
+    ]);
+    expect(promotion?.if).toBe(
+      verifiedIndex +
+        " && needs.verify-public.result == 'success' && " +
+        "(github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule')",
+    );
+  });
+
+  describe.skipIf(process.platform !== "linux")("signer checksum contracts", () => {
+    it.each([
+      { workflow: "server-release", version: "1.2.3" },
+      { workflow: "server-release", version: "1.2.3-rc.1" },
+      { workflow: "server-update-validation", version: "1.2.3-rc.1" },
+    ])("checks the exact assets for $workflow $version", ({ workflow, version }) => {
+      const { jobs } = parse(
+        read(`.github/workflows/${workflow}.yml`),
+      ) as Workflow;
+      const steps = jobs.attest?.steps ?? [];
+      const index = steps.findIndex((step) =>
+        step.uses?.startsWith("actions/attest-build-provenance@"),
+      );
+      const check = steps[index - 1];
+      if (!check?.run) throw new Error("Missing signer checksum check");
+      const script = check.run;
+      expect(check.if).toBeUndefined();
+      expect(check["continue-on-error"]).toBeUndefined();
+      expect(steps[index]?.if).toBeUndefined();
+      expect(steps[index]?.with?.["subject-checksums"]).toBe(
+        "${{ runner.temp }}/attestation-checksums",
+      );
+
+      const release = workflow === "server-release";
+      expect(check.env).toEqual(
+        release
+          ? { RELEASE_TAG: "${{ inputs.version }}" }
+          : { GH_TOKEN: "${{ github.token }}" },
+      );
+      const commit = "a".repeat(40);
+      const fixtureApi = `gh() {
+        [[ "$*" == 'api repos/workflow/fixture/contents/package.json?ref=${commit} -H Accept: application/vnd.github.raw+json' ]] || return 2
+        printf '%s\\n' '${JSON.stringify({ version })}'
+      }
+`;
+      const names = [
+        `latex-renderer-server-${version}.tar.gz`,
+        `latex-renderer-client-${version}.zip`,
+        `latex-renderer-local-${version}.mcpb`,
+      ];
+      if (release)
+        names.push(
+          `latex-renderer-authoring-plugin-${version}.zip`,
+          `latex-renderer-chatgpt-plugin-${version}.zip`,
+          `latex-renderer-claude-plugin-${version}.zip`,
+          `n624-latex-${version}-windows-x64.zip`,
+          `n624-latex-${version}-windows-arm64.zip`,
+        );
+      const root = mkdtempSync(join(tmpdir(), "subject-checks-"));
+      try {
+        const assets = join(root, "assets");
+        mkdirSync(assets);
+        const checksum = (name: string) => {
+          writeFileSync(join(assets, name), name);
+          return `${createHash("sha256").update(name).digest("hex")}  ${name}`;
+        };
+        const expected = names.map(checksum).sort();
+        const transferred = [...expected].reverse();
+        const run = (checksums: string[]) => {
+          writeFileSync(join(assets, "SHA256SUMS"), checksums.join("\n") + "\n");
+          return spawnSync("bash", ["-s"], {
+            input: fixtureApi + script,
+            cwd: assets,
+            encoding: "utf8",
+            env: {
+              PATH: process.env.PATH,
+              TMPDIR: root,
+              RUNNER_TEMP: root,
+              RELEASE_TAG: `v${version}`,
+              GITHUB_REF: release ? `refs/tags/v${version}` : "refs/heads/fixture",
+              GITHUB_REPOSITORY: "workflow/fixture",
+              GITHUB_SHA: commit,
+            },
+          });
+        };
+
+        const valid = run(transferred);
+        expect(valid.status, valid.stderr).toBe(0);
+        expect(read(join(root, "attestation-checksums"))).toBe(
+          expected.join("\n") + "\n",
+        );
+        expect(run([...transferred, checksum("extra.zip")]).status).toBe(65);
+        expect(run(transferred.slice(1)).status).toBe(65);
+        expect(run([...transferred, ...transferred.slice(0, 1)]).status).toBe(65);
+        writeFileSync(
+          join(assets, `latex-renderer-client-${version}.zip`),
+          "changed",
+        );
+        expect(run(transferred).status).toBe(65);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it("grants write scopes only to the jobs that use them", () => {
+    const permittedWrites = {
+      "actions-cache-cleanup.yml:cleanup": ["actions"],
+      "ghcr-publish-access.yml:verify": ["packages"],
+      "renderer-image-daily.yml:check-publish-access": ["packages"],
+      "renderer-image-daily.yml:promote-latest": ["contents", "packages"],
+      "renderer-image-daily.yml:publish-index": ["contents", "packages"],
+      "renderer-image-daily.yml:registry-maintenance": ["contents"],
+      "renderer-image-daily.yml:upload-base": ["packages"],
+      "renderer-security-advisories.yml:publish": ["attestations", "contents", "id-token", "packages"],
+      "security.yml:codeql": ["security-events"],
+      "server-release.yml:attest": ["attestations", "id-token"],
+      "server-release.yml:upload-draft": ["contents"],
+      "server-update-validation.yml:attest": ["attestations", "id-token"],
+    };
+    const actualWrites: Record<string, string[]> = {};
+    for (const name of readdirSync(".github/workflows")) {
+      if (!/\.ya?ml$/.test(name)) continue;
+      const workflow = parse(read(`.github/workflows/${name}`), {
+        merge: true,
+      }) as Workflow;
+      const defaults = workflow.permissions;
+      if (defaults === undefined)
+        throw new Error(`${name} must declare workflow permissions`);
+      expect(writeScopes(defaults), name).toEqual([]);
+      for (const [id, job] of Object.entries(workflow.jobs)) {
+        const scopes = writeScopes(job.permissions ?? defaults);
+        if (scopes.length > 0) actualWrites[`${name}:${id}`] = scopes;
+        for (const step of job.steps ?? []) {
+          if (step.uses?.toLowerCase().startsWith("actions/checkout@"))
+            expect(step.with?.["persist-credentials"], `${name}:${id}`).toBe(
+              false,
+            );
+        }
+      }
+    }
+    expect(actualWrites).toEqual(permittedWrites);
+  });
+
   it("pins every external GitHub Action to a full commit SHA", () => {
     for (const name of readdirSync(".github/workflows")) {
       if (!name.endsWith(".yml") && !name.endsWith(".yaml")) continue;
