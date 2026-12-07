@@ -30,6 +30,11 @@ export async function verifySetupBootRecovery(release, work, image) {
   const { renderServerIngressNginx } = await import(
     pathToFileURL(join(release, "packages/server-setup-core/src/index.mjs"))
   );
+  // Setup publishes the managed wrapper; its pid file is writable by the
+  // unprivileged configuration check, unlike nginx's default /run/nginx.pid.
+  const { wrapManagedIngressNginx } = await import(
+    pathToFileURL(join(release, "packages/server-setup-core/src/ingress-nginx.mjs"))
+  );
   const gid = Number(run("/usr/bin/id", ["-g", "latex-renderer"]).trim());
   const workerUid = Number(
     run("/usr/bin/id", ["-u", "latex-render-worker"]).trim(),
@@ -104,7 +109,7 @@ export async function verifySetupBootRecovery(release, work, image) {
     environment: serverSetupEnvironmentFile("initial", "", review, workerUid),
     certificate: await readFile(join(work, "cert.pem"), "utf8"),
     privateKey: await readFile(join(work, "key.pem"), "utf8"),
-    nginx: `events {}\nhttp {\n${renderServerIngressNginx(review.deployment.ingress)}\n}\n`,
+    nginx: wrapManagedIngressNginx(renderServerIngressNginx(review.deployment.ingress)),
     updateEnv: `UPDATE_DEPLOY_USER=${process.env.SUDO_USER}\n`,
   };
   const units = [
@@ -243,7 +248,7 @@ export async function verifySetupBootRecovery(release, work, image) {
         changed,
         workerUid,
       ),
-      nginx: `events {}\nhttp {\n${renderServerIngressNginx(changed.deployment.ingress)}\n}\n`,
+      nginx: wrapManagedIngressNginx(renderServerIngressNginx(changed.deployment.ingress)),
     };
     await store.saveJournal({
       ...journal,
@@ -255,6 +260,10 @@ export async function verifySetupBootRecovery(release, work, image) {
     });
     await store.replace(pending);
     systemctl("start", recovery);
+    // Boot recovery queues the ingress completion as a separate unit.
+    const queued = Date.now();
+    while ((await store.journal()) !== null && Date.now() - queued < 90_000)
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 1000));
     assert.equal(await store.journal(), null);
     assert.deepEqual(await store.snapshotFiles(after), after);
     assert.deepEqual(await fingerprints(), before);
