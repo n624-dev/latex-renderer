@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RendererDatabase } from "../packages/database/src/index.js";
+import { RendererDatabase, registerReadyRender } from "../packages/database/src/index.js";
 import {
   applyDatabaseMigrations,
   latestDatabaseMigration,
@@ -211,7 +211,7 @@ it.each([42, 43])("upgrades schema %s without changing Source reuse or Job reten
     const versions = db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
     expect(versions.slice(0, prior.length)).toEqual(prior);
     expect(versions.slice(prior.length).map(({ version }) => version))
-      .toEqual(previous === 42 ? [43, 44, 45] : [44, 45]);
+      .toEqual(Array.from({ length: latestDatabaseMigration - previous }, (_, index) => previous + index + 1));
     expect(db.raw.prepare("SELECT final_selection_revision FROM projects WHERE id='project_legacy'").get())
       .toEqual({ final_selection_revision: null });
     expect(db.raw.prepare("SELECT project_id FROM project_final_versions").all()).toEqual([]);
@@ -228,6 +228,74 @@ it.each([42, 43])("upgrades schema %s without changing Source reuse or Job reten
     expect(db.artifacts.listDownloadable("job_legacy", { now: expiry - 1 })).toHaveLength(1);
     expect(db.artifacts.listDownloadable("job_legacy", { now: expiry })).toEqual([]);
     expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
+it("admits a render at quota immediately after upgrading a v1.7.2 Draft with oversized source-map paths", () => {
+  const db = new RendererDatabase(":memory:");
+  try {
+    for (const sql of numberedSql.slice(0, 32)) db.raw.exec(sql);
+    seedLegacyUsers(db.raw);
+    const userId = "user_owner";
+    const actor = { userId, type: "user", id: userId };
+    const principal = db.webPrincipals.ensure(userId);
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    const sha256 = "a".repeat(64);
+    const sourceId = "source_legacy";
+    const sourceBytes = 1024;
+    const outputBytes = 128;
+    const maxOutputBytes = 512;
+    const retainedPaths = JSON.stringify(["main.tex"]);
+    const oversizedPaths = JSON.stringify(Array.from({ length: 120 }, (_, index) =>
+      `${index}/${"章".repeat(60)}/${"表".repeat(60)}.tex`,
+    ));
+    expect(Buffer.byteLength(oversizedPaths)).toBeGreaterThan(32 * 1024);
+    const projectId = "project_legacy";
+    db.projects.insert({ id: projectId, ownerUserId: userId, displayName: "Legacy", timestamp });
+    db.raw.prepare(
+      `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,
+        updated_at,expires_at,uploaded_at,paths_json)
+       VALUES (?,?,?,?,?,'ready',?,?,?,?,?)`,
+    ).run(sourceId, userId, sourceBytes, sha256, `sources/${sourceId}/source.zip`,
+      timestamp, timestamp, "2026-01-02T00:00:00.000Z", timestamp, retainedPaths);
+
+    for (const [version, paths] of [retainedPaths, oversizedPaths].entries()) {
+      const jobId = `draft_${version}`;
+      const artifactId = `pdf_${version}`;
+      db.raw.prepare(
+        `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,
+          source_size,source_sha256,created_at,updated_at,completed_at,output_size)
+         VALUES (?,?,?,?,'succeeded','v1.7.2',0,?,?,?,?,?)`,
+      ).run(jobId, userId, principal.service_account_id, principal.api_key_id, sha256,
+        timestamp, timestamp, timestamp, outputBytes);
+      db.raw.prepare("INSERT INTO job_draft_inputs(job_id,project_id,draft_version) VALUES (?,?,?)")
+        .run(jobId, projectId, version + 1);
+      db.raw.prepare(
+        `INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
+         VALUES (?,?,'pdf','result.pdf',?,?,?)`,
+      ).run(artifactId, jobId, outputBytes, sha256, timestamp);
+      db.raw.prepare("INSERT INTO pdf_source_maps(artifact_id,sha256,size,paths_json) VALUES (?,?,1,?)")
+        .run(artifactId, sha256, paths);
+    }
+
+    db.migrate();
+    const maxUserStorageBytes = sourceBytes + 2 * outputBytes + Buffer.byteLength(retainedPaths) + maxOutputBytes;
+    db.transaction(() => registerReadyRender(db, {
+      rendererVersion: "test", maxQueueLength: 20, maxUserStorageBytes, maxOutputBytes,
+    }, {
+      id: "job_after_upgrade", userId, serviceAccountId: principal.service_account_id,
+      apiKeyId: principal.api_key_id, sourceId, outputs: ["pdf"], engine: "lualatex",
+      timestamp, actor, action: "render.created", entrypoint: "main.tex",
+    }));
+    expect(db.jobs.get("job_after_upgrade")).toMatchObject({ status: "queued" });
+    expect(db.jobs.storageUsageForUser(userId)).toBe(maxUserStorageBytes);
+    expect(db.raw.prepare("SELECT artifact_id,sha256,size,paths_json FROM pdf_source_maps ORDER BY artifact_id").all())
+      .toEqual([
+        { artifact_id: "pdf_0", sha256, size: 1, paths_json: retainedPaths },
+        { artifact_id: "pdf_1", sha256, size: 1, paths_json: null },
+      ]);
   } finally {
     db.close();
   }

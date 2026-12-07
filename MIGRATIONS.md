@@ -346,13 +346,22 @@ never recorded.
 
 After the backup, restore test and migration preflight, stop the cleanup timer
 and any active cleanup service before deploying the application and cleanup
-together. Verify schema 45 after startup, restart the timer, and run
+together. Verify migration 045 is applied, restart the timer, and run
 `latex-renderer-cleanup.service` to reconcile in-flight deletions during the
 upgrade. Check the cleanup log for archive verification failures.
 
 Recovery of a deleted archive requires a pre-deletion copy containing its ZIP.
 Normal backups can include a one-off Source's database row while omitting
 its ZIP. A successful restore test verifies only the files included in the backup.
+Downgrading requires the matching pre-upgrade database and storage recovery point.
+
+## Migration 046: PDF source-map path limit
+
+Clears stored PDF source-map path lists larger than 32 KiB before render
+admission resumes. PDFs, map checksums, and path lists within the limit are
+preserved. Scheduled cleanup uses a partial index for oversized lists.
+
+Verify schema 46 after deploying the application and cleanup together.
 Downgrading requires the matching pre-upgrade database and storage recovery point.
 
 ## Migration 022: PDF-bound preview requests

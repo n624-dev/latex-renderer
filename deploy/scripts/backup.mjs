@@ -249,6 +249,9 @@ function reconcileSnapshotOutputs(database) {
 
     UPDATE artifacts AS a SET storage_available=0
       WHERE ${availableUnbackedArtifactSql};
+    DELETE FROM pdf_source_maps WHERE artifact_id IN (
+      SELECT id FROM artifacts WHERE storage_available=0
+    );
     UPDATE jobs AS j SET output_size=(
       SELECT COALESCE(SUM(a.size),0) FROM artifacts a
       WHERE a.job_id=j.id AND a.storage_available=1

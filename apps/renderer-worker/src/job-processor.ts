@@ -451,6 +451,11 @@ export async function processJob(
           );
         }
         const timestamp = nowIso();
+        const sourceMapPaths =
+          sourceMap !== undefined && deferFirstPreview
+            ? database.drafts.renderInput(job.id)?.files.map(({ path }) => path)
+            : undefined;
+        let sourceMapArtifactId: string | undefined;
         for (const artifact of artifacts) {
           const artifactId = newId("artifact");
           database.artifacts.insert({
@@ -464,14 +469,7 @@ export async function processJob(
             created_at: timestamp,
           });
           if (artifact.type === "pdf" && sourceMap !== undefined)
-            database.artifacts.recordSourceMap(
-              artifactId,
-              sourceMap.sha256,
-              sourceMap.size,
-              database.drafts
-                .renderInput(job.id)
-                ?.files.map(({ path }) => path),
-            );
+            sourceMapArtifactId = artifactId;
           if (artifact.type === "pdf" && pageCount !== undefined)
             database.previews.register({
               job_id: job.id,
@@ -529,6 +527,14 @@ export async function processJob(
           ) !== 1
         )
           throw new Error("Worker lease was fenced during finalization");
+        if (sourceMap !== undefined && sourceMapArtifactId !== undefined)
+          database.artifacts.recordSourceMap(
+            sourceMapArtifactId,
+            sourceMap.sha256,
+            sourceMap.size,
+            sourceMapPaths,
+            config.maxUserStorageBytes ?? 1024 ** 3,
+          );
         database.audit({
           actorType: "system",
           actorId: config.workerId,

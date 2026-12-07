@@ -11,6 +11,7 @@ import {
 } from "../runtime-settings.js";
 import {
   defaultRenderEngine,
+  renderManifestInputFileBytesLimit,
   renderManifestInputFilesSchema,
   type RecordedDateProfile,
   type JobStatus,
@@ -134,6 +135,26 @@ export type AdminJobListRow = Pick<
 const ACTIVE = "'reserved','uploading','queued','validating','running'";
 const TERMINAL =
   "'succeeded','failed','timeout','canceled','rejected','expired'";
+
+function serializeInputFileHashes(
+  inputFiles: RenderManifestInputFiles,
+  maximum: number,
+): { manifest: RenderManifestInputFiles; json: string } | null {
+  const full = JSON.stringify(inputFiles);
+  if (Buffer.byteLength(full) <= maximum)
+    return { manifest: inputFiles, json: full };
+
+  const files: RenderManifestInputFiles["files"] = [];
+  let bytes = Buffer.byteLength('{"files":[],"truncated":true}');
+  for (const file of inputFiles.files.slice(0, -1)) {
+    bytes += Buffer.byteLength(JSON.stringify(file)) + Number(files.length > 0);
+    if (bytes > maximum) break;
+    files.push(file);
+  }
+  if (files.length === 0) return null;
+  const manifest = { files, truncated: true };
+  return { manifest, json: JSON.stringify(manifest) };
+}
 
 export class JobsRepository {
   constructor(
@@ -401,6 +422,16 @@ export class JobsRepository {
     return this.storageBreakdownForUser(id).totalBytes;
   }
 
+  storageHeadroomForUser(userId: string, fallback: number): number {
+    const quota = new SettingsRepository(this.db).value<unknown>(
+      "max_user_storage_bytes",
+      fallback,
+    );
+    return typeof quota === "number" && Number.isSafeInteger(quota)
+      ? quota - this.storageUsageForUser(userId)
+      : 0;
+  }
+
   storageBreakdownForProject(userId: string, projectId: string) {
     const { outputBytes, reservedOutputBytes, previewReservationBytes } =
       this.storageBreakdownForJobs(
@@ -422,12 +453,27 @@ export class JobsRepository {
         )
         .get(id) as { bytes: number }
     ).bytes;
-    const jobs = this.storageBreakdownForJobs(
+    const scope = visibleOnly ? `AND ${userJobSql("j")}` : "";
+    const { inputFileHashesBytes, ...jobs } = this.storageBreakdownForJobs(
       id,
-      visibleOnly ? `AND ${userJobSql("j")}` : "",
+      scope,
     );
+    const sourceMapPathsBytes = (
+      this.db
+        .prepare(
+          `SELECT COALESCE(SUM(octet_length(m.paths_json)),0) AS bytes
+         FROM jobs j JOIN artifacts a ON a.job_id=j.id
+         JOIN pdf_source_maps m ON m.artifact_id=a.id
+         WHERE j.user_id=? ${scope}`,
+        )
+        .get(id) as { bytes: number }
+    ).bytes;
     const jobBytes =
-      jobs.outputBytes + jobs.reservedOutputBytes + jobs.legacyJobSourceBytes;
+      jobs.outputBytes +
+      jobs.reservedOutputBytes +
+      jobs.legacyJobSourceBytes +
+      inputFileHashesBytes +
+      sourceMapPathsBytes;
     const trees = visibleOnly
       ? { bytes: 0 }
       : (this.db
@@ -460,14 +506,16 @@ export class JobsRepository {
     scopeSql: string,
     ...scopeParams: string[]
   ) {
+    // Older history rows can still have a manifest after artifact deletion.
     return this.db
       .prepare(
         `WITH job_usage AS (
-        SELECT COALESCE(SUM(j.output_size),0) AS outputBytes,
+        SELECT COALESCE(SUM(CASE WHEN j.status!='deleted' THEN j.output_size END),0) AS outputBytes,
         COALESCE(SUM(CASE WHEN j.status IN (${ACTIVE})
           THEN MAX(j.reserved_output_bytes-COALESCE(j.output_size,0),0) ELSE 0 END),0) AS reservedOutputBytes,
-        COALESCE(SUM(CASE WHEN j.source_id IS NULL THEN j.source_size ELSE 0 END),0) AS legacyJobSourceBytes
-        FROM jobs j WHERE j.user_id=? AND j.status!='deleted' ${scopeSql}
+        COALESCE(SUM(CASE WHEN j.status!='deleted' AND j.source_id IS NULL THEN j.source_size END),0) AS legacyJobSourceBytes,
+        COALESCE(SUM(octet_length(j.input_file_hashes_json)),0) AS inputFileHashesBytes
+        FROM jobs j WHERE j.user_id=? ${scopeSql}
       ), preview_usage AS (
         SELECT COALESCE(SUM(p.reserved_bytes),0) AS previewReservationBytes
         FROM job_preview_requests p JOIN jobs j ON j.id=p.job_id
@@ -478,6 +526,7 @@ export class JobsRepository {
       outputBytes: number;
       reservedOutputBytes: number;
       legacyJobSourceBytes: number;
+      inputFileHashesBytes: number;
       previewReservationBytes: number;
     };
   }
@@ -839,25 +888,86 @@ export class JobsRepository {
     const row = this.db
       .prepare("SELECT input_file_hashes_json FROM jobs WHERE id=?")
       .get(jobId) as { input_file_hashes_json: string | null } | undefined;
-    return row?.input_file_hashes_json == null
-      ? null
-      : renderManifestInputFilesSchema.parse(
-          JSON.parse(row.input_file_hashes_json),
-        );
+    const json = row?.input_file_hashes_json;
+    if (json == null) return null;
+    const manifest = renderManifestInputFilesSchema.parse(JSON.parse(json));
+    if (Buffer.byteLength(json) <= renderManifestInputFileBytesLimit)
+      return manifest;
+    return (
+      serializeInputFileHashes(manifest, renderManifestInputFileBytesLimit)
+        ?.manifest ?? null
+    );
   }
 
+  // Returns whether this Job already recorded its input. The conditional
+  // update preserves concurrent artifact retirement and any newer value.
+  normalizeInputFileHashes(jobId: string): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT CASE WHEN octet_length(input_file_hashes_json)>?
+          THEN input_file_hashes_json END AS oversized
+         FROM jobs WHERE id=? AND status!='deleted' AND input_file_hashes_json IS NOT NULL`,
+      )
+      .get(renderManifestInputFileBytesLimit, jobId) as
+      | { oversized: string | null }
+      | undefined;
+    if (row === undefined) return false;
+    if (row.oversized !== null) {
+      const manifest = renderManifestInputFilesSchema.parse(
+        JSON.parse(row.oversized),
+      );
+      const bounded = serializeInputFileHashes(
+        manifest,
+        renderManifestInputFileBytesLimit,
+      );
+      this.db
+        .prepare(
+          "UPDATE jobs SET input_file_hashes_json=? WHERE id=? AND status!='deleted' AND input_file_hashes_json=?",
+        )
+        .run(bounded?.json ?? null, jobId, row.oversized);
+      return bounded !== null;
+    }
+    return true;
+  }
+
+  normalizeRetainedInputFileHashes(batchSize: number): void {
+    const rows = this.db
+      .prepare(
+        `SELECT id FROM jobs WHERE status!='deleted'
+         AND octet_length(input_file_hashes_json)>? LIMIT ?`,
+      )
+      .all(renderManifestInputFileBytesLimit, batchSize) as { id: string }[];
+    for (const { id } of rows) this.normalizeInputFileHashes(id);
+  }
+
+  // The caller holds an immediate transaction for the quota check and write.
   recordInputFileHashes(
     jobId: string,
     workerId: string,
     generation: number,
     inputFiles: RenderManifestInputFiles,
+    defaultUserStorageBytes: number,
   ): void {
+    const eligible = `id=? AND lease_owner=? AND lease_generation=?
+      AND status='validating' AND input_file_hashes_json IS NULL`;
+    const key = [jobId, workerId, generation] as const;
+    const owner = this.db
+      .prepare(`SELECT user_id FROM jobs WHERE ${eligible}`)
+      .get(...key) as { user_id: string } | undefined;
+    if (!owner) return;
+    const maximum = Math.min(
+      renderManifestInputFileBytesLimit,
+      this.storageHeadroomForUser(owner.user_id, defaultUserStorageBytes),
+    );
+    if (maximum <= 0) return;
+    const bounded = serializeInputFileHashes(
+      renderManifestInputFilesSchema.parse(inputFiles),
+      maximum,
+    );
+    if (bounded === null) return;
     this.db
-      .prepare(
-        `UPDATE jobs SET input_file_hashes_json=? WHERE id=? AND lease_owner=?
-         AND lease_generation=? AND status='validating' AND input_file_hashes_json IS NULL`,
-      )
-      .run(JSON.stringify(inputFiles), jobId, workerId, generation);
+      .prepare(`UPDATE jobs SET input_file_hashes_json=? WHERE ${eligible}`)
+      .run(bounded.json, ...key);
   }
 
   findRetrySource(id: string): JobRow | undefined {

@@ -64,7 +64,12 @@ afterEach(async () => {
 });
 
 describe("renderer transient workspace cleanup", () => {
-  it("keeps both SyncTeX lookups tied to a completed Draft PDF after edits and Source cleanup", async () => {
+  it.each([
+    "paths retained",
+    "quota exhausted",
+    "quota released at publication",
+    "legacy oversized paths",
+  ])("keeps SyncTeX lookups tied to Draft PDF publication (%s)", async (mode) => {
     const { database, config, root } = await fixture("canceled", {
       persistent: true,
     });
@@ -105,12 +110,13 @@ describe("renderer transient workspace cleanup", () => {
       version: initial.version,
       files: [{ path: chapter, sourceId: source.id, sourcePath: "body.tex" }],
     });
+    const outputReservation = 1024;
     const { jobId } = drafts.queuePreview(actor, project.id, draft.version, {
       serviceAccountId: "service",
       apiKeyId: "key",
       rendererVersion: "test",
       runtime: config.image,
-      maxOutputBytes: 1024,
+      maxOutputBytes: outputReservation,
       maxQueueLength: 100,
       maxUserStorageBytes: 1024 ** 3,
     });
@@ -125,6 +131,20 @@ describe("renderer transient workspace cleanup", () => {
     const compile = vi
       .spyOn(docker, "spawnRenderer")
       .mockImplementation((_config, _id, _generation, _input, staging) => {
+        if (mode === "quota exhausted" || mode === "quota released at publication") {
+          const usage = database.jobs.storageBreakdownForUser(actor.userId);
+          const quota = mode === "quota exhausted" ? 1 : usage.totalBytes;
+          database.settings.upsert(
+            "max_user_storage_bytes",
+            quota,
+            actor.userId,
+            new Date().toISOString(),
+          );
+          if (mode === "quota released at publication") {
+            expect(usage.reservedOutputBytes).toBe(outputReservation);
+            expect(database.jobs.storageHeadroomForUser(actor.userId, 1024 ** 3)).toBe(0);
+          }
+        }
         writeFileSync(join(staging, "result.pdf"), "%PDF-1.7\n%%EOF\n");
         writeFileSync(join(staging, "main.synctex.gz"), "fixture source map");
         writeFileSync(
@@ -147,6 +167,77 @@ describe("renderer transient workspace cleanup", () => {
     const pdf = defined(
       database.artifacts.getDownloadable(jobId, "result.pdf"),
     );
+    const pathList =
+      mode === "quota exhausted" ? undefined : [chapter, "main.tex"];
+    const sourceMap = defined(database.artifacts.sourceMap(pdf));
+    expect(sourceMap.paths).toEqual(pathList);
+    const inputHashes = defined(database.jobs.inputFileHashes(jobId));
+    const metadataBytes = () => {
+      const usage = database.jobs.storageBreakdownForUser(actor.userId);
+      return usage.jobAndReservationBytes - usage.outputBytes -
+        usage.reservedOutputBytes - usage.legacyJobSourceBytes;
+    };
+    expect(metadataBytes()).toBe(
+      Buffer.byteLength(JSON.stringify(inputHashes)) +
+        (pathList === undefined ? 0 : Buffer.byteLength(JSON.stringify(pathList))),
+    );
+    if (mode === "quota released at publication") {
+      expect(database.jobs.storageBreakdownForUser(actor.userId).reservedOutputBytes).toBe(0);
+      return;
+    }
+    const cleanup = () =>
+      execFileSync(process.execPath, ["deploy/scripts/cleanup.mjs"], {
+        env: {
+          ...process.env,
+          DATABASE_PATH: config.databasePath,
+          STORAGE_ROOT: root,
+          ARTIFACT_RETENTION_HOURS: "24",
+          DRAFT_PREVIEW_RETENTION_HOURS: "24",
+        },
+      });
+    if (mode !== "paths retained") {
+      const queries: PdfSyncQuery[] = [
+        { direction: "source_to_pdf", path: chapter, line: 1 },
+        { direction: "pdf_to_source", page: 1, x: 12.5, y: 30 },
+      ];
+      const expectSyncTeXUnavailable = () => {
+        for (const query of queries) {
+          expect(() => renders.pdfInspection(owner, jobId, pdf.sha256, true, query))
+            .toThrow(expect.objectContaining({ code: "SYNCTEX_UNAVAILABLE", status: 410 }));
+        }
+      };
+      if (mode === "quota exhausted") {
+        expectSyncTeXUnavailable();
+        return;
+      }
+
+      const originalBytes = Buffer.byteLength(JSON.stringify(pathList));
+      const legacyPaths = JSON.stringify([
+        chapter,
+        "main.tex",
+        ...Array.from({ length: 100 }, (_, index) =>
+          `${index}/${"章".repeat(60)}/${"表".repeat(60)}.tex`,
+        ),
+      ]);
+      const legacyBytes = Buffer.byteLength(legacyPaths);
+      expect(legacyBytes).toBeGreaterThan(32 * 1024);
+      const quota = database.jobs.storageUsageForUser(actor.userId) - originalBytes + 128;
+      const headroom = () => database.jobs.storageHeadroomForUser(actor.userId, quota);
+      database.raw
+        .prepare("UPDATE pdf_source_maps SET paths_json=? WHERE artifact_id=?")
+        .run(legacyPaths, pdf.id);
+      const { sha256, size } = sourceMap;
+      expect(database.artifacts.sourceMap(pdf)).toEqual({ sha256, size });
+      expectSyncTeXUnavailable();
+      expect(headroom()).toBe(128 - legacyBytes);
+
+      cleanup();
+      expectSyncTeXUnavailable();
+      expect(headroom()).toBe(128);
+      expect(database.artifacts.getDownloadable(jobId, "result.pdf")).toEqual(pdf);
+      expect(await fs.readFile(artifactStoragePath(root, pdf), "utf8")).toBe("%PDF-1.7\n%%EOF\n");
+      return;
+    }
     const pdfDirectory = dirname(artifactStoragePath(root, pdf));
     const editedSource = await renders.createSource(owner, [
       { path: editedChapter, text: "Edited chapter" },
@@ -252,16 +343,6 @@ describe("renderer transient workspace cleanup", () => {
     await expectMapping(4, 30);
     expect((await stat(sourcePath)).size).toBeGreaterThan(0);
 
-    const cleanup = () =>
-      execFileSync(process.execPath, ["deploy/scripts/cleanup.mjs"], {
-        env: {
-          ...process.env,
-          DATABASE_PATH: config.databasePath,
-          STORAGE_ROOT: root,
-          ARTIFACT_RETENTION_HOURS: "24",
-          DRAFT_PREVIEW_RETENTION_HOURS: "24",
-        },
-      });
     const past = new Date(Date.now() - 25 * 3_600_000).toISOString();
     database.raw
       .prepare("UPDATE sources SET expires_at=? WHERE id=?")
@@ -306,6 +387,7 @@ describe("renderer transient workspace cleanup", () => {
     }
     cleanup();
     expect(database.artifacts.sourceMap(pdf)).toBeUndefined();
+    expect(metadataBytes()).toBe(0);
     await expect(
       stat(join(pdfDirectory, "result.synctex.gz")),
     ).rejects.toMatchObject({

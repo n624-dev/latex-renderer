@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
-import { artifactStoragePath } from "../../packages/database/dist/repositories/artifacts.js";
+import { ArtifactsRepository, artifactStoragePath } from "../../packages/database/dist/repositories/artifacts.js";
 import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
 import { artifactAvailabilityParameters, artifactExpirySql, jobIsFinalSql } from "../../packages/database/dist/artifact-availability.js";
 import {
@@ -19,6 +19,7 @@ import {
 import { sourceExpirySql, sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
 import { StorageFileMismatchError, verifyStorageFile } from "../../packages/database/dist/storage-file.js";
 import { scrubDeletedProjectContent } from "../../packages/database/dist/project-document-state.js";
+import { JobsRepository } from "../../packages/database/dist/repositories/jobs.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import { claimUnprotectedSources, withBackupJobProtection } from "./backup-source-protection.mjs";
 import { syncDirectory, syncRemovedAncestors } from "./durable-storage.mjs";
@@ -42,13 +43,6 @@ const uploadRecoveryOwnerPrefix = "recovery:";
 const cleanupDeadline =
   performance.now() + positive("CLEANUP_MAX_RUN_SECONDS", 600) * 1000;
 let budgetStopped = false;
-try {
-  await pruneServiceDiagnostics(storageRoot);
-} catch {
-  console.error(
-    JSON.stringify({ event: "service_diagnostics.cleanup_failed" }),
-  );
-}
 const artifactHours = positive("ARTIFACT_RETENTION_HOURS", 24);
 const draftHours = Math.min(
   artifactHours,
@@ -96,11 +90,23 @@ db.prepare(`SELECT jobs.artifact_retention_hours,jobs.source_retention_hours,
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
 );
+const retireJob = db.prepare(
+  `UPDATE jobs SET status='deleted',deletion_status='deleted',deletion_error=NULL,
+   deletion_next_attempt_at=NULL,input_file_hashes_json=NULL,deleted_at=?,updated_at=?
+   WHERE id=? AND status='deleting' AND deletion_status='deleting'`,
+);
 const selectDeletedProjectBatch = db.prepare(
   `SELECT id FROM projects WHERE deleted_at IS NOT NULL AND document_content_scrubbed=0
    ORDER BY deleted_at,id LIMIT ?`,
 );
 
+try {
+  await pruneServiceDiagnostics(storageRoot);
+} catch {
+  console.error(
+    JSON.stringify({ event: "service_diagnostics.cleanup_failed" }),
+  );
+}
 const itemFailures = [];
 let itemFailureCount = 0;
 const now = new Date().toISOString();
@@ -360,13 +366,7 @@ for await (const record of cleanupCandidates(selectJobs)) {
     db.exec("BEGIN IMMEDIATE");
     db.prepare("DELETE FROM artifacts WHERE job_id=?").run(id);
     deleteDraftCacheAccounting.run(id);
-    const deleted = db
-      .prepare(
-        `UPDATE jobs SET status='deleted',deletion_status='deleted',deletion_error=NULL,
-         deletion_next_attempt_at=NULL,deleted_at=?,updated_at=?
-         WHERE id=? AND status='deleting' AND deletion_status='deleting'`,
-      )
-      .run(now, now, id);
+    const deleted = retireJob.run(now, now, id);
     if (deleted.changes !== 1)
       throw new Error("Job deletion ownership changed concurrently");
     db.exec("COMMIT");
@@ -596,6 +596,23 @@ for (const id of old) {
     if (db.isTransaction) db.exec("ROLLBACK");
     recordFailure("job-history-delete", id, error);
   }
+}
+try {
+  // Retire manifests from existing history rows in bounded batches.
+  db.prepare(
+    `UPDATE jobs SET input_file_hashes_json=NULL WHERE id IN (
+       SELECT id FROM jobs WHERE status='deleted' AND input_file_hashes_json IS NOT NULL
+       LIMIT ?
+     )`,
+  ).run(cleanupBatchSize);
+  new JobsRepository(db).normalizeRetainedInputFileHashes(cleanupBatchSize);
+} catch (error) {
+  recordFailure("job-input-metadata-cleanup", "bounded-batch", error);
+}
+try {
+  new ArtifactsRepository(db).clearOversizedSourceMapPaths(cleanupBatchSize);
+} catch (error) {
+  recordFailure("pdf-source-map-cleanup", "bounded-batch", error);
 }
 const sourceHistoryCutoff = new Date(
   Date.now() - sourceHistoryDays * 86_400_000,

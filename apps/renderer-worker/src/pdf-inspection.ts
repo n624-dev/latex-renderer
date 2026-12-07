@@ -560,11 +560,24 @@ export async function processPdfInspection(
           410,
         );
       const job = db.jobs.get(jobId);
-      const source = job?.source_id ? db.sources.get(job.source_id) : undefined;
+      const draft = db.drafts.isPreviewJob(jobId);
+      const source =
+        !draft && job?.source_id ? db.sources.get(job.source_id) : undefined;
       const map = db.artifacts.sourceMap(artifact);
+      if (
+        map === undefined ||
+        map.size > 8 * 1024 ** 2 ||
+        map.size < 1 ||
+        (draft && !map.paths?.length)
+      )
+        throw new AppError(
+          "SYNCTEX_UNAVAILABLE",
+          "No source map for this PDF",
+          410,
+        );
       for (const sourcePath of source
         ? db.sources.paths(source)
-        : (map?.paths ?? []))
+        : (map.paths ?? []))
         allowedPaths.add(sourcePath);
       if (sync.direction === "source_to_pdf" && !allowedPaths.has(sync.path))
         throw new AppError(
@@ -573,12 +586,6 @@ export async function processPdfInspection(
           404,
         );
       const mapPath = join(dirname(path), "result.synctex.gz");
-      if (map === undefined || map.size > 8 * 1024 ** 2 || map.size < 1)
-        throw new AppError(
-          "SYNCTEX_UNAVAILABLE",
-          "No source map for this PDF",
-          410,
-        );
       const info = await lstat(mapPath);
       if (
         info.size !== map.size ||

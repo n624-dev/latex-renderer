@@ -10,7 +10,10 @@ import {
 } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
-import { renderManifestInputFileLimit } from "@latex-renderer/contracts";
+import {
+  renderManifestInputFileBytesLimit,
+  renderManifestInputFileLimit,
+} from "@latex-renderer/contracts";
 import type {
   RendererDatabase,
   SourceTreeRow,
@@ -86,7 +89,10 @@ export async function prepareSourceInput(
     destination,
   );
   try {
-    if (db.jobs.inputFileHashes(job.id) === null) {
+    if (
+      !db.jobs.normalizeInputFileHashes(job.id) &&
+      (await canRecordInputFileHashes(config))
+    ) {
       const limit = renderManifestInputFileLimit;
       const selected = files
         .toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
@@ -97,14 +103,14 @@ export async function prepareSourceInput(
           path,
           sha256: sha256 ?? (await hashValidatedSourceFile(input, path)),
         });
-      db.jobs.recordInputFileHashes(
-        job.id,
-        config.workerId,
-        job.lease_generation,
-        {
-          files: hashes,
-          truncated: files.length > limit,
-        },
+      db.transaction(() =>
+        db.jobs.recordInputFileHashes(
+          job.id,
+          config.workerId,
+          job.lease_generation,
+          { files: hashes, truncated: files.length > limit },
+          config.maxUserStorageBytes ?? 1024 ** 3,
+        ),
       );
     }
     return { input, release, hit };
@@ -112,6 +118,13 @@ export async function prepareSourceInput(
     release();
     throw error;
   }
+}
+
+async function canRecordInputFileHashes(config: WorkerConfig): Promise<boolean> {
+  const minimum = config.minFreeStorageBytes ?? 0;
+  if (minimum === 0) return true;
+  const { bavail, bsize } = await statfs(config.databasePath);
+  return bavail * bsize >= minimum + renderManifestInputFileBytesLimit;
 }
 
 /** Uses a fully validated per-attempt input on a miss. Promotion is a same-FS

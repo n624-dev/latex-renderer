@@ -26,6 +26,7 @@ import { AdminJobsService } from "../apps/admin-api/src/services/jobs.js";
 import { AdminSourcesService } from "../apps/admin-api/src/services/sources.js";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import type { AdminDependencies } from "../apps/admin-api/src/types.js";
+import { renderManifestInputFileBytesLimit } from "../packages/contracts/src/index.js";
 import { latestDatabaseMigration } from "../packages/database/src/migrations.js";
 import {
   readAuditDatabaseState,
@@ -45,6 +46,38 @@ afterEach(async () => {
 });
 
 describe("scheduled cleanup", () => {
+  it("leaves expired Job artifacts intact when the schema upgrade is pending", async () => {
+    const f = await cleanupBacklogFixture(1);
+    try {
+      f.db.raw.exec("ALTER TABLE jobs DROP COLUMN input_file_hashes_json");
+      const artifact = {
+        id: "retained-pdf",
+        job_id: f.lastJob.id,
+        type: "pdf",
+        relative_path: "result.pdf",
+        size: 1,
+        sha256: "a".repeat(64),
+        created_at: new Date(f.now).toISOString(),
+      };
+      f.db.artifacts.insert(artifact);
+      const result = await f.runProcess({ clock: f.now });
+      expect(result).toMatchObject({ code: 1, stdout: "" });
+      expect(result.stderr).toContain("no such column: input_file_hashes_json");
+      expect(await readFile(f.lastJob.path, "utf8")).toBe("x");
+      expect(f.db.artifacts.recordedPdf(f.lastJob.id)).toMatchObject(artifact);
+      expect(
+        f.db.raw
+          .prepare("SELECT status,deletion_status FROM jobs WHERE id=?")
+          .get(f.lastJob.id),
+      ).toEqual({
+        status: "succeeded",
+        deletion_status: "retained",
+      });
+    } finally {
+      f.db.close();
+    }
+  });
+
   it("uses recorded one-off, Source and Project deadlines for availability and cleanup", async () => {
     const f = await cleanupBacklogFixture(1);
     const { db, now } = f;
@@ -406,7 +439,7 @@ describe("scheduled cleanup", () => {
 
       db.migrate();
       expect(db.raw.prepare("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get())
-        .toEqual({ version: 45 });
+        .toEqual({ version: latestDatabaseMigration });
       expect(db.sources.get(pruned.id)).toMatchObject({
         status: "deleting", deletion_status: "deleting", deletion_origin: "unknown",
       });
@@ -766,6 +799,134 @@ describe("scheduled cleanup", () => {
         result: "success",
         deletedProjectsScrubbed: 0,
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("clears input metadata when retiring artifacts and keeps recent manifests", async () => {
+    const f = await cleanupBacklogFixture(1);
+    try {
+      const legacy = await f.addJob(1);
+      const recent = await f.addJob(2, new Date(f.now).toISOString());
+      const manifest = {
+        files: [{ path: "章.tex", sha256: "a".repeat(64) }],
+        truncated: false,
+      };
+      const json = JSON.stringify(manifest);
+      f.db.raw.prepare("UPDATE jobs SET input_file_hashes_json=?").run(json);
+      f.db.raw
+        .prepare(
+          "UPDATE jobs SET status='deleted',deletion_status='deleted',deleted_at=? WHERE id=?",
+        )
+        .run(new Date(f.now).toISOString(), legacy.id);
+      const usage = () => f.db.jobs.storageBreakdownForUser("user").jobAndReservationBytes;
+      expect(usage()).toBe(2 + 3 * Buffer.byteLength(json));
+
+      expect(await f.run()).toMatchObject({ result: "success" });
+      for (const id of [f.lastJob.id, legacy.id]) {
+        expect(f.db.jobs.get(id)?.status).toBe("deleted");
+        expect(f.db.jobs.inputFileHashes(id)).toBeNull();
+      }
+      expect(f.db.jobs.inputFileHashes(recent.id)).toEqual(manifest);
+      expect(usage()).toBe(1 + Buffer.byteLength(json));
+    } finally {
+      f.db.close();
+    }
+  });
+
+  it("normalizes retained input manifests in bounded batches", async () => {
+    const f = await cleanupBacklogFixture(1);
+    try {
+      const recent = new Date(f.now).toISOString();
+      const first = await f.addJob(1, recent);
+      const second = await f.addJob(2, recent);
+      const files = Array.from({ length: 100 }, (_, index) => ({
+        path: `${String(index).padStart(3, "0")}/${"章".repeat(70)}/${"表".repeat(70)}.tex`,
+        sha256: "a".repeat(64),
+      }));
+      const manifest = JSON.stringify({ files, truncated: false });
+      expect(Buffer.byteLength(manifest)).toBeGreaterThan(renderManifestInputFileBytesLimit);
+      f.db.raw
+        .prepare("UPDATE jobs SET input_file_hashes_json=? WHERE id IN (?,?)")
+        .run(manifest, first.id, second.id);
+      const oversized = () =>
+        f.db.raw.prepare(
+          "SELECT COUNT(*) AS count FROM jobs WHERE octet_length(input_file_hashes_json)>?",
+        ).get(renderManifestInputFileBytesLimit);
+      f.db.jobs.normalizeRetainedInputFileHashes(1);
+      expect(oversized()).toEqual({ count: 1 });
+
+      expect(await f.run()).toMatchObject({ result: "success" });
+      expect(oversized()).toEqual({ count: 0 });
+      const saved = f.db.jobs.inputFileHashes(first.id);
+      expect(saved).toMatchObject({ truncated: true });
+      expect(f.db.jobs.inputFileHashes(second.id)).toEqual(saved);
+    } finally {
+      f.db.close();
+    }
+  });
+
+  it("clears oversized PDF source-map path lists in bounded batches", async () => {
+    const f = await cleanupBacklogFixture(1);
+    try {
+      const createdAt = new Date(f.now).toISOString();
+      const recentJob = await f.addJob(1, createdAt);
+      const sha256 = "a".repeat(64);
+      const paths = JSON.stringify(Array.from({ length: 120 }, (_, index) =>
+        `${index}/${"章".repeat(60)}/${"表".repeat(60)}.tex`,
+      ));
+      const withinLimit = JSON.stringify(["main.tex"]);
+      const insertMap = f.db.raw.prepare(
+        "INSERT INTO pdf_source_maps(artifact_id,sha256,size,paths_json) VALUES (?,?,1,?)",
+      );
+      for (let index = 0; index <= 101; index++) {
+        const id = `pdf-${index}`;
+        f.db.artifacts.insert({
+          id,
+          job_id: recentJob.id,
+          type: "pdf",
+          relative_path: `${id}.pdf`,
+          size: 1,
+          sha256,
+          created_at: createdAt,
+        });
+        insertMap.run(id, sha256, index === 0 ? withinLimit : paths);
+      }
+      const retainedLists = () => f.db.raw.prepare(
+        `SELECT count(*) AS count FROM pdf_source_maps WHERE paths_json=?`,
+      ).get(paths);
+      expect(retainedLists()).toEqual({ count: 101 });
+      expect(await f.run({ clock: f.now })).toMatchObject({ result: "success" });
+      expect(retainedLists()).toEqual({ count: 1 });
+      expect(await f.run({ clock: f.now })).toMatchObject({ result: "success" });
+      expect(retainedLists()).toEqual({ count: 0 });
+      expect(f.db.artifacts.listRecorded(recentJob.id)).toHaveLength(102);
+      expect(f.db.raw.prepare(
+        "SELECT count(*) AS count FROM pdf_source_maps WHERE paths_json IS NULL",
+      ).get()).toEqual({ count: 101 });
+      expect(f.db.raw.prepare(
+        "SELECT paths_json FROM pdf_source_maps WHERE artifact_id='pdf-0'",
+      ).get()).toEqual({ paths_json: withinLimit });
+    } finally {
+      f.db.close();
+    }
+  });
+
+  it("uses the partial index when selecting oversized PDF source-map paths for cleanup", () => {
+    const db = new RendererDatabase(":memory:");
+    try {
+      db.migrate();
+      const prepare = vi.spyOn(db.raw, "prepare");
+      db.artifacts.clearOversizedSourceMapPaths(100);
+      const sql = prepare.mock.lastCall?.[0];
+      prepare.mockRestore();
+      if (sql === undefined) throw new Error("Cleanup did not prepare a statement");
+
+      const plan = db.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(100);
+      expect(plan.map(({ detail }) => detail)).toContainEqual(
+        expect.stringMatching(/USING (?:COVERING )?INDEX idx_pdf_source_maps_oversized_paths/),
+      );
     } finally {
       db.close();
     }
@@ -3098,7 +3259,7 @@ async function cleanupBacklogFixture(size = 105, schemaVersion?: number) {
         ? ["--import", `data:text/javascript,${encodeURIComponent(preload)}`]
         : [];
     try {
-      const { stdout } = await execFileAsync(
+      const { stdout, stderr } = await execFileAsync(
         process.execPath,
         [
           ...nodeArgs,
@@ -3118,12 +3279,13 @@ async function cleanupBacklogFixture(size = 105, schemaVersion?: number) {
           },
         },
       );
-      return { code: 0, stdout, signal: null };
+      return { code: 0, stdout, stderr, signal: null };
     } catch (error) {
       if (error !== null && typeof error === "object" && "stdout" in error)
         return error as {
           code: number | null;
           stdout: string;
+          stderr: string;
           signal: string | null;
         };
       throw error;

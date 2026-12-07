@@ -28,6 +28,7 @@ import {
 } from "../apps/renderer-worker/src/draft-work-cache.js";
 import {
   defaultRenderEngine,
+  renderManifestInputFileBytesLimit,
   renderManifestInputFileLimit,
   type RenderEngine,
 } from "../packages/contracts/src/index.js";
@@ -626,6 +627,10 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       expect((await f.renders.renderManifest(identity, b.job.id)).inputFiles).toEqual(
         inputFiles,
       );
+      const usage = f.database.jobs.storageBreakdownForUser(identity.userId);
+      expect(usage.jobAndReservationBytes - usage.reservedOutputBytes).toBe(
+        2 * Buffer.byteLength(JSON.stringify(inputFiles)),
+      );
     } finally {
       await f.close();
     }
@@ -699,6 +704,165 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       }
     },
   );
+  it("keeps a prefix within the serialized input metadata limit", async () => {
+    const f = await fixture();
+    try {
+      const { job } = await f.next();
+      const files = Array.from({ length: renderManifestInputFileLimit }, (_, index) => ({
+        path: `${String(index).padStart(3, "0")}/${"章".repeat(70)}/${"é".repeat(90)}.tex`,
+        sha256: "a".repeat(64),
+      }));
+      const usage = () => f.database.jobs.storageUsageForUser(identity.userId);
+      const before = usage();
+      const record = (generation: number) =>
+        f.database.transaction(() =>
+          f.database.jobs.recordInputFileHashes(
+            job.id,
+            f.config.workerId,
+            generation,
+            { files, truncated: false },
+            1024 ** 3,
+          ),
+        );
+      record(job.lease_generation + 1);
+      expect(f.database.jobs.inputFileHashes(job.id)).toBeNull();
+      expect(usage()).toBe(before);
+
+      record(job.lease_generation);
+      const saved = defined(f.database.jobs.inputFileHashes(job.id));
+      const bytes = Buffer.byteLength(JSON.stringify(saved));
+      expect(saved).toEqual({
+        files: files.slice(0, saved.files.length),
+        truncated: true,
+      });
+      expect(saved.files.length).toBeGreaterThan(0);
+      expect(bytes).toBeLessThanOrEqual(renderManifestInputFileBytesLimit);
+      expect(
+        Buffer.byteLength(
+          JSON.stringify({
+            files: files.slice(0, saved.files.length + 1),
+            truncated: true,
+          }),
+        ),
+      ).toBeGreaterThan(renderManifestInputFileBytesLimit);
+      expect(usage() - before).toBe(bytes);
+      record(job.lease_generation);
+      expect(usage() - before).toBe(bytes);
+    } finally {
+      await f.close();
+    }
+  });
+  it("stores the bounded legacy manifest when a Job is retried", async () => {
+    const f = await fixture();
+    try {
+      const { job } = await f.next();
+      const files = Array.from({ length: renderManifestInputFileLimit }, (_, index) => ({
+        path: `${String(index).padStart(3, "0")}/${"章".repeat(70)}/${"表".repeat(70)}.tex`,
+        sha256: "a".repeat(64),
+      }));
+      const usage = () => f.database.jobs.storageUsageForUser(identity.userId);
+      const before = usage();
+      const legacy = JSON.stringify({ files, truncated: false });
+      f.database.raw
+        .prepare("UPDATE jobs SET input_file_hashes_json=? WHERE id=?")
+        .run(legacy, job.id);
+      expect(usage() - before).toBe(Buffer.byteLength(legacy));
+      const bounded = defined(f.database.jobs.inputFileHashes(job.id));
+      const serialized = JSON.stringify(bounded);
+      expect(bounded).toEqual({
+        files: files.slice(0, bounded.files.length),
+        truncated: true,
+      });
+      expect(Buffer.byteLength(serialized)).toBeLessThanOrEqual(
+        renderManifestInputFileBytesLimit,
+      );
+      expect(Buffer.byteLength(JSON.stringify({
+        files: files.slice(0, bounded.files.length + 1),
+        truncated: true,
+      }))).toBeGreaterThan(renderManifestInputFileBytesLimit);
+
+      const now = new Date(Date.now() + 60_000).toISOString();
+      const expires = new Date(Date.parse(now) + 60_000).toISOString();
+      const stale = defined(f.database.worker.staleLeases(now)[0]);
+      const recoveryOwner = "recovery";
+      const generation = defined(
+        f.database.worker.claimExpiredLease(stale, recoveryOwner, now, expires),
+      );
+      expect(f.database.worker.recoverQueued(job.id, recoveryOwner, generation, now)).toBe(1);
+      const claimed = defined(f.database.worker.claimNext(f.config.workerId, now, expires));
+      expect(claimed.id).toBe(job.id);
+      f.config.sourceTreeMaxBytes = 0;
+      const prepared = await prepareSourceInput(
+        f.database,
+        f.config,
+        claimed,
+        join(f.storage, "sources", f.source.id, "source.zip"),
+        join(f.root, "retry-input"),
+      );
+      expect(await readFile(join(prepared.input, "main.tex"), "utf8")).toBe(
+        pipelineDocument(),
+      );
+      expect(f.database.raw.prepare(
+        "SELECT input_file_hashes_json AS json FROM jobs WHERE id=?",
+      ).get(job.id)).toEqual({ json: serialized });
+      expect(f.database.jobs.inputFileHashes(job.id)).toEqual(bounded);
+      expect(usage() - before).toBe(Buffer.byteLength(serialized));
+    } finally {
+      await f.close();
+    }
+  });
+  it.each(["account quota", "free storage"])(
+    "keeps validating input when %s leaves no room for metadata",
+    async (limit) => {
+      const f = await fixture();
+      try {
+        f.config.sourceTreeMaxBytes = 0;
+        const { job, prepare } = await f.next();
+        const used = f.database.jobs.storageUsageForUser(identity.userId);
+        if (limit === "account quota")
+          f.database.settings.upsert(
+            "max_user_storage_bytes",
+            used,
+            identity.userId,
+            new Date().toISOString(),
+          );
+        else f.config.minFreeStorageBytes = Number.MAX_SAFE_INTEGER;
+        const prepared = await prepare();
+        expect(await readFile(join(prepared.input, "main.tex"), "utf8")).toBe(
+          pipelineDocument(),
+        );
+        expect(f.database.jobs.inputFileHashes(job.id)).toBeNull();
+        expect(f.database.jobs.storageUsageForUser(identity.userId)).toBe(used);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+  it("records a shorter manifest when the account can store only part of it", async () => {
+    const f = await fixture();
+    try {
+      f.config.sourceTreeMaxBytes = 0;
+      const { job, prepare } = await f.next();
+      const files = [
+        { path: "main.tex", sha256: sha256Hex(pipelineDocument()) },
+        { path: "other.tex", sha256: sha256Hex(pipelineDocument(1, "Other")) },
+      ];
+      const usage = () => f.database.jobs.storageUsageForUser(identity.userId);
+      const before = usage();
+      f.database.settings.upsert(
+        "max_user_storage_bytes",
+        before + Buffer.byteLength(JSON.stringify({ files, truncated: false })) - 1,
+        identity.userId,
+        new Date().toISOString(),
+      );
+      await prepare();
+      const expected = { files: files.slice(0, 1), truncated: true };
+      expect(f.database.jobs.inputFileHashes(job.id)).toEqual(expected);
+      expect(usage() - before).toBe(Buffer.byteLength(JSON.stringify(expected)));
+    } finally {
+      await f.close();
+    }
+  });
   it.each(["content", "missing", "manifest", "limits"])(
     "falls back to complete ZIP validation after %s changes",
     async (mode) => {

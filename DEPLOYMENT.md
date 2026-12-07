@@ -28,8 +28,9 @@ Migration 042 preserves direct and inline Remote MCP reuse of Sources with unkno
 Migration 043 records Project final-version selections and their verified artifacts.
 Migration 044 records Admin retention settings and Draft retention policy revisions at Job admission.
 Migration 045 preserves the later Source deadline at render admission and repairs previously shortened deadlines.
+Migration 046 clears oversized Draft PDF source-map path lists before they count toward storage quota and adds a cleanup index.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 45 after
+application services and scheduled cleanup together. Verify schema 46 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
@@ -41,8 +42,19 @@ startup. See the migration notes for
 [041](MIGRATIONS.md#migration-041-render-and-source-retention),
 [042](MIGRATIONS.md#migration-042-legacy-source-origin),
 [043](MIGRATIONS.md#migration-043-project-final-versions),
-[044](MIGRATIONS.md#migration-044-admin-retention-overrides), and
-[045](MIGRATIONS.md#migration-045-source-retention-deadline).
+[044](MIGRATIONS.md#migration-044-admin-retention-overrides),
+[045](MIGRATIONS.md#migration-045-source-retention-deadline), and
+[046](MIGRATIONS.md#migration-046-pdf-source-map-path-limit).
+
+Render manifests record up to 100 input file hashes in path order, with a
+32 KiB limit on serialized input metadata. These bytes count toward the account
+storage quota. The Worker can record a shorter list or omit the metadata when
+space is limited. Scheduled cleanup clears it with the Job's artifacts.
+Cleanup also brings existing retained manifests within the limit in batches.
+
+Draft PDF source positioning uses a complete path list capped at 32 KiB and
+charged to the account quota. If the list exceeds the available budget, the
+PDF remains available and source positioning reports unavailable.
 
 Draft previews are subject to the legacy artifact limit. The cleanup timer
 keeps up to three completed previews and targets 32 MiB of retained preview

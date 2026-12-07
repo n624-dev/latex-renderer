@@ -933,7 +933,7 @@ syncBuiltinESMExports();
       }
     }, 20_000);
 
-    it("restores only archived output charges and makes room for a new render", async () => {
+    it("restores quota after dropping unarchived outputs and Draft source maps", async () => {
       const fixture = backupFixture();
       const database = new RendererDatabase(fixture.databasePath);
       const finalFiles = [
@@ -946,10 +946,11 @@ syncBuiltinESMExports();
         0,
       );
       const requestedBytes = 100;
-      const maxUserStorageBytes =
-        statSync(fixture.sourcePath).size + retainedBytes + requestedBytes;
+      const sourceBytes = statSync(fixture.sourcePath).size;
+      const maxUserStorageBytes = sourceBytes + retainedBytes + requestedBytes;
       let finalId: string;
-      let ordinaryId: string;
+      let draftId: string;
+      let draftPdfId: string;
       let serviceAccountId: string;
       const checkAdmission = (db: RendererDatabase) =>
         assertRenderAdmission(
@@ -963,23 +964,36 @@ syncBuiltinESMExports();
           backupActor.userId,
         ).service_account_id;
         const log = "omitted compile log";
-        const ordinaryPdf = "omitted ordinary PDF";
+        const draftPdf = "omitted Draft PDF";
         finalId = addBackupJob(fixture, database, [
           ...finalFiles,
           ["log", "compile.log", log],
         ]);
-        ordinaryId = addBackupJob(
+        draftId = addBackupJob(
           fixture,
           database,
-          [["pdf", "result.pdf", ordinaryPdf]],
+          [["pdf", "result.pdf", draftPdf]],
           undefined,
           `job_${"c".repeat(32)}`,
+        );
+        database.raw.prepare(
+          "UPDATE jobs SET project_revision_id=NULL,source_id=NULL,source_size=0 WHERE id=?",
+        ).run(draftId);
+        database.raw.prepare(
+          "INSERT INTO job_draft_inputs(job_id,project_id,draft_version) VALUES (?,?,1)",
+        ).run(draftId, fixture.projectId);
+        const pdf = database.artifacts.recordedPdf(draftId);
+        if (!pdf) throw new Error("Missing Draft PDF");
+        draftPdfId = pdf.id;
+        const paths = ["main.tex", "chapter.tex"];
+        database.transaction(() =>
+          database.artifacts.recordSourceMap(draftPdfId, "a".repeat(64), 1, paths),
         );
         const charge = database.raw.prepare(
           "UPDATE jobs SET output_size=? WHERE id=?",
         );
         charge.run(retainedBytes + Buffer.byteLength(log), finalId);
-        charge.run(Buffer.byteLength(ordinaryPdf), ordinaryId);
+        charge.run(Buffer.byteLength(draftPdf) + 1, draftId);
         await new ProjectOperations(database).updateFinalVersion(
           backupActor,
           fixture.projectId,
@@ -997,9 +1011,10 @@ syncBuiltinESMExports();
         expect(database.jobs.get(finalId)?.output_size).toBe(
           retainedBytes + Buffer.byteLength(log),
         );
-        expect(database.jobs.get(ordinaryId)?.output_size).toBe(
-          Buffer.byteLength(ordinaryPdf),
+        expect(database.jobs.get(draftId)?.output_size).toBe(
+          Buffer.byteLength(draftPdf) + 1,
         );
+        expect(database.artifacts.sourceMap(pdf)?.paths).toEqual(paths);
       } finally {
         database.close();
       }
@@ -1011,10 +1026,13 @@ syncBuiltinESMExports();
       );
       try {
         expect(restored.jobs.get(finalId)?.output_size).toBe(retainedBytes);
-        expect(restored.jobs.get(ordinaryId)?.output_size).toBe(0);
-        expect(
-          restored.jobs.storageBreakdownForUser(backupActor.userId).outputBytes,
-        ).toBe(retainedBytes);
+        expect(restored.jobs.get(draftId)?.output_size).toBe(0);
+        expect(restored.raw.prepare("SELECT 1 FROM pdf_source_maps WHERE artifact_id=?").get(draftPdfId))
+          .toBeUndefined();
+        expect(restored.jobs.storageBreakdownForUser(backupActor.userId)).toMatchObject({
+          outputBytes: retainedBytes,
+          totalBytes: sourceBytes + retainedBytes,
+        });
         expect(() => checkAdmission(restored)).not.toThrow();
       } finally {
         restored.close();

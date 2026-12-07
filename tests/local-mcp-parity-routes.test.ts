@@ -1074,13 +1074,31 @@ describe("Local MCP parity Internal API routes", () => {
     });
   });
 
+  it("keeps the PDF source map when its path list exceeds the byte budget", async () => {
+    const f = await fixture();
+    const pdf = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
+    const usage = () => f.database.jobs.storageUsageForUser("user_local");
+    const before = usage();
+    const paths = Array.from({ length: 120 }, (_, index) => (
+      `${index}/${"章".repeat(60)}/${"表".repeat(60)}.tex`
+    ));
+    const sha256 = "f".repeat(64);
+    f.database.transaction(() =>
+      f.database.artifacts.recordSourceMap(pdf.id, sha256, 10, paths),
+    );
+    expect(f.database.artifacts.sourceMap(pdf)).toEqual({ sha256, size: 10 });
+    expect(usage()).toBe(before);
+  });
+
   it("queues distinct PDF crops, sheets and SyncTeX queries and compares reports only after authorizing both jobs", async () => {
     const f = await fixture();
     const pdf = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
     await f.artifact(secondJob, "result.pdf", "pdf", pdfBytes);
-    f.database.artifacts.recordSourceMap(pdf.id, "f".repeat(64), 10, [
-      "main.tex",
-    ]);
+    f.database.transaction(() =>
+      f.database.artifacts.recordSourceMap(pdf.id, "f".repeat(64), 10, [
+        "main.tex",
+      ]),
+    );
     const path = `/jobs/${jobId}/pdf-inspection`;
     const cases = [
       { page: 1, x: 0, y: 0, width: 1, height: 1 },

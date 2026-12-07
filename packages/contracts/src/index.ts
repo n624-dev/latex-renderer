@@ -99,6 +99,7 @@ export const recordedDateProfileSchema = z.strictObject({
 });
 export type RecordedDateProfile = z.infer<typeof recordedDateProfileSchema>;
 export const renderManifestInputFileLimit = 100;
+export const renderManifestInputFileBytesLimit = 32 * 1024;
 export const renderManifestInputFilesSchema = z.strictObject({
   files: z
     .array(

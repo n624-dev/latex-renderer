@@ -309,7 +309,8 @@ function jobPdfInspectionLookup(
     );
     const document = database.previews.document(jobId);
     if (geometry && "direction" in geometry) {
-      if (!database.artifacts.sourceMap(pdf))
+      const map = database.artifacts.sourceMap(pdf);
+      if (!map || (database.drafts.isPreviewJob(jobId) && !map.paths?.length))
         throw new AppError(
           "SYNCTEX_UNAVAILABLE",
           "No source map for this PDF",

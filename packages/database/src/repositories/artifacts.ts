@@ -6,6 +6,9 @@ import {
   artifactAvailabilityParameters,
   type ArtifactAvailability,
 } from "../artifact-availability.js";
+import { JobsRepository } from "./jobs.js";
+
+const maxPdfSourceMapPathsBytes = 32 * 1024;
 
 export interface ArtifactRow {
   id: string;
@@ -84,20 +87,54 @@ export class ArtifactsRepository {
     );
   }
 
-  recordSourceMap(artifactId: string, sha256: string, size: number, paths?: readonly string[]): void {
+  // Publication holds an immediate transaction and has charged the Job output.
+  recordSourceMap(
+    artifactId: string,
+    sha256: string,
+    size: number,
+    paths?: readonly string[],
+    defaultUserStorageBytes = 1024 ** 3,
+  ): void {
+    let pathsJson: string | null = null;
+    if (paths?.length) {
+      const json = JSON.stringify(paths);
+      const bytes = Buffer.byteLength(json);
+      if (bytes <= maxPdfSourceMapPathsBytes) {
+        const owner = this.db
+          .prepare(
+            "SELECT j.user_id FROM artifacts a JOIN jobs j ON j.id=a.job_id WHERE a.id=?",
+          )
+          .get(artifactId) as { user_id: string } | undefined;
+        if (
+          owner !== undefined &&
+          bytes <=
+            new JobsRepository(this.db).storageHeadroomForUser(
+              owner.user_id,
+              defaultUserStorageBytes,
+            )
+        )
+          pathsJson = json;
+      }
+    }
     this.db
       .prepare(
         "INSERT INTO pdf_source_maps(artifact_id,sha256,size,paths_json) VALUES (?,?,?,?)",
       )
-      .run(artifactId, sha256, size, paths === undefined ? null : JSON.stringify(paths));
+      .run(artifactId, sha256, size, pathsJson);
   }
 
   sourceMap(
     artifact: ArtifactRow,
   ): { sha256: string; size: number; paths?: readonly string[] } | undefined {
     const row = this.db
-      .prepare("SELECT sha256,size,paths_json FROM pdf_source_maps WHERE artifact_id=?")
-      .get(artifact.id) as { sha256: string; size: number; paths_json: string | null } | undefined;
+      .prepare(
+        `SELECT sha256,size,
+         CASE WHEN octet_length(paths_json)<=? THEN paths_json END AS paths_json
+         FROM pdf_source_maps WHERE artifact_id=?`,
+      )
+      .get(maxPdfSourceMapPathsBytes, artifact.id) as
+      | { sha256: string; size: number; paths_json: string | null }
+      | undefined;
     if (row !== undefined) {
       const paths: unknown = JSON.parse(row.paths_json ?? "null");
       return {
@@ -118,6 +155,19 @@ export class ArtifactsRepository {
         artifact.storage_generation ?? null,
         artifact.sha256,
       ) as { sha256: string; size: number } | undefined;
+  }
+
+  clearOversizedSourceMapPaths(batchSize: number): void {
+    // SQLite matches the literal predicate from migration 046 to its partial index.
+    this.db
+      .prepare(
+        `UPDATE pdf_source_maps SET paths_json=NULL WHERE artifact_id IN (
+           SELECT artifact_id FROM pdf_source_maps
+           WHERE octet_length(paths_json)>${maxPdfSourceMapPathsBytes}
+           ORDER BY artifact_id LIMIT ?
+         )`,
+      )
+      .run(batchSize);
   }
 
   hasPublishedPdf(jobId: string): boolean {
