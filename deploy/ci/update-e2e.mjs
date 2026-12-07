@@ -1205,6 +1205,9 @@ try {
       "--property=TimeoutStartSec=10min",
       "--property=RuntimeMaxSec=10min",
       "--property=TimeoutStopSec=30s",
+      // Keep the manager's state root, including its Docker config, inside
+      // the writable fixture as well as the state file.
+      `--setenv=IMAGE_MANAGER_STATE_ROOT=${join(inventoryParent, "manager")}`,
       `--setenv=IMAGE_MANAGER_STATE_FILE=${join(root, "absent-manager-state.json")}`,
       `--setenv=RENDERER_ENV_FILE=${environmentPath}`,
       `--setenv=RENDERER_ENVIRONMENT_ROOT=${inventoryRoot}`,
