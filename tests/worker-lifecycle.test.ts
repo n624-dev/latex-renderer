@@ -720,6 +720,22 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     },
   );
 
+  it("keeps the renderer engine asleep during a maintenance-only activation", async () => {
+    const f = schedulingFixture();
+    f.config.outputTmpfs = true;
+    const admissionProbe = vi.mocked(docker.assertRendererAdmission);
+    const idleDelay = vi.fn(() => Promise.resolve());
+    expect(workerHasDemand(f.database.raw)).toBe(false);
+    await runWorker(f.database, f.config, f.abort.signal, {
+      idle: { timeoutMs: 30_000, now: Date.now, initialMaintenance: true },
+      idleDelay,
+    });
+    // An output admission probe starts a container, which would wake Docker.
+    expect(admissionProbe).not.toHaveBeenCalled();
+    expect(docker.assertDockerIsolation).not.toHaveBeenCalled();
+    expect(idleDelay).not.toHaveBeenCalled();
+  });
+
   it("exits only after the full empty-queue deadline and successful maintenance", async () => {
     const f = fixture();
     f.claimed.mockReturnValue(undefined);
