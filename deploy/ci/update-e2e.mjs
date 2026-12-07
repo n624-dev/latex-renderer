@@ -16,6 +16,7 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import { parseEnv } from "node:util";
 import {
   verifyCiReleaseArtifact,
@@ -119,6 +120,57 @@ if (process.env.NODE_EXTRA_CA_CERTS || process.env.NODE_USE_SYSTEM_CA)
   throw new Error(
     "Pass --use-system-ca to the CI driver without a CA environment override",
   );
+// An update without a verified advisory checkpoint keeps the configured
+// Runtime and defers its rebuild to the Image Manager's next refresh. Run that
+// refresh now, as a host would on its retry, before testing rendering.
+async function completeDeferredRuntimeRebuild() {
+  const token = (
+    await readFile("/etc/latex-renderer/secrets/image-manager-token", "utf8")
+  ).trim();
+  const call = async (path, method = "GET") => {
+    const response = await globalThis.fetch(`http://127.0.0.1:3110${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(method === "POST" ? { body: "{}" } : {}),
+      signal: globalThis.AbortSignal.timeout(30_000),
+    });
+    const body = await response.json();
+    return { status: response.status, body };
+  };
+  const before = (await call("/v1/state")).body;
+  if (!before.lastApplyError?.startsWith("Keeping the configured Runtime")) return;
+  const started = await call("/v1/refresh", "POST");
+  if (started.status !== 202)
+    throw new Error(`Image Manager refresh was not accepted: ${started.status}`);
+  const deadline = Date.now() + 45 * 60_000;
+  let operation;
+  for (;;) {
+    operation = (await call(`/v1/operations/${started.body.id}`)).body;
+    const state = (await call("/v1/state")).body;
+    if (["failed", "succeeded"].includes(operation.status) && !state.activeOperationId) break;
+    if (Date.now() > deadline)
+      throw new Error("Deferred Runtime rebuild did not finish");
+    await delay(5_000);
+  }
+  const after = (await call("/v1/state")).body;
+  if (
+    operation.status !== "succeeded" ||
+    after.lastApplyError?.startsWith("Keeping the configured Runtime") ||
+    after.current?.runtimeImageId === before.current?.runtimeImageId
+  )
+    throw new Error(
+      `Deferred Runtime rebuild did not complete: ${JSON.stringify({ status: operation.status, error: operation.error, lastApplyError: after.lastApplyError })}`,
+    );
+  console.log(
+    JSON.stringify({
+      event: "ci.deferred_runtime_rebuild.passed",
+      runtimeImageId: after.current.runtimeImageId,
+    }),
+  );
+}
 const root = await mkdtemp("/opt/latex-renderer/update-staging/ci-");
 const run = (cmd, args, options = {}) =>
   execFileSync(cmd, args, { stdio: "inherit", timeout: 5_400_000, ...options });
@@ -1368,6 +1420,7 @@ try {
       ),
     );
   }
+  await completeDeferredRuntimeRebuild();
   const { verifyHttpApplicationIdle } = await import(
     pathToFileURL(join(candidate, "deploy/ci/http-application-idle.mjs"))
   );
