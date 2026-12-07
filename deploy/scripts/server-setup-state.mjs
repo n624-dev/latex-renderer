@@ -14,9 +14,10 @@ function sqliteFileIdentity(path) {
     const info = lstatSync(path, { bigint: true });
     if (!info.isFile() || info.nlink !== 1n)
       throw new Error("Invalid setup database file");
-    return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(
-      ":",
-    );
+    // Content changes update size or mtime. Leave ctime out: SQLite running as
+    // root fchowns the WAL to the database owner whenever it opens it, which
+    // updates ctime without any write, including for this reader.
+    return [info.dev, info.ino, info.size, info.mtimeNs].join(":");
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;

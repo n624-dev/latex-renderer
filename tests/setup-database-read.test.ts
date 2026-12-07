@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -49,6 +49,26 @@ it("still refuses a database that keeps changing during every read", () => {
     ).toThrow("Setup database changed during inspection");
     expect(reads).toBeGreaterThan(3);
     expect(reads).toBeLessThanOrEqual(12);
+  } finally {
+    writer.close();
+  }
+});
+
+it("ignores metadata-only WAL updates such as an owner or mode reset", () => {
+  const { path, writer } = fixture();
+  let reads = 0;
+  try {
+    writer.prepare("INSERT INTO events(value) VALUES (?)").run("committed");
+    const wal = `${path}-wal`;
+    const mode = statSync(wal).mode & 0o7777;
+    const result = readSetupDatabase(path, (db: DatabaseSync) => {
+      reads += 1;
+      // SQLite running as root fchowns the WAL on open; this changes only ctime.
+      chmodSync(wal, mode);
+      return db.prepare("SELECT COUNT(*) AS count FROM events").get();
+    });
+    expect(reads).toBe(1);
+    expect(result).toEqual({ count: 1 });
   } finally {
     writer.close();
   }
