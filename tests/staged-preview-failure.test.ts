@@ -45,23 +45,26 @@ it(
       .spyOn(stage, "runRendererStage")
       .mockImplementation(async (...args) => {
         const [, , , , output, options] = args;
-        if (real) {
+        // A monitored container writes straight into the staging directory, so
+        // the real Runtime and Poppler can run with a blocked PNG destination.
+        // Other modes write to the container's own output and publish it here
+        // afterwards; those reproduce the eager PNG failure after the compile.
+        if (real && f.config.outputMonitored) {
           if (options.mode === "pdf") {
-            // Run the unmodified Runtime and Poppler with a blocked PNG destination.
             await mkdir(join(output, "previews/page-1.png"), {
               recursive: true,
             });
           }
           return render(...args);
         }
-        if (options.mode === "preview" && failPreview) {
+        if (!real && options.mode === "preview" && failPreview) {
           failPreview = false;
           return { exitCode: 82, timedOut: true, stderr: "" };
         }
         const result = await render(...args);
         if (options.mode === "pdf") {
           // The shell timeout fixture checks this output contract independently.
-          await rm(join(output, "previews/page-1.png"));
+          await rm(join(output, "previews/page-1.png"), { force: true });
           await appendFile(join(output, "compile.log"), `${diagnostic}\n`);
           await writeFile(
             join(output, ".preview-info.json"),

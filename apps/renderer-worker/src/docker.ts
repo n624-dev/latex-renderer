@@ -287,9 +287,12 @@ export function rendererRunArguments(
     (stage.mode !== "pdf" || !stage.deferFirstPreview)
   )
     throw new Error("Work cache requires a Draft PDF stage");
+  // A compile also writes scratch files, such as font caches, to its 256 MiB
+  // /tmp. The output quota bounds the total in /work/output, so cap each
+  // file at the larger of the two instead of the smaller Draft stage limit.
   const fileSize = conversion
     ? Math.min(config.maxOutputBytes, 10 * MIB)
-    : config.maxOutputBytes;
+    : Math.max(config.maxOutputBytes, rendererTemporaryMiB * MIB);
   // Older images cannot select non-Lua engines, but still use the same
   // default entrypoint for LuaLaTeX, PDF inspection and saved PDF previews.
   const command =
