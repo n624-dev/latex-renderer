@@ -46,7 +46,7 @@ async function failDeployment() {
           `${root}/deploy/scripts/deploy-production-release.sh`,
           "utf8",
         );
-        const start = driver.indexOf("restore_services_after_failure() {");
+        const start = driver.indexOf("prepare_output_for_release() {");
         const end = driver.indexOf("\ncleanup() {", start);
         assert(start >= 0 && end > start);
         run("/bin/sh", [
@@ -58,8 +58,8 @@ async function failDeployment() {
         web_service=latex-renderer-web.service
         deployment_mode=standalone
         http_control() { /usr/local/bin/node "$source_root/deploy/scripts/http-services.mjs" "$@"; }
-        restore_lan_services() { return 0; }
         ${driver.slice(start, end)}
+        restore_lan_services() { return 0; }
         restore_services_after_failure
         [ "$recovery_failed" = false ]
       `,

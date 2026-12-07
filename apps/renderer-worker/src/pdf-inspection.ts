@@ -48,6 +48,7 @@ import {
   dockerStopVerified,
   rendererContainerName,
   RendererCleanupDeferred,
+  RendererOutputUnavailable,
 } from "./docker.js";
 import { runRendererStage } from "./renderer-stage.js";
 import { readBoundedText } from "./metadata.js";
@@ -672,6 +673,13 @@ export async function processPdfInspection(
       outcome = { uploaded: true };
     } else outcome = { json };
   } catch (error) {
+    if (error instanceof RendererOutputUnavailable) {
+      if (owns()) {
+        await cleanupUnavailableOutput(config, request.id);
+        db.pdfInspections.requeue(request.id, config.workerId);
+      }
+      return;
+    }
     if (error instanceof RendererCleanupDeferred) throw error;
     outcome = {
       error: error instanceof AppError ? error.code : "PDF_INSPECTION_FAILED",
@@ -705,6 +713,14 @@ export async function processPdfInspection(
       db.pdfInspections.finish(request.id, config.workerId, outcome);
     });
   } else db.pdfInspections.finish(request.id, config.workerId, outcome);
+}
+
+async function cleanupUnavailableOutput(config: WorkerConfig, requestId: string) {
+  try {
+    await cleanup(config, requestId);
+  } catch (error) {
+    throw new RendererCleanupDeferred("Auxiliary output cleanup could not be verified", { cause: error });
+  }
 }
 
 export function documentProbeSource(input: DocumentProbe): string {
@@ -949,6 +965,13 @@ export async function processDocumentProbe(
       status = "ready";
     }
   } catch (error) {
+    if (error instanceof RendererOutputUnavailable) {
+      if (owns()) {
+        await cleanupUnavailableOutput(config, request.id);
+        db.documentProbes.requeue(request.id, config.workerId);
+      }
+      return;
+    }
     if (error instanceof RendererCleanupDeferred) throw error;
     if (error instanceof AppError) code = error.code;
   }

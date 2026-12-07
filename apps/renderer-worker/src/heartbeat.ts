@@ -1,18 +1,21 @@
 import { writeWorkerHealth } from "../../../deploy/scripts/worker-health.mjs";
 import type { RendererDatabase } from "@latex-renderer/database";
 import { nowIso } from "@latex-renderer/shared";
+import type { RendererOutputState } from "../../../deploy/scripts/renderer-output-settings.mjs";
 
 export function startWorkerHeartbeat(
   database: RendererDatabase,
   workerId: string,
   healthFile?: string,
-): () => void {
+  readOutput?: () => RendererOutputState | undefined,
+): (() => void) & { refresh?: () => void } {
   let healthWriteFailed = false;
   const heartbeat = (stopping = false) => {
     const at = nowIso();
+    const output = readOutput?.();
     database.settings.upsert(
       "worker_heartbeat",
-      { workerId, at, stopping },
+      { workerId, at, stopping, ...(output && { output }) },
       workerId,
       at,
     );
@@ -23,6 +26,7 @@ export function startWorkerHeartbeat(
           stopping,
           mode: database.settings.value<string>("worker_mode", "running"),
           queues: database.worker.queueStatus(at),
+          ...(output && { output }),
         });
         healthWriteFailed = false;
       } catch {
@@ -39,7 +43,7 @@ export function startWorkerHeartbeat(
   };
 
   heartbeat();
-  const timer = setInterval(() => {
+  const refresh = () => {
     try {
       heartbeat();
     } catch (error) {
@@ -51,11 +55,12 @@ export function startWorkerHeartbeat(
         }),
       );
     }
-  }, 10_000);
+  };
+  const timer = setInterval(refresh, 10_000);
   timer.unref();
 
-  return () => {
+  return Object.assign(() => {
     clearInterval(timer);
     heartbeat(true);
-  };
+  }, { refresh });
 }

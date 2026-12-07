@@ -1,0 +1,12 @@
+[Unit]
+Description=Read the prepared renderer project quota
+PartOf=latex-renderer-worker.service
+
+[Socket]
+ListenStream=/run/latex-renderer-output-quota.sock
+Accept=yes
+SocketUser=root
+SocketGroup=latex-renderer
+SocketMode=0660
+MaxConnections=4
+RemoveOnStop=true

@@ -13,7 +13,9 @@ import {
 } from "./http-services.mjs";
 import { prepareBackupSchedule } from "./backup-schedule.mjs";
 import { isMainModule } from "./is-main-module.mjs";
+import { prepareRendererOutputIfChanged } from "./prepare-renderer-output.mjs";
 import { execFileSync } from "node:child_process";
+import { parseEnv } from "node:util";
 import { readSetupDatabase, setupDatabasePath } from "./server-setup-state.mjs";
 import { resolve } from "node:path";
 import { lstat, realpath } from "node:fs/promises";
@@ -252,6 +254,8 @@ export function createAuthenticationChangeHost(setupOperation = true) {
     prepareBackupSchedule: (contents) =>
       prepareBackupSchedule(contents, systemctl),
     prepareServices: (units, contents, beforeStart) => {
+      if (!beforeStart && units.includes("latex-renderer-worker.service"))
+        prepareRendererOutputIfChanged(parseEnv(contents));
       if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
         prepareIdleActivation("/opt/latex-renderer/current", {
           run: systemctl,

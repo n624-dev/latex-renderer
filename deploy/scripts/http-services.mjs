@@ -245,6 +245,11 @@ export function controlService(
   const loaded = properties(socket, run).LoadState === "loaded";
   if (action === "stop") {
     if (loaded) run("stop", socket);
+    if (
+      unit === "latex-renderer-worker.service" &&
+      properties(unit, run).LoadState === "not-found"
+    )
+      return "";
     return run("stop", unit);
   }
   if (action === "enable") {

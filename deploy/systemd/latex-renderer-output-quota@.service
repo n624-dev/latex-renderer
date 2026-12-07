@@ -1,0 +1,22 @@
+[Unit]
+Description=Read-only renderer project quota query
+PartOf=latex-renderer-output-quota.socket
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+StandardInput=socket
+StandardOutput=socket
+ExecStart=/usr/bin/python3 -I /opt/latex-renderer/current/deploy/scripts/renderer-project-quota.py serve
+RuntimeMaxSec=2
+MemoryMax=32M
+TasksMax=4
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_READ_SEARCH
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX

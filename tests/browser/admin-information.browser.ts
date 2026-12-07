@@ -16,6 +16,7 @@ import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { adminBrowserPages } from "../../apps/admin-web/src/browser-pages.js";
 import type { BackupRetentionRun } from "../../deploy/scripts/backup-retention.mjs";
 import { resolveRuntimeSetting } from "../../packages/server-setup-core/src/runtime-settings.mjs";
+import { rendererOutputStatus } from "../../deploy/scripts/renderer-output-settings.mjs";
 
 const messages = adminLabels("ja");
 const origin = "https://renderer.invalid";
@@ -528,6 +529,14 @@ async function fixture(
         maintenance: "normal",
         worker: "running",
         writeEnabled: true,
+        rendering: {
+          state: "running",
+          output: rendererOutputStatus({
+            backend: "monitored", filesystem: "overlay",
+            lastVerification: { result: "failed", source: "worker", at: "2026-11-28T00:00:00.000Z" },
+            fallbackReason: "Output mount unavailable",
+          }),
+        },
         httpServices: {
           managed: true,
           services: [
@@ -852,6 +861,9 @@ it.each([
 
 it("shows effective system limits and resets an override after confirmation", async () => {
   const { page, errors, mutations } = await fixture("system");
+  await page.getByText(messages("outputConfigured"), { exact: true }).waitFor();
+  expect(await page.getByText(messages("monitoring-only"), { exact: true }).count()).toBe(1);
+  expect(await page.getByText(messages("outputMonitoringWarning"), { exact: true }).count()).toBe(1);
   const queue = page.getByRole("row").filter({
     has: page.locator('[data-config="max_queue_length"]'),
   });

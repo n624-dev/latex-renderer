@@ -766,6 +766,44 @@ try {
     sourceRef: validationSourceRef,
   });
   await verifyCompactController();
+  const {
+    rendererOutputSettings,
+    readRendererOutputState,
+    rendererOutputDiskLocation,
+    rendererScopedDiskLocation,
+    rendererOutputReportedState,
+    rendererOutputStatus,
+  } = await import(
+    "/opt/latex-renderer/current/deploy/scripts/renderer-output-settings.mjs"
+  );
+  const { assertRendererOutputDisk } = await import(
+    "/opt/latex-renderer/current/apps/renderer-worker/dist/renderer-output.js"
+  );
+  const outputEnvironment = parseEnv(await readFile(environmentPath, "utf8"));
+  const state = readRendererOutputState();
+  if (!state) throw new Error("The upgraded host did not record output storage");
+  const { outputDisk, configuredMode, maxOutputBytes, maxOutputFileCount } =
+    rendererOutputSettings(outputEnvironment);
+  const disk = rendererScopedDiskLocation(state) ??
+    rendererOutputDiskLocation(state, outputEnvironment.STORAGE_ROOT);
+  if (state.configuredMode !== configuredMode)
+    throw new Error("The upgraded host recorded the wrong configured output mode");
+  if (state.lastVerification?.source !== "host")
+    throw new Error("The upgraded host did not record output preparation");
+  if (outputDisk && disk) {
+    assertRendererOutputDisk({ ...outputDisk, ...disk }, {
+      maxOutputBytes,
+      maxOutputFileCount,
+      seccompProfile: outputEnvironment.RENDERER_SECCOMP_PROFILE,
+    });
+    if (state.lastVerification.result !== "pending")
+      throw new Error("The upgraded host did not record pending Worker verification");
+  } else if (
+    state.backend !== "monitored" ||
+    state.lastVerification.result !== "monitoring" ||
+    !state.fallbackReason
+  )
+    throw new Error("The upgraded host reported an unexpected output backend");
   // Imports and resolved source paths cannot expose a silent CLI no-op.
   // Exercise the actual current alias used by configure-host-access and both
   // checked hosting modes, without changing this standalone host's config.
@@ -1010,6 +1048,19 @@ try {
   )
     throw new Error("Settings cutover did not restore the original review");
   run("/usr/bin/env", smokeArgs);
+  const { readWorkerOutputState } = await import(
+    "/opt/latex-renderer/current/deploy/scripts/worker-health.mjs"
+  );
+  const output = rendererOutputStatus(
+    rendererOutputReportedState(outputEnvironment, readWorkerOutputState()),
+  );
+  if (
+    output.backend !== state.backend ||
+    output.lastVerification.source !== "worker" ||
+    output.lastVerification.result !== (disk ? "verified" : "monitoring") ||
+    output.protection !== (disk ? "full" : "monitoring-only")
+  )
+    throw new Error("The upgraded Worker did not verify the prepared output backend");
   // Exercise the first-install branch with real rootless Docker and the
   // candidate's exact immutable Runtime, without touching live manager state.
   const inventoryParent = join(root, "inventory-parent");

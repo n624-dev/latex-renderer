@@ -1,19 +1,28 @@
-import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync, spawn } from "node:child_process";
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, truncate, writeFile } from "node:fs/promises";
+import filesystem from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
-import { afterEach, describe, expect, it } from "vitest";
+import { PassThrough, Readable } from "node:stream";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   directorySize,
+  inspectLiveScopedOutput,
   inspectOutputTree,
   validateArtifacts,
 } from "../apps/renderer-worker/src/artifact-validator.js";
 import type { WorkerConfig } from "../apps/renderer-worker/src/config.js";
+import { rendererRunArguments, type RendererStageOptions } from "../apps/renderer-worker/src/docker.js";
 import {
   generateMetadata,
   observeRendererTelemetry,
 } from "../apps/renderer-worker/src/metadata.js";
+import {
+  receiveRendererOutput,
+  rendererOutputCommand,
+  rendererOutputMountFailure,
+} from "../apps/renderer-worker/src/renderer-output.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -22,25 +31,171 @@ afterEach(async () => {
 });
 
 describe("renderer output resource limits", () => {
+  const stages: [string, RendererStageOptions][] = [
+    ["PDF", { mode: "pdf" }],
+    ["SVG", { mode: "svg", pdfDirectory: "/fixture/pdf" }],
+    ["preview", { mode: "preview", pdfDirectory: "/fixture/pdf", page: 2 }],
+    ["inspection", { mode: "inspection", pdfDirectory: "/fixture/pdf", inspectionScript: ":" }],
+    ["document probe", { mode: "pdf", outputs: ["pdf"], deferFirstPreview: true }],
+  ];
+  it.each(stages)("keeps the %s inode budget distinct from output file and directory counts (argument fixture)", (name, stage) => {
+    const id = `${name === "inspection" ? "inspect" : name === "document probe" ? "probe" : "job"}_${"f".repeat(32)}`;
+    const base = { ...config("/fixture"), maxOutputBytes: 65_536, maxOutputFileCount: 7, maxOutputDirectoryCount: 3 };
+    const args = (mode: WorkerConfig) => rendererRunArguments(mode, id, "/fixture/input", "main.tex", ["pdf"], 1, stage, undefined, "/fixture/staging");
+    expect(args(base).some((arg) => arg.startsWith("/work/output:") && arg.includes("size=65536,nr_inodes=11"))).toBe(true);
+    const disk = args({ ...base, outputDisk: { blocks: 16, inodes: 12, filesystem: "ext4" } });
+    expect(disk).toContain("12");
+    expect(disk).toContain("ef53");
+    expect(args({ ...base, outputMonitored: true })).toContain("type=bind,src=/fixture/staging,dst=/work/output");
+  });
+  it.each([
+    ["tmpfs", null, false],
+    ["tmpfs", "ef53 4096 16 9", false],
+    ["tmpfs", "1021994 4096 0 9", false],
+    ["tmpfs", "1021994 4096 16 10", false],
+    ["tmpfs", "1021994 4096 16 9", true],
+    ["disk", "ef53 4096 16 10", true],
+    ["disk", "ef53 4096 16 100", false],
+    ["xfs", "58465342 4096 16 10", true],
+    ["xfs", "58465342 4096 16 100", false],
+  ] as const)("checks the %s mount before starting the renderer (%s)", async (mode, stats, ready) => {
+    const root = await temporaryRoot();
+    const output = join(root, "mounted-output");
+    await mkdir(output);
+    const stat = stats === null ? "exit 127" : `printf '%s\\n' '${stats}'`;
+    await writeFile(join(root, "stat"), `#!/bin/sh\n${stat}\n`, { mode: 0o700 });
+    const args = rendererOutputCommand({
+      ...config(root), maxOutputBytes: 65_536, maxOutputFileCount: 5, maxOutputDirectoryCount: 3,
+      ...(mode !== "tmpfs" && { outputDisk: { blocks: 16, inodes: 10, filesystem: mode === "xfs" ? "xfs" : "ext4" } }),
+    }, ["/bin/sh", "-c", 'printf started > "$1"', "fixture", join(root, "started")]);
+    args[1] = (args[1] ?? "").replaceAll("/work/output", output);
+    const child = spawn("/bin/sh", args, {
+      env: { ...process.env, PATH: `${root}:${process.env.PATH ?? "/usr/bin:/bin"}` },
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    let stdout = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
+    const code = await new Promise((resolve, reject) => {
+      child.once("error", reject).once("close", resolve);
+    });
+    if (ready) {
+      expect(code).toBe(0);
+      expect(await readFile(join(root, "started"), "utf8")).toBe("started");
+    } else {
+      expect(code).toBe(125);
+      expect(stdout).toBe(stats === null ? "" : rendererOutputMountFailure);
+      await expect(readFile(join(root, "started"))).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  });
+
+  it.each(["tmpfs", "disk"])("streams complete %s output into the worker staging tree", async (mode) => {
+    const root = await temporaryRoot(), source = join(root, "source"), staging = join(root, "staging");
+    const file = "章 one/result.pdf", data = Buffer.alloc(130_001, 42);
+    await mkdir(join(source, "章 one"), { recursive: true });
+    await mkdir(staging);
+    await writeFile(join(source, file), data);
+    const exporter = spawn("/usr/bin/perl", ["deploy/scripts/renderer-output.pl", source, mode], { stdio: ["ignore", "pipe", "inherit"] });
+    const exited = new Promise((resolve, reject) => {
+      exporter.once("error", reject).once("close", resolve);
+    });
+    await expect(receiveRendererOutput(exporter.stdout, staging, { ...config(root), maxOutputBytes: data.length })).resolves.toBe(true);
+    expect(await exited).toBe(0);
+    expect(await readFile(join(staging, file))).toEqual(data);
+    if (mode === "disk") expect(await readdir(source)).toEqual([]);
+  });
+
+  it("reclaims interrupted disk output with restricted child directory modes", async () => {
+    const root = await temporaryRoot();
+    const output = join(root, "previous");
+    await mkdir(output);
+    await writeFile(join(output, "partial.pdf"), "discard");
+    await chmod(output, 0o500);
+    const marker = execFileSync("/usr/bin/perl", ["deploy/scripts/renderer-output.pl", root, "reset"]);
+    expect(marker).toEqual(Buffer.alloc(13));
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it.each([
+    ["bytes", [record(2, "one", Buffer.alloc(5)), record(2, "two", Buffer.alloc(5))], "OUTPUT_LIMIT"],
+    ["files", [record(2, "one"), record(2, "two"), record(2, "three")], "OUTPUT_FILE_LIMIT"],
+    ["directories", [record(1, "one"), record(1, "two"), record(1, "three")], "OUTPUT_DIRECTORY_LIMIT"],
+    ["relative paths", [record(2, "../unrelated")], "UNSAFE_ARTIFACT"],
+  ] as const)("bounds %s before making output visible", async (_name, entries, code) => {
+    const root = await temporaryRoot(), staging = join(root, "staging");
+    await mkdir(staging);
+    await expect(receiveRendererOutput(Readable.from([...entries, Buffer.alloc(13)]), staging, {
+      ...config(root), maxOutputBytes: 8, maxOutputFileCount: 2, maxOutputDirectoryCount: 2,
+    })).rejects.toMatchObject({ code });
+    expect(await readdir(staging)).toEqual([]);
+    expect(await readdir(root)).toEqual(["staging"]);
+  });
+
+  it("discards uncommitted output when a renderer stops during transfer", async () => {
+    const root = await temporaryRoot(), staging = join(root, "staging");
+    await mkdir(staging);
+    const stream = new PassThrough();
+    const received = receiveRendererOutput(stream, staging, config(root));
+    await new Promise<void>((resolve) => {
+      stream.write(record(2, "partial.pdf", Buffer.from("partial")), () => resolve());
+    });
+    expect(await readdir(staging)).toEqual([]);
+    stream.end();
+    await expect(received).rejects.toMatchObject({ code: "UNSAFE_ARTIFACT" });
+    expect(await readdir(root)).toEqual(["staging"]);
+  });
+
   it("fails closed when the output tree cannot be read", async () => {
     await expect(
       directorySize("/definitely/missing/renderer-output"),
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("stops scanning as soon as file or directory limits are exceeded", async () => {
+  it.skipIf(process.platform !== "linux")("stops Monitoring enumeration as soon as file or directory limits are exceeded", async () => {
     const root = await temporaryRoot();
-    await writeFile(join(root, "one"), "1");
-    await writeFile(join(root, "two"), "2");
-    await expect(
-      inspectOutputTree({ ...config(root), maxOutputFileCount: 1 }, root),
-    ).rejects.toMatchObject({ code: "OUTPUT_FILE_LIMIT" });
-
-    await mkdir(join(root, "first"));
-    await mkdir(join(root, "second"));
-    await expect(
-      inspectOutputTree({ ...config(root), maxOutputDirectoryCount: 1 }, root),
-    ).rejects.toMatchObject({ code: "OUTPUT_DIRECTORY_LIMIT" });
+    const files = join(root, "files"), directories = join(root, "directories");
+    await mkdir(files);
+    await mkdir(directories);
+    for (let index = 0; index < 40; index++) {
+      await writeFile(join(files, String(index)), "1");
+      await mkdir(join(directories, String(index)));
+    }
+    let reads = 0;
+    const opendir = filesystem.opendir;
+    const open = vi.spyOn(filesystem, "opendir").mockImplementation(async (path, options) => {
+      const dir = await opendir(path, options);
+      const entries = dir[Symbol.asyncIterator]();
+      dir[Symbol.asyncIterator] = async function* () {
+        for await (const entry of entries) {
+          reads++;
+          yield entry;
+        }
+        return undefined;
+      };
+      return dir;
+    });
+    const list = vi.spyOn(filesystem, "readdir");
+    syncBuiltinESMExports();
+    const monitored: WorkerConfig = { ...config(root), outputMonitored: true };
+    try {
+      await expect(
+        inspectOutputTree({ ...monitored, maxOutputFileCount: 1 }, files),
+      ).rejects.toMatchObject({ code: "OUTPUT_FILE_LIMIT" });
+      expect(reads).toBe(2);
+      reads = 0;
+      await expect(
+        inspectOutputTree({ ...monitored, maxOutputDirectoryCount: 1 }, directories),
+      ).rejects.toMatchObject({ code: "OUTPUT_DIRECTORY_LIMIT" });
+      expect(reads).toBe(2);
+      expect(open.mock.calls.map(([path]) => path)).toEqual([
+        expect.stringMatching(/^\/proc\/self\/fd\/\d+$/),
+        expect.stringMatching(/^\/proc\/self\/fd\/\d+$/),
+      ]);
+      expect(list).not.toHaveBeenCalled();
+    } finally {
+      list.mockRestore();
+      open.mockRestore();
+      syncBuiltinESMExports();
+    }
   });
 
   it("counts unknown renderer files toward the total byte limit", async () => {
@@ -52,6 +207,15 @@ describe("renderer output resource limits", () => {
     await expect(
       validateArtifacts({ ...config(root), maxOutputBytes: 10 }, root, false),
     ).rejects.toMatchObject({ code: "OUTPUT_LIMIT" });
+  });
+
+  it.skipIf(process.platform !== "linux")("counts logical sparse bytes during a scoped output scan (real filesystem)", async () => {
+    const root = await temporaryRoot();
+    await mkdir(join(root, "subdir"));
+    const output = join(root, "subdir", "report.pdf");
+    await writeFile(output, "");
+    await truncate(output, 1024 * 1024);
+    await expect(inspectLiveScopedOutput({ ...config(root), maxOutputBytes: 1024 }, root, () => false)).rejects.toMatchObject({ code: "OUTPUT_LIMIT" });
   });
 
   it("publishes bounded host timeout diagnostics when the stopped container emitted no log", async () => {
@@ -194,6 +358,14 @@ describe("renderer output resource limits", () => {
     },
   );
 });
+
+function record(kind: number, name: string, contents = Buffer.alloc(0)) {
+  const path = Buffer.from(name), header = Buffer.alloc(13);
+  header[0] = kind;
+  header.writeUInt32BE(path.length, 1);
+  header.writeBigUInt64BE(BigInt(contents.length), 5);
+  return Buffer.concat([header, path, contents]);
+}
 
 async function temporaryRoot(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "renderer-output-limit-"));

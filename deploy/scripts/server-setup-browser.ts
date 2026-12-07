@@ -12,6 +12,8 @@ import type {
   setupSettingsView,
 } from "../../packages/server-setup-core/src/index.mjs";
 import type { setupTexts } from "./setup-messages.mjs";
+import type { RendererOutputStatus } from "./renderer-output-settings.mjs";
+import { outputModeLabel, outputStatusRows } from "../../packages/server-setup-core/src/output-status-view.mjs";
 import type {
   SetupBackupRequest,
   SetupBackupResult,
@@ -62,6 +64,9 @@ type Preview = Pick<
   sessions: string[];
   credentialChanges?: string[];
   generatedConfigChanges?: string[];
+  outputStorage?: RendererOutputStatus;
+  tmpfsOutputWarning?: string;
+  outputMemoryWarning?: string;
   trustLoopbackProxy?: boolean;
   ownerPreparation:
     | (Pick<SetupOwnerRequest, "method"> & {
@@ -265,7 +270,8 @@ function installSetup() {
   ) {
     if (value == null) return t("notSet");
     if (typeof value === "string")
-      return item?.name === "backupSchedule" ? t(value) : value;
+      return item?.name === "backupSchedule" ? t(value)
+        : item?.name === "runtime.outputMode" ? t(outputModeLabel(value)) : value;
     if (typeof value === "boolean") return t(value ? "enabled" : "disabled");
     if (typeof value === "number")
       return (
@@ -339,7 +345,7 @@ function installSetup() {
       for (const value of (item.values ?? []).filter(
         (value) => value !== "cloudflare" || name !== tls,
       ))
-        option(input, value, t(choices[value] ?? value));
+        option(input, value, name === "runtime.outputMode" ? t(outputModeLabel(value)) : t(choices[value] ?? value));
     } else {
       input.type =
         item.type === "integer"
@@ -821,6 +827,18 @@ function installSetup() {
         }
       }
     } else if (value.unchanged) add(summary, "p", t("noChanges"));
+    if (value.outputStorage) {
+      const details = add(summary, "dl");
+      for (const [label, content] of outputStatusRows(value.outputStorage, t)) {
+        add(details, "dt", label);
+        add(details, "dd", content);
+      }
+      if (value.outputStorage.effectiveMode === "monitoring") add(summary, "p", t("outputMonitoringWarning"));
+      else if (value.outputStorage.configuredMode !== "tmpfs" && value.outputStorage.warning)
+        add(summary, "p", value.outputStorage.warning);
+    }
+    if (value.tmpfsOutputWarning) add(summary, "p", t("outputTmpfsWarning"));
+    if (value.outputMemoryWarning) add(summary, "p", value.outputMemoryWarning);
     if (
       value.trustLoopbackProxy !== undefined &&
       !value.diff.some(({ name }) => name === "operator.trustLoopbackProxy")

@@ -425,16 +425,57 @@ runuser() {
   await writeFile(join(forwardScripts, "install-manager-tmpfiles.mjs"), "");
   const beforePrepare = deployment.slice(deployment.indexOf('image_policy_tool="$tools_root'), deployment.indexOf("LATEX_RENDERER_PREPARE_SOURCE="))
     .replaceAll("/opt/latex-renderer", root).replaceAll("/usr/local/bin/node", "node");
-  const forwardDeployment = spawnSync("sh", ["-s"], {
+  const serviceControl = join(root, "service-control.mjs");
+  await writeFile(serviceControl, `
+import { controlServices } from ${JSON.stringify(new URL("../deploy/scripts/http-services.mjs", import.meta.url).href)};
+const installed = new Set(process.env.installed_units.split(","));
+const [action, ...units] = process.argv.slice(2);
+function run(action, ...args) {
+  const unit = args.at(-1);
+  if (action === "show")
+    return "LoadState=" + (installed.has(unit) ? "loaded" : "not-found");
+  if (action !== "stop") throw new Error("Unexpected service operation");
+  console.error("stop " + unit);
+  if (!installed.has(unit) || unit === process.env.failing_unit)
+    throw new Error("Service stop failed for " + unit);
+  return "";
+}
+controlServices(action, units, { run, enabledFor: () => false });
+`);
+  const runDeployment = (installed: string[], failing = "") => spawnSync("sh", ["-s"], {
     input: `set -eu
 node() { printf '%s\n' "$*"; }
+http_control() { "$node_binary" "$service_control" "$@"; }
 ${beforePrepare}
 `,
-    env: { ...process.env, source_root: forward, tools_root: updater, environment_file: envPath },
+    env: {
+      ...process.env,
+      source_root: forward,
+      tools_root: updater,
+      environment_file: envPath,
+      node_binary: process.execPath,
+      service_control: serviceControl,
+      installed_units: installed.join(","),
+      failing_unit: failing,
+    },
     encoding: "utf8",
   });
-  expect(forwardDeployment.status, forwardDeployment.stderr).toBe(0);
-  expect(forwardDeployment.stdout.trim()).toBe(`${imagePolicyPath} --prepare-deployment ${envPath}`);
+  const worker = "latex-renderer-worker.service", listener = "latex-renderer-worker.socket";
+  const imagePolicy = `${imagePolicyPath} --prepare-deployment ${envPath}`;
+  for (const installed of [[], [listener]]) {
+    const forwardDeployment = runDeployment(installed);
+    expect(forwardDeployment.status, forwardDeployment.stderr).toBe(0);
+    expect(forwardDeployment.stdout.trim()).toBe(imagePolicy);
+    expect(new Set(forwardDeployment.stderr.match(/^stop .*$/gm) ?? []))
+      .toEqual(new Set(installed.map((unit) => `stop ${unit}`)));
+  }
+  for (const failing of [worker, listener]) {
+    const forwardDeployment = runDeployment([worker, listener], failing);
+    expect(forwardDeployment.status).toBe(1);
+    expect(forwardDeployment.stderr).toContain(`Service stop failed for ${failing}`);
+    expect(forwardDeployment.stderr.match(/^stop .*$/gm)?.at(-1)).toBe(`stop ${failing}`);
+    expect(forwardDeployment.stdout.trim()).toBe(imagePolicy);
+  }
   const start = deployment.indexOf('if [ "$runtime_restore" = gated ] || [ "$runtime_mode" = compact ]');
   const end = deployment.indexOf("\nhttp_control enable latex-renderer-image-manager.service", start);
   expect(start).toBeGreaterThan(0);

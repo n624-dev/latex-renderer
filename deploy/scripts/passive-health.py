@@ -120,6 +120,13 @@ def snapshot(database=DB, states=service_states, health=read_worker_health):
                 if (-1 <= age <= 30 and heartbeat.get("stopping") is False and
                         type(pid) is int and pid > 1 and
                         str(pid) == records["latex-renderer-worker.service"].get("MainPID")):
+                    output = heartbeat.get("output")
+                    if mode == "running" and isinstance(output, dict):
+                        verification = output.get("lastVerification")
+                        if (output.get("backend") == "unavailable" or
+                                (isinstance(verification, dict) and verification.get("result") == "failed")):
+                            value["workerReason"] = "output_unavailable"
+                            return value
                     value["worker"] = mode
                     value["rendering"] = mode == "running"
         finally:

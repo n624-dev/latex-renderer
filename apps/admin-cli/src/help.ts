@@ -60,7 +60,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "worker resume": ["Resume the worker", "worker resume --yes"],
   "worker drain": ["Request a worker drain", "worker drain --yes"],
   system: ["Inspect status and runtime settings", "system status"],
-  "system status": ["Read system and service status", "system status"],
+  "system status": ["Read system status, including the effective output mode and output protection", "system status --json"],
   "system config": ["Read current runtime settings and their effective sources", "system config --json"],
   "system config preview": ["Preview a new Job retention policy", "system config preview source_retention_hours 336 --json"],
   "system config set": ["Set an integer runtime override", "system config set max_queue_length 40 --reason Capacity --yes"],
@@ -125,6 +125,8 @@ const optionDescriptions: Readonly<Record<string, string>> = {
 };
 
 const conditions: Readonly<Record<string, string>> = {
+  "system status":
+    "Use --json to inspect rendering.output for the configured and effective modes, limit enforcement, and the last output check.\nTmpfs is not recommended. Large documents can run out of memory because TeX and its output share host RAM.",
   "users create":
     "Password requires --login-name and --password-stdin. External requires --subject.",
   "users update":

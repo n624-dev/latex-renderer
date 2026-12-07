@@ -360,6 +360,14 @@ export class PreviewsRepository {
       row.attempt === request.attempt
     );
   }
+  requeue(request: PreviewRequest, workerId: string, timestamp: string) {
+    this.db.prepare(
+      `UPDATE job_preview_requests SET status='queued',attempt=attempt-1,reserved_bytes=0,
+       lease_owner=NULL,lease_expires_at=NULL,updated_at=?
+       WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=?`,
+    ).run(timestamp, request.sequence, workerId, request.attempt);
+  }
+
   finish(
     request: PreviewRequest,
     workerId: string,

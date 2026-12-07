@@ -1,4 +1,5 @@
 import type { MaintenanceMode } from "@latex-renderer/contracts";
+import type { RendererOutputStatus } from "../../../../../deploy/scripts/renderer-output-settings.mjs";
 import type { WorkerHealth } from "../../../../../deploy/scripts/worker-health.mjs";
 import type { resolveRuntimeSetting } from "../../../../../packages/server-setup-core/src/runtime-settings.mjs";
 import type { AdminMessage } from "../../admin-messages.js";
@@ -6,6 +7,7 @@ import { createBackups } from "./backups.js";
 import { reverseProxyWarning } from "./reverse-proxy-warning.js";
 import { formText, required, requireElement, type AdminView } from "./view.js";
 import { workerUnavailableLabel } from "./worker-status.js";
+import { outputStatusRows } from "../../../../../packages/server-setup-core/src/output-status-view.mjs";
 
 type RuntimeLimit = ReturnType<typeof resolveRuntimeSetting>;
 
@@ -14,7 +16,7 @@ interface SystemStatus {
   worker: string;
   writeEnabled: boolean;
   reverseProxyWarning?: unknown;
-  rendering?: Pick<WorkerHealth, "state" | "reason"> | null;
+  rendering?: (Pick<WorkerHealth, "state" | "reason"> & { output?: RendererOutputStatus }) | null;
   httpServices?: {
     managed: boolean;
     services: { service: string; state: string }[];
@@ -173,6 +175,7 @@ export function createSystem(view: AdminView) {
       ) ??
       (renderingLabels[status.rendering?.state ?? ""] ||
         displayLabel(status.worker));
+    const output = status.rendering?.output;
     const keySummary = keys.verificationKids.length
       ? `<button id="ticket-revoke" class="danger">${label("revokeOldSigningKey")}</button>`
       : `<p class="muted">${label("noVerificationKeysAreAvailableTo")}</p>`;
@@ -182,7 +185,8 @@ export function createSystem(view: AdminView) {
         <dt>${label("maintenance")}</dt><dd>${esc(displayLabel(status.maintenance))}</dd>
         <dt>${label("worker")}</dt><dd>${esc(workerLabel)}</dd>
         <dt>${label("writes")}</dt><dd>${status.writeEnabled ? t("enabled") : t("paused")}</dd>
-      </dl><details><summary>${label("detailedDataJson")}</summary><pre id="system-json"></pre></details>`,
+        ${output?.lastVerification ? outputStatusRows(output, t).map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("") : ""}
+      </dl>${output?.effectiveMode === "monitoring" ? `<p class="notice warning">${label("outputMonitoringWarning")}</p>` : output?.configuredMode === "tmpfs" ? `<p class="notice warning">${label("outputTmpfsWarning")}</p>` : output?.warning ? `<p class="notice warning">${esc(output.warning)}</p>` : ""}<details><summary>${label("detailedDataJson")}</summary><pre id="system-json"></pre></details>`,
     );
     out.innerHTML =
       reverseProxyWarning(view, status.reverseProxyWarning) +

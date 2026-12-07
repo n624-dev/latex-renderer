@@ -27,6 +27,7 @@ import {
 } from "./server-setup-initial-host.mjs";
 import {
   importServerSetupReview,
+  importServerRuntimeReview,
   productionAuthenticationPlan,
   serverSetupDeploymentReviewEnvironment,
   isBrowserAuthenticationMethodEnabled,
@@ -52,6 +53,17 @@ import { applicationDatabaseIdentity } from "./application-database-file.mjs";
 import { backupTimer } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
 import { setupInitialBackupRetention } from "./server-setup-backup.mjs";
+import { setupOutputStatus } from "./server-setup-wizard.mjs";
+
+export { setupOutputStatus };
+
+export async function setupHostOutputStatus() {
+  const contents = await readFile("/etc/latex-renderer/renderer.env", "utf8").catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  return contents === null ? null : setupOutputStatus(importServerRuntimeReview(contents));
+}
 
 const slots = [
   "environment",

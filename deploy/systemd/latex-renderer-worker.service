@@ -1,8 +1,8 @@
 [Unit]
 Description=LaTeX Renderer Worker
-After=network-online.target latex-renderer-image-manager.service latex-renderer-api.service
-Wants=network-online.target
-Requires=latex-renderer-image-manager.service
+After=latex-renderer-output-quota.socket network-online.target latex-renderer-api.service latex-renderer-output.service latex-renderer-authentication-recovery.service
+Wants=latex-renderer-output-quota.socket network-online.target latex-renderer-output.service latex-renderer-image-manager.service
+Requires=latex-renderer-authentication-recovery.service
 PartOf=latex-renderer-image-manager.service
 
 [Service]
@@ -35,7 +35,8 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-ReadWritePaths=/var/lib/latex-renderer
+ReadWritePaths=/var/lib/latex-renderer -/var/lib/latex-renderer-output
+ReadWritePaths=-/var/lib/latex-renderer/output-storage
 UMask=0007
 
 [Install]

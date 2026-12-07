@@ -15,6 +15,7 @@ import {
 import { isAbsolute, normalize } from "node:path";
 import { profileRecord, profileText } from "./profile-shape.mjs";
 import { parseEnvironmentFile } from "./production-profile.mjs";
+import { rendererOutputMode } from "./output-mode.mjs";
 import {
   backupPreflightEnvironment,
   backupPreflightFromEnvironment,
@@ -96,6 +97,7 @@ export function validateServerRuntimeReview(input) {
     "databasePath",
     "storageRoot",
     "rendererImage",
+    "outputMode",
     "limits",
   ]);
   const databasePath = path(
@@ -160,6 +162,7 @@ export function validateServerRuntimeReview(input) {
     databasePath,
     storageRoot,
     rendererImage,
+    outputMode: rendererOutputMode(model.outputMode),
     limits: Object.freeze(limits),
   });
 }
@@ -186,6 +189,7 @@ export function importServerRuntimeReview(contents) {
     databasePath: values.get("DATABASE_PATH"),
     storageRoot: values.get("STORAGE_ROOT"),
     rendererImage: values.get("RENDERER_IMAGE"),
+    outputMode: values.get("RENDERER_OUTPUT_MODE"),
     limits,
   });
 }
@@ -196,6 +200,7 @@ export function serverRuntimeReviewEnvironment(input) {
     ["DATABASE_PATH", model.databasePath],
     ["STORAGE_ROOT", model.storageRoot],
     ["RENDERER_IMAGE", model.rendererImage],
+    ["RENDERER_OUTPUT_MODE", model.outputMode],
   ]);
   for (const [name, [key]] of Object.entries(SERVER_RUNTIME_LIMITS))
     values.set(key, String(model.limits[name]));

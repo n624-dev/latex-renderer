@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -68,9 +68,9 @@ it.skipIf(process.platform !== "linux")(
   },
 );
 
-it.skipIf(process.platform === "win32")(
-  "restores compact Gateway through activation before a later recovery acknowledgement",
-  async () => {
+it.skipIf(process.platform === "win32").each([false, true])(
+  "restores the compact Gateway and reopens the Worker only with its quota units loaded (installation failure: %s)",
+  async (failInstall) => {
     const root = await mkdtemp(join(tmpdir(), "failure-recovery-"));
     try {
       const driver = await readFile(
@@ -84,11 +84,32 @@ it.skipIf(process.platform === "win32")(
       const end = driver.indexOf("\ncleanup() {", start);
       expect(start).toBeGreaterThan(0);
       expect(end).toBeGreaterThan(start);
+      const outputPreparation =
+        /^prepare_output_for_release\(\) \{[\s\S]*?^\}/m.exec(driver)?.[0];
+      if (!outputPreparation)
+        throw new Error("Missing deployment output preparation");
+      const outputScript = join(
+        root,
+        "deploy/scripts/prepare-renderer-output.mjs",
+      );
+      const unitDirectory = join(root, "deploy/systemd");
+      const outputUnits = [
+        "latex-renderer-output.service",
+        "latex-renderer-output-quota.socket",
+        "latex-renderer-output-quota@.service",
+      ];
+      await mkdir(join(root, "deploy/scripts"), { recursive: true });
+      await mkdir(unitDirectory);
+      await writeFile(outputScript, "");
+      await Promise.all(
+        outputUnits.map((unit) => writeFile(join(unitDirectory, unit), "")),
+      );
       const fixture = join(root, "control.mjs");
       await writeFile(
         fixture,
         `
       import { readFileSync, writeFileSync, existsSync } from "node:fs";
+      import { basename } from "node:path";
       import { controlService, httpServiceStatus } from ${JSON.stringify(new URL("../deploy/scripts/http-services.mjs", import.meta.url).href)};
       const path = process.env.fixture_state;
       const state = existsSync(path) ? JSON.parse(readFileSync(path)) : {};
@@ -102,12 +123,33 @@ it.skipIf(process.platform === "win32")(
         return "";
       };
       const [kind, action, ...units] = process.argv.slice(2);
+      if (kind === "output") {
+        if (action !== process.env.output_script || units.length || state["latex-renderer-worker.service"] !== false || state["latex-renderer-worker.socket"] !== false) throw Error("Worker and its listener must be stopped before restoring active output settings");
+        state.outputPrepared = true;
+      }
+      if (kind === "install") {
+        if (!state.outputPrepared || units.at(-1) !== "/etc/systemd/system/") throw Error("Unexpected output unit installation");
+        for (const path of [action, ...units.slice(0, -1)]) {
+          const unit = basename(path);
+          if (!existsSync(path) || (process.env.fail_install === "true" && unit.endsWith(".socket"))) throw Error("Cannot install output unit");
+          state[unit] = true;
+        }
+      }
+      if (kind === "systemctl" && action === "daemon-reload") {
+        if (!${JSON.stringify(outputUnits)}.every((unit) => state[unit])) throw Error("Output units must be installed before reload");
+        state.outputUnitsLoaded = true;
+      }
       for (const unit of units) {
         if (kind === "systemctl") run(action, unit);
+        else if (kind !== "http") continue;
         else if (action === "prepare") continue;
         else if (action === "ready") {
           if (!httpServiceStatus(unit, { run }).operational) throw Error("Not ready");
-        } else controlService(action, unit, { run, enabled: true });
+        } else {
+          if (action === "restart" && unit === "latex-renderer-worker.service")
+            state.outputUnitsReadyOnRestart = Boolean(state.outputUnitsLoaded);
+          controlService(action, unit, { run, enabled: true });
+        }
       }
       writeFileSync(path, JSON.stringify(state));
     `,
@@ -115,6 +157,9 @@ it.skipIf(process.platform === "win32")(
       const env = {
         ...process.env,
         node_binary: process.execPath,
+        active_release: root,
+        output_script: outputScript,
+        fail_install: String(failInstall),
         fixture,
         fixture_state: join(root, "state.json"),
       };
@@ -126,12 +171,24 @@ it.skipIf(process.platform === "win32")(
           `
       systemctl() { "$node_binary" "$fixture" systemctl "$@"; }
       http_control() { "$node_binary" "$fixture" http "$@"; }
+      prepare_output() { "$node_binary" "$fixture" output "$@"; }
+      install() {
+        [ "$1 $2 $3 $4 $5 $6" = '-o root -g root -m 0644' ] || return 1
+        shift 6
+        "$node_binary" "$fixture" install "$@"
+      }
       restore_lan_services() { return 0; }
       deployment_mode=standalone
       web_service=latex-renderer-web.service
-      ${driver.slice(start, end)}
+      ${outputPreparation.replace("/usr/local/bin/node", "prepare_output")}
+      ${driver
+        .slice(start, end)
+        .replace(
+          "prepare_output_for_release /opt/latex-renderer/current",
+          'prepare_output_for_release "$active_release"',
+        )}
       restore_services_after_failure
-      [ "$recovery_failed" = false ]
+      [ "$recovery_failed" = "$fail_install" ]
       http_control start latex-renderer-standalone-gateway.service
     `,
         ],
@@ -142,6 +199,11 @@ it.skipIf(process.platform === "win32")(
       ) as Record<string, boolean>;
       expect(state["latex-renderer-standalone-gateway.socket"]).toBe(true);
       expect(state["latex-renderer-standalone-gateway.service"]).toBe(false);
+      expect(state.outputPrepared).toBe(true);
+      expect(state.outputUnitsLoaded ?? false).toBe(!failInstall);
+      expect(state.outputUnitsReadyOnRestart).toBe(failInstall ? undefined : true);
+      expect(state["latex-renderer-worker.socket"]).toBe(!failInstall);
+      expect(state["latex-renderer-worker.service"]).toBe(false);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -430,6 +430,34 @@ describe("renderer transient workspace cleanup", () => {
       }
     },
   );
+  it("stops the owned one-pass container and preserves its Job when output enforcement disappears", async () => {
+    const { database, config, root, jobId } = await fixture("validating");
+    const archive = new yazl.ZipFile();
+    const input = join(root, "jobs", jobId, "input");
+    await mkdir(input, { recursive: true });
+    const writing = pipeline(archive.outputStream, createWriteStream(join(input, "source.zip")));
+    archive.addBuffer(Buffer.from("test"), "main.tex");
+    archive.end();
+    await writing;
+    const name = docker.rendererContainerName(jobId, 1);
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => process.exit(1), 2500)"], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const lost = new docker.RendererCleanupDeferred("Project enforcement disabled");
+    const verifyOutput = vi.fn(() => { throw lost; });
+    vi.spyOn(docker, "spawnRenderer").mockReturnValue({ process: child, containerName: name, verifyOutput });
+    const stop = vi.spyOn(docker, "dockerStop").mockResolvedValue();
+    vi.spyOn(docker, "dockerStopVerified").mockResolvedValue();
+    config.jobTimeoutMs = 3_000;
+    try {
+      await expect(processJob(database, config, await verifiedWorkerJob(database, root, jobId))).rejects.toBe(lost);
+      expect(stop).toHaveBeenCalledExactlyOnceWith(name);
+      expect(database.jobs.get(jobId)).toMatchObject({ status: "running", lease_owner: config.workerId });
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
+
   it("preserves the lease and attempt when an orphaned daemon container cannot be verified stopped", async () => {
     const { database, config, root, jobId } = await fixture("validating");
     const input = join(root, "jobs", jobId, "input");

@@ -16,6 +16,10 @@ import {
   readSetupDatabase,
   readSetupRuntimeOverrides,
 } from "../deploy/scripts/server-setup-state.mjs";
+import * as setupState from "../deploy/scripts/server-setup-state.mjs";
+import * as workerHealth from "../deploy/scripts/worker-health.mjs";
+import * as outputPreparation from "../deploy/scripts/prepare-renderer-output.mjs";
+import { rendererOutputProfile } from "../deploy/scripts/renderer-output-settings.mjs";
 import {
   applySetupOperation,
   provisionSetupOwner,
@@ -39,11 +43,12 @@ import {
 import { httpIdleConfiguration } from "../deploy/scripts/http-idle-server.mjs";
 import { managerIdleConfiguration } from "../deploy/scripts/runtime-mode.mjs";
 import { workerIdleConfiguration } from "../deploy/scripts/worker-demand.mjs";
-import { wizardSettings } from "../deploy/scripts/server-setup-wizard.mjs";
+import { setupOutputStatus, wizardSettings } from "../deploy/scripts/server-setup-wizard.mjs";
 import {
   initialServerSetupDefaults,
   patchServerSetupReview,
   serverIdleReviewEnvironment,
+  serverRuntimeReviewEnvironment,
   setupSettingsDiff,
   setupSettingsView,
   type ServerSetupReview,
@@ -63,6 +68,42 @@ afterEach(async () => {
 });
 
 describe("shared typed setup settings", () => {
+  it.each([
+    ["fresh", 0, false, "full", "verified"],
+    ["expired", 31_000, false, "monitoring-only", "pending"],
+    ["stopping", 0, true, "monitoring-only", "pending"],
+    ["future", -2_000, false, "monitoring-only", "pending"],
+  ] as const)("reports output protection with a %s database heartbeat", (_name, age, stopping, protection, result) => {
+    const runtime = { ...initialServerSetupDefaults().runtime, databasePath: setupState.setupDatabasePath };
+    const environment = Object.fromEntries(serverRuntimeReviewEnvironment(runtime));
+    const preparedAt = new Date(Date.now() - 60_000).toISOString();
+    const prepared = {
+      backend: "ext4-loop" as const,
+      configuredMode: "auto" as const,
+      profile: rendererOutputProfile(environment),
+      byteLimitEffective: true,
+      fileCountLimitEffective: true,
+      lastVerification: { result: "pending" as const, at: preparedAt, source: "host" as const },
+    };
+    vi.spyOn(outputPreparation, "reviewRendererOutput").mockReturnValue(prepared);
+    vi.spyOn(workerHealth, "readWorkerOutputState").mockReturnValue(undefined);
+    const database = new RendererDatabase(":memory:");
+    vi.spyOn(setupState, "readSetupDatabase").mockImplementation((_path, read) => read(database.raw));
+    try {
+      database.migrate();
+      const at = new Date(Date.now() - age).toISOString();
+      database.settings.upsert("worker_heartbeat", {
+        at, stopping,
+        output: { ...prepared, preparedAt, lastVerification: { result: "verified", at, source: "worker" } },
+      }, "test", at);
+      expect(setupOutputStatus(runtime)).toMatchObject({
+        backend: "ext4-loop", protection, lastVerification: { result },
+      });
+    } finally {
+      database.close();
+    }
+  });
+
   it("displays a stored Draft override capped by the default artifact lifetime", () => {
     const review = initialServerSetupDefaults();
     expect(setupSettingsView(review, { DRAFT_PREVIEW_RETENTION_HOURS: 72 }, [])).toContainEqual(
@@ -486,6 +527,33 @@ describe("shared typed setup settings", () => {
 });
 
 describe("non-interactive approval and secret channels", () => {
+  it("reports the unavailable explicit mode in preview JSON (mocked host)", async () => {
+    const current = initialServerSetupDefaults();
+    const records: unknown[] = [];
+    const context = {
+      authorized: true,
+      invokingUid: 0,
+      machineIdentity: () => "1".repeat(32),
+      state: () => ({ configured: true, release: "fixture", preparation: null }),
+      installed: () => ({
+        requireSetupIdle: vi.fn(),
+        readSetupHost: () => ({ current }),
+        setupApprovalKey: () => Buffer.alloc(32, 11),
+        inspectSetupOperation: () => ({ current, binding: {}, unchanged: false, units: [] }),
+      }),
+    };
+    const code = await runServerConfigCommand(["config", "preview", "--set", "runtime.outputMode=external-storage"], context, {
+      input: Readable.from([]), output: (record) => records.push(record),
+    });
+    expect(code).toBe(0);
+    expect(records[0]).toMatchObject({
+      ok: true,
+      output: {
+        configuredMode: "external-storage", effectiveMode: null, reasonCode: "preparation-required",
+      },
+    });
+    expect(JSON.stringify(records[0])).toContain("/var/lib/latex-renderer/output-storage");
+  });
   it("previews byte reserves through the shared schema with zero as an explicit reset", async () => {
     const current = patchServerSetupReview(
       initialServerSetupDefaults(),

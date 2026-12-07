@@ -1,8 +1,8 @@
 import {
   lstat,
   mkdir,
+  opendir,
   readFile,
-  readdir,
   realpath,
   rename,
   rm,
@@ -31,6 +31,7 @@ import {
   dockerStopVerified,
   rendererContainerName,
   RendererCleanupDeferred,
+  RendererOutputUnavailable,
 } from "./docker.js";
 import { runRendererStage } from "./renderer-stage.js";
 import { previewRuntimeSelection } from "./preview-runtime-policy.js";
@@ -60,7 +61,7 @@ function paths(config: WorkerConfig, request: PreviewRequest) {
   };
 }
 
-/** No symlink ancestor, nested mount, device crossing or unbounded traversal.
+/** No symlink ancestor, nested mount or device crossing.
  * Only called after the daemon is proven stopped; never deletes a referenced
  * immutable generation. The application-owned parent cannot be written by TeX. */
 async function cleanup(
@@ -105,18 +106,13 @@ async function cleanup(
       if (mounts.some((m) => m === target || m.startsWith(target + "/")))
         throw new Error("Unexpected preview mount");
     }
+    // Current output limits can be lower than those of the abandoned attempt.
     const pending = [target];
-    let count = 0;
     while (pending.length) {
       const directory = pending.pop();
       if (!directory) break;
-      for (const entry of await readdir(directory)) {
-        if (
-          ++count >
-          config.maxOutputFileCount + config.maxOutputDirectoryCount + 20
-        )
-          throw new Error("Preview cleanup exceeds entry budget");
-        const child = join(directory, entry),
+      for await (const entry of await opendir(directory)) {
+        const child = join(directory, entry.name),
           childInfo = await lstat(child);
         if (childInfo.dev !== device)
           throw new Error("Unexpected preview device");
@@ -178,7 +174,8 @@ export async function processPreview(
     owns = () => db.previews.owns(request, config.workerId);
   let transfer: ReturnType<typeof protectArtifactDownloadLeases> | undefined,
     lost = false,
-    deferred = false;
+    deferred = false,
+    requeue = false;
   let failure: string | undefined;
   try {
     const document = db.previews.document(request.job_id);
@@ -340,7 +337,8 @@ export async function processPreview(
       });
     });
   } catch (error) {
-    if (error instanceof RendererCleanupDeferred) {
+    requeue = error instanceof RendererOutputUnavailable;
+    if (!requeue && error instanceof RendererCleanupDeferred) {
       deferred = true;
       throw error;
     }
@@ -368,7 +366,9 @@ export async function processPreview(
       } catch {
         deferred = true;
       }
-      if (failure && !deferred)
+      if (requeue && !deferred)
+        db.previews.requeue(request, config.workerId, nowIso());
+      else if (failure && !deferred)
         db.transaction(() => {
           if (db.previews.finish(request, config.workerId, nowIso(), failure))
             db.audit({

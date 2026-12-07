@@ -109,7 +109,7 @@ async function fixture() {
   };
   const recover = () =>
     pruneRecoveredStageAttempt(db, config, stale, "recovery", generation);
-  return { db, root, jobRoot, attempt, pdf, orphan, id, recover };
+  return { db, root, jobRoot, attempt, pdf, orphan, id, recover, config };
 }
 describe.skipIf(process.platform !== "linux")(
   "staged attempt crash recovery after verified daemon stop",
@@ -125,6 +125,16 @@ describe.skipIf(process.platform !== "linux")(
       });
       expect(await readFile(join(f.pdf, "marker"), "utf8")).toBe("retained");
       await f.recover();
+    });
+    it("reclaims monitored output written under higher limits (real filesystem)", async () => {
+      const f = await fixture();
+      for (let index = 0; index < 20; index++)
+        await writeFile(join(f.attempt, `output-${index}`), "old attempt");
+      f.config.maxFileCount = f.config.maxZipEntries = 1;
+      f.config.maxOutputFileCount = f.config.maxOutputDirectoryCount = 1;
+      await f.recover();
+      await expect(readFile(join(f.attempt, "output-0"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readFile(join(f.pdf, "marker"), "utf8")).toBe("retained");
     });
     it("does not reclaim any directory while a download lease is active", async () => {
       const f = await fixture();

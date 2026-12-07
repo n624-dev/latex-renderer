@@ -53,7 +53,8 @@ describe("post-review TeX environment regressions", () => {
     expect(waitHttp).toContain('[ "$status" = "401" ]');
     expect(waitHttp).not.toContain("Authorization: Bearer");
     expect(waitHttp).not.toContain("IMAGE_MANAGER_TOKEN_FILE");
-    for (const unit of [worker, internal, remote]) {
+    expect(worker).not.toMatch(/^After=.*latex-renderer-image-manager\.service/m);
+    for (const unit of [internal, remote]) {
       expect(unit).toContain("Requires=latex-renderer-image-manager.service");
       expect(unit).toContain(
         "After=network-online.target latex-renderer-image-manager.service",

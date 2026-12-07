@@ -413,6 +413,13 @@ export class PdfInspectionsRepository {
     );
   }
 
+  requeue(id: string, owner: string) {
+    this.db.prepare(
+      `UPDATE pdf_inspections SET status='queued',lease_owner=NULL,lease_until=NULL
+       WHERE id=? AND lease_owner=? AND status='running'`,
+    ).run(id, owner);
+  }
+
   finish(
     id: string,
     owner: string,

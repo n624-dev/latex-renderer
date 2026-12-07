@@ -173,6 +173,14 @@ counts, sizes, and writer load.
 
 ## Recovery coverage
 
+Renderer bind-mounted output work is reconciled with the existing Worker
+maintenance pass. Recovery checks daemon state before removing a named
+attempt, and never walks published artifact generations to reclaim quota
+space. Active and retired pool identities survive renderer mode changes.
+Update recovery archives retain published artifacts and inspection reports
+and omit renderer attempt and transfer staging. The external mount, dataset,
+or subvolume remains under operator management.
+
 The publication tests inject errors and stop processes at write, file sync,
 rename, directory sync, and commit boundaries for ordinary Source uploads,
 legacy direct Job uploads, Worker PDF and staged SVG artifacts, on-demand

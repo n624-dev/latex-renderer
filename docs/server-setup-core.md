@@ -124,7 +124,7 @@ Protocol reference: [OpenID Connect Discovery 1.0](https://openid.net/specs/open
 
 `importServerSetupReview` / `validateServerSetupReview` use **format 4**:
 `{format:4, deployment: <format-3>, runtime: {databasePath, storageRoot,
-rendererImage, limits}}`. Older APIs keep their existing format and do not
+rendererImage, limits, outputMode}}`. Older APIs keep their existing format and do not
 silently upgrade or discard settings. The runtime model includes an immutable
 renderer image identity and 16 API/worker limits: upload/extracted bytes and
 file/ZIP counts; output bytes/files/directories; log bytes; SVG objects/per-image
@@ -132,9 +132,8 @@ and total bytes; SVG and job timeouts; queue length; per-user storage and minimu
 filesystem free bytes. Explicit positive safe integers are required in JSON.
 Import uses current runtime defaults only for omitted limit environment keys.
 Cross-limit constraints and the worker's 86400-second duration cap are checked.
-Bytes are bytes: these settings do **not** establish an OS quota or alter the
-separate 15GiB TeX Live mirror budget. Container isolation/CPU/memory settings,
-retention/deletion policy and unrelated settings remain unchanged.
+The limits use bytes for sizes. The output mode controls filesystem enforcement
+for the render workspace. The TeX Live mirror has its own 15 GiB budget.
 
 `serverSetupReviewEnvironment` is still a non-secret map, not a full-file writer.
 Database/storage paths must be canonical absolute paths; mutable image tags,
@@ -166,6 +165,75 @@ through the same CUI/Web frontends. Automatic HTTPS remains unsupported.
 
 Origin spellings normalize during review, and omitted OIDC algorithms become
 the existing default allowlist. Import/review does not rewrite installed files.
+
+### Privileged output storage operations
+
+The setup core validates and serializes `runtime.outputMode` as
+`RENDERER_OUTPUT_MODE`. The host adapter inspects prerequisites in review and
+runs `prepare-renderer-output.mjs` during initial setup, release deployment and
+recovery, and when applying a changed output profile. On boot,
+`latex-renderer-output.service` prepares the backend before the Worker starts.
+Settings cutover stops the Worker before preparing a changed profile and
+starting it again. The host preparation lock coordinates this with the Worker
+lease.
+
+- `ext4-volume` provisions the application-owned loop image in
+  `/var/lib/latex-renderer-output-volume` and mounts it at
+  `/var/lib/latex-renderer-output`. The helper can grow the managed image and
+  assigns block and inode limits to its output project.
+- `project-quota` uses project quotas already enforced on the existing ext4
+  or XFS storage filesystem. The helper assigns an application project ID and
+  limits to the dedicated `.renderer-output-work` directory.
+- `zfs-quota`, `btrfs-quota`, and `external-storage` inspect the operator's
+  prepared `/var/lib/latex-renderer/output-storage`. The helper registers
+  `.latex-renderer-output`, creates its `work` directory, and grants access
+  through scoped POSIX ACLs. On Btrfs it also derives a renderer-only system
+  call profile for that output mount. The operator owns the partition, mount,
+  dataset, subvolume, and quota lifecycle.
+- `tmpfs` uses a Docker mount with byte and inode ceilings. The Worker adds
+  the rounded output allowance to its memory limit and admission threshold.
+  The host preflight warns when these exceed the available memory limit.
+- `monitoring` uses a Worker-managed directory with periodic output checks
+  during rendering. Usage may exceed the configured limits between checks.
+
+`auto` tries the managed ext4 volume first and the existing ext4/XFS project
+quota next. The Worker must verify both hard limits and their enforcement. The current ZFS and
+Btrfs implementations verify shared allocations and therefore require explicit
+selection, as do external storage and tmpfs. If the managed disk modes are
+unavailable, `auto` uses monitoring to keep rendering available. An explicit
+mode that loses backend access suspends claims and reports the reason while it retries verification. Explicit prepared storage can still report
+**Partial** or **Monitoring only** while the workspace remains usable.
+
+All privileged changes are limited to the application's own volume, project,
+work directories, ACLs and state. Output preparation makes no host-wide
+changes to partitioning, filesystem features, mounts, or quota policy. The
+Admin Web, Admin API, and Worker keep their existing privileges. The rootless
+Docker engine and the Worker can access the dedicated workspace through its
+mapped UID and ACLs. LXC deployments use only the devices, mounts, and quota
+information made available by their host.
+
+Host preparation records the backend and allocation identity. A local,
+read-only service gives the Worker the current ext4 or XFS project hard limits
+and enforcement state for the prepared workspace. The Worker also verifies
+container access before reporting protection. If the quota information cannot
+be read, the affected limits remain unverified. Status reports
+the effective mode, individual limit flags and verification result in its
+health status. The Admin and setup views reconcile that result with the matching
+host profile. The Worker stops the exact active container if its verified
+disk enforcement is lost and preserves its work request for retry. In `auto`,
+a successful monitoring probe allows new claims while the Worker retries
+disk admission with bounded backoff. Smaller stages can use a private tmpfs
+sized to their byte ceiling, with that allowance included in their container
+memory budget. The Worker also checks exact logical bytes, files, and
+directories during output transfer. Per-user storage, host free-space admission and memory limits
+continue to apply.
+
+Active and retired allocation identities support cleanup after failed transfers,
+interrupted stages and Worker restarts. Cleanup checks existing container state
+before removing abandoned application work. Update recovery archives exclude
+temporary renderer work. Published documents and operator-managed storage are
+outside that cleanup scope. See [recovery coverage](storage-durability.md#recovery-coverage)
+and the [server settings reference](server-settings-wizard.md#output-storage-mode).
 
 ## Verification and remaining milestones
 

@@ -109,6 +109,19 @@ async function readAdvisoryState(path: string): Promise<AdvisoryState> {
   return JSON.parse(await readFile(path, "utf8")) as AdvisoryState;
 }
 
+export async function hasCommittedRuntime({
+  image,
+  imageManagerStatePath,
+}: Pick<WorkerConfig, "image" | "imageManagerStatePath">): Promise<boolean> {
+  if (!imageManagerStatePath) return false;
+  try {
+    const state = await readAdvisoryState(imageManagerStatePath);
+    return state.current?.runtimeImageId === image;
+  } catch {
+    return false;
+  }
+}
+
 function recordedBase(record: BaseRecord) {
   return {
     ref: record.baseRef, imageId: record.baseImageId, digest: record.baseDigest,

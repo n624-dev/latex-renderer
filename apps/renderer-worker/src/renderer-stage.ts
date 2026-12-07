@@ -1,11 +1,13 @@
 import type { RendererDatabase, WorkerJobRow } from "@latex-renderer/database";
 import type { RendererStageTelemetry } from "@latex-renderer/contracts";
+import { rendererStageOutputConfig } from "./renderer-output.js";
 import type { ContainerObservation } from "./container-memory.js";
 import type { WorkerConfig } from "./config.js";
-import { inspectOutputTree } from "./artifact-validator.js";
 import { observeRendererTelemetry } from "./metadata.js";
+import { inspectLiveScopedOutput, inspectOutputTree } from "./artifact-validator.js";
 import { resolveRenderDate } from "./render-date.js";
 import {
+  assertRendererOutput,
   dockerStopVerified,
   RendererCleanupDeferred,
   rendererContainerLimits,
@@ -32,6 +34,7 @@ export async function runRendererStage(
   observation?: ContainerObservation | undefined;
   telemetry?: RendererStageTelemetry;
 }> {
+  config = rendererStageOutputConfig(config);
   const compilesTex = options.mode === "pdf" || options.mode === "svg";
   const appliedReproducibility = compilesTex
     ? resolveRenderDate(database, job)
@@ -52,22 +55,22 @@ export async function runRendererStage(
   const state: {
     closed: boolean;
     uncertain: boolean;
+    timedOut: boolean;
     stopping?: Promise<void>;
-  } = { closed: false, uncertain: false };
-  let timedOut = false,
-    stderr = "",
+  } = { closed: false, uncertain: false, timedOut: false };
+  let stderr = "",
     monitorFailure: Error | undefined;
   let monitoring: Promise<void> | undefined;
-  const requestStop = () =>
-    (state.stopping ??= dockerStopVerified(renderer.containerName).finally(
+  const requestStop = (checkFirst = false) =>
+    (state.stopping ??= dockerStopVerified(renderer.containerName, checkFirst).finally(
       () => {
         if (!state.closed) renderer.process.kill("SIGKILL");
       },
     ));
   const readTelemetry = compilesTex
-    ? observeRendererTelemetry(renderer.process.stdout)
+    ? observeRendererTelemetry(renderer.telemetry ?? renderer.process.stdout)
     : undefined;
-  if (!readTelemetry) renderer.process.stdout.resume();
+  if (!renderer.output && !readTelemetry) renderer.process.stdout.resume();
   renderer.process.stderr.setEncoding("utf8");
   renderer.process.stderr.on("data", (chunk: string) => {
     stderr = (stderr + chunk).slice(-16384);
@@ -83,6 +86,10 @@ export async function runRendererStage(
   const monitor = setInterval(() => {
     if (monitoring) return;
     monitoring = (async () => {
+      if (!state.closed) renderer.verifyOutput?.();
+      if (config.outputMonitored) await inspectOutputTree(config, staging);
+      if (renderer.monitoredDirectory)
+        await inspectLiveScopedOutput(config, renderer.monitoredDirectory, () => state.closed || renderer.process.exitCode !== null || renderer.process.signalCode !== null);
       const row = database.worker.runtimeState(job.id);
       if (
         lifecycle
@@ -92,11 +99,8 @@ export async function runRendererStage(
             row.lease_generation !== job.lease_generation ||
             row.status !== "running" ||
             row.cancel_requested_at !== null
-      ) {
+      )
         await requestStop();
-        return;
-      }
-      await inspectOutputTree(config, staging);
     })()
       .catch(async (error: unknown) => {
         monitorFailure ??=
@@ -111,7 +115,7 @@ export async function runRendererStage(
   }, 1000);
   const timer = setTimeout(
     () => {
-      timedOut = true;
+      state.timedOut = true;
       state.uncertain = true;
       void requestStop().catch(() => {});
     },
@@ -119,12 +123,10 @@ export async function runRendererStage(
   );
   timer.unref();
   let exitCode = 125,
+    rendererOutput: boolean | Error | undefined,
     failure: Error | undefined;
   try {
     exitCode = await exited;
-    clearInterval(monitor);
-    await monitoring;
-    if (monitorFailure !== undefined) throw monitorFailure;
   } catch (error) {
     failure =
       error instanceof Error
@@ -132,12 +134,17 @@ export async function runRendererStage(
         : new Error("Renderer stage failed", { cause: error });
   } finally {
     clearInterval(monitor);
+    rendererOutput = await renderer.output;
     clearTimeout(timer);
     await monitoring;
   }
+  failure ??= monitorFailure;
+  const stopRequested = state.stopping !== undefined;
   let cleanupFailure: RendererCleanupDeferred | undefined;
   try {
-    if (!state.closed || state.uncertain || state.stopping) await requestStop();
+    if (!state.closed || state.uncertain || state.stopping || renderer.releaseOutput)
+      await requestStop(state.closed && !state.uncertain);
+    await renderer.releaseOutput?.();
   } catch (error) {
     cleanupFailure = new RendererCleanupDeferred(
       "Renderer stage cleanup could not be verified",
@@ -148,9 +155,13 @@ export async function runRendererStage(
   }
   if (cleanupFailure !== undefined) throw cleanupFailure;
   if (failure !== undefined) throw failure;
+  if (!state.timedOut && !stopRequested)
+    assertRendererOutput(rendererOutput, exitCode, config);
+  if (config.outputMonitored && exitCode === 0 && !state.timedOut && !stopRequested)
+    await inspectOutputTree(config, staging);
   return {
     exitCode,
-    timedOut,
+    timedOut: state.timedOut,
     stderr,
     observation: renderer.observation?.(),
     ...(readTelemetry && {

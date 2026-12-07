@@ -128,6 +128,22 @@ http_control() {
     /usr/local/bin/node "$source_root/deploy/scripts/http-services.mjs" "$@"
 }
 
+prepare_output_for_release() {
+  output_release=$1
+  shift
+  if [ -f "$output_release/deploy/scripts/prepare-renderer-output.mjs" ]; then
+    /usr/local/bin/node "$output_release/deploy/scripts/prepare-renderer-output.mjs" "$@" || return
+    install -o root -g root -m 0644 "$output_release/deploy/systemd/latex-renderer-output.service" /etc/systemd/system/ || return
+    if [ -f "$output_release/deploy/systemd/latex-renderer-output-quota.socket" ]; then
+      install -o root -g root -m 0644 \
+        "$output_release/deploy/systemd/latex-renderer-output-quota.socket" \
+        "$output_release/deploy/systemd/latex-renderer-output-quota@.service" /etc/systemd/system/ || return
+    fi
+    # Make the active release's output units visible before the Worker restarts.
+    systemctl daemon-reload
+  fi
+}
+
 # Configuration and private state live outside the release tree. Restart the
 # native bridge against the new signed binary; never re-enroll or replace keys
 # as a side effect of an application update.
@@ -165,7 +181,9 @@ restore_services_after_failure() {
   http_control restart latex-renderer-api.service latex-renderer-internal-api.service \
     latex-renderer-admin-api.service "$web_service" latex-renderer-remote-mcp.service \
     >/dev/null 2>&1 || recovery_failed=true
-  http_control restart latex-renderer-worker.service >/dev/null 2>&1 || recovery_failed=true
+  http_control stop latex-renderer-worker.service >/dev/null 2>&1 && \
+    prepare_output_for_release /opt/latex-renderer/current >/dev/null 2>&1 && \
+    http_control restart latex-renderer-worker.service >/dev/null 2>&1 || recovery_failed=true
   restore_lan_services >/dev/null || recovery_failed=true
   if [ "${deployment_mode:-}" = standalone ]; then
     http_control restart latex-renderer-standalone-gateway.service >/dev/null 2>&1 || recovery_failed=true
@@ -322,7 +340,6 @@ run_deployment_pnpm() {
     LATEX_RENDERER_BUILD_ROOT="$build_root" \
     sh "$source_root/deploy/scripts/deployment-pnpm.sh" "$build_root" "$sync_pnpm_bin/pnpm" "$@"
 }
-# Reconcile relocated dependencies before any service stop or activation.
 require_normal_maintenance_for_smoke
 deployment_checkpoint dependency-install
 run_deployment_pnpm install --frozen-lockfile
@@ -369,6 +386,9 @@ image_policy_tool="$tools_root/deploy/scripts/image-update-policy.mjs"
 if [ -f "$image_policy_tool" ]; then
   /usr/local/bin/node "$image_policy_tool" --prepare-deployment "$environment_file"
 fi
+# Close both admission paths before changing any mount or quota geometry.
+# A fresh host has neither Worker unit until host preparation installs them.
+http_control stop latex-renderer-worker.service
 # Apply receipt permissions even when prepare-host.sh comes from older tooling.
 if [ -f "$source_root/deploy/scripts/prepare-backup-verification.sh" ]; then
   sh "$source_root/deploy/scripts/prepare-backup-verification.sh"
@@ -404,6 +424,7 @@ if [ "$runtime_restore" = gated ]; then
   /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
     --configure-runtime-restore /opt/latex-renderer/current
 fi
+prepare_output_for_release "$source_root" --install-tools
 if [ -f "$source_root/deploy/systemd/latex-renderer-backup-control.socket" ]; then
   install -o root -g root -m 0644 \
     "$source_root/deploy/systemd/latex-renderer-backup.service" \

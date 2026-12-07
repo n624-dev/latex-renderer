@@ -5,6 +5,7 @@ import {
   lstat,
   mkdir,
   open,
+  opendir,
   readFile,
   readdir,
 } from "node:fs/promises";
@@ -158,8 +159,9 @@ export async function directorySize(directory: string): Promise<number> {
 export async function inspectOutputTree(
   config: WorkerConfig,
   directory: string,
+  pinDirectories = config.outputMonitored === true,
 ): Promise<OutputTreeStats> {
-  const tree = await scanOutputTree(directory, config),
+  const tree = await scanOutputTree(directory, config, pinDirectories),
     compileLog = tree.files.find(
       ({ file }) => relative(directory, file) === "compile.log",
     );
@@ -170,6 +172,18 @@ export async function inspectOutputTree(
     fileCount: tree.fileCount,
     directoryCount: tree.directoryCount,
   };
+}
+
+export async function inspectLiveScopedOutput(
+  config: WorkerConfig,
+  directory: string,
+  hasExited: () => boolean,
+): Promise<void> {
+  try {
+    await inspectOutputTree(config, directory, true);
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT" || !hasExited()) throw error;
+  }
 }
 
 function validateSvg(value: string): void {
@@ -463,6 +477,7 @@ async function scanOutputTree(
     WorkerConfig,
     "maxOutputBytes" | "maxOutputFileCount" | "maxOutputDirectoryCount"
   >,
+  pinDirectories = false,
 ): Promise<
   OutputTreeStats & {
     files: Array<{ file: string; info: Stats }>;
@@ -478,53 +493,78 @@ async function scanOutputTree(
     directoryCount = 0;
   while (pending.length > 0) {
     const directory = pending.pop() as string;
-    let entries;
+    let handle;
     try {
-      entries = await readdir(directory, { withFileTypes: true });
+      if (pinDirectories)
+        handle = await openOutputDirectory(root, relative(root, directory));
+      const lookup = handle ? `/proc/self/fd/${handle.fd}` : directory;
+      const entries = pinDirectories
+        ? await opendir(lookup)
+        : await readdir(lookup, { withFileTypes: true });
+      for await (const entry of entries) {
+        const file = join(directory, entry.name);
+        let info;
+        try {
+          info = await lstat(join(lookup, entry.name));
+        } catch (error) {
+          if (errorCode(error) === "ENOENT") continue;
+          throw error;
+        }
+        if (info.isDirectory()) {
+          directoryCount += 1;
+          if (
+            limits !== undefined &&
+            directoryCount > limits.maxOutputDirectoryCount
+          )
+            throw new AppError(
+              "OUTPUT_DIRECTORY_LIMIT",
+              "Renderer emitted too many output directories",
+            );
+          pending.push(file);
+          continue;
+        }
+        if (!info.isFile() || info.nlink !== 1)
+          throw new AppError(
+            "UNSAFE_ARTIFACT",
+            "Renderer emitted a non-regular artifact",
+          );
+        fileCount += 1;
+        totalBytes += info.size;
+        if (limits !== undefined && fileCount > limits.maxOutputFileCount)
+          throw new AppError(
+            "OUTPUT_FILE_LIMIT",
+            "Renderer emitted too many output files",
+          );
+        if (limits !== undefined && totalBytes > limits.maxOutputBytes)
+          throw new AppError("OUTPUT_LIMIT", "Renderer output exceeds limit");
+        files.push({ file, info });
+      }
     } catch (error) {
       if (directory !== root && errorCode(error) === "ENOENT") continue;
       throw error;
-    }
-    for (const entry of entries) {
-      const file = join(directory, entry.name);
-      let info;
-      try {
-        info = await lstat(file);
-      } catch (error) {
-        if (errorCode(error) === "ENOENT") continue;
-        throw error;
-      }
-      if (info.isDirectory()) {
-        directoryCount += 1;
-        if (
-          limits !== undefined &&
-          directoryCount > limits.maxOutputDirectoryCount
-        )
-          throw new AppError(
-            "OUTPUT_DIRECTORY_LIMIT",
-            "Renderer emitted too many output directories",
-          );
-        pending.push(file);
-        continue;
-      }
-      if (!info.isFile() || info.nlink !== 1)
-        throw new AppError(
-          "UNSAFE_ARTIFACT",
-          "Renderer emitted a non-regular artifact",
-        );
-      fileCount += 1;
-      totalBytes += info.size;
-      if (limits !== undefined && fileCount > limits.maxOutputFileCount)
-        throw new AppError(
-          "OUTPUT_FILE_LIMIT",
-          "Renderer emitted too many output files",
-        );
-      if (limits !== undefined && totalBytes > limits.maxOutputBytes)
-        throw new AppError("OUTPUT_LIMIT", "Renderer output exceeds limit");
-      files.push({ file, info });
+    } finally {
+      await handle?.close();
     }
   }
   return { files, totalBytes, fileCount, directoryCount };
+}
+
+async function openOutputDirectory(root: string, directory: string) {
+  const flags =
+    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+  let handle = await open(root, flags);
+  try {
+    for (const name of directory ? directory.split("/") : []) {
+      const next = await open(`/proc/self/fd/${handle.fd}/${name}`, flags);
+      const previous = handle;
+      handle = next;
+      await previous.close();
+    }
+    return handle;
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
 }
 
 function errorCode(error: unknown): string | undefined {

@@ -57,8 +57,48 @@ import {
   planRenderMemory,
   rememberRenderMemory,
 } from "../apps/renderer-worker/src/memory-plan.js";
+import { runRendererStage } from "../apps/renderer-worker/src/renderer-stage.js";
 
 describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined ? "deterministic renderer, NOT TeX" : "real TeX container"})`, () => {
+  it.skipIf(realPipelineImage === undefined)(
+    "enforces output capacity and inode limits in the running container",
+    async () => {
+      const f = await sourcePipelineFixture({}, { listenForHttp: false });
+      const staging = join(f.root, "quota-output");
+      await mkdir(staging);
+      try {
+        const result = await runRendererStage(
+          f.database,
+          { ...f.config, maxOutputBytes: 3 * 65_536, maxOutputFileCount: 2, maxOutputDirectoryCount: 2 },
+          { id: "job_output_capacity", lease_generation: 1, entrypoint: "main.tex" },
+          f.root,
+          staging,
+          {
+            mode: "inspection",
+            pdfDirectory: f.storage,
+            inspectionScript: `
+              cd /work/output
+              dd if=/dev/zero of=first bs=65536 count=2 2>/dev/null
+              if dd if=/dev/zero of=second bs=65536 count=2 2>/dev/null; then exit 1; fi
+              test "$(wc -c < second)" -eq 65536
+              mkdir one two
+              if mkdir three 2>/dev/null; then exit 1; fi
+              test "$(ulimit -n)" -eq 256
+            `,
+          },
+          15_000,
+          { owns: () => true },
+        );
+        expect(result).toMatchObject({ exitCode: 0, timedOut: false });
+        expect((await stat(join(staging, "first"))).size).toBe(2 * 65_536);
+        expect((await stat(join(staging, "second"))).size).toBe(65_536);
+        expect((await readdir(staging)).sort()).toEqual(["first", "one", "second", "two"]);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
   it("picks up Admin retention updates and resets for new jobs without restarting admission", async () => {
     vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "48");
     onTestFinished(() => {

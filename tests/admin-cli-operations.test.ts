@@ -16,6 +16,7 @@ import { Worker } from "node:worker_threads";
 import { expect, it } from "vitest";
 import { listValidatedSourceFiles } from "@latex-renderer/zip-validation";
 import { readFixtureBody } from "./helpers/fixture-http.js";
+import { tmpfsOutputWarning } from "../deploy/scripts/renderer-output-settings.mjs";
 
 const run = promisify(execFile);
 const cli = ["--import", "tsx", "apps/admin-cli/src/index.ts"];
@@ -58,6 +59,17 @@ const config = {
   effective,
 };
 const afterReset = { ...effective[0], value: 60, source: "host" };
+
+it("explains how to inspect output limits in Admin CLI status help", async () => {
+  const { stdout } = await run(
+    process.execPath,
+    [...cli, "system", "status", "--help"],
+    { env: { ...process.env, LC_ALL: "C.UTF-8" } },
+  );
+  expect(stdout).toContain("rendering.output");
+  expect(stdout).toContain("system status --json");
+  expect(stdout).toContain(tmpfsOutputWarning);
+});
 
 it("lists config reset in help and requires a reason and confirmation", async () => {
   const options = {

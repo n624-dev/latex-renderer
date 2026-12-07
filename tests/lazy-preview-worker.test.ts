@@ -1,5 +1,5 @@
 import console from "node:console";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { defined } from "./helpers/assert-defined.js";
 import * as fs from "node:fs/promises";
@@ -9,6 +9,7 @@ import { artifactStoragePath, waitForPreview } from "@latex-renderer/database";
 import {
   sourcePipelineFixture,
   pipelineDocument,
+  realPipelineImage,
 } from "./helpers/source-pipeline.js";
 import {
   processPreview,
@@ -80,6 +81,34 @@ async function fixture() {
 }
 
 describe("bounded lazy preview publication (fixture conversion, no TeX)", () => {
+  it.skipIf(realPipelineImage !== undefined)("uses an attempt when the saved preview image cannot start", async () => {
+    const f = await fixture();
+    try {
+      f.spawn.mockRestore();
+      const oldImage = f.config.image;
+      f.config.image = `sha256:${"1".repeat(64)}`;
+      const report = vi.fn();
+      f.config.outputVerificationFailed = report;
+      const launch = vi.mocked(docker.spawnRenderer).mockImplementationOnce(() => ({
+        containerName: "pipeline-fixture",
+        process: spawn(process.execPath, ["-e", "process.stderr.write('No such image'); process.exitCode = 125"], {
+          stdio: ["ignore", "pipe", "pipe"],
+        }),
+        output: Promise.resolve(false),
+      }));
+      await processPreview(f.database, f.config, f.claim());
+      expect(launch).toHaveBeenLastCalledWith(expect.objectContaining({ image: oldImage }),
+        expect.any(String), 1, expect.any(String), expect.any(String), "main.tex",
+        expect.any(Array), expect.objectContaining({ mode: "preview", page: 2 }), undefined);
+      expect(f.database.previews.get(f.job.id, 2)).toMatchObject({
+        status: "failed", attempt: 1, error_code: "PREVIEW_CONVERSION_FAILED", lease_owner: null,
+      });
+      expect(report).not.toHaveBeenCalled();
+    } finally {
+      await f.close();
+    }
+  });
+
   it.skipIf(process.platform !== "linux").each([
     ["signed index", "valid"],
     ["signed index", "corrupt config"],

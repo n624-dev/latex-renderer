@@ -83,6 +83,21 @@ async function fixture(
 }
 
 describe("real server-settings Web flow", () => {
+  it("reviews an explicit unavailable output mode in Japanese (mocked host)", async () => {
+    const f = await fixture();
+    const mode = f.page.getByRole("combobox", { name: "出力ストレージ方式" });
+    expect(await mode.inputValue()).toBe("auto");
+    await mode.selectOption("zfs-quota");
+    await f.page.getByRole("button", { name: "変更内容を確認", exact: true }).click();
+    await f.page.locator("#confirmation").waitFor({ state: "visible" });
+    const summary = await f.page.locator("#summary").textContent();
+    expect(summary).toContain("ZFS クォータ");
+    expect(summary).toContain("/var/lib/latex-renderer/output-storage");
+    expect(summary).toContain("最終検証");
+    expect(f.preview.mock.calls[0]?.[0].runtime.outputMode).toBe("zfs-quota");
+    expect(f.errors).toEqual([]);
+  });
+
   it("submits an explicit reset when the Source retention override is cleared", async () => {
     const current = patchServerSetupReview(
       model(),

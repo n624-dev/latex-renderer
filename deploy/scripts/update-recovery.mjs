@@ -145,7 +145,7 @@ async function mounts() {
     .filter(Boolean);
 }
 
-async function tree(root, maximum, sealed = false) {
+async function tree(root, maximum, sealed = false, liveStorage = false) {
   root = resolve(root);
   const base = await lstat(root),
     mounted = await mounts();
@@ -176,8 +176,15 @@ async function tree(root, maximum, sealed = false) {
     }
     if (info.isDirectory()) {
       directories.push(relative);
-      for (const name of (await readdir(path)).sort())
-        await visit(relative ? `${relative}/${name}` : name);
+      for (const name of (await readdir(path)).sort()) {
+        if (liveStorage && !relative && name === ".renderer-output-work") {
+          const scratch = await lstat(join(path, name));
+          if (scratch.isDirectory() && scratch.uid === 0) continue;
+        }
+        const child = relative ? `${relative}/${name}` : name;
+        if (liveStorage && isTransientRendererPath(child)) continue;
+        await visit(child);
+      }
     } else {
       bytes += info.size;
       files.push({
@@ -190,6 +197,11 @@ async function tree(root, maximum, sealed = false) {
   };
   await visit("");
   return { files, directories, bytes, allocated, entries };
+}
+
+function isTransientRendererPath(relative) {
+  return /^jobs\/job_[a-f0-9]{32}\/(?:attempts|preview-attempts)$/.test(relative) ||
+    /^pdf-inspections\/(?:inspect|probe)_[a-f0-9]{32}\/(?:input|output(?:\.incoming-[A-Za-z0-9]+)?)$/.test(relative);
 }
 
 function checkDatabase(path) {
@@ -485,7 +497,7 @@ export class RecoveryStore {
     now = Date.now(),
   }) {
     await this.collect({ now });
-    const inventory = await tree(storage, this.policy.maxEntries);
+    const inventory = await tree(storage, this.policy.maxEntries, false, true);
     const dbInfo = await lstat(database);
     if (!dbInfo.isFile() || (await realpath(database)) !== resolve(database))
       throw new Error("Unsafe recovery database");
@@ -564,7 +576,7 @@ export class RecoveryStore {
         records.push({ path: `storage/${entry.path}`, ...after });
       }
       if (
-        JSON.stringify(await tree(storage, this.policy.maxEntries)) !==
+        JSON.stringify(await tree(storage, this.policy.maxEntries, false, true)) !==
         JSON.stringify(inventory)
       )
         throw new Error("Recovery storage tree changed while copying");

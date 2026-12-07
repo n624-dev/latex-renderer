@@ -1,6 +1,10 @@
 import { AppError, nowIso } from "@latex-renderer/shared";
 import type { MaintenanceMode } from "@latex-renderer/contracts";
-import { isWorkerHeartbeatFresh } from "../../../../deploy/scripts/worker-health.mjs";
+import { rendererOutputReportedState, rendererOutputStatus, type RendererOutputState } from "../../../../deploy/scripts/renderer-output-settings.mjs";
+import {
+  isWorkerHeartbeatFresh,
+  isWorkerOutputUnavailable,
+} from "../../../../deploy/scripts/worker-health.mjs";
 import type { AdminActor, AdminDependencies } from "../types.js";
 import { createReverseProxyStatus } from "./reverse-proxy-status.js";
 import {
@@ -71,6 +75,9 @@ export class AdminSystemService {
 
   status() {
     const rendering = this.renderingHealth();
+    const heartbeat = this.deps.database.settings.value<{ at?: string; stopping?: boolean; output?: RendererOutputState } | null>("worker_heartbeat", null);
+    const output = isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true
+      ? heartbeat?.output : undefined;
     return {
       writeEnabled: this.deps.writeEnabled,
       maintenance: this.deps.database.settings.value<MaintenanceMode>(
@@ -81,6 +88,7 @@ export class AdminSystemService {
       rendering: {
         ...rendering,
         queues: this.deps.database.worker.queueStatus(),
+        output: rendererOutputStatus(rendererOutputReportedState(process.env, output)),
       },
       jobs: this.deps.database.jobs.statusCounts(),
       cleanupBacklog: this.deps.database.cleanupBacklog(
@@ -121,6 +129,7 @@ export class AdminSystemService {
         workerId: string;
         at: string;
         stopping?: boolean;
+        output?: RendererOutputState;
       } | null>("worker_heartbeat", null),
       mode = this.deps.database.settings.value<string>(
         "worker_mode",
@@ -129,10 +138,16 @@ export class AdminSystemService {
       fresh =
         isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true;
     const status = this.deps.workerStatus?.();
+    const outputUnavailable =
+      !status &&
+      mode === "running" &&
+      fresh &&
+      isWorkerOutputUnavailable(heartbeat?.output);
+    const reason = outputUnavailable ? "output_unavailable" : status?.reason;
     return {
-      operational: (status?.operational ?? fresh) && mode === "running",
-      state: status?.state ?? (fresh ? mode : "unavailable"),
-      ...(status?.reason && { reason: status.reason }),
+      operational: (status?.operational ?? (fresh && !outputUnavailable)) && mode === "running",
+      state: status?.state ?? (fresh && !outputUnavailable ? mode : "unavailable"),
+      ...(reason && { reason }),
       mode,
       fresh,
       lastHeartbeatAt: heartbeat?.at ?? null,

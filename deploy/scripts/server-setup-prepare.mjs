@@ -21,6 +21,9 @@ export const INITIAL_APPLICATION_UNITS = Object.freeze([
   "latex-renderer-web.service",
   "latex-renderer-internal-api.service",
   "latex-renderer-worker.service",
+  "latex-renderer-output.service",
+  "latex-renderer-output-quota.socket",
+  "latex-renderer-output-quota@.service",
   "latex-renderer-worker.socket",
   "latex-renderer-worker-reconcile.service",
   "latex-renderer-worker-reconcile.timer",
@@ -84,7 +87,8 @@ export function requireInitialApplicationStopped(
     if (
       !["inactive", "failed"].includes(state) &&
       !(
-        unit === "latex-renderer-authentication-recovery.service" &&
+        (unit === "latex-renderer-authentication-recovery.service" ||
+          unit === "latex-renderer-output.service") &&
         state === "active"
       )
     )

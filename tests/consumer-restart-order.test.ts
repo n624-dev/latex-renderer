@@ -126,6 +126,7 @@ describe("consumer dependency restart boundaries (no systemd mutation)", () => {
           `
       gateway=active; deployment_mode=${mode}; web_service=fixture-web
       restore_lan_services() { return 0; } # LAN lifecycle has separate cases below.
+      prepare_output_for_release() { [ "$1" = /opt/latex-renderer/current ]; }
       http_control() {
         case "$1" in
           restart) case " $* " in

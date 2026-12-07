@@ -7,6 +7,7 @@ import {
 import { parseEnv } from "node:util";
 import { operatorSettingsEnvironment } from "../../packages/server-setup-core/src/operator-settings.mjs";
 import { readSetupRuntimeOverrides } from "./server-setup-state.mjs";
+import { prepareRendererOutputIfChanged } from "./prepare-renderer-output.mjs";
 import {
   controlService,
   httpServiceStatus,
@@ -1242,6 +1243,8 @@ export async function createInitialServerSetupHost(
     prepareServices: async (files, units, beforeStart) => {
       const source = "/opt/latex-renderer/current";
       const values = runtimeEnvironment(files.environment);
+      if (!beforeStart && kind === "ingress" && units?.includes("latex-renderer-worker.service"))
+        prepareRendererOutputIfChanged(parseEnv(files.environment));
       if (managers.some((unit) => units?.includes(unit)))
         prepareIdleActivation(source, {
           run: systemctl,
@@ -1549,6 +1552,16 @@ export async function createInitialServerSetupHost(
           "/var/lib/latex-renderer/storage",
           "/etc/latex-renderer/renderer.env",
         ]);
+        if (!beforeStart) {
+          try {
+            command("/usr/local/bin/node", [
+              `${release}/deploy/scripts/prepare-renderer-output.mjs`,
+              "--install-tools",
+            ], 240_000);
+          } catch (error) {
+            throw new Error("Renderer output preflight could not record the selected backend", { cause: error });
+          }
+        }
       }
       if (review.deployment.ingress.tlsProvider === "automatic") {
         await prepareServerSetupDirectory(

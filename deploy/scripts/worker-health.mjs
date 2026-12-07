@@ -29,9 +29,16 @@ export function isWorkerHeartbeatFresh(at, now = Date.now()) {
   return age >= -1_000 && age <= 30_000;
 }
 
+export function isWorkerOutputUnavailable(output) {
+  return (
+    output?.backend === "unavailable" ||
+    output?.lastVerification?.result === "failed"
+  );
+}
+
 // Volatile liveness and aggregate queue data. The dedicated RuntimeDirectory
 // is owned by the worker and readable, never writable, by the Web service's group.
-export function writeWorkerHealth(path, { at, mode, stopping, queues }) {
+export function writeWorkerHealth(path, { at, mode, stopping, queues, output }) {
   if (!workerModes.has(mode)) throw new Error("Invalid worker health mode");
   const directory = dirname(path),
     info = lstatSync(directory);
@@ -46,7 +53,7 @@ export function writeWorkerHealth(path, { at, mode, stopping, queues }) {
   try {
     writeFileSync(
       temporary,
-      JSON.stringify({ pid: process.pid, at, mode, stopping, queues }),
+      JSON.stringify({ pid: process.pid, at, mode, stopping, queues, output }),
       { mode: 0o640, flag: "wx" },
     );
     chmodSync(temporary, 0o640);
@@ -60,9 +67,23 @@ export function writeWorkerHealth(path, { at, mode, stopping, queues }) {
   }
 }
 
+export function readWorkerOutputState(path = "/run/latex-renderer-worker-health/state.json") {
+  try {
+    const heartbeat = readWorkerHeartbeat(path);
+    if (isWorkerHeartbeatFresh(heartbeat.at) && heartbeat.stopping !== true)
+      return heartbeat.output;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function readPassiveWorkerHealth() {
   const current = readWorkerHealth();
-  if (current.state !== "unavailable") return current;
+  if (
+    current.state !== "unavailable" ||
+    current.reason === "output_unavailable"
+  )
+    return current;
   return new Promise((resolve) => {
     const fallback = () => resolve(current);
     const call = request(
@@ -98,9 +119,11 @@ export async function readPassiveWorkerHealth() {
               state: value.worker,
             };
             if (value.worker === "unavailable") {
-              const reason = ["activation_wait", "service_failed"].includes(
-                value.workerReason,
-              )
+              const reason = [
+                "activation_wait",
+                "service_failed",
+                "output_unavailable",
+              ].includes(value.workerReason)
                 ? value.workerReason
                 : current.reason;
               if (reason !== undefined) health.reason = reason;
@@ -213,6 +236,7 @@ export function readWorkerHealth({
         .get();
       const mode = row ? JSON.parse(row.value_json) : "running";
       if (!workerModes.has(mode)) return unavailable;
+      let output;
 
       if (idle) {
         if (
@@ -232,10 +256,14 @@ export function readWorkerHealth({
           heartbeat.stopping !== false
         )
           return unavailable;
+        output = heartbeat.output;
+        if (mode === "running" && isWorkerOutputUnavailable(output))
+          return { ...unavailable, reason: "output_unavailable", output };
       }
       return {
         operational: mode === "running",
         state: idle && mode === "running" ? "idle" : mode,
+        ...(output && { output }),
       };
     } finally {
       database.close();

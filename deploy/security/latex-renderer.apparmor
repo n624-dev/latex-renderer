@@ -20,6 +20,8 @@ profile latex-renderer flags=(attach_disconnected,mediate_deleted) {
   /opt/texlive/** rix,
   /usr/bin/env rix,
   /usr/bin/perl rix,
+  /usr/share/perl/** r,
+  /usr/bin/stat rix,
   /usr/bin/timeout rix,
   /usr/bin/pdftoppm rix,
   /usr/bin/pdfinfo rix,

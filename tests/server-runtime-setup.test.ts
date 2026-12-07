@@ -33,6 +33,8 @@ import {
   requireServerSetupRecoveryOrdering,
 } from "../deploy/scripts/configure-authentication.mjs";
 import { prepareBackupSchedule } from "../deploy/scripts/backup-schedule.mjs";
+import { prepareRendererOutputIfChanged } from "../deploy/scripts/prepare-renderer-output.mjs";
+import * as outputSettings from "../deploy/scripts/renderer-output-settings.mjs";
 import { ServerInstallStore } from "../deploy/scripts/server-install-store.mjs";
 
 const before = [
@@ -124,6 +126,53 @@ async function fixture() {
 }
 
 describe("server setup runtime review", () => {
+  it("restores the previous configuration when the explicit output backend is unavailable", async () => {
+    const f = await fixture();
+    const current = importServerSetupReview(before);
+    const prepared = serverSetupChangeReview(before, {
+      ...current,
+      runtime: { ...current.runtime, outputMode: "project-quota" },
+    });
+    const attempts: string[] = [];
+    f.host.prepareServices = async (units, contents) => {
+      expect(units).toContain("latex-renderer-worker.service");
+      expect(f.active.has("latex-renderer-worker.service")).toBe(false);
+      expect(await f.store.environment()).toBe(contents);
+      const environment = parseEnv(contents);
+      const { configuredMode } = outputSettings.rendererOutputSettings(environment);
+      attempts.push(configuredMode);
+      vi.spyOn(outputSettings, "readRendererOutputState").mockReturnValue({
+        backend: configuredMode === "project-quota" ? "unavailable" : "monitored",
+        configuredMode,
+        profile: outputSettings.rendererOutputProfile(environment),
+      });
+      prepareRendererOutputIfChanged(environment);
+    };
+    await expect(applyServerSetupChange(f.store, f.host, prepared.envelope))
+      .rejects.toThrow("recovery completed");
+    expect(attempts).toEqual(["project-quota", "auto"]);
+    expect(await f.store.environment()).toBe(before);
+    expect(await f.store.journal()).toBeNull();
+    expect(f.active).toEqual(new Set(serverSetupUnits));
+  });
+
+  it("publishes an output mode change before rechecking and starting the worker (mocked services)", async () => {
+    const f = await fixture();
+    const current = importServerSetupReview(before);
+    const prepared = serverSetupChangeReview(before, {
+      ...current, runtime: { ...current.runtime, outputMode: "monitoring" },
+    });
+    const prepareServices = vi.fn(async (units: readonly string[], contents: string) => {
+      expect(units).toContain("latex-renderer-worker.service");
+      expect(f.active.has("latex-renderer-worker.service")).toBe(false);
+      expect(await f.store.environment()).toBe(contents);
+      expect(importServerSetupReview(contents).runtime.outputMode).toBe("monitoring");
+    });
+    await applyServerSetupChange(f.store, { ...f.host, prepareServices }, prepared.envelope);
+    expect(prepareServices).toHaveBeenCalledOnce();
+    expect(f.active.has("latex-renderer-worker.service")).toBe(true);
+  });
+
   it("applies and re-imports a Source retention reset and admits a Job with legacy retention", async () => {
     const f = await fixture();
     const installed =

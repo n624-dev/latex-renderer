@@ -23,6 +23,12 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { parseArgs } from "node:util";
 import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
 import { selectSetupVersion } from "./n624-setup-version.mjs";
+import {
+  readRendererOutputState,
+  rendererOutputModeHelp,
+  rendererOutputStatus,
+  tmpfsOutputWarning,
+} from "./renderer-output-settings.mjs";
 import { runServerConfigCommand } from "./server-config-cli.mjs";
 import {
   assertFreshInstallationBinding,
@@ -634,6 +640,12 @@ const configContext = {
 
 async function main() {
   const args = process.argv.slice(2);
+  const usage =
+    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server config --help | server auth --help | server recovery status";
+  if (args.join(" ") === "setup --help") {
+    console.log([usage, "", ...rendererOutputModeHelp, tmpfsOutputWarning].join("\n"));
+    return;
+  }
   if (args[0] === "config" || args[0] === "auth") {
     process.exitCode = await runServerConfigCommand(args, configContext, {
       input: process.stdin,
@@ -696,8 +708,6 @@ async function main() {
     ]);
     return;
   }
-  const usage =
-    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server config --help | server auth --help | server recovery status";
   if (args[0] !== "setup") throw new Error(usage);
   const { values, tokens } = parseArgs({
     args: args.slice(1),
@@ -792,6 +802,11 @@ async function main() {
     );
     if (missing.length)
       console.log(`Prerequisites: install ${missing.join(", ")}`);
+    const api = release ? await configContext.installed(release) : null;
+    const output = (await api?.setupHostOutputStatus?.()) ?? rendererOutputStatus(readRendererOutputState());
+    console.log(JSON.stringify({ output }, null, 2));
+    if (output.warning) console.log(output.warning);
+    if (output.backend !== "tmpfs") console.log(tmpfsOutputWarning);
     return;
   }
   if (missing.length)

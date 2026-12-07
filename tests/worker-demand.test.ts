@@ -19,6 +19,7 @@ import {
 } from "../packages/database/src/index.js";
 import * as demand from "../deploy/scripts/worker-demand.mjs";
 import { readWorkerHealth } from "../deploy/scripts/worker-health.mjs";
+import type { RendererOutputState } from "../deploy/scripts/renderer-output-settings.mjs";
 import {
   reconcileWorker,
   workerMaintenanceDue,
@@ -315,6 +316,27 @@ print(json.dumps(result))
   };
   return { node, python, pythonDemand, http };
 }
+
+it.each([
+  { backend: "unavailable" },
+  { backend: "tmpfs", lastVerification: { result: "failed", source: "worker", at: parityTime } },
+] satisfies RendererOutputState[])("reports lost output admission through both health readers ($backend)", (failed) => {
+  const f = fixture();
+  for (const [output, operational] of [
+    [{ backend: "tmpfs" }, true],
+    [failed, false],
+    [{ backend: "tmpfs" }, true],
+  ] as const) {
+    const heartbeat = { ...fresh, output };
+    const health = healthReaders(f, { service: active, heartbeat });
+    const expected = operational
+      ? { operational: true, state: "running" }
+      : { operational: false, state: "unavailable", reason: "output_unavailable" };
+    expect(health.node).toEqual({ ...expected, output });
+    expect(health.python).toEqual(expected);
+    expect(health.http).toEqual([200, 200, 200, operational ? 200 : 503]);
+  }
+});
 
 const demandCases = [
   { name: "empty", sql: "", interactive: false },

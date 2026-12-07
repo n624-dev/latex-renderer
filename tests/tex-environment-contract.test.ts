@@ -363,8 +363,30 @@ describe("managed TeX Live image pipeline", () => {
     expect(managerUnit).toContain(
       "Environment=DOCKER_CONFIG=/var/lib/latex-renderer-image-manager/docker-config",
     );
-    expect(managerUnit).toContain("Before=latex-renderer-worker.service");
-    for (const unit of [workerUnit, internalUnit, remoteUnit]) {
+    expect(managerUnit).toContain("Before=latex-renderer-internal-api.service");
+    const workerDependencies = (directive: string) =>
+      workerUnit
+        .split("\n")
+        .filter((line) => line.startsWith(`${directive}=`))
+        .flatMap((line) => line.slice(directive.length + 1).trim().split(/\s+/));
+    expect(workerDependencies("Requires")).not.toContain(
+      "latex-renderer-image-manager.service",
+    );
+    expect(workerDependencies("Wants")).toEqual(
+      expect.arrayContaining([
+        "network-online.target",
+        "latex-renderer-output.service",
+        "latex-renderer-output-quota.socket",
+        "latex-renderer-image-manager.service",
+      ]),
+    );
+    expect(workerDependencies("After")).toEqual(
+      expect.arrayContaining([
+        "latex-renderer-output.service",
+        "latex-renderer-output-quota.socket",
+      ]),
+    );
+    for (const unit of [internalUnit, remoteUnit]) {
       expect(unit).toContain("Requires=latex-renderer-image-manager.service");
       expect(unit).toContain(
         "After=network-online.target latex-renderer-image-manager.service",

@@ -103,6 +103,7 @@ SubState=listening`;
 it.skipIf(process.platform === "win32").each([
   { workerReason: "activation_wait", reason: "activation_wait" },
   { workerReason: "service_failed", reason: "service_failed" },
+  { workerReason: "output_unavailable", reason: "output_unavailable" },
   { workerReason: undefined },
   { workerReason: "unknown" },
   { localFailed: true, workerReason: undefined, reason: "service_failed" },

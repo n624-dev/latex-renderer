@@ -7,6 +7,7 @@ import {
 import { SERVER_IDLE_DEFAULTS, SERVER_IDLE_SETTINGS } from "./idle-review.mjs";
 import { LAN_HTTPS_COMMON, validateLanHttpsProvider } from "./lan-https.mjs";
 import { profileRecord } from "./profile-shape.mjs";
+import { rendererOutputModes } from "./output-mode.mjs";
 import {
   BACKUP_PREFLIGHT_KEYS,
   DEFAULT_BACKUP_PREFLIGHT,
@@ -138,6 +139,11 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
       }),
     ]),
   ),
+  "runtime.outputMode": text(allScopes, {
+    environment: "RENDERER_OUTPUT_MODE",
+    values: rendererOutputModes,
+    default: "auto",
+  }),
   ...Object.fromEntries(Object.entries(OPERATOR_SETTINGS).map(([name, definition]) =>
     [`operator.${name}`, field(definition.type, allScopes, definition)])),
 });
@@ -158,7 +164,7 @@ export function setupSettingsValues(review) {
         : review.runtime.rendererImage,
     authentication: profile.authentication,
     ingress: review.deployment.ingress,
-    runtime: review.runtime.limits,
+    runtime: { ...review.runtime.limits, outputMode: review.runtime.outputMode ?? "auto" },
     operator: operatorSettingValues(review.operator),
     idle: review.idle ?? SERVER_IDLE_DEFAULTS,
     backupSchedule: review.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
@@ -351,6 +357,7 @@ export function patchServerSetupReview(
       .filter((name) => supplied(`backupPreflight.${name}`))
       .map((name) => [name, values[`backupPreflight.${name}`]]),
   );
+  const { outputMode, ...limits } = group("runtime");
   const operator = { ...base.operator };
   for (const name of Object.keys(OPERATOR_SETTINGS))
     if (supplied(`operator.${name}`)) operator[name] = values[`operator.${name}`];
@@ -378,7 +385,8 @@ export function patchServerSetupReview(
         values.rendererImage === "managed"
           ? base.runtime.rendererImage
           : values.rendererImage,
-      limits: group("runtime"),
+      outputMode,
+      limits,
     },
     ...(includeIdle ? { idle: group("idle") } : {}),
     ...(supplied("backupSchedule")

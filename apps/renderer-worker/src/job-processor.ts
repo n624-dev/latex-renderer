@@ -16,12 +16,14 @@ import {
 import { prepareSourceInput } from "./source-tree-cache.js";
 import {
   inspectOutputTree,
+  inspectLiveScopedOutput,
   publishArtifacts,
   readArtifactSinglePass,
   validateArtifacts,
 } from "./artifact-validator.js";
 import type { WorkerConfig } from "./config.js";
 import {
+  assertRendererOutput,
   dockerStop,
   dockerStopVerified,
   RendererCleanupDeferred,
@@ -130,7 +132,8 @@ export async function processJob(
     spawned?: ReturnType<typeof spawnRenderer>;
     closed: boolean;
     uncertain: boolean;
-  } = { closed: false, uncertain: false };
+    timedOut: boolean;
+  } = { closed: false, uncertain: false, timedOut: false };
   const rendererClosed = () => rendererState.closed;
   let processingFailed = false,
     processingError: unknown;
@@ -141,10 +144,6 @@ export async function processJob(
       await rm(attempt, { recursive: true, force: true });
       await mkdir(work, { recursive: true, mode: 0o770 });
       await chmod(work, 0o770);
-      // The host storage tree carries a default ACL for the rootless renderer
-      // subordinate UID/GID.  Group-private modes keep the path inaccessible to
-      // unrelated host users while still allowing the mapped container user to
-      // write through the bind mount.
       await mkdir(staging, { recursive: true, mode: 0o770 });
       await chmod(staging, 0o770);
       const prepared = await prepareSourceInput(
@@ -202,7 +201,9 @@ export async function processJob(
         job.engine,
       );
       rendererState.spawned = spawned;
-      const readTelemetry = observeRendererTelemetry(spawned.process.stdout);
+      const readTelemetry = observeRendererTelemetry(
+        spawned.telemetry ?? spawned.process.stdout,
+      );
       let stderr = "";
       spawned.process.stderr.setEncoding("utf8");
       spawned.process.stderr.on("data", (chunk: string) => {
@@ -228,13 +229,11 @@ export async function processJob(
               job.lease_generation,
               nowIso(),
             );
-          await monitorJob(
-            database,
-            config,
-            job,
-            staging,
-            spawned.containerName,
-          );
+          if (!rendererClosed()) spawned.verifyOutput?.();
+          if (config.outputMonitored) await inspectOutputTree(config, staging);
+          if (spawned.monitoredDirectory)
+            await inspectLiveScopedOutput(config, spawned.monitoredDirectory, () => spawned.process.exitCode !== null || spawned.process.signalCode !== null);
+          await monitorJob(database, config, job, spawned.containerName);
         })()
           .catch(async (error: unknown) => {
             monitorFailure ??= error;
@@ -249,14 +248,14 @@ export async function processJob(
               }),
             );
             await dockerStop(spawned.containerName).catch(() => undefined);
+            if (!rendererClosed()) spawned.process.kill("SIGKILL");
           })
           .finally(() => {
             monitoring = false;
           });
       }, 1000);
-      let timedOut = false;
       const timeout = setTimeout(() => {
-        timedOut = true;
+        rendererState.timedOut = true;
         rendererState.uncertain = true;
         // Docker's daemon may be unavailable. Bound the stop commands and then
         // terminate the CLI too; never await a disconnected CLI indefinitely.
@@ -267,7 +266,7 @@ export async function processJob(
           });
       }, config.jobTimeoutMs);
       timeout.unref();
-      const exitCode = await new Promise<number>((resolve, reject) => {
+      const exited = new Promise<number>((resolve, reject) => {
         spawned.process.once("error", reject);
         spawned.process.once("close", (code, signal) => {
           rendererState.closed = true;
@@ -276,15 +275,22 @@ export async function processJob(
         });
       }).finally(() => {
         clearInterval(monitor);
-        clearTimeout(timeout);
       });
+      let exitCode: number, rendererOutput: boolean | Error | undefined;
+      try {
+        exitCode = await exited;
+      } finally {
+        rendererOutput = await spawned.output;
+        clearTimeout(timeout);
+      }
       await monitorRun;
       // A failed Docker CLI is not proof that its daemon container stopped.
       // Do this before cancel/finalization can release the durable Job lease.
-      if (rendererState.uncertain) {
+      if (rendererState.uncertain || spawned.releaseOutput) {
         try {
-          await dockerStopVerified(spawned.containerName);
+          await dockerStopVerified(spawned.containerName, !rendererState.uncertain);
           rendererState.uncertain = false;
+          await spawned.releaseOutput?.();
         } catch (error) {
           throw new RendererCleanupDeferred(
             "Renderer container cleanup could not be verified",
@@ -317,7 +323,12 @@ export async function processJob(
         );
         return;
       }
-      const result = classifyRenderResult(exitCode, timedOut, stderr);
+      if (!rendererState.timedOut) assertRendererOutput(rendererOutput, exitCode, config);
+      const result = classifyRenderResult(
+        exitCode,
+        rendererState.timedOut,
+        stderr,
+      );
       const validationBegan = performance.now();
       const compileMs = Math.round(validationBegan - renderBegan);
       config.diagnostic?.({
@@ -567,6 +578,7 @@ export async function processJob(
   if (rendered && (!rendererClosed() || rendererState.uncertain)) {
     try {
       await dockerStopVerified(rendered.containerName);
+      await rendered.releaseOutput?.();
     } catch (error) {
       // Leave storage and the lease intact. Startup/periodic recovery must
       // prove the daemon container is gone before requeue or cleanup.
@@ -615,19 +627,14 @@ async function monitorJob(
   database: RendererDatabase,
   config: WorkerConfig,
   job: WorkerJobRow,
-  staging: string,
   containerName: string,
 ): Promise<void> {
   const row = database.worker.runtimeState(job.id),
-    output = await inspectOutputTree(config, staging),
     shouldStop =
       row === undefined ||
       row.lease_owner !== config.workerId ||
       row.lease_generation !== job.lease_generation ||
       row.cancel_requested_at !== null ||
-      row.status !== "running" ||
-      output.totalBytes > config.maxOutputBytes ||
-      output.fileCount > config.maxOutputFileCount ||
-      output.directoryCount > config.maxOutputDirectoryCount;
+      row.status !== "running";
   if (shouldStop) await dockerStop(containerName);
 }

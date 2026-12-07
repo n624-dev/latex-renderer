@@ -509,7 +509,7 @@ describe("CUI adapter", () => {
     expect(f.apply).toHaveBeenCalledOnce();
   });
 
-  it("accepts selected memory limits, backup reserves and Source cache limits", async () => {
+  it("accepts memory limits, backup reserves, output mode and Source cache limits together", async () => {
     const f = fixture();
     const answers = [
       "2",
@@ -524,6 +524,8 @@ describe("CUI adapter", () => {
       "22",
       "4096",
       "24",
+      "8",
+      "25",
       "134217728",
       "",
       "4",
@@ -535,6 +537,7 @@ describe("CUI adapter", () => {
     expect(f.preview.mock.calls[0]?.[0].backupPreflight).toEqual({
       temporaryReserveBytes: 4096,
     });
+    expect(f.preview.mock.calls[0]?.[0].runtime.outputMode).toBe("monitoring");
     expect(f.preview.mock.calls[0]?.[0].runtime.limits).toMatchObject({
       minimumAvailableMemoryBytes: 500 * 1024 ** 2,
       maximumMemoryBytes: 2 * 1024 ** 3,
@@ -544,7 +547,7 @@ describe("CUI adapter", () => {
       134217728,
     );
     expect(f.apply).toHaveBeenCalledOnce();
-    expect(ask).toHaveBeenCalledTimes(16);
+    expect(ask).toHaveBeenCalledTimes(18);
   });
   it.each(["APPLY", "cancel"])(
     "reviews only the selected limit and its impact before %s",

@@ -1,8 +1,20 @@
 import {
   setupSettingsDiff,
   setupSettingsView,
+  serverRuntimeReviewEnvironment,
 } from "../../packages/server-setup-core/src/index.mjs";
 import { runtimeSettingDefinitions } from "../../packages/server-setup-core/src/runtime-settings.mjs";
+import { totalmem } from "node:os";
+import {
+  rendererOutputReportedState,
+  rendererOutputStatus,
+  tmpfsOutputPreflight,
+  tmpfsOutputWarning,
+} from "./renderer-output-settings.mjs";
+import { reviewRendererOutput } from "./prepare-renderer-output.mjs";
+import { isWorkerHeartbeatFresh, readWorkerOutputState } from "./worker-health.mjs";
+import { outputModeLabel } from "../../packages/server-setup-core/src/output-status-view.mjs";
+import { readSetupDatabase, setupDatabasePath } from "./server-setup-state.mjs";
 
 const definitions = {
   backupSchedule: ["backupSchedule", "backupScheduleHelp"],
@@ -58,6 +70,7 @@ const definitions = {
     "keylessFallbackHelp",
   ],
   "runtime.maxUploadBytes": ["uploadLimit", "uploadHelp"],
+  "runtime.outputMode": ["outputMode", "outputModeHelp"],
   "runtime.maxExtractedBytes": ["extractLimit", "extractHelp"],
   "runtime.maxFileCount": ["inputFileCount", "inputFilesHelp"],
   "runtime.maxZipEntries": ["zipEntryCount", "zipEntriesHelp"],
@@ -92,6 +105,7 @@ const definitions = {
 };
 
 const general = new Set([
+  "runtime.outputMode",
   "backupSchedule",
   "deploymentMode",
   "publicOrigin",
@@ -216,9 +230,16 @@ export function wizardConfirmation(state, checked) {
         shadowed: item.shadowed && item.after !== item.effective,
       }));
   const nextMethods = methods(review);
+  const environment = Object.fromEntries(serverRuntimeReviewEnvironment(review.runtime));
+  const outputStorage = setupOutputStatus(review.runtime);
   return {
     review,
     confirmation,
+    outputStorage,
+    ...(outputStorage.backend === "tmpfs" && {
+      outputMemoryWarning: tmpfsOutputPreflight(environment, Math.min(totalmem(), process.constrainedMemory() || Infinity)),
+    }),
+    tmpfsOutputWarning,
     diff,
     unchanged: wizard?.unchanged ?? diff.length === 0,
     services: wizard?.units ?? [],
@@ -248,6 +269,27 @@ export function wizardConfirmation(state, checked) {
   };
 }
 
+export function setupOutputStatus(runtime) {
+  const environment = Object.fromEntries(serverRuntimeReviewEnvironment(runtime));
+  const prepared = reviewRendererOutput(environment);
+  if (!prepared?.profile) return rendererOutputStatus(prepared, runtime.outputMode);
+  let worker = readWorkerOutputState();
+  if (!worker && runtime.databasePath === setupDatabasePath) {
+    try {
+      worker = readSetupDatabase(setupDatabasePath, (database) => {
+        const row = database.prepare("SELECT value_json FROM system_settings WHERE key='worker_heartbeat'").get();
+        const heartbeat = row ? JSON.parse(row.value_json) : undefined;
+        if (isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true)
+          return heartbeat.output;
+      });
+    } catch { /* The setup record is available before the first worker heartbeat. */ }
+  }
+  return rendererOutputStatus(
+    rendererOutputReportedState(environment, worker, prepared),
+    runtime.outputMode,
+  );
+}
+
 export function canReuseWizardTls(state) {
   return (
     state.scope === "ingress-prepared-host" &&
@@ -258,6 +300,7 @@ export function canReuseWizardTls(state) {
 export function wizardValue(item, value, translate) {
   if (value === null || value === undefined) return translate("notSet");
   if (item?.name === "backupSchedule") return translate(value);
+  if (item?.name === "runtime.outputMode") return translate(outputModeLabel(value));
   if (typeof value === "boolean")
     return translate(value ? "enabled" : "disabled");
   if (typeof value === "number")

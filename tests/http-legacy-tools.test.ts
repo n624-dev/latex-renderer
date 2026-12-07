@@ -28,7 +28,15 @@ it.skipIf(process.platform === "win32")(
     );
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
+    const outputPreparation =
+      /^prepare_output_for_release\(\) \{[\s\S]*?^\}/m.exec(driver)?.[0];
+    if (!outputPreparation)
+      throw new Error("Missing deployment output preparation");
     const stage = driver.slice(start, end);
+    const quotaUnits = [
+      "latex-renderer-output-quota.socket",
+      "latex-renderer-output-quota@.service",
+    ];
     for (const [fixed, legacy] of [
       [false, false],
       [true, false],
@@ -46,11 +54,18 @@ it.skipIf(process.platform === "win32")(
           units,
         ])
           mkdirSync(name, { recursive: true });
-        if (!legacy)
+        if (!legacy) {
           writeFileSync(
             join(source, "deploy/scripts/http-idle-server.mjs"),
             "// fixture marker\n",
           );
+          writeFileSync(
+            join(source, "deploy/scripts/prepare-renderer-output.mjs"),
+            'if (process.argv[2] !== "--install-tools") process.exitCode = 1;\n',
+          );
+          for (const unit of ["latex-renderer-output.service", ...quotaUnits])
+            writeFileSync(join(source, "deploy/systemd", unit), "[Unit]\n");
+        }
         const names = [
           "api",
           "web",
@@ -101,7 +116,7 @@ it.skipIf(process.platform === "win32")(
             controlService('enable',unit,{run,enabled:true});controlService('start',unit,{run,enabled:true});
             assert.equal(httpServiceStatus(unit,{run,aliases:false}).state,'idle');
           }
-          assert.equal(readdirSync(unitRoot).filter(n=>n.endsWith('.socket')).length,6);
+          assert.equal(readdirSync(unitRoot).filter(n=>n.endsWith('.socket')).length,7);
         `,
         );
         // Keep every filesystem mutation in the fixture; execute the production
@@ -112,8 +127,14 @@ it.skipIf(process.platform === "win32")(
             while [ "$#" -gt 1 ]; do cp "$1" "$UNIT_ROOT/"; shift; done
             test "$1" = /etc/systemd/system/
           }
-          systemctl() { test "$1" = daemon-reload; }
+          systemctl() {
+            test "$1" = daemon-reload
+            test -f "$UNIT_ROOT/latex-renderer-output.service"
+            test -f "$UNIT_ROOT/latex-renderer-output-quota.socket"
+            test -f "$UNIT_ROOT/latex-renderer-output-quota@.service"
+          }
           http_control() { test "$1" = prepare; "$NODE_BINARY" "$PROBE"; }
+          ${outputPreparation.replace("/usr/local/bin/node", '"$NODE_BINARY"')}
           ${fixed ? stage : stage.slice(0, stage.indexOf("# The running Updater"))}
           ${legacy ? "" : '"$NODE_BINARY" "$PROBE"'}
         `;
@@ -133,10 +154,12 @@ it.skipIf(process.platform === "win32")(
         });
         if (fixed) {
           expect(result.status, result.stderr).toBe(0);
+          const installed = readdirSync(units);
           expect(
-            readdirSync(units).filter((name) => name.endsWith(".socket"))
-              .length,
-          ).toBe(legacy ? 0 : 6);
+            installed.filter((name) => name.endsWith(".socket")),
+          ).toHaveLength(legacy ? 0 : names.length + 1);
+          for (const unit of quotaUnits)
+            expect(installed.includes(unit)).toBe(!legacy);
         } else {
           expect(result.status).not.toBe(0);
           expect(result.stderr).toContain(

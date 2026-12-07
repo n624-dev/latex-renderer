@@ -1,0 +1,10 @@
+[Unit]
+Description=Prepare renderer output volume
+After=local-fs.target latex-renderer-authentication-recovery.service
+Before=latex-renderer-worker.service
+ConditionPathExists=/opt/latex-renderer/current/deploy/scripts/prepare-renderer-output.mjs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/prepare-renderer-output.mjs
+RemainAfterExit=yes

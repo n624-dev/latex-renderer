@@ -126,10 +126,12 @@ export interface ServerRuntimeLimits {
   readonly maximumSwapBytes: number;
   readonly admissionWaitSeconds: number;
 }
+import type { RendererOutputMode } from "./output-mode.mjs";
 export interface ServerRuntimeReview {
   readonly databasePath: string;
   readonly storageRoot: string;
   readonly rendererImage: string;
+  readonly outputMode?: RendererOutputMode;
   readonly limits: Readonly<ServerRuntimeLimits>;
 }
 export const SERVER_RUNTIME_LIMITS: Readonly<

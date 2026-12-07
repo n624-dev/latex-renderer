@@ -1,12 +1,49 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadWorkerConfig } from "../apps/renderer-worker/src/config.js";
+import { loadWorkerConfig as loadConfig } from "../apps/renderer-worker/src/config.js";
+import { rendererScopedPool, rendererScopedProfile } from "../deploy/scripts/scoped-renderer-storage.mjs";
 import {
   rendererRunArguments,
   validateDockerIsolation,
   validateDockerMemoryLimits,
 } from "../apps/renderer-worker/src/docker.js";
 afterEach(() => vi.unstubAllEnvs());
+const loadWorkerConfig = () => loadConfig({ backend: "ext4-loop" });
 describe("renderer worker config", () => {
+  it.each([["zfs-quota", "zfs", "2fc12fc1"], ["btrfs-quota", "btrfs", "9123683e"], ["external-storage", "ext4", "ef53"]] as const)(
+    "binds only the scoped stage directory for %s (mocked preparation)", (mode, filesystem, magic) => {
+      stubRequiredEnvironment();
+      vi.stubEnv("RENDERER_OUTPUT_MODE", mode);
+      const config = loadConfig({
+        backend: mode, pool: rendererScopedPool,
+        scoped: {
+          filesystem, magic, device: "1", inode: "2", workspaceInode: "3", directoryConfirmed: false,
+          operatorStorage: mode === "external-storage", filesystemId: { location: "/", source: "fixture" }, quota: { kind: "none" },
+        },
+      });
+      const args = rendererRunArguments(config, "job_test", "/input");
+      expect(args).toContain(`type=bind,src=${rendererScopedPool}/latex-render-job_test-g0,dst=/work/output,bind-recursive=disabled`);
+      expect(args).toContain(magic);
+      expect(args).toContain(`seccomp=${filesystem === "btrfs" ? rendererScopedProfile : config.seccompProfile}`);
+      expect(args[args.indexOf("--memory") + 1]).toBe("1g");
+    },
+  );
+  it.each(["ext4-project", "xfs-project"] as const)("uses the recorded %s storage path and keeps the working memory cap", (backend) => {
+    stubRequiredEnvironment();
+    const pool = "/tmp/storage/.renderer-output-work";
+    const config = loadConfig({ backend, pool });
+    const args = rendererRunArguments(config, "job_test", "/input");
+    expect(args).toContain(`type=bind,src=${pool}/latex-render-job_test-g0,dst=/work/output`);
+    expect(args).toContain(backend === "xfs-project" ? "58465342" : "ef53");
+    expect(args[args.indexOf("--memory") + 1]).toBe("1g");
+  });
+  it("binds monitored output to attempt staging on a host without quota storage", () => {
+    stubRequiredEnvironment();
+    const config = loadConfig({ backend: "monitored" });
+    const args = rendererRunArguments(config, "job_test", "/input", undefined, undefined, 0, undefined, undefined, "/staging");
+    expect(args).toContain("type=bind,src=/staging,dst=/work/output");
+    expect(args.some((arg) => arg.startsWith("/work/output:"))).toBe(false);
+    expect(args[args.indexOf("--memory") + 1]).toBe("1g");
+  });
   it("separates a 500MiB start condition from 2GiB RAM and an additional 1GiB swap ceiling", () => {
     stubRequiredEnvironment();
     vi.stubEnv("RENDERER_MIN_AVAILABLE_MEMORY_BYTES", String(500 * 1024 ** 2));
@@ -14,7 +51,7 @@ describe("renderer worker config", () => {
     vi.stubEnv("RENDERER_SWAP_MAX_BYTES", String(1024 ** 3));
     const config = loadWorkerConfig();
     expect(config.minimumAvailableMemoryBytes).toBe(500 * 1024 ** 2);
-    const args = rendererRunArguments(config, "job_test", "/input", "/output");
+    const args = rendererRunArguments(config, "job_test", "/input");
     expect(args[args.indexOf("--memory") + 1]).toBe(String(2 * 1024 ** 3));
     expect(args[args.indexOf("--memory-swap") + 1]).toBe(String(3 * 1024 ** 3));
     expect(args).not.toContain("--oom-kill-disable");
@@ -27,7 +64,6 @@ describe("renderer worker config", () => {
       loadWorkerConfig(),
       "job_test",
       "/input",
-      "/output",
       "main.tex",
       ["pdf"],
       1,
@@ -87,7 +123,7 @@ describe("renderer worker config", () => {
       ...loadWorkerConfig(),
       containerMemoryBytes: 576 * 1024 ** 2,
     };
-    const args = rendererRunArguments(config, "job_test", "/input", "/output");
+    const args = rendererRunArguments(config, "job_test", "/input");
     expect(args[args.indexOf("--memory") + 1]).toBe(
       String(config.containerMemoryBytes),
     );
@@ -110,7 +146,6 @@ describe("renderer worker config", () => {
         { ...loadWorkerConfig(), containerMemoryBytes },
         "job_test",
         "/input",
-        "/output",
       ),
     ).toThrow("memory cap");
   });
@@ -157,7 +192,6 @@ describe("renderer worker config", () => {
       loadWorkerConfig(),
       "job_test",
       "/input",
-      "/output",
     );
     expect(args).not.toContain("apparmor=latex-renderer");
     expect(args).toContain("seccomp=/tmp/seccomp");
@@ -168,7 +202,6 @@ describe("renderer worker config", () => {
       loadWorkerConfig(),
       "job_test",
       "/input",
-      "/output",
       "main.tex",
       ["pdf"],
       7,
@@ -183,7 +216,6 @@ describe("renderer worker config", () => {
       config,
       "job_test",
       "/input",
-      "/output",
       "main.tex",
       ["pdf"],
       7,
@@ -203,13 +235,53 @@ describe("renderer worker config", () => {
       config,
       "job_test",
       "/input",
-      "/output",
     );
     expect(normal[normal.indexOf("--memory") + 1]).toBe("1g");
     expect(normal[normal.indexOf("--memory-swap") + 1]).toBe("1g");
     expect(
       normal.some((value) => value.startsWith("LATEX_PREVIEW_PAGE=")),
     ).toBe(false);
+  });
+  it.each([
+    undefined,
+    { mode: "pdf" },
+    { mode: "svg", pdfDirectory: "/checkpoint" },
+    { mode: "preview", pdfDirectory: "/checkpoint", page: 1 },
+    { mode: "inspection", pdfDirectory: "/checkpoint", inspectionScript: ":" },
+  ] as const)("bounds writable output and process resources for %j", (stage) => {
+    stubRequiredEnvironment();
+    expect(loadWorkerConfig()).toMatchObject({ outputDisk: { blocks: 51_200, inodes: 2202 } });
+    const disk = rendererRunArguments(loadWorkerConfig(), "job_test", "/input", "main.tex", ["pdf"], 1, stage);
+    expect(disk).toContain("latex-renderer.output=disk");
+    expect(disk).toContain(`type=bind,src=/var/lib/latex-renderer-output/work/${disk[disk.indexOf("--name") + 1] ?? ""},dst=/work/output`);
+    expect(disk.some((arg) => arg.startsWith("/work/output:"))).toBe(false);
+    vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
+    const config = loadWorkerConfig();
+    const args = rendererRunArguments(config, "job_test", "/input", "main.tex", ["pdf"], 1, stage);
+    expect(args).toContain(
+      `/work/output:rw,noexec,nosuid,nodev,mode=0700,uid=${config.containerUid},gid=${config.containerGid},size=209715200,nr_inodes=2201`,
+    );
+    expect(args.some((arg) => arg.includes("dst=/work/output"))).toBe(false);
+    expect(args).toContain("nofile=256:256");
+    expect(args).toContain(stage?.mode === "preview" || stage?.mode === "inspection"
+      ? "fsize=10485760:10485760"
+      : "fsize=209715200:209715200");
+    expect(args[args.indexOf("--log-driver") + 1]).toBe("none");
+  });
+  it.each([128, 512])("adds tmpfs bytes to a %i MiB working memory budget", (workingMiB) => {
+    stubRequiredEnvironment();
+    vi.stubEnv("RENDERER_MEMORY_MAX_BYTES", String(workingMiB * 1024 ** 2));
+    vi.stubEnv("RENDERER_SWAP_MAX_BYTES", String(64 * 1024 ** 2));
+    const disk = rendererRunArguments(loadWorkerConfig(), "job_test", "/input");
+    expect(disk[disk.indexOf("--memory") + 1]).toBe(String(workingMiB * 1024 ** 2));
+    vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
+    const config = loadWorkerConfig();
+    const args = rendererRunArguments(config, "job_test", "/input");
+    expect(args[args.indexOf("--memory") + 1]).toBe(String((workingMiB + 200) * 1024 ** 2));
+    expect(args[args.indexOf("--memory-swap") + 1]).toBe(String((workingMiB + 264) * 1024 ** 2));
+    const preview = rendererRunArguments(config, "job_test", "/input", "main.tex", ["pdf"], 1,
+      { mode: "preview", pdfDirectory: "/checkpoint", page: 1 });
+    expect(preview[preview.indexOf("--memory") + 1]).toBe(String((Math.min(workingMiB, 256) + 200) * 1024 ** 2));
   });
   it("uses the accepted date for both TeX stages and leaves conversion and ordinary jobs alone", () => {
     stubRequiredEnvironment();
@@ -224,7 +296,6 @@ describe("renderer worker config", () => {
         profiled,
         "job_test",
         "/input",
-        "/output",
         "main.tex",
         ["pdf", "svg"],
         1,
@@ -239,7 +310,6 @@ describe("renderer worker config", () => {
       profiled,
       "job_test",
       "/input",
-      "/output",
       "main.tex",
       ["pdf"],
       1,
@@ -249,7 +319,6 @@ describe("renderer worker config", () => {
       normal,
       "job_test",
       "/input",
-      "/output",
     );
     for (const args of [preview, ordinary])
       expect(args.some((arg) => arg.startsWith("SOURCE_DATE_EPOCH="))).toBe(
@@ -265,7 +334,6 @@ describe("renderer worker config", () => {
           loadWorkerConfig(),
           "job_test",
           "/input",
-          "/output",
           "main.tex",
           ["pdf"],
           1,
@@ -287,7 +355,6 @@ describe("renderer worker config", () => {
           loadWorkerConfig(),
           "job_test",
           "/input",
-          "/output",
           "main.tex",
           ["pdf"],
           1,

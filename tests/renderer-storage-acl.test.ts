@@ -6,9 +6,26 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+
+function aclFixtureId(kind: "uid" | "gid", currentId: number) {
+  const preferredId = 175535;
+  const mappings = readFileSync(`/proc/self/${kind}_map`, "utf8")
+    .trim()
+    .split("\n");
+  const mapped = mappings.some((mapping) => {
+    const [start, , count] = mapping.trim().split(/\s+/).map(Number);
+    return (
+      start !== undefined &&
+      count !== undefined &&
+      preferredId >= start &&
+      preferredId - start < count
+    );
+  });
+  return mapped ? preferredId : currentId;
+}
 
 describe("upgraded renderer storage ACL inheritance", () => {
   it("provisions ACL tools in every workflow running the full suite", () => {
@@ -32,6 +49,9 @@ describe("upgraded renderer storage ACL inheritance", () => {
     () => {
       const root = mkdtempSync(join(tmpdir(), "renderer-storage-acl-"));
       try {
+        const { uid, gid } = userInfo();
+        const mappedUid = aclFixtureId("uid", uid);
+        const mappedGid = aclFixtureId("gid", gid);
         const jobs = join(root, "jobs");
         mkdirSync(join(jobs, "old-job/attempts"), {
           recursive: true,
@@ -53,8 +73,8 @@ describe("upgraded renderer storage ACL inheritance", () => {
             `
         set -eu
         storage_root=$1
-        mapped_uid=175535
-        mapped_gid=175535
+        mapped_uid=$2
+        mapped_gid=$3
         cleanup_gid=$(id -g)
         ${script.slice(start)}
         mkdir -p "$storage_root/jobs/new-job/attempts/1/staging"
@@ -62,6 +82,8 @@ describe("upgraded renderer storage ACL inheritance", () => {
       `,
             "storage-acl-test",
             root,
+            String(mappedUid),
+            String(mappedGid),
           ],
           { encoding: "utf8" },
         );
@@ -76,7 +98,7 @@ describe("upgraded renderer storage ACL inheritance", () => {
             encoding: "utf8",
           });
           expect(acl.status, acl.stderr).toBe(0);
-          expect(acl.stdout).toContain("default:user:175535:rwx");
+          expect(acl.stdout).toContain(`default:user:${mappedUid}:rwx`);
           expect(acl.stdout).toContain("default:other::---");
           expect(acl.stdout).toContain("other::---");
         }
@@ -88,7 +110,7 @@ describe("upgraded renderer storage ACL inheritance", () => {
             encoding: "utf8",
           });
           expect(acl.status, acl.stderr).toBe(0);
-          expect(acl.stdout).toMatch(/user:175535:rw/);
+          expect(acl.stdout).toContain(`user:${mappedUid}:rw`);
           expect(acl.stdout).toContain("other::---");
         }
       } finally {

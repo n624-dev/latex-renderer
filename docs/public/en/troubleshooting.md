@@ -47,6 +47,25 @@ since: "v1.0.0"
 - **The result has expired or storage is full.**
   Recompile expired results from a saved revision or local files. If you have reached your personal quota, delete finished jobs you no longer need. Contact your administrator if the server reports that its disk is full.
 
+## Render output storage on a self-hosted server {#output-storage}
+
+Open **System → Status** in Admin Web or run `n624-latex admin system status --json`. Compare **Configured output mode** with **Effective output mode**, then check **Output protection**, the two limit rows, and **Last output check**. **Output fallback or failure reason** gives the reason when one is available. The same checks appear in the setup review, `sudo n624-latex server config status`, and `sudo n624-latex server setup --plan`.
+
+- **Automatic mode shows Monitoring.** Rendering can continue. The Worker stops jobs when it detects output over the limit, and usage can exceed the limit before detection. Check whether the host has usable loop devices or an existing ext4 or XFS storage filesystem with enforced project quotas. Some LXC guests expose neither. Keep Docker rootless and use the mode that the host can verify.
+- **An explicit mode shows Unavailable or the last check failed.** Read the failure reason and check the output and Worker service logs. For prepared storage, check that the mount is present and writable, and that the Worker and the mapped container UID can reach the workspace. Repair the selected mode or choose another in Server Setup. The Worker does not switch from an explicit mode on its own.
+- **ZFS, Btrfs, or external storage shows Partial or Monitoring only.** Check the reported shared limits and whether each limit is enforced for the configured allowance. An oversized allocation, asynchronous ZFS project accounting, or quota information hidden by a container host can leave live monitoring as the only check during writes.
+- **tmpfs warns about memory or a large document fails.** The preflight compares the TeX memory cap and admission threshold, each with the tmpfs output allowance added, against the host memory limit. Use **Automatic (recommended)** to avoid storing render output in tmpfs.
+
+After fixing host prerequisites, run these commands as root. The service helper stops the activation socket before stopping the Worker, then starts the Worker or its socket according to the configured mode.
+
+```sh
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs stop latex-renderer-worker.service
+systemctl restart latex-renderer-output.service
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs start latex-renderer-worker.service
+```
+
+Recheck the effective mode and verification result. For mode changes and prerequisites, see [Render output storage](/en/docs/self-hosting/#output-storage).
+
 ## Get help {#問い合わせ}
 
 - **Contact your server administrator.** Include the time, the operation that stopped, the error code, and the job ID (`job_...`) if available.

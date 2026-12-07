@@ -133,6 +133,31 @@ See [Create, verify, and restore backups](/en/docs/backups/) for scheduled backu
 
 When investigating, record the operation ID, failed stage, and a safe error code. See [Troubleshooting](/en/docs/troubleshooting/), [Account and document security](/en/docs/security/), and [Deployment configuration and configuration files](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md).
 
+## Render output storage {#output-storage}
+
+Output storage holds temporary files while a render stage runs. The Worker also checks logical output bytes, file count, and directory count before accepting results. Saved documents and artifacts have separate storage limits.
+
+| Mode | Host requirements and output protection |
+| --- | --- |
+| `auto` — Automatic (recommended) | Tries **ext4 volume**, then **Project quota**, in that order. Both filesystem limits must be verified. If neither works, it uses **Monitoring** so rendering can continue on hosts such as LXC guests without usable loop devices or project quotas. |
+| `ext4-volume` — ext4 volume | **Full** after Worker verification, with usable loop devices, backing disk space, and the `e2fsprogs` and `quota` tools. The host service prepares a dedicated ext4 volume with byte and inode limits. |
+| `project-quota` — Project quota | **Full** after the Worker verifies enforced byte and inode hard limits on the existing ext4 or XFS storage filesystem. Setup assigns limits to a dedicated directory. A soft quota or a quota the Worker cannot read leaves the corresponding limit unverified. XFS can use `prjquota`. ext4 needs the `project` and `quota` filesystem features and enabled project quotas. |
+| `zfs-quota` — ZFS quota | At most **Partial**. Requires OpenZFS tools and POSIX ACL support. A verified dataset `quota` or `refquota` can supply a shared byte limit. ZFS project byte and object limits are reported separately because their enforcement is asynchronous. |
+| `btrfs-quota` — Btrfs quota | At most **Partial**. Requires `btrfs-progs`, a dedicated subvolume, and quota information the Worker can read. A verified qgroup or simple quota can supply a shared byte limit. Btrfs supplies no file-count limit here. Quota accounting can add overhead, especially with shared extents and snapshots. |
+| `external-storage` — External storage | **Partial** or **Monitoring only**, depending on what the Worker can verify. Use a prepared mount or directory, such as a Proxmox LXC mount point, dedicated partition, LVM volume, dataset, subvolume, or quota directory. Limits apply to the shared storage allocation. |
+| `tmpfs` — tmpfs (not recommended) | **Full** after the Worker verifies the mount. TeX and its output share host RAM, so large documents can run out of memory. Setup adds the output allowance to the TeX memory cap and free-memory threshold and warns if the host memory limit cannot cover both. |
+| `monitoring` — Monitoring | **Monitoring only**. The Worker checks output during rendering and stops stages it finds over the limits. Usage can exceed those limits between checks. |
+
+**Full** means the filesystem enforces a byte limit and an inode budget for files and directories in the render workspace. **Partial** means at least one applicable limit is verified on shared storage. **Monitoring only** means neither filesystem limit is verified for the configured output allowance. Automatic mode prefers an application-owned volume because it can establish both limits without changing the existing storage filesystem. With project quota it can reuse a filesystem where project quotas are already enabled. The ZFS, Btrfs, and external modes use shared allocations and require explicit selection. Select `tmpfs` explicitly to use it for full renders. On a disk-backed worker, a stage with a smaller allowance can use a private tmpfs with its own byte ceiling and accounted memory.
+
+If an explicit mode becomes unavailable, status shows the reason and the Worker waits for the selected mode to recover before starting new renders. To change modes, use Server Setup.
+
+For ZFS, Btrfs, and external storage, prepare a separate, root-owned path at `/var/lib/latex-renderer/output-storage` with no group or other write permission. The Worker and the rootless Docker container's mapped UID must be able to traverse the parent directories. Setup manages its own workspace and permissions there. Output preparation makes no host-wide changes to partitions, filesystems, mounts, or quotas. Docker stays rootless, including when the host is an LXC guest.
+
+In Admin Web, open **System → Status** and check **Configured output mode**, **Effective output mode**, **Output filesystem**, both limit rows, **Output protection**, and **Last output check**. Look for **Output fallback or failure reason** when shown. The same data is available in `rendering.output` from `n624-latex admin system status --json`. On the host, `sudo n624-latex server config status` reports `output`, and `sudo n624-latex server setup --plan` includes output status and warnings.
+
+To change modes, open `sudo n624-latex server setup --web` or `--cui` and select **Capacity and time limits → Output storage mode**. Review and apply the change, then check the effective mode and limits in Admin Web. For automation, preview `--set runtime.outputMode=MODE` with `server config preview`, then pass the same change and the returned `--approval` ID to `server config apply`.
+
 ## Configure the TeX environment {#tex環境の初期設定}
 
 Initial setup prepares the TeX runtime. To add languages or change the TeX Live version, open **Administration → TeX environment** (`/admin/tex-environment/`). The following example supports English and Japanese.
@@ -274,6 +299,8 @@ For a standard APT installation, `sudo n624-latex server setup` guides you throu
 > ```
 >
 > ### Create host-specific configuration {#ホスト固有設定を作成}
+>
+> Set `RENDERER_OUTPUT_MODE` in `renderer.env` for a new manual installation. The default is `auto`. See [Render output storage](/en/docs/self-hosting/#output-storage) for mode requirements and how to change a managed installation.
 >
 > For all profiles, create `renderer.env` and set `PUBLIC_ORIGIN`, `DEPLOYMENT_MODE`, and `AUTH_MODE`. Browser operations require an exact `PUBLIC_ORIGIN` match. There is no alternate setting such as `ADMIN_ALLOWED_ORIGINS`.
 >

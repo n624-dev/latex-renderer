@@ -11,6 +11,8 @@ import {
 } from "../packages/server-setup-core/src/index.mjs";
 import { updaterEnvelope } from "../deploy/scripts/updater-slots.mjs";
 import { PLATFORM_VERSION } from "../packages/shared/src/version.js";
+import { rendererOutputModes } from "../packages/server-setup-core/src/output-mode.mjs";
+import { tmpfsOutputWarning } from "../deploy/scripts/renderer-output-settings.mjs";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -34,6 +36,30 @@ const invoke = (entry: string, args: string[] = [], flags: string[] = []) =>
     encoding: "utf8",
     timeout: 10000,
   });
+
+it.skipIf(process.platform !== "linux")(
+  "describes the same output storage choices in setup and config help",
+  async () => {
+    const { root } = await fixture();
+    const hook = join(root, "uid-fixture.mjs");
+    await writeFile(hook, "process.geteuid=()=>0;\n");
+    const entry = "deploy/scripts/n624-latex-server.mjs";
+    const setup = invoke(entry, ["setup", "--help"]);
+    const config = invoke(entry, ["config", "--help"], ["--import", hook]);
+    expect(setup.status, setup.stderr).toBe(0);
+    expect(config.status, config.stdout || config.stderr).toBe(0);
+    const { outputModeHelp, outputModeWarning } = JSON.parse(config.stdout) as {
+      outputModeHelp: string[];
+      outputModeWarning: string;
+    };
+    const help = outputModeHelp.join("\n");
+    expect(help).toContain(rendererOutputModes.join(", "));
+    expect(help).toContain("runtime.outputMode");
+    expect(help).toContain("server config status");
+    expect(outputModeWarning).toBe(tmpfsOutputWarning);
+    expect(setup.stdout).toContain(`${help}\n${outputModeWarning}`);
+  },
+);
 
 it("recognizes directory aliases, relative paths and a leaf alias without recognizing imports", async () => {
   const f = await fixture(),

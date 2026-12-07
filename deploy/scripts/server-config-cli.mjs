@@ -12,6 +12,7 @@ import {
   patchServerSetupReview,
   reviewServerSetupReadiness,
   SERVER_SETUP_SETTINGS,
+  serverRuntimeReviewEnvironment,
   setupSettingsDiff,
   setupSettingsPatch,
   setupSettingsView,
@@ -20,6 +21,19 @@ import {
 } from "../../packages/server-setup-core/src/index.mjs";
 import { networkInterfaces } from "node:os";
 import { installationSetupUnits } from "./server-setup-units.mjs";
+import {
+  rendererOutputModeHelp,
+  rendererOutputRuntimeState,
+  rendererOutputStatus,
+  tmpfsOutputWarning,
+} from "./renderer-output-settings.mjs";
+
+function outputStatus(api, runtime) {
+  if (api?.setupOutputStatus) return api.setupOutputStatus(runtime);
+  const environment = Object.fromEntries(serverRuntimeReviewEnvironment(runtime));
+  if (environment.RENDERER_OUTPUT_MODE === "auto") return rendererOutputStatus(null);
+  return rendererOutputStatus(rendererOutputRuntimeState(environment, null));
+}
 
 const errorClasses = {
   INVALID_INPUT: [
@@ -505,6 +519,7 @@ function previewResult(
   id,
   redact,
   externalSteps,
+  output,
 ) {
   const diff = setupSettingsDiff(
     reviewed.current,
@@ -514,6 +529,7 @@ function previewResult(
   return {
     status: "previewed",
     scope,
+    output,
     approval: id,
     validation: {
       valid: true,
@@ -554,10 +570,12 @@ function previewResult(
 
 async function execute(parsed, context, input, phase) {
   const { action, values = {}, name } = parsed;
-  if (action === "help") return { usage };
+  if (action === "help")
+    return { usage, outputModeHelp: rendererOutputModeHelp, outputModeWarning: tmpfsOutputWarning };
   if (action === "schema")
     return {
       usage,
+      outputModeWarning: tmpfsOutputWarning,
       settings: Object.entries(SERVER_SETUP_SETTINGS).map(([key, schema]) => ({
         name: key,
         ...schema,
@@ -615,6 +633,7 @@ async function execute(parsed, context, input, phase) {
       preparationPending: state.preparation !== null,
       installationPending: state.installationPending,
       configured: state.configured,
+      output: (await api?.setupHostOutputStatus?.()) ?? rendererOutputStatus(null),
     };
   if (action === "recover") {
     if (state.installationPending && !api) fail("RECOVERY_REQUIRED");
@@ -682,22 +701,35 @@ async function execute(parsed, context, input, phase) {
       base.overrides,
       base.configuredEnvironment,
     );
-    const pendingInventory = scope === "initial" && state.installationPending
-      ? await api?.readPendingInitialSetupInventory?.()
-      : undefined;
+    const pendingInventory =
+      scope === "initial" && state.installationPending
+        ? await api?.readPendingInitialSetupInventory?.()
+        : undefined;
     const inventory = setupEnvironmentInventory(
       base.current,
       { ...base, inventory: pendingInventory ?? base.inventory },
       { initial: scope === "initial" && !state.installationPending },
     );
-    if (action === "list") return { ...settingsResult(settings, scope), inventory };
+    if (action === "list")
+      return {
+        ...settingsResult(settings, scope),
+        inventory,
+        output: outputStatus(api, base.current.runtime),
+      };
     const setting = settings.find(
       (item) => item.name === name || item.environment === name,
     );
     const entry = inventory.find((item) => item.environment === name || `${item.file}:${item.environment}` === name);
     if (!setting && !entry)
       fail("INVALID_INPUT", "Unknown setting. Use server config list or schema.");
-    return { scope, setting: setting ?? entry, ...(setting && entry ? { inventory: entry } : {}) };
+    return {
+      scope,
+      setting: setting ?? entry,
+      ...(setting && entry && { inventory: entry }),
+      ...(setting?.name === "runtime.outputMode" && {
+        output: outputStatus(api, base.current.runtime),
+      }),
+    };
   }
 
   if (
@@ -888,6 +920,7 @@ async function execute(parsed, context, input, phase) {
         approval,
         Object.keys(privateValues).length > 0,
         external,
+        outputStatus(api, candidate.runtime),
       );
     }
 
@@ -950,7 +983,7 @@ async function execute(parsed, context, input, phase) {
         state.release,
       );
       await context.finish(state.release);
-      return { status: result.unchanged ? "unchanged" : "applied", scope };
+      return { status: result.unchanged ? "unchanged" : "applied", scope, output: outputStatus(api, prepared.candidate.runtime) };
     }
     const result = await api.applySetupOperation(
       scope,
@@ -959,7 +992,7 @@ async function execute(parsed, context, input, phase) {
       confirm,
       state.release,
     );
-    return { status: result.unchanged ? "unchanged" : "applied", scope };
+    return { status: result.unchanged ? "unchanged" : "applied", scope, output: outputStatus(api, candidate.runtime) };
   } finally {
     key.fill(0);
   }

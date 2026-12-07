@@ -1,5 +1,6 @@
 import { inventoryLine, setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { networkInterfaces } from "node:os";
+import { outputStatusRows } from "../../packages/server-setup-core/src/output-status-view.mjs";
 import { terminalSetupText as t } from "./setup-messages.mjs";
 import {
   createServerSetupSession,
@@ -59,10 +60,10 @@ async function editSetting(io, item, draft, edited) {
     io.print(
       `${t("allowedValues")} · ${wizardValue(item, item.minimum, t)} – ${wizardValue(item, item.maximum, t)}`,
     );
-  if (name === "backupSchedule") {
+  if (name === "backupSchedule" || name === "runtime.outputMode") {
     const selected = await choose(
       io,
-      item.values.map((value) => t(value)),
+      item.values.map((value) => wizardValue(item, value, t)),
       `${t(item.label)} [${wizardValue(item, current, t)}; ${t("keepValue")}]`,
     );
     if (selected >= 0) {
@@ -298,6 +299,12 @@ function showConfirmation(io, fields, value, initial, ingress) {
     io.print(t(heading));
     for (const change of changes) io.print(`  ${t(change)}`);
   }
+  for (const [label, content] of outputStatusRows(value.outputStorage, t))
+    io.print(`${label} · ${content}`);
+  if (value.outputStorage.effectiveMode === "monitoring") io.print(t("outputMonitoringWarning"));
+  else if (value.outputStorage.configuredMode !== "tmpfs" && value.outputStorage.warning) io.print(value.outputStorage.warning);
+  io.print(t("outputTmpfsWarning"));
+  if (value.outputMemoryWarning) io.print(value.outputMemoryWarning);
   if (value.services.length) {
     io.print(t(initial ? "servicesStart" : "servicesRestart"));
     for (const service of value.services) io.print(`  ${service}`);

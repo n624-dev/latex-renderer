@@ -4,7 +4,9 @@ CUI and Web share review, confirmation, privileged apply and recovery. Use a
 **verified managed release**, not development source executed as root. OS
 packages, service users/groups, Node, subordinate IDs and rootless Docker must
 already be prepared. No wizard runs apt/useradd, reconfigures Docker or changes
-firewalls, Cloudflare, partitions or quotas.
+firewalls or Cloudflare. The output preparation service can manage a dedicated
+volume or project directory. Host-wide filesystem and quota configuration stays
+under operator control.
 
 ## Worker subordinate UID and GID policy
 
@@ -120,6 +122,86 @@ Application limits use bytes and seconds and apply at the application level. Fix
 Worker timeout is at most 840 seconds within the existing drain budget.
 
 Memory fields use MiB in CUI/Web and bytes in the automation CLI.
+
+### Output storage mode
+
+**Capacity and time limits → Output storage mode** is available in initial,
+existing, and ingress setup. The setting is `runtime.outputMode` in the CLI and
+`RENDERER_OUTPUT_MODE` in `renderer.env`. The default is `auto`. An existing
+`disk` value is interpreted as `auto`. `server config schema` lists the accepted
+values. See the [mode requirements and protection levels](public/en/self-hosting.md#output-storage).
+
+| Value | Effective output protection |
+| --- | --- |
+| `auto` | Tries `ext4-volume`, then `project-quota`, and accepts the first with verified byte and inode enforcement. Uses `monitoring` if neither qualifies. |
+| `ext4-volume`, `project-quota` | **Full** after the Worker verifies both project hard limits and mount access. |
+| `zfs-quota`, `btrfs-quota`, `external-storage` | **Partial** if at least one shared limit verifies for the configured allowance. Otherwise **Monitoring only** if the workspace is usable. Select these modes explicitly. |
+| `tmpfs` | **Full** after mount verification. Choose explicitly. The UI labels it **tmpfs (not recommended)**. |
+| `monitoring` | **Monitoring only**. The Worker checks live output and validates the results it accepts. |
+
+The inode budget covers both files and directories. The Worker still checks the
+exact `MAX_OUTPUT_BYTES`, `MAX_OUTPUT_FILE_COUNT`, and
+`MAX_OUTPUT_DIRECTORY_COUNT` limits. User storage quotas and host free-space
+admission use separate settings. When an inspection, document probe, or preview
+needs a smaller allocation than the prepared disk pool, Docker mounts a private
+tmpfs sized to that stage and the Worker includes it in the container memory
+budget.
+
+The setup review and Admin Web **System → Status** report **Configured output
+mode**, **Effective output mode**, **Output filesystem**, **Output byte limit**,
+**Output file count limit**, **Output protection**, and **Last output check**.
+Read **Output fallback or failure reason** when it appears. Review can report a
+pending check for a candidate that still needs preparation. Apply and then check
+the running Worker to confirm the result. For an ext4 or XFS project, soft limits
+and unreadable quota information cannot confirm enforcement. The Worker stops
+an active container that loses verified enforcement and keeps its Job for
+retry. Automatic mode can resume claims after verifying monitoring and checks
+the disk backend again with backoff. Explicit modes suspend claims while their
+backend is unavailable.
+
+**Enforced** in the byte row and **Shared inode limit for files and directories**
+in the file count row identify verified limits. A **Shared storage limit** can
+appear alongside **Filesystem limit unverified** when the reported ceiling is too high
+to enforce the configured output allowance or is applied asynchronously.
+
+- **Monitoring.** Admin Web and setup warn that the output byte limit is not
+  enforced on the host and point to loop devices or project quotas. The CLI
+  status warning also describes live monitoring and how to retry preparation.
+- **Operator-prepared storage.** The status can warn about asynchronous ZFS
+  project accounting, an unverified limit, or a shared allocation larger than
+  the configured output allowance.
+- **tmpfs.** Setup review and CLI help show the memory warning. Admin Web shows
+  it when tmpfs is configured. Setup preflight also reports the host memory
+  limit and the required amounts if the TeX working set or admission threshold
+  plus the tmpfs allowance exceeds that limit.
+
+Use `n624-latex admin system status --json` and read `rendering.output`, or run
+`sudo n624-latex server config status` on the host and read `output`. The JSON
+reports `configuredMode`, `effectiveMode`, `filesystem`, `protection`,
+`lastVerification`, and `fallbackReason`. Use `byteLimitEffective` and
+`fileCountLimitEffective` to check each limit. `enforced` is `true` for **Full**
+and `null` when automatic selection is pending. Shared ceilings and scopes
+appear in `storageByteLimit`, `storageObjectLimit`, `byteLimitScope`, and
+`fileCountLimitScope` when known. `sudo n624-latex server setup --plan` prints
+the status and warnings for inspection.
+
+In Web or CUI, change **Output storage mode**, review, and apply. For automation,
+preview the change and repeat it with the approval ID from the preview.
+
+```sh
+sudo n624-latex server config preview --set runtime.outputMode=auto
+sudo n624-latex server config apply --approval "$approval" --set runtime.outputMode=auto
+sudo n624-latex server config status
+```
+
+Use `--reset runtime.outputMode` in the preview and approved apply to restore
+the default. When changing only host storage prerequisites, see the
+[output storage troubleshooting steps](public/en/troubleshooting.md#output-storage)
+for re-running preparation. Keep the Worker on its dedicated rootless Docker
+engine. ZFS, Btrfs and external storage require the operator to prepare the
+dedicated mount or directory before apply, including when the server runs in LXC.
+See the [prepared storage prerequisites](runtime-resource-and-oauth-recovery.md#既存のストレージを出力用に使う)
+for filesystem-specific setup.
 The minimum available RAM is a start condition; it does not reserve RAM or limit
 a running render. RAM is allocated on demand up to the separately configured
 ceiling (for example 1024MiB or 2048MiB). Additional swap is another bounded
@@ -173,7 +255,7 @@ requirements. `server recovery status` is for application update recovery.
 | `config get NAME [--scope SCOPE]`                      | One setting by dotted name or EnvironmentFile name                                                                 |
 | `config preview [--scope SCOPE] [CHANGES]`             | Local validation, diff, impact, warnings and an approval ID                                                        |
 | `config apply --approval ID [--scope SCOPE] [CHANGES]` | Applies the approved candidate, or reports `unchanged`                                                             |
-| `config status`                                        | Setup journal type and phase, without journal contents                                                             |
+| `config status`                                        | Setup journal type and phase plus the installed output mode, limits, and verification                             |
 | `config recover`                                       | Recovers the pending setup transaction. An initial transaction waiting on credentials requires the original inputs |
 | `auth prepare-owner [OPTIONS]`                         | Previews separate Owner preparation. Repeat with `--approval ID` to confirm it                                     |
 

@@ -661,6 +661,24 @@ it("requires the restored owner's original password to start a session over HTTP
     }),
   );
 });
+it("keeps published generations and reports while excluding renderer work trees (real recovery archive)", async () => {
+  const f = await fixture();
+  const job = `jobs/job_${"a".repeat(32)}`;
+  const inspection = `pdf-inspections/inspect_${"b".repeat(32)}`;
+  const probe = `pdf-inspections/probe_${"c".repeat(32)}`;
+  for (const directory of [`${job}/attempts/1`, `${job}/preview-attempts/2`, `${job}/outputs/3`, `${inspection}/input`, `${inspection}/output`, `${probe}/output.incoming-abc123`]) {
+    await mkdir(join(f.storage, directory), { recursive: true });
+    await writeFile(join(f.storage, directory, "data"), "fixture");
+  }
+  await writeFile(join(f.storage, inspection, "report.json"), "{}");
+  const point = await f.store.create(f);
+  const archive = join(f.store.root, "points", point.id, "recovery.tar.age");
+  const tar = execFileSync("age", ["-d", "-i", f.identity, archive]);
+  const listing = execFileSync("tar", ["-tf", "-"], { input: tar, encoding: "utf8" });
+  expect(listing).toContain(`./storage/${job}/outputs/3/data`);
+  expect(listing).toContain(`./storage/${inspection}/report.json`);
+  expect(listing).not.toMatch(/\/(?:attempts|preview-attempts|input|output|output\.incoming-abc123)\//);
+});
 it("keeps two generations, expires after seven days, and leaves unrelated backups untouched", async () => {
   const f = await fixture();
   await writeFile(join(f.root, "legacy-backup.age"), "keep");

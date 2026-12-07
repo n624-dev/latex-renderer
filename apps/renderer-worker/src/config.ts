@@ -1,6 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
+  readRendererOutputState,
+  rendererOutputDiskLocation,
+  rendererScopedDiskLocation,
+  rendererOutputSettings,
+  rendererOutputRuntimeState,
+  rendererOutputProfile,
+  rendererOutputPools,
+  readRendererOutputAllocations,
+  type RendererOutputPool,
+  type RendererOutputState,
+  tmpfsOutputMemory,
+} from "../../../deploy/scripts/renderer-output-settings.mjs";
+import type { ScopedStorage } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
+import {
   boundedIntegerEnvironment,
   loadResourceLimits,
   positiveBytesEnvironment,
@@ -16,13 +30,22 @@ export interface WorkerConfig extends ResourceLimits {
   image: string;
   workerId: string;
   healthFile?: string;
+  rendererEnvironmentFile?: string;
   hostRuntimeRoot?: string;
   imageManagerStatePath?: string;
+  runtimeActivationJournal?: string;
   seccompProfile: string;
   apparmorProfile: string | undefined;
   maxOutputBytes: number;
   maxOutputFileCount: number;
   maxOutputDirectoryCount: number;
+  outputDisk?: { blocks: number; inodes: number; pool?: string; filesystem?: "ext4" | "xfs"; inode?: string | undefined; project?: number | undefined; scoped?: ScopedStorage };
+  outputMonitored?: true;
+  outputTmpfs?: true;
+  outputState?: RendererOutputState;
+  outputPools?: RendererOutputPool[];
+  outputLockFd?: number;
+  outputVerificationFailed?: (reason: string) => void;
   maxLogBytes: number;
   maxSvgObjects: number;
   maxSvgBytes: number;
@@ -51,38 +74,40 @@ export interface WorkerConfig extends ResourceLimits {
   diagnostic?: (record: Readonly<Record<string, unknown>>) => void;
 }
 
-export function loadWorkerConfig(): WorkerConfig {
+export function loadWorkerConfig(
+  state = readRendererOutputState(),
+  allocations = readRendererOutputAllocations(),
+): WorkerConfig {
+  const storageRoot = required("STORAGE_ROOT");
+  const { outputDisk, configuredMode, ...output } = rendererOutputSettings(process.env);
+  const prepared = rendererOutputRuntimeState(process.env, state);
+  const diskLocation = rendererScopedDiskLocation(prepared) ?? rendererOutputDiskLocation(prepared, storageRoot);
   const imageManagerRoot = process.env.IMAGE_MANAGER_STATE_ROOT ?? "/var/lib/latex-renderer-image-manager";
   const config: WorkerConfig = {
     ...loadResourceLimits(process.env),
+    ...output,
+    ...(outputDisk && diskLocation && { outputDisk: { ...outputDisk, ...diskLocation } }),
+    ...(prepared.backend === "monitored" && { outputMonitored: true }),
+    outputState: {
+      ...prepared, configuredMode, profile: rendererOutputProfile(process.env),
+      preparedAt: prepared.lastVerification?.at ?? null,
+    },
+    outputPools: rendererOutputPools(state, storageRoot, allocations),
     databasePath: required("DATABASE_PATH"),
-    storageRoot: required("STORAGE_ROOT"),
+    storageRoot,
     image: required("RENDERER_IMAGE"),
     ...(process.env.WORKER_HEALTH_FILE
       ? {
           healthFile: process.env.WORKER_HEALTH_FILE,
+          rendererEnvironmentFile: "/etc/latex-renderer/renderer.env",
           hostRuntimeRoot: "/opt/latex-renderer/host-runtime",
           imageManagerStatePath: join(imageManagerRoot, "state.json"),
+          runtimeActivationJournal: join(imageManagerRoot, "activation-journal.json"),
         }
       : {}),
     workerId: process.env.WORKER_ID ?? `worker_${randomUUID()}`,
     seccompProfile: required("RENDERER_SECCOMP_PROFILE"),
     apparmorProfile: optional("RENDERER_APPARMOR_PROFILE"),
-    maxOutputBytes: positiveBytesEnvironment(
-      process.env,
-      "MAX_OUTPUT_BYTES",
-      200 * 1024 * 1024,
-    ),
-    maxOutputFileCount: positiveIntegerEnvironment(
-      process.env,
-      "MAX_OUTPUT_FILE_COUNT",
-      2000,
-    ),
-    maxOutputDirectoryCount: positiveIntegerEnvironment(
-      process.env,
-      "MAX_OUTPUT_DIRECTORY_COUNT",
-      200,
-    ),
     maxLogBytes: positiveBytesEnvironment(
       process.env,
       "MAX_LOG_BYTES",
@@ -211,11 +236,13 @@ export function loadWorkerConfig(): WorkerConfig {
     throw new Error("Renderer container UID and GID must both be non-zero");
   const memory = config.maximumMemoryBytes ?? 1024 ** 3;
   const swap = config.maximumSwapBytes ?? 0;
+  const outputMemory = rendererOutputMemory(config);
   if (
     memory < 128 * 1024 ** 2 ||
     memory % (64 * 1024 ** 2) !== 0 ||
     swap % (64 * 1024 ** 2) !== 0 ||
-    !Number.isSafeInteger(memory + swap)
+    !Number.isSafeInteger(memory + swap + outputMemory) ||
+    !Number.isSafeInteger((config.minimumAvailableMemoryBytes ?? 0) + outputMemory)
   )
     throw new Error(
       "Renderer RAM/swap limits must use 64MiB units; RAM must be at least 128MiB and the total must be a safe integer",
@@ -235,6 +262,12 @@ export function loadWorkerConfig(): WorkerConfig {
       "RENDERER_IMAGE must be an image ID or registry digest; mutable tags are forbidden",
     );
   return config;
+}
+
+export function rendererOutputMemory(config: WorkerConfig): number {
+  if (config.outputTmpfs !== true) return 0;
+  // Cover tmpfs's page rounding on every supported host architecture.
+  return tmpfsOutputMemory(config.maxOutputBytes);
 }
 function required(name: string): string {
   const value = process.env[name];

@@ -1,4 +1,4 @@
-import { lstat, readFile, readdir, realpath, rm } from "node:fs/promises";
+import { lstat, opendir, readFile, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { RendererDatabase, StaleLeaseRow } from "@latex-renderer/database";
 import { nowIso } from "@latex-renderer/shared";
@@ -9,14 +9,7 @@ import type { WorkerConfig } from "./config.js";
  * transfer lease may be discarded, including a PDF retained across SVG failure. */
 export async function pruneRecoveredStageAttempt(
   db: RendererDatabase,
-  config: Pick<
-    WorkerConfig,
-    | "storageRoot"
-    | "maxZipEntries"
-    | "maxFileCount"
-    | "maxOutputFileCount"
-    | "maxOutputDirectoryCount"
-  >,
+  config: Pick<WorkerConfig, "storageRoot">,
   job: Pick<StaleLeaseRow, "id" | "lease_generation">,
   recoveryOwner: string,
   recoveryGeneration: number,
@@ -99,23 +92,13 @@ export async function pruneRecoveredStageAttempt(
       (await realpath(path)) !== path
     )
       throw new Error("Unsafe recovered stage directory");
-    // Walk without following symlinks and refuse device changes. fs.rm unlinks
-    // symlinks; it does not descend into their targets. The stopped old sandbox
-    // cannot race this validation with further filesystem writes.
-    let checked = 0;
-    const pending = [path],
-      limit =
-        4 *
-        (config.maxZipEntries +
-          config.maxFileCount +
-          config.maxOutputFileCount +
-          config.maxOutputDirectoryCount);
+    // Inspect without following symlinks. The stopped sandbox cannot race
+    // this validation, and current limits can be lower than the old tree.
+    const pending = [path];
     while (pending.length) {
       const directory = pending.pop();
       if (directory === undefined) break;
-      for (const entry of await readdir(directory, { withFileTypes: true })) {
-        if (++checked > limit)
-          throw new Error("Recovered stage exceeds cleanup entry budget");
+      for await (const entry of await opendir(directory)) {
         const child = join(directory, entry.name),
           info = await lstat(child);
         if (info.dev !== rootStat.dev)

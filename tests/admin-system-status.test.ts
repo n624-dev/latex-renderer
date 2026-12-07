@@ -1,10 +1,72 @@
 import { japaneseAdminMessage } from "./helpers/admin-message.js";
 import { describe, expect, it, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
+import { rendererOutputProfile } from "../deploy/scripts/renderer-output-settings.mjs";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { createControls } from "../apps/admin-web/src/browser/admin/controls.js";
 import { createDashboard } from "../apps/admin-web/src/browser/admin/dashboard.js";
 import { createSystem } from "../apps/admin-web/src/browser/admin/system.js";
+
+it("includes the tmpfs caution in the Admin output status", () => {
+  const database = new RendererDatabase(":memory:");
+  vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
+  try {
+    database.migrate();
+    const service = new AdminSystemService({ database, writeEnabled: true } as never);
+    const { output } = service.status().rendering;
+    expect(output).toMatchObject({
+      backend: "tmpfs", effectiveMode: "tmpfs", enforced: false,
+      lastVerification: { result: "pending" },
+    });
+    expect(output.warning).toContain("Tmpfs is not recommended");
+  } finally {
+    vi.unstubAllEnvs();
+    database.close();
+  }
+});
+
+it("only shows full protection for a fresh verification from a running Worker", () => {
+  const database = new RendererDatabase(":memory:");
+  vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
+  try {
+    database.migrate();
+    const service = new AdminSystemService({ database, writeEnabled: true } as never);
+    for (const [age, stopping, protection] of [
+      [0, false, "full"], [0, true, "monitoring-only"], [31_000, false, "monitoring-only"],
+    ] as const) {
+      const at = new Date(Date.now() - age).toISOString();
+      database.settings.upsert("worker_heartbeat", {
+        workerId: "test", at, stopping,
+        output: {
+          backend: "tmpfs", profile: rendererOutputProfile(process.env),
+          byteLimitEffective: true, fileCountLimitEffective: true,
+          lastVerification: { source: "worker", result: "verified", at },
+        },
+      }, "test", at);
+      expect(service.status().rendering.output.protection).toBe(protection);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    database.close();
+  }
+});
+
+it("reports unavailable output from a fresh database heartbeat", () => {
+  const database = new RendererDatabase(":memory:");
+  try {
+    database.migrate();
+    const at = new Date().toISOString();
+    database.settings.upsert("worker_heartbeat", {
+      workerId: "test", at, output: { backend: "unavailable" },
+    }, "test", at);
+    const service = new AdminSystemService({ database, writeEnabled: true } as never);
+    expect(service.renderingHealth()).toMatchObject({
+      operational: false, state: "unavailable", reason: "output_unavailable", fresh: true,
+    });
+  } finally {
+    database.close();
+  }
+});
 
 it(
   "reports a future database heartbeat as unavailable without a host status reader",

@@ -45,6 +45,7 @@ describe.skipIf(realPipelineImage !== undefined)(
         );
         f.config.minimumAvailableMemoryBytes = 832 * MIB;
         vi.spyOn(docker, "assertDockerIsolation").mockResolvedValue();
+        vi.spyOn(docker, "assertRendererAdmission").mockResolvedValue();
         vi.spyOn(admission, "readHostResources").mockReturnValue({
           availableBytes: 2048 * MIB,
           memoryStallPercent: 0,

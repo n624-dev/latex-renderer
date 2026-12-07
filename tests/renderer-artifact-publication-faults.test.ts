@@ -69,22 +69,24 @@ set -eu
 stage=all
 for arg do
   case "$arg" in
-    type=bind,src=*,dst=/work/output) staging="\${arg#type=bind,src=}"; staging="\${staging%,dst=/work/output}" ;;
     type=bind,src=*,dst=/work/input,readonly) input="\${arg#type=bind,src=}"; input="\${input%,dst=/work/input,readonly}" ;;
     type=bind,src=*,dst=/work/pdf,readonly) pdf="\${arg#type=bind,src=}"; pdf="\${pdf%,dst=/work/pdf,readonly}" ;;
     LATEX_RENDER_STAGE=*) stage="\${arg#*=}" ;;
   esac
 done
+TMPDIR='${root}'
+staging=$(mktemp -d "$TMPDIR/renderer.XXXXXXXX")
 case "$stage" in
   pdf|svg|preview)
-    exec node '${resolve("tests/fixtures/source-pipeline-renderer.mjs")}' "$input" "$staging" main.tex '' "$stage" "\${pdf:-}" 0 2 1 ;;
+    node '${resolve("tests/fixtures/source-pipeline-renderer.mjs")}' "$input" "$staging" main.tex '' "$stage" "\${pdf:-}" 0 2 1 >&2 ;;
   inspection)
-    printf 'Pages: 2\\n' > "$staging/page-info"
-    exit 0 ;;
+    printf 'Pages: 2\\n' > "$staging/page-info" ;;
+  *)
+    printf '%%PDF-1.7\\n%%%%EOF\\n' > "$staging/result.pdf"
+    printf 'Output written on result.pdf\\n' > "$staging/compile.log"
+    printf 'source map\\n' > "$staging/main.synctex.gz" ;;
 esac
-printf '%%PDF-1.7\\n%%%%EOF\\n' > "$staging/result.pdf"
-printf 'Output written on result.pdf\\n' > "$staging/compile.log"
-printf 'source map\\n' > "$staging/main.synctex.gz"
+exec /usr/bin/perl '${resolve("deploy/scripts/renderer-output.pl")}' "$staging"
 `,
     { mode: 0o700 },
   );
@@ -105,6 +107,7 @@ printf 'source map\\n' > "$staging/main.synctex.gz"
     PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
     DATABASE_PATH: join(root, "renderer.db"),
     STORAGE_ROOT: storage,
+    RENDERER_OUTPUT_MODE: "tmpfs",
     RENDERER_IMAGE: `sha256:${"0".repeat(64)}`,
     WORKER_ID: "worker_test",
     RENDERER_SECCOMP_PROFILE: join(root, "seccomp.json"),
