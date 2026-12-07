@@ -36,6 +36,16 @@ describe("renderer worker config", () => {
     expect(args).toContain(backend === "xfs-project" ? "58465342" : "ef53");
     expect(args[args.indexOf("--memory") + 1]).toBe("1g");
   });
+  it("lets a compile with a small output limit write scratch files up to its /tmp size", () => {
+    stubRequiredEnvironment();
+    vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
+    const config = { ...loadWorkerConfig(), maxOutputBytes: 4 * 1024 ** 2 };
+    expect(rendererRunArguments(config, "job_test", "/input", "main.tex", ["pdf"], 1))
+      .toContain("fsize=268435456:268435456");
+    expect(rendererRunArguments(config, "job_test", "/input", "main.tex", ["pdf"], 1,
+      { mode: "preview", page: 1, pdfDirectory: "/checkpoint" }))
+      .toContain("fsize=4194304:4194304");
+  });
   it("binds monitored output to attempt staging on a host without quota storage", () => {
     stubRequiredEnvironment();
     const config = loadConfig({ backend: "monitored" });
@@ -265,7 +275,7 @@ describe("renderer worker config", () => {
     expect(args).toContain("nofile=256:256");
     expect(args).toContain(stage?.mode === "preview" || stage?.mode === "inspection"
       ? "fsize=10485760:10485760"
-      : "fsize=209715200:209715200");
+      : "fsize=268435456:268435456");
     expect(args[args.indexOf("--log-driver") + 1]).toBe("none");
   });
   it.each([128, 512])("adds tmpfs bytes to a %i MiB working memory budget", (workingMiB) => {
