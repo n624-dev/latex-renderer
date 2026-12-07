@@ -153,23 +153,12 @@ describe("release-based application updates", () => {
     );
     expect(manager).toMatch(/await assertDiskSpace\(\s*stagingRoot,/);
     expect(manager).toContain("manifest?.requiredNodeMajor !== 24");
-    expect(manager).toContain('const corepack = "/usr/local/bin/corepack"');
+    const worker = read("deploy/scripts/release-build-worker.mjs");
     expect(manager).toContain("packageManager");
-    expect(manager).toContain("!/^pnpm@\\d+\\.\\d+\\.\\d+$/.test");
-    expect(manager).toContain(
-      'const toolingRoot = join(buildSource, ".update-tooling")',
-    );
-    expect(manager).toContain("NPM_CONFIG_CACHE:");
-    expect(manager).toContain('const pnpmBin = join(toolingRoot, "bin")');
-    expect(manager).toContain("PNPM_HOME: pnpmBin");
-    expect(manager).toContain('"--install-directory", pnpmBin, "pnpm"');
-    expect(manager).toContain(
-      "PATH: `${pnpmBin}:/usr/local/bin:/usr/bin:/bin`",
-    );
-    expect(manager).toContain('runCapture(join(pnpmBin, "pnpm"), ["--version"');
-    expect(manager).not.toContain('"--global"');
-    expect(manager).not.toContain('"--install-directory", "/usr/local/bin"');
-    expect(manager).not.toContain('pnpm, "self-update"');
+    expect(worker).toContain('const corepack = "/usr/local/bin/corepack"');
+    expect(worker).toContain('"--install-directory", pnpmBin, "pnpm"');
+    expect(worker).toContain('execFileSync(join(pnpmBin, "pnpm"),');
+    expect(worker).not.toContain('"--global"');
     expect(manager).not.toContain("body.url");
     expect(manager).not.toContain("body.command");
     expect(manager).not.toContain("body.path");
@@ -260,7 +249,7 @@ describe("release-based application updates", () => {
     );
     expect(manager).not.toContain("chown(stage");
     expect(manager).toContain('const verified = join(stage, "verified")');
-    expect(manager).toContain('const buildSource = join(stage, "build")');
+    expect(helper).toContain("DynamicUser=yes");
     expect(helper).toContain('const assembly = join(rootStage, "assembly")');
     expect(helper).toContain(
       "Privileged release metadata does not match GitHub",
@@ -317,10 +306,8 @@ describe("release-based application updates", () => {
     expect(helper).toContain(
       "Legacy transition requires the explicit root bootstrap launcher",
     );
-    expect(helper).toContain(
-      'const buildSource = join(rootStage, "bootstrap-build")',
-    );
-    expect(helper).toContain("assembleBuildArtifacts({");
+    expect(helper).toContain("DynamicUser=yes");
+    expect(helper).toContain("verifiedSource: source");
     expect(helper).toContain(
       "Bootstrap control files do not match the attested immutable release",
     );
@@ -328,10 +315,6 @@ describe("release-based application updates", () => {
     expect(helper).toContain(
       'const githubCliCandidates = ["/usr/local/bin/gh", "/usr/bin/gh"]',
     );
-    expect(helper).toContain('const pnpmBin = join(toolingRoot, "bin")');
-    expect(helper).toContain('"--install-directory", pnpmBin, "pnpm"');
-    expect(helper).toContain("PNPM_HOME: pnpmBin");
-    expect(helper).toContain('runCapture(join(pnpmBin, "pnpm"), ["--version"');
     expect(helper).toContain(
       '"stop",\n      "latex-renderer-update-manager.service"',
     );
@@ -571,7 +554,7 @@ describe("release-based application updates", () => {
     expect(manager).toContain("runPrivileged(operation, {");
     expect(manager).toContain('verb: "apply"');
     expect(helper).toContain("function directChild(root, name)");
-    expect(helper).toContain("ensureBuildSource");
+    expect(helper).toContain("await buildBootstrapRelease(");
     expect(helper).toContain("prepareDeploymentTrees");
     expect(helper).toContain(
       'const deploymentBuild = join(rootStage, "deployment-build")',

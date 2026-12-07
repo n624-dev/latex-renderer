@@ -24,7 +24,10 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setInterval } from "node:timers";
 import { acquireMutationLock } from "./mutation-lock.mjs";
-import { waitPrivilegedProcess } from "./privileged-process-output.mjs";
+import {
+  applyPreparationExitCode,
+  waitPrivilegedProcess,
+} from "./privileged-process-output.mjs";
 import { githubJson as readGitHubJson } from "./github-json.mjs";
 import { collectUpdateLogs, updateLogPolicy } from "./update-log-retention.mjs";
 import {
@@ -44,14 +47,14 @@ import {
   boundedIntegerEnvironment,
   positiveBytesEnvironment,
 } from "./environment.mjs";
-import { validateBuildArtifacts } from "./release-assembly.mjs";
-import { updateBuildEnvironment } from "./update-build-environment.mjs";
 import { validateReleaseArchive } from "./release-archive.mjs";
+import { assertApplicationUpdatePath, releaseBuildPolicy } from "./release-build-policy.mjs";
 import {
   assertReleaseExtractor,
   prepareReleaseExtraction,
 } from "./release-extraction.mjs";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
+import { assertRollbackPublication } from "./release-publication.mjs";
 import { githubCliEnvironment } from "./github-cli-environment.mjs";
 import { validatedReleaseRendererFingerprint } from "./runtime-image-identity.mjs";
 import {
@@ -167,6 +170,7 @@ await chmod(stagingRoot, 0o700);
 const statePath = join(stateRoot, "state.json");
 const operationsRoot = join(stateRoot, "operations");
 let activationPending = await hasPendingUpdaterActivation();
+if (activationPending) await checkDeploymentAccountForActivation();
 // A controller restart can see a rename that the old process could not sync.
 // Confirm the visible state and journal before serving it or recovering work.
 await syncDirectory(operationsRoot);
@@ -337,6 +341,18 @@ function runCapture(command, args, options = {}) {
   });
 }
 
+async function checkDeploymentAccountForActivation() {
+  const user = process.env.UPDATE_DEPLOY_USER;
+  const message =
+    "Set UPDATE_DEPLOY_USER in /etc/latex-renderer/update-manager.env to an existing non-root account separate from the Update Manager and with the deployment credentials";
+  if (!user || !/^[a-z_][a-z0-9_-]{0,31}$/.test(user)) throw new Error(message);
+  const uid = await runCapture("/usr/bin/id", ["-u", user]).catch((cause) => {
+    throw new Error(message, { cause });
+  });
+  if (!/^[1-9]\d*$/.test(uid.trim()) || Number(uid) === process.getuid())
+    throw new Error(message);
+}
+
 function redact(value) {
   return String(value)
     .replace(
@@ -421,9 +437,12 @@ async function runPrivileged(operation, request) {
   );
   if (code !== 0) {
     const detail = redact(stderr.trim());
-    throw new Error(
+    const error = new Error(
       `Privileged Update Manager helper exited with code ${code}${detail ? `: ${detail}` : ""}`,
     );
+    if (request.verb === "apply-locked" && code === applyPreparationExitCode)
+      error.code = "UPDATE_PREPARATION_FAILED";
+    throw error;
   }
   if (logError) throw logError;
 }
@@ -867,8 +886,6 @@ async function prepareRelease(operation, release) {
       manifest?.repository !== repository ||
       manifest?.schemaVersion !== 1 ||
       typeof manifest?.rollbackCompatible !== "boolean" ||
-      typeof manifest?.minimumSourceVersion !== "string" ||
-      !/^\d+\.\d+\.\d+$/.test(manifest.minimumSourceVersion) ||
       manifest?.requiredNodeMajor !== 24 ||
       !(manifest.supportedNodeMajors === undefined
         ? Number(process.versions.node.split(".")[0]) === 24
@@ -888,116 +905,17 @@ async function prepareRelease(operation, release) {
       manifest.validatedCandidateTag,
       release.version,
     );
+    releaseBuildPolicy(manifest);
     const symlinks = (
       await runCapture("find", [verifiedSource, "-type", "l", "-print"])
     ).trim();
     if (symlinks)
       throw new Error("Release source bundle must not contain symbolic links");
-    const prepared = await buildAndAssemble(
-      operation,
-      stage,
-      verifiedSource,
-      manifest.packageManager,
-    );
-    return { stage, ...prepared, manifest };
+    return { stage, source: verifiedSource, manifest };
   } catch (error) {
     await rm(stage, { recursive: true, force: true });
     throw error;
   }
-}
-
-async function buildAndAssemble(
-  operation,
-  stage,
-  verifiedSource,
-  packageManager,
-) {
-  const buildSource = join(stage, "build");
-  await mkdir(buildSource, { mode: 0o700 });
-  await runLogged(operation, "rsync", [
-    "-a",
-    `${verifiedSource}/`,
-    `${buildSource}/`,
-  ]);
-  await chmod(buildSource, 0o700);
-
-  const corepack = "/usr/local/bin/corepack";
-  const toolingRoot = join(buildSource, ".update-tooling");
-  const toolingHome = join(toolingRoot, "home");
-  const corepackHome = join(toolingRoot, "corepack");
-  const pnpmStore = join(toolingRoot, "store");
-  const pnpmBin = join(toolingRoot, "bin");
-  const expectedPnpmVersion = packageManager.slice("pnpm@".length);
-  if (!/^\d+\.\d+\.\d+$/.test(expectedPnpmVersion))
-    throw new Error("Release package manager version is invalid");
-  const deployEnvironment = {
-    ...process.env,
-    HOME: toolingHome,
-    USER: process.env.USER ?? "latex-renderer-update",
-    LOGNAME: process.env.LOGNAME ?? "latex-renderer-update",
-    COREPACK_HOME: corepackHome,
-    XDG_CACHE_HOME: join(toolingRoot, "cache"),
-    XDG_DATA_HOME: join(toolingRoot, "data"),
-    NPM_CONFIG_CACHE: join(toolingRoot, "npm-cache"),
-    PNPM_HOME: pnpmBin,
-    CI: "true",
-    PNPM_CONFIG_STORE_DIR: pnpmStore,
-    PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "error",
-    PNPM_CONFIG_FROZEN_LOCKFILE: "true",
-    PATH: `${pnpmBin}:/usr/local/bin:/usr/bin:/bin`,
-  };
-  await runLogged(operation, "install", [
-    "-d",
-    "-m",
-    "0700",
-    toolingHome,
-    corepackHome,
-    pnpmStore,
-    pnpmBin,
-  ]);
-  await runLogged(
-    operation,
-    corepack,
-    ["enable", "--install-directory", pnpmBin, "pnpm"],
-    { env: deployEnvironment },
-  );
-  const pnpmVersion = (
-    await runCapture(join(pnpmBin, "pnpm"), ["--version"], {
-      env: deployEnvironment,
-      cwd: buildSource,
-    })
-  ).trim();
-  if (pnpmVersion !== expectedPnpmVersion)
-    throw new Error(
-      `Corepack did not activate required pnpm version ${expectedPnpmVersion}`,
-    );
-  await runLogged(
-    operation,
-    corepack,
-    [
-      packageManager,
-      "--dir",
-      buildSource,
-      "install",
-      "--frozen-lockfile",
-      "--store-dir",
-      pnpmStore,
-    ],
-    { env: updateBuildEnvironment(deployEnvironment, "install") },
-  );
-  for (const script of ["build:production-services", "build:client"])
-    await runLogged(
-      operation,
-      corepack,
-      [packageManager, "--dir", buildSource, script],
-      { env: updateBuildEnvironment(deployEnvironment, script) },
-    );
-
-  await validateBuildArtifacts({
-    verifiedSource,
-    buildSource,
-  });
-  return { source: verifiedSource, buildSource };
 }
 
 async function assertDiskSpace(path, requiredBytes, purpose) {
@@ -1010,8 +928,29 @@ async function assertDiskSpace(path, requiredBytes, purpose) {
   }
 }
 
+const fullRecoveryRequired =
+  "Application-only rollback is unavailable. Use the full recovery procedure.";
+
+async function rollbackTargetAvailable(releaseId) {
+  if (
+    typeof releaseId !== "string" ||
+    !/^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/.test(releaseId) ||
+    releaseId.includes("..")
+  )
+    return false;
+  try {
+    await assertRollbackPublication(join(releaseRoot, releaseId), releaseId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function deployPrepared(operation, release, prepared) {
   const before = await installedRelease();
+  const rollbackAvailable =
+    prepared.manifest.rollbackCompatible === true &&
+    (await rollbackTargetAvailable(before?.releaseId));
   const releaseId = `v${release.version}-${prepared.manifest.commit.slice(0, 12)}`;
   const stage = prepared.stage.slice(stagingRoot.length + 1);
   operation.expectedUpdater = await readExpectedUpdater(prepared.source);
@@ -1021,9 +960,12 @@ async function deployPrepared(operation, release, prepared) {
       verb: "apply",
       version: release.version,
       stage,
+      requiresMcpbSigner: process.env.MCPB_SIGNING_CERT_FILE !== undefined || process.env.MCPB_SIGNING_KEY_FILE !== undefined,
       expectedReleaseId: before?.releaseId,
     });
   } catch (deploymentError) {
+    if (deploymentError?.code === "UPDATE_PREPARATION_FAILED")
+      throw deploymentError;
     if (String(deploymentError).includes("RECOVERY_REVIEW_REQUIRED"))
       throw new Error(
         `Deployment recovery requires operator review; no automatic code rollback was attempted: ${deploymentError.message}`,
@@ -1031,11 +973,15 @@ async function deployPrepared(operation, release, prepared) {
       );
     if (prepared.manifest.rollbackCompatible !== true) {
       throw new Error(
-        `Deployment failed and this release declares its migration non-rollback-compatible; automatic code rollback was not attempted: ${deploymentError instanceof Error ? deploymentError.message : String(deploymentError)}`,
+        `Deployment failed and this release declares its migration non-rollback-compatible. ${fullRecoveryRequired} ${deploymentError.message}`,
         { cause: deploymentError },
       );
     }
-    if (!before?.path || !before.releaseId) throw deploymentError;
+    if (!rollbackAvailable)
+      throw new Error(
+        `Deployment failed. ${fullRecoveryRequired} ${deploymentError.message}`,
+        { cause: deploymentError },
+      );
     await appendLog(
       operation,
       "Deployment failed; attempting to restore the previous known-good release.\n",
@@ -1048,7 +994,7 @@ async function deployPrepared(operation, release, prepared) {
       });
     } catch (rollbackError) {
       throw new Error(
-        `Deployment failed and automatic rollback also failed: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}; original failure: ${deploymentError instanceof Error ? deploymentError.message : String(deploymentError)}`,
+        `Deployment failed and automatic rollback also failed: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}. ${fullRecoveryRequired} Original failure: ${deploymentError.message}`,
         { cause: rollbackError },
       );
     }
@@ -1065,7 +1011,7 @@ async function deployPrepared(operation, release, prepared) {
   }
   await managerState.update({
     previousReleaseId: before?.releaseId ?? null,
-    previousRollbackCompatible: prepared.manifest.rollbackCompatible === true,
+    previousRollbackCompatible: rollbackAvailable,
     available: release,
   });
   return after;
@@ -1094,17 +1040,7 @@ async function applyRelease(operation, requestedVersion) {
   }
   const prepared = await prepareRelease(operation, release);
   try {
-    if (
-      installed &&
-      compareVersions(
-        installed.version,
-        prepared.manifest.minimumSourceVersion,
-      ) < 0
-    ) {
-      throw new Error(
-        `v${release.version} requires at least v${prepared.manifest.minimumSourceVersion}`,
-      );
-    }
+    assertApplicationUpdatePath(prepared.manifest, installed?.version);
     await deployPrepared(operation, release, prepared);
   } finally {
     await rm(prepared.stage, { recursive: true, force: true });
@@ -1114,15 +1050,19 @@ async function applyRelease(operation, requestedVersion) {
 async function rollbackRelease(operation) {
   const state = managerState.current;
   const releaseId = state.previousReleaseId;
-  if (!releaseId || !/^[A-Za-z0-9._-]+$/.test(releaseId))
-    throw new Error("No previous known-good application release is available");
+  if (typeof releaseId !== "string" || !/^[A-Za-z0-9._-]+$/.test(releaseId))
+    throw new Error(
+      `No previous known-good application release is available. ${fullRecoveryRequired}`,
+    );
   if (state.previousRollbackCompatible !== true)
     throw new Error(
       "The active release does not declare its schema rollback-compatible. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).",
     );
   const target = join(releaseRoot, releaseId);
   if (resolve(target) !== `${releaseRoot}/${releaseId}`)
-    throw new Error("Rollback release path is invalid");
+    throw new Error(`Rollback release path is invalid. ${fullRecoveryRequired}`);
+  if (!(await rollbackTargetAvailable(releaseId)))
+    throw new Error(fullRecoveryRequired);
   const current = await installedRelease();
   operation.expectedUpdater = await readExpectedUpdater(target);
   await saveOperation(operation);
@@ -1368,6 +1308,9 @@ const server = createServer(
           : null;
         return send(response, 200, {
           ...state,
+          previousRollbackCompatible:
+            state.previousRollbackCompatible === true &&
+            (await rollbackTargetAvailable(state.previousReleaseId)),
           persistenceError: persistenceError()?.message ?? null,
           lastOperationOutcome: operation ? applicationOutcome(operation) : null,
           installed: await installedRelease(),

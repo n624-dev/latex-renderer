@@ -124,6 +124,19 @@ jobs:
           [[ "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" ]]
           version=${RELEASE_TAG#v}
           [[ $(node -p 'require("./package.json").version') == "$version" ]]
+          transition=$(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { releaseBuildFields } from "./deploy/scripts/release-build-policy.mjs";
+            const fields = releaseBuildFields(JSON.parse(readFileSync("deploy/release-policy.json", "utf8")), process.argv[1]);
+            if (fields.minimumApplicationVersion) console.log(`v${fields.buildReceiptTransitionVersion}`);
+          ' "$version")
+          if [[ -n "$transition" ]]; then
+            gh api "repos/n624-dev/latex-renderer/releases/tags/$transition" |
+              jq -e --arg tag "$transition" --arg asset "latex-renderer-server-${transition#v}.tar.gz" '
+                .tag_name == $tag and .draft == false and .prerelease == false and .immutable == true and
+                any(.assets[]; .name == $asset and (.digest | test("^sha256:[0-9a-f]{64}$")))
+              ' >/dev/null || { echo "Publish $transition before preparing this release." >&2; exit 65; }
+          fi
           [[ $(git tag --points-at HEAD) == *"$RELEASE_TAG"* ]]
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           pnpm install --frozen-lockfile
@@ -558,6 +571,13 @@ jobs:
           # Upload precisely the verified bytes. Never rebuild after this gate.
           (cd "$RUNNER_TEMP/release-assets" && sha256sum --strict --check VERIFIED-SHA256SUMS)
           cmp "$RUNNER_TEMP/release-assets/VERIFIED-SHA256SUMS" "$RUNNER_TEMP/release-assets/SHA256SUMS"
+          rollout_note=$(tar -xOzf "$RUNNER_TEMP/release-assets/latex-renderer-server-$version.tar.gz" \
+            "latex-renderer-server-$version/.latex-renderer-release.json" | jq -r '
+              if .minimumApplicationVersion then
+                "Apply v\(.buildReceiptTransitionVersion) first and wait for its Updater to activate before applying \(.tag)."
+              else
+                "This release installs the next Updater as part of the normal application update."
+              end')
           if ! gh api --paginate repos/n624-dev/latex-renderer/releases \
             --jq ".[] | select(.tag_name == \"$RELEASE_TAG\" and .draft == true) | .id" \
             | grep -q .; then
@@ -566,8 +586,20 @@ jobs:
               --verify-tag \
               --draft \
               --title "$RELEASE_TAG" \
+              --notes "$rollout_note" \
               --generate-notes
           fi
+          notes=$(mktemp "$RUNNER_TEMP/release-notes.XXXXXX")
+          trap 'rm -f -- "$notes" "$notes.updated"' EXIT
+          gh release view "$RELEASE_TAG" --repo n624-dev/latex-renderer \
+            --json isDraft,body |
+            jq -er 'if .isDraft then (.body // "") else error("Expected a draft") end' > "$notes"
+          if ! grep -Fqx -- "$rollout_note" "$notes"; then
+            { printf '%s\n\n' "$rollout_note"; cat "$notes"; } > "$notes.updated"
+            mv "$notes.updated" "$notes"
+            gh release edit "$RELEASE_TAG" --repo n624-dev/latex-renderer --notes-file "$notes"
+          fi
+          echo "Keep this rollout note in the final draft: $rollout_note"
           gh release upload "$RELEASE_TAG" \
             "$RUNNER_TEMP/release-assets/latex-renderer-server-$version.tar.gz" \
             "$RUNNER_TEMP/release-assets/latex-renderer-client-$version.zip" \
@@ -588,7 +620,7 @@ jobs:
           if [[ "${{ inputs.release_kind }}" == candidate ]]; then
             echo "Review every asset, then publish as an immutable prerelease with latest disabled. Apply it explicitly to the validation host before creating the stable tag."
           else
-            echo "The immutable candidate and source-equivalence gate passed. Review every asset and notes, then publish the stable draft."
+            echo "The immutable candidate and source-equivalence gate passed. Preserve the rollout note and run pnpm verify:release-draft after the final notes edit before publishing the stable draft."
           fi
 
   published-winget:

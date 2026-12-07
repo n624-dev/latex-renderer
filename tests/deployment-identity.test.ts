@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
 
@@ -6,7 +7,7 @@ import { expect, it } from "vitest";
 // helper entry point. Only OS configuration reads and id lookups are replaced.
 const helper = readFileSync("deploy/scripts/update-manager-helper.mjs", "utf8");
 const resolver = helper.slice(
-  helper.indexOf("async function deploymentIdentity()"),
+  helper.indexOf("async function assertDeploymentIdentity("),
   helper.indexOf("export async function buildBootstrapRelease"),
 );
 async function resolveIdentity(
@@ -18,7 +19,12 @@ async function resolveIdentity(
   const users: string[] = [];
   const identity = await (runInNewContext(`${resolver}; deploymentIdentity()`, {
     process: { env },
-    readFile: () => {
+    parseEnv,
+    readFile: (path: string) => {
+      if (path === "/etc/passwd")
+        return Promise.resolve(
+          "latex-renderer-update:x:982:982::/nonexistent:/usr/sbin/nologin\n",
+        );
       if (configuration === undefined)
         return Promise.reject(
           Object.assign(new Error(readError), { code: readError }),
@@ -74,5 +80,11 @@ it("fails closed on unreadable configuration and UID zero", async () => {
   ).rejects.toThrow("EACCES");
   await expect(
     resolveIdentity({ SUDO_USER: "runner" }, undefined, "0"),
-  ).rejects.toThrow("identity is invalid");
+  ).rejects.toThrow("/etc/latex-renderer/update-manager.env");
+});
+
+it("requires a different UID for the deployment account even under an alias", async () => {
+  await expect(
+    resolveIdentity({ UPDATE_DEPLOY_USER: "builder" }, undefined, "982"),
+  ).rejects.toThrow("/etc/latex-renderer/update-manager.env");
 });

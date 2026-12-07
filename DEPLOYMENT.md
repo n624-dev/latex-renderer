@@ -721,19 +721,22 @@ Repeat candidate acceptance and retain untested boundaries, including storage
 stream/mkdir ENOSPC, other interruption points, and external OIDC/Cloudflare/ACME
 integrations, rather than treating earlier local results as a formal pass.
 
-After verification, the controller builds in its private non-root tree. The
-root helper independently copies and verifies the bundle into a root-owned
-`verified` tree, allows only production build outputs into a sealed `assembly`,
-and uses a separate deployment-user copy for Cloudflare publishing checks. It
-takes the configured backup and invokes the guarded production deployment only
-from the sealed control tree. Releases remain
-immutable under `/opt/latex-renderer/releases`; configuration, credentials,
+The root helper independently verifies the bundle and runs the build under a
+transient UID in a private workspace. It assembles the release from the verified
+source and copies only dependency trees, compiled workspace outputs, and client
+assets from the build workspace. The helper verifies the assembled tree and
+records its own digests before deployment. `UPDATE_DEPLOY_USER` owns
+the separate copy for Cloudflare publishing checks. The helper takes the
+configured backup and deploys from the sealed control tree. Releases remain
+immutable under `/opt/latex-renderer/releases`.
+Configuration, credentials,
 databases, storage, TeX desired state, and host-specific Cloudflare files remain
 outside the bundle and outside Git. A failed deployment attempts to redeploy the
 previous known-good release only when the embedded release policy declares that
-rollback compatible; every result is recorded in a redacted durable log. For a
-forward-only schema change, follow [MIGRATIONS.md](MIGRATIONS.md) and its backup
-restore procedure instead of forcing an application-only rollback.
+rollback compatible and the previous publication has a build receipt. The updater
+records results in a redacted durable log. A preparation failure stops before
+deployment. When application-only rollback is
+unavailable, follow the [full update recovery procedure](docs/update-recovery.md#failure-inspection-and-recovery).
 
 The one-time transition from the v1.2.x root daemon to this split architecture
 cannot use the old Web updater, because that updater cannot construct the new
@@ -810,11 +813,13 @@ Use this release order:
    verifies that the RC is a published immutable prerelease, is an ancestor of
    the stable tag, shares the same version core, and has no executable difference
    other than the exact version replacement.
-6. Run `pnpm verify:release-draft vX.Y.Z` to independently verify all nine files
-   of the new draft, their checksums and attestations, and the immutable-release
-   setting again. After it reports `PASS`, replace the workflow-generated draft
-   notes with the `X.Y.Z` changelog section, then publish Stable/Latest. The
-   server bundle records `validatedCandidateTag` in
+6. Edit the stable draft with the `X.Y.Z` changelog section. Keep the
+   manifest-derived rollout note as a separate line. For releases that require
+   the build receipt, the note directs operators to apply v1.7.3 and wait for its
+   Updater to activate before applying this release. After the final notes edit,
+   run `pnpm verify:release-draft vX.Y.Z`. Publish Stable/Latest after it reports
+   `PASS` for the assets, the rollout notes and the immutable-release setting.
+   The server bundle records `validatedCandidateTag` in
    `.latex-renderer-release.json`.
 
 Use a current, authenticated GitHub CLI with access to the draft and
@@ -824,8 +829,10 @@ nine-file set, and checks each distribution file against `SHA256SUMS` and the
 provenance attestation for the release workflow, tag and source commit. It checks
 the repository setting with `gh api repos/n624-dev/latex-renderer/immutable-releases`
 and exits nonzero on any failed check, including when GitHub denies access to the
-setting. The verifier uses read-only GitHub operations and removes the temporary
-downloads. If the draft assets or tag change after verification, run it again
+setting. For stable drafts it also reads the verified server manifest and checks the
+prerequisite in the current notes. The verifier uses read-only GitHub operations
+and removes the temporary downloads. If the notes, assets, or tag change after
+verification, run it again
 before publishing.
 
 Both workflow modes upload nine files to a draft first: the server bundle

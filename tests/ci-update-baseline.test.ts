@@ -67,7 +67,7 @@ it("probes all newly routed Gateway operations over HTTPS on each applicable hop
     releaseVersion: "1.7.4-rc.1",
   };
   for (const releaseVersion of [
-    "1.7.3-rc.1",
+    firstTransitionCandidate,
     "1.7.3",
     versions.releaseVersion,
   ]) {
@@ -235,6 +235,7 @@ const receiptPolicy = {
   ...legacyPolicy,
   buildReceiptTransitionVersion: "1.7.3",
 };
+const firstTransitionCandidate = `${receiptPolicy.buildReceiptTransitionVersion}-rc.1`;
 const legacyManifest = { ...legacyPolicy, version: "1.7.2" };
 const receiptIdentity = {
   schemaVersion: 1,
@@ -251,7 +252,7 @@ afterEach(() => {
 });
 
 it.each([
-  ["legacy", "x64", "v1.3.4-rc.5"],
+  ["legacy", "x64", "v1.3.3"],
   ["installed", "x64", "v1.3.5-rc.1"],
   ["native-arm64", "arm64", "v1.5.0-rc.1"],
   ["previous-stable", "x64", "v1.5.7"],
@@ -282,7 +283,7 @@ it("keeps the v1.7.2 predecessor and its transition hop when another predecessor
     ),
   ).toBeNull();
   expect(updateBaselineTag("previous-stable", "x64", "v1.7.3")).toBe("v1.5.7");
-  for (const tag of [undefined, "latest", "1.7.3", "v1.7.3-rc.1", "v1.7.3\n"])
+  for (const tag of [undefined, "latest", "1.7.3", `v${firstTransitionCandidate}`, "v1.7.3\n"])
     expect(() =>
       updateBaselineTag("configured-predecessor", "x64", tag),
     ).toThrow();
@@ -298,10 +299,11 @@ it("keeps the v1.7.2 predecessor and its transition hop when another predecessor
 
 it.each([
   ["previous-stable", "v1.5.7", legacyManifest, legacyPolicy, null],
+  ["legacy", "v1.3.3", receiptManifest, receiptPolicy, "v1.7.3"],
   [
     "predecessor",
     "v1.7.2",
-    { ...receiptPolicy, version: "1.7.3-rc.1" },
+    { ...receiptPolicy, version: firstTransitionCandidate },
     receiptPolicy,
     null,
   ],
@@ -332,7 +334,7 @@ it.each([
   },
 );
 
-it.each(["1.7.3", "1.7.3-rc.1", "1.7.4-rc.1"])(
+it.each(["1.7.3", firstTransitionCandidate, "1.7.4-rc.1"])(
   "requires the transition marker in both signed files for v%s",
   (version) => {
     for (const [manifest, policy] of [
@@ -544,7 +546,7 @@ it("does not activate HTTPS while verification is pending", async () => {
   release(baseline);
   await expect(operation).resolves.toEqual({
     baseline,
-    baselineTag: "v1.3.4-rc.5",
+    baselineTag: "v1.3.3",
   });
   expect(activateHttps).toHaveBeenCalledOnce();
 });
@@ -680,7 +682,7 @@ it("reproduces a fixture certificate mix-up in the old order and prevents it wit
         return Promise.resolve();
       },
     }),
-  ).resolves.toEqual({ baseline, baselineTag: "v1.3.4-rc.5" });
+  ).resolves.toEqual({ baseline, baselineTag: "v1.3.3" });
   expect(fixtureActive).toBe(true);
   expect(localRequests).toBe(0); // The mismatched TLS peer never receives Authorization.
 });

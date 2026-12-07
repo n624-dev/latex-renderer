@@ -9,6 +9,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import { UpdaterSlots } from "./updater-slots.mjs";
 import { installedUpdaterEnvelope } from "./installed-updater-envelope.mjs";
 
@@ -75,15 +76,26 @@ const info = await lstat(bootstrap);
 if (!info.isDirectory() || info.uid !== 0 || info.mode & 0o022)
   throw new Error("Unsafe bootstrap directory");
 await chmod(bootstrap, 0o755);
+// This published bootstrap used the same slot and entry contracts. Update
+// its dependencies first so an interrupted install still starts either entry.
+const earlyBootstrap = {
+  "updater-slots.mjs":
+    "e6979d10198681618354355465274e9a41aedd28bd2becca09161b63716075f0",
+  "mutation-lock.mjs":
+    "1376510c771ec79d3abd93d21c28c8099417b64a8a67bf426af5ee0031afac8e",
+  "updater-bootstrap.mjs":
+    "42fd0585b0f066fb607e0785fc739776464d0accad74a3ab2a819f264f5d9579",
+};
+const bootstrapWrites = [];
 for (const name of [
+  "updater-slots.mjs",
+  "mutation-lock.mjs",
   "updater-bootstrap.mjs",
   "updater-entry.mjs",
-  "updater-slots.mjs",
   "published-release.mjs",
   "release-attestation.mjs",
   "release-version.mjs",
   "release-archive.mjs",
-  "mutation-lock.mjs",
 ]) {
   const input = join(source, "deploy/scripts", name),
     output = join(bootstrap, name);
@@ -93,20 +105,27 @@ for (const name of [
   const data = await readFile(input);
   try {
     const outputInfo = await lstat(output);
-    if (
-      !outputInfo.isFile() ||
-      outputInfo.uid !== 0 ||
-      outputInfo.mode & 0o022 ||
-      !data.equals(await readFile(output))
-    )
+    if (!outputInfo.isFile() || outputInfo.uid !== 0 || outputInfo.mode & 0o022)
       throw new Error(
         "Installed bootstrap v1 differs; explicit bootstrap migration required",
       );
+    const installed = await readFile(output);
+    if (!data.equals(installed)) {
+      if (
+        earlyBootstrap[name] !==
+        createHash("sha256").update(installed).digest("hex")
+      )
+        throw new Error(
+          "Installed bootstrap v1 differs; explicit bootstrap migration required",
+        );
+      bootstrapWrites.push([output, data]);
+    }
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    await slots.atomic(output, data);
+    bootstrapWrites.push([output, data]);
   }
 }
+for (const [output, data] of bootstrapWrites) await slots.atomic(output, data);
 // Syntax check all entry points before service configuration is changed.
 for (const script of ["updater-entry.mjs", "updater-bootstrap.mjs"])
   execFileSync("/usr/local/bin/node", ["--check", join(bootstrap, script)]);

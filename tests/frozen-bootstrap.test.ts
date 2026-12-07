@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -77,7 +78,7 @@ it.each([false, true])(
       "utf8",
     );
     const loop = installer.slice(
-      installer.indexOf("for (const name of ["),
+      installer.indexOf("const earlyBootstrap ="),
       installer.indexOf("// Syntax check"),
     );
     const checked = new Set<string>();
@@ -85,6 +86,7 @@ it.each([false, true])(
       source: "/source",
       bootstrap: "/installed",
       join,
+      createHash,
       lstat: () => ({ isFile: () => true, uid: 0, mode: 0o644 }),
       readFile: (path: string) => {
         const name = path.slice(path.lastIndexOf("/") + 1);
@@ -109,3 +111,39 @@ it.each([false, true])(
     }
   },
 );
+
+it.skipIf(
+  spawnSync("git", ["cat-file", "-e", "v1.3.4-rc.6^{commit}"], {
+    stdio: "ignore",
+  }).status !== 0,
+)("updates the early bootstrap dependencies before its entry", async () => {
+  const installer = readFileSync("deploy/scripts/install-updater.mjs", "utf8");
+  const loop = installer.slice(
+    installer.indexOf("const earlyBootstrap ="),
+    installer.indexOf("// Syntax check"),
+  );
+  const replaced: string[] = [];
+  const run = runInNewContext(`(async () => { ${loop} })()`, {
+    source: "/source",
+    bootstrap: "/installed",
+    join,
+    createHash,
+    lstat: () => ({ isFile: () => true, uid: 0, mode: 0o644 }),
+    readFile: (path: string) => {
+      const name = path.slice(path.lastIndexOf("/") + 1);
+      return path.startsWith("/installed/") && !replaced.includes(name)
+        ? execFileSync("git", ["show", `v1.3.4-rc.6:deploy/scripts/${name}`])
+        : readFileSync(`deploy/scripts/${name}`);
+    },
+    slots: {
+      atomic: (path: string) =>
+        replaced.push(path.slice(path.lastIndexOf("/") + 1)),
+    },
+  }) as Promise<void>;
+  await run;
+  expect(replaced).toEqual([
+    "updater-slots.mjs",
+    "mutation-lock.mjs",
+    "updater-bootstrap.mjs",
+  ]);
+});

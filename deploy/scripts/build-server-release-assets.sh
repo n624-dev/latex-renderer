@@ -99,8 +99,11 @@ fi
 
 renderer_fingerprint=$(node "$repository_root/deploy/scripts/runtime-image-identity.mjs" --renderer-fingerprint)
 legacy_fingerprint=$(node "$repository_root/deploy/scripts/runtime-image-identity.mjs" --release-legacy-fingerprint)
-node - "$stage/.latex-renderer-release.json" "$stage/deploy/release-policy.json" "$stage/package.json" "$version" "$release_tag" "$commit" "$legacy_fingerprint" "$validated_candidate_tag" "$renderer_fingerprint" "$validation_only" <<'NODE'
-const fs = require("node:fs");
+node --input-type=module - "$stage/.latex-renderer-release.json" "$stage/deploy/release-policy.json" "$stage/package.json" "$version" "$release_tag" "$commit" "$legacy_fingerprint" "$validated_candidate_tag" "$renderer_fingerprint" "$validation_only" "$stage" <<'NODE'
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const { releaseBuildFields } = await import(pathToFileURL(join(process.argv[12], "deploy/scripts/release-build-policy.mjs")));
 const policy = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
 const packageJson = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
 fs.writeFileSync(process.argv[2], `${JSON.stringify({
@@ -109,7 +112,7 @@ fs.writeFileSync(process.argv[2], `${JSON.stringify({
   tag: process.argv[6],
   commit: process.argv[7],
   repository: "n624-dev/latex-renderer",
-  minimumSourceVersion: policy.minimumSourceVersion,
+  ...releaseBuildFields(policy, process.argv[5]),
   rollbackCompatible: policy.rollbackCompatible,
   requiredNodeMajor: 24,
   supportedNodeMajors: [24, 26],

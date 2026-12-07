@@ -48,6 +48,7 @@ import {
   verifyPredecessorProxyContent,
   verifyPredecessorProxyRoutes,
 } from "./standalone-fixture.mjs";
+import { downloadPublishedRelease } from "./published-release.mjs";
 import { activateStandaloneHttps } from "./standalone-https.mjs";
 import {
   installPredecessorManagedIngress,
@@ -58,7 +59,9 @@ import {
 import {
   applyWithInstalledController,
   installedController,
+  requireAppliedOperation,
   verifyControllerIdentity,
+  verifySelectedUpdater,
   waitForInstalledController,
 } from "./installed-update-apply.mjs";
 import { verifyActivationCommitBarrier } from "./updater-activation-barrier.mjs";
@@ -76,6 +79,7 @@ delete process.env.CI_RELEASE_GITHUB_TOKEN;
 const variant = process.env.CI_UPDATE_BASELINE;
 const predecessorTag = process.env.CI_UPDATE_PREDECESSOR_TAG;
 const predecessor = isPredecessorBaseline(variant);
+const legacy = variant === "legacy";
 const managedOnly = variant === "managed-predecessor";
 const useInstalledUpdater = usesInstalledBaselineUpdater(variant);
 const environmentPath = "/etc/latex-renderer/renderer.env";
@@ -276,6 +280,17 @@ try {
   await mkdir(oldStage);
   const [candidateManifest, candidatePolicy] =
     await readUpdateBuildPolicy(candidate);
+  const historicalTag = `v${[1, 3, 4].join(".")}`;
+  const historical = legacy
+    ? {
+        ...(await downloadPublishedRelease(
+          historicalTag,
+          await mkdtemp(join(root, "historical-")),
+          { apiToken },
+        )),
+        tag: historicalTag,
+      }
+    : null;
   const transitionTag = updateTransitionTag(
     variant,
     updateBaselineTag(variant, process.arch, predecessorTag),
@@ -331,11 +346,11 @@ try {
     "[Unit]\nConditionPathExists=!/etc/latex-renderer-ci-host.json\n",
     { mode: 0o644 },
   );
-  if (predecessor) {
+  if (predecessor || legacy) {
     const restartDropIn =
       "/run/systemd/system/latex-renderer-update-manager-restart-.service.d";
     await mkdir(restartDropIn, { recursive: true });
-    // v1.7.2 also schedules a controller-only restart after it saves success.
+    // Historical controllers also schedule a controller-only restart after apply.
     await copyFile(
       join(activationDropIn, "90-ci-explicit-activation.conf"),
       join(restartDropIn, "90-ci-explicit-activation.conf"),
@@ -344,6 +359,62 @@ try {
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (predecessor) await seedPredecessorSettings();
   await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
+  const { UpdaterSlots, updaterEnvelope } = await import(
+    pathToFileURL(join(candidate, "deploy/scripts/updater-slots.mjs"))
+  );
+  const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
+  let previousRelease = baseline;
+  if (historical) {
+    const bootstrap =
+      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs";
+    try {
+      await lstat(bootstrap);
+      throw new Error("Historical baseline already has the bootstrap");
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+
+    const call = await installedController();
+    if (
+      (await waitForInstalledController(call)).installed?.version !==
+      baseline.version
+    )
+      throw new Error("Historical controller is not serving the baseline");
+    // The historical helper runs the public checks in a transient service.
+    const helperDropIn = "/run/systemd/system/run-.service.d";
+    const caDropIn = join(helperDropIn, "90-ci-system-ca.conf");
+    await mkdir(helperDropIn, { recursive: true });
+    await writeFile(caDropIn, "[Service]\nEnvironment=NODE_USE_SYSTEM_CA=1\n", {
+      mode: 0o644,
+      flag: "wx",
+    });
+    try {
+      run("/usr/bin/systemctl", ["daemon-reload"]);
+      await requireAppliedOperation({
+        call,
+        release: historical,
+        timeoutMs: 35 * 60_000,
+      });
+    } finally {
+      await rm(caDropIn);
+      run("/usr/bin/systemctl", ["daemon-reload"]);
+    }
+    await lstat(bootstrap);
+    await retryCiMutation(() =>
+      run("/usr/local/bin/node", [bootstrap, "activate"], {
+        stdio: ["ignore", "inherit", "pipe"],
+        encoding: "utf8",
+      }),
+    );
+    const { state: selection } = await verifySelectedUpdater(slots, historical);
+    verifyControllerIdentity(
+      await waitForInstalledController(await installedController()),
+      historical,
+      selection.current,
+      { legacy: true },
+    );
+    previousRelease = historical;
+  }
   // A published transition driver can stop dedicated ingress without restoring
   // it for its public checks. Keep the external listener for that historical
   // hop, then exercise the exact v1.7.2 setup output against the candidate.
@@ -355,21 +426,8 @@ try {
   const baselineRoot = predecessor
     ? await realpath("/opt/latex-renderer/current")
     : null;
-  const { UpdaterSlots, updaterEnvelope } = await import(
-    pathToFileURL(join(candidate, "deploy/scripts/updater-slots.mjs"))
-  );
-  const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
-  const runningUpdater = async (release) => {
-    const state = await slots.state();
-    const updater = await slots.verify(state.current);
-    if (
-      updater.envelope.version !== release.version ||
-      updater.envelope.commit !== release.commit ||
-      state.pending
-    )
-      throw new Error("Installed baseline Updater was not established");
-    return updater;
-  };
+  const runningUpdater = async (release) =>
+    (await verifySelectedUpdater(slots, release)).updater;
   const updaterHelper = (updater) =>
     import(
       pathToFileURL(
@@ -569,10 +627,15 @@ try {
     pathToFileURL(join(candidate, "deploy/scripts/update-recovery.mjs"))
   );
   const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
+  const fromLegacyController = (release) =>
+    release.version === historical?.version;
   let firstRecovery;
   const checkRecovery = async (release, databaseBefore) => {
     if ((await readFile(sentinel, "utf8")) !== data)
       throw new Error("Storage was not preserved");
+    // v1.3.4 did not create full recovery points. The later installed
+    // controller and predecessor cases still require an actual snapshot.
+    if (fromLegacyController(release)) return;
     const options = { root, recovery, release, databaseBefore, data, run };
     const { recovered, retained } = await verifyUpdateRecoveryPoint(options);
     if (fixture && release === baseline) {
@@ -585,7 +648,6 @@ try {
     }
     await rm(recovered, { recursive: true, force: true });
   };
-  let previousRelease = baseline;
   const candidateRelease = { version: tag.slice(1), tag, commit };
   const verifyRetainedProxyContent = async () => {
     const { zipFiles } = await import(
@@ -634,18 +696,21 @@ try {
   };
   const apply = async (release, source, pins) => {
     const databaseBefore = readRecoveryDatabase(undefined, fixture?.job.id);
-    if (predecessor) {
-      const applyInstalled = () => applyWithInstalledController({
+    const legacyController = fromLegacyController(previousRelease);
+    const applyInstalled = () =>
+      applyWithInstalledController({
         slots,
         run,
         from: { ...previousRelease, tag: `v${previousRelease.version}` },
         release: { ...release, ...pins },
-        historicalHop: source === intermediate?.source,
+        historicalHop: legacyController || source === intermediate?.source,
+        legacy: legacyController,
         receiptTransition:
           release.version === candidateManifest.version &&
           candidateManifest.minimumApplicationVersion !== undefined &&
           previousRelease.version === candidateManifest.buildReceiptTransitionVersion,
       });
+    if (predecessor) {
       const proxy = managedIngress ?? predecessorHost.proxy;
       if (managedIngress !== null) {
         await assertRetainedManagedIngress(managedIngress);
@@ -709,6 +774,8 @@ try {
         { predecessorVersion: baseline.version, releaseVersion: release.version },
       );
       await verifyRetainedProxyContent();
+    } else if (legacy) {
+      await applyInstalled();
     } else {
       await deploy(source, release, false, candidateDeployer);
     }
@@ -727,7 +794,7 @@ try {
       },
     );
     await verifyCompactController();
-    await checkRecovery(baseline, databaseBefore);
+    await checkRecovery(previousRelease, databaseBefore);
     if (fixture)
       await verifyPredecessorFixture(
         fixture,
@@ -738,7 +805,7 @@ try {
       "activate",
     ]);
     const transitionUpdater = await runningUpdater(intermediate);
-    if (predecessor) {
+    if (predecessor || legacy) {
       verifyControllerIdentity(
         await waitForInstalledController(await installedController()),
         { ...intermediate, tag: transitionTag },
@@ -1399,7 +1466,7 @@ try {
       sourceRef: validationSourceRef ?? `refs/tags/${tag}`,
       baselineTag,
       installedBaselineUpdater: useInstalledUpdater,
-      installedControllerApply: predecessor,
+      installedControllerApply: predecessor || legacy,
       transitionTag,
       predecessorRestored: predecessor,
       compactOriginUpdate: compactOrigin,

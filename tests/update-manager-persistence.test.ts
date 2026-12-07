@@ -176,6 +176,7 @@ async function managerFixture() {
     "/run/latex-renderer/update-manager.sock",
   );
   vi.stubEnv("LISTEN_FDS", "0");
+  vi.stubEnv("UPDATE_DEPLOY_USER", "nobody");
   const clearIntervals = () =>
     intervals.splice(0).forEach((interval) => clearInterval(interval));
   const start = async () => {
@@ -553,6 +554,10 @@ it("keeps the candidate controller read-only until bootstrap commits activation"
     expect(await f.request("policy", automatic)).toEqual({ status: 200, body: automatic });
     const committed = await f.disk();
     f.hasPendingActivation.mockResolvedValue(true);
+    vi.stubEnv("UPDATE_DEPLOY_USER", "");
+    await expect(f.start()).rejects.toThrow("/etc/latex-renderer/update-manager.env");
+    expect(await f.disk()).toEqual(committed);
+    vi.stubEnv("UPDATE_DEPLOY_USER", "nobody");
     await f.start();
     expect(await f.request("state")).toMatchObject({ status: 200, body: committed });
     for (const [route, body] of [["policy", notify], ["refresh", {}], ["rollback", {}]] as const) {

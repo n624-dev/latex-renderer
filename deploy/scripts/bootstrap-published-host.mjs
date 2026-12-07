@@ -48,6 +48,10 @@ try {
     release.source,
     manifest.packageManager,
     identity,
+    undefined,
+    {
+      artifact: join(stage, `latex-renderer-server-${release.version}.tar.gz`),
+    },
   );
   await helper.deploySealedAssembly(assembly, stage, release, manifest, true);
 } finally {

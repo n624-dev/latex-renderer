@@ -16,3 +16,12 @@ export function collectReleasePublications(options: {
   uid?: number;
   now?: number;
 }): Promise<number>;
+export function verifyPublishedRelease(
+  target: string,
+  releaseId: string,
+): Promise<void>;
+export function assertRollbackPublication(
+  target: string,
+  releaseId: string,
+  uid?: number,
+): Promise<void>;

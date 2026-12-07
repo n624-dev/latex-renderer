@@ -285,6 +285,9 @@ describe("production hardening", () => {
     expect(deploy).toContain(
       "--filter @latex-renderer/public-web exec wrangler deploy",
     );
+    expect(deploy).toContain(
+      '--assets "$public_asset_root/apps/public-web/dist"',
+    );
     expect(deploy).not.toContain(
       "--filter @latex-renderer/public-web run deploy",
     );
@@ -426,7 +429,7 @@ describe("production hardening", () => {
       verify = read("deploy/scripts/verify-public-client-assets.mjs");
     expect(deploy).toContain("verify-public-client-assets.mjs");
     expect(deploy).toContain(
-      "apps/public-web/dist/downloads/client/manifest.json",
+      'local_manifest_path="$source_root/client-dist/manifest.json"',
     );
     expect(verify).toContain(
       "published manifest does not match the local release manifest",

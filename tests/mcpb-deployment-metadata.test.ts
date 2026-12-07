@@ -37,7 +37,7 @@ describe("MCPB deployment metadata", () => {
       'local_mcpb_manifest_path="$published_root/client-dist/mcpb.json"',
     );
     expect(deploy).toContain(
-      'local_mcpb_manifest_path="$build_root/apps/public-web/dist/downloads/mcpb/mcpb.json"',
+      'local_mcpb_manifest_path="$source_root/client-dist/mcpb.json"',
     );
   });
 

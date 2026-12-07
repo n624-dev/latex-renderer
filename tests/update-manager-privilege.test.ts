@@ -100,7 +100,7 @@ describe("application updater privilege boundary", () => {
     const helper = read("deploy/scripts/update-manager-helper.mjs");
     const section = helper.slice(
       helper.indexOf("async function prepareTrustedSource("),
-      helper.indexOf("async function ensureBuildSource("),
+      helper.indexOf("async function assertDeploymentIdentity("),
     );
     const copy = section.indexOf(
       "await copyRootReleaseBundle(bundle, trustedBundle)",
@@ -112,7 +112,7 @@ describe("application updater privilege boundary", () => {
       section.indexOf("await hashFile(trustedBundle, release.size)"),
     ).toBeGreaterThan(copy);
     expect(
-      section.indexOf("await verifyAndExtractTrustedBundle("),
+      section.indexOf("return verifyAndExtractTrustedBundle("),
     ).toBeGreaterThan(copy);
     const probe = read("deploy/ci/restricted-release-extraction.mjs");
     expect(probe).toContain("await copyRootReleaseBundle(bundle, trusted)");
@@ -166,17 +166,13 @@ describe("application updater privilege boundary", () => {
       "libarchive-tools",
     );
   });
-  it("keeps nested normal and bootstrap builds on their operation-local frozen store", () => {
-    for (const file of [
-      "deploy/scripts/update-manager.mjs",
-      "deploy/scripts/update-manager-helper.mjs",
-    ]) {
-      const script = read(file);
-      expect(script).toContain('CI: "true"');
-      expect(script).toContain("PNPM_CONFIG_STORE_DIR: pnpmStore");
-      expect(script).toContain('PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "error"');
-      expect(script).toContain('PNPM_CONFIG_FROZEN_LOCKFILE: "true"');
-    }
+  it("keeps update builds on the isolated service's frozen store", () => {
+    const worker = read("deploy/scripts/release-build-worker.mjs");
+    expect(worker).toContain('CI: "true"');
+    expect(worker).toContain("PNPM_CONFIG_STORE_DIR:");
+    expect(worker).toContain('PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "error"');
+    expect(worker).toContain('PNPM_CONFIG_FROZEN_LOCKFILE: "true"');
+    expect(read("deploy/scripts/update-manager.mjs")).not.toContain("corepack");
   });
   it("keeps the controller non-root and limits its privileged IPC to one helper", () => {
     const manager = read("deploy/scripts/update-manager.mjs");
@@ -272,9 +268,11 @@ describe("application updater privilege boundary", () => {
     const helper = read("deploy/scripts/update-manager-helper.mjs");
     const assembly = read("deploy/scripts/release-assembly.mjs");
     expect(helper).toContain("assembleBuildArtifacts");
-    expect(helper).toContain("verifiedSource: prepared.source");
-    expect(helper).toContain("buildSource,");
-    expect(helper).toContain("await sealControlTree(assembly, 0)");
+    expect(helper).toContain(
+      "verifiedSource: source",
+    );
+    expect(helper).toContain("buildSource: output");
+    expect(helper).toContain("await sealControlTree(assembly, 0, runBuild)");
     expect(assembly).toContain("--include=/apps/*/dist/***");
     expect(assembly).toContain("--include=/packages/*/dist/***");
     expect(assembly).toContain("Build output symlink escapes the release");

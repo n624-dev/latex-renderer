@@ -16,13 +16,20 @@ import {
   writeFile,
 } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   publishRelease,
   collectReleasePublications,
+  assertRollbackPublication,
+  verifyPublishedRelease,
 } from "../deploy/scripts/release-publication.mjs";
+import {
+  assertTrustedBuild,
+  recordTrustedBuild,
+} from "../deploy/scripts/release-assembly.mjs";
 
 import { githubCliEnvironment } from "../deploy/scripts/github-cli-environment.mjs";
 
@@ -99,7 +106,7 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 async function fixture() {
-  const root = await mkdtemp(join(process.cwd(), ".publication-fixture-"));
+  const root = await mkdtemp(join(tmpdir(), "publication-fixture-"));
   roots.push(root);
   const source = join(root, "source"),
     releasesRoot = join(root, "releases"),
@@ -168,7 +175,11 @@ async function verifiedFixture() {
   const identity = { schemaVersion: 1, version: fixtureVersion, commit };
   await writeFile(
     join(f.source, ".latex-renderer-release.json"),
-    JSON.stringify({ ...identity, repository: "n624-dev/latex-renderer" }),
+    JSON.stringify({
+      ...identity,
+      tag: `v${fixtureVersion}`,
+      repository: "n624-dev/latex-renderer",
+    }),
   );
   await writeFile(
     join(f.source, ".latex-renderer-updater.json"),
@@ -193,6 +204,69 @@ async function verifiedFixture() {
 describe.skipIf(process.platform !== "linux")(
   "atomic release publication",
   () => {
+    it("offers rollback only for publications with the matching build receipt", async () => {
+      const f = await verifiedFixture();
+      await publishRelease(f);
+      const target = join(f.releasesRoot, f.releaseId);
+      const uid = process.getuid?.();
+      await expect(
+        assertRollbackPublication(target, f.releaseId, uid),
+      ).rejects.toThrow("lacks a build receipt");
+      const built = await verifiedFixture();
+      await recordTrustedBuild(built.source, {
+        archiveSha256: "a".repeat(64),
+        buildOutputTreeSha256: "b".repeat(64),
+        signerSha256: null,
+      });
+      await publishRelease(built);
+      await expect(
+        assertRollbackPublication(
+          join(built.releasesRoot, built.releaseId),
+          built.releaseId,
+          uid,
+        ),
+      ).resolves.toBeUndefined();
+    });
+    it("binds the private build to its source and checks installed bytes before reuse", async () => {
+      const f = await verifiedFixture();
+      await expect(assertTrustedBuild(f.source, f.releaseId)).rejects.toThrow(
+        "lacks a build receipt",
+      );
+      const proof = {
+        archiveSha256: "a".repeat(64),
+        buildOutputTreeSha256: "b".repeat(64),
+        signerSha256: null,
+      };
+      await recordTrustedBuild(f.source, proof);
+      await assertTrustedBuild(f.source, f.releaseId);
+      await expect(
+        assertTrustedBuild(f.source, `v${fixtureVersion}-bbbbbbbbbbbb`),
+      ).rejects.toThrow("does not match the release source");
+      await expect(recordTrustedBuild(f.source, proof)).rejects.toMatchObject({
+        code: "EEXIST",
+      });
+      const manifestPath = join(f.source, ".latex-renderer-release.json");
+      const manifest = await readFile(manifestPath, "utf8");
+      await writeFile(manifestPath, `${manifest}\n`);
+      await expect(assertTrustedBuild(f.source, f.releaseId)).rejects.toThrow(
+        "does not match the release source",
+      );
+      await writeFile(manifestPath, manifest);
+      await publishRelease({ ...f, copy });
+      const installed = join(f.releasesRoot, f.releaseId);
+      await assertTrustedBuild(installed, f.releaseId);
+      await verifyPublishedRelease(installed, f.releaseId);
+      await writeFile(
+        join(installed, "client-dist", "signed.mcpb"),
+        "changed archive bytes",
+      );
+      await expect(assertTrustedBuild(installed, f.releaseId)).rejects.toThrow(
+        "recorded build tree",
+      );
+      await expect(
+        verifyPublishedRelease(installed, f.releaseId),
+      ).rejects.toThrow("contents differ from the recorded build");
+    });
     it("rejects shared copied inodes before changing source permissions", async () => {
       const f = await fixture(),
         file = join(f.source, "package.json"),

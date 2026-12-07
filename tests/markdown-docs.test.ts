@@ -91,7 +91,7 @@ describe("Markdown public documentation", () => {
     expect(selfHosting?.html).toContain("bootstrap-published-host.mjs");
     expect(selfHosting?.html).toContain("/opt/latex-renderer/updater");
     expect(reference?.html).toContain("bootstrap-update-manager-transition.sh");
-    expect(reference?.html).toContain("bootstrap-build");
+    expect(reference?.html).toContain("専用 UID");
     expect(reference?.html).toContain("GitHub トークンを渡しません");
     expect(selfHosting?.html).toContain("--bundle");
     expect(selfHosting?.html).not.toContain(

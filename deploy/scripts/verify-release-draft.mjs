@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isMainModule } from "./is-main-module.mjs";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
-import { validReleaseVersion } from "./release-version.mjs";
+import { releaseBuildPolicy } from "./release-build-policy.mjs";
+import { isReleaseCandidate, validReleaseVersion } from "./release-version.mjs";
 
 const repository = "n624-dev/latex-renderer";
 const hostname = "github.com";
@@ -83,9 +84,22 @@ function tagCommit(api, tag) {
   return object.sha;
 }
 
+function readServerManifest(artifact, version) {
+  const top = `latex-renderer-server-${version}`;
+  const result = spawnSync(
+    "tar",
+    ["-xOzf", artifact, `${top}/.latex-renderer-release.json`],
+    { encoding: "utf8", timeout: 120_000, maxBuffer: 128 * 1024 },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0)
+    throw new Error("Unable to read the server release manifest");
+  return JSON.parse(result.stdout);
+}
+
 export async function verifyReleaseDraft(
   tag,
-  { gh = runGh, report = console.log } = {},
+  { gh = runGh, report = console.log, readManifest = readServerManifest } = {},
 ) {
   if (!tag?.startsWith("v"))
     throw new Error("Expected a vX.Y.Z or vX.Y.Z-rc.N tag");
@@ -119,7 +133,7 @@ export async function verifyReleaseDraft(
   let draft;
   const draftIdentity = () => {
     draft = JSON.parse(
-      release("view", ["--json", "id,tagName,isDraft,assets"]),
+      release("view", ["--json", "id,tagName,isDraft,assets,body"]),
     );
     if (draft.tagName !== tag || draft.isDraft !== true)
       throw new Error(`Expected a draft tagged ${tag}`);
@@ -210,6 +224,34 @@ export async function verifyReleaseDraft(
             "The draft or its assets changed. Verify again before publishing.",
           );
       });
+      if (passed && !isReleaseCandidate(version)) {
+        await check("Stable rollout notes", async () => {
+          const metadata = await readManifest(
+            join(downloads, assets[0]),
+            version,
+          );
+          if (
+            metadata.version !== version ||
+            metadata.tag !== tag ||
+            metadata.commit !== commit
+          )
+            throw new Error(
+              "Server manifest does not match the verified draft",
+            );
+          const { requiredTransition } = releaseBuildPolicy(metadata);
+          if (requiredTransition) {
+            const prerequisite = `Apply v${requiredTransition} first and wait for its Updater to activate before applying ${tag}.`;
+            if (
+              !draft.body
+                ?.split(/\r?\n/)
+                .some((line) => line.trim() === prerequisite)
+            )
+              throw new Error(
+                `Missing prerequisite in draft notes: ${prerequisite}`,
+              );
+          }
+        });
+      }
     } catch (error) {
       passed = false;
       report(`FAIL ${stage}: ${error.message}`);

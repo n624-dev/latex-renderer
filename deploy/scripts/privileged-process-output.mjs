@@ -1,3 +1,5 @@
+export const applyPreparationExitCode = 75;
+
 // Losing diagnostics is not permission to terminate only the sudo client of
 // an independent mutating service. Always drain both pipes and await closure.
 export async function waitPrivilegedProcess(child, append) {

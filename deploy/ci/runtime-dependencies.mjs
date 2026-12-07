@@ -44,7 +44,7 @@ export async function verifyRuntimeAssembly({
   const copy = join(stage, "runtime-rehydrate");
   run("/usr/bin/rsync", ["-a", `${assembly}/`, `${copy}/`]);
   run("/usr/bin/chown", ["-R", `${identity.uid}:${identity.gid}`, copy]);
-  const tooling = join(stage, "bootstrap-build/.update-tooling"),
+  const tooling = join(copy, ".ci-tooling"),
     pnpm = join(tooling, "bin/pnpm");
   const options = {
     cwd: copy,
@@ -59,6 +59,16 @@ export async function verifyRuntimeAssembly({
     },
   };
   const before = await readFile(join(copy, "pnpm-lock.yaml"));
+  run(
+    "/usr/bin/mkdir",
+    ["-p", join(tooling, "bin"), join(tooling, "home")],
+    options,
+  );
+  run(
+    "/usr/local/bin/corepack",
+    ["enable", "--install-directory", join(tooling, "bin"), "pnpm"],
+    options,
+  );
   for (const args of [
     ["install", "--frozen-lockfile"],
     ["build:production-services"],

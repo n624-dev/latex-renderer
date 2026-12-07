@@ -316,7 +316,7 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
       ...options,
     });
   // The signed release is extracted and built before selecting a current slot.
-  // Building uses the invoking non-root account, just as in the Updater.
+  // The build uses a transient identity, just as in the Updater.
   await secureDirectory(root, 0o755);
   await secureDirectory(join(root, "update-staging"), 0o711);
   await secureDirectory(join(root, "releases"), 0o755);
@@ -409,7 +409,10 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
       manifest.packageManager,
       identity,
       lock.fd,
-      { quiet },
+      {
+        quiet,
+        artifact: join(work, `latex-renderer-server-${release.version}.tar.gz`),
+      },
     );
     const { publishRelease } = await import(
       pathToFileURL(script("release-publication.mjs")).href

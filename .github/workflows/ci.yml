@@ -81,7 +81,9 @@ jobs:
       - name: Build native services and client
         run: pnpm --filter '!@latex-renderer/public-web' --filter '!@latex-renderer/gateway-worker' -r build && pnpm build:client
       - name: Native API, SQLite, setup, update and recovery regression tests
-        run: pnpm test
+        run: |
+          git cat-file -e "refs/tags/v1.7.2^{commit}"
+          pnpm test
       - name: Verify isolated registry metadata and fixture cleanup
         env:
           CI_BASE_INDEX_PROBE: "1"
@@ -170,7 +172,9 @@ jobs:
       - name: Check documentation
         run: node deploy/ci/measure-phase.mjs docs -- pnpm check:docs
       - name: Run regression and integration tests
-        run: node deploy/ci/measure-phase.mjs test -- pnpm test
+        run: |
+          git fetch --depth=1 origin refs/tags/v1.7.2:refs/tags/v1.7.2
+          node deploy/ci/measure-phase.mjs test -- pnpm test
       - name: Verify isolated registry metadata and fixture cleanup
         env:
           CI_BASE_INDEX_PROBE: "1"

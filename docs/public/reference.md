@@ -100,7 +100,7 @@ since: "v1.0.0"
 > sudo sh deploy/scripts/bootstrap-update-manager-transition.sh "$VERSION"
 > ```
 >
-> このスクリプトは root 側で同じ Immutable Release を再取得して digest・tag/commit・Sigstore bundle・archive 上限・metadata を再検証し（`gh` は root 所有かつ group/other 書込不可の `/usr/local/bin/gh` または `/usr/bin/gh` のみ許可）、root 所有 `verified`・非 root `bootstrap-build`（専用 Corepack shim の固定 pnpm を使用）・root 所有 `assembly` ツリーに分離してビルドします。共有 mutation lock 取得後にのみ旧 manager を止め、失敗時は旧 manager を再開します。成功後は以下で `User=latex-renderer-update` と各サービスの `active` を確認し、以降は通常の Web / Admin CLI 更新を使ってください。
+> このスクリプトは root 側で同じ Immutable Release を再取得して digest・tag/commit・Sigstore bundle・archive 上限・metadata を再検証し（`gh` は root 所有かつ group/other 書込不可の `/usr/local/bin/gh` または `/usr/bin/gh` のみ許可）、ビルドごとの専用 UID と固定 pnpm を使用します。アーカイブとビルド結果の digest を、root 所有 `assembly` に取り込んだ内容と照合します。共有 mutation lock 取得後にのみ旧 manager を止め、失敗時は旧 manager を再開します。成功後は以下で `User=latex-renderer-update` と各サービスの `active` を確認し、以降は通常の Web / Admin CLI 更新を使ってください。
 > Web や API に sudo 権限や GitHub トークンを渡しません。
 >
 > ```bash

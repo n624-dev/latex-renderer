@@ -128,10 +128,12 @@ rename and parent-directory sync. A sync failure drains in-flight work and
 prevents publication. Interrupted copies remain private and are checked or
 reclaimed on retry. Existing immutable releases are never rewritten.
 
-The unprivileged controller validates derived build outputs directly. The root
-helper still independently verifies the signed archive, creates a private
-assembly and accepts only the allowed derived output directories from the
-build user. Controls and dependency-selection policy come from verified source.
+The controller downloads the release and checks its metadata. The root helper
+independently verifies the signed archive and launches the build in a transient
+service with its own UID and private workspace. The service records the archive
+digest and the digest of the complete output tree. The helper compares both to
+the verified archive and sealed copy before preparing any host changes. The
+publisher checks the final sealed tree again before making it available.
 
 `deploy/runtime-dependencies.json` selects the transitive production dependencies
 of every workspace, installed optional/peer dependencies, and explicitly retained
@@ -147,8 +149,8 @@ Update-time installs use one package worker, four concurrent network requests,
 one lifecycle child and a 256 MiB JavaScript heap setting. This heap setting is
 not a total process memory limit and applies only to installation. Production
 workspace builds run one workspace at a time; client compilation and application
-services do not inherit the installation heap setting. The controller, bootstrap
-helper and deployment/recovery shell use the same step-local settings.
+services do not inherit the installation heap setting. The helper and
+deployment/recovery shell use the same step-local settings.
 
 Cloudflare deployment verifies the prepared MCPB signature and distribution
 hashes before service cutover, prepares static assets from that distribution,
@@ -164,9 +166,9 @@ and restore and decrypted-backup checks are unchanged.
 
 Release CI verifies the reduced assembly, runtime tool resolution and an actual
 non-root frozen install plus production/client rebuild from a writable copy.
-This reduces publication work, not the required backups, provenance checks,
-render validation or recovery checks. A host updating through an older Updater
-uses that Updater's assembly behavior until the new independent slot activates.
+The update checks also cover backups, archive provenance, rendering and recovery.
+Older Updaters must activate a new independent slot before applying a release
+that requires the build receipt.
 
 ## Normal application update
 
@@ -290,6 +292,61 @@ application manifest/DB format is not the bootstrap contract. There is no URL
 override, Draft flag or verification-disable option. Downloads are temporary;
 interrupted bootstrap downloads are collected under the shared lock on activation or
 the next bootstrap mutation. Upgrade requires 4 GiB free for its bounded peak.
+
+On split-manager hosts that predate `bootstrap-v1`, including `v1.3.3`, use the
+installed Update Manager to apply published `v1.3.4` explicitly and wait for its
+Updater activation. Confirm `v1.3.4` is running with `status` above. This installs
+the bootstrap through the historical controller and helper.
+
+### Application rollout
+
+`v1.7.3` is the transition release. The installed Updater applies it in the
+existing deployment format and automatically activates the new slot after the
+application update succeeds. Hosts using automatic updates receive it when it
+becomes Latest. Hosts using notifications can apply it through the normal Web or
+CLI update command. The deployment checks that `/etc/latex-renderer/update-manager.env`
+selects an existing non-root `UPDATE_DEPLOY_USER` with the deployment credentials
+and a different UID from `latex-renderer-update`.
+
+Beginning with `v1.7.4`, the release requires a build receipt. Hosts that missed
+the transition must explicitly apply `v1.7.3`, wait for its Updater to activate,
+and then apply the requested release. Older Updaters reject the new manifest
+before entering deployment recovery. They may report a metadata mismatch. The
+release notes for the receipt release should name `v1.7.3` as the prerequisite.
+
+Publish `v1.7.3` as Latest first and allow automatic installations to pick it up
+before publishing `v1.7.4` as Latest. The hosted predecessor gate reads
+`buildReceiptTransitionVersion` from both the signed manifest and the bundled
+`deploy/release-policy.json`. The builder writes `minimumSourceVersion` to the
+manifest for the transition release and its RCs, and
+`minimumApplicationVersion` for later releases. Both values come from
+`minimumSourceVersion` in the bundled policy.
+
+The predecessor gate uses the installed controller's `/v1/apply` endpoint and
+waits for the nominated Updater slot to activate before the second apply.
+Receipt-format candidates require the immutable `v1.7.3` server asset for that
+first hop. The transition deployment driver accepts the receipt-free assembly
+from the older helper and calls `--check-deployment-account` before the
+deployment can nominate the new slot.
+
+If a previous attempt reported a missing build receipt, review the pending
+point with the recovery `status` command and verify the active release, migration
+state and service health. Acknowledge the exact point only after determining
+that data restoration is unnecessary. Keep its protection if restoration is
+needed. See [update recovery points](update-recovery.md#failure-inspection-and-recovery).
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+```
+
+For a configured MCPB signer, set `MCPB_SIGNING_CERT_FILE` and
+`MCPB_SIGNING_KEY_FILE` in `/etc/latex-renderer/update-manager.env`. Use absolute
+paths to root-owned files and mode `0600` for the key. The helper signs and
+verifies the publisher certificate after importing the isolated build.
+Compatible code rollback requires a verified publication with a build receipt.
+A transition publication created by an older helper requires
+[full recovery](update-recovery.md#failure-inspection-and-recovery).
 
 ### RC8 / RC9 cleanup dependency
 
@@ -557,8 +614,8 @@ workflow, branch ref and exact commit before the shared E2E imports any artifact
 code. Production/release verification still requires the release workflow and
 tag; branch-validation proofs are not a release publication authority.
 
-Both E2E workflows require separate disposable runners for the legacy
-`v1.3.4-rc.5` transition and the already-installed bootstrap in `v1.3.5-rc.1`.
+Both E2E workflows require separate disposable runners for the historical
+`v1.3.3` to `v1.3.4` transition and the installed bootstrap in `v1.3.5-rc.1`.
 They also run native ARM64 from `v1.5.0-rc.1`. The installed and ARM64 cases
 verify the baseline slot and frozen bootstrap before applying the candidate;
 the release upload waits for all three cases. A new baseline is an explicit

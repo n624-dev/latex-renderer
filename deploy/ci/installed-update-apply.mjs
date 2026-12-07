@@ -281,12 +281,28 @@ export async function requireAppliedOperation({
   );
 }
 
-export function verifyControllerIdentity(state, release, slotId) {
+export async function verifySelectedUpdater(slots, release) {
+  const state = await slots.state();
+  assert.equal(state.pending, null);
+  const updater = await slots.verify(state.current);
+  assert.equal(updater.envelope.version, release.version);
+  assert.equal(updater.envelope.commit, release.commit);
+  return { state, updater };
+}
+
+export function verifyControllerIdentity(
+  state,
+  release,
+  slotId,
+  { legacy = false } = {},
+) {
   assert.equal(state.installed?.version, release.version);
   assert.equal(
     state.installed?.releaseId,
     `${release.tag}-${release.commit.slice(0, 12)}`,
   );
+  // The v1.3.4 controller predates Updater status in /v1/state.
+  if (legacy) return;
   assert.equal(state.updater?.status, "ready");
   assert.equal(state.updater.selectedSlotId, slotId);
   assert.equal(state.updater.running?.slotId, slotId);
@@ -301,14 +317,16 @@ export async function applyWithInstalledController({
   release,
   receiptTransition = false,
   historicalHop = false,
+  legacy = false,
 }) {
-  const before = await slots.state();
+  const { state: before } = await verifySelectedUpdater(slots, from);
   await withReleaseFixture(release, run, historicalHop, async (fixture) => {
     const call = await installedController();
     verifyControllerIdentity(
       await waitForInstalledController(call),
       from,
       before.current,
+      { legacy },
     );
     const { operation, state: committed } = await requireAppliedOperation({
       call,
@@ -332,9 +350,11 @@ export async function applyWithInstalledController({
     const { envelope } = await slots.verify(after.candidate);
     assert.equal(envelope.version, release.version);
     assert.equal(envelope.commit, release.commit);
-    assert.equal(operation.expectedUpdater?.slotId, after.candidate);
-    assert.equal(operation.expectedUpdater?.version, release.version);
-    assert.equal(operation.expectedUpdater?.commit, release.commit);
+    if (!legacy) {
+      assert.equal(operation.expectedUpdater?.slotId, after.candidate);
+      assert.equal(operation.expectedUpdater?.version, release.version);
+      assert.equal(operation.expectedUpdater?.commit, release.commit);
+    }
     const current = await realpath("/opt/latex-renderer/current");
     assert.equal(
       current,

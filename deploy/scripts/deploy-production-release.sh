@@ -70,16 +70,20 @@ if [ ! -d "$build_root" ]; then
   echo "Deployment build root does not exist: $build_root" >&2
   exit 66
 fi
-if [ "$parent_mutation_lock" = application-update ]; then
-  if [ "$build_root" = "$source_root" ]; then
-    echo "Application Update Manager must use a separate non-root build tree" >&2
+if [ "$parent_mutation_lock" = application-update ] && [ "$build_root" = "$source_root" ]; then
+  echo "Application Update Manager must use a separate non-root build tree" >&2
+  exit 78
+fi
+public_asset_root=$source_root
+if [ "$build_root" != "$source_root" ]; then
+  if ! build_format=$(/usr/local/bin/node "$source_root/deploy/scripts/release-assembly.mjs" \
+    --deployment-build-format "$source_root" "$release_id"); then
+    echo "Follow the Updater transition instructions in docs/independent-updater.md. Review any pending recovery point before retrying." >&2
     exit 78
   fi
-  if ! /usr/local/bin/node \
-    "$source_root/deploy/scripts/release-assembly.mjs" \
-    --assert-sealed-control-tree "$source_root"; then
-    echo "Application Update Manager control tree is not sealed" >&2
-    exit 78
+  if [ "$build_format" = transition ]; then
+    /usr/local/bin/node "$source_root/deploy/scripts/update-manager-helper.mjs" --check-deployment-account
+    public_asset_root=$build_root
   fi
 fi
 temporary_root=
@@ -601,7 +605,9 @@ if [ "$deployment_mode" = cloudflare ]; then
   deployment_checkpoint public-worker-deployment
   systemctl is-active --quiet cloudflared
   run_deployment_pnpm --filter @latex-renderer/gateway-worker exec wrangler deploy --config "$gateway_runtime_config"
-  run_deployment_pnpm --filter @latex-renderer/public-web exec wrangler deploy
+  run_deployment_pnpm --filter @latex-renderer/public-web exec wrangler deploy \
+    --config "$source_root/apps/public-web/wrangler.jsonc" \
+    --assets "$public_asset_root/apps/public-web/dist"
   run_deployment_pnpm exec node "$source_root/deploy/scripts/sync-public-worker-routes.mjs" --apply
 fi
 
@@ -614,8 +620,8 @@ if [ "$deployment_mode" = standalone ]; then
   local_manifest_path="$published_root/client-dist/manifest.json"
   local_mcpb_manifest_path="$published_root/client-dist/mcpb.json"
 else
-  local_manifest_path="$build_root/apps/public-web/dist/downloads/client/manifest.json"
-  local_mcpb_manifest_path="$build_root/apps/public-web/dist/downloads/mcpb/mcpb.json"
+  local_manifest_path="$source_root/client-dist/manifest.json"
+  local_mcpb_manifest_path="$source_root/client-dist/mcpb.json"
 fi
 archive_path="$temporary_root/client-archive.zip"
 deployment_checkpoint client-archive-verification

@@ -14,7 +14,7 @@ const receiptCutover = [1, 7, 3].join(".");
 export function updateBaselineTag(variant, architecture, predecessorTag) {
   // Numeric pieces keep release promotion from rewriting historical identities.
   const tags = {
-    legacy: `v${[1, 3, 4].join(".")}-rc.5`,
+    legacy: `v${[1, 3, 3].join(".")}`,
     installed: `v${[1, 3, 5].join(".")}-rc.1`,
     "native-arm64": `v${[1, 5, 0].join(".")}-rc.1`,
     "previous-stable": `v${[1, 5, 7].join(".")}`,
@@ -131,7 +131,7 @@ export function updateTransitionTag(variant, baselineTag, manifest, policy) {
     );
 
   return receiptRequired &&
-    usesInstalledBaselineUpdater(variant) &&
+    (variant === "legacy" || usesInstalledBaselineUpdater(variant)) &&
     compareReleaseVersions(baselineVersion, transition) < 0
     ? `v${transition}`
     : null;

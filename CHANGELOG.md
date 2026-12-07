@@ -13,6 +13,10 @@
 - Admin Web, CLI, and API status warn when the reverse proxy still uses Renderer forwarding. Re-run the server setup ingress step for setup-managed configurations, or merge the documented Gateway routes into an operator-owned proxy.
 - Receive project-signed security advisories for TeX images. New installations default to Weekly image updates with security updates enabled; existing installations keep their settings. When an affected image cannot be replaced, rendering continues on the working Runtime with a persistent warning and automatic retries. Returning to v1.7.2 is a recovery from the pre-upgrade point and pauses advisory protection; see the update recovery guide.
 
+## 1.7.3-rc.1
+
+- Install the next Updater slot as part of the normal application update. The new Updater builds future releases from the verified archive and preserves configured MCPB signing.
+
 ## 1.7.2 - 2026-11-27
 
 - Edit LaTeX projects in the browser with automatic compilation, shared drafts, revision history, and an editor available in 18 languages.

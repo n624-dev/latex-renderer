@@ -20,7 +20,13 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acquireMutationLockForPath } from "./mutation-lock.mjs";
 import { isMainModule } from "./is-main-module.mjs";
-import { assertSealedControlTree } from "./release-assembly.mjs";
+import {
+  assertSealedControlTree,
+  assertTrustedBuild,
+  readTrustedBuildReceipt,
+} from "./release-assembly.mjs";
+import { buildReceiptName } from "./release-build-digest.mjs";
+import { releaseBuildPolicy } from "./release-build-policy.mjs";
 import { DurableFileBatch } from "./durable-file-batch.mjs";
 
 const marker = ".host-prepare-source-complete";
@@ -28,6 +34,7 @@ const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
 const hashPattern = /^[a-f0-9]{64}$/;
 const deploymentDriver = "deploy/scripts/deploy-production-release.sh";
 const derived = (relative) =>
+  relative === buildReceiptName ||
   /^(?:node_modules|client-dist)(?:\/|$)/.test(relative) ||
   /^(?:apps|packages)\/[^/]+\/(?:dist|node_modules)(?:\/|$)/.test(relative);
 const excluded = (relative) =>
@@ -268,14 +275,75 @@ async function sourceIdentity(source, releaseId, fullHash) {
   // This is not a signature verifier. Only the already verified, sealed
   // assembly reaches the root CLI. Include metadata and all non-derived files,
   // not just a claimed version/commit. Rebuilt ZIP/CMS bytes need not match.
+  if (manifest.buildReceiptTransitionVersion !== undefined)
+    releaseBuildPolicy(manifest);
   return {
     canonicalDriver: driver,
+    buildReceipt:
+      manifest.minimumApplicationVersion !== undefined ||
+      (await exists(join(source, buildReceiptName)))
+        ? await assertTrustedBuild(source, releaseId)
+        : null,
     sourceHash: await tree(source, {
       sourceExclusions: true,
       controlOnly: true,
       canonicalDriver: driver,
     }),
   };
+}
+
+function validReceipt(receipt, releaseId) {
+  return (
+    receipt?.format === 1 &&
+    receipt.releaseId === releaseId &&
+    typeof receipt.sourceHash === "string" &&
+    hashPattern.test(receipt.sourceHash) &&
+    typeof receipt.treeHash === "string" &&
+    hashPattern.test(receipt.treeHash)
+  );
+}
+
+async function readPublicationReceipt(target, releaseId, uid) {
+  const path = join(target, marker);
+  const info = await lstat(path);
+  if (
+    !info.isFile() ||
+    info.uid !== uid ||
+    info.nlink !== 1 ||
+    info.size < 1 ||
+    info.size > 4096 ||
+    info.mode & 0o022
+  )
+    throw new Error("Invalid release publication receipt");
+  const receipt = JSON.parse(await readFile(path, "utf8"));
+  if (!validReceipt(receipt, releaseId))
+    throw new Error("Invalid release publication receipt");
+  return receipt;
+}
+
+// The controller can read publication metadata. The helper hashes the complete
+// tree under the mutation lock before restoring it.
+export async function assertRollbackPublication(target, releaseId, uid = 0) {
+  await directory(target, uid);
+  await readTrustedBuildReceipt(target, releaseId);
+  await readPublicationReceipt(target, releaseId, uid);
+  const updater = JSON.parse(
+    await readFile(join(target, ".latex-renderer-updater.json"), "utf8"),
+  );
+  if (updater.schemaVersion !== 1)
+    throw new Error("Legacy Updater rollback requires explicit host recovery");
+}
+
+export async function verifyPublishedRelease(target, releaseId) {
+  const uid = process.getuid();
+  const { gid } = await directory(target, uid);
+  const receipt = await readPublicationReceipt(target, releaseId, uid);
+  if (
+    (await tree(target, { verifyOwnership: true, uid, gid })) !== receipt.treeHash
+  )
+    throw new Error(
+      "Published release contents differ from the recorded build",
+    );
 }
 
 // The caller holds the host mutation lock (or initial-install serialization).
@@ -364,7 +432,7 @@ async function publishLocked({
   const journalPath = join(journalRoot, `${releaseId}.json`);
   const next = `${journalPath}.next`;
   const expectedHash = await tree(source, { sourceExclusions: true });
-  const { sourceHash, canonicalDriver } = await sourceIdentity(
+  const { sourceHash, canonicalDriver, buildReceipt } = await sourceIdentity(
     source,
     releaseId,
     expectedHash,
@@ -398,6 +466,16 @@ async function publishLocked({
   const current = await exists(target);
   if (current) {
     await directory(target, uid);
+    if (buildReceipt) {
+      const installedBuild = await assertTrustedBuild(target, releaseId);
+      if (
+        installedBuild.archiveSha256 !== buildReceipt.archiveSha256 ||
+        installedBuild.signerSha256 !== buildReceipt.signerSha256
+      )
+        throw new Error(
+          "Existing publication uses a different release archive or MCPB signer",
+        );
+    }
     const complete = await exists(join(target, marker));
     if (
       !complete?.isFile() ||
@@ -432,12 +510,7 @@ async function publishLocked({
     }
     if (complete.size) {
       const m = JSON.parse(await readFile(join(target, marker), "utf8"));
-      if (
-        m.format !== 1 ||
-        m.releaseId !== releaseId ||
-        m.sourceHash !== sourceHash ||
-        !hashPattern.test(m.treeHash ?? "")
-      )
+      if (!validReceipt(m, releaseId) || m.sourceHash !== sourceHash)
         throw new Error("Existing immutable release identity differs");
       installedHash = m.treeHash;
     }

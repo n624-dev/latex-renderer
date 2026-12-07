@@ -11,6 +11,7 @@ import {
   pinnedReleaseFixture,
   requireAppliedOperation,
   verifyControllerIdentity,
+  verifySelectedUpdater,
 } from "../deploy/ci/installed-update-apply.mjs";
 import {
   fixtureFetch,
@@ -46,7 +47,7 @@ it("passes system CA trust and the pinned transport to the historical helper", a
     new URL("../deploy/ci/update-e2e.mjs", import.meta.url),
     "utf8",
   );
-  expect(driver).toContain("historicalHop: source === intermediate?.source");
+  expect(driver).toContain("historicalHop: legacyController || source === intermediate?.source");
 });
 
 it.each(["failed", "succeeded"])(
@@ -234,4 +235,26 @@ it("rejects the previous Updater even when the expected application is installed
   expect(() => verifyControllerIdentity(state, release, slot)).not.toThrow();
   state.updater.running.version = "1.7.3";
   expect(() => verifyControllerIdentity(state, release, slot)).toThrow();
+});
+
+
+it("checks the signed v1.3.4 slot and uses its installed controller for the next hop", async () => {
+  const historical = { version: "1.3.4", tag: "v1.3.4", commit: "a".repeat(40) };
+  const current = "d".repeat(64);
+  const updater = { envelope: { ...historical } };
+  const slots = {
+    state: () => Promise.resolve({ current, pending: null }),
+    verify: vi.fn(() => Promise.resolve(updater)),
+  };
+  await expect(verifySelectedUpdater(slots, historical)).resolves.toMatchObject({ updater });
+  expect(slots.verify).toHaveBeenCalledWith(current);
+  updater.envelope.version = "1.3.3";
+  await expect(verifySelectedUpdater(slots, historical)).rejects.toThrow();
+  updater.envelope.version = historical.version;
+  updater.envelope.commit = "b".repeat(40);
+  await expect(verifySelectedUpdater(slots, historical)).rejects.toThrow();
+
+  const driver = await readFile("deploy/ci/update-e2e.mjs", "utf8");
+  expect(driver).toMatch(/await verifySelectedUpdater\(slots, historical\)[\s\S]*previousRelease = historical/);
+  expect(driver).toMatch(/const applyInstalled = \(\) =>\s*applyWithInstalledController\([\s\S]*else if \(legacy\) \{\s*await applyInstalled\(\)/);
 });

@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
   "minimumSourceVersion": "1.1.0",
+  "buildReceiptTransitionVersion": "1.7.3",
   "rollbackCompatible": false
 }

@@ -36,7 +36,9 @@ function fixture(tag = "v2.3.4-rc.1") {
       )
       .join(""),
   );
+  const prerequisite = `Apply v1.7.3 first and wait for its Updater to activate before applying ${tag}.`;
   const draft = {
+    body: `${prerequisite}\n\nRelease changelog`,
     id: "release-id",
     tagName: tag,
     isDraft: true,
@@ -50,6 +52,7 @@ function fixture(tag = "v2.3.4-rc.1") {
     denied: false,
     attestationFailure: "",
     replaceAfterDownload: false,
+    editNotesAfterDownload: false,
   };
   const gh = vi.fn((args: string[], work: string): string => {
     const [command, action] = args;
@@ -67,6 +70,7 @@ function fixture(tag = "v2.3.4-rc.1") {
         throw new Error("Missing download directory");
       for (const [name, bytes] of contents)
         writeFileSync(join(dir, name), bytes);
+      if (settings.editNotesAfterDownload) draft.body = "Final changelog";
       if (settings.replaceAfterDownload) {
         const first = draft.assets[0];
         ok(first);
@@ -99,10 +103,19 @@ function fixture(tag = "v2.3.4-rc.1") {
     assets,
     contents,
     draft,
+    prerequisite,
     settings,
     gh,
     report,
-    verify: () => verifyReleaseDraft(tag, { gh, report }),
+    verify: () => verifyReleaseDraft(tag, {
+      gh,
+      report,
+      readManifest: () => ({
+        version, tag, commit,
+        minimumApplicationVersion: "1.1.0",
+        buildReceiptTransitionVersion: "1.7.3",
+      }),
+    }),
   };
 }
 
@@ -174,6 +187,18 @@ describe("draft release verification", () => {
       expect(existsSync(work)).toBe(false);
     },
   );
+
+  it("rejects stable notes when the final edit removes the verified prerequisite", async () => {
+    const f = fixture("v1.7.4");
+    f.settings.editNotesAfterDownload = true;
+    await expect(f.verify()).resolves.toBe(false);
+    expect(f.report).toHaveBeenCalledWith(
+      `FAIL Stable rollout notes: Missing prerequisite in draft notes: ${f.prerequisite}`,
+    );
+    f.settings.editNotesAfterDownload = false;
+    f.draft.body = `Final changelog\n\n${f.prerequisite}`;
+    await expect(f.verify()).resolves.toBe(true);
+  });
 
   it("reports missing, unexpected and duplicate assets before downloading", async () => {
     const f = fixture();

@@ -71,6 +71,7 @@ export async function applyWithPredecessorProxy(
 }
 
 const sourceId = `source_${"0".repeat(32)}`;
+const firstGatewayRoutesVersion = `${[1, 7, 3].join(".")}-rc.1`;
 // Both the transition and subsequent releases carry this v1.7.3 route set.
 // The retained proxy remains the original predecessor's on each hop.
 const gatewayRouteProbes = [
@@ -112,7 +113,7 @@ export async function verifyPredecessorProxyRoutes(
   const before = gatewayLocations(predecessorProxy);
   const after = gatewayLocations(releaseProxy);
   const expectedRoutes = (version) =>
-    compareReleaseVersions(version, "1.7.3-rc.1") >= 0
+    compareReleaseVersions(version, firstGatewayRoutesVersion) >= 0
       ? gatewayRouteProbes
       : [];
   const expectedBefore = expectedRoutes(predecessorVersion);

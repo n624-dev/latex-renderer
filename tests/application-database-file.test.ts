@@ -251,6 +251,9 @@ it.each([
         return { fd: 3, release: () => events.push("common-release") };
       },
       assertSealedControlTree: () => events.push("sealed"),
+      assertTrustedBuild: (_assembly: string, releaseId: string) => {
+        expect(releaseId).toBe("v9.8.7-aaaaaaaaaaaa");
+      },
       acquireMutationLockForPath: (path: string) => {
         expect(path).toBe("/sealed-staging/initial-install.lock");
         events.push("lock");

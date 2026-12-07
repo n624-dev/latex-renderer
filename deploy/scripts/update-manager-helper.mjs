@@ -13,10 +13,11 @@ import { isMainModule } from "./is-main-module.mjs";
  * a root process alive or choose an arbitrary command/path.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { withHostRecovery } from "./update-recovery-host.mjs";
 import { githubJson as readGitHubJson } from "./github-json.mjs";
+import { applyPreparationExitCode } from "./privileged-process-output.mjs";
 import {
   chmod,
   copyFile,
@@ -26,6 +27,7 @@ import {
   open,
   readFile,
   readlink,
+  realpath,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -42,6 +44,8 @@ import {
   assembleBuildArtifacts,
   assertContainedSymlinks,
   assertSealedControlTree,
+  assertTrustedBuild,
+  recordTrustedBuild,
 } from "./release-assembly.mjs";
 import { validateReleaseArchive } from "./release-archive.mjs";
 import {
@@ -50,11 +54,28 @@ import {
 } from "./release-extraction.mjs";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
 import { githubCliEnvironment } from "./github-cli-environment.mjs";
-import { updateBuildEnvironment } from "./update-build-environment.mjs";
+import { buildFileDigest, buildTreeDigest } from "./release-build-digest.mjs";
+import {
+  collectBuildWorkspaces,
+  writeBuildCredentials,
+} from "./release-build-host.mjs";
+import {
+  assertApplicationUpdatePath,
+  releaseBuildPolicy,
+} from "./release-build-policy.mjs";
+import {
+  configuredMcpbSigner,
+  signReleaseMcpb,
+} from "./release-mcpb-signing.mjs";
 import { validatedReleaseRendererFingerprint } from "./runtime-image-identity.mjs";
+import {
+  assertRollbackPublication,
+  verifyPublishedRelease,
+} from "./release-publication.mjs";
 import { acquireMutationLockForPath } from "./mutation-lock.mjs";
 import {
   acquireInheritedMutationLock,
+  acquireInheritedMutationLockForPath,
   withInheritedMutationLock,
 } from "./inherited-mutation-lock.mjs";
 import {
@@ -125,6 +146,12 @@ const bootstrapControlFiles = [
   "deploy/scripts/update-recovery-host.mjs",
   "deploy/scripts/ingress-was-active.mjs",
   "deploy/scripts/release-assembly.mjs",
+  "deploy/scripts/release-build-digest.mjs",
+  "deploy/scripts/release-build-host.mjs",
+  "deploy/scripts/updater-host-settings.mjs",
+  "deploy/scripts/release-build-policy.mjs",
+  "deploy/scripts/release-build-worker.mjs",
+  "deploy/scripts/release-mcpb-signing.mjs",
   "deploy/scripts/release-archive.mjs",
   "deploy/scripts/release-attestation.mjs",
   "deploy/scripts/runtime-image-identity.mjs",
@@ -529,8 +556,6 @@ export async function verifyExtractedRelease(release, source) {
     manifest?.repository !== repository ||
     manifest?.schemaVersion !== 1 ||
     typeof manifest?.rollbackCompatible !== "boolean" ||
-    typeof manifest?.minimumSourceVersion !== "string" ||
-    !/^\d+\.\d+\.\d+$/.test(manifest.minimumSourceVersion) ||
     manifest?.requiredNodeMajor !== 24 ||
     !(manifest.supportedNodeMajors === undefined
       ? Number(process.versions.node.split(".")[0]) === 24
@@ -546,6 +571,7 @@ export async function verifyExtractedRelease(release, source) {
     throw new Error("Privileged release metadata does not match GitHub");
   }
   assertValidatedCandidateTag(manifest.validatedCandidateTag, release.version);
+  releaseBuildPolicy(manifest);
   return manifest;
 }
 
@@ -593,7 +619,7 @@ async function verifyAndExtractTrustedBundle(
   await runLogged(extraction.command, extraction.args);
   const source = join(verified, topLevel);
   const manifest = await verifyExtractedRelease(release, source);
-  return { release, source, manifest };
+  return { release, source, manifest, artifact: trustedBundle };
 }
 
 async function prepareTrustedSource(request, rootStage) {
@@ -608,29 +634,27 @@ async function prepareTrustedSource(request, rootStage) {
   await copyRootReleaseBundle(bundle, trustedBundle);
   if ((await hashFile(trustedBundle, release.size)) !== release.digest)
     throw new Error("Root-owned release bundle digest does not match GitHub");
-  return {
-    ...(await verifyAndExtractTrustedBundle(release, trustedBundle, rootStage)),
-    controllerStage,
-  };
+  return verifyAndExtractTrustedBundle(release, trustedBundle, rootStage);
 }
 
-async function ensureBuildSource(stage, version) {
-  const stageInfo = await lstat(stage);
-  if (!stageInfo.isDirectory())
-    throw new Error("Update staging entry is not a directory");
-  const buildSource = directChild(stage, "build");
-  const info = await lstat(buildSource);
-  if (!info.isDirectory()) throw new Error("Build source is not a directory");
-  const packagePath = join(buildSource, "package.json");
-  if (!(await lstat(packagePath)).isFile())
-    throw new Error("Build source package metadata is not a regular file");
-  const packageJson = JSON.parse(await readFile(packagePath, "utf8"));
-  if (packageJson?.version !== version)
-    throw new Error("Build source package version does not match release");
-  return buildSource;
+async function assertDeploymentIdentity({ deployUser, uid, gid }) {
+  const message =
+    "Set UPDATE_DEPLOY_USER in /etc/latex-renderer/update-manager.env to an existing non-root account separate from the Update Manager and with the deployment credentials";
+  if (![uid, gid].every((id) => /^[1-9]\d*$/.test(id)))
+    throw new Error(message);
+  // The controller account is created locally by the host installer.
+  const passwd = await readFile("/etc/passwd", "utf8");
+  const controllerUid = /^latex-renderer-update:[^:]*:(\d+):/m.exec(
+    passwd,
+  )?.[1];
+  if (
+    deployUser === "latex-renderer-update" ||
+    Number(uid) === Number(controllerUid)
+  )
+    throw new Error(message);
 }
 
-async function deploymentIdentity() {
+async function deploymentIdentity({ required = false } = {}) {
   let deployUser = process.env.UPDATE_DEPLOY_USER;
   if (!deployUser) {
     try {
@@ -638,21 +662,32 @@ async function deploymentIdentity() {
         "/etc/latex-renderer/update-manager.env",
         "utf8",
       );
-      deployUser = /^UPDATE_DEPLOY_USER=([^\n]+)$/m.exec(environment)?.[1];
+      deployUser = parseEnv(environment).UPDATE_DEPLOY_USER;
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
     }
   }
   // On a fresh host prepare-host has not written update-manager.env yet.
   // Match its sudo caller fallback instead of silently changing runner -> ubuntu.
-  deployUser ??= process.env.SUDO_USER ?? "ubuntu";
-  if (deployUser === "root" || !/^[a-z_][a-z0-9_-]{0,31}$/.test(deployUser))
-    throw new Error("UPDATE_DEPLOY_USER must be a valid non-root account");
-  const uid = (await runCapture("id", ["-u", deployUser])).trim();
-  const gid = (await runCapture("id", ["-g", deployUser])).trim();
-  if (!/^[1-9]\d*$/.test(uid) || !/^[1-9]\d*$/.test(gid))
-    throw new Error("UPDATE_DEPLOY_USER identity is invalid");
-  return { deployUser, uid, gid };
+  if (!required) deployUser ??= process.env.SUDO_USER ?? "ubuntu";
+  const message =
+    "Set UPDATE_DEPLOY_USER in /etc/latex-renderer/update-manager.env to an existing non-root account separate from the Update Manager and with the deployment credentials";
+  if (
+    !deployUser ||
+    deployUser === "root" ||
+    !/^[a-z_][a-z0-9_-]{0,31}$/.test(deployUser)
+  )
+    throw new Error(message);
+  const [uid, gid] = await Promise.all(
+    ["-u", "-g"].map(async (flag) =>
+      (await runCapture("id", [flag, deployUser])).trim(),
+    ),
+  ).catch((cause) => {
+    throw new Error(message, { cause });
+  });
+  const identity = { deployUser, uid, gid };
+  await assertDeploymentIdentity(identity);
+  return identity;
 }
 
 export async function buildBootstrapRelease(
@@ -661,106 +696,107 @@ export async function buildBootstrapRelease(
   packageManager,
   identity,
   mutationLockFd,
-  { quiet = false } = {},
+  { artifact, quiet = false, requiresMcpbSigner = false, managed = false } = {},
 ) {
-  const runBuild = (command, args, options) =>
-    runLogged(command, args, { ...options, quiet });
-  const buildSource = join(rootStage, "bootstrap-build");
-  await mkdir(buildSource, { mode: 0o700 });
-  await runBuild("rsync", ["-a", `${source}/`, `${buildSource}/`]);
-  const toolingRoot = join(buildSource, ".update-tooling");
-  const toolingHome = join(toolingRoot, "home");
-  const corepackHome = join(toolingRoot, "corepack");
-  const pnpmStore = join(toolingRoot, "store");
-  const pnpmBin = join(toolingRoot, "bin");
-  for (const directory of [toolingHome, corepackHome, pnpmStore, pnpmBin])
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-  await runBuild("chown", [
-    "-R",
-    `${identity.uid}:${identity.gid}`,
-    buildSource,
-  ]);
-  await runBuild("chown", [`0:${identity.gid}`, rootStage]);
-  await chmod(rootStage, 0o710);
-
-  const expectedPnpmVersion = packageManager.slice("pnpm@".length);
-  if (!/^\d+\.\d+\.\d+$/.test(expectedPnpmVersion))
-    throw new Error("Release package manager version is invalid");
-  const corepack = "/usr/local/bin/corepack";
-  const deployEnvironment = {
-    PATH: `${pnpmBin}:/usr/local/bin:/usr/bin:/bin`,
-    HOME: toolingHome,
-    USER: identity.deployUser,
-    LOGNAME: identity.deployUser,
-    COREPACK_HOME: corepackHome,
-    XDG_CACHE_HOME: join(toolingRoot, "cache"),
-    XDG_DATA_HOME: join(toolingRoot, "data"),
-    NPM_CONFIG_CACHE: join(toolingRoot, "npm-cache"),
-    PNPM_HOME: pnpmBin,
-    CI: "true",
-    PNPM_CONFIG_STORE_DIR: pnpmStore,
-    PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "error",
-    PNPM_CONFIG_FROZEN_LOCKFILE: "true",
-  };
-  const userOptions = {
-    cwd: buildSource,
-    env: deployEnvironment,
-    uid: Number(identity.uid),
-    gid: Number(identity.gid),
-    mutationLockFd,
-  };
-  await runBuild(
-    corepack,
-    ["enable", "--install-directory", pnpmBin, "pnpm"],
-    userOptions,
+  await assertDeploymentIdentity(identity);
+  const signer = await configuredMcpbSigner(requiresMcpbSigner, { managed });
+  const manifestPath = ".latex-renderer-release.json";
+  const manifest = JSON.parse(
+    await readFile(join(source, manifestPath), "utf8"),
   );
-  const pnpmVersion = (
-    await runCapture(join(pnpmBin, "pnpm"), ["--version"], userOptions)
-  ).trim();
-  if (pnpmVersion !== expectedPnpmVersion)
+  const version = validReleaseVersion(manifest.version);
+  if (manifest.packageManager !== packageManager || !artifact)
     throw new Error(
-      `Corepack did not activate required pnpm version ${expectedPnpmVersion}`,
+      "Release build requires the verified archive and package manager",
     );
-  await runBuild(
-    corepack,
-    [
-      packageManager,
-      "--dir",
-      buildSource,
-      "install",
-      "--frozen-lockfile",
-      "--store-dir",
-      pnpmStore,
-    ],
-    {
-      ...userOptions,
-      env: updateBuildEnvironment(deployEnvironment, "install"),
-    },
+  const runBuild = (command, args) =>
+    runLogged(command, args, { quiet, mutationLockFd });
+  const input = join(rootStage, "build-input");
+  const archive = join(input, "source.tar.gz");
+  await mkdir(input, { mode: 0o755 });
+  await copyFile(artifact, archive);
+  await chmod(archive, 0o644);
+  const archiveSha256 = await buildFileDigest(archive);
+  for (const file of [
+    "release-build-worker.mjs",
+    "release-build-digest.mjs",
+    "update-build-environment.mjs",
+  ]) {
+    await copyFile(join(helperRoot, "deploy/scripts", file), join(input, file));
+    await chmod(join(input, file), 0o644);
+  }
+  await chmod(input, 0o755);
+  await chmod(rootStage, 0o711);
+
+  const credentials = await writeBuildCredentials(input, managed);
+  const unit = `lr-build-${randomUUID().replaceAll("-", "").slice(0, 22)}`;
+  const privateState = join("/var/lib/private", unit);
+  // Initial setup and managed updates share this lock until output import.
+  const lock = await acquireInheritedMutationLockForPath(
+    join(privilegedStagingRoot, "release-build.lock"),
   );
-  for (const script of ["build:production-services", "build:client"])
-    await runBuild(corepack, [packageManager, "--dir", buildSource, script], {
-      ...userOptions,
-      env: updateBuildEnvironment(deployEnvironment, script),
+  const run = (...args) =>
+    runCapture("/usr/bin/systemctl", args, { mutationLockFd: lock.fd });
+  try {
+    await collectBuildWorkspaces({ run });
+    await runLogged(
+      "/usr/bin/systemd-run",
+      [
+        "--quiet",
+        "--wait",
+        "--pipe",
+        "--collect",
+        "--service-type=exec",
+        `--unit=${unit}`,
+        "--property=DynamicUser=yes",
+        `--property=StateDirectory=${unit}`,
+        "--property=StateDirectoryMode=0700",
+        "--property=ProtectSystem=strict",
+        "--property=ProtectHome=yes",
+        "--property=PrivateTmp=yes",
+        "--property=PrivateDevices=yes",
+        "--property=NoNewPrivileges=yes",
+        "--property=KillMode=control-group",
+        "--property=RuntimeMaxSec=90min",
+        ...credentials,
+        "/usr/local/bin/node",
+        join(input, "release-build-worker.mjs"),
+        archive,
+        version,
+        archiveSha256,
+      ],
+      { quiet, mutationLockFd: lock.fd },
+    );
+    const assembly = join(rootStage, "assembly");
+    const output = join(privateState, "build");
+    if (
+      !(await lstat(output)).isDirectory() ||
+      (await realpath(output)) !== output
+    )
+      throw new Error("Invalid isolated build output directory");
+    await mkdir(assembly, { mode: 0o700 });
+    await assembleBuildArtifacts({
+      verifiedSource: source,
+      buildSource: output,
+      assembly,
+      runCommand: runBuild,
     });
-
-  // Older signed deployment drivers expect the static-site distribution paths.
-  // Generate derived assets without rebuilding/re-signing clients or deploying Workers.
-  await runBuild(
-    "/usr/local/bin/node",
-    [join(buildSource, "apps/public-web/build.mjs")],
-    userOptions,
-  );
-
-  const assembly = join(rootStage, "assembly");
-  await mkdir(assembly, { mode: 0o700 });
-  await assembleBuildArtifacts({
-    verifiedSource: source,
-    buildSource,
-    assembly,
-    runCommand: runBuild,
-  });
-  await sealControlTree(assembly, 0, runBuild);
-  return assembly;
+    await sealControlTree(assembly, 0, runBuild);
+    const buildOutputTreeSha256 = await buildTreeDigest(assembly);
+    if (signer) await signReleaseMcpb(rootStage, assembly, version, signer);
+    await recordTrustedBuild(assembly, {
+      archiveSha256,
+      buildOutputTreeSha256,
+      signerSha256: signer?.fingerprint ?? null,
+    });
+    return assembly;
+  } finally {
+    try {
+      await collectBuildWorkspaces({ run, units: [unit] });
+    } finally {
+      await lock.release();
+    }
+  }
 }
 
 async function sealControlTree(root, groupId, runCommand = runLogged) {
@@ -865,36 +901,73 @@ async function createRootStage(prefix) {
   }
 }
 
-async function apply(request) {
-  if (compareVersions(request.version, (await installedRelease()).version) < 0)
+class ApplyPreparationError extends Error {
+  constructor(cause) {
+    super(
+      `Application update preparation failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
+  }
+}
+
+async function prepareApplicationUpdate(request, rootStage) {
+  const installed = await installedRelease();
+  if (compareVersions(request.version, installed.version) < 0)
     throw new Error(
       "Installing an older release requires a schema-compatible rollback or recovery from a verified pre-upgrade database and storage point",
     );
-  const rootStage = await createRootStage("privileged-");
+  const updater = JSON.parse(
+    await readFile(join(helperRoot, "package.json"), "utf8"),
+  );
+  if (
+    compareVersions(request.version, validReleaseVersion(updater.version)) < 0
+  )
+    throw new Error(
+      "Application update cannot replace the installed Updater with an older version",
+    );
+  const prepared = await prepareTrustedSource(request, rootStage);
+  assertApplicationUpdatePath(prepared.manifest, installed.version);
+  const assembly = await buildBootstrapRelease(
+    rootStage,
+    prepared.source,
+    prepared.manifest.packageManager,
+    await deploymentIdentity({ required: true }),
+    undefined,
+    {
+      artifact: prepared.artifact,
+      requiresMcpbSigner: request.requiresMcpbSigner === true,
+      managed: true,
+    },
+  );
+  return { ...prepared, assembly };
+}
+
+async function apply(request) {
+  let deploymentStarted = false;
   try {
-    const prepared = await prepareTrustedSource(request, rootStage);
-    const buildSource = await ensureBuildSource(
-      prepared.controllerStage,
-      prepared.release.version,
-    );
-    const assembly = join(rootStage, "assembly");
-    await mkdir(assembly, { mode: 0o700 });
-    await assembleBuildArtifacts({
-      verifiedSource: prepared.source,
-      buildSource,
-      assembly,
-      runCommand: (command, args) => runLogged(command, args),
-    });
-    await sealControlTree(assembly, 0);
-    const releaseId = await deploySealedAssembly(
-      assembly,
-      rootStage,
-      prepared.release,
-      prepared.manifest,
-    );
-    await writeOutput(`${JSON.stringify({ ok: true, releaseId })}\n`);
-  } finally {
-    await rm(rootStage, { recursive: true, force: true });
+    const rootStage = await createRootStage("privileged-");
+    try {
+      const { assembly, release, manifest } = await prepareApplicationUpdate(
+        request,
+        rootStage,
+      );
+      const releaseId = await deploySealedAssembly(
+        assembly,
+        rootStage,
+        release,
+        manifest,
+        false,
+        () => {
+          deploymentStarted = true;
+        },
+      );
+      await writeOutput(`${JSON.stringify({ ok: true, releaseId })}\n`);
+    } finally {
+      await rm(rootStage, { recursive: true, force: true });
+    }
+  } catch (error) {
+    if (!deploymentStarted) throw new ApplyPreparationError(error);
+    throw error;
   }
 }
 
@@ -927,8 +1000,11 @@ export async function deploySealedAssembly(
   release,
   manifest,
   initialInstall = false,
+  onDeploymentStart,
 ) {
   await assertSealedControlTree(assembly);
+  const releaseId = `v${release.version}-${manifest.commit.slice(0, 12)}`;
+  await assertTrustedBuild(assembly, releaseId);
   // install-host seals this parent root:root 0711. Initial installations need
   // their own serialization until the driver has created the DB. The normal
   // mutation lock must remain available to first-start Image Manager work.
@@ -944,7 +1020,7 @@ export async function deploySealedAssembly(
   if (importedLock) helperMutationLock = importedLock;
   try {
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
-    const releaseId = `v${release.version}-${manifest.commit.slice(0, 12)}`;
+    onDeploymentStart?.();
     if (initialInstall) {
       const identity = applicationDatabaseIdentity();
       await prepareInitialDeploymentDatabase(
@@ -1041,11 +1117,14 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
       }
     }
     if (
-      compareVersions(before.version, prepared.manifest.minimumSourceVersion) <
-      0
+      compareVersions(
+        before.version,
+        prepared.manifest.minimumApplicationVersion ??
+          prepared.manifest.minimumSourceVersion,
+      ) < 0
     )
       throw new Error(
-        `v${requestedVersion} requires at least v${prepared.manifest.minimumSourceVersion}`,
+        `v${requestedVersion} requires at least v${prepared.manifest.minimumApplicationVersion ?? prepared.manifest.minimumSourceVersion}`,
       );
     const identity = await deploymentIdentity();
     const assembly = await buildBootstrapRelease(
@@ -1053,6 +1132,8 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
       prepared.source,
       prepared.manifest.packageManager,
       identity,
+      undefined,
+      { artifact: prepared.artifact },
     );
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
     const releaseId = `v${release.version}-${prepared.manifest.commit.slice(0, 12)}`;
@@ -1118,15 +1199,10 @@ async function rollback(request) {
     throw new Error("Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).");
   const releaseId = validReleaseId(request.releaseId);
   const target = directChild(releaseRoot, releaseId);
-  const targetInfo = await lstat(target);
-  if (!targetInfo.isDirectory())
-    throw new Error("Rollback release is not a directory");
   await assertSealedControlTree(target);
-  const targetUpdater = JSON.parse(
-    await readFile(join(target, ".latex-renderer-updater.json"), "utf8"),
-  );
-  if (targetUpdater.schemaVersion !== 1)
-    throw new Error("Legacy Updater rollback requires explicit host recovery");
+  await assertRollbackPublication(target, releaseId);
+  const proof = await assertTrustedBuild(target, releaseId);
+  await verifyPublishedRelease(target, releaseId);
   const rootStage = await createRootStage("privileged-rollback-");
   try {
     const verified = join(rootStage, "verified");
@@ -1153,6 +1229,7 @@ async function rollback(request) {
       assembly,
       runCommand: (command, args) => runLogged(command, args),
     });
+    await recordTrustedBuild(assembly, proof, { replace: true });
     await sealControlTree(assembly, 0);
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
     await runLogged("systemctl", ["restart", "latex-renderer-backup.service"]);
@@ -1181,7 +1258,13 @@ async function scheduleManagerRestart() {
   await writeOutput('{"ok":true}\n');
 }
 
-if (isMainModule(import.meta.url)) {
+if (
+  isMainModule(import.meta.url) &&
+  process.argv.length === 3 &&
+  process.argv[2] === "--check-deployment-account"
+) {
+  await deploymentIdentity({ required: true });
+} else if (isMainModule(import.meta.url)) {
   const request = await readRequest();
   if (["apply", "rollback"].includes(request.verb))
     throw new Error(
@@ -1218,6 +1301,7 @@ if (isMainModule(import.meta.url)) {
         await apply({
           version: validReleaseVersion(request.version.replace(/^v/, "")),
           stage: request.stage,
+          requiresMcpbSigner: request.requiresMcpbSigner,
         });
         break;
       case "rollback-locked":
@@ -1229,6 +1313,10 @@ if (isMainModule(import.meta.url)) {
       default:
         throw new Error("Update helper verb is not allowed");
     }
+  } catch (error) {
+    if (!(error instanceof ApplyPreparationError)) throw error;
+    process.stderr.write(`${redact(error.message)}\n`);
+    process.exitCode = applyPreparationExitCode;
   } finally {
     await helperMutationLock?.release();
   }

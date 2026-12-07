@@ -1,0 +1,25 @@
+interface ReleasePolicy {
+  schemaVersion: 1;
+  buildReceiptTransitionVersion: string;
+  minimumSourceVersion: string;
+  rollbackCompatible: boolean;
+}
+export type ReleaseBuildManifest = {
+  version: string;
+  buildReceiptTransitionVersion?: string;
+  minimumSourceVersion?: string;
+  minimumApplicationVersion?: string;
+};
+export function releaseBuildFields(
+  policy: ReleasePolicy,
+  version: string,
+): Omit<ReleaseBuildManifest, "version">;
+export function releaseBuildPolicy(manifest: ReleaseBuildManifest): {
+  floor: string;
+  transition?: true;
+  requiredTransition?: string;
+};
+export function assertApplicationUpdatePath(
+  manifest: ReleaseBuildManifest,
+  installedVersion?: string,
+): void;
