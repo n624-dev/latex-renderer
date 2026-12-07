@@ -211,6 +211,7 @@ chown() { :; }`)
     securityDowngradePause?: DowngradePause;
     lastOperationId: string;
     securityCatalog?: { confirmedUntil: number | null; catalog: { advisories: unknown[] }; admittedAdvisoryIds?: string[] };
+    advisoryPublicationAbsentAt?: number;
   };
   const lastOperation = async () => JSON.parse(await readFile(
     join(stateRoot, "operations", `${(await state()).lastOperationId}.json`), "utf8",
