@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "renderer/**"
+      - "apps/renderer-worker/src/**"
       - "deploy/security/seccomp.json"
       - "deploy/scripts/*texlive*.sh"
       - "deploy/scripts/resolve-texlive-ci-snapshot.mjs"
@@ -31,6 +32,7 @@ on:
     branches: [main]
     paths:
       - "renderer/**"
+      - "apps/renderer-worker/src/**"
       - "deploy/security/seccomp.json"
       - "deploy/scripts/*texlive*.sh"
       - "deploy/scripts/resolve-texlive-ci-snapshot.mjs"
