@@ -30,6 +30,11 @@ export async function verifySetupBootRecovery(release, work, image) {
   const { renderServerIngressNginx } = await import(
     pathToFileURL(join(release, "packages/server-setup-core/src/index.mjs"))
   );
+  // Setup publishes the managed wrapper; its pid file is writable by the
+  // unprivileged configuration check, unlike nginx's default /run/nginx.pid.
+  const { wrapManagedIngressNginx } = await import(
+    pathToFileURL(join(release, "packages/server-setup-core/src/ingress-nginx.mjs"))
+  );
   const gid = Number(run("/usr/bin/id", ["-g", "latex-renderer"]).trim());
   const workerUid = Number(
     run("/usr/bin/id", ["-u", "latex-render-worker"]).trim(),
@@ -104,7 +109,7 @@ export async function verifySetupBootRecovery(release, work, image) {
     environment: serverSetupEnvironmentFile("initial", "", review, workerUid),
     certificate: await readFile(join(work, "cert.pem"), "utf8"),
     privateKey: await readFile(join(work, "key.pem"), "utf8"),
-    nginx: `events {}\nhttp {\n${renderServerIngressNginx(review.deployment.ingress)}\n}\n`,
+    nginx: wrapManagedIngressNginx(renderServerIngressNginx(review.deployment.ingress)),
     updateEnv: `UPDATE_DEPLOY_USER=${process.env.SUDO_USER}\n`,
   };
   const units = [
@@ -243,7 +248,7 @@ export async function verifySetupBootRecovery(release, work, image) {
         changed,
         workerUid,
       ),
-      nginx: `events {}\nhttp {\n${renderServerIngressNginx(changed.deployment.ingress)}\n}\n`,
+      nginx: wrapManagedIngressNginx(renderServerIngressNginx(changed.deployment.ingress)),
     };
     await store.saveJournal({
       ...journal,
@@ -255,9 +260,23 @@ export async function verifySetupBootRecovery(release, work, image) {
     });
     await store.replace(pending);
     systemctl("start", recovery);
-    assert.equal(await store.journal(), null);
+    // Boot restores the previous ingress files and queues the activation that
+    // health-checks real consumers. The consumers are inert here, so check the
+    // boot-time rollback and let the queued step finish before cleaning up.
+    assert.equal((await store.journal())?.phase, "restoring-activation");
     assert.deepEqual(await store.snapshotFiles(after), after);
     assert.deepEqual(await fingerprints(), before);
+    const finish = "latex-renderer-authentication-recovery-finish.service";
+    const queued = Date.now();
+    while (
+      ["activating", "active", "reloading"].includes(
+        systemctl("show", "--property=ActiveState", "--value", finish),
+      ) &&
+      Date.now() - queued < 120_000
+    )
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 1000));
+    assert.deepEqual(await store.snapshotFiles(after), after);
+    await store.clear();
     console.log(
       JSON.stringify({
         event: "ci.setup_boot_recovery.passed",
