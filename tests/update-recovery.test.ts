@@ -359,6 +359,7 @@ it("restores predecessor ingress, systemd configuration and active units, client
   );
   const proxyPath = join(root, "latex-renderer-ci.conf");
   const systemdPath = join(root, "systemd");
+  const runtimeSystemdPath = join(root, "runtime-systemd");
   const unitRoot = join(systemdPath, "system");
   const wants = join(unitRoot, "timers.target.wants");
   const timer = "latex-renderer-update-refresh.timer";
@@ -493,6 +494,21 @@ it("restores predecessor ingress, systemd configuration and active units, client
     managerRoot,
     proxyPath,
     systemdPath,
+    runtimeSystemdPath,
+  });
+  const recoveryUnit = "latex-renderer-authentication-recovery.service";
+  const mutationUnit = "latex-renderer-host-mutation.service";
+  await expect(
+    readFile(join(runtimeSystemdPath, mutationUnit), "utf8"),
+  ).resolves.toMatch(/^ExecStart=.*host-mutation-boot\.sh provision$/m);
+  await expect(
+    readFile(
+      join(runtimeSystemdPath, `${recoveryUnit}.d/30-host-mutation.conf`),
+      "utf8",
+    ),
+  ).resolves.toContain(`Requires=${mutationUnit}`);
+  await expect(lstat(join(unitRoot, mutationUnit))).rejects.toMatchObject({
+    code: "ENOENT",
   });
   expect(run).toHaveBeenCalledWith("/bin/sh", [
     join(baselineRoot, "deploy/scripts/install-n624-latex.sh"),

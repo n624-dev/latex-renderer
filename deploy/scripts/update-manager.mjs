@@ -24,6 +24,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setInterval } from "node:timers";
 import { acquireMutationLock } from "./mutation-lock.mjs";
+import { ensureHostMutationReady } from "./host-mutation-boot.mjs";
 import {
   applyPreparationExitCode,
   waitPrivilegedProcess,
@@ -170,7 +171,12 @@ await chmod(stagingRoot, 0o700);
 const statePath = join(stateRoot, "state.json");
 const operationsRoot = join(stateRoot, "operations");
 let activationPending = await hasPendingUpdaterActivation();
-if (activationPending) await checkDeploymentAccountForActivation();
+if (activationPending) {
+  await checkDeploymentAccountForActivation();
+  await ensureHostMutationReady(() =>
+    callPrivilegedHelper({ verb: "prepare-host-mutation" }, () => {}),
+  );
+}
 // A controller restart can see a rename that the old process could not sync.
 // Confirm the visible state and journal before serving it or recovering work.
 await syncDirectory(operationsRoot);
@@ -426,15 +432,16 @@ async function runPrivileged(operation, request) {
     request = { ...request, verb: `${request.verb}-locked`, lockProtocol: 2 };
     await operation.mutationLock.release();
   }
+  await callPrivilegedHelper(request, (value) => appendLog(operation, value));
+}
+
+async function callPrivilegedHelper(request, onOutput) {
   const child = spawn("/usr/bin/sudo", ["-n", "--", privilegedHelper], {
     stdio: ["pipe", "pipe", "pipe"],
   });
   child.stdin.on("error", () => {}); // A refused sudo/helper request is reported by close.
   child.stdin.end(`${JSON.stringify(request)}\n`);
-  const { code, stderr, logError } = await waitPrivilegedProcess(
-    child,
-    (value) => appendLog(operation, value),
-  );
+  const { code, stderr, logError } = await waitPrivilegedProcess(child, onOutput);
   if (code !== 0) {
     const detail = redact(stderr.trim());
     const error = new Error(
@@ -1064,7 +1071,14 @@ async function rollbackRelease(operation) {
   if (!(await rollbackTargetAvailable(releaseId)))
     throw new Error(fullRecoveryRequired);
   const current = await installedRelease();
-  operation.expectedUpdater = await readExpectedUpdater(target);
+  const updater = await updaterStatus();
+  if (
+    !updater.running ||
+    updater.pending ||
+    updater.running.slotId !== updater.selectedSlotId
+  )
+    throw new Error("Application rollback requires a ready Updater");
+  operation.expectedUpdater = updater.running;
   await saveOperation(operation);
   await runPrivileged(operation, {
     verb: "rollback",

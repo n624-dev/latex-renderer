@@ -1,0 +1,451 @@
+import { execFileSync } from "node:child_process";
+import { constants } from "node:fs";
+import {
+  lchown,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  realpath,
+} from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  acquireMutationLockOnHandle,
+  applicationRuntimeGroup,
+  checkRuntimeParent,
+  HOST_MUTATION_DIRECTORY,
+  HOST_SOCKET_DIRECTORY,
+  openHostMutationLockForPath,
+  sameInode,
+} from "./mutation-lock.mjs";
+import {
+  bindLockEntry,
+  openSocketDirectory,
+  optionalStat,
+  policyLayoutReady,
+  policyReady,
+  policyReadyContents,
+  policyRoot,
+  provisionHostMutationBoot,
+  verifyHostMutationLayout,
+  withHostMutationPolicyLock,
+} from "./host-mutation-boot.mjs";
+import {
+  findLegacyMutationHolder,
+  heldMutationIdentity,
+} from "./legacy-mutation-holder.mjs";
+import { UpdaterSlots, updaterEnvelope } from "./updater-slots.mjs";
+import { installUpdaterBootstrap } from "./install-updater-bootstrap.mjs";
+
+const bits = { bigint: true };
+const noFollow = constants.O_NOFOLLOW | constants.O_NONBLOCK;
+const source = dirname(fileURLToPath(import.meta.url));
+const updater = "latex-renderer-update";
+const unit = "latex-renderer-host-mutation.service";
+const bootstrapEntry = `/bin/sh ${policyRoot}/host-mutation-boot.sh`;
+const bootLauncher = `#!/bin/sh
+set -eu
+node=/usr/local/bin/node
+confirmed=/opt/latex-renderer/host-runtime/confirmed
+if [ -L "$confirmed" ]; then node="$confirmed/bin/node"; fi
+exec "$node" ${policyRoot}/host-mutation-boot.mjs "$@"
+`;
+const systemctl = (...args) =>
+  execFileSync("/usr/bin/systemctl", args, {
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+
+export function ensureUpdaterAccount(
+  gid,
+  {
+    lookup = () => {
+      try {
+        return execFileSync("/usr/bin/getent", ["passwd", updater], {
+          encoding: "utf8",
+          timeout: 5_000,
+        });
+      } catch (error) {
+        if (error.status === 2) return null;
+        throw error;
+      }
+    },
+    create,
+  } = {},
+) {
+  let passwd = lookup();
+  if (passwd === null && create) {
+    create();
+    passwd = lookup();
+  }
+  const [name, , uid, group, , home, shell] = (passwd ?? "").trim().split(":");
+  if (
+    name !== updater ||
+    !/^\d+$/.test(uid ?? "") ||
+    !Number.isSafeInteger(Number(uid)) ||
+    Number(uid) <= 0 ||
+    group !== String(gid) ||
+    home !== "/var/lib/latex-renderer/update-manager" ||
+    shell !== "/usr/sbin/nologin"
+  )
+    throw new Error("Prepared Updater account required");
+  return Number(uid);
+}
+
+export function createUpdaterAccount() {
+  return ensureUpdaterAccount(applicationRuntimeGroup(), {
+    create: () =>
+      execFileSync(
+        "/usr/sbin/useradd",
+        [
+          "--system",
+          "--gid",
+          "latex-renderer",
+          "--home-dir",
+          "/var/lib/latex-renderer/update-manager",
+          "--shell",
+          "/usr/sbin/nologin",
+          updater,
+        ],
+        { timeout: 10_000 },
+      ),
+  });
+}
+
+async function policyDirectory(directory, uid = 0) {
+  try {
+    await mkdir(directory, { mode: 0o755 });
+    const parent = await open(
+      dirname(directory),
+      constants.O_RDONLY | constants.O_DIRECTORY | noFollow,
+    );
+    try {
+      await parent.sync();
+    } finally {
+      await parent.close();
+    }
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const info = await lstat(directory);
+  if (
+    !info.isDirectory() ||
+    info.uid !== uid ||
+    info.mode & 0o022 ||
+    (await realpath(directory)) !== directory
+  )
+    throw new Error("Invalid host mutation policy directory");
+}
+
+const socketServices = [
+  "authentication-recovery",
+  "image-manager",
+  "update-manager",
+  "updater-recovery",
+];
+
+export async function stageHostMutationBoot(write) {
+  await write(
+    unit,
+    `[Unit]
+Description=Prepare LaTeX Renderer runtime coordination
+After=local-fs.target systemd-tmpfiles-setup.service
+RequiresMountsFor=/opt/latex-renderer/updater
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=${bootstrapEntry} provision
+`,
+  );
+  for (const name of [
+    ...socketServices,
+    "host-runtime-recovery",
+    "host-runtime-refresh",
+  ]) {
+    const service = socketServices.includes(name)
+      ? "[Service]\nRuntimeDirectory=\n"
+      : "";
+    const recovery =
+      name === "authentication-recovery"
+        ? `ExecStart=\nExecStart=${bootstrapEntry} auth\n`
+        : "";
+
+    // Host Runtime recovery already orders itself before Authentication and
+    // Updater recovery, so they share the provider without a dependency cycle.
+    await write(
+      `latex-renderer-${name}.service.d/30-host-mutation.conf`,
+      `[Unit]\nRequires=${unit}\nAfter=${unit}\n${service}${recovery}`,
+    );
+  }
+  // Predecessor applications queue this transient unit themselves.
+  await write(
+    "latex-renderer-authentication-recovery-finish.service.d/30-host-mutation.conf",
+    `[Service]\nExecStart=\nExecStart=${bootstrapEntry} finish\n`,
+  );
+}
+
+export async function acquireRootControllerMutationLock() {
+  const directory = await lstat(HOST_SOCKET_DIRECTORY, bits);
+  if (
+    !directory.isDirectory() ||
+    directory.uid !== 0n ||
+    directory.mode & 0o022n
+  )
+    throw new Error("Root-controller mutation directory must be root managed");
+  const path = join(HOST_SOCKET_DIRECTORY, "mutation.lock");
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_CREAT | noFollow,
+    0o440,
+  );
+  try {
+    const info = await handle.stat(bits);
+    if (
+      !info.isFile() ||
+      info.uid !== 0n ||
+      info.nlink !== 1n ||
+      !sameInode(info, await lstat(path, bits))
+    )
+      throw new Error("Invalid root-controller mutation lock");
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+  return acquireMutationLockOnHandle(handle);
+}
+
+export async function adoptLegacyMutationLock({
+  directory,
+  socketDirectory,
+  rootUid,
+  gid,
+  updaterUid,
+  getHolder,
+  bind,
+}) {
+  await checkRuntimeParent(directory, rootUid);
+  const socket = await openSocketDirectory(socketDirectory, {
+    rootUid,
+    gid,
+    updaterUid,
+  });
+  const path = join(socketDirectory, "mutation.lock");
+  let mounted = false;
+  try {
+    // Seal the source name before matching it to an independently identified
+    // live holder. No path-derived identity can authorize adoption.
+    await socket.handle.chown(rootUid, gid);
+    await socket.handle.chmod(0o750);
+
+    const handle = await open(path, constants.O_RDONLY | noFollow);
+    try {
+      const info = await handle.stat(bits);
+      const holder = await getHolder();
+      if (
+        !info.isFile() ||
+        info.nlink !== 1n ||
+        ![rootUid, updaterUid].some((uid) => BigInt(uid) === info.uid) ||
+        !holder ||
+        !sameInode(info, holder) ||
+        !sameInode(info, await lstat(path, bits))
+      )
+        throw new Error(
+          "Legacy mutation lock differs from its live descriptor",
+        );
+
+      await policyDirectory(directory, rootUid);
+      const protectedDirectory = await open(
+        directory,
+        constants.O_RDONLY | constants.O_DIRECTORY | noFollow,
+      );
+      try {
+        const parent = await protectedDirectory.stat(bits);
+        if (parent.uid !== BigInt(rootUid) || parent.mode & 0o022n)
+          throw new Error("Invalid protected mutation directory");
+        await protectedDirectory.chown(rootUid, gid);
+        await protectedDirectory.chmod(0o750);
+      } finally {
+        await protectedDirectory.close();
+      }
+      await handle.chown(rootUid, gid);
+      await handle.chmod(0o440);
+      await bindLockEntry(
+        path,
+        join(directory, "mutation.lock"),
+        await handle.stat(bits),
+        bind,
+      );
+      mounted = true;
+    } finally {
+      await handle.close();
+    }
+  } finally {
+    if (mounted) await socket.handle.chmod(0o1770);
+    else {
+      await socket.handle.chown(
+        Number(socket.info.uid),
+        Number(socket.info.gid),
+      );
+      await socket.handle.chmod(Number(socket.info.mode & 0o7777n));
+    }
+    await socket.handle.close();
+  }
+  const verified = await openHostMutationLockForPath(directory, rootUid);
+  await verified.close();
+}
+
+export async function installHostMutationPolicy(
+  release,
+  { activation = false, fd } = {},
+) {
+  if (process.getuid() !== 0)
+    throw new Error("Host mutation policy installation requires root");
+  const gid = applicationRuntimeGroup();
+  const updaterUid = ensureUpdaterAccount(gid);
+  const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
+  await slots.initialize();
+  await policyDirectory(policyRoot);
+  return withHostMutationPolicyLock(async () => {
+    const bootstrap = await installUpdaterBootstrap(
+      release,
+      slots,
+      async () => {
+        await prepareHostMutationPolicy(slots, {
+          activation,
+          fd,
+          gid,
+          updaterUid,
+        });
+        await verifyHostMutationLayout({ gid });
+        // Boot must be able to provision the protected lock before the frozen
+        // accessor starts using it. Candidate health also needs the final marker.
+        await slots.atomic(policyLayoutReady, policyReadyContents);
+      },
+    );
+    await slots.atomic(policyReady, policyReadyContents);
+    return bootstrap;
+  });
+}
+
+async function prepareHostMutationPolicy(
+  slots,
+  { activation, fd, gid, updaterUid },
+) {
+  for (const name of ["mutation-lock.mjs", "host-mutation-boot.mjs"]) {
+    const input = join(source, name);
+    const info = await lstat(input);
+    if (!info.isFile() || info.uid !== 0 || info.mode & 0o022)
+      throw new Error("Unsealed host mutation boot source");
+    await slots.atomic(join(policyRoot, name), await readFile(input));
+  }
+  await slots.atomic(join(policyRoot, "host-mutation-boot.sh"), bootLauncher);
+  await stageHostMutationBoot(async (name, contents) => {
+    const path = join("/etc/systemd/system", name);
+    await policyDirectory(dirname(path));
+    await slots.atomic(path, contents);
+  });
+
+  // Earlier installations supplied the socket through tmpfiles. Boot
+  // preparation now precedes all socket and recovery consumers.
+  const previousPolicy = "/etc/tmpfiles.d/latex-renderer-host-mutation.conf";
+  if (await optionalStat(previousPolicy))
+    await slots.atomic(
+      previousPolicy,
+      "# Runtime is prepared by latex-renderer-host-mutation.service.\n",
+    );
+
+  systemctl("daemon-reload");
+  const directory = HOST_MUTATION_DIRECTORY;
+  const socketDirectory = HOST_SOCKET_DIRECTORY;
+  const lock = await optionalStat(join(directory, "mutation.lock"));
+  if (
+    (!lock || (lock.mode & 0o7777n) === 0n) &&
+    ((await optionalStat(join(socketDirectory, "mutation.lock"))) ||
+      fd !== undefined ||
+      ((await optionalStat("/etc/latex-renderer/renderer.env")) &&
+        (await optionalStat("/opt/latex-renderer/current"))))
+  ) {
+    await adoptLegacyMutationLock({
+      directory,
+      socketDirectory,
+      rootUid: 0,
+      gid,
+      updaterUid,
+      getHolder: async () => {
+        if (fd !== undefined) return heldMutationIdentity("self", fd);
+        const pid = activation
+          ? ""
+          : systemctl(
+              "show",
+              "latex-renderer-update-manager.service",
+              "--property=MainPID",
+              "--value",
+            ).trim();
+        return findLegacyMutationHolder(/^[1-9]\d*$/.test(pid) ? pid : null, {
+          activation,
+        });
+      },
+    });
+  } else {
+    await provisionHostMutationBoot({
+      directory,
+      socketDirectory,
+      rootUid: 0,
+      gid,
+      updaterUid,
+      ready: true,
+    });
+  }
+
+  const socket = join(socketDirectory, "update-manager.sock");
+  const socketInfo = await optionalStat(socket);
+  if (socketInfo?.isSocket() && socketInfo.uid === 0n)
+    await lchown(socket, updaterUid, gid);
+}
+
+export async function preparePendingHostMutation(
+  slots,
+  runningRoot,
+  install = installHostMutationPolicy,
+) {
+  const state = await slots.state();
+  if (
+    !state.pending ||
+    (await slots.verify(state.current)).root !== runningRoot
+  )
+    throw new Error(
+      "Host mutation preparation requires a pending Updater activation",
+    );
+  await install(runningRoot, { activation: true });
+}
+
+// A staged modern release already declares its complete independently hashed
+// controller. The historical minimal selection is only for releases without
+// that metadata; using it for modern code omits required controller imports.
+// Kept here so the Updater file selection stays within its 64-entry limit.
+/**
+ * @param {string} source
+ * @param {{ version: string, commit: string }} manifest
+ * @returns {Promise<import("./updater-slots.mjs").UpdaterEnvelope>}
+ */
+export async function installedUpdaterEnvelope(source, manifest) {
+  let bytes;
+  try {
+    bytes = await readFile(
+      join(source, ".latex-renderer-updater.json"),
+      "utf8",
+    );
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return updaterEnvelope(source, manifest, true);
+  }
+  const envelope = JSON.parse(bytes);
+  if (
+    envelope.version !== manifest.version ||
+    envelope.commit !== manifest.commit
+  )
+    throw new Error("Installed Updater envelope differs from release metadata");
+  return envelope; // UpdaterSlots.stage verifies the full envelope and payload.
+}

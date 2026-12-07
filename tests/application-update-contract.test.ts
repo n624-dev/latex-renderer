@@ -201,10 +201,11 @@ describe("release-based application updates", () => {
     expect(unit).toContain(
       "ReadWritePaths=/var/lib/latex-renderer/update-manager /run/latex-renderer",
     );
-    expect(unit).toContain("RuntimeDirectory=latex-renderer");
-    expect(unit).toContain("RuntimeDirectoryPreserve=yes");
-    expect(imageManagerUnit).toContain("RuntimeDirectory=latex-renderer");
-    expect(imageManagerUnit).toContain("RuntimeDirectoryPreserve=yes");
+    expect(unit).not.toContain("RuntimeDirectory=latex-renderer");
+    expect(imageManagerUnit).not.toContain("RuntimeDirectory=latex-renderer");
+    const hostPolicy = read("deploy/scripts/host-mutation-policy.mjs");
+    expect(hostPolicy).toContain("RuntimeDirectory=");
+    expect(hostPolicy).toContain("latex-renderer-host-mutation.service");
     expect(client).toContain("socketPath: this.socketPath");
     expect(client).not.toContain("sudo");
     expect(adminScript).not.toContain("sudo ");
@@ -572,9 +573,9 @@ describe("release-based application updates", () => {
     const recoveryGc = read(
       "deploy/systemd/latex-renderer-update-recovery-gc.service",
     );
-    expect(lock).toContain("/run/latex-renderer/mutation.lock");
-    expect(lock).toContain('"--nonblock"');
-    expect(lock).toContain('"--no-fork"');
+    expect(lock).toContain('HOST_MUTATION_DIRECTORY = "/run/latex-renderer-mutation"');
+    expect(lock).toContain("--nonblock");
+    expect(lock).toContain("O_NOFOLLOW");
     expect(recoveryGc).toContain("User=root");
     expect(recoveryGc).toContain("Group=latex-renderer");
     expect(recoveryGc).toContain("UMask=0007");

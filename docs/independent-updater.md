@@ -79,7 +79,7 @@ then permits the normal independent cutover. These deterministic fault cases do
 not require memory or disk pressure on a host.
 
 The application continues to use /opt/latex-renderer/current. Separately,
-/opt/latex-renderer/updater contains bootstrap-v1 (frozen root-owned modules),
+/opt/latex-renderer/updater contains bootstrap-v1 (root-owned modules),
 slots/<sha256> (immutable controller/helper files), state.json (atomic activation
 journal), and controller-state-backup.json (root-only controller recovery data).
 
@@ -275,7 +275,9 @@ uncommitted switches before Update/Image Managers start.
 
 Application DB/storage are NEVER restored by Updater recovery. Automatic
 application rollback requires explicit compatibility in the active release;
-rollback into pre-independent-Updater layouts is refused.
+rollback into pre-independent-Updater layouts is refused. An application
+rollback keeps the active Updater and reapplies its host mutation policy before
+selecting the previous application release.
 
 ## Upgrade only the Updater
 
@@ -292,6 +294,10 @@ application manifest/DB format is not the bootstrap contract. There is no URL
 override, Draft flag or verification-disable option. Downloads are temporary;
 interrupted bootstrap downloads are collected under the shared lock on activation or
 the next bootstrap mutation. Upgrade requires 4 GiB free for its bounded peak.
+
+The selected Updater prepares its host lock under the predecessor's running
+activation before opening its listener. This also works when the application
+release stays in place.
 
 On split-manager hosts that predate `bootstrap-v1`, including `v1.3.3`, use the
 installed Update Manager to apply published `v1.3.4` explicitly and wait for its
@@ -386,8 +392,9 @@ The schema-1 envelope pins version, commit, Node major and each file's size/hash
 deploy/updater-files.json may change internal modules without changing this
 protocol. At most 64 files of 4 MiB each are accepted within allowed package/
 script paths. Bootstrap protocol or Node-major changes require an explicit,
-tested bootstrap/OS migration. Installation refuses to silently overwrite a
-different frozen bootstrap-v1 implementation.
+tested bootstrap/OS migration. Installation accepts exact matches and explicitly supported predecessor
+modules, identified by their content hashes. The normal application update
+installs those migrations before switching the independent controller slot.
 
 Protocol 1 also fixes the controller/helper entry filenames, authenticated
 /v1/state health endpoint, and the bounded controller state.json recovery file.
@@ -644,12 +651,13 @@ the isolated provenance verifier. API redirects fail closed. Production
 bootstrap does not consume ambient GitHub credentials.
 The authenticated downloader lives only in `deploy/ci/published-release.mjs`.
 Its verification tail is checked against the frozen production implementation.
-All eight bootstrap-v1 files must remain byte-identical to published RC1; tests
-pin their hashes and exercise the real installer guard. Do not change these
-hashes or overwrite a host bootstrap to make an ordinary application update pass.
-RC2 inadvertently changed a frozen dependency and is rejected on such hosts;
-use the corrected RC3 instead. No bootstrap migration or verification bypass is
-needed for RC1 to RC3.
+The bootstrap installer recognizes the published layouts from v1.3.4-rc.6,
+v1.3.5-rc.1, and v1.3.5-rc.2. Installation checks the legacy file against
+the live lock descriptor before binding that inode at the protected location
+under `/run/latex-renderer-mutation`. The directory is root-owned with mode
+`0750`. The application group can open the lock read-only. Boot preparation
+recreates the lock and binds its compatibility path before starting recovery
+and socket consumers.
 Credentials are opaque Bearer tokens using the
 [RFC 6750 section 2.1 syntax](https://www.rfc-editor.org/rfc/rfc6750.html#section-2.1),
 not a fixed GitHub prefix or an alphanumeric-only format; whitespace and control

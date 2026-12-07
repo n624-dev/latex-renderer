@@ -7,13 +7,14 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   realpath,
   rename,
   rm,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
 import {
@@ -502,7 +503,7 @@ try {
     : null;
   // This disposable host drives activation synchronously. Prevent the signed
   // driver's delayed systemd job from racing our positive/negative fixtures.
-  // The bootstrap itself remains unchanged and still takes the normal lock.
+  // Activation and recovery still take the shared host lock.
   // Model a genuinely upgraded host, not just a fresh host provisioned using
   // candidate install-host.sh. Old OS policy can survive multiple releases and
   // undo the controller ownership when tmpfiles runs again after deployment.
@@ -826,12 +827,53 @@ try {
     // v1.7.2 had no dedicated listener in its active-unit capture for this
     // historical first hop. Start it explicitly when exercising rollback.
   }
+  const legacyPath = "/run/latex-renderer/mutation.lock";
+  const mutationPath = "/run/latex-renderer-mutation/mutation.lock";
+  const mutationBefore = await lstat(legacyPath);
+  // Synthetic direct helpers lack the installed controller's operation lease.
+  // This disposable host explicitly takes one before handing off to the policy.
+  if (!predecessor && candidateDeployer === helper) {
+    const { installHostMutationPolicy } = await import(
+      pathToFileURL(join(candidate, "deploy/scripts/host-mutation-policy.mjs"))
+    );
+    const { acquireMutationLockOnHandle } = await import(
+      pathToFileURL(join(candidate, "deploy/scripts/mutation-lock.mjs"))
+    );
+    const lock = await acquireMutationLockOnHandle(await open(legacyPath, "r"));
+    try {
+      await installHostMutationPolicy(candidate, { fd: lock.fd });
+    } finally {
+      await lock.release();
+    }
+  }
   const databaseBefore = await apply(candidateRelease, candidate, {
     artifact,
     digest,
     attestationBundle,
     sourceRef: validationSourceRef,
   });
+  const mutationAfter = await lstat(mutationPath);
+  const mutationDirectory = await lstat("/run/latex-renderer-mutation");
+  if (
+    mutationBefore.dev !== mutationAfter.dev ||
+    mutationBefore.ino !== mutationAfter.ino ||
+    mutationAfter.uid !== 0 ||
+    mutationAfter.nlink !== 1 ||
+    (mutationAfter.mode & 0o7777) !== 0o440 ||
+    mutationDirectory.uid !== 0 ||
+    (mutationDirectory.mode & 0o7777) !== 0o750
+  )
+    throw new Error("Application upgrade did not preserve the host mutation lock");
+  run("/usr/sbin/runuser", [
+    "-u", "latex-renderer-update", "--",
+    "/usr/local/bin/node", "--input-type=module", "-e",
+    `import assert from "node:assert/strict";
+     import {open} from "node:fs/promises";
+     import {acquireMutationLock} from ${JSON.stringify("file:///opt/latex-renderer/updater/bootstrap-v1/mutation-lock.mjs")};
+     await assert.rejects(open(${JSON.stringify(mutationPath)}, "r+"), {code: "EACCES"});
+     const lock = await acquireMutationLock();
+     await lock.release();`,
+  ]);
   await verifyCompactController();
   const {
     rendererOutputSettings,
@@ -1433,6 +1475,106 @@ try {
         digest,
         distinctSignature: true,
         ...rebuiltMcpb.privateHandoff,
+      }),
+    );
+
+    const manifestPath = join(publishedRoot, ".latex-renderer-release.json");
+    const manifestBytes = await readFile(manifestPath);
+    const manifest = JSON.parse(manifestBytes);
+    const baselineManifest = JSON.parse(
+      await readFile(join(baselineRoot, ".latex-renderer-release.json"), "utf8"),
+    );
+    const schemaFixture =
+      !manifest.rollbackCompatible ||
+      !baselineManifest.supportedNodeMajors?.includes(26);
+    let rollbackRoot = baselineRoot;
+    if (schemaFixture) {
+      // Use the same application schema with the predecessor installer on this
+      // disposable host. The published release policy stays as declared.
+      const rollbackFixture = join(root, "rollback-predecessor");
+      run("/usr/bin/rsync", ["-a", `${publishedRoot}/`, `${rollbackFixture}/`]);
+      for (const path of [
+        "deploy/scripts/install-updater.mjs",
+        "deploy/systemd/latex-renderer-update-manager.service",
+      ])
+        await copyFile(join(baselineRoot, path), join(rollbackFixture, path));
+      const fixtureCommit = randomBytes(20).toString("hex");
+      const version = manifest.version;
+      const releaseId = `v${version}-${fixtureCommit.slice(0, 12)}`;
+      await writeFile(
+        join(rollbackFixture, ".latex-renderer-release.json"),
+        JSON.stringify({ ...manifest, commit: fixtureCommit }),
+      );
+      await writeFile(
+        join(rollbackFixture, ".latex-renderer-updater.json"),
+        JSON.stringify(
+          await updaterEnvelope(rollbackFixture, { version, commit: fixtureCommit }),
+        ),
+      );
+      const { publishRelease } = await import(
+        pathToFileURL(join(candidate, "deploy/scripts/release-publication.mjs"))
+      );
+      await publishRelease({
+        source: rollbackFixture,
+        releaseId,
+        releasesRoot: "/opt/latex-renderer/releases",
+        journalRoot: "/opt/latex-renderer/update-staging/release-publications",
+        gid: (await lstat(publishedRoot)).gid,
+      });
+      rollbackRoot = join("/opt/latex-renderer/releases", releaseId);
+    }
+
+    const { policyReady, verifyHostMutationLayout } = await import(
+      pathToFileURL(join(installed.root, "deploy/scripts/host-mutation-boot.mjs")),
+    );
+    const bootstrapLock = join(slots.root, "bootstrap-v1/mutation-lock.mjs");
+    const bootstrapBefore = await readFile(bootstrapLock);
+    const controllerUnit = "/etc/systemd/system/latex-renderer-update-manager.service";
+    const controllerBefore = await readFile(controllerUnit);
+    const markerBefore = await lstat(policyReady);
+    const beforeRollback = await slots.state();
+    if (!manifest.rollbackCompatible)
+      await writeFile(
+        manifestPath,
+        JSON.stringify({ ...manifest, rollbackCompatible: true }),
+      );
+    try {
+      run("/usr/local/libexec/latex-renderer-update-helper", [], {
+        stdio: ["pipe", "inherit", "inherit"],
+        input:
+          JSON.stringify({
+            verb: "rollback-locked",
+            lockProtocol: 2,
+            expectedReleaseId: basename(publishedRoot),
+            releaseId: basename(rollbackRoot),
+          }) + "\n",
+      });
+    } finally {
+      if (!manifest.rollbackCompatible)
+        await writeFile(manifestPath, manifestBytes);
+    }
+    const afterRollback = await slots.state();
+    await verifyHostMutationLayout();
+    const rolledBackLock = await lstat(mutationPath);
+    if (
+      (await realpath("/opt/latex-renderer/current")) !== rollbackRoot ||
+      afterRollback.current !== beforeRollback.current ||
+      afterRollback.candidate ||
+      afterRollback.pending ||
+      (await lstat(policyReady)).ino === markerBefore.ino ||
+      !bootstrapBefore.equals(await readFile(bootstrapLock)) ||
+      !controllerBefore.equals(await readFile(controllerUnit)) ||
+      mutationAfter.dev !== rolledBackLock.dev ||
+      mutationAfter.ino !== rolledBackLock.ino ||
+      (await readFile(sentinel, "utf8")) !== data
+    )
+      throw new Error(
+        "Application rollback did not preserve the active Updater and host mutation lock",
+      );
+    console.log(
+      JSON.stringify({
+        event: "ci.application_rollback.passed",
+        schemaFixture,
       }),
     );
   }

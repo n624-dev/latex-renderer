@@ -10,7 +10,7 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
-import { installedUpdaterEnvelope } from "../deploy/scripts/installed-updater-envelope.mjs";
+import { installedUpdaterEnvelope } from "../deploy/scripts/host-mutation-policy.mjs";
 import {
   UpdaterSlots,
   updaterEnvelope,

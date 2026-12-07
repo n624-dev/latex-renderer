@@ -1,0 +1,369 @@
+import { execFileSync } from "node:child_process";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, realpath } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import {
+  acquireMutationLockOnHandle,
+  applicationRuntimeGroup,
+  checkRuntimeParent,
+  HOST_MUTATION_DIRECTORY,
+  HOST_SOCKET_DIRECTORY,
+  openHostMutationLockForPath,
+  prepareRuntimeMutationLockForPath,
+  sameInode,
+} from "./mutation-lock.mjs";
+
+export const policyRoot = "/opt/latex-renderer/updater/host-mutation-v1";
+export const policyLayoutReady = join(policyRoot, "layout-ready");
+export const policyReady = join(policyRoot, "ready");
+export const policyReadyContents = "1\n";
+const entry = fileURLToPath(import.meta.url);
+const bits = { bigint: true };
+const noFollow = constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+export async function withHostMutationPolicyLock(action) {
+  const path = join(policyRoot, "provision.lock");
+  let lock;
+  for (let attempts = 0; !lock; attempts++) {
+    const handle = await open(
+      path,
+      constants.O_RDWR | constants.O_CREAT | noFollow,
+      0o600,
+    );
+    const info = await handle.stat(bits);
+    if (
+      !info.isFile() ||
+      info.uid !== 0n ||
+      info.nlink !== 1n ||
+      (info.mode & 0o7777n) !== 0o600n ||
+      !sameInode(info, await lstat(path, bits))
+    ) {
+      await handle.close();
+      throw new Error("Invalid host mutation provisioning lock");
+    }
+    try {
+      lock = await acquireMutationLockOnHandle(handle);
+    } catch (error) {
+      if (error.code !== "MUTATION_LOCK_BUSY" || attempts === 299) throw error;
+      await delay(100);
+    }
+  }
+  try {
+    return await action();
+  } finally {
+    await lock.release();
+  }
+}
+
+export async function optionalStat(path) {
+  return lstat(path, bits).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+}
+
+export async function readHostMutationReady(marker = policyReady, rootUid = 0) {
+  const handle = await open(marker, constants.O_RDONLY | noFollow).catch(
+    (error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    },
+  );
+  if (!handle) return false;
+  try {
+    const info = await handle.stat();
+    if (
+      !info.isFile() ||
+      info.uid !== rootUid ||
+      info.nlink !== 1 ||
+      (info.mode & 0o7777) !== 0o644 ||
+      info.size !== policyReadyContents.length ||
+      (await handle.readFile("utf8")) !== policyReadyContents
+    )
+      throw new Error("Invalid host mutation policy marker");
+    // A restart can observe the marker rename before the writer syncs it.
+    const parent = await open(
+      dirname(marker),
+      constants.O_RDONLY | constants.O_DIRECTORY | noFollow,
+    );
+    try {
+      await parent.sync();
+    } finally {
+      await parent.close();
+    }
+    return true;
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function readHostMutationLayoutReady(
+  layout = policyLayoutReady,
+  complete = policyReady,
+  rootUid = 0,
+) {
+  return (
+    (await readHostMutationReady(layout, rootUid)) ||
+    readHostMutationReady(complete, rootUid)
+  );
+}
+
+export async function verifyHostMutationLayout({
+  directory = HOST_MUTATION_DIRECTORY,
+  socketDirectory = HOST_SOCKET_DIRECTORY,
+  rootUid = 0,
+  gid = applicationRuntimeGroup(),
+} = {}) {
+  const handle = await openHostMutationLockForPath(directory, rootUid);
+  try {
+    const socket = await lstat(socketDirectory, bits);
+    const primary = await handle.stat(bits);
+    const compat = await lstat(join(socketDirectory, "mutation.lock"), bits);
+    if (
+      !socket.isDirectory() ||
+      socket.uid !== BigInt(rootUid) ||
+      socket.gid !== BigInt(gid) ||
+      (socket.mode & 0o7777n) !== 0o1770n ||
+      primary.gid !== socket.gid ||
+      !sameInode(primary, compat)
+    )
+      throw new Error("Invalid live host mutation layout");
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function ensureHostMutationReady(prepare, paths) {
+  if (!(await readHostMutationReady(paths?.marker, paths?.rootUid))) {
+    await prepare();
+    if (!(await readHostMutationReady(paths?.marker, paths?.rootUid)))
+      throw new Error("Host mutation preparation did not record completion");
+  }
+  await verifyHostMutationLayout(paths);
+}
+
+export async function openSocketDirectory(path, { rootUid, gid, updaterUid }) {
+  await checkRuntimeParent(path, rootUid);
+  try {
+    await mkdir(path, { mode: 0o700 });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_DIRECTORY | noFollow,
+  );
+  try {
+    const info = await handle.stat(bits);
+    if (
+      !sameInode(info, await lstat(path, bits)) ||
+      ![rootUid, updaterUid].some(
+        (uid) => BigInt(uid ?? rootUid) === info.uid,
+      ) ||
+      ![0, gid].some((id) => BigInt(id) === info.gid) ||
+      ![0o700n, 0o750n, 0o770n, 0o1770n].includes(info.mode & 0o7777n)
+    )
+      throw new Error("Invalid compatibility directory");
+    return { handle, info };
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+}
+
+export function bindLock(source, target) {
+  execFileSync(
+    "/usr/bin/mount",
+    ["--bind", "--no-canonicalize", source, target],
+    {
+      timeout: 5_000,
+    },
+  );
+}
+
+export async function bindLockEntry(source, target, identity, bind = bindLock) {
+  let current = await optionalStat(target);
+  if (current && sameInode(current, identity)) return;
+  if (
+    current &&
+    (!current.isFile() ||
+      current.uid !== identity.uid ||
+      (current.mode & 0o7777n) !== 0n ||
+      current.nlink !== 1n)
+  )
+    throw new Error("Invalid mutation lock mount point");
+  if (!current) {
+    const placeholder = await open(target, "wx", 0);
+    await placeholder.close();
+  }
+  bind(source, target);
+  current = await lstat(target, bits);
+  if (!sameInode(current, identity))
+    throw new Error("Mutation lock mount identity changed");
+}
+
+export async function provisionHostMutationBoot({
+  directory,
+  socketDirectory,
+  rootUid,
+  gid,
+  updaterUid,
+  ready,
+  bind,
+}) {
+  const socket = await openSocketDirectory(socketDirectory, {
+    rootUid,
+    gid,
+    updaterUid,
+  });
+  try {
+    await socket.handle.chown(rootUid, gid);
+    if (!ready) {
+      // A predecessor can still own boot recovery while installation is staged.
+      await socket.handle.chmod(0o770);
+      return;
+    }
+    await socket.handle.chmod(0o750);
+    await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
+    const handle = await openHostMutationLockForPath(directory, rootUid);
+    try {
+      await bindLockEntry(
+        join(directory, "mutation.lock"),
+        join(socketDirectory, "mutation.lock"),
+        await handle.stat(bits),
+        bind,
+      );
+      await socket.handle.chmod(0o1770);
+    } finally {
+      await handle.close();
+    }
+  } finally {
+    await socket.handle.close();
+  }
+}
+
+export async function recoverHostApplication(
+  root,
+  finishIngress = false,
+  configuration = "/etc/latex-renderer",
+) {
+  const journal = await optionalStat(
+    join(configuration, "installation-transaction/journal.json"),
+  );
+  if (journal) {
+    const { createInitialServerSetupHost } = await import(
+      pathToFileURL(join(root, "deploy/scripts/server-setup-initial-host.mjs"))
+    );
+    const host = await createInitialServerSetupHost(
+      "auto",
+      { bootRecovery: !finishIngress },
+    );
+    const result = finishIngress
+      ? await host.recover(false, true)
+      : await host.recover(true);
+    // Consumers need a provisioned database before they can start.
+    if (!finishIngress && result.awaitingCredentials)
+      throw new Error("Initial credentials required");
+  } else if (!finishIngress) {
+    execFileSync(
+      process.execPath,
+      [
+        join(root, "deploy/scripts/configure-authentication.mjs"),
+        "--recover-before-start",
+      ],
+      {
+        timeout: 55_000,
+        stdio: "ignore",
+        env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" },
+      },
+    );
+  }
+}
+
+export async function recoverSelectedApplication(
+  root,
+  ready,
+  { configuration = "/etc/latex-renderer", finish = false } = {},
+) {
+  if (
+    finish &&
+    !(await optionalStat(
+      join(configuration, "installation-transaction/journal.json"),
+    ))
+  ) {
+    // Authentication and ingress both queue the same completion service.
+    if (
+      await optionalStat(
+        join(configuration, "authentication-transaction/journal.json"),
+      )
+    )
+      execFileSync(
+        process.execPath,
+        [
+          join(root, "deploy/scripts/configure-authentication.mjs"),
+          "--recover-activation",
+        ],
+        { stdio: "inherit" },
+      );
+    return;
+  }
+  // The released setup preparer uses its own runtime layout. Keep its full
+  // entry until the boot provider has switched the host to the prepared lock.
+  const entry = join(root, "deploy/scripts/server-setup-recovery.mjs");
+  if (!ready && (await optionalStat(entry))) {
+    execFileSync(
+      process.execPath,
+      [entry, ...(finish ? ["--finish-ingress-activation"] : [])],
+      {
+        stdio: "inherit",
+        timeout: 55_000,
+      },
+    );
+  } else await recoverHostApplication(root, finish, configuration);
+}
+
+if (process.argv[1] && entry === (await realpath(process.argv[1]))) {
+  const action = process.argv[2];
+  if (
+    process.getuid() !== 0 ||
+    process.argv.length !== 3 ||
+    !["provision", "auth", "finish"].includes(action)
+  )
+    throw new Error("Invalid host mutation boot entry");
+  if (action === "provision") {
+    await withHostMutationPolicyLock(async () =>
+      provisionHostMutationBoot({
+        directory: HOST_MUTATION_DIRECTORY,
+        socketDirectory: HOST_SOCKET_DIRECTORY,
+        rootUid: 0,
+        gid: applicationRuntimeGroup(),
+        updaterUid: Number(
+          execFileSync("/usr/bin/id", ["-u", "latex-renderer-update"], {
+            encoding: "utf8",
+            timeout: 5_000,
+          }).trim(),
+        ),
+        ready: await readHostMutationLayoutReady(),
+      }),
+    );
+  } else {
+    const root = await realpath("/opt/latex-renderer/current");
+    const info = await lstat(root);
+    if (
+      !/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9._-]+$/.test(root) ||
+      !info.isDirectory() ||
+      info.uid !== 0 ||
+      info.mode & 0o022
+    )
+      throw new Error("Invalid release for boot recovery");
+    await recoverSelectedApplication(
+      root,
+      await readHostMutationLayoutReady(),
+      {
+        finish: action === "finish",
+      },
+    );
+  }
+}

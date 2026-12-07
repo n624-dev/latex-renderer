@@ -122,8 +122,12 @@ async function managerFixture() {
       };
     },
   }));
-  vi.doMock("../deploy/scripts/mutation-lock.mjs", () => ({
+  vi.doMock("../deploy/scripts/mutation-lock.mjs", async (original) => ({
+    ...(await original<typeof import("../deploy/scripts/mutation-lock.mjs")>()),
     acquireMutationLock: () => ({ release: () => Promise.resolve() }),
+  }));
+  vi.doMock("../deploy/scripts/host-mutation-boot.mjs", () => ({
+    ensureHostMutationReady: () => Promise.resolve(),
   }));
   vi.doMock("../deploy/scripts/server-toolchain-status.mjs", () => ({
     serverToolchainStatus: () => ({}),
@@ -234,6 +238,7 @@ async function managerFixture() {
         vi.doUnmock("node:timers");
         for (const name of [
           "github-json",
+          "host-mutation-boot",
           "mutation-lock",
           "server-toolchain-status",
           "updater-status",

@@ -1,0 +1,620 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { createServer } from "node:http";
+import {
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  readlink,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+import {
+  adoptLegacyMutationLock,
+  ensureUpdaterAccount,
+  preparePendingHostMutation,
+  stageHostMutationBoot,
+} from "../../deploy/scripts/host-mutation-policy.mjs";
+import {
+  ensureHostMutationReady,
+  provisionHostMutationBoot,
+  readHostMutationLayoutReady,
+  recoverSelectedApplication,
+  verifyHostMutationLayout,
+} from "../../deploy/scripts/host-mutation-boot.mjs";
+import { installUpdaterBootstrap } from "../../deploy/scripts/install-updater-bootstrap.mjs";
+import {
+  findLegacyMutationHolder,
+  heldMutationIdentity,
+} from "../../deploy/scripts/legacy-mutation-holder.mjs";
+import {
+  acquireMutationLockOnHandle,
+  openHostMutationLockForPath,
+  sameInode,
+} from "../../deploy/scripts/mutation-lock.mjs";
+import {
+  UpdaterSlots,
+  updaterEnvelope,
+} from "../../deploy/scripts/updater-slots.mjs";
+
+process.umask(0o022);
+const [action, root, ...args] = process.argv.slice(2);
+const paths = {
+  directory: join(root, "mutation"),
+  socketDirectory: join(root, "socket"),
+  rootUid: process.getuid(),
+  updaterUid: process.getuid(),
+  gid: process.getgid() || 1000,
+};
+const legacyPath = join(paths.socketDirectory, "mutation.lock");
+const bootstrap = join(root, "bootstrap-v1");
+const marker = join(root, "host-mutation-v1/ready");
+const runner = join(root, "predecessor", "updater-bootstrap.mjs");
+const listener = join(paths.socketDirectory, "sock");
+const pidFile = join(root, "controller.pid");
+const slots = new UpdaterSlots(root);
+const self = fileURLToPath(import.meta.url);
+const old = (name, tag = "v1.7.2") =>
+  execFileSync("git", ["show", `${tag}:deploy/scripts/${name}`], {
+    encoding: "utf8",
+  });
+const modules = [
+  "updater-entry.mjs",
+  "updater-bootstrap.mjs",
+  "updater-slots.mjs",
+  "release-archive.mjs",
+  "release-attestation.mjs",
+  "release-version.mjs",
+  "published-release.mjs",
+  "mutation-lock.mjs",
+];
+
+async function listenerPid() {
+  return Number(await readFile(pidFile, "utf8").catch(() => "0"));
+}
+async function stopListener() {
+  const pid = await listenerPid();
+  if (pid > 0) {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  await rm(pidFile, { force: true });
+  await rm(listener, { force: true });
+}
+
+if (action === "listen") {
+  process.chdir(args[0]);
+  createServer((_request, response) => response.end("ok")).listen(listener);
+} else if (action === "systemctl") {
+  const [verb] = args;
+  if (verb === "show") {
+    process.stdout.write(String(await listenerPid()));
+  } else if (verb === "stop") {
+    await stopListener();
+  } else if (verb === "start") {
+    const state = await slots.state();
+    assert(state.pending);
+    const running = await slots.verify(state.current);
+    await preparePendingHostMutation(slots, running.root, (release) =>
+      installUpdaterBootstrap(release, slots, async () => {
+        await adoptLegacyMutationLock({
+          ...paths,
+          getHolder: () =>
+            findLegacyMutationHolder(null, {
+              activation: true,
+              bootstrapEntrypoint: runner,
+            }),
+        });
+        const fd = await openHostMutationLockForPath(
+          paths.directory,
+          paths.rootUid,
+        );
+        await assert.rejects(acquireMutationLockOnHandle(fd), {
+          code: "MUTATION_LOCK_BUSY",
+        });
+        await writeFile(join(root, "handoff"), "verified");
+      }),
+    );
+    const child = spawn(
+      process.execPath,
+      [self, "listen", root, running.root],
+      {
+        detached: true,
+        stdio: "ignore",
+      },
+    );
+    child.unref();
+    await writeFile(pidFile, String(child.pid));
+  } else throw new Error("Unexpected fixture service action");
+} else if (action === "upgrade") {
+  const candidate = join(root, "candidate");
+  const candidateScripts = join(candidate, "deploy/scripts");
+  await slots.initialize();
+  await mkdir(bootstrap, { mode: 0o755 });
+  await mkdir(dirname(runner), { mode: 0o755 });
+  await mkdir(candidateScripts, { recursive: true });
+  await mkdir(join(root, "staging"));
+  await mkdir(join(root, "secrets"));
+  await writeFile(join(root, "secrets/update-manager-token"), "fixture");
+  await provisionHostMutationBoot({ ...paths, ready: false });
+  await writeFile(legacyPath, "", { mode: 0o660 });
+  const before = await lstat(legacyPath, { bigint: true });
+
+  for (const name of [
+    ...modules,
+    "update-manager.mjs",
+    "update-manager-helper.mjs",
+  ])
+    await writeFile(
+      join(candidateScripts, name),
+      await readFile(join("deploy/scripts", name)),
+      { mode: 0o644 },
+    );
+  for (const name of modules)
+    await writeFile(join(bootstrap, name), old(name), { mode: 0o644 });
+
+  await writeFile(join(candidate, "package.json"), "{}");
+  await writeFile(
+    join(candidate, "deploy/updater-files.json"),
+    JSON.stringify([
+      "package.json",
+      ...[...modules, "update-manager.mjs", "update-manager-helper.mjs"].map(
+        (name) => `deploy/scripts/${name}`,
+      ),
+    ]),
+  );
+  const predecessor = await updaterEnvelope(candidate, {
+    version: "1.7.2",
+    commit: "a".repeat(40),
+  });
+  const version = "9.9.9";
+  const commit = "b".repeat(40);
+  const envelope = await updaterEnvelope(candidate, { version, commit });
+  await slots.nominate(await slots.stage(candidate, predecessor));
+  const application = join(root, "released-application");
+  await mkdir(application);
+  await symlink(application, join(root, "current"));
+  await writeFile(
+    join(candidate, ".latex-renderer-updater.json"),
+    JSON.stringify(envelope),
+  );
+
+  const systemctl = join(root, "systemctl");
+  const runuser = join(root, "runuser");
+  await writeFile(
+    systemctl,
+    `#!${process.execPath}\nimport {pathToFileURL} from "node:url";
+    import process from "node:process";
+    process.argv.splice(1, 1, ${JSON.stringify(self)}, "systemctl", ${JSON.stringify(root)});
+    await import(pathToFileURL(process.argv[1]));\n`,
+    { mode: 0o755 },
+  );
+  await writeFile(runuser, "#!/bin/sh\nprintf null\n", { mode: 0o755 });
+
+  const cliPaths = [
+    ["/opt/latex-renderer/updater", root],
+    ["/opt/latex-renderer/update-staging", join(root, "staging")],
+    ["/etc/latex-renderer", root],
+    ["/run/latex-renderer/update-manager.sock", listener],
+    ["/usr/bin/systemctl", systemctl],
+    ["/usr/sbin/runuser", runuser],
+  ];
+  let program = old("updater-bootstrap.mjs");
+  for (const [from, to] of cliPaths) program = program.replaceAll(from, to);
+  await writeFile(runner, program);
+  await writeFile(
+    join(dirname(runner), "updater-slots.mjs"),
+    old("updater-slots.mjs"),
+  );
+  await writeFile(
+    join(dirname(runner), "mutation-lock.mjs"),
+    old("mutation-lock.mjs").replaceAll(
+      "/run/latex-renderer/mutation.lock",
+      legacyPath,
+    ),
+  );
+  await writeFile(
+    join(dirname(runner), "published-release.mjs"),
+    `export const downloadPublishedRelease = async () => (${JSON.stringify({ source: candidate, version, commit })});\n`,
+  );
+
+  try {
+    execFileSync(process.execPath, [runner, "upgrade", version], {
+      stdio: "inherit",
+      timeout: 45_000,
+    });
+    assert.equal(await readFile(join(root, "handoff"), "utf8"), "verified");
+    const selected = await slots.state();
+    assert.equal(selected.pending, null);
+    assert.equal(
+      (await slots.verify(selected.current)).envelope.version,
+      version,
+    );
+    const primary = await openHostMutationLockForPath(
+      paths.directory,
+      paths.rootUid,
+    );
+    try {
+      assert(sameInode(before, await primary.stat({ bigint: true })));
+    } finally {
+      await primary.close();
+    }
+    assert.equal((await lstat(join(root, "current"))).isSymbolicLink(), true);
+  } finally {
+    await stopListener();
+  }
+} else if (action === "interrupt") {
+  const [side] = args;
+  const scripts = join(root, "candidate/deploy/scripts");
+  await mkdir(scripts, { recursive: true });
+  await mkdir(bootstrap);
+  await mkdir(join(root, "units"));
+  await provisionHostMutationBoot({ ...paths, ready: false });
+  await writeFile(legacyPath, "", { mode: 0o660 });
+  const held = await acquireMutationLockOnHandle(await open(legacyPath, "r"));
+  const original = await lstat(legacyPath, { bigint: true });
+  try {
+    const getent = join(root, "getent");
+    await writeFile(
+      getent,
+      `#!/bin/sh
+case "$1" in
+  group) printf 'latex-renderer:x:${paths.gid}:\\n' ;;
+  passwd) printf 'latex-renderer-update:x:301:${paths.gid}::/var/lib/latex-renderer/update-manager:/usr/sbin/nologin\\n' ;;
+  *) exit 2 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    for (const name of [
+      ...modules,
+      "host-mutation-boot.mjs",
+      "host-mutation-policy.mjs",
+      "install-updater-bootstrap.mjs",
+      "legacy-mutation-holder.mjs",
+    ]) {
+      let contents = await readFile(join("deploy/scripts", name), "utf8");
+      // Run the real installer and mount operations against private paths.
+      if (
+        [
+          "host-mutation-boot.mjs",
+          "host-mutation-policy.mjs",
+          "mutation-lock.mjs",
+        ].includes(name)
+      )
+        contents = contents
+          .replaceAll("/opt/latex-renderer/updater", root)
+          .replaceAll("/opt/latex-renderer/current", join(root, "current"))
+          .replaceAll("/etc/systemd/system", join(root, "units"))
+          .replaceAll("/etc/tmpfiles.d", join(root, "tmpfiles.d"))
+          .replaceAll("/etc/latex-renderer", join(root, "etc"))
+          .replaceAll("/usr/bin/systemctl", "/usr/bin/true")
+          .replaceAll("/usr/bin/getent", getent)
+          .replaceAll("/run/latex-renderer-mutation", paths.directory)
+          .replaceAll("/run/latex-renderer", paths.socketDirectory);
+      await writeFile(join(scripts, name), contents);
+    }
+    for (const name of modules)
+      await writeFile(join(bootstrap, name), old(name));
+    const installer = join(scripts, "interrupt.mjs");
+    await writeFile(
+      installer,
+      `
+      import { installHostMutationPolicy } from './host-mutation-policy.mjs';
+      import { policyReady } from './host-mutation-boot.mjs';
+      import { UpdaterSlots } from './updater-slots.mjs';
+      const side = process.argv[2];
+      const atomic = UpdaterSlots.prototype.atomic;
+      UpdaterSlots.prototype.atomic = async function (path, contents) {
+        if (path === policyReady && side === 'before') process.kill(process.pid, 'SIGKILL');
+        await atomic.call(this, path, contents);
+        if (path === policyReady && side === 'after') process.kill(process.pid, 'SIGKILL');
+      };
+      await installHostMutationPolicy(${JSON.stringify(join(root, "candidate"))}, { fd: 3 });
+    `,
+    );
+    const runInstaller = (phase) =>
+      execFileSync(process.execPath, [installer, phase], {
+        stdio: ["ignore", "pipe", "pipe", held.fd],
+        timeout: 20_000,
+      });
+    await assert.rejects(async () => runInstaller(side), { signal: "SIGKILL" });
+    const protectedPath = join(paths.directory, "mutation.lock");
+    assert(sameInode(original, await lstat(protectedPath, { bigint: true })));
+    if (side === "before")
+      await assert.rejects(lstat(marker), { code: "ENOENT" });
+    else assert.equal(await readFile(marker, "utf8"), "1\n");
+    const bootRoot = join(root, "restart");
+    await mkdir(bootRoot);
+    const restarted = {
+      ...paths,
+      directory: join(bootRoot, "mutation"),
+      socketDirectory: join(bootRoot, "socket"),
+    };
+    await provisionHostMutationBoot({
+      ...restarted,
+      ready: await readHostMutationLayoutReady(
+        join(dirname(marker), "layout-ready"),
+        marker,
+        paths.rootUid,
+      ),
+    });
+    await verifyHostMutationLayout(restarted);
+    let preparations = 0;
+    const prepare = () => {
+      preparations++;
+      runInstaller("resume");
+    };
+    await ensureHostMutationReady(prepare, { ...paths, marker });
+    assert.equal(preparations, side === "before" ? 1 : 0);
+    assert.equal(await readFile(marker, "utf8"), "1\n");
+    assert(sameInode(original, await lstat(protectedPath, { bigint: true })));
+    assert.equal(
+      await readFile(join(bootstrap, "mutation-lock.mjs"), "utf8"),
+      await readFile(join(scripts, "mutation-lock.mjs"), "utf8"),
+    );
+    await rename(legacyPath, join(paths.socketDirectory, "previous.lock"));
+    await writeFile(legacyPath, "", { mode: 0o440 });
+    await assert.rejects(
+      ensureHostMutationReady(prepare, { ...paths, marker }),
+      /Invalid live host mutation layout/,
+    );
+  } finally {
+    await held.release();
+  }
+} else if (action === "ingress") {
+  const predecessor = "fd740415";
+  const application = join(root, "predecessor");
+  const appScripts = join(application, "deploy/scripts");
+  const configuration = join(root, "etc");
+  const transaction = join(configuration, "installation-transaction");
+  const journal = join(transaction, "journal.json");
+  const unit = "latex-renderer-ingress.service";
+  await mkdir(appScripts, { recursive: true });
+  await mkdir(transaction, { recursive: true });
+  await symlink(application, join(root, "current"));
+  await provisionHostMutationBoot({ ...paths, ready: true });
+  const getent = join(root, "getent");
+  const id = join(root, "id");
+  await writeFile(
+    getent,
+    `#!/bin/sh\nprintf 'latex-renderer:x:${paths.gid}:\\n'\n`,
+    { mode: 0o755 },
+  );
+  await writeFile(id, "#!/bin/sh\nprintf '1234\\n'\n", { mode: 0o755 });
+  for (const name of [
+    "server-setup-prepare.mjs",
+    "server-setup-recovery.mjs",
+    "server-install-transaction.mjs",
+    "server-install-store.mjs",
+    "setup-recovery-activation.mjs",
+  ])
+    await writeFile(
+      join(appScripts, name),
+      old(name, predecessor)
+        .replaceAll("/etc/latex-renderer", configuration)
+        .replaceAll("/run/latex-renderer", paths.socketDirectory)
+        .replaceAll("/usr/bin/getent", getent)
+        .replaceAll("/usr/bin/id", id),
+    );
+  await writeFile(
+    join(appScripts, "mutation-lock.mjs"),
+    old("mutation-lock.mjs", predecessor).replaceAll(
+      "/run/latex-renderer",
+      paths.socketDirectory,
+    ),
+  );
+  await writeFile(
+    journal,
+    JSON.stringify({
+      format: 1,
+      id: "a".repeat(48),
+      kind: "ingress",
+      phase: "restoring-activation",
+      before: { environment: "previous" },
+      after: { environment: "candidate" },
+      units: [unit],
+    }),
+  );
+  // Use the predecessor transaction with private configuration and inert services.
+  await writeFile(
+    join(appScripts, "server-setup-initial-host.mjs"),
+    `
+    import assert from 'node:assert/strict';
+    import { readFile, rm, writeFile } from 'node:fs/promises';
+    import { recoverInstallation } from './server-install-transaction.mjs';
+    import { acquireMutationLock } from './mutation-lock.mjs';
+    const journal = ${JSON.stringify(journal)};
+    export const controlledServerSetupRelease = () => ${JSON.stringify(application)};
+    export const createInitialServerSetupHost = async () => ({
+      async recover(beforeStart, activationOnly) {
+        const lock = await acquireMutationLock();
+        try {
+          return await recoverInstallation({
+            journal: async () => JSON.parse(await readFile(journal, 'utf8')),
+            assertCompatible() {},
+            snapshotFiles: async () => ({ environment: 'previous' }),
+            clear: () => rm(journal),
+          }, {
+            ownerState: async () => 'ours',
+            validatePublished() {},
+            start(name) { assert.equal(name, ${JSON.stringify(unit)}); },
+            health: () => writeFile(journal + '.health', 'checked'),
+            active: async () => true,
+          }, beforeStart, activationOnly);
+        } finally { await lock.release(); }
+      },
+    });
+  `,
+  );
+  const { queueSetupRecoveryActivation } = await import(
+    join(appScripts, "setup-recovery-activation.mjs")
+  );
+  let queued;
+  queueSetupRecoveryActivation("ingress", (_program, argv) => {
+    queued = argv;
+  });
+  const service = queued
+    .find((arg) => arg.startsWith("--unit="))
+    .slice("--unit=".length);
+  const { prepareServerSetupMutationLock } = await import(
+    join(appScripts, "server-setup-prepare.mjs")
+  );
+  await assert.rejects(
+    prepareServerSetupMutationLock(),
+    /directory is not prepared safely/,
+  );
+  await assert.rejects(
+    async () =>
+      execFileSync(
+        process.execPath,
+        [join(appScripts, "server-setup-recovery.mjs"), queued.at(-1)],
+        { stdio: "pipe" },
+      ),
+    { status: 1 },
+  );
+  await lstat(journal);
+  await stageHostMutationBoot(async (name, contents) => {
+    if (name.startsWith(`${service}.service.d/`)) {
+      assert.match(contents, /^ExecStart=.+host-mutation-boot\.sh finish$/m);
+      await recoverSelectedApplication(
+        await readlink(join(root, "current")),
+        true,
+        { configuration, finish: true },
+      );
+    }
+  });
+  assert.equal(await readFile(journal + ".health", "utf8"), "checked");
+  await assert.rejects(lstat(journal), { code: "ENOENT" });
+  assert.equal(await readlink(join(root, "current")), application);
+} else if (action === "boot") {
+  // Extract the actual predecessor application. Rebase host I/O into the
+  // fixture and keep the current pointer on this release for every restart.
+  const application = join(root, "v1.7.2");
+  const configuration = join(root, "etc");
+  await mkdir(application);
+  await mkdir(configuration);
+  await symlink(application, join(root, "current"));
+  const archive = execFileSync(
+    "git",
+    ["archive", "v1.7.2", "deploy", "packages/server-setup-core"],
+    { maxBuffer: 64 * 1024 * 1024 },
+  );
+  execFileSync(
+    "/usr/bin/tar",
+    ["-xf", "-", "--no-same-owner", "-C", application],
+    {
+      input: archive,
+    },
+  );
+  const appScripts = join(application, "deploy/scripts");
+  for (const name of [
+    "configure-authentication.mjs",
+    "server-setup-recovery.mjs",
+  ]) {
+    await writeFile(
+      join(appScripts, name),
+      old(name).replaceAll("/etc/latex-renderer", configuration),
+    );
+  }
+  const getent = join(root, "getent");
+  const id = join(root, "id");
+  await writeFile(
+    getent,
+    `#!/bin/sh\nprintf 'latex-renderer:x:${paths.gid}:\\n'\n`,
+    { mode: 0o755 },
+  );
+  await writeFile(id, "#!/bin/sh\nprintf '1234\\n'\n", { mode: 0o755 });
+  const legacyPrepare = old("server-setup-prepare.mjs")
+    .replaceAll("/usr/bin/getent", getent)
+    .replaceAll("/usr/bin/id", id);
+  let steps = 0;
+  await stageHostMutationBoot(async (name, contents) => {
+    await mkdir(join(root, "units", dirname(name)), { recursive: true });
+    await writeFile(join(root, "units", name), contents);
+    const boot = join(root, `boot-${steps++}`);
+    await mkdir(boot, { mode: 0o700 });
+    const restarted = {
+      ...paths,
+      directory: join(boot, "mutation"),
+      socketDirectory: join(boot, "socket"),
+    };
+    await provisionHostMutationBoot({ ...restarted, ready: false });
+    await writeFile(
+      join(appScripts, "server-setup-prepare.mjs"),
+      legacyPrepare.replaceAll(
+        "/run/latex-renderer",
+        restarted.socketDirectory,
+      ),
+    );
+    await recoverSelectedApplication(application, false, { configuration });
+    assert.equal((await lstat(restarted.socketDirectory)).mode & 0o7777, 0o770);
+  });
+  assert(steps >= 6);
+  await provisionHostMutationBoot({ ...paths, ready: true });
+  await recoverSelectedApplication(application, true, { configuration });
+  const primary = await openHostMutationLockForPath(
+    paths.directory,
+    paths.rootUid,
+  );
+  const held = await acquireMutationLockOnHandle(primary);
+  try {
+    const compat = await open(legacyPath, "r");
+    await assert.rejects(acquireMutationLockOnHandle(compat), {
+      code: "MUTATION_LOCK_BUSY",
+    });
+  } finally {
+    await held.release();
+  }
+} else if (action === "identity") {
+  await provisionHostMutationBoot({ ...paths, ready: false });
+  await writeFile(legacyPath, "", { mode: 0o660 });
+  const held = await acquireMutationLockOnHandle(await open(legacyPath, "r"));
+  try {
+    const identity = await heldMutationIdentity("self", held.fd);
+    assert(identity);
+    await rename(legacyPath, join(paths.socketDirectory, "previous.lock"));
+    await writeFile(legacyPath, "", { mode: 0o660 });
+    await assert.rejects(
+      adoptLegacyMutationLock({
+        ...paths,
+        getHolder: () => heldMutationIdentity("self", held.fd),
+      }),
+      /differs from its live descriptor/,
+    );
+    await assert.rejects(lstat(join(paths.directory, "mutation.lock")), {
+      code: "ENOENT",
+    });
+  } finally {
+    await held.release();
+  }
+} else if (action === "account") {
+  const initial = old("install-host.sh", "v1.2.2");
+  assert.match(initial, /groupadd --system latex-renderer/);
+  assert.doesNotMatch(initial, /useradd[^\n]*latex-renderer-update/);
+  let account;
+  let created = 0;
+  const fixture = {
+    lookup: () => account ?? null,
+    create: () => {
+      created++;
+      account =
+        "latex-renderer-update:x:301:302::/var/lib/latex-renderer/update-manager:/usr/sbin/nologin";
+    },
+  };
+  assert.equal(ensureUpdaterAccount(302, fixture), 301);
+  assert.equal(ensureUpdaterAccount(302, fixture), 301);
+  assert.equal(created, 1);
+  assert.throws(() => ensureUpdaterAccount(303, fixture), /account required/);
+} else {
+  throw new Error("Unknown host mutation fixture");
+}

@@ -1,12 +1,21 @@
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runInNewContext } from "node:vm";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { installUpdaterBootstrap } from "../deploy/scripts/install-updater-bootstrap.mjs";
+import { UpdaterSlots } from "../deploy/scripts/updater-slots.mjs";
 
-// Published immutable RC1 cd3078e3432fa5a1b77e79ed2c90487e22005a07.
-// Updating this contract requires an explicit bootstrap migration, not a hash bump.
+// Unchanged modules from the published bootstrap protocol.
 const frozen = {
   "updater-bootstrap.mjs":
     "ec59e9d2ead82c24b2ee1cbad27eb205c1824f87c5689764c19ae51f3d43b561",
@@ -22,8 +31,6 @@ const frozen = {
     "d7a4ef1be08e3b6eadaabd007731b7d560f9bc6e110e82151542a6591f512eb6",
   "release-archive.mjs":
     "3a764abbbea928ed7a598154602d06dc2cc5797dacfc6d2c07bb3018d58bd298",
-  "mutation-lock.mjs":
-    "5510f7ddbab0eb865dbe329ccd494b1b2d85f73440dad6676e894325bdfde791",
 };
 
 it.each(Object.entries(frozen))(
@@ -70,80 +77,104 @@ it("keeps CI download verification identical after its transport boundary", () =
   }
 });
 
-it.each([false, true])(
-  "executes the real installed-bootstrap guard (mismatch=%s)",
-  async (mismatch) => {
-    const installer = readFileSync(
-      "deploy/scripts/install-updater.mjs",
-      "utf8",
-    );
-    const loop = installer.slice(
-      installer.indexOf("const earlyBootstrap ="),
-      installer.indexOf("// Syntax check"),
-    );
-    const checked = new Set<string>();
-    const result = runInNewContext(`(async () => { ${loop} })()`, {
-      source: "/source",
-      bootstrap: "/installed",
-      join,
-      createHash,
-      lstat: () => ({ isFile: () => true, uid: 0, mode: 0o644 }),
-      readFile: (path: string) => {
-        const name = path.slice(path.lastIndexOf("/") + 1);
-        if (path.startsWith("/installed/")) checked.add(name);
-        if (mismatch && path === "/installed/published-release.mjs")
-          return Buffer.from("changed transport");
-        return readFileSync(`deploy/scripts/${name}`);
-      },
-      slots: {
-        atomic: () => {
-          throw new Error("Must not overwrite installed bootstrap");
-        },
-      },
-    }) as Promise<void>;
-    if (mismatch)
-      await expect(result).rejects.toThrow(
-        "explicit bootstrap migration required",
-      );
-    else {
-      await result;
-      expect([...checked].sort()).toEqual(Object.keys(frozen).sort());
-    }
-  },
-);
+const modules = [...Object.keys(frozen), "mutation-lock.mjs"];
 
-it.skipIf(
-  spawnSync("git", ["cat-file", "-e", "v1.3.4-rc.6^{commit}"], {
-    stdio: "ignore",
-  }).status !== 0,
-)("updates the early bootstrap dependencies before its entry", async () => {
-  const installer = readFileSync("deploy/scripts/install-updater.mjs", "utf8");
-  const loop = installer.slice(
-    installer.indexOf("const earlyBootstrap ="),
-    installer.indexOf("// Syntax check"),
-  );
-  const replaced: string[] = [];
-  const run = runInNewContext(`(async () => { ${loop} })()`, {
-    source: "/source",
-    bootstrap: "/installed",
-    join,
-    createHash,
-    lstat: () => ({ isFile: () => true, uid: 0, mode: 0o644 }),
-    readFile: (path: string) => {
-      const name = path.slice(path.lastIndexOf("/") + 1);
-      return path.startsWith("/installed/") && !replaced.includes(name)
-        ? execFileSync("git", ["show", `v1.3.4-rc.6:deploy/scripts/${name}`])
-        : readFileSync(`deploy/scripts/${name}`);
-    },
-    slots: {
-      atomic: (path: string) =>
-        replaced.push(path.slice(path.lastIndexOf("/") + 1)),
-    },
-  }) as Promise<void>;
-  await run;
-  expect(replaced).toEqual([
-    "updater-slots.mjs",
-    "mutation-lock.mjs",
-    "updater-bootstrap.mjs",
-  ]);
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), "updater-bootstrap-"));
+  const source = join(root, "candidate");
+  const scripts = join(source, "deploy/scripts");
+  const slots = new UpdaterSlots(join(root, "updater"));
+  await slots.initialize();
+  const bootstrap = join(slots.root, "bootstrap-v1");
+  await mkdir(bootstrap, { mode: 0o755 });
+  await mkdir(scripts, { recursive: true });
+  for (const name of modules)
+    await writeFile(
+      join(scripts, name),
+      await readFile(join("deploy/scripts", name)),
+      { mode: 0o644 },
+    );
+  return { root, source, slots, bootstrap };
+}
+
+it("resumes bootstrap installation and preserves matching installed modules", async () => {
+  const f = await fixture();
+  try {
+    const prepareHost = vi
+      .fn<() => Promise<void>>()
+      .mockResolvedValue(undefined);
+    const writeModule = f.slots.atomic.bind(f.slots);
+    const atomic = vi.spyOn(f.slots, "atomic");
+    atomic
+      .mockImplementationOnce(writeModule)
+      .mockRejectedValueOnce(new Error("interrupted"));
+    await expect(
+      installUpdaterBootstrap(f.source, f.slots, prepareHost),
+    ).rejects.toThrow("interrupted");
+    const installed = join(f.bootstrap, "updater-entry.mjs");
+    const { ino } = await lstat(installed);
+    await installUpdaterBootstrap(f.source, f.slots, prepareHost);
+    expect((await lstat(installed)).ino).toBe(ino);
+    atomic.mockClear();
+    await installUpdaterBootstrap(f.source, f.slots, prepareHost);
+    expect(atomic).not.toHaveBeenCalled();
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
 });
+
+it("rejects unrecognized installed modules before preparing the host", async () => {
+  const f = await fixture();
+  try {
+    const prepareHost = vi.fn<() => Promise<void>>();
+    const installed = join(f.bootstrap, "mutation-lock.mjs");
+    await writeFile(installed, "export const unexpected = true;\n", {
+      mode: 0o644,
+    });
+    await expect(
+      installUpdaterBootstrap(f.source, f.slots, prepareHost),
+    ).rejects.toThrow("explicit bootstrap migration required");
+    expect(prepareHost).not.toHaveBeenCalled();
+    expect(await readFile(installed, "utf8")).toBe(
+      "export const unexpected = true;\n",
+    );
+    await expect(
+      lstat(join(f.bootstrap, "updater-entry.mjs")),
+    ).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
+// Full-history checkouts exercise the byte layouts shipped by each predecessor.
+for (const tag of ["v1.3.4-rc.6", "v1.3.5-rc.1", "v1.3.5-rc.2"]) {
+  const available =
+    spawnSync(
+      "git",
+      ["cat-file", "-e", `${tag}:deploy/scripts/updater-bootstrap.mjs`],
+      { stdio: "ignore" },
+    ).status === 0;
+  it.skipIf(process.platform !== "linux" || !available)(
+    `updates installed bootstrap ${tag}`,
+    async () => {
+      const f = await fixture();
+      try {
+        for (const name of modules)
+          await writeFile(
+            join(f.bootstrap, name),
+            execFileSync("git", ["show", `${tag}:deploy/scripts/${name}`]),
+            { mode: 0o644 },
+          );
+        await installUpdaterBootstrap(f.source, f.slots, async () => {});
+        for (const name of modules)
+          expect(await readFile(join(f.bootstrap, name))).toEqual(
+            await readFile(join(f.source, "deploy/scripts", name)),
+          );
+      } finally {
+        await rm(f.root, { recursive: true, force: true });
+      }
+    },
+  );
+}

@@ -90,7 +90,7 @@ manager is not woken just to probe image state.
 
 ## Independent Updater compatibility
 
-The bootstrap-v1 files remain unchanged. Small, root-owned transport adapters
+Small, root-owned transport adapters
 outside application releases verify the selected independent slot using that
 bootstrap. They import the controller in the same process to preserve the
 inherited descriptor; `execve` would discard it. The slot envelope includes the

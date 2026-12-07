@@ -128,8 +128,12 @@ require_normal_maintenance_for_smoke() {
 }
 
 http_control() {
+  http_tools=$source_root
+  if [ "${LATEX_RENDERER_APPLICATION_ROLLBACK:-}" = 1 ] && [ "$1" = prepare ]; then
+    http_tools=$tools_root
+  fi
   LATEX_RENDERER_PARENT_MUTATION_LOCK="$parent_mutation_lock" \
-    /usr/local/bin/node "$source_root/deploy/scripts/http-services.mjs" "$@"
+    /usr/local/bin/node "$http_tools/deploy/scripts/http-services.mjs" "$@"
 }
 
 prepare_output_for_release() {
@@ -449,7 +453,12 @@ fi
 # socket activation. Install this verified release's listener definitions before
 # reconciling or starting its consumers, even when those older tools omit them.
 if [ -f "$source_root/deploy/scripts/http-idle-server.mjs" ]; then
-  install -o root -g root -m 0644 "$source_root"/deploy/systemd/*.socket /etc/systemd/system/
+  for socket in "$source_root"/deploy/systemd/*.socket; do
+    if [ "${LATEX_RENDERER_APPLICATION_ROLLBACK:-}" = 1 ] && [ "${socket##*/}" = latex-renderer-update-manager.socket ]; then
+      continue
+    fi
+    install -o root -g root -m 0644 "$socket" /etc/systemd/system/
+  done
   if [ -f "$source_root/deploy/systemd/latex-renderer-worker-reconcile.service" ]; then
     install -o root -g root -m 0644 \
       "$source_root/deploy/systemd/latex-renderer-worker-reconcile.service" \
@@ -509,10 +518,12 @@ runuser -u latex-renderer -- env \
   web-principals ensure --yes
 
 systemctl daemon-reload
-http_control enable latex-renderer-update-manager.service
-updater_handoff_pid=$(http_control deployment-updater start)
-if [ -n "$updater_handoff_pid" ]; then
-  echo "Keeping the live legacy Updater until operation commit; independent activation will restore its supervised listener."
+if [ "${LATEX_RENDERER_APPLICATION_ROLLBACK:-}" != 1 ]; then
+  http_control enable latex-renderer-update-manager.service
+  updater_handoff_pid=$(http_control deployment-updater start)
+  if [ -n "$updater_handoff_pid" ]; then
+    echo "Keeping the live legacy Updater until operation commit; independent activation will restore its supervised listener."
+  fi
 fi
 /opt/latex-renderer/current/deploy/scripts/wait-update-manager-socket.sh
 runtime_mode=$(/usr/local/bin/node "$source_root/deploy/scripts/runtime-mode.mjs")
@@ -588,7 +599,9 @@ fi
 deployment_checkpoint local-service-readiness
 http_control ready latex-renderer-api.service latex-renderer-internal-api.service \
   latex-renderer-admin-api.service "$web_service" latex-renderer-remote-mcp.service latex-renderer-worker.service
-http_control deployment-updater ready "$updater_handoff_pid"
+if [ "${LATEX_RENDERER_APPLICATION_ROLLBACK:-}" != 1 ]; then
+  http_control deployment-updater ready "$updater_handoff_pid"
+fi
 http_control ready latex-renderer-image-manager.service
 systemctl enable --now latex-renderer-status.socket
 if [ "$deployment_mode" = standalone ]; then
@@ -751,10 +764,12 @@ fi
 deployment_finished=true
 # The old controller must finish persisting its operation before it is stopped.
 # This separate service retries a busy shared mutation lock at most three times.
-deployment_checkpoint updater-cutover-scheduling
-systemd-run --quiet --collect --on-active=10s \
-  --unit="latex-renderer-updater-cutover-$(date +%s)" \
-  /usr/bin/systemctl start latex-renderer-updater-activate.service
+if [ "${LATEX_RENDERER_APPLICATION_ROLLBACK:-}" != 1 ]; then
+  deployment_checkpoint updater-cutover-scheduling
+  systemd-run --quiet --collect --on-active=10s \
+    --unit="latex-renderer-updater-cutover-$(date +%s)" \
+    /usr/bin/systemctl start latex-renderer-updater-activate.service
+fi
 echo "Production release deployed and verified: $release_id"
 echo "Cross-platform installer: $client_base/install.mjs"
 echo "Windows PowerShell installer: $public_origin/downloads/windows/install.ps1"

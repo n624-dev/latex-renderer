@@ -74,6 +74,13 @@ import {
 } from "./release-publication.mjs";
 import { acquireMutationLockForPath } from "./mutation-lock.mjs";
 import {
+  acquireRootControllerMutationLock,
+  createUpdaterAccount,
+  installHostMutationPolicy,
+  preparePendingHostMutation,
+} from "./host-mutation-policy.mjs";
+import { UpdaterSlots } from "./updater-slots.mjs";
+import {
   acquireInheritedMutationLock,
   acquireInheritedMutationLockForPath,
   withInheritedMutationLock,
@@ -156,6 +163,11 @@ const bootstrapControlFiles = [
   "deploy/scripts/release-attestation.mjs",
   "deploy/scripts/runtime-image-identity.mjs",
   "deploy/scripts/mutation-lock.mjs",
+  "deploy/scripts/host-mutation-policy.mjs",
+  "deploy/scripts/host-mutation-boot.mjs",
+  "deploy/scripts/legacy-mutation-holder.mjs",
+  "deploy/scripts/install-updater-bootstrap.mjs",
+  "deploy/scripts/updater-slots.mjs",
   "deploy/scripts/inherited-mutation-lock.mjs",
   "deploy/scripts/release-publication.mjs",
   "deploy/scripts/release-retention.mjs",
@@ -834,12 +846,12 @@ async function deployFromAssembly(
   assembly,
   deployment,
   releaseId,
-  { ownsParentMutationLock = true } = {},
+  { ownsParentMutationLock = true, applicationRollback = false } = {},
 ) {
   // Legacy entry points cannot inherit activation sockets or notify-only units.
   // This runs under the same full-data quiescence as the deployment itself.
   const prepareLegacy = () => {
-    prepareHttpActivation(assembly);
+    prepareHttpActivation(assembly, { preserveUpdater: applicationRollback });
   };
   const environment = {
     ...process.env,
@@ -849,6 +861,9 @@ async function deployFromAssembly(
   };
   delete environment.LATEX_RENDERER_PARENT_MUTATION_LOCK;
   delete environment.LATEX_RENDERER_LEGACY_BOOTSTRAP;
+  delete environment.LATEX_RENDERER_APPLICATION_ROLLBACK;
+  if (applicationRollback)
+    environment.LATEX_RENDERER_APPLICATION_ROLLBACK = "1";
   if (ownsParentMutationLock)
     environment.LATEX_RENDERER_PARENT_MUTATION_LOCK = "application-update";
   else {
@@ -1138,7 +1153,9 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
     const releaseId = `v${release.version}-${prepared.manifest.commit.slice(0, 12)}`;
 
-    mutationLock = await acquireInheritedMutationLock();
+    createUpdaterAccount();
+    mutationLock = await acquireRootControllerMutationLock();
+    await installHostMutationPolicy(prepared.source, { fd: mutationLock.fd });
     helperMutationLock = mutationLock;
     const current = await installedRelease();
     if (current.releaseId !== before.releaseId)
@@ -1233,7 +1250,9 @@ async function rollback(request) {
     await sealControlTree(assembly, 0);
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
     await runLogged("systemctl", ["restart", "latex-renderer-backup.service"]);
-    await deployFromAssembly(assembly, deployment, releaseId);
+    await deployFromAssembly(assembly, deployment, releaseId, {
+      applicationRollback: true,
+    });
     const after = await installedRelease();
     if (after.releaseId !== releaseId)
       throw new Error("Rollback did not activate the requested release");
@@ -1307,6 +1326,11 @@ if (
       case "rollback-locked":
         await rollback(request);
         break;
+      case "prepare-host-mutation": {
+        const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
+        await preparePendingHostMutation(slots, helperRoot);
+        break;
+      }
       case "schedule-manager-restart":
         await scheduleManagerRestart();
         break;

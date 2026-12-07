@@ -192,8 +192,20 @@ export async function verifySetupBootRecovery(release, work, image) {
     }
     systemctl("daemon-reload");
     systemctl("stop", ...units, recovery);
-    // Simulate /run loss after confirming all consumers and recovery stopped.
-    await rm("/run/latex-renderer/mutation.lock", { force: true });
+    // Recreate the volatile layout after stopping its boot provider and consumers.
+    systemctl("stop", "latex-renderer-host-mutation.service");
+    for (const path of [
+      "/run/latex-renderer/mutation.lock",
+      "/run/latex-renderer-mutation/mutation.lock",
+    ]) {
+      try {
+        execFileSync("/usr/bin/mountpoint", ["-q", path]);
+        execFileSync("/usr/bin/umount", [path]);
+      } catch (error) {
+        if (error.status !== 32) throw error;
+      }
+      await rm(path, { force: true });
+    }
     systemctl("start", "latex-renderer-admin-api.service");
     assert.equal(
       systemctl("show", "--property=Result", "--value", recovery),
@@ -209,7 +221,7 @@ export async function verifySetupBootRecovery(release, work, image) {
     );
     assert.equal((await store.journal()).phase, "owner-ready");
     assert.deepEqual(await fingerprints(), before);
-    assert((await lstat("/run/latex-renderer/mutation.lock")).isFile());
+    assert((await lstat("/run/latex-renderer-mutation/mutation.lock")).isFile());
     assert(
       (await lstat("/etc/systemd/system/latex-renderer-api.service")).isFile(),
     );

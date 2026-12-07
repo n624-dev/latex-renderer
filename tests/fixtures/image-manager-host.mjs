@@ -66,6 +66,36 @@ filePromises.lstat = async (path, ...args) => {
   const info = await realLstat(mapProxyPath(path), ...args);
   return path === proxyDirectory ? Object.assign(info, { uid: 0 }) : info;
 };
+// The host mutation lock lives in a root-owned 0750 directory with a 0440
+// lock file. Serve both from the fixture's mutation.lock, which the tests
+// also lock by path, and report the host ownership and modes.
+const mutationDirectory = "/run/latex-renderer-mutation";
+const mutationLock = join(mutationDirectory, "mutation.lock");
+if (!existsSync(join(root, "mutation.lock"))) writeFileSync(join(root, "mutation.lock"), "", { mode: 0o440 });
+const mapMutationPath = (path) => path === mutationDirectory ? root :
+  path === mutationLock ? join(root, "mutation.lock") : path;
+const hostMutationStats = (path, info) => {
+  if (path !== mutationDirectory && path !== mutationLock) return info;
+  const big = typeof info.uid === "bigint";
+  const value = (number) => big ? BigInt(number) : number;
+  const permissions = path === mutationDirectory ? 0o750 : 0o440;
+  return Object.assign(info, {
+    uid: value(0),
+    mode: (info.mode & (big ? ~0o7777n : ~0o7777)) | value(permissions),
+    ...(path === mutationLock ? { nlink: value(1) } : {}),
+  });
+};
+const mappedLstat = filePromises.lstat;
+filePromises.lstat = async (path, ...args) =>
+  hostMutationStats(path, await mappedLstat(mapMutationPath(path), ...args));
+const mappedOpen = filePromises.open;
+filePromises.open = async (path, ...args) => {
+  const handle = await mappedOpen(mapMutationPath(path), ...args);
+  if (path !== mutationLock) return handle;
+  const realStat = handle.stat.bind(handle);
+  handle.stat = async (...statArgs) => hostMutationStats(mutationLock, await realStat(...statArgs));
+  return handle;
+};
 const realMkdtemp = filePromises.mkdtemp;
 filePromises.mkdtemp = async (path, ...args) => {
   const stage = await realMkdtemp(mapProxyPath(path), ...args);

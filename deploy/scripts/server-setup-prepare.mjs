@@ -1,10 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { mkdir, lstat, open, realpath } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import { controlledServerSetupRelease } from "./server-setup-initial-host.mjs";
-import { acquireMutationLock } from "./mutation-lock.mjs";
+import {
+  acquireMutationLock,
+  applicationRuntimeGroup,
+  HOST_MUTATION_DIRECTORY,
+  prepareRuntimeMutationLockForPath,
+} from "./mutation-lock.mjs";
+
+export { prepareRuntimeMutationLockForPath };
 
 const env = { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" };
 const run = (path, args) =>
@@ -137,72 +143,16 @@ async function directory(path, uid, gid, mode) {
     await handle.close();
   }
 }
-// Fixture injection covers the same filesystem operations without root, account
-// changes or touching /run. The privileged entry point always supplies fixed
-// application paths and identities; no CLI argument selects either one.
-export async function prepareRuntimeMutationLockForPath(
-  path,
-  { rootUid, updaterUid, gid },
-) {
-  if (
-    typeof path !== "string" ||
-    resolve(path) !== path ||
-    !path.startsWith("/") ||
-    ![rootUid, updaterUid, gid].every(
-      (value) => Number.isSafeInteger(value) && value >= 0,
-    ) ||
-    (await realpath(dirname(path))) !== dirname(path)
-  )
-    throw new Error("Unsafe runtime directory identity or path");
-  const previous = await lstat(path).catch((error) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
-  // systemd also manages this shared RuntimeDirectory for the non-root Updater.
-  if (previous && ![rootUid, updaterUid].includes(previous.uid))
-    throw new Error("Unsafe runtime directory owner");
-  await directory(path, previous?.uid ?? rootUid, gid, 0o770);
-  const lockHandle = await open(
-    join(path, "mutation.lock"),
-    constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW,
-    0o660,
-  );
-  try {
-    const info = await lockHandle.stat();
-    if (
-      !info.isFile() ||
-      ![rootUid, updaterUid].includes(info.uid) ||
-      info.nlink !== 1 ||
-      info.size !== 0
-    )
-      throw new Error("Unsafe mutation lock");
-    await lockHandle.chown(rootUid, gid);
-    await lockHandle.chmod(0o660);
-  } finally {
-    await lockHandle.close();
-  }
-}
-async function prepareRuntimeMutationLock(gid) {
-  const updaterUid = Number(
-    run("/usr/bin/id", ["-u", "latex-renderer-update"]).trim(),
-  );
-  if (!Number.isSafeInteger(updaterUid) || updaterUid <= 0)
-    throw new Error("Prepared updater account required");
-  await prepareRuntimeMutationLockForPath("/run/latex-renderer", {
+function prepareRuntimeMutationLock(gid) {
+  return prepareRuntimeMutationLockForPath(HOST_MUTATION_DIRECTORY, {
     rootUid: 0,
-    updaterUid,
     gid,
   });
 }
 export async function prepareServerSetupMutationLock() {
   if (process.geteuid?.() !== 0)
     throw new Error("Mutation lock preparation requires root");
-  const gid = Number(
-    run("/usr/bin/getent", ["group", "latex-renderer"]).split(":")[2],
-  );
-  if (!Number.isSafeInteger(gid) || gid <= 0)
-    throw new Error("Prepared application group required");
-  await prepareRuntimeMutationLock(gid);
+  await prepareRuntimeMutationLock(applicationRuntimeGroup());
 }
 /** Only application files/dirs from the verified managed release. This never
  * invokes install-host/prepare-host, apt, useradd, systemctl enable, rootless
@@ -214,11 +164,7 @@ export async function prepareServerApplication() {
   if (process.geteuid?.() !== 0)
     throw new Error("Application preparation requires root");
   const release = await controlledServerSetupRelease();
-  const gid = Number(
-    run("/usr/bin/getent", ["group", "latex-renderer"]).split(":")[2],
-  );
-  if (!Number.isSafeInteger(gid) || gid <= 0)
-    throw new Error("Prepared application group required");
+  const gid = applicationRuntimeGroup();
   // A pending initial/ingress journal belongs to recovery, not fresh staging.
   const pending = await lstat(
     "/etc/latex-renderer/installation-transaction/journal.json",

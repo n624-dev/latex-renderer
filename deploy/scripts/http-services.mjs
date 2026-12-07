@@ -336,6 +336,7 @@ export function prepareHttpActivation(
     run = systemctl,
     unitRoot = "/etc/systemd/system",
     values,
+    preserveUpdater = process.env.LATEX_RENDERER_APPLICATION_ROLLBACK === "1",
     validateCompact = () =>
       execFileSync(
         "/usr/local/bin/node",
@@ -376,6 +377,8 @@ export function prepareHttpActivation(
     "latex-renderer-worker.service",
     ...managerUnits,
   ]) {
+    if (preserveUpdater && unit === "latex-renderer-update-manager.service")
+      continue;
     const socket = httpSocketUnit(unit);
     if (properties(socket, run).LoadState !== "loaded") continue;
     if (
@@ -420,6 +423,15 @@ export function prepareHttpActivation(
     "latex-renderer-update-refresh.service",
     "latex-renderer-standalone-gateway.service",
   ])) {
+    if (
+      preserveUpdater &&
+      [
+        "latex-renderer-update-manager.service",
+        "latex-renderer-updater-activate.service",
+        "latex-renderer-update-refresh.service",
+      ].includes(filename)
+    )
+      continue;
     const sourceUnit = join(source, "deploy/systemd", filename);
     if (!existsSync(sourceUnit)) continue;
     const path = join(unitRoot, filename);

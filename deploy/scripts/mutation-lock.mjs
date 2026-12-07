@@ -1,8 +1,144 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, realpath } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 
-const LOCK_PATH = "/run/latex-renderer/mutation.lock";
+export const HOST_MUTATION_DIRECTORY = "/run/latex-renderer-mutation";
+export const HOST_SOCKET_DIRECTORY = "/run/latex-renderer";
+const directoryMode = 0o750;
+const lockMode = 0o440;
+const metadata = { bigint: true };
+const fileFlags = constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const READY = "latex-renderer-mutation-lock-ready\n";
+
+export function sameInode(first, second) {
+  return first.dev === second.dev && first.ino === second.ino;
+}
+
+export async function checkRuntimeParent(directory, rootUid) {
+  const parent = dirname(directory);
+  const info = await lstat(parent);
+  if (
+    !directory.startsWith("/") ||
+    resolve(directory) !== directory ||
+    !info.isDirectory() ||
+    info.uid !== rootUid ||
+    info.mode & 0o022 ||
+    (await realpath(parent)) !== parent
+  )
+    throw new Error("Invalid mutation lock parent directory");
+}
+
+function trustedDirectory(info, rootUid) {
+  return (
+    info.isDirectory() &&
+    info.uid === BigInt(rootUid) &&
+    (info.mode & 0o7777n) === BigInt(directoryMode)
+  );
+}
+
+function trustedLock(info, directory) {
+  return (
+    info.isFile() &&
+    info.uid === directory.uid &&
+    info.gid === directory.gid &&
+    info.nlink === 1n &&
+    (info.mode & 0o7777n) === BigInt(lockMode)
+  );
+}
+
+export async function openHostMutationLockForPath(directory, rootUid) {
+  await checkRuntimeParent(directory, rootUid);
+  const parent = await lstat(directory, metadata);
+  if (!trustedDirectory(parent, rootUid))
+    throw new Error("Invalid mutation lock directory");
+  const path = join(directory, "mutation.lock");
+  const entry = await lstat(path, metadata);
+  if (!trustedLock(entry, parent))
+    throw new Error("Invalid mutation lock file");
+  const handle = await open(path, constants.O_RDONLY | fileFlags);
+  try {
+    const info = await handle.stat(metadata);
+    const currentParent = await lstat(directory, metadata);
+    const currentEntry = await lstat(path, metadata);
+    if (
+      !trustedDirectory(currentParent, rootUid) ||
+      !sameInode(currentParent, parent) ||
+      !trustedLock(info, currentParent) ||
+      !trustedLock(currentEntry, currentParent) ||
+      !sameInode(info, entry) ||
+      !sameInode(info, currentEntry)
+    )
+      throw new Error("Mutation lock identity changed");
+    return handle;
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+}
+
+export function applicationRuntimeGroup() {
+  const gid = Number(
+    execFileSync("/usr/bin/getent", ["group", "latex-renderer"], {
+      encoding: "utf8",
+      timeout: 10_000,
+    }).split(":")[2],
+  );
+  if (!Number.isSafeInteger(gid) || gid <= 0)
+    throw new Error("Prepared application group required");
+  return gid;
+}
+
+export async function prepareRuntimeMutationLockForPath(
+  directory,
+  { rootUid, gid },
+) {
+  if (![rootUid, gid].every((id) => Number.isSafeInteger(id) && id >= 0))
+    throw new Error("Invalid mutation lock ownership");
+  await checkRuntimeParent(directory, rootUid);
+  const created = await mkdir(directory, { mode: 0o700 }).then(
+    () => true,
+    (error) => {
+      if (error.code !== "EEXIST") throw error;
+      return false;
+    },
+  );
+  const parent = await open(
+    directory,
+    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+  );
+  try {
+    const info = await parent.stat(metadata);
+    if (created) {
+      await parent.chown(rootUid, gid);
+      await parent.chmod(directoryMode);
+    } else if (!trustedDirectory(info, rootUid) || info.gid !== BigInt(gid)) {
+      throw new Error("Invalid mutation lock directory owner or mode");
+    }
+
+    const path = join(directory, "mutation.lock");
+    const file = await open(
+      path,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | fileFlags,
+      0o600,
+    ).catch((error) => {
+      if (error.code !== "EEXIST") throw error;
+      return null;
+    });
+    if (file)
+      try {
+        await file.chown(rootUid, gid);
+        await file.chmod(lockMode);
+      } finally {
+        await file.close();
+      }
+  } finally {
+    await parent.close();
+  }
+  const verified = await openHostMutationLockForPath(directory, rootUid);
+  await verified.close();
+}
 
 export function acquireMutationLockForPath(lockPath) {
   return new Promise((resolve, reject) => {
@@ -76,6 +212,52 @@ export function acquireMutationLockForPath(lockPath) {
   });
 }
 
-export function acquireMutationLock() {
-  return acquireMutationLockForPath(LOCK_PATH);
+// flock retains the open file description across fork. Close the handle
+// without unlocking so an inherited reference can outlive this process.
+export async function acquireMutationLockOnHandle(handle, { shared } = {}) {
+  try {
+    await new Promise((resolve, reject) => {
+      const child = spawn(
+        "/usr/bin/flock",
+        [
+          shared ? "--shared" : "--exclusive",
+          "--nonblock",
+          "--conflict-exit-code",
+          "75",
+          "3",
+        ],
+        { stdio: ["ignore", "ignore", "ignore", handle.fd] },
+      );
+      child.once("error", reject);
+      child.once("close", (code) => {
+        if (code === 0) return resolve();
+        const error = new Error(
+          code === 75
+            ? "Another application or TeX environment mutation is already running"
+            : "Cannot acquire inherited mutation lock",
+        );
+        if (code === 75) error.code = "MUTATION_LOCK_BUSY";
+        reject(error);
+      });
+    });
+    let closed = false;
+    return {
+      fd: handle.fd,
+      async release() {
+        if (!closed) {
+          closed = true;
+          await handle.close();
+        }
+      },
+    };
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+}
+
+export async function acquireMutationLock() {
+  return acquireMutationLockOnHandle(
+    await openHostMutationLockForPath(HOST_MUTATION_DIRECTORY, 0),
+  );
 }

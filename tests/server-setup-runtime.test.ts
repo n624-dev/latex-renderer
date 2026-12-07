@@ -4,6 +4,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   rm,
   symlink,
@@ -14,12 +15,16 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import { prepareRuntimeMutationLockForPath } from "../deploy/scripts/server-setup-prepare.mjs";
 import { prepareServerSetupDirectory } from "../deploy/scripts/server-setup-initial-host.mjs";
-import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
+import {
+  acquireMutationLockForPath,
+  acquireMutationLockOnHandle,
+  openHostMutationLockForPath,
+} from "../deploy/scripts/mutation-lock.mjs";
 
 const roots: string[] = [];
 const uid = process.getuid?.() ?? 0,
   gid = process.getgid?.() ?? 0;
-const identity = { rootUid: uid, updaterUid: uid, gid };
+const identity = { rootUid: uid, gid };
 afterEach(async () => {
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
@@ -39,12 +44,17 @@ describe.skipIf(process.platform !== "linux")(
       const f = await fixture();
       await prepareRuntimeMutationLockForPath(f.runtime, identity);
       const before = await lstat(f.lock);
-      expect(before.mode & 0o7777).toBe(0o660);
-      expect((await lstat(f.runtime)).mode & 0o7777).toBe(0o770);
+      expect(before.mode & 0o7777).toBe(0o440);
+      expect((await lstat(f.runtime)).mode & 0o7777).toBe(0o750);
       const held = await acquireMutationLockForPath(f.lock);
       try {
         await prepareRuntimeMutationLockForPath(f.runtime, identity);
-        expect((await lstat(f.lock)).ino).toBe(before.ino);
+        const descriptor = await openHostMutationLockForPath(f.runtime, uid);
+        try {
+          expect((await descriptor.stat()).ino).toBe(before.ino);
+        } finally {
+          await descriptor.close();
+        }
         await expect(acquireMutationLockForPath(f.lock)).rejects.toMatchObject({
           code: "MUTATION_LOCK_BUSY",
         });
@@ -57,12 +67,26 @@ describe.skipIf(process.platform !== "linux")(
       const reacquired = await acquireMutationLockForPath(f.lock);
       await reacquired.release();
     });
+    it.skipIf(uid === 0)(
+      "locks a read-only descriptor as an unprivileged process",
+      async () => {
+        const f = await fixture();
+        await prepareRuntimeMutationLockForPath(f.runtime, identity);
+        await expect(open(f.lock, "r+")).rejects.toMatchObject({
+          code: "EACCES",
+        });
+        const lock = await acquireMutationLockOnHandle(
+          await openHostMutationLockForPath(f.runtime, uid),
+        );
+        await lock.release();
+      },
+    );
     it.each(["symlink", "hardlink", "nonempty"])(
       "refuses a %s lock without changing its target",
       async (kind) => {
         const f = await fixture();
-        await mkdir(f.runtime, { mode: 0o770 });
-        await chmod(f.runtime, 0o770);
+        await mkdir(f.runtime, { mode: 0o750 });
+        await chmod(f.runtime, 0o750);
         const target = join(f.root, "outside");
         await writeFile(target, "", { mode: 0o600 });
         await chmod(target, 0o600);
@@ -72,6 +96,9 @@ describe.skipIf(process.platform !== "linux")(
         await expect(
           prepareRuntimeMutationLockForPath(f.runtime, identity),
         ).rejects.toThrow();
+        await expect(
+          openHostMutationLockForPath(f.runtime, uid),
+        ).rejects.toThrow("Invalid mutation lock file");
         expect((await lstat(target)).mode & 0o7777).toBe(0o600);
         expect(await readFile(target, "utf8")).toBe("");
         if (kind === "nonempty")
@@ -86,31 +113,33 @@ describe.skipIf(process.platform !== "linux")(
         prepareRuntimeMutationLockForPath(f.runtime, identity),
       ).rejects.toThrow();
       expect((await lstat(f.runtime)).mode & 0o7777).toBe(0o700);
-      await chmod(f.runtime, 0o770);
+      await chmod(f.runtime, 0o750);
       await expect(
         prepareRuntimeMutationLockForPath(f.runtime, {
           ...identity,
           rootUid: uid + 1,
-          updaterUid: uid + 2,
         }),
-      ).rejects.toThrow("owner");
+      ).rejects.toThrow("parent directory");
       await expect(lstat(f.lock)).rejects.toMatchObject({ code: "ENOENT" });
     });
-    it("accepts the Updater-owned shared directory without changing its owner", async () => {
+    it("requires the protected directory and provisioned lock file when opening", async () => {
       const f = await fixture();
-      await mkdir(f.runtime, { mode: 0o770 });
+      await prepareRuntimeMutationLockForPath(f.runtime, identity);
       await chmod(f.runtime, 0o770);
-      // Select this fixture UID as the Updater identity. Invalid lock ownership is
-      // checked before any chown to the deliberately distinct root identity.
-      await writeFile(f.lock, "keep", { mode: 0o600 });
+      await expect(openHostMutationLockForPath(f.runtime, uid)).rejects.toThrow(
+        "Invalid mutation lock directory",
+      );
+      await chmod(f.runtime, 0o750);
+      await chmod(f.lock, 0o664);
+      await expect(openHostMutationLockForPath(f.runtime, uid)).rejects.toThrow(
+        "Invalid mutation lock file",
+      );
+      await rm(f.lock);
       await expect(
-        prepareRuntimeMutationLockForPath(f.runtime, {
-          ...identity,
-          rootUid: uid + 1,
-        }),
-      ).rejects.toThrow("Unsafe mutation lock");
-      expect((await lstat(f.runtime)).uid).toBe(uid);
-      expect(await readFile(f.lock, "utf8")).toBe("keep");
+        openHostMutationLockForPath(f.runtime, uid),
+      ).rejects.toMatchObject({
+        code: "ENOENT",
+      });
     });
     it("refuses directory/parent symlinks and invalid paths before creating outside data", async () => {
       const f = await fixture();

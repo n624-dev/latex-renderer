@@ -141,6 +141,7 @@ try {
     "release-version.mjs",
     "release-archive.mjs",
     "install-github-cli.sh",
+    "mutation-lock.mjs",
     "inherited-mutation-lock.mjs",
   ]) {
     const path = join(server, "deploy/scripts", name);

@@ -779,7 +779,6 @@ describe("non-interactive approval and secret channels", () => {
         .mockImplementation(() =>
           setupPrepare.prepareRuntimeMutationLockForPath(runtime, {
             rootUid: uid,
-            updaterUid: uid,
             gid,
           }),
         );

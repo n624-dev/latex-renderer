@@ -132,7 +132,7 @@ describe("prepared-host deployment wiring regressions", () => {
   it("restores a boot lock before any journal recovery and installs the GC entry", () => {
     const boot = read("deploy/scripts/server-setup-recovery.mjs");
     expect(boot.indexOf("await prepareServerSetupMutationLock()")).toBeLessThan(
-      boot.indexOf("const journal ="),
+      boot.indexOf("await recoverHostApplication("),
     );
     const prepare = read("deploy/scripts/server-setup-prepare.mjs");
     const pending = prepare.slice(

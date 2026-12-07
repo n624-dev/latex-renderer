@@ -92,9 +92,8 @@ export async function verifyActivationCommitBarrier(slots) {
     throw new Error(
       `Activation barrier requires a clean candidate: ${JSON.stringify(before)}`,
     );
-  // systemd may change ownership beneath a shared RuntimeDirectory when
-  // another service starts. Keep the fixture in the controller's own state
-  // directory so it can record the timeout without restarting.
+  // Keep the fixture in the controller's state directory so it can record
+  // the timeout under the same permissions as its normal operation state.
   const root = await mkdtemp(join(stateRoot, "activation-e2e-"));
   const committed = join(root, "committed");
   const timedOut = join(root, "timed-out");
@@ -175,7 +174,7 @@ export async function verifyActivationCommitBarrier(slots) {
       );
     await rm(invalid);
     // The gate must stop the idle controller under the shared lock, then start
-    // the real candidate using the unchanged frozen bootstrap and health check.
+    // the real candidate using the installed bootstrap and health check.
     await rm(override);
     await systemctl("daemon-reload");
     await writeFile(committed, "committed\n", { mode: 0o644 });

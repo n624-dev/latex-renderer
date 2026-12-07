@@ -33,8 +33,23 @@ if [ ! -x /usr/bin/bsdtar ]; then
   exit 69
 fi
 sh "$source_root/deploy/scripts/install-github-cli.sh"
+id latex-renderer-update >/dev/null 2>&1 || useradd --system --gid latex-renderer \
+  --home-dir /var/lib/latex-renderer/update-manager --shell /usr/sbin/nologin \
+  latex-renderer-update
+
 # Stage the independent controller before copying files or moving current.
-/usr/local/bin/node "$source_root/deploy/scripts/install-updater.mjs"
+application_rollback=${LATEX_RENDERER_APPLICATION_ROLLBACK:-}
+case "$application_rollback" in
+  '') /usr/local/bin/node "$source_root/deploy/scripts/install-updater.mjs" ;;
+  1)
+    if [ "$source_root" = "$tools_root" ] || [ "${LATEX_RENDERER_PARENT_MUTATION_LOCK:-}" != application-update ]; then
+      echo "Application rollback requires the active Updater tools and a locked root helper" >&2
+      exit 78
+    fi
+    /usr/local/bin/node "$tools_root/deploy/scripts/install-updater.mjs" --application-rollback
+    ;;
+  *) echo "LATEX_RENDERER_APPLICATION_ROLLBACK is invalid" >&2; exit 64 ;;
+esac
 release_root="/opt/latex-renderer/releases/$release_id"
 previous_release=
 if [ -L /opt/latex-renderer/current ]; then
@@ -48,10 +63,6 @@ worker_user=latex-render-worker
 worker_uid=$(id -u "$worker_user")
 runtime_dir="/run/user/$worker_uid"
 rootless_socket="unix://$runtime_dir/docker.sock"
-
-id latex-renderer-update >/dev/null 2>&1 || useradd --system --gid latex-renderer \
-  --home-dir /var/lib/latex-renderer/update-manager --shell /usr/sbin/nologin \
-  latex-renderer-update
 
 flock /run/lock/latex-renderer-worker-subid.lock /usr/local/bin/node "$source_root/deploy/scripts/worker-subordinate-ids.mjs"
 
@@ -81,7 +92,9 @@ chmod 0700 /var/lib/latex-renderer/update-manager/staging
 # Migrate the persistent OS policy too, or a later tmpfiles pass can undo the
 # controller ownership above and make the next controller restart fail.
 /usr/local/bin/node "$source_root/deploy/scripts/install-manager-tmpfiles.mjs"
-install -o root -g root -m 0644 "$source_root/deploy/scripts/update-recovery-entry.mjs" /usr/local/libexec/latex-renderer-update-recovery.mjs
+if [ "$application_rollback" != 1 ]; then
+  install -o root -g root -m 0644 "$source_root/deploy/scripts/update-recovery-entry.mjs" /usr/local/libexec/latex-renderer-update-recovery.mjs
+fi
 install -d -o root -g root -m 0711 /opt/latex-renderer/update-staging
 if [ ! -f /etc/latex-renderer/update-manager.env ]; then
   update_deploy_user=${UPDATE_DEPLOY_USER:-${SUDO_USER:-$(stat -c '%U' "$source_root")}}
@@ -190,14 +203,25 @@ install -o root -g root -m 0644 "$source_root/deploy/security/latex-renderer.app
 if [ -f "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" ]; then
   install -o root -g root -m 0644 "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" /etc/systemd/
 fi
-install -o root -g root -m 0644 "$source_root"/deploy/systemd/*.service "$source_root"/deploy/systemd/*.timer "$source_root"/deploy/systemd/*.socket /etc/systemd/system/
+if [ "$application_rollback" = 1 ]; then
+  for unit in "$source_root"/deploy/systemd/*.service "$source_root"/deploy/systemd/*.timer "$source_root"/deploy/systemd/*.socket; do
+    case "${unit##*/}" in
+      latex-renderer-update-manager.*|latex-renderer-updater-*|latex-renderer-update-refresh.*|latex-renderer-update-recovery-gc.*) continue ;;
+    esac
+    install -o root -g root -m 0644 "$unit" /etc/systemd/system/
+  done
+else
+  install -o root -g root -m 0644 "$source_root"/deploy/systemd/*.service "$source_root"/deploy/systemd/*.timer "$source_root"/deploy/systemd/*.socket /etc/systemd/system/
+fi
 if ! command -v sudo >/dev/null 2>&1; then
   echo "sudo is required for the non-root Update Manager controller" >&2
   exit 69
 fi
 install -d -o root -g root -m 0755 /usr/local/libexec /etc/sudoers.d
-install -o root -g root -m 0755 "$source_root/deploy/scripts/update-manager-helper-launcher.sh" /usr/local/libexec/latex-renderer-update-helper
-install -o root -g root -m 0440 "$source_root/deploy/sudoers.d/latex-renderer-update" /etc/sudoers.d/latex-renderer-update
+if [ "$application_rollback" != 1 ]; then
+  install -o root -g root -m 0755 "$source_root/deploy/scripts/update-manager-helper-launcher.sh" /usr/local/libexec/latex-renderer-update-helper
+  install -o root -g root -m 0440 "$source_root/deploy/sudoers.d/latex-renderer-update" /etc/sudoers.d/latex-renderer-update
+fi
 visudo -cf /etc/sudoers.d/latex-renderer-update >/dev/null
 apparmor_parser -r /etc/apparmor.d/latex-renderer
 # Bound this optional feature's journal without changing the host/default journal.
@@ -206,7 +230,11 @@ if [ -f "$source_root/deploy/systemd/journald@latex-renderer-lan.conf" ]; then
 fi
 
 systemctl daemon-reload
-/usr/local/bin/node "$source_root/deploy/scripts/http-services.mjs" prepare "$source_root"
+http_tools=$source_root
+if [ "$application_rollback" = 1 ]; then
+  http_tools=$tools_root
+fi
+/usr/local/bin/node "$http_tools/deploy/scripts/http-services.mjs" prepare "$source_root"
 
 sh "$source_root/deploy/scripts/configure-rootless-docker.sh"
 

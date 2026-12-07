@@ -13,10 +13,12 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual, parseEnv } from "node:util";
 import { acquireMutationLock } from "../scripts/mutation-lock.mjs";
+import { verifyHostMutationLayout } from "../scripts/host-mutation-boot.mjs";
+import { stageHostMutationBoot } from "../scripts/host-mutation-policy.mjs";
 import { assertRetainedManagedIngress } from "./retained-ingress-fixture.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
 import {
@@ -437,12 +439,21 @@ export async function restorePredecessorHost({
   managerRoot = imageManagerRoot,
   proxyPath = ciProxyPath,
   systemdPath = systemdRoot,
+  runtimeSystemdPath,
 }) {
   run("/bin/sh", [join(baselineRoot, "deploy/scripts/install-n624-latex.sh")]);
   syncImageManagerState(run, host.snapshot, managerRoot);
   syncSystemdConfig(run, host.systemd, systemdPath);
+  if (runtimeSystemdPath !== undefined) {
+    // Keep the migrated bootstrap and lock usable while restoring and
+    // comparing the predecessor's persistent systemd configuration.
+    await stageHostMutationBoot(async (name, contents) => {
+      const path = join(runtimeSystemdPath, name);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, contents, { mode: 0o644 });
+    });
+  }
   await writeFile(proxyPath, host.proxy);
-
 }
 
 export async function verifyPredecessorHost({
@@ -730,7 +741,12 @@ export async function restorePredecessor({
     const link = join(root, "restored-current");
     await symlink(baselineRoot, link);
     await rename(link, current);
-    await restorePredecessorHost({ run, baselineRoot, host });
+    await restorePredecessorHost({
+      run,
+      baselineRoot,
+      host,
+      runtimeSystemdPath: "/run/systemd/system",
+    });
     if (managedIngress !== null) await assertRetainedManagedIngress(managedIngress);
     systemctl("daemon-reload");
     await slots.nominate(
@@ -796,6 +812,7 @@ export async function restorePredecessor({
   await verifyPredecessorFixture(fixture, fixture.schema);
   verifyPredecessorSchema(fixture);
   await verifyPredecessorHost({ host, run });
+  await verifyHostMutationLayout();
   assert.equal(
     run(hostClient.launcher, ["--version"], {
       encoding: "utf8",

@@ -102,6 +102,8 @@ it.skipIf(process.platform === "win32").each([
             tools_root: join(root, "older-tools"),
             fixture: root,
             journal_name: journalName,
+            // prepare-host.sh sets this before the sliced block; model a normal update.
+            application_rollback: "0",
           },
           timeout: 10_000,
         },
