@@ -148,7 +148,7 @@ it("uses bounded glob preprocessing through all real lint consumers", () => {
     const parser = createRequire(tseslint.resolve("@typescript-eslint/parser"));
     const estree = createRequire(parser.resolve("@typescript-eslint/typescript-estree"));
     for (const consumer of [eslint, array, estree]) {
-      assert.equal(consumer("minimatch/package.json").version, "11.0.8");
+      assert.equal(consumer("minimatch/package.json").version, "11.0.10");
       const { minimatch, Minimatch } = consumer("minimatch");
       assert(minimatch("apps/web/src/page.ts", "apps/**/*.ts"));
       assert(!minimatch("apps/web/dist/page.js", "apps/**/*.ts"));
