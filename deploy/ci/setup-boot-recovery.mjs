@@ -260,13 +260,23 @@ export async function verifySetupBootRecovery(release, work, image) {
     });
     await store.replace(pending);
     systemctl("start", recovery);
-    // Boot recovery queues the ingress completion as a separate unit.
-    const queued = Date.now();
-    while ((await store.journal()) !== null && Date.now() - queued < 90_000)
-      await new Promise((resolve) => globalThis.setTimeout(resolve, 1000));
-    assert.equal(await store.journal(), null);
+    // Boot restores the previous ingress files and queues the activation that
+    // health-checks real consumers. The consumers are inert here, so check the
+    // boot-time rollback and let the queued step finish before cleaning up.
+    assert.equal((await store.journal())?.phase, "restoring-activation");
     assert.deepEqual(await store.snapshotFiles(after), after);
     assert.deepEqual(await fingerprints(), before);
+    const finish = "latex-renderer-authentication-recovery-finish.service";
+    const queued = Date.now();
+    while (
+      ["activating", "active", "reloading"].includes(
+        systemctl("show", "--property=ActiveState", "--value", finish),
+      ) &&
+      Date.now() - queued < 120_000
+    )
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 1000));
+    assert.deepEqual(await store.snapshotFiles(after), after);
+    await store.clear();
     console.log(
       JSON.stringify({
         event: "ci.setup_boot_recovery.passed",
