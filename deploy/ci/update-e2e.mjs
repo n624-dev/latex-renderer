@@ -140,8 +140,20 @@ async function completeDeferredRuntimeRebuild() {
     const body = await response.json();
     return { status: response.status, body };
   };
+  // Deployment records a pending rebuild; a blocked retry keeps the Runtime.
+  const deferred = (state) =>
+    /^(?:A TeX Runtime rebuild is pending|Keeping the configured Runtime)/.test(
+      state.lastApplyError ?? "",
+    );
   const before = (await call("/v1/state")).body;
-  if (!before.lastApplyError?.startsWith("Keeping the configured Runtime")) return;
+  console.log(
+    JSON.stringify({
+      event: "ci.deferred_runtime_rebuild.state",
+      deferred: deferred(before),
+      lastApplyError: before.lastApplyError ?? null,
+    }),
+  );
+  if (!deferred(before)) return;
   const started = await call("/v1/refresh", "POST");
   if (started.status !== 202)
     throw new Error(`Image Manager refresh was not accepted: ${started.status}`);
@@ -158,7 +170,7 @@ async function completeDeferredRuntimeRebuild() {
   const after = (await call("/v1/state")).body;
   if (
     operation.status !== "succeeded" ||
-    after.lastApplyError?.startsWith("Keeping the configured Runtime") ||
+    deferred(after) ||
     after.current?.runtimeImageId === before.current?.runtimeImageId
   )
     throw new Error(
