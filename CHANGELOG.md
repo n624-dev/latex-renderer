@@ -19,6 +19,14 @@
 - Coordinate application, TeX environment, and setup changes through a host lock in a root-owned directory.
 - Build future releases from the verified archive in an isolated builder. Releases from v1.7.4 require the v1.7.3 transition release first.
 
+## 1.7.3-rc.2 - 2026-12-08
+
+- Keep rendering available after updating a host that uses the managed output volume. The renderer now honors the volume's access lists when it clears its output workspace.
+- Rebuild the TeX environment after an update while no signed security advisory has been published yet. Previously an updated host could keep an outdated TeX environment, and bibliographies processed with Biber failed.
+- Keep Docker asleep in compact mode with idle sleep when the Worker wakes only for scheduled maintenance.
+- Read the setup database reliably while services write to it during setup and updates.
+- Show the network error code in CLI messages for unexpected connection failures, for example `fetch failed (ECONNREFUSED)`.
+
 ## 1.7.3-rc.1 - 2026-12-07
 
 - Mark a final Project version, set separate retention for one-off Sources and render outputs, and download one-off Sources from the Web, the HTTP API, and MCP.
