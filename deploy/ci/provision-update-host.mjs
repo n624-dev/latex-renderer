@@ -131,6 +131,14 @@ run("/usr/bin/openssl", [
   `/CN=${ciHostname}`,
   "-addext",
   `subjectAltName=DNS:${ciHostname}`,
+  // A server leaf, not a CA: managed custom TLS rejects CA certificates, and
+  // the trust store still accepts this self-signed leaf as its own anchor.
+  "-addext",
+  "basicConstraints=critical,CA:FALSE",
+  "-addext",
+  "keyUsage=critical,digitalSignature,keyEncipherment",
+  "-addext",
+  "extendedKeyUsage=serverAuth",
   "-keyout",
   ciPrivateKey,
   "-out",

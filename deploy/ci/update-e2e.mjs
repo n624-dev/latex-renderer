@@ -859,7 +859,10 @@ try {
             signal: globalThis.AbortSignal.timeout(15_000),
           },
         );
-        if (response.status !== 200) throw new Error("Unable to read Admin status through the retained proxy");
+        if (response.status !== 200)
+          throw new Error(
+            `Unable to read Admin status through the retained proxy: HTTP ${response.status} ${(await response.text()).slice(0, 300)}`,
+          );
         const { reverseProxyWarning } = await response.json();
         if (reverseProxyWarning?.code !== "REVERSE_PROXY_OUTDATED")
           throw new Error("Admin status did not warn about the retained v1.7.2 routes");
