@@ -150,6 +150,21 @@ try {
 } catch {
   log += '\n{"event":"ci.worker_health_diagnostic_unavailable"}';
 }
+try {
+  // An installed controller's deployment output stays in its operation log.
+  const operations = "/var/lib/latex-renderer/update-manager/operations";
+  const latest = readdirSync(operations)
+    .filter((name) => /^updop_[0-9]{13}_[a-z0-9]{1,16}\.log$/.test(name))
+    .map((name) => ({ name, info: lstatSync(`${operations}/${name}`) }))
+    .filter(({ info }) => info.isFile() && info.nlink === 1)
+    .sort((a, b) => b.info.mtimeMs - a.info.mtimeMs)[0];
+  if (latest)
+    log +=
+      `\n{"event":"ci.update_operation_log","operation":"${latest.name}"}\n` +
+      readFileSync(`${operations}/${latest.name}`, "utf8").slice(-16 * 1024);
+} catch {
+  log += '\n{"event":"ci.update_operation_log_unavailable"}';
+}
 const secrets = "/etc/latex-renderer/secrets";
 let secretNames;
 try {
