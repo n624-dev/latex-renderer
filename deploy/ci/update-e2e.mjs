@@ -183,86 +183,6 @@ async function completeDeferredRuntimeRebuild() {
     }),
   );
 }
-// Diagnostic for predecessor installs: the baseline's Runtime activation waits
-// for its own Worker health check. Log what that check sees when it changes.
-async function probeBaselineWorkerHealth(source) {
-  const { readWorkerHealth } = await import(
-    pathToFileURL(join(source, "deploy/scripts/worker-health.mjs"))
-  );
-  const { httpServiceStatus } = await import(
-    pathToFileURL(join(source, "deploy/scripts/http-services.mjs"))
-  );
-  const path = "/run/latex-renderer-worker-health/state.json";
-  const text = (cmd, args) => {
-    try {
-      return execFileSync(cmd, args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"] }).trim();
-    } catch (error) {
-      return `error: ${String(error.stderr ?? error.message).trim().slice(0, 300)}`;
-    }
-  };
-  let managerReported = false;
-  let previous = "";
-  const sample = async () => {
-    const observed = { health: null, record: null, file: null, unit: null, consumers: null };
-    observed.consumers = Object.fromEntries(
-      ["worker", "internal-api", "admin-api", "remote-mcp"].map((name) => {
-        try {
-          const { managed, state } = httpServiceStatus(`latex-renderer-${name}.service`);
-          return [name, { managed, state }];
-        } catch (error) {
-          return [name, { error: error.message }];
-        }
-      }),
-    );
-    const managerPid = text("/usr/bin/systemctl", ["show", "--property=MainPID", "--value", "latex-renderer-image-manager.service"]);
-    if (!managerReported && /^[1-9][0-9]*$/.test(managerPid)) {
-      managerReported = true;
-      console.log(JSON.stringify({
-        event: "ci.baseline_image_manager_sandbox",
-        unit: text("/usr/bin/systemctl", ["show", "--no-pager", "--property=User,Group,SupplementaryGroups,CapabilityBoundingSet,ProtectSystem,ProtectProc,PrivateTmp,InaccessiblePaths,ReadOnlyPaths,ReadWritePaths,TemporaryFileSystem,BindReadOnlyPaths,DropInPaths", "latex-renderer-image-manager.service"]).split("\n"),
-        capabilities: text("/usr/bin/grep", ["^Cap", `/proc/${managerPid}/status`]).split("\n"),
-        groups: text("/usr/bin/grep", ["^Groups", `/proc/${managerPid}/status`]),
-        healthInManagerNamespace: text("/usr/bin/nsenter", ["-t", managerPid, "-m", "--", "/usr/bin/ls", "-ln", "/run/latex-renderer-worker-health"]),
-      }));
-    }
-    try {
-      observed.health = readWorkerHealth({
-        databasePath: "/var/lib/latex-renderer/renderer.sqlite3",
-      });
-    } catch (error) {
-      observed.health = { error: error.message };
-    }
-    try {
-      const info = await lstat(path);
-      observed.file = { uid: info.uid, mode: (info.mode & 0o7777).toString(8), nlink: info.nlink };
-      const { at, pid, mode, stopping } = JSON.parse(await readFile(path, "utf8"));
-      observed.record = { ageMs: Date.now() - Date.parse(at), pid, mode, stopping };
-    } catch (error) {
-      observed.file = { error: error.code ?? error.message };
-    }
-    try {
-      observed.unit = execFileSync(
-        "/usr/bin/systemctl",
-        ["show", "--property=ActiveState,MainPID", "--no-pager", "latex-renderer-worker.service"],
-        { encoding: "utf8", timeout: 5000 },
-      ).trim().split("\n");
-    } catch (error) {
-      observed.unit = { error: error.message };
-    }
-    const summary = JSON.stringify({
-      ...observed,
-      record: observed.record && { ...observed.record, ageMs: observed.record.ageMs > 30_000 ? "stale" : "fresh" },
-    });
-    if (summary !== previous) {
-      previous = summary;
-      console.log(JSON.stringify({ event: "ci.baseline_worker_health", at: new Date().toISOString(), ...observed }));
-    }
-  };
-  const timer = globalThis.setInterval(() => {
-    sample().catch(() => {});
-  }, 5_000);
-  return () => globalThis.clearInterval(timer);
-}
 const root = await mkdtemp("/opt/latex-renderer/update-staging/ci-");
 const run = (cmd, args, options = {}) =>
   execFileSync(cmd, args, { stdio: "inherit", timeout: 5_400_000, ...options });
@@ -503,14 +423,7 @@ try {
   }
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (predecessor) await seedPredecessorSettings();
-  const stopHealthProbe = predecessor
-    ? await probeBaselineWorkerHealth(baseline.source)
-    : () => {};
-  try {
-    await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
-  } finally {
-    stopHealthProbe();
-  }
+  await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
   const { UpdaterSlots, updaterEnvelope } = await import(
     pathToFileURL(join(candidate, "deploy/scripts/updater-slots.mjs"))
   );
