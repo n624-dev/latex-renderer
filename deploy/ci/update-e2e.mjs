@@ -25,6 +25,7 @@ import {
 import {
   acquireUpdateBaseline,
   isPredecessorBaseline,
+  predecessorSeedTag,
   readUpdateBuildPolicy,
   updateBaselineTag,
   updateTransitionTag,
@@ -366,7 +367,10 @@ try {
     ? { tag: transitionTag, stage: join(root, "transition") }
     : undefined;
   if (transition) await mkdir(transition.stage);
-  const { baseline, baselineTag, intermediate } = await acquireUpdateBaseline(
+  const seedTag = predecessorSeedTag(variant);
+  const seedStage = seedTag ? join(root, "seed") : null;
+  if (seedStage) await mkdir(seedStage);
+  const { baseline, baselineTag, intermediate, seed } = await acquireUpdateBaseline(
     {
       variant,
       architecture: process.arch,
@@ -375,6 +379,7 @@ try {
       transition,
       apiToken,
       run,
+      ...(seedTag ? { seed: { tag: seedTag, stage: seedStage } } : {}),
     },
     {
       activateHttps: async (run, baseline) => {
@@ -423,11 +428,46 @@ try {
   }
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (predecessor) await seedPredecessorSettings();
-  await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
+  await deploy(
+    (seed ?? baseline).source,
+    seed ? { ...seed, tag: seedTag } : { ...baseline, tag: baselineTag },
+    true,
+  );
   const { UpdaterSlots, updaterEnvelope } = await import(
     pathToFileURL(join(candidate, "deploy/scripts/updater-slots.mjs"))
   );
   const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
+  if (seed) {
+    // Reach the predecessor the way an installed host does: its controller
+    // applies the published release, then the new Updater is activated.
+    await applyWithInstalledController({
+      slots,
+      run,
+      from: { ...seed, tag: seedTag },
+      release: {
+        ...baseline,
+        tag: baselineTag,
+        artifact: join(oldStage, `latex-renderer-server-${baseline.version}.tar.gz`),
+        attestationBundle: join(oldStage, "attestation.jsonl"),
+      },
+    });
+    run("/usr/local/bin/node", [
+      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
+      "activate",
+    ]);
+    verifyControllerIdentity(
+      await waitForInstalledController(await installedController()),
+      { ...baseline, tag: baselineTag },
+      (await slots.state()).current,
+    );
+    console.log(
+      JSON.stringify({
+        event: "ci.predecessor_reached_by_update",
+        seed: seedTag,
+        predecessor: baselineTag,
+      }),
+    );
+  }
   let previousRelease = baseline;
   if (historical) {
     const bootstrap =

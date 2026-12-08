@@ -77,7 +77,7 @@ it("disables automatic CI activation before either baseline or candidate deploym
   expect(activation).toBeGreaterThanOrEqual(0);
   expect(deployment).toBeGreaterThanOrEqual(0);
   expect(activation).toBeLessThan(deployment);
-  expect(activation).toBeLessThan(source.indexOf("await deploy(baseline.source"));
+  expect(activation).toBeLessThan(source.indexOf("(seed ?? baseline).source"));
   expect(source).toContain(
     "ConditionPathExists=!/etc/latex-renderer-ci-host.json",
   );

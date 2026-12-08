@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, afterEach, expect, it, vi } from "vitest";
 import {
   acquireUpdateBaseline,
+  predecessorSeedTag,
   readUpdateBuildPolicy,
   updateBaselineTag,
   updateTransitionTag,
@@ -507,6 +508,35 @@ it("verifies both immutable releases before activating the HTTPS fixture", async
   ).rejects.toBe(error);
   expect(activateHttps).not.toHaveBeenCalled();
 });
+it("starts predecessor hosts from an earlier stable release reached by update", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  expect(predecessorSeedTag("predecessor")).toBe("v1.5.7");
+  expect(predecessorSeedTag("managed-predecessor")).toBe("v1.5.7");
+  expect(predecessorSeedTag("previous-stable")).toBeNull();
+  const predecessor = { ...baseline, version: "1.7.2" };
+  const seedRelease = { ...baseline, version: "1.5.7" };
+  const seed = { tag: "v1.5.7", stage: "/fixture/seed" };
+  const download = vi
+    .fn()
+    .mockResolvedValueOnce(predecessor)
+    .mockResolvedValueOnce(seedRelease);
+  const activateHttps = vi.fn(() => {
+    // Both releases are verified before the local HTTPS fixture exists.
+    expect(download).toHaveBeenCalledTimes(2);
+    return Promise.resolve();
+  });
+  await expect(
+    acquireUpdateBaseline(
+      { ...options, variant: "predecessor", seed },
+      { download, activateHttps },
+    ),
+  ).resolves.toEqual({ baseline: predecessor, baselineTag: "v1.7.2", seed: seedRelease });
+  expect(download).toHaveBeenNthCalledWith(2, "v1.5.7", seed.stage, {
+    apiToken: options.apiToken,
+  });
+  expect(activateHttps).toHaveBeenCalledOnce();
+});
+
 it.each([
   ["legacy", "arm64"],
   ["native-arm64", "x64"],

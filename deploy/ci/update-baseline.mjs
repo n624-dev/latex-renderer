@@ -37,6 +37,14 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
   return `v${validStableVersion(predecessorTag.slice(1))}`;
 }
 
+// A first installation of v1.7.2 cannot use its update deployment path: its
+// deploy script waits for API services that it starts only later. Hosts reach
+// v1.7.2 by setup or by an update, so predecessor hosts start from an earlier
+// stable release and apply the predecessor through its installed controller.
+export function predecessorSeedTag(variant) {
+  return isPredecessorBaseline(variant) ? `v${[1, 5, 7].join(".")}` : null;
+}
+
 export function isPredecessorBaseline(variant) {
   return ["predecessor", "managed-predecessor", "configured-predecessor"].includes(variant);
 }
@@ -138,7 +146,7 @@ export function updateTransitionTag(variant, baselineTag, manifest, policy) {
 }
 
 export async function acquireUpdateBaseline(
-  { variant, architecture, stage, predecessorTag, transition, apiToken, run },
+  { variant, architecture, stage, predecessorTag, transition, seed, apiToken, run },
   {
     download = downloadPublishedRelease,
     activateHttps = activateStandaloneHttps,
@@ -148,7 +156,7 @@ export async function acquireUpdateBaseline(
   const baselineTag = updateBaselineTag(variant, architecture, predecessorTag);
   if (!apiToken)
     throw new Error("CI baseline download requires its read-only API token");
-  let baseline, intermediate;
+  let baseline, intermediate, seedRelease;
   try {
     // The real downloader retains immutable identity, checksum, attestation and
     // archive checks. No local fixture DNS entry or HTTPS listener exists yet.
@@ -157,6 +165,8 @@ export async function acquireUpdateBaseline(
       intermediate = await download(transition.tag, transition.stage, {
         apiToken,
       });
+    if (seed)
+      seedRelease = await download(seed.tag, seed.stage, { apiToken });
   } catch (error) {
     // Diagnostics must never mask the original failure or turn it into a retry.
     try {
@@ -179,5 +189,6 @@ export async function acquireUpdateBaseline(
     baseline,
     baselineTag,
     ...(intermediate ? { intermediate } : {}),
+    ...(seedRelease ? { seed: seedRelease } : {}),
   };
 }
