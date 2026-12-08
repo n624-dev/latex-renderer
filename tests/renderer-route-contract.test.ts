@@ -294,7 +294,7 @@ describe("renderer route contract", () => {
         body: oversized,
       });
       expect(tooLarge.status).toBe(413);
-      expect((await tooLarge.json()).error.code).toBe("REQUEST_TOO_LARGE");
+      expect(await tooLarge.json()).toMatchObject({ error: { code: "REQUEST_TOO_LARGE" } });
       expect(forward).not.toHaveBeenCalled();
 
       forward.mockClear();
