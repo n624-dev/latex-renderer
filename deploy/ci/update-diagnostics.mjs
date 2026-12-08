@@ -31,6 +31,8 @@ let log = execFileSync(
     "latex-renderer-worker",
     "-u",
     "latex-renderer-api",
+    "-u",
+    "latex-renderer-standalone-gateway",
   ],
   { encoding: "utf8", maxBuffer: 1024 * 1024 },
 ).slice(-32 * 1024);
