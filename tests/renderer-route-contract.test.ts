@@ -285,6 +285,18 @@ describe("renderer route contract", () => {
       );
       expect(await (check as Request).text()).toBe(body);
 
+      // The body is buffered before forwarding, within the Gateway JSON limit.
+      forward.mockClear();
+      const oversized = "x".repeat(64 * 1024 + 1);
+      const tooLarge = await standalone.request("/api/v1/environment/requirements/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: oversized,
+      });
+      expect(tooLarge.status).toBe(413);
+      expect((await tooLarge.json()).error.code).toBe("REQUEST_TOO_LARGE");
+      expect(forward).not.toHaveBeenCalled();
+
       forward.mockClear();
       expect((await standalone.request("/health")).status).toBe(200);
       expect(
