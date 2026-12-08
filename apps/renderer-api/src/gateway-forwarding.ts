@@ -19,6 +19,40 @@ type NodeBindings = {
 };
 
 const gatewayHeaderTimeoutMs = 30_000;
+// The moved Gateway operations accept JSON up to the requirements limit.
+const maxForwardedBodyBytes = 64 * 1024;
+
+// Buffer the bounded body. Re-streaming an incoming request body through
+// fetch fails on Node 24.15 ("expected non-null body source").
+async function readForwardedBody(
+  request: Request,
+): Promise<Uint8Array<ArrayBuffer> | undefined | null> {
+  if (request.method === "GET" || request.method === "HEAD") return undefined;
+  const declared = request.headers.get("Content-Length");
+  if (declared !== null && !(Number(declared) <= maxForwardedBodyBytes))
+    return null;
+  if (request.body === null) return new Uint8Array(0);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = request.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxForwardedBodyBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
 
 async function fetchGateway(request: Request): Promise<Response> {
   // The deadline covers connection establishment as well as response headers.
@@ -97,7 +131,6 @@ export function installGatewayForwarding(
       for (const name of [
         "Authorization",
         "Content-Type",
-        "Content-Length",
         "Accept-Language",
         "Idempotency-Key",
         "Prefer",
@@ -105,9 +138,27 @@ export function installGatewayForwarding(
         const value = c.req.header(name);
         if (value !== undefined) headers.set(name, value);
       }
+      const body = await readForwardedBody(c.req.raw);
+      if (body === null)
+        return c.json(
+          {
+            error: {
+              code: "REQUEST_TOO_LARGE",
+              message: localizedDiagnostic(
+                "JSON request is too large",
+                c.req.header("Accept-Language"),
+              ),
+            },
+          },
+          413,
+        );
+      if (body !== undefined)
+        headers.set("Content-Length", String(body.byteLength));
       const response = await proxy(target, {
-        raw: c.req.raw,
+        method: c.req.method,
         headers,
+        ...(body === undefined ? {} : { body }),
+        signal: c.req.raw.signal,
         redirect: "manual",
         customFetch: fetchGateway,
       });

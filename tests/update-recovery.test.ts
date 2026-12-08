@@ -678,6 +678,35 @@ it("requires the restored owner's original password to start a session over HTTP
     }),
   );
 });
+it("replays the restored owner's session with its CSRF cookie and keeps a rotated session", async () => {
+  const root = await mkdtemp(join(tmpdir(), "predecessor-login-csrf-"));
+  roots.push(root);
+  const passwordFile = join(root, "password");
+  await writeFile(passwordFile, "original-password\n");
+  const options = {
+    passwordFile,
+    fixture: { owner: { id: "owner-id" }, credential: { login_name: "release-e2e" } },
+  };
+  const session = { authenticated: true, authMode: "password", user: { id: "owner-id", role: "owner" } };
+  const headers = new Headers();
+  headers.append("Set-Cookie", "__Host-latex_renderer_session=first; Secure; HttpOnly; Path=/; SameSite=Lax");
+  headers.append("Set-Cookie", "__Host-latex_renderer_csrf=token; Secure; Path=/; SameSite=Lax");
+  const rotated = new Headers();
+  rotated.append("Set-Cookie", "__Host-latex_renderer_session=second; Secure; HttpOnly; Path=/; SameSite=Lax");
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(session, { headers }))
+    .mockResolvedValueOnce(Response.json(session, { headers: rotated }));
+  await expect(verifyRestoredOwnerLogin(options, request)).resolves.toBe(
+    "__Host-latex_renderer_session=second",
+  );
+  expect(request).toHaveBeenLastCalledWith(
+    "https://latex-renderer-ci.test/auth/session",
+    expect.objectContaining({
+      headers: { Cookie: "__Host-latex_renderer_session=first; __Host-latex_renderer_csrf=token" },
+    }),
+  );
+});
 it("keeps published generations and reports while excluding renderer work trees (real recovery archive)", async () => {
   const f = await fixture();
   const job = `jobs/job_${"a".repeat(32)}`;

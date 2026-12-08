@@ -32,7 +32,7 @@ import {
   parseEnvironmentFile,
   productionAuthenticationPlan,
   serverSetupAuthenticationReviewEnvironment,
-  importServerSetupAuthenticationReview,
+  importServerSetupDeploymentReview,
   validateServerSetupAuthenticationReview,
   importServerSetupReview,
   validateServerSetupReview,
@@ -1093,10 +1093,12 @@ async function applyReviewedEnvironment(
       { code: "STALE_APPROVAL" },
     );
   const after = prepared.after;
-  const previousOidc =
-    importServerSetupAuthenticationReview(before).authentication.oidc;
-  const targetOidc =
-    importServerSetupAuthenticationReview(after).authentication.oidc;
+  // Read OIDC through the deployment review so hosts with managed ingress
+  // settings can apply changes; the authentication-only import rejects them.
+  const oidcOf = (contents) =>
+    importServerSetupDeploymentReview(contents).authentication.authentication.oidc;
+  const previousOidc = oidcOf(before);
+  const targetOidc = oidcOf(after);
   if (targetOidc) {
     requireManagedOidcSecretSlot(store, after);
     requireInactiveOidcSwitch(previousOidc, targetOidc);

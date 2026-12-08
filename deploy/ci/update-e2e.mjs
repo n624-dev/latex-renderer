@@ -25,6 +25,7 @@ import {
 import {
   acquireUpdateBaseline,
   isPredecessorBaseline,
+  predecessorSeedTag,
   readUpdateBuildPolicy,
   updateBaselineTag,
   updateTransitionTag,
@@ -366,7 +367,10 @@ try {
     ? { tag: transitionTag, stage: join(root, "transition") }
     : undefined;
   if (transition) await mkdir(transition.stage);
-  const { baseline, baselineTag, intermediate } = await acquireUpdateBaseline(
+  const seedTag = predecessorSeedTag(variant);
+  const seedStage = seedTag ? join(root, "seed") : null;
+  if (seedStage) await mkdir(seedStage);
+  const { baseline, baselineTag, intermediate, seed } = await acquireUpdateBaseline(
     {
       variant,
       architecture: process.arch,
@@ -375,6 +379,7 @@ try {
       transition,
       apiToken,
       run,
+      ...(seedTag ? { seed: { tag: seedTag, stage: seedStage } } : {}),
     },
     {
       activateHttps: async (run, baseline) => {
@@ -423,11 +428,48 @@ try {
   }
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (predecessor) await seedPredecessorSettings();
-  await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
+  await deploy(
+    (seed ?? baseline).source,
+    seed ? { ...seed, tag: seedTag } : { ...baseline, tag: baselineTag },
+    true,
+  );
   const { UpdaterSlots, updaterEnvelope } = await import(
     pathToFileURL(join(candidate, "deploy/scripts/updater-slots.mjs"))
   );
   const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
+  if (seed) {
+    // Reach the predecessor the way an installed host does: its controller
+    // applies the published release, then the new Updater is activated.
+    await applyWithInstalledController({
+      slots,
+      run,
+      from: { ...seed, tag: seedTag },
+      release: {
+        ...baseline,
+        tag: baselineTag,
+        artifact: join(oldStage, `latex-renderer-server-${baseline.version}.tar.gz`),
+        attestationBundle: join(oldStage, "attestation.jsonl"),
+      },
+      // v1.7.2 verifies its published client assets over the CI HTTPS host.
+      historicalHop: true,
+    });
+    run("/usr/local/bin/node", [
+      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
+      "activate",
+    ]);
+    verifyControllerIdentity(
+      await waitForInstalledController(await installedController()),
+      { ...baseline, tag: baselineTag },
+      (await slots.state()).current,
+    );
+    console.log(
+      JSON.stringify({
+        event: "ci.predecessor_reached_by_update",
+        seed: seedTag,
+        predecessor: baselineTag,
+      }),
+    );
+  }
   let previousRelease = baseline;
   if (historical) {
     const bootstrap =
@@ -817,7 +859,10 @@ try {
             signal: globalThis.AbortSignal.timeout(15_000),
           },
         );
-        if (response.status !== 200) throw new Error("Unable to read Admin status through the retained proxy");
+        if (response.status !== 200)
+          throw new Error(
+            `Unable to read Admin status through the retained proxy: HTTP ${response.status} ${(await response.text()).slice(0, 300)}`,
+          );
         const { reverseProxyWarning } = await response.json();
         if (reverseProxyWarning?.code !== "REVERSE_PROXY_OUTDATED")
           throw new Error("Admin status did not warn about the retained v1.7.2 routes");
@@ -1165,11 +1210,44 @@ try {
     );
     const reviewedPath = join(settingsRoot, "existing-settings-review.json");
     await writeFile(reviewedPath, JSON.stringify(envelope), { mode: 0o600 });
-    run("/usr/local/bin/node", [
-      "/opt/latex-renderer/current/deploy/scripts/configure-authentication.mjs",
-      "--setup-apply",
-      reviewedPath,
-    ]);
+    try {
+      run("/usr/local/bin/node", [
+        "/opt/latex-renderer/current/deploy/scripts/configure-authentication.mjs",
+        "--setup-apply",
+        reviewedPath,
+      ]);
+    } catch (error) {
+      // The tool reports only a phase. Record non-secret facts about its inputs.
+      const describe = async (path) => {
+        try {
+          const info = await lstat(path);
+          return { uid: info.uid, mode: (info.mode & 0o7777).toString(8), directory: info.isDirectory() };
+        } catch (statError) {
+          return { error: statError.code };
+        }
+      };
+      const now = await readFile(environmentPath, "utf8");
+      let again = null;
+      try {
+        again = serverSetupChangeReview(now, model).envelope;
+      } catch (reviewError) {
+        again = { error: reviewError instanceof Error ? reviewError.message.slice(0, 200) : "unknown" };
+      }
+      console.log(
+        JSON.stringify({
+          event: "ci.settings_apply_diagnostic",
+          environmentChanged: now !== contents,
+          stale:
+            again?.baseSha256 !== envelope.baseSha256 ||
+            again?.candidateSha256 !== envelope.candidateSha256,
+          reviewError: again?.error ?? null,
+          etc: await describe("/etc/latex-renderer"),
+          transaction: await describe("/etc/latex-renderer/authentication-transaction"),
+          installationJournal: await describe("/etc/latex-renderer/installation-transaction/journal.json"),
+        }),
+      );
+      throw error;
+    }
     const gateway = execFileSync(
       "/usr/bin/systemctl",
       [

@@ -146,12 +146,10 @@ export async function verifyPredecessorProxyRoutes(
   for (const [method, path] of probes) {
     // A registered Gateway route rejects a missing key before validation or mutation.
     const response = await proxyRequest(request, path, { method });
-    assert.equal(response.status, 401, `Predecessor proxy ${method} ${path}`);
-    assert.equal(
-      (await response.json())?.error?.code,
-      "UNAUTHORIZED",
-      `Predecessor proxy ${method} ${path}`,
-    );
+    const text = await response.text();
+    const context = `Predecessor proxy ${method} ${path}: HTTP ${response.status} forwarded=${response.headers.get("X-Latex-Renderer-Gateway-Forwarded") ?? "no"} ${text.slice(0, 200)}`;
+    assert.equal(response.status, 401, context);
+    assert.equal(JSON.parse(text)?.error?.code, "UNAUTHORIZED", context);
   }
 }
 

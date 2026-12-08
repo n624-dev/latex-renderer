@@ -6,6 +6,7 @@ export function updateBaselineTag(
 ): string;
 export function usesInstalledBaselineUpdater(variant: string): boolean;
 export function isPredecessorBaseline(variant: string): boolean;
+export function predecessorSeedTag(variant: string): string | null;
 type ReleasePolicy = {
   schemaVersion: number;
   rollbackCompatible: boolean;
@@ -33,6 +34,7 @@ export function acquireUpdateBaseline(
     stage: string;
     predecessorTag?: string;
     transition?: { tag: string; stage: string };
+    seed?: { tag: string; stage: string };
     apiToken: string | undefined;
     run: (command: string, args: string[]) => unknown;
   },
@@ -52,4 +54,5 @@ export function acquireUpdateBaseline(
   baseline: Baseline;
   baselineTag: string;
   intermediate?: Baseline;
+  seed?: Baseline;
 }>;

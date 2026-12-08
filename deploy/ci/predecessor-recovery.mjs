@@ -470,10 +470,17 @@ export async function verifyPredecessorHost({
     host.proxy,
     "Restored ingress differs from the predecessor",
   );
+  // The snapshot prunes OS dependency directories without renderer entries.
+  // rsync reports that it keeps them because they hold excluded host links;
+  // that notice is not a change to the renderer's systemd configuration.
   const systemdChanges = syncSystemdConfig(run, host.systemd, systemdPath, [
     "--dry-run",
     "--itemize-changes",
-  ]);
+  ])
+    .split("\n")
+    .filter((line) => !/^cannot delete non-empty directory: system\/[^/]+\.(?:wants|requires|upholds)$/.test(line))
+    .join("\n")
+    .trim();
   assert.equal(
     systemdChanges,
     "",
@@ -628,9 +635,15 @@ export async function verifyRestoredOwnerLogin(
     "Restored session cookie must have SameSite=Lax",
   );
   assert(!settings.has("domain"), "Restored session cookie must be host-only");
+  // A browser returns both cookies. Without the CSRF cookie, the session
+  // endpoint rotates the session and revokes the cookie just replayed.
+  const csrf = response.headers
+    .getSetCookie()
+    .find((cookie) => cookie.startsWith("__Host-latex_renderer_csrf="))
+    ?.split(";", 1)[0];
   const replay = await request(`${origin}/auth/session`, {
     method: "GET",
-    headers: { Cookie: session },
+    headers: { Cookie: csrf ? `${session}; ${csrf}` : session },
     redirect: "error",
     signal: globalThis.AbortSignal.timeout(15_000),
   });
@@ -639,7 +652,11 @@ export async function verifyRestoredOwnerLogin(
     isOwner(await replay.json()),
     "Session replay did not authenticate the restored owner",
   );
-  return session;
+  const rotated = replay.headers
+    .getSetCookie()
+    .find((cookie) => cookie.startsWith("__Host-latex_renderer_session="))
+    ?.split(";", 1)[0];
+  return rotated ?? session;
 }
 
 // Called only after all candidate gates on the sealed disposable host. The
