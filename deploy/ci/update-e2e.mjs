@@ -450,6 +450,8 @@ try {
         artifact: join(oldStage, `latex-renderer-server-${baseline.version}.tar.gz`),
         attestationBundle: join(oldStage, "attestation.jsonl"),
       },
+      // v1.7.2 verifies its published client assets over the CI HTTPS host.
+      historicalHop: true,
     });
     run("/usr/local/bin/node", [
       "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",

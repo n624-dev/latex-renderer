@@ -142,7 +142,8 @@ async function withReleaseFixture(release, run, historicalHop, apply) {
     for (const dir of dropIns) {
       await mkdir(dir, { recursive: true });
       const path = join(dir, "91-ci-release-fixture.conf");
-      // Only the historical hop needs help enabling the host CA.
+      // Historical and predecessor-seed hops run releases that do not enable
+      // the host CA themselves.
       await writeFile(
         path,
         `[Service]\nEnvironment=NODE_OPTIONS=--import=${preload}\n` +
