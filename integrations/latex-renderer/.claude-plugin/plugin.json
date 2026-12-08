@@ -1,7 +1,7 @@
 {
   "name": "latex-renderer",
   "displayName": "LaTeX Renderer",
-  "version": "1.7.3-rc.2",
+  "version": "1.7.3-rc.3",
   "description": "LaTeX文書の作成・編集、PDFへの変換、仕上がりの確認を支援します",
   "author": {
     "name": "n624-dev",
