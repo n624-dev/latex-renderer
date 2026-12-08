@@ -89,6 +89,67 @@ try {
 } catch {
   log += '\n{"event":"ci.manager_diagnostic_unavailable"}';
 }
+try {
+  // Runtime activation waits for a fresh Worker heartbeat. Show why it is not.
+  const directory = "/run/latex-renderer-worker-health";
+  const path = `${directory}/state.json`;
+  const describe = (target) => {
+    try {
+      const info = lstatSync(target);
+      return { uid: info.uid, gid: info.gid, mode: (info.mode & 0o7777).toString(8), nlink: info.nlink, size: info.size };
+    } catch (error) {
+      return { error: error.code };
+    }
+  };
+  let record = null;
+  try {
+    const info = lstatSync(path);
+    if (info.isFile() && info.size <= 4096) {
+      const { at, pid, mode, stopping } = JSON.parse(readFileSync(path, "utf8"));
+      record = { at, pid, mode, stopping };
+    }
+  } catch (error) {
+    record = { error: error.code ?? "invalid" };
+  }
+  const unit = execFileSync(
+    "/usr/bin/systemctl",
+    ["show", "--property=ActiveState,SubState,MainPID,NRestarts,Result", "--no-pager", "latex-renderer-worker.service"],
+    { encoding: "utf8", timeout: 5000 },
+  ).trim().split("\n");
+  let settings = [];
+  try {
+    const database = new DatabaseSync("/var/lib/latex-renderer/renderer.sqlite3", { readOnly: true });
+    try {
+      database.exec("PRAGMA busy_timeout=1000");
+      settings = database
+        .prepare("SELECT key, substr(value_json, 1, 600) AS value FROM system_settings WHERE key IN ('worker_mode','worker_admission','worker_output_health','worker_heartbeat')")
+        .all();
+    } finally {
+      database.close();
+    }
+  } catch {
+    settings = [{ error: "unavailable" }];
+  }
+  log +=
+    "\n" +
+    JSON.stringify({
+      event: "ci.worker_health_diagnostic",
+      now: new Date().toISOString(),
+      directory: describe(directory),
+      file: describe(path),
+      record,
+      unit,
+      settings,
+    }).slice(-8192) +
+    "\n" +
+    execFileSync(
+      "/usr/bin/journalctl",
+      ["--no-pager", "--output=short-iso", "-n", "80", "-u", "latex-renderer-worker"],
+      { encoding: "utf8", maxBuffer: 1024 * 1024 },
+    ).slice(-12 * 1024);
+} catch {
+  log += '\n{"event":"ci.worker_health_diagnostic_unavailable"}';
+}
 const secrets = "/etc/latex-renderer/secrets";
 let secretNames;
 try {

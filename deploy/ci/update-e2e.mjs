@@ -488,9 +488,12 @@ try {
   let managedIngress = managedOnly && !intermediate
     ? await installManagedIngress()
     : null;
-  const baselineRoot = predecessor
-    ? await realpath("/opt/latex-renderer/current")
-    : null;
+  // Predecessor recovery and the installed rollback check both return to the
+  // release that was active before the candidate update.
+  const baselineRoot =
+    predecessor || variant === "installed"
+      ? await realpath("/opt/latex-renderer/current")
+      : null;
   const runningUpdater = async (release) =>
     (await verifySelectedUpdater(slots, release)).updater;
   const updaterHelper = (updater) =>
