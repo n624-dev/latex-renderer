@@ -183,6 +183,54 @@ async function completeDeferredRuntimeRebuild() {
     }),
   );
 }
+// Diagnostic for predecessor installs: the baseline's Runtime activation waits
+// for its own Worker health check. Log what that check sees when it changes.
+async function probeBaselineWorkerHealth(source) {
+  const { readWorkerHealth } = await import(
+    pathToFileURL(join(source, "deploy/scripts/worker-health.mjs"))
+  );
+  const path = "/run/latex-renderer-worker-health/state.json";
+  let previous = "";
+  const sample = async () => {
+    const observed = { health: null, record: null, file: null, unit: null };
+    try {
+      observed.health = readWorkerHealth({
+        databasePath: "/var/lib/latex-renderer/renderer.sqlite3",
+      });
+    } catch (error) {
+      observed.health = { error: error.message };
+    }
+    try {
+      const info = await lstat(path);
+      observed.file = { uid: info.uid, mode: (info.mode & 0o7777).toString(8), nlink: info.nlink };
+      const { at, pid, mode, stopping } = JSON.parse(await readFile(path, "utf8"));
+      observed.record = { ageMs: Date.now() - Date.parse(at), pid, mode, stopping };
+    } catch (error) {
+      observed.file = { error: error.code ?? error.message };
+    }
+    try {
+      observed.unit = execFileSync(
+        "/usr/bin/systemctl",
+        ["show", "--property=ActiveState,MainPID", "--no-pager", "latex-renderer-worker.service"],
+        { encoding: "utf8", timeout: 5000 },
+      ).trim().split("\n");
+    } catch (error) {
+      observed.unit = { error: error.message };
+    }
+    const summary = JSON.stringify({
+      ...observed,
+      record: observed.record && { ...observed.record, ageMs: observed.record.ageMs > 30_000 ? "stale" : "fresh" },
+    });
+    if (summary !== previous) {
+      previous = summary;
+      console.log(JSON.stringify({ event: "ci.baseline_worker_health", at: new Date().toISOString(), ...observed }));
+    }
+  };
+  const timer = globalThis.setInterval(() => {
+    sample().catch(() => {});
+  }, 5_000);
+  return () => globalThis.clearInterval(timer);
+}
 const root = await mkdtemp("/opt/latex-renderer/update-staging/ci-");
 const run = (cmd, args, options = {}) =>
   execFileSync(cmd, args, { stdio: "inherit", timeout: 5_400_000, ...options });
@@ -423,7 +471,14 @@ try {
   }
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (predecessor) await seedPredecessorSettings();
-  await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
+  const stopHealthProbe = predecessor
+    ? await probeBaselineWorkerHealth(baseline.source)
+    : () => {};
+  try {
+    await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
+  } finally {
+    stopHealthProbe();
+  }
   const { UpdaterSlots, updaterEnvelope } = await import(
     pathToFileURL(join(candidate, "deploy/scripts/updater-slots.mjs"))
   );
@@ -1583,6 +1638,16 @@ try {
           await updaterEnvelope(rollbackFixture, { version, commit: fixtureCommit }),
         ),
       );
+      // The fixture is a new source identity. Record its build receipt with the
+      // published build's archive and signer, as the Updater does for a build.
+      const { recordTrustedBuild, readTrustedBuildReceipt } = await import(
+        pathToFileURL(join(candidate, "deploy/scripts/release-assembly.mjs"))
+      );
+      const publishedBuild = await readTrustedBuildReceipt(
+        publishedRoot,
+        basename(publishedRoot),
+      );
+      await recordTrustedBuild(rollbackFixture, publishedBuild, { replace: true });
       const { publishRelease } = await import(
         pathToFileURL(join(candidate, "deploy/scripts/release-publication.mjs"))
       );
