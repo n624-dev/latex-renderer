@@ -488,9 +488,12 @@ try {
   let managedIngress = managedOnly && !intermediate
     ? await installManagedIngress()
     : null;
-  const baselineRoot = predecessor
-    ? await realpath("/opt/latex-renderer/current")
-    : null;
+  // Predecessor recovery and the installed rollback check both return to the
+  // release that was active before the candidate update.
+  const baselineRoot =
+    predecessor || variant === "installed"
+      ? await realpath("/opt/latex-renderer/current")
+      : null;
   const runningUpdater = async (release) =>
     (await verifySelectedUpdater(slots, release)).updater;
   const updaterHelper = (updater) =>
@@ -1580,6 +1583,16 @@ try {
           await updaterEnvelope(rollbackFixture, { version, commit: fixtureCommit }),
         ),
       );
+      // The fixture is a new source identity. Record its build receipt with the
+      // published build's archive and signer, as the Updater does for a build.
+      const { recordTrustedBuild, readTrustedBuildReceipt } = await import(
+        pathToFileURL(join(candidate, "deploy/scripts/release-assembly.mjs"))
+      );
+      const publishedBuild = await readTrustedBuildReceipt(
+        publishedRoot,
+        basename(publishedRoot),
+      );
+      await recordTrustedBuild(rollbackFixture, publishedBuild, { replace: true });
       const { publishRelease } = await import(
         pathToFileURL(join(candidate, "deploy/scripts/release-publication.mjs"))
       );
@@ -1646,6 +1659,33 @@ try {
         schemaFixture,
       }),
     );
+    // Later checks in this job inspect the release under test. Return to it
+    // the same way, so the host does not stay on the rollback target.
+    const returnManifestPath = join(rollbackRoot, ".latex-renderer-release.json");
+    const returnManifestBytes = await readFile(returnManifestPath);
+    const returnManifest = JSON.parse(returnManifestBytes);
+    if (!returnManifest.rollbackCompatible)
+      await writeFile(
+        returnManifestPath,
+        JSON.stringify({ ...returnManifest, rollbackCompatible: true }),
+      );
+    try {
+      run("/usr/local/libexec/latex-renderer-update-helper", [], {
+        stdio: ["pipe", "inherit", "inherit"],
+        input:
+          JSON.stringify({
+            verb: "rollback-locked",
+            lockProtocol: 2,
+            expectedReleaseId: basename(rollbackRoot),
+            releaseId: basename(publishedRoot),
+          }) + "\n",
+      });
+    } finally {
+      if (!returnManifest.rollbackCompatible)
+        await writeFile(returnManifestPath, returnManifestBytes);
+    }
+    if ((await realpath("/opt/latex-renderer/current")) !== publishedRoot)
+      throw new Error("Host did not return to the release under test");
   }
   if (fixture) {
     if (!firstRecovery)

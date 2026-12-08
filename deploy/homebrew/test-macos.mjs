@@ -5,6 +5,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rm,
@@ -96,6 +97,17 @@ const cli = async (cmd, args, options = {}) =>
     await exec(cmd, args, { env, cwd: stage, timeout: 20_000, ...options })
   ).stdout.trim();
 const credential = join(config, "latex-renderer", "credential");
+const connections = join(config, "latex-renderer", "connections");
+// Releases before 1.7.2 store one credential file. Later clients store named
+// connection profiles. Compare whichever layout the previous client wrote.
+let legacyCredentialFile;
+const storedCredential = async () => {
+  if (legacyCredentialFile) return readFile(credential);
+  const names = (await readdir(connections)).sort();
+  return Promise.all(
+    names.map(async (name) => [name, await readFile(join(connections, name), "base64")]),
+  );
+};
 let tapped = false;
 let brewFormulaPath;
 try {
@@ -129,7 +141,14 @@ try {
   );
   installer.child.stdin.end(fixtureCredential + "\n");
   assert.equal(JSON.parse((await installer).stdout).success, true);
-  const before = await readFile(credential);
+  legacyCredentialFile = await lstat(credential).then(
+    () => true,
+    (error) => {
+      if (error.code !== "ENOENT") throw error;
+      return false;
+    },
+  );
+  const before = await storedCredential();
   const legacyRegistration = JSON.parse(await readFile(mcpState, "utf8"));
   const legacyMcp = legacyRegistration.transport.command;
   legacyRegistration.enabled_tools = ["render_project"];
@@ -204,7 +223,8 @@ try {
   const supportsProfiles = (await cli(publishedCli, ["--help"])).includes(
     "--profile <name>",
   );
-  if (supportsProfiles) {
+  // Only a single-file credential needs confirmation before profile use.
+  if (supportsProfiles && legacyCredentialFile) {
     await assert.rejects(
       cli(publishedCli, ["auth", "status", "--json"]),
       (error) =>
@@ -225,7 +245,7 @@ try {
       .configured,
     true,
   );
-  assert.deepEqual(await readFile(credential), before);
+  assert.deepEqual(await storedCredential(), before);
   await assert.rejects(
     cli(publishedCli, ["setup", "remove", "--yes", "--json"]),
     (error) => JSON.parse(error.stdout).error.code === "PACKAGE_MANAGED_CLIENT",
@@ -296,7 +316,7 @@ try {
     join(kegBin, "latex-renderer-mcp"),
   );
   assert.equal(await cli(publishedCli, ["--version"]), version);
-  assert.deepEqual(await readFile(credential), before);
+  assert.deepEqual(await storedCredential(), before);
   assert.deepEqual(await readFile(mcpState), legacyMcpSettings);
   assert.equal(
     JSON.parse(await readFile(freshMcpState, "utf8")).transport.command,
@@ -327,7 +347,7 @@ try {
   await brew("uninstall", "--force", formula);
   await assert.rejects(lstat(publishedCli), { code: "ENOENT" });
   await assert.rejects(lstat(publishedMcp), { code: "ENOENT" });
-  assert.deepEqual(await readFile(credential), before);
+  assert.deepEqual(await storedCredential(), before);
   assert.deepEqual(await readFile(mcpState), legacyMcpSettings);
   assert.equal(
     JSON.parse(await readFile(freshMcpState, "utf8")).transport.command,
