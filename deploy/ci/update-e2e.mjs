@@ -1160,14 +1160,9 @@ try {
       "/opt/latex-renderer/current/packages/server-setup-core/src/index.mjs",
     )
   );
-  const { serverSetupChangeReview, serverSetupChangeUnits } = await import(
+  const { serverSetupChangeReview } = await import(
     pathToFileURL(
       "/opt/latex-renderer/current/deploy/scripts/authentication-change.mjs",
-    )
-  );
-  const { importServerSetupAuthenticationReview } = await import(
-    pathToFileURL(
-      "/opt/latex-renderer/current/packages/server-setup-core/src/authentication-review.mjs",
     )
   );
   const originalReview = importServerSetupReview(
@@ -1238,24 +1233,9 @@ try {
       } catch (reviewError) {
         again = { error: reviewError instanceof Error ? reviewError.message.slice(0, 200) : "unknown" };
       }
-      const attempt = (name, operation) => {
-        try {
-          operation();
-          return [name, "ok"];
-        } catch (stepError) {
-          return [name, stepError instanceof Error ? stepError.message.slice(0, 160) : "unknown"];
-        }
-      };
-      const prepared = again && !again.error ? serverSetupChangeReview(now, model) : null;
-      const steps = Object.fromEntries([
-        attempt("authenticationBefore", () => importServerSetupAuthenticationReview(now)),
-        attempt("authenticationAfter", () => importServerSetupAuthenticationReview(prepared.after)),
-        attempt("units", () => serverSetupChangeUnits(now, prepared.after)),
-      ]);
       console.log(
         JSON.stringify({
           event: "ci.settings_apply_diagnostic",
-          steps,
           environmentChanged: now !== contents,
           stale:
             again?.baseSha256 !== envelope.baseSha256 ||

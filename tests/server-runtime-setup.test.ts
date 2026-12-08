@@ -156,6 +156,28 @@ describe("server setup runtime review", () => {
     expect(f.active).toEqual(new Set(serverSetupUnits));
   });
 
+  it("applies a settings change on a host with managed ingress settings (mocked services)", async () => {
+    const f = await fixture();
+    const { managedIngressFixtureEnvironment } = await import(
+      "../deploy/ci/retained-ingress-fixture.mjs"
+    );
+    const managed = managedIngressFixtureEnvironment(before);
+    await writeFile(f.environmentPath, managed);
+    const current = importServerSetupReview(managed);
+    expect(current.deployment.ingress).not.toBeNull();
+    const prepared = serverSetupChangeReview(managed, {
+      ...current,
+      runtime: {
+        ...current.runtime,
+        limits: { ...current.runtime.limits, maxQueueLength: current.runtime.limits.maxQueueLength + 1 },
+      },
+    });
+    await applyServerSetupChange(f.store, f.host, prepared.envelope);
+    expect(importServerSetupReview(await f.store.environment()).runtime.limits.maxQueueLength).toBe(
+      current.runtime.limits.maxQueueLength + 1,
+    );
+  });
+
   it("publishes an output mode change before rechecking and starting the worker (mocked services)", async () => {
     const f = await fixture();
     const current = importServerSetupReview(before);
