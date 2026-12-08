@@ -189,10 +189,42 @@ async function probeBaselineWorkerHealth(source) {
   const { readWorkerHealth } = await import(
     pathToFileURL(join(source, "deploy/scripts/worker-health.mjs"))
   );
+  const { httpServiceStatus } = await import(
+    pathToFileURL(join(source, "deploy/scripts/http-services.mjs"))
+  );
   const path = "/run/latex-renderer-worker-health/state.json";
+  const text = (cmd, args) => {
+    try {
+      return execFileSync(cmd, args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"] }).trim();
+    } catch (error) {
+      return `error: ${String(error.stderr ?? error.message).trim().slice(0, 300)}`;
+    }
+  };
+  let managerReported = false;
   let previous = "";
   const sample = async () => {
-    const observed = { health: null, record: null, file: null, unit: null };
+    const observed = { health: null, record: null, file: null, unit: null, consumers: null };
+    observed.consumers = Object.fromEntries(
+      ["worker", "internal-api", "admin-api", "remote-mcp"].map((name) => {
+        try {
+          const { managed, state } = httpServiceStatus(`latex-renderer-${name}.service`);
+          return [name, { managed, state }];
+        } catch (error) {
+          return [name, { error: error.message }];
+        }
+      }),
+    );
+    const managerPid = text("/usr/bin/systemctl", ["show", "--property=MainPID", "--value", "latex-renderer-image-manager.service"]);
+    if (!managerReported && /^[1-9][0-9]*$/.test(managerPid)) {
+      managerReported = true;
+      console.log(JSON.stringify({
+        event: "ci.baseline_image_manager_sandbox",
+        unit: text("/usr/bin/systemctl", ["show", "--no-pager", "--property=User,Group,SupplementaryGroups,CapabilityBoundingSet,ProtectSystem,ProtectProc,PrivateTmp,InaccessiblePaths,ReadOnlyPaths,ReadWritePaths,TemporaryFileSystem,BindReadOnlyPaths,DropInPaths", "latex-renderer-image-manager.service"]).split("\n"),
+        capabilities: text("/usr/bin/grep", ["^Cap", `/proc/${managerPid}/status`]).split("\n"),
+        groups: text("/usr/bin/grep", ["^Groups", `/proc/${managerPid}/status`]),
+        healthInManagerNamespace: text("/usr/bin/nsenter", ["-t", managerPid, "-m", "--", "/usr/bin/ls", "-ln", "/run/latex-renderer-worker-health"]),
+      }));
+    }
     try {
       observed.health = readWorkerHealth({
         databasePath: "/var/lib/latex-renderer/renderer.sqlite3",
@@ -1714,6 +1746,33 @@ try {
         schemaFixture,
       }),
     );
+    // Later checks in this job inspect the release under test. Return to it
+    // the same way, so the host does not stay on the rollback target.
+    const returnManifestPath = join(rollbackRoot, ".latex-renderer-release.json");
+    const returnManifestBytes = await readFile(returnManifestPath);
+    const returnManifest = JSON.parse(returnManifestBytes);
+    if (!returnManifest.rollbackCompatible)
+      await writeFile(
+        returnManifestPath,
+        JSON.stringify({ ...returnManifest, rollbackCompatible: true }),
+      );
+    try {
+      run("/usr/local/libexec/latex-renderer-update-helper", [], {
+        stdio: ["pipe", "inherit", "inherit"],
+        input:
+          JSON.stringify({
+            verb: "rollback-locked",
+            lockProtocol: 2,
+            expectedReleaseId: basename(rollbackRoot),
+            releaseId: basename(publishedRoot),
+          }) + "\n",
+      });
+    } finally {
+      if (!returnManifest.rollbackCompatible)
+        await writeFile(returnManifestPath, returnManifestBytes);
+    }
+    if ((await realpath("/opt/latex-renderer/current")) !== publishedRoot)
+      throw new Error("Host did not return to the release under test");
   }
   if (fixture) {
     if (!firstRecovery)
