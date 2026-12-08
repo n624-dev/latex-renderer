@@ -1210,11 +1210,44 @@ try {
     );
     const reviewedPath = join(settingsRoot, "existing-settings-review.json");
     await writeFile(reviewedPath, JSON.stringify(envelope), { mode: 0o600 });
-    run("/usr/local/bin/node", [
-      "/opt/latex-renderer/current/deploy/scripts/configure-authentication.mjs",
-      "--setup-apply",
-      reviewedPath,
-    ]);
+    try {
+      run("/usr/local/bin/node", [
+        "/opt/latex-renderer/current/deploy/scripts/configure-authentication.mjs",
+        "--setup-apply",
+        reviewedPath,
+      ]);
+    } catch (error) {
+      // The tool reports only a phase. Record non-secret facts about its inputs.
+      const describe = async (path) => {
+        try {
+          const info = await lstat(path);
+          return { uid: info.uid, mode: (info.mode & 0o7777).toString(8), directory: info.isDirectory() };
+        } catch (statError) {
+          return { error: statError.code };
+        }
+      };
+      const now = await readFile(environmentPath, "utf8");
+      let again = null;
+      try {
+        again = serverSetupChangeReview(now, model).envelope;
+      } catch (reviewError) {
+        again = { error: reviewError instanceof Error ? reviewError.message.slice(0, 200) : "unknown" };
+      }
+      console.log(
+        JSON.stringify({
+          event: "ci.settings_apply_diagnostic",
+          environmentChanged: now !== contents,
+          stale:
+            again?.baseSha256 !== envelope.baseSha256 ||
+            again?.candidateSha256 !== envelope.candidateSha256,
+          reviewError: again?.error ?? null,
+          etc: await describe("/etc/latex-renderer"),
+          transaction: await describe("/etc/latex-renderer/authentication-transaction"),
+          installationJournal: await describe("/etc/latex-renderer/installation-transaction/journal.json"),
+        }),
+      );
+      throw error;
+    }
     const gateway = execFileSync(
       "/usr/bin/systemctl",
       [
