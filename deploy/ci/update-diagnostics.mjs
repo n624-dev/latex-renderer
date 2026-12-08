@@ -167,6 +167,29 @@ try {
 } catch {
   log += '\n{"event":"ci.update_operation_log_unavailable"}';
 }
+try {
+  // Settings and authentication changes restart these managed services.
+  log +=
+    "\n" +
+    execFileSync(
+      "/usr/bin/journalctl",
+      [
+        "--no-pager",
+        "--output=short-iso",
+        "-n",
+        "120",
+        "-u",
+        "latex-renderer-ingress",
+        "-u",
+        "latex-renderer-admin-api",
+        "-u",
+        "latex-renderer-remote-mcp",
+      ],
+      { encoding: "utf8", maxBuffer: 1024 * 1024 },
+    ).slice(-16 * 1024);
+} catch {
+  log += '\n{"event":"ci.service_journal_unavailable"}';
+}
 const secrets = "/etc/latex-renderer/secrets";
 let secretNames;
 try {

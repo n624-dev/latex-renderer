@@ -470,10 +470,17 @@ export async function verifyPredecessorHost({
     host.proxy,
     "Restored ingress differs from the predecessor",
   );
+  // The snapshot prunes OS dependency directories without renderer entries.
+  // rsync reports that it keeps them because they hold excluded host links;
+  // that notice is not a change to the renderer's systemd configuration.
   const systemdChanges = syncSystemdConfig(run, host.systemd, systemdPath, [
     "--dry-run",
     "--itemize-changes",
-  ]);
+  ])
+    .split("\n")
+    .filter((line) => !/^cannot delete non-empty directory: system\/[^/]+\.(?:wants|requires|upholds)$/.test(line))
+    .join("\n")
+    .trim();
   assert.equal(
     systemdChanges,
     "",
