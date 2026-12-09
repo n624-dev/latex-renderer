@@ -19,6 +19,10 @@
 - Coordinate application, TeX environment, and setup changes through a host lock in a root-owned directory.
 - Build future releases from the verified archive in an isolated builder. Releases from v1.7.4 require the v1.7.3 transition release first.
 
+## 1.7.3-rc.5 - 2026-12-09
+
+- Update hosts with systemd 259 or later, such as Ubuntu 26.04. The isolated release build previously stopped before deployment because systemd mounted its workspace `noexec`. Hosts updating from 1.7.3-rc.3 or rc.4 need a temporary systemd drop-in for this update; see the release notes.
+
 ## 1.7.3-rc.4 - 2026-12-09
 
 - Update hosts where `/usr/local/bin/gh` is a symlink to a root-owned GitHub CLI. The update previously stopped before deployment with "GitHub CLI path is not a sealed root-owned file".
