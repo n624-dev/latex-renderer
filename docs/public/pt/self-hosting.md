@@ -176,20 +176,20 @@ As configurações e segredos do host são armazenados fora da aplicação e da 
 
 ## Instalação manual a partir de tarball e versões anteriores {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Com APT e `sudo n624-latex server setup`, o assistente executa ou orienta a extração, a preparação do host e o registro do proprietário. Expanda a seção a seguir se implantar `v1.7.2` manualmente ou precisar conferir os limites de acesso ou a mudança de autenticação.
+Com APT e `sudo n624-latex server setup`, o assistente executa ou orienta a extração, a preparação do host e o registro do proprietário. Expanda a seção a seguir se implantar `v1.7.3` manualmente ou precisar conferir os limites de acesso ou a mudança de autenticação.
 
-> [!DETAILS] Baixar, verificar, implantar e registrar o proprietário com a v1.7.2
+> [!DETAILS] Baixar, verificar, implantar e registrar o proprietário com a v1.7.3
 >
-> Para uma nova instalação manual, use a versão estável [v1.7.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.2), arquivo `latex-renderer-server-1.7.2.tar.gz`. A tag e os arquivos são imutáveis após a publicação. A implantação direta a partir da ramificação de desenvolvimento `main` e o `docker build` local do TeX ficam fora da operação compatível.
+> Para uma nova instalação manual, use a versão estável [v1.7.3](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.3), arquivo `latex-renderer-server-1.7.3.tar.gz`. A tag e os arquivos são imutáveis após a publicação. A implantação direta a partir da ramificação de desenvolvimento `main` e o `docker build` local do TeX ficam fora da operação compatível.
 >
-> ### Baixar e verificar a v1.7.2 {#v1-6-9をダウンロードして検証}
+> ### Baixar e verificar a v1.7.3 {#v1-6-9をダウンロードして検証}
 >
 > Prepare `curl`, `jq`, `tar`, `sha256sum` e uma CLI do GitHub compatível com `gh attestation verify`. O Node.js e o Corepack são instalados ao preparar o host mais adiante.
 >
 > Como usuário comum, execute o procedimento a seguir na mesma sessão Bash. São verificados o SHA-256 do GitHub Releases e a assinatura de proveniência do GitHub Actions. Os dados de proveniência são passados pela API pública a `gh`, sem conta nem token do GitHub. Se uma etapa falhar, `bundle_root` ficará indefinido. Corrija a causa e tente novamente.
 >
 > ```bash
-> version=1.7.2
+> version=1.7.3
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version.tar.gz"
 > unset bundle_root

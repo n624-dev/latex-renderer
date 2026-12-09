@@ -217,20 +217,20 @@ Host-specific settings and secrets are stored outside the application and Git wo
 
 ## Manual tarball installation and older releases {#手動配置-旧版向けの構築手順-tarball-導入}
 
-For a standard APT installation, `sudo n624-latex server setup` guides you through or handles extraction, host preparation, and owner registration. Expand the following procedure to install manually from the `v1.7.2` distribution or review the ingress and authentication-change details.
+For a standard APT installation, `sudo n624-latex server setup` guides you through or handles extraction, host preparation, and owner registration. Expand the following procedure to install manually from the `v1.7.3` distribution or review the ingress and authentication-change details.
 
-> [!DETAILS] Download, verify, deploy, and register an owner manually with v1.7.2
+> [!DETAILS] Download, verify, deploy, and register an owner manually with v1.7.3
 >
-> Use stable release [v1.7.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.2) (`latex-renderer-server-1.7.2.tar.gz`) for a new manual installation. Its published tag and artifacts are immutable. Standard operation does not support deployment directly from the development `main` branch or local `docker build` for TeX.
+> Use stable release [v1.7.3](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.3) (`latex-renderer-server-1.7.3.tar.gz`) for a new manual installation. Its published tag and artifacts are immutable. Standard operation does not support deployment directly from the development `main` branch or local `docker build` for TeX.
 >
-> ### Download and verify v1.7.2 {#v1-6-9をダウンロードして検証}
+> ### Download and verify v1.7.3 {#v1-6-9をダウンロードして検証}
 >
 > Prepare `curl`, `jq`, `tar`, `sha256sum`, and a GitHub CLI supporting `gh attestation verify`. The host preparation below installs Node.js and Corepack for the server.
 >
 > As an ordinary user, run the following in the same Bash session. It verifies the GitHub Releases SHA-256 and the GitHub Actions build provenance attestation. It passes public API attestation data to `gh`, so no GitHub login or token is required. If a step fails, `bundle_root` remains unset. Fix the cause and try again.
 >
 > ```bash
-> version=1.7.2
+> version=1.7.3
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version.tar.gz"
 > unset bundle_root

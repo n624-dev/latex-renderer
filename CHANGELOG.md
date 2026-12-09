@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.7.3 - 2026-12-10
+
 - Mark a finished Job from an exact saved Project revision as final through the CLI or HTTP API. Its published PDF and SVG outputs stay available without expiry while selected. Clearing or replacing the selection restores the previous Job’s original deadline.
 - Configure separate retention for one-off Sources, one-off render outputs, and Project render outputs. Review the impact of changes in Admin Web or the Admin CLI before applying them.
 - Download an eligible one-off Source as its original ZIP or as individual files from the Web Source page, the HTTP API, Local MCP, or a direct Remote MCP connection.
@@ -18,6 +20,7 @@
 - Queue ZIP uploads while extraction capacity is busy. Busy requests return `503` with `Retry-After`.
 - Coordinate application, TeX environment, and setup changes through a host lock in a root-owned directory.
 - Build future releases from the verified archive in an isolated builder. Releases from v1.7.4 require the v1.7.3 transition release first.
+- Fix security issues GHSA-j8c5-33vg-2c4q, GHSA-x5hq-37h4-qp4q, GHSA-q93g-375h-3rrj, GHSA-prwm-2w45-82qv, GHSA-24fr-4hvc-7pqq, and GHSA-69x4-jm5h-4jx5.
 
 ## 1.7.3-rc.6 - 2026-12-09
 
