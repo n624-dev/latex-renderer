@@ -803,6 +803,9 @@ export async function buildBootstrapRelease(
         "--property=DynamicUser=yes",
         `--property=StateDirectory=${unit}`,
         "--property=StateDirectoryMode=0700",
+        // systemd 259 mounts a DynamicUser state directory noexec. The build
+        // runs package tools (esbuild, workerd) from its own workspace only.
+        `--property=ExecPaths=${privateState}`,
         "--property=ProtectSystem=strict",
         "--property=ProtectHome=yes",
         "--property=PrivateTmp=yes",
