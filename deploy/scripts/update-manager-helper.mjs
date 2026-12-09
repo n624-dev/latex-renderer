@@ -302,20 +302,60 @@ function runCapture(command, args, options = {}) {
   });
 }
 
-async function resolveGitHubCli(githubEnvironment) {
-  for (const candidate of githubCliCandidates) {
-    let info;
-    try {
-      info = await lstat(candidate);
-    } catch (error) {
-      if (error?.code === "ENOENT") continue;
-      throw error;
-    }
-    if (!info.isFile() || info.uid !== 0 || (info.mode & 0o022) !== 0) {
+// Each directory from the path's parent to / must be root-owned and not
+// writable by group or others, so no other user can replace what it names.
+async function assertSealedDirectories(path, stat = lstat) {
+  for (let directory = dirname(path); ; directory = dirname(directory)) {
+    const info = await stat(directory);
+    if (!info.isDirectory() || info.uid !== 0 || (info.mode & 0o022) !== 0)
+      return false;
+    if (directory === "/") return true;
+  }
+}
+
+// Returns the sealed executable to run for a candidate, or null when the
+// candidate is absent. A root-owned symlink is accepted when its target and
+// every directory above the target are sealed. The caller runs the resolved
+// target, so the link cannot be swapped after this check.
+export async function sealedGitHubCliPath(
+  candidate,
+  { stat = lstat, resolvePath = realpath } = {},
+) {
+  let info;
+  try {
+    info = await stat(candidate);
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+  let target = candidate;
+  let linked = false;
+  if (info.isSymbolicLink()) {
+    if (info.uid !== 0)
       throw new Error(
         `GitHub CLI path is not a sealed root-owned file: ${candidate}`,
       );
-    }
+    target = await resolvePath(candidate);
+    info = await stat(target);
+    linked = true;
+  }
+  if (
+    !info.isFile() ||
+    info.uid !== 0 ||
+    (info.mode & 0o022) !== 0 ||
+    (linked && !(await assertSealedDirectories(target, stat)))
+  ) {
+    throw new Error(
+      `GitHub CLI path is not a sealed root-owned file: ${candidate}`,
+    );
+  }
+  return target;
+}
+
+async function resolveGitHubCli(githubEnvironment) {
+  for (const path of githubCliCandidates) {
+    const candidate = await sealedGitHubCliPath(path);
+    if (candidate === null) continue;
     let version;
     try {
       const output = await runCapture(candidate, ["--version"], {
