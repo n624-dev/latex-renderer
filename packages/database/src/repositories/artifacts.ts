@@ -158,12 +158,12 @@ export class ArtifactsRepository {
   }
 
   clearOversizedSourceMapPaths(batchSize: number): void {
-    // SQLite matches the literal predicate from migration 046 to its partial index.
+    // SQLite matches the literal predicate from migration 048 to its partial index.
     this.db
       .prepare(
         `UPDATE pdf_source_maps SET paths_json=NULL WHERE artifact_id IN (
            SELECT artifact_id FROM pdf_source_maps
-           WHERE octet_length(paths_json)>${maxPdfSourceMapPathsBytes}
+           WHERE length(CAST(paths_json AS BLOB))>${maxPdfSourceMapPathsBytes}
            ORDER BY artifact_id LIMIT ?
          )`,
       )

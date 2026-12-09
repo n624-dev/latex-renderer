@@ -74,6 +74,7 @@ const declarations = [
     "fetchSignedAdvisoryCatalog",
     "storeAdvisoryCheckpoint",
     "advisoryPublicationAbsent",
+    "recheckAdvisoryPublication",
     "activationCommitted",
     "activateRuntimeState",
     "publicBaseRegistry",

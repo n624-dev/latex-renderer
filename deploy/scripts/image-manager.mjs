@@ -2583,20 +2583,25 @@ function replacementCheckpoint(value = state) {
 }
 
 function replacementMode({ overrideSecurityUpdate, reconcileLegacy, initial, rebuildActiveBase } = {}) {
+  const checkpointPolicy =
+    initial || bootstrapInitialRuntime || state.desired.securityAutoUpdateEnabled === true;
   return {
     override: overrideSecurityUpdate === true, reconcileLegacy, rebuildActiveBase,
-    requireCheckpoint: (initial || bootstrapInitialRuntime || state.desired.securityAutoUpdateEnabled === true) &&
-      !advisoryPublicationAbsent(),
+    checkpointPolicy,
+    requireCheckpoint: checkpointPolicy && !advisoryPublicationAbsent(),
   };
 }
 
 // Before the project publishes its first signed catalog there is nothing to
-// verify. Accept that only while GitHub recently confirmed the absence and no
-// checkpoint was ever held; once one exists, a missing head blocks as before.
+// verify. Accept that only while GitHub confirmed the absence moments ago and
+// no checkpoint was ever held; once one exists, a missing head blocks as before.
+// Activation re-checks the publication (recheckAdvisoryPublication), so this
+// short window only spans one decision, not a stale observation.
+const advisoryAbsenceWindowMs = 5 * 60_000;
 function advisoryPublicationAbsent(value = state, now = Date.now()) {
   const observed = value.advisoryPublicationAbsentAt;
   return !value.securityCatalog && typeof observed === "number" &&
-    observed <= now && now - observed < advisoryMaxAgeMs;
+    observed <= now && now - observed < advisoryAbsenceWindowMs;
 }
 
 function runningAffectedImage(value = state) {
@@ -2663,7 +2668,21 @@ async function keepCurrentRuntime(op, reason) {
   await appendLog(op, `WARNING: Keeping the configured Runtime. ${reason}.\n`);
 }
 
+// A host that never held a checkpoint asks GitHub again right before a
+// replacement decision, so a catalog published since the last check applies.
+// Deployment restores stay offline and defer the rebuild to a later refresh.
+async function recheckAdvisoryPublication(mode) {
+  if (!mode?.checkpointPolicy || state.securityCatalog || startupRebuild) return mode;
+  try {
+    await refreshAdvisoryCheckpoint();
+  } catch {
+    // Without a confirmed absence or a checkpoint, the policy still applies.
+  }
+  return { ...mode, requireCheckpoint: !advisoryPublicationAbsent() };
+}
+
 async function gateReplacement(op, source, base, mode) {
+  mode = await recheckAdvisoryPublication(mode);
   const decision = decideReplacement(source, base, replacementCheckpoint(), mode);
   if (!decision.reason) return decision;
   const { affected, unresolved } = decision.warnings.candidate;
@@ -2887,6 +2906,12 @@ function fetchSignedAdvisoryCatalog() {
     previous: state.securityCatalog,
     maxAgeMs: advisoryMaxAgeMs,
     onHead: async (head) => {
+      // A visible publication ends the absence, even if it fails verification.
+      if (head && state.advisoryPublicationAbsentAt !== undefined) {
+        const next = { ...state };
+        delete next.advisoryPublicationAbsentAt;
+        await persistState(next, () => { state = next; });
+      }
       const saved = state.securityCatalog;
       if (head?.commit !== saved?.commit || head?.tree !== saved?.tree)
         await revokeCheckpoint();

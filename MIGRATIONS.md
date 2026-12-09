@@ -378,6 +378,18 @@ test and migration preflight. Verify schema 47 after startup. Keep
 `rollbackCompatible` set to `false`. Restore the pre-migration backup to
 downgrade.
 
+## Migration 048: Portable source-map path index
+
+Recreates the partial index for oversized PDF source-map path lists with
+`length(CAST(paths_json AS BLOB))` instead of `octet_length()`. The `sqlite3`
+command on Debian 12 (SQLite 3.40) cannot evaluate `octet_length()`, so
+`PRAGMA integrity_check` failed on schemas from migration 046. Stored data is
+unchanged. Scheduled cleanup uses the same predicate, so it still uses the
+index.
+
+Verify schema 48 after startup. Keep `rollbackCompatible` set to `false`.
+Restore the pre-migration backup to downgrade.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

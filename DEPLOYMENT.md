@@ -31,8 +31,10 @@ Migration 045 preserves the later Source deadline at render admission and repair
 Migration 046 clears oversized Draft PDF source-map path lists before they count toward storage quota and adds a cleanup index.
 Migration 047 adds retained storage accounting and expiry indexes for Draft
 replies.
+Migration 048 recreates the source-map cleanup index so the `sqlite3` command
+on Debian 12 can check the database.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 47 after
+application services and scheduled cleanup together. Verify schema 48 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
@@ -46,8 +48,9 @@ startup. See the migration notes for
 [043](MIGRATIONS.md#migration-043-project-final-versions),
 [044](MIGRATIONS.md#migration-044-admin-retention-overrides),
 [045](MIGRATIONS.md#migration-045-source-retention-deadline),
-[046](MIGRATIONS.md#migration-046-pdf-source-map-path-limit), and
-[047](MIGRATIONS.md#migration-047-draft-reply-storage-limits).
+[046](MIGRATIONS.md#migration-046-pdf-source-map-path-limit),
+[047](MIGRATIONS.md#migration-047-draft-reply-storage-limits), and
+[048](MIGRATIONS.md#migration-048-portable-source-map-path-index).
 
 Render manifests record up to 100 input file hashes in path order, with a
 32 KiB limit on serialized input metadata. These bytes count toward the account

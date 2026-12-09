@@ -323,7 +323,11 @@ globalThis.fetch = async (url, options) => {
   if (hostname === "api.github.com" || hostname === "raw.githubusercontent.com") {
     const { commit, catalog, unavailable, pause, unpublished } = JSON.parse(readFileSync(join(root, "publication.json"), "utf8"));
     // GitHub answers 404 for the publication branch before its first catalog.
-    if (unpublished) return new globalThis.Response(null, { status: 404 });
+    if (unpublished)
+      return globalThis.Response.json(
+        { message: unpublished === "repository" ? "Not Found" : "Branch not found" },
+        { status: 404 },
+      );
     const bytes = Buffer.from(JSON.stringify({ payload: JSON.stringify(catalog), bundle: { mock: true } }));
     const tree = gitHash("tree", Buffer.concat([
       Buffer.from("100644 advisories.json\0"), gitHash("blob", bytes),
