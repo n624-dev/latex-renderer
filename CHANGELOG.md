@@ -19,6 +19,11 @@
 - Coordinate application, TeX environment, and setup changes through a host lock in a root-owned directory.
 - Build future releases from the verified archive in an isolated builder. Releases from v1.7.4 require the v1.7.3 transition release first.
 
+## 1.7.3-rc.6 - 2026-12-09
+
+- Set up and check the database with the `sqlite3` command on Debian 12. A cleanup index used a function that SQLite 3.40 cannot evaluate, so the database integrity check during owner setup failed.
+- Re-check the signed advisory publication right before replacing the TeX environment while no advisory has been published yet. A recent "not published" result is no longer reused for days, and a publication that cannot be read no longer counts as unpublished.
+
 ## 1.7.3-rc.5 - 2026-12-09
 
 - Update hosts with systemd 259 or later, such as Ubuntu 26.04. The isolated release build previously stopped before deployment because systemd mounted its workspace `noexec`. Hosts updating from 1.7.3-rc.3 or rc.4 need a temporary systemd drop-in for this update; see the release notes. The next update removes that drop-in automatically, because updates run the previously installed Updater's host preparation.
