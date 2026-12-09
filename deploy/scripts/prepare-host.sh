@@ -229,6 +229,28 @@ if [ -f "$source_root/deploy/systemd/journald@latex-renderer-lan.conf" ]; then
   install -o root -g root -m 0644 "$source_root/deploy/systemd/journald@latex-renderer-lan.conf" /etc/systemd/journald@latex-renderer-lan.conf
 fi
 
+# Hosts updating from 1.7.3-rc.3 or rc.4 on systemd 259 needed a temporary
+# drop-in so the old Updater's isolated build could run its tools. This
+# release's Updater grants that itself. Remove only the exact documented file.
+remove_temporary_build_dropin() {
+  dropin_dir=${LATEX_RENDERER_BUILD_DROPIN_DIR:-/etc/systemd/system/lr-build-.service.d}
+  dropin=$dropin_dir/50-exec-paths.conf
+  [ -d "$dropin_dir" ] && [ ! -L "$dropin_dir" ] || return 0
+  [ -f "$dropin" ] && [ ! -L "$dropin" ] || return 0
+  [ "$(stat -c %u -- "$dropin_dir")" = 0 ] && [ "$(stat -c %u -- "$dropin")" = 0 ] || return 0
+  content=$(cat -- "$dropin")
+  case "$content" in
+    "$(printf '[Service]\nExecPaths=/var/lib/private/%%N')"|"$(printf '[Service]\nExecPaths=/var/lib/private')")
+      rm -f -- "$dropin"
+      rmdir -- "$dropin_dir" 2>/dev/null || true
+      echo "Removed the temporary isolated build drop-in: $dropin"
+      ;;
+  esac
+}
+if [ "$application_rollback" != 1 ]; then
+  remove_temporary_build_dropin
+fi
+
 systemctl daemon-reload
 http_tools=$source_root
 if [ "$application_rollback" = 1 ]; then
