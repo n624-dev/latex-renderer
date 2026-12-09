@@ -21,7 +21,7 @@
 
 ## 1.7.3-rc.5 - 2026-12-09
 
-- Update hosts with systemd 259 or later, such as Ubuntu 26.04. The isolated release build previously stopped before deployment because systemd mounted its workspace `noexec`. Hosts updating from 1.7.3-rc.3 or rc.4 need a temporary systemd drop-in for this update; see the release notes.
+- Update hosts with systemd 259 or later, such as Ubuntu 26.04. The isolated release build previously stopped before deployment because systemd mounted its workspace `noexec`. Hosts updating from 1.7.3-rc.3 or rc.4 need a temporary systemd drop-in for this update; see the release notes. The update removes that drop-in automatically once it is no longer needed.
 
 ## 1.7.3-rc.4 - 2026-12-09
 
