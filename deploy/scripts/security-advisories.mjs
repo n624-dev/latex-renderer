@@ -409,7 +409,27 @@ async function resolveHead(fetchImpl, branch, allowMissing) {
     headers: { Accept: "application/vnd.github+json", "Cache-Control": "no-cache" },
   });
   if (response.status === 404 && allowMissing) {
-    await response.body?.cancel();
+    // Only GitHub's answer for a missing branch means "not published yet".
+    // A repository-level or proxy 404 cannot confirm that.
+    const chunks = [];
+    let bytes = 0;
+    try {
+      for await (const chunk of response.body ?? []) {
+        bytes += chunk.byteLength;
+        if (bytes > 4096) break;
+        chunks.push(chunk);
+      }
+    } finally {
+      await response.body?.cancel().catch(() => {});
+    }
+    let message;
+    try {
+      message = JSON.parse(Buffer.concat(chunks).toString("utf8"))?.message;
+    } catch {
+      message = undefined;
+    }
+    if (message !== "Branch not found")
+      throw new Error("Advisory publication branch lookup returned an unexpected 404");
     return null;
   }
   const head = JSON.parse(await readResponse(response));

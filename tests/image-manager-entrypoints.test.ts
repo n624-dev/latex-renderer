@@ -562,6 +562,45 @@ it("blocks manual activation after a changed head fails download and persists th
   expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${built}\n`);
 });
 
+it("re-checks the publication before a manual apply that relied on a recent absence", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+  await writeFile(f.statePath, JSON.stringify({
+    desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages }, current,
+    // GitHub confirmed moments ago that nothing was published.
+    advisoryPublicationAbsentAt: Date.now() - 1_000,
+  }));
+  // The first catalog appears and marks the target Base as affected.
+  await f.publish(true);
+  await f.service(async (request) => {
+    const applied = await operation(request, "apply", { selector: { mode: "digest", value: affectedDigest }, languages });
+    expect(applied.status).toBe("failed");
+    expect(applied.error).toContain("affected by signed advisories");
+  });
+  const state = await f.state();
+  expect(state.advisoryPublicationAbsentAt).toBeUndefined();
+  expect(state.securityCatalog).toBeDefined();
+  expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${built}\n`);
+});
+
+it("ends a recorded absence once the publication is visible, even when its catalog cannot be read", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+  await writeFile(f.statePath, JSON.stringify({
+    desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages }, current,
+    advisoryPublicationAbsentAt: Date.now() - 1_000,
+  }));
+  // The branch exists, but its catalog download fails.
+  await f.publish(true, true);
+  await f.service(async (request) => {
+    const applied = await operation(request, "apply", { selector: { mode: "digest", value: affectedDigest }, languages });
+    expect(applied.status).toBe("failed");
+    expect(applied.error).toContain("No current verified signed advisory checkpoint");
+  });
+  expect((await f.state()).advisoryPublicationAbsentAt).toBeUndefined();
+  expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${built}\n`);
+});
+
 it.each(["reconcile", "refresh"])("starts stopped HTTP consumers only after fetching the signed checkpoint before first publication via %s", async (verb) => {
   const f = await fixture();
   const configured = serverSetupEnvironmentFile("initial", "", initialServerSetupDefaults(built), 1000)

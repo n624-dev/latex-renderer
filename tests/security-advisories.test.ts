@@ -150,8 +150,16 @@ describe("signed advisory catalog", () => {
     const accepted = await get(body);
     await expect(get(body, accepted)).resolves.toEqual(accepted);
     await expect(fetchAdvisoryCatalog({
-      ...options(), fetchImpl: () => new Response(null, { status: 404 }),
-    })).rejects.toThrow("unavailable");
+      ...options(), fetchImpl: () => Response.json({ message: "Branch not found" }, { status: 404 }),
+    })).rejects.toMatchObject({ code: "ADVISORY_UNPUBLISHED" });
+    // Only GitHub's missing-branch answer confirms that nothing was published.
+    for (const response of [
+      () => new Response(null, { status: 404 }),
+      () => Response.json({ message: "Not Found" }, { status: 404 }),
+    ])
+      await expect(fetchAdvisoryCatalog({
+        ...options(), fetchImpl: response,
+      })).rejects.toThrow("unexpected 404");
     const empty = JSON.stringify(signed({ ...catalog, publishedAt: "2024-12-31T00:00:00.000Z", advisories: [] }));
     await expect(get(empty, accepted)).rejects.toThrow("replayed");
     await expect(get(JSON.stringify(signed({
