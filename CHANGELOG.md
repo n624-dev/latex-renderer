@@ -19,6 +19,10 @@
 - Coordinate application, TeX environment, and setup changes through a host lock in a root-owned directory.
 - Build future releases from the verified archive in an isolated builder. Releases from v1.7.4 require the v1.7.3 transition release first.
 
+## 1.7.3-rc.4 - 2026-12-09
+
+- Update hosts where `/usr/local/bin/gh` is a symlink to a root-owned GitHub CLI. The update previously stopped before deployment with "GitHub CLI path is not a sealed root-owned file".
+
 ## 1.7.3-rc.3 - 2026-12-08
 
 - Forward environment checks and PDF comparison requests from retained v1.7.2 reverse proxies on Node 24.15. These POST requests previously failed with `502`.
