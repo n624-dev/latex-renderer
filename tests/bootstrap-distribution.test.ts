@@ -135,6 +135,10 @@ function build(root: string, requiresSigner = false) {
         expect(args).toContain("--wait");
         expect(args).toContain("--property=DynamicUser=yes");
         expect(args).toContain("--property=StateDirectoryMode=0700");
+        // Only the unit's own private state directory may run package binaries.
+        expect(args.filter((arg) => arg.startsWith("--property=ExecPaths="))).toEqual([
+          `--property=ExecPaths=${join(service, "private")}`,
+        ]);
         expect(args.at(-1)).toBe(
           await buildFileDigest(join(root, "source.tar.gz")),
         );
