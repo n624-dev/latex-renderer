@@ -176,20 +176,20 @@ Les paramètres propres à l’hôte et les secrets sont stockés hors de l’ap
 
 ## Installation manuelle depuis une archive tar et anciennes versions {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Avec APT et `sudo n624-latex server setup`, l’assistant réalise ou guide l’extraction, la préparation de l’hôte et l’inscription du propriétaire. Dépliez la section suivante si vous déployez manuellement `v1.7.2` ou devez examiner les limites d’accès ou le changement d’authentification.
+Avec APT et `sudo n624-latex server setup`, l’assistant réalise ou guide l’extraction, la préparation de l’hôte et l’inscription du propriétaire. Dépliez la section suivante si vous déployez manuellement `v1.7.3` ou devez examiner les limites d’accès ou le changement d’authentification.
 
-> [!DETAILS] Télécharger, vérifier, déployer et inscrire le propriétaire avec la v1.7.2
+> [!DETAILS] Télécharger, vérifier, déployer et inscrire le propriétaire avec la v1.7.3
 >
-> Pour une nouvelle installation manuelle, utilisez la version stable [v1.7.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.2), archive `latex-renderer-server-1.7.2.tar.gz`. Son étiquette et ses fichiers sont immuables après publication. Le déploiement direct depuis la branche de développement `main` et le `docker build` local de TeX ne sont pas pris en charge en exploitation.
+> Pour une nouvelle installation manuelle, utilisez la version stable [v1.7.3](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.3), archive `latex-renderer-server-1.7.3.tar.gz`. Son étiquette et ses fichiers sont immuables après publication. Le déploiement direct depuis la branche de développement `main` et le `docker build` local de TeX ne sont pas pris en charge en exploitation.
 >
-> ### Télécharger et vérifier la v1.7.2 {#v1-6-9をダウンロードして検証}
+> ### Télécharger et vérifier la v1.7.3 {#v1-6-9をダウンロードして検証}
 >
 > Préparez `curl`, `jq`, `tar`, `sha256sum` et une CLI GitHub compatible avec `gh attestation verify`. Node.js et Corepack sont installés plus loin pendant la préparation de l’hôte.
 >
 > Avec un compte ordinaire, exécutez les étapes suivantes dans la même session Bash. Le SHA-256 de GitHub Releases et la signature de provenance de GitHub Actions sont vérifiés. Les données de provenance sont transmises de l’API publique à `gh` sans compte ni jeton GitHub. En cas d’échec d’une étape, `bundle_root` reste indéfini. Corrigez la cause et réessayez.
 >
 > ```bash
-> version=1.7.2
+> version=1.7.3
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version.tar.gz"
 > unset bundle_root
