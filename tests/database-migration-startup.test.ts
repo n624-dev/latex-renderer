@@ -65,6 +65,15 @@ function expectMigrated(db: DatabaseSync) {
     { integrity_check: "ok" },
   ]);
   expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  // The sqlite3 command on supported Debian 12 (3.40) checks these SQL texts.
+  // octet_length() needs SQLite 3.43, so no schema object may depend on it.
+  expect(
+    db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE sql LIKE '%octet_length%'",
+      )
+      .all(),
+  ).toEqual([]);
   expect(
     db
       .prepare(
