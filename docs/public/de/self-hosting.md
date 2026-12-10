@@ -176,20 +176,20 @@ Hostspezifische Einstellungen und Geheimnisse werden außerhalb der Anwendung un
 
 ## Manuelle Installation aus einem Tar-Archiv und ältere Versionen {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Bei APT und `sudo n624-latex server setup` erledigt oder begleitet der Assistent das Entpacken, die Hostvorbereitung und die Eigentümerregistrierung. Öffnen Sie den folgenden Abschnitt bei manueller Bereitstellung von `v1.7.3` oder zur Prüfung von Zugriffsgrenzen und Authentifizierungswechsel.
+Bei APT und `sudo n624-latex server setup` erledigt oder begleitet der Assistent das Entpacken, die Hostvorbereitung und die Eigentümerregistrierung. Öffnen Sie den folgenden Abschnitt bei manueller Bereitstellung von `v1.7.4` oder zur Prüfung von Zugriffsgrenzen und Authentifizierungswechsel.
 
-> [!DETAILS] Mit v1.7.3 herunterladen, prüfen, bereitstellen und Eigentümer registrieren
+> [!DETAILS] Mit v1.7.4 herunterladen, prüfen, bereitstellen und Eigentümer registrieren
 >
-> Verwenden Sie für eine neue manuelle Installation die stabile Version [v1.7.3](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.3) mit dem Archiv `latex-renderer-server-1.7.3.tar.gz`. Tag und Dateien sind nach Veröffentlichung unveränderlich. Direktbereitstellungen aus dem Entwicklungszweig `main` und lokale `docker build` für TeX sind für den Betrieb nicht unterstützt.
+> Verwenden Sie für eine neue manuelle Installation die stabile Version [v1.7.4](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.4) mit dem Archiv `latex-renderer-server-1.7.4.tar.gz`. Tag und Dateien sind nach Veröffentlichung unveränderlich. Direktbereitstellungen aus dem Entwicklungszweig `main` und lokale `docker build` für TeX sind für den Betrieb nicht unterstützt.
 >
-> ### v1.7.3 herunterladen und prüfen {#v1-6-9をダウンロードして検証}
+> ### v1.7.4 herunterladen und prüfen {#v1-6-9をダウンロードして検証}
 >
 > Stellen Sie `curl`, `jq`, `tar`, `sha256sum` und eine mit `gh attestation verify` kompatible GitHub CLI bereit. Node.js und Corepack werden später bei der Hostvorbereitung installiert.
 >
 > Führen Sie Folgendes als normaler Benutzer in derselben Bash-Sitzung aus. Geprüft werden der SHA-256-Wert von GitHub Releases und die Herkunftssignatur von GitHub Actions. Die Herkunftsdaten gehen ohne GitHub-Konto oder Token von der öffentlichen API an `gh`. Scheitert ein Schritt, bleibt `bundle_root` ungesetzt. Beheben Sie die Ursache und versuchen Sie es erneut.
 >
 > ```bash
-> version=1.7.3
+> version=1.7.4
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version.tar.gz"
 > unset bundle_root

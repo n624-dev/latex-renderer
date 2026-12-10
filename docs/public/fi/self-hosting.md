@@ -176,20 +176,20 @@ Isäntäkonekohtaiset asetukset ja salaisuudet säilytetään sovelluksen ja Git
 
 ## Tar-arkiston käsinasennus ja aiemmat versiot {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Kun käytät APT:tä ja komentoa `sudo n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.7.3`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
+Kun käytät APT:tä ja komentoa `sudo n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.7.4`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
 
-> [!DETAILS] Version v1.7.3 lataaminen, tarkistaminen ja käyttöönotto sekä omistajan rekisteröinti
+> [!DETAILS] Version v1.7.4 lataaminen, tarkistaminen ja käyttöönotto sekä omistajan rekisteröinti
 >
-> Käytä uudessa käsinasennuksessa vakaan julkaisun [v1.7.3](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.3) arkistoa `latex-renderer-server-1.7.3.tar.gz`. Julkaisun tunniste ja tiedostot ovat julkaisun jälkeen muuttumattomia. Suoraa käyttöönottoa kehityshaarasta `main` ja paikallista TeX-toimintoa `docker build` ei tueta normaalissa käytössä.
+> Käytä uudessa käsinasennuksessa vakaan julkaisun [v1.7.4](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.4) arkistoa `latex-renderer-server-1.7.4.tar.gz`. Julkaisun tunniste ja tiedostot ovat julkaisun jälkeen muuttumattomia. Suoraa käyttöönottoa kehityshaarasta `main` ja paikallista TeX-toimintoa `docker build` ei tueta normaalissa käytössä.
 >
-> ### Version v1.7.3 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
+> ### Version v1.7.4 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
 >
 > Tarvitset työkalut `curl`, `jq`, `tar` ja `sha256sum` sekä GitHub CLI:n, joka tukee komentoa `gh attestation verify`. Node.js ja Corepack asennetaan myöhemmin isäntäkoneen valmistelussa.
 >
 > Suorita seuraavat komennot tavallisella käyttäjätilillä samassa Bash-istunnossa. Ne tarkistavat sekä GitHub Releasesin SHA-256-tiivisteen että GitHub Actionsin alkuperätodistuksen allekirjoituksen. Alkuperätiedot välitetään julkisesta API:sta komennolle `gh` ilman GitHub-tiliä tai -tunnistetta. Jos jokin vaihe epäonnistuu, `bundle_root` jää määrittämättä. Korjaa syy ja yritä uudelleen.
 >
 > ```bash
-> version=1.7.3
+> version=1.7.4
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version.tar.gz"
 > unset bundle_root

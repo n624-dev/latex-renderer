@@ -176,20 +176,20 @@ Makineye özgü ayar ve sırlar uygulamanın ve Git çalışma ağacının dış
 
 ## Tar arşivinden elle kurulum ve eski sürümler {#手動配置-旧版向けの構築手順-tarball-導入}
 
-APT ve `sudo n624-latex server setup` kullanıldığında sihirbaz arşiv çıkarma, ana makine hazırlığı ve sahip kaydını yürütür veya yönlendirir. `v1.7.3` dağıtımını elle yapıyorsanız ya da erişim sınırlarını veya kimlik doğrulama değişikliğini inceleyecekseniz aşağıdaki bölümü açın.
+APT ve `sudo n624-latex server setup` kullanıldığında sihirbaz arşiv çıkarma, ana makine hazırlığı ve sahip kaydını yürütür veya yönlendirir. `v1.7.4` dağıtımını elle yapıyorsanız ya da erişim sınırlarını veya kimlik doğrulama değişikliğini inceleyecekseniz aşağıdaki bölümü açın.
 
-> [!DETAILS] v1.7.3 ile indirme, doğrulama, dağıtma ve sahip kaydı
+> [!DETAILS] v1.7.4 ile indirme, doğrulama, dağıtma ve sahip kaydı
 >
-> Yeni elle kurulumda kararlı [v1.7.3](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.3) sürümünün `latex-renderer-server-1.7.3.tar.gz` arşivini kullanın. Yayımlanınca etiket ve dosyalar değişmez. Geliştirme dalı `main` üzerinden doğrudan dağıtım ve TeX’in yerel `docker build` işlemi desteklenen işletim kapsamında değildir.
+> Yeni elle kurulumda kararlı [v1.7.4](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.4) sürümünün `latex-renderer-server-1.7.4.tar.gz` arşivini kullanın. Yayımlanınca etiket ve dosyalar değişmez. Geliştirme dalı `main` üzerinden doğrudan dağıtım ve TeX’in yerel `docker build` işlemi desteklenen işletim kapsamında değildir.
 >
-> ### v1.7.3 sürümünü indirip doğrulama {#v1-6-9をダウンロードして検証}
+> ### v1.7.4 sürümünü indirip doğrulama {#v1-6-9をダウンロードして検証}
 >
 > `curl`, `jq`, `tar`, `sha256sum` ve `gh attestation verify` destekleyen GitHub CLI hazırlayın. Node.js ve Corepack daha sonra ana makine hazırlanırken kurulur.
 >
 > Normal kullanıcı olarak aşağıdakileri aynı Bash oturumunda çalıştırın. GitHub Releases SHA-256 değeri ve GitHub Actions kaynak imzası doğrulanır. Kaynak doğrulama verileri GitHub hesabı veya belirteci gerekmeden genel API’den `gh` aracına iletilir. Bir adım başarısız olursa `bundle_root` tanımsız kalır. Nedeni düzeltip yeniden deneyin.
 >
 > ```bash
-> version=1.7.3
+> version=1.7.4
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version.tar.gz"
 > unset bundle_root
