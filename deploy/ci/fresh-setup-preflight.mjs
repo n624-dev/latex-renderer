@@ -1,7 +1,7 @@
 // Installs prerequisites only on an empty GitHub-hosted runner. Never invoke
 // this CI fixture as a production setup or recovery tool.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   access,
   lstat,
@@ -29,6 +29,7 @@ import {
   assembleBuildArtifacts,
   assertSealedControlTree,
 } from "../scripts/release-assembly.mjs";
+import { acquireDirectMutationLocks } from "../scripts/direct-mutation-lock.mjs";
 
 const script = fileURLToPath(import.meta.url),
   source = resolve(dirname(script), "../..");
@@ -94,6 +95,51 @@ execFileSync("/bin/sh", [join(source, "deploy/scripts/install-host.sh")], {
   timeout: 600000,
   shell: false,
 });
+for (const directory of ["/run/latex-renderer", "/run/latex-renderer-mutation"])
+  await assert.rejects(lstat(directory), { code: "ENOENT" });
+const rendererEnvironment = "/etc/latex-renderer/renderer.env";
+await writeFile(rendererEnvironment, "AUTH_MODE=password\nDEPLOYMENT_MODE=invalid\n", {
+  flag: "wx",
+  mode: 0o640,
+});
+try {
+  run("/usr/bin/chown", ["root:latex-renderer", rendererEnvironment]);
+  run("/usr/bin/chmod", ["0640", rendererEnvironment]);
+  const env = { ...process.env };
+  delete env.LATEX_RENDERER_PARENT_MUTATION_LOCK;
+  delete env.UPDATE_MANAGER_STATE_ROOT;
+  delete env.UPDATE_MANAGER_SOCKET;
+  const deploy = () =>
+    spawnSync(
+      "/bin/sh",
+      [join(source, "deploy/scripts/deploy-production-release.sh"), "ci-preflight"],
+      { env, encoding: "utf8", timeout: 10_000 },
+    );
+  const invalid = deploy();
+  assert.equal(invalid.status, 65, invalid.stderr || invalid.error?.message);
+  assert.match(
+    invalid.stderr,
+    /Production profile validation failed: DEPLOYMENT_MODE must be cloudflare or standalone/,
+  );
+  assert((await lstat("/run/latex-renderer-mutation/mutation.lock")).isFile());
+  await assert.rejects(lstat("/run/latex-renderer/mutation.lock"), {
+    code: "ENOENT",
+  });
+
+  const held = await acquireDirectMutationLocks();
+  try {
+    const busy = deploy();
+    assert.equal(busy.status, 75, busy.stderr || busy.error?.message);
+    assert.match(
+      busy.stderr,
+      /Another application or TeX environment mutation is already running/,
+    );
+  } finally {
+    await held.release();
+  }
+} finally {
+  await rm(rendererEnvironment);
+}
 await configureDockerRepository(run);
 run("/usr/bin/apt-get", [
   "install",

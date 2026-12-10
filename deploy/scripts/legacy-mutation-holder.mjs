@@ -1,5 +1,16 @@
-import { readdir, readFile, stat } from "node:fs/promises";
-import { sameInode } from "./mutation-lock.mjs";
+import { execFileSync } from "node:child_process";
+import { constants } from "node:fs";
+import { lstat, open, readdir, readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  isMutationLockPlaceholder,
+  optionalStat,
+} from "./host-mutation-boot.mjs";
+import {
+  checkRuntimeParent,
+  openHostMutationLockForPath,
+  sameInode,
+} from "./mutation-lock.mjs";
 
 const bits = { bigint: true };
 const bootstrap =
@@ -40,6 +51,115 @@ export function heldMutationIdentity(pid, fd) {
     const current = await stat(`${prefix}/fd/${fd}`, bits);
     return holdsLock && sameInode(current, info) ? current : null;
   });
+}
+
+export async function openLegacyLock(directory, entry, rootUid) {
+  await checkRuntimeParent(directory, rootUid);
+  const socket = await lstat(directory, bits);
+  const root = BigInt(rootUid);
+  const updater =
+    socket.uid === root && entry.uid === root
+      ? root
+      : BigInt(
+          execFileSync("/usr/bin/id", ["-u", "latex-renderer-update"], {
+            encoding: "utf8",
+            timeout: 5_000,
+          }).trim(),
+        );
+  const validOwner = (uid) => uid === root || uid === updater;
+  const validEntry = (info) =>
+    info.isFile() &&
+    info.nlink === 1n &&
+    !(info.mode & 0o002n) &&
+    validOwner(info.uid) &&
+    sameInode(info, entry);
+  if (
+    !socket.isDirectory() ||
+    socket.mode & 0o002n ||
+    !validOwner(socket.uid) ||
+    !validEntry(entry)
+  )
+    throw new Error("Invalid legacy mutation lock");
+  const path = join(directory, "mutation.lock");
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    if (
+      !validEntry(await handle.stat(bits)) ||
+      !validEntry(await lstat(path, bits)) ||
+      !sameInode(socket, await lstat(directory, bits))
+    )
+      throw new Error("Legacy mutation lock identity changed");
+    return handle;
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+}
+
+export async function readDirectMutationLayout(
+  directory,
+  socketDirectory,
+  rootUid,
+) {
+  const compat = await optionalStat(join(socketDirectory, "mutation.lock"));
+  const protectedLock = await optionalStat(join(directory, "mutation.lock"));
+  const legacyOnly = Boolean(
+    compat &&
+      (!protectedLock ||
+        (!sameInode(compat, protectedLock) &&
+          (protectedLock.mode & 0o7777n) === 0n)),
+  );
+  if (legacyOnly) {
+    await checkRuntimeParent(directory, rootUid);
+    const parent = await optionalStat(directory);
+    const owner = BigInt(rootUid);
+    if (
+      parent &&
+      (!parent.isDirectory() || parent.uid !== owner || parent.mode & 0o022n)
+    )
+      throw new Error("Invalid protected mutation directory");
+    if (protectedLock && !isMutationLockPlaceholder(protectedLock, owner))
+      throw new Error("Invalid protected mutation lock placeholder");
+  }
+  return { compat, protectedLock, legacyOnly };
+}
+
+// Direct deployment passes its primary lock on fd 9 and a separate legacy
+// lock, when needed, on fd 8. Before migration fd 9 holds the legacy inode.
+export async function verifyDirectMutationLocks(directory, socketDirectory) {
+  const { compat, legacyOnly } = await readDirectMutationLayout(
+    directory,
+    socketDirectory,
+    0,
+  );
+  const primary = await heldMutationIdentity("self", 9);
+  const secondary = await heldMutationIdentity("self", 8);
+  let protectedLock = null;
+  if (!legacyOnly) {
+    const handle = await openHostMutationLockForPath(directory, 0);
+    try {
+      if (!primary || !sameInode(primary, await handle.stat(bits)))
+        throw new Error("Missing held protected mutation lock");
+      protectedLock = primary;
+    } finally {
+      await handle.close();
+    }
+  }
+  if (!compat || (protectedLock && sameInode(compat, protectedLock))) {
+    if (secondary) throw new Error("Unexpected held legacy mutation lock");
+    return { protectedLock, legacy: null };
+  }
+  if (legacyOnly && secondary)
+    throw new Error("Unexpected secondary mutation lock");
+  const legacy = legacyOnly ? primary : secondary;
+  if (!legacy || !sameInode(legacy, compat))
+    throw new Error("Missing held legacy mutation lock");
+  const handle = await openLegacyLock(socketDirectory, compat, 0);
+  await handle.close();
+  return { protectedLock, legacy };
 }
 
 export async function findLegacyMutationHolder(

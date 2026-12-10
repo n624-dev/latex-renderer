@@ -71,7 +71,9 @@ async function prepareUpdater() {
     }
   }
 
-  const bootstrap = await installHostMutationPolicy(source);
+  const bootstrap = await installHostMutationPolicy(source, {
+    direct: process.env.LATEX_RENDERER_DIRECT_MUTATION_LOCK === "true",
+  });
   // Syntax check all entry points before service configuration is changed.
   for (const script of ["updater-entry.mjs", "updater-bootstrap.mjs"])
     execFileSync("/usr/local/bin/node", ["--check", join(bootstrap, script)]);

@@ -423,7 +423,10 @@ runuser() {
   await mkdir(updaterScripts, { recursive: true });
   await writeFile(imagePolicyPath, "");
   await writeFile(join(forwardScripts, "install-manager-tmpfiles.mjs"), "");
-  const beforePrepare = deployment.slice(deployment.indexOf('image_policy_tool="$tools_root'), deployment.indexOf("LATEX_RENDERER_PREPARE_SOURCE="))
+  const beforePrepare = deployment.slice(
+    deployment.indexOf('image_policy_tool="$tools_root'),
+    deployment.indexOf('LATEX_RENDERER_DIRECT_MUTATION_LOCK="$direct_mutation_lock"'),
+  )
     .replaceAll("/opt/latex-renderer", root).replaceAll("/usr/local/bin/node", "node");
   const serviceControl = join(root, "service-control.mjs");
   await writeFile(serviceControl, `

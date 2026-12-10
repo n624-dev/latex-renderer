@@ -32,7 +32,7 @@ if [ ! -x /usr/bin/bsdtar ]; then
   echo "libarchive-tools is required; install it before preparing the host" >&2
   exit 69
 fi
-sh "$source_root/deploy/scripts/install-github-cli.sh"
+sh "$source_root/deploy/scripts/install-github-cli.sh" 8<&- 9<&-
 id latex-renderer-update >/dev/null 2>&1 || useradd --system --gid latex-renderer \
   --home-dir /var/lib/latex-renderer/update-manager --shell /usr/sbin/nologin \
   latex-renderer-update
@@ -50,6 +50,10 @@ case "$application_rollback" in
     ;;
   *) echo "LATEX_RENDERER_APPLICATION_ROLLBACK is invalid" >&2; exit 64 ;;
 esac
+# The policy installer is the last step that needs the inherited locks.
+if [ "${LATEX_RENDERER_DIRECT_MUTATION_LOCK:-}" = true ]; then
+  exec 8<&- 9<&-
+fi
 release_root="/opt/latex-renderer/releases/$release_id"
 previous_release=
 if [ -L /opt/latex-renderer/current ]; then

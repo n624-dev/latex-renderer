@@ -59,6 +59,19 @@ async function runFixture(action: string, ...args: string[]) {
   }
 }
 
+it.skipIf(!mounts).each([
+  "fresh",
+  "migrated",
+  "legacy",
+  "legacy-managed",
+  "legacy-placeholder",
+  "legacy-with-protected",
+])(
+  "holds the direct deployment locks across policy installation on a %s host",
+  (layout) => runFixture("direct", layout),
+  55_000,
+);
+
 it.skipIf(!history || !mounts).each([
   [
     "upgrade",

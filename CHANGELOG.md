@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix new installations, which stopped before deployment because the direct deployment opened a mutation lock path that no longer existed on a fresh host. Direct deployments keep their locks out of non-root build steps and leave no split lock layout behind when they fail on a host that has not been migrated.
+
 ## 1.7.3 - 2026-12-10
 
 - Mark a finished Job from an exact saved Project revision as final through the CLI or HTTP API. Its published PDF and SVG outputs stay available without expiry while selected. Clearing or replacing the selection restores the previous Job’s original deadline.

@@ -34,6 +34,7 @@ import {
 import {
   findLegacyMutationHolder,
   heldMutationIdentity,
+  verifyDirectMutationLocks,
 } from "./legacy-mutation-holder.mjs";
 import { UpdaterSlots, updaterEnvelope } from "./updater-slots.mjs";
 import { installUpdaterBootstrap } from "./install-updater-bootstrap.mjs";
@@ -224,6 +225,7 @@ export async function adoptLegacyMutationLock({
   updaterUid,
   getHolder,
   bind,
+  replaced,
 }) {
   await checkRuntimeParent(directory, rootUid);
   const socket = await openSocketDirectory(socketDirectory, {
@@ -276,6 +278,7 @@ export async function adoptLegacyMutationLock({
         join(directory, "mutation.lock"),
         await handle.stat(bits),
         bind,
+        replaced,
       );
       mounted = true;
     } finally {
@@ -298,7 +301,7 @@ export async function adoptLegacyMutationLock({
 
 export async function installHostMutationPolicy(
   release,
-  { activation = false, fd } = {},
+  { activation = false, direct = false, fd } = {},
 ) {
   if (process.getuid() !== 0)
     throw new Error("Host mutation policy installation requires root");
@@ -314,6 +317,7 @@ export async function installHostMutationPolicy(
       async () => {
         await prepareHostMutationPolicy(slots, {
           activation,
+          direct,
           fd,
           gid,
           updaterUid,
@@ -331,7 +335,7 @@ export async function installHostMutationPolicy(
 
 async function prepareHostMutationPolicy(
   slots,
-  { activation, fd, gid, updaterUid },
+  { activation, direct, fd, gid, updaterUid },
 ) {
   for (const name of ["mutation-lock.mjs", "host-mutation-boot.mjs"]) {
     const input = join(source, name);
@@ -359,8 +363,25 @@ async function prepareHostMutationPolicy(
   systemctl("daemon-reload");
   const directory = HOST_MUTATION_DIRECTORY;
   const socketDirectory = HOST_SOCKET_DIRECTORY;
+  const paths = { directory, socketDirectory, rootUid: 0, gid, updaterUid };
   const lock = await optionalStat(join(directory, "mutation.lock"));
+  const directLocks = direct
+    ? await verifyDirectMutationLocks(directory, socketDirectory)
+    : null;
   if (
+    directLocks?.legacy &&
+    (!directLocks.protectedLock || (directLocks.legacy.mode & 0o7777n) !== 0n)
+  ) {
+    // Adopt the held legacy inode. Any distinct protected inode stays locked
+    // for callers that opened it before the bind mount.
+    await adoptLegacyMutationLock({
+      ...paths,
+      getHolder: () =>
+        heldMutationIdentity("self", directLocks.protectedLock ? 8 : 9),
+      replaced: directLocks.protectedLock ?? undefined,
+    });
+  } else if (
+    !direct &&
     (!lock || (lock.mode & 0o7777n) === 0n) &&
     ((await optionalStat(join(socketDirectory, "mutation.lock"))) ||
       fd !== undefined ||
@@ -368,11 +389,7 @@ async function prepareHostMutationPolicy(
         (await optionalStat("/opt/latex-renderer/current"))))
   ) {
     await adoptLegacyMutationLock({
-      directory,
-      socketDirectory,
-      rootUid: 0,
-      gid,
-      updaterUid,
+      ...paths,
       getHolder: async () => {
         if (fd !== undefined) return heldMutationIdentity("self", fd);
         const pid = activation
@@ -389,14 +406,7 @@ async function prepareHostMutationPolicy(
       },
     });
   } else {
-    await provisionHostMutationBoot({
-      directory,
-      socketDirectory,
-      rootUid: 0,
-      gid,
-      updaterUid,
-      ready: true,
-    });
+    await provisionHostMutationBoot({ ...paths, ready: true });
   }
 
   const socket = join(socketDirectory, "update-manager.sock");
