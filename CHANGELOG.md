@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.7.4 - 2026-12-11
+
+- Fix new installations, which stopped before deployment because the direct deployment opened a mutation lock path that no longer existed on a fresh host. Direct deployments keep their locks out of non-root build steps and leave no split lock layout behind when they fail on a host that has not been migrated.
+- Require v1.7.3 before updating. Hosts on v1.7.2 or earlier update to v1.7.3 first and wait for its Updater activation, so every later build carries a verified build receipt.
+- Fix security issue GHSA-893r-5v3v-4jc4.
+
 ## 1.7.4-rc.1 - 2026-12-10
 
 - Fix new installations, which stopped before deployment because the direct deployment opened a mutation lock path that no longer existed on a fresh host. Direct deployments keep their locks out of non-root build steps and leave no split lock layout behind when they fail on a host that has not been migrated.
