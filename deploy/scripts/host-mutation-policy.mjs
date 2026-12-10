@@ -368,13 +368,17 @@ async function prepareHostMutationPolicy(
   const directLocks = direct
     ? await verifyDirectMutationLocks(directory, socketDirectory)
     : null;
-  if (directLocks?.legacy && (directLocks.legacy.mode & 0o7777n) !== 0n) {
-    // A bind mount switches new openers to the held legacy inode while
-    // existing references to the previous protected inode remain locked.
+  if (
+    directLocks?.legacy &&
+    (!directLocks.protectedLock || (directLocks.legacy.mode & 0o7777n) !== 0n)
+  ) {
+    // Adopt the held legacy inode. Any distinct protected inode stays locked
+    // for callers that opened it before the bind mount.
     await adoptLegacyMutationLock({
       ...paths,
-      getHolder: () => heldMutationIdentity("self", 8),
-      replaced: directLocks.primary,
+      getHolder: () =>
+        heldMutationIdentity("self", directLocks.protectedLock ? 8 : 9),
+      replaced: directLocks.protectedLock ?? undefined,
     });
   } else if (
     !direct &&

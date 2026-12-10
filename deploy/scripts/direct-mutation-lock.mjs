@@ -1,69 +1,20 @@
-import { execFileSync, spawn } from "node:child_process";
-import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import { constants as osConstants } from "node:os";
-import { join } from "node:path";
-import { optionalStat } from "./host-mutation-boot.mjs";
 import { isMainModule } from "./is-main-module.mjs";
-import { verifyDirectMutationLocks } from "./legacy-mutation-holder.mjs";
+import {
+  openLegacyLock,
+  readDirectMutationLayout,
+  verifyDirectMutationLocks,
+} from "./legacy-mutation-holder.mjs";
 import {
   acquireMutationLockOnHandle,
   applicationRuntimeGroup,
-  checkRuntimeParent,
   HOST_MUTATION_DIRECTORY,
   HOST_SOCKET_DIRECTORY,
   openHostMutationLockForPath,
   prepareRuntimeMutationLockForPath,
   sameInode,
 } from "./mutation-lock.mjs";
-
-const bits = { bigint: true };
-
-async function openLegacyLock(directory, entry, rootUid) {
-  await checkRuntimeParent(directory, rootUid);
-  const socket = await lstat(directory, bits);
-  const root = BigInt(rootUid);
-  const updater =
-    socket.uid === root && entry.uid === root
-      ? root
-      : BigInt(
-          execFileSync("/usr/bin/id", ["-u", "latex-renderer-update"], {
-            encoding: "utf8",
-            timeout: 5_000,
-          }).trim(),
-        );
-  const validOwner = (uid) => uid === root || uid === updater;
-  const validEntry = (info) =>
-    info.isFile() &&
-    info.nlink === 1n &&
-    !(info.mode & 0o002n) &&
-    validOwner(info.uid) &&
-    sameInode(info, entry);
-  if (
-    !socket.isDirectory() ||
-    socket.mode & 0o002n ||
-    !validOwner(socket.uid) ||
-    !validEntry(entry)
-  )
-    throw new Error("Invalid legacy mutation lock");
-  const path = join(directory, "mutation.lock");
-  const handle = await open(
-    path,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  );
-  try {
-    if (
-      !validEntry(await handle.stat(bits)) ||
-      !validEntry(await lstat(path, bits)) ||
-      !sameInode(socket, await lstat(directory, bits))
-    )
-      throw new Error("Legacy mutation lock identity changed");
-    return handle;
-  } catch (error) {
-    await handle.close();
-    throw error;
-  }
-}
 
 export async function acquireDirectMutationLocks({
   directory = HOST_MUTATION_DIRECTORY,
@@ -74,22 +25,36 @@ export async function acquireDirectMutationLocks({
   let primary;
   let legacy;
   try {
-    const compat = await optionalStat(join(socketDirectory, "mutation.lock"));
-    const existing = await optionalStat(join(directory, "mutation.lock"));
-    // A running legacy Updater may need to adopt its inode. Take the legacy
-    // lock before creating a protected entry that would obstruct its adoption.
-    if (compat && (!existing || !sameInode(compat, existing)))
+    const { compat, protectedLock, legacyOnly } =
+      await readDirectMutationLayout(directory, socketDirectory, rootUid);
+    if (compat && (legacyOnly || !sameInode(compat, protectedLock)))
       legacy = await acquireMutationLockOnHandle(
         await openLegacyLock(socketDirectory, compat, rootUid),
       );
-    await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
-    const handle = await openHostMutationLockForPath(directory, rootUid);
-    if (legacy && sameInode(compat, await handle.stat(bits))) {
-      // The previous holder finished adoption before we took the legacy lock.
-      await handle.close();
+
+    if (legacyOnly) {
+      // Policy installation adopts this inode after the build succeeds.
       primary = legacy;
       legacy = undefined;
-    } else primary = await acquireMutationLockOnHandle(handle);
+    } else {
+      if (!compat)
+        await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
+      const handle = await openHostMutationLockForPath(directory, rootUid);
+      const info = await handle.stat({ bigint: true }).catch(async (error) => {
+        await handle.close();
+        throw error;
+      });
+      if (info.gid !== BigInt(gid)) {
+        await handle.close();
+        throw new Error("Invalid mutation lock group");
+      }
+      if (legacy && sameInode(compat, info)) {
+        // The previous holder finished adoption before we took the legacy lock.
+        await handle.close();
+        primary = legacy;
+        legacy = undefined;
+      } else primary = await acquireMutationLockOnHandle(handle);
+    }
     return {
       primaryFd: primary.fd,
       legacyFd: legacy?.fd,

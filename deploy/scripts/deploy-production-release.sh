@@ -133,7 +133,7 @@ prepare_output_for_release() {
   output_release=$1
   shift
   if [ -f "$output_release/deploy/scripts/prepare-renderer-output.mjs" ]; then
-    /usr/local/bin/node "$output_release/deploy/scripts/prepare-renderer-output.mjs" "$@" || return
+    /usr/local/bin/node "$output_release/deploy/scripts/prepare-renderer-output.mjs" "$@" 8<&- 9<&- || return
     install -o root -g root -m 0644 "$output_release/deploy/systemd/latex-renderer-output.service" /etc/systemd/system/ || return
     if [ -f "$output_release/deploy/systemd/latex-renderer-output-quota.socket" ]; then
       install -o root -g root -m 0644 \
@@ -331,11 +331,12 @@ sync_package_manager=$(/usr/local/bin/node -e '
 # Initial setup uses operation-scoped Corepack and does not install a home shim.
 # Prepare the verified release version in this writable deployment tree as its
 # non-root owner, before stopping services or changing the application pointer.
-runuser -u "$sync_user" -- mkdir -p "$sync_pnpm_bin" "$sync_corepack_home"
+# Keep the lock descriptions in the driver when launching non-root tools.
+runuser -u "$sync_user" -- mkdir -p "$sync_pnpm_bin" "$sync_corepack_home" 8<&- 9<&-
 runuser -u "$sync_user" -- env HOME="$sync_home" COREPACK_HOME="$sync_corepack_home" \
-  /usr/local/bin/corepack enable --install-directory "$sync_pnpm_bin" pnpm
+  /usr/local/bin/corepack enable --install-directory "$sync_pnpm_bin" pnpm 8<&- 9<&-
 runuser -u "$sync_user" -- env HOME="$sync_home" COREPACK_HOME="$sync_corepack_home" \
-  /usr/local/bin/corepack prepare "$sync_package_manager" --activate
+  /usr/local/bin/corepack prepare "$sync_package_manager" --activate 8<&- 9<&-
 if [ ! -x "$sync_pnpm_bin/pnpm" ]; then
   echo "pnpm executable not found for deployment user: $sync_pnpm_bin/pnpm" >&2
   exit 69
@@ -346,7 +347,7 @@ run_deployment_pnpm() {
   runuser -u "$sync_user" -- env HOME="$sync_home" USER="$sync_user" LOGNAME="$sync_user" PNPM_HOME="$sync_pnpm_bin" PATH="$sync_path" \
     COREPACK_HOME="$sync_corepack_home" \
     LATEX_RENDERER_BUILD_ROOT="$build_root" \
-    sh "$source_root/deploy/scripts/deployment-pnpm.sh" "$build_root" "$sync_pnpm_bin/pnpm" "$@"
+    sh "$source_root/deploy/scripts/deployment-pnpm.sh" "$build_root" "$sync_pnpm_bin/pnpm" "$@" 8<&- 9<&-
 }
 require_normal_maintenance_for_smoke
 deployment_checkpoint dependency-install
@@ -515,7 +516,7 @@ runuser -u latex-renderer -- env \
   API_KEY_PEPPER_ID=v1 \
   API_KEY_PEPPER_FILE="$admin_local_root/api-key-pepper" \
   LATEX_RENDERER_ADMIN_GID="$(id -g latex-renderer)" \
-  /usr/local/bin/node /opt/latex-renderer/current/apps/admin-local/dist/index.js \
+  /usr/local/bin/node /opt/latex-renderer/current/apps/admin-local/dist/index.js 8<&- 9<&- \
   web-principals ensure --yes
 
 systemctl daemon-reload
@@ -529,10 +530,10 @@ fi
 /opt/latex-renderer/current/deploy/scripts/wait-update-manager-socket.sh
 runtime_mode=$(/usr/local/bin/node "$source_root/deploy/scripts/runtime-mode.mjs")
 if [ "$runtime_mode" = compact ]; then
-  sh "$source_root/deploy/scripts/configure-rootless-docker.sh"
+  sh "$source_root/deploy/scripts/configure-rootless-docker.sh" 8<&- 9<&-
 fi
 if [ "$runtime_restore" = gated ] || [ "$runtime_mode" = compact ] || [ "$parent_mutation_lock" = application-update ]; then
-  sh "$source_root/deploy/scripts/wait-rootless-docker.sh"
+  sh "$source_root/deploy/scripts/wait-rootless-docker.sh" 8<&- 9<&-
 fi
 if [ "$runtime_restore" = gated ]; then
   # Every deployment path, including the Update Manager, queues migration of a
@@ -551,7 +552,7 @@ NODE
       set -- --cold --bootstrap-initial-runtime
     fi
   fi
-  LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" "$@"
+  LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" "$@" 8<&- 9<&-
 else
   echo "Preserving the configured TeX Runtime for the legacy application release."
 fi
@@ -657,7 +658,7 @@ install -o "$sync_user" -g "$sync_group" -m 0600 \
 runuser -u "$sync_user" -- /usr/local/bin/node \
   "$source_root/client/verify-mcpb.mjs" \
   "$mcpb_verify_root/latex-renderer-local.mcpb" \
-  "$mcpb_verify_root/mcpb.json"
+  "$mcpb_verify_root/mcpb.json" 8<&- 9<&-
 cache_buster="release=$release_id&fresh=$(date +%s)"
 deployment_checkpoint public-installer-content
 deployment_expect_body "$client_base/install.mjs?$cache_buster" 'installDistribution'
@@ -680,7 +681,7 @@ chown "$sync_user:$sync_group" \
   "$client_smoke_root/client-install.mjs" \
   "$client_smoke_root/client-uninstall.mjs"
 deployment_checkpoint client-install
-deployment_json "$temporary_root/client-setup.json" \
+deployment_json "$temporary_root/client-setup.json" 8<&- 9<&- \
   runuser -u "$sync_user" -- /usr/local/bin/node "$client_smoke_root/client-install.mjs" \
   --base-uri "$client_base/" \
   --install-directory "$client_smoke_root/client" \
@@ -689,7 +690,7 @@ deployment_json "$temporary_root/client-setup.json" \
   --mcp-target none \
   --json
 deployment_checkpoint client-doctor
-deployment_json "$temporary_root/client-doctor.json" \
+deployment_json "$temporary_root/client-doctor.json" 8<&- 9<&- \
   runuser -u "$sync_user" -- env PATH="$client_smoke_root/bin:$PATH" \
   "$client_smoke_root/bin/latex-render" doctor --json
 deployment_checkpoint client-install-doctor-json
@@ -702,7 +703,7 @@ deployment_checkpoint client-install-doctor-json
   }
 ' "$temporary_root/client-setup.json" "$temporary_root/client-doctor.json"
 deployment_checkpoint client-uninstall
-deployment_json "$temporary_root/client-remove.json" \
+deployment_json "$temporary_root/client-remove.json" 8<&- 9<&- \
   runuser -u "$sync_user" -- /usr/local/bin/node "$client_smoke_root/client-uninstall.mjs" \
   --install-directory "$client_smoke_root/client" \
   --bin-directory "$client_smoke_root/bin" \
@@ -738,7 +739,7 @@ active_owner_count=$(sqlite3 /var/lib/latex-renderer/renderer.sqlite3 \
 if [ "$active_owner_count" -gt 0 ]; then
   deployment_checkpoint production-render-smoke
   LATEX_RENDER_BASE_URL="$public_origin" \
-    /opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh
+    /opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh 8<&- 9<&-
 else
   echo "No active owner exists yet; authenticated render smoke is deferred until owner bootstrap."
 fi
@@ -751,7 +752,7 @@ if [ "$deployment_mode" = cloudflare ]; then
 fi
 
 deployment_checkpoint artifact-pruning
-sh "$tools_root/deploy/scripts/prune-production-artifacts.sh" "$release_id"
+sh "$tools_root/deploy/scripts/prune-production-artifacts.sh" "$release_id" 8<&- 9<&-
 
 if [ -f "$source_root/deploy/scripts/install-n624-latex.sh" ]; then
   deployment_checkpoint client-launcher

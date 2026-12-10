@@ -153,16 +153,20 @@ if (action === "direct") {
   }
   if (layout === "legacy-with-protected")
     await prepareRuntimeMutationLockForPath(paths.directory, paths);
-  const run = () => runWithDirectMutationLocks(
-    "/bin/sh", ["-ec", '"$@"', "sh", process.execPath, self, "direct-install", root, layout], paths,
+  if (layout === "legacy-placeholder") {
+    await mkdir(paths.directory, { mode: 0o750 });
+    await writeFile(protectedPath, "", { mode: 0 });
+  }
+  const placeholder = layout === "legacy-placeholder"
+    ? await lstat(protectedPath, { bigint: true })
+    : null;
+  const run = (...extra) => runWithDirectMutationLocks(
+    "/bin/sh", ["-ec", '"$@"', "sh", process.execPath, self, "direct-install", root, layout, ...extra], paths,
   );
   if (layout.startsWith("legacy")) {
     const held = await acquireMutationLockOnHandle(await open(legacyPath, "r"));
     try {
       assert.equal(await run(), 75);
-      if (layout === "legacy")
-        await assert.rejects(lstat(protectedPath), { code: "ENOENT" });
-      else probe(protectedPath, 0);
     } finally {
       await held.release();
     }
@@ -177,30 +181,60 @@ if (action === "direct") {
       await held.release();
     }
   }
-  assert.equal(await run(), 0);
+  if (layout.startsWith("legacy") && layout !== "legacy-with-protected") {
+    assert.equal(await run("fail"), 78);
+    if (placeholder) {
+      const after = await lstat(protectedPath, { bigint: true });
+      assert(sameInode(after, placeholder));
+      assert.equal(after.mode & 0o7777n, 0n);
+    } else await assert.rejects(lstat(protectedPath), { code: "ENOENT" });
+  }
+  if (layout === "legacy-managed") {
+    const held = await acquireMutationLockOnHandle(await open(legacyPath, "r"));
+    try {
+      const install = spawnSync(
+        process.execPath,
+        [self, "managed-install", root, layout],
+        { stdio: ["ignore", "pipe", "pipe", held.fd], encoding: "utf8" },
+      );
+      assert.equal(install.status, 0, install.stderr);
+      probe(protectedPath, 75);
+    } finally {
+      await held.release();
+    }
+  } else assert.equal(await run(), 0);
   probe(protectedPath, 0);
   probe(legacyPath, 0);
-} else if (action === "direct-install") {
-  const [layout] = args;
-  const { primary, legacy } = await verifyDirectMutationLocks(paths.directory, paths.socketDirectory);
-  assert.equal(Boolean(legacy), layout.startsWith("legacy"));
-  probe(protectedPath, 75);
-  if (layout === "fresh") await assert.rejects(lstat(legacyPath), { code: "ENOENT" });
-  else probe(legacyPath, 75);
-  assert.equal(await runWithDirectMutationLocks("/usr/bin/false", [], paths), 75);
-  const { installHostMutationPolicy } = await import(
-    join(root, "candidate/deploy/scripts/host-mutation-policy.mjs")
-  );
-  await installHostMutationPolicy(join(root, "candidate"), { direct: true });
-  assert.equal(await readFile(marker, "utf8"), "1\n");
-  await verifyHostMutationLayout(paths);
-  assert(sameInode(await lstat(protectedPath, { bigint: true }), legacy ?? primary));
-  probe(protectedPath, 75);
-  probe(legacyPath, 75);
-  if (legacy)
-    await assert.rejects(acquireMutationLockOnHandle(await open("/proc/self/fd/9", "r")), {
-      code: "MUTATION_LOCK_BUSY",
-    });
+} else if (action === "direct-install" || action === "managed-install") {
+  const [layout, failure] = args;
+  const direct = action === "direct-install";
+  let holder;
+  if (direct) {
+    const { protectedLock, legacy } = await verifyDirectMutationLocks(paths.directory, paths.socketDirectory);
+    assert.equal(Boolean(legacy), layout.startsWith("legacy"));
+    assert.equal(Boolean(protectedLock), !legacy || layout === "legacy-with-protected");
+    if (protectedLock) probe(protectedPath, 75);
+    if (layout === "fresh") await assert.rejects(lstat(legacyPath), { code: "ENOENT" });
+    else probe(legacyPath, 75);
+    assert.equal(await runWithDirectMutationLocks("/usr/bin/false", [], paths), 75);
+    holder = legacy ?? protectedLock;
+  } else holder = await heldMutationIdentity("self", 3);
+  if (failure) process.exitCode = 78;
+  else {
+    const { installHostMutationPolicy } = await import(
+      join(root, "candidate/deploy/scripts/host-mutation-policy.mjs")
+    );
+    await installHostMutationPolicy(join(root, "candidate"), direct ? { direct } : { fd: 3 });
+    assert.equal(await readFile(marker, "utf8"), "1\n");
+    await verifyHostMutationLayout(paths);
+    assert(sameInode(await lstat(protectedPath, { bigint: true }), holder));
+    probe(protectedPath, 75);
+    probe(legacyPath, 75);
+    if (layout === "legacy-with-protected")
+      await assert.rejects(acquireMutationLockOnHandle(await open("/proc/self/fd/9", "r")), {
+        code: "MUTATION_LOCK_BUSY",
+      });
+  }
 } else if (action === "listen") {
   process.chdir(args[0]);
   createServer((_request, response) => response.end("ok")).listen(listener);

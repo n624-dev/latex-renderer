@@ -67,6 +67,12 @@ it.skipIf(process.platform !== "linux").each([false, true])(
         gateway_runtime_config= admin_local_root= client_smoke_root= mcpb_verify_root= temporary_root=
         ${functionBody("cleanup")}
         trap cleanup EXIT
+        runuser() {
+          /bin/sh -ec 'test ! -e /proc/self/fd/8 && test ! -e /proc/self/fd/9'
+        }
+        sync_user= sync_home= sync_pnpm_bin= sync_path= sync_corepack_home= build_root= source_root=
+        ${functionBody("run_deployment_pnpm")}
+        run_deployment_pnpm install --frozen-lockfile
         echo "quiesced and switched current"
         deployment_quiesced=true
         exit 78

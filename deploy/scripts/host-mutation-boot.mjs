@@ -183,6 +183,15 @@ export function bindLock(source, target) {
   );
 }
 
+export function isMutationLockPlaceholder(info, uid) {
+  return (
+    info.isFile() &&
+    info.uid === uid &&
+    (info.mode & 0o7777n) === 0n &&
+    info.nlink === 1n
+  );
+}
+
 export async function bindLockEntry(
   source,
   target,
@@ -197,10 +206,7 @@ export async function bindLockEntry(
   if (
     current &&
     !replaced &&
-    (!current.isFile() ||
-      current.uid !== identity.uid ||
-      (current.mode & 0o7777n) !== 0n ||
-      current.nlink !== 1n)
+    !isMutationLockPlaceholder(current, identity.uid)
   )
     throw new Error("Invalid mutation lock mount point");
   if (!current) {
