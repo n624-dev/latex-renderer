@@ -20,8 +20,8 @@ import {
 
 const roots: string[] = [];
 const release = {
-  version: "1.7.4-rc.1",
-  tag: "v1.7.4-rc.1",
+  version: "1.7.5-rc.1",
+  tag: "v1.7.5-rc.1",
   commit: "a".repeat(40),
 };
 async function temporaryDirectory() {
@@ -195,7 +195,7 @@ it("serves only the pinned release metadata, artifact bytes, and Sigstore bundle
     sourceRef: "refs/heads/update-test",
   });
   const stage =
-    "/var/lib/latex-renderer/update-manager/staging/v1.7.4-rc.1-123456";
+    "/var/lib/latex-renderer/update-manager/staging/v1.7.5-rc.1-123456";
   const args = [...fixture.releaseArgs];
   args[2] = `${stage}/${fixture.name}`;
   args[4] = `${stage}/release-attestations.jsonl`;
