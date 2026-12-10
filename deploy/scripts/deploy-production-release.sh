@@ -5,7 +5,7 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "deploy-production-release.sh must run as root" >&2
   exit 77
 fi
-if [ "$#" -ne 1 ]; then
+if [ "$#" -ne 1 ] && { [ "$#" -ne 2 ] || [ "$2" != --direct-mutation-lock-held ]; }; then
   echo "usage: deploy-production-release.sh RELEASE_ID" >&2
   exit 64
 fi
@@ -98,16 +98,9 @@ direct_mutation_lock=false
 deployment_checkpoint preflight
 
 acquire_direct_mutation_lock() {
-  /usr/local/bin/node --input-type=module -e '
-    import { prepareServerSetupMutationLock } from "./deploy/scripts/server-setup-prepare.mjs";
-    await prepareServerSetupMutationLock();
-  '
-  exec 9</run/latex-renderer/mutation.lock
-  /usr/bin/flock --exclusive --nonblock --conflict-exit-code 75 9 || {
-    echo "Another application or TeX environment mutation is already running" >&2
-    exit 75
-  }
-  direct_mutation_lock=true
+  # The full release provides this launcher. Updater slots use the parent lock.
+  exec /usr/local/bin/node "$source_root/deploy/scripts/direct-mutation-lock.mjs" \
+    /bin/sh "$source_root/deploy/scripts/deploy-production-release.sh" "$release_id" --direct-mutation-lock-held
 }
 
 # The final production smoke submits a real render job. Reject maintenance
@@ -229,8 +222,11 @@ cleanup() {
     restore_services_after_failure
   fi
   if [ "$direct_mutation_lock" = true ]; then
+    if [ -e /proc/self/fd/8 ]; then
+      /usr/bin/flock --unlock 8 || status=1
+    fi
     /usr/bin/flock --unlock 9 || status=1
-    exec 9<&-
+    exec 8<&- 9<&-
   fi
   exit "$status"
 }
@@ -244,7 +240,11 @@ if [ ! -f "$environment_file" ]; then
   echo "renderer environment file not found: $environment_file" >&2
   exit 66
 fi
-if [ -z "$parent_mutation_lock" ]; then
+if [ "${2:-}" = --direct-mutation-lock-held ]; then
+  [ -z "$parent_mutation_lock" ] || exit 64
+  /usr/local/bin/node "$source_root/deploy/scripts/direct-mutation-lock.mjs" --verify
+  direct_mutation_lock=true
+elif [ -z "$parent_mutation_lock" ]; then
   acquire_direct_mutation_lock
 fi
 temporary_root=$(mktemp -d /tmp/latex-renderer-deploy.XXXXXX)
@@ -424,6 +424,7 @@ else
   /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
     --configure-runtime-restore "$source_root"
 fi
+LATEX_RENDERER_DIRECT_MUTATION_LOCK="$direct_mutation_lock" \
 LATEX_RENDERER_PREPARE_SOURCE="$source_root" \
   sh "$tools_root/deploy/scripts/prepare-host.sh" "$release_id"
 # Keep the guard through a failed forward deployment that still points to

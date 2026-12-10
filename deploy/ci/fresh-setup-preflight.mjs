@@ -94,6 +94,25 @@ execFileSync("/bin/sh", [join(source, "deploy/scripts/install-host.sh")], {
   timeout: 600000,
   shell: false,
 });
+for (const directory of ["/run/latex-renderer", "/run/latex-renderer-mutation"])
+  await assert.rejects(lstat(directory), { code: "ENOENT" });
+const directLock = join(source, "deploy/scripts/direct-mutation-lock.mjs");
+run(process.execPath, [
+  directLock,
+  process.execPath,
+  "--input-type=module",
+  "-e",
+  `import assert from 'node:assert/strict';
+   import { spawnSync } from 'node:child_process';
+   import { lstat } from 'node:fs/promises';
+   const lock = process.argv[1];
+   await assert.rejects(lstat('/run/latex-renderer/mutation.lock'), { code: 'ENOENT' });
+   const busy = spawnSync(process.execPath, [lock, '/usr/bin/true'], { encoding: 'utf8', timeout: 10_000 });
+   assert.equal(busy.status, 75, busy.stderr);
+   assert.match(busy.stderr, /Another application or TeX environment mutation is already running/);`,
+  directLock,
+]);
+run(process.execPath, [directLock, "/usr/bin/true"]);
 await configureDockerRepository(run);
 run("/usr/bin/apt-get", [
   "install",

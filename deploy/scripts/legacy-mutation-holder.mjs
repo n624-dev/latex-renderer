@@ -1,5 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
-import { sameInode } from "./mutation-lock.mjs";
+import { join } from "node:path";
+import { optionalStat } from "./host-mutation-boot.mjs";
+import { openHostMutationLockForPath, sameInode } from "./mutation-lock.mjs";
 
 const bits = { bigint: true };
 const bootstrap =
@@ -40,6 +42,25 @@ export function heldMutationIdentity(pid, fd) {
     const current = await stat(`${prefix}/fd/${fd}`, bits);
     return holdsLock && sameInode(current, info) ? current : null;
   });
+}
+
+// Direct deployment passes the protected lock on fd 9 and any separate legacy
+// lock on fd 8 through the shell, including to install-updater.mjs.
+export async function verifyDirectMutationLocks(directory, socketDirectory) {
+  const primary = await heldMutationIdentity("self", 9);
+  const handle = await openHostMutationLockForPath(directory, 0);
+  try {
+    if (!primary || !sameInode(primary, await handle.stat(bits)))
+      throw new Error("Missing held protected mutation lock");
+  } finally {
+    await handle.close();
+  }
+  const compat = await optionalStat(join(socketDirectory, "mutation.lock"));
+  if (!compat || sameInode(compat, primary)) return { primary, legacy: null };
+  const legacy = await heldMutationIdentity("self", 8);
+  if (!legacy || !sameInode(legacy, compat))
+    throw new Error("Missing held legacy mutation lock");
+  return { primary, legacy };
 }
 
 export async function findLegacyMutationHolder(

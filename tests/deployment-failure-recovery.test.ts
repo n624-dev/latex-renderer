@@ -1,15 +1,32 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
+import {
+  acquireMutationLockForPath,
+  prepareRuntimeMutationLockForPath,
+} from "../deploy/scripts/mutation-lock.mjs";
 
-it.skipIf(process.platform !== "linux")(
-  "locks direct deployment before touching the host and retains the lock during failure recovery",
-  async () => {
+it.skipIf(process.platform !== "linux").each([false, true])(
+  "locks direct deployment through failure recovery (separate legacy inode: %s)",
+  async (legacy) => {
     const root = await mkdtemp(join(tmpdir(), "deployment-mutation-lock-"));
-    const lockPath = join(root, "mutation.lock");
+    const directory = join(root, "protected");
+    const owner = await stat(root);
+    const paths = {
+      directory,
+      socketDirectory: join(root, "compat"),
+      rootUid: owner.uid,
+      gid: owner.gid,
+    };
+    const lockPath = join(directory, "mutation.lock");
+    const legacyPath = legacy ? join(paths.socketDirectory, "mutation.lock") : "";
+    if (legacy) {
+      await mkdir(paths.socketDirectory, { mode: 0o770 });
+      await writeFile(legacyPath, "", { mode: 0o660 });
+    }
+    await prepareRuntimeMutationLockForPath(directory, paths);
     const held = await acquireMutationLockForPath(lockPath);
     try {
       const driver = await readFile(new URL("../deploy/scripts/deploy-production-release.sh", import.meta.url), "utf8");
@@ -28,30 +45,32 @@ it.skipIf(process.platform !== "linux")(
         expect(start).toBeGreaterThan(0);
         return driver.slice(start, driver.indexOf("\n}\n", start) + 2);
       };
-      const acquireLock = functionBody("acquire_direct_mutation_lock")
-        .replace("/usr/local/bin/node", "prepare_lock")
-        .replace("/run/latex-renderer/mutation.lock", '"$lock_path"');
-      const run = () => spawnSync("sh", ["-eu", "-c", `
-        prepare_lock() { :; }
+      expect(functionBody("acquire_direct_mutation_lock")).toContain("direct-mutation-lock.mjs");
+      const lockModule = new URL("../deploy/scripts/direct-mutation-lock.mjs", import.meta.url);
+      const run = () => spawnSync(process.execPath, ["--input-type=module", "-e", `
+        import { runWithDirectMutationLocks } from ${JSON.stringify(lockModule.href)};
+        process.exitCode = await runWithDirectMutationLocks('/bin/sh', ['-eu', '-c', process.argv[2]], ${JSON.stringify(paths)});
+      `, process.execPath, `
         deployment_report_failure() { :; }
         restore_services_after_failure() {
-          probe_status=0
-          /usr/bin/flock --exclusive --nonblock --conflict-exit-code 75 "$lock_path" true 9<&- || probe_status=$?
-          [ "$probe_status" -eq 75 ]
+          for path in "$lock_path" "$legacy_path"; do
+            [ -n "$path" ] || continue
+            probe_status=0
+            /usr/bin/flock --exclusive --nonblock --conflict-exit-code 75 "$path" true 8<&- 9<&- || probe_status=$?
+            [ "$probe_status" -eq 75 ]
+          done
           echo "recovered with lock held"
         }
-        direct_mutation_lock=false
+        direct_mutation_lock=true
         deployment_quiesced=false
         deployment_finished=false
         gateway_runtime_config= admin_local_root= client_smoke_root= mcpb_verify_root= temporary_root=
-        ${acquireLock}
         ${functionBody("cleanup")}
         trap cleanup EXIT
-        acquire_direct_mutation_lock
         echo "quiesced and switched current"
         deployment_quiesced=true
         exit 78
-      `], { env: { ...process.env, lock_path: lockPath }, encoding: "utf8", timeout: 5000 });
+      `], { env: { ...process.env, lock_path: lockPath, legacy_path: legacyPath }, encoding: "utf8", timeout: 5000 });
       const busy = run();
       expect(busy.status, busy.stderr).toBe(75);
       expect(busy.stdout).toBe("");
@@ -59,8 +78,10 @@ it.skipIf(process.platform !== "linux")(
       const failed = run();
       expect(failed.status, failed.stderr).toBe(78);
       expect(failed.stdout).toBe("quiesced and switched current\nrecovered with lock held\n");
-      const released = await acquireMutationLockForPath(lockPath);
-      await released.release();
+      for (const path of [lockPath, legacyPath].filter(Boolean)) {
+        const released = await acquireMutationLockForPath(path);
+        await released.release();
+      }
     } finally {
       await held.release();
       await rm(root, { recursive: true, force: true });

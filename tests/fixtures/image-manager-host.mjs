@@ -67,18 +67,19 @@ filePromises.lstat = async (path, ...args) => {
   return path === proxyDirectory ? Object.assign(info, { uid: 0 }) : info;
 };
 // The host mutation lock lives in a root-owned 0750 directory with a 0440
-// lock file. Serve both from the fixture's mutation.lock, which the tests
-// also lock by path, and report the host ownership and modes.
-const mutationDirectory = "/run/latex-renderer-mutation";
+// lock file. Serve the runtime layout from the fixture and report the host
+// ownership and modes, including the root-owned parent of the lock directory.
+const runtimeParent = "/run";
+const mutationDirectory = join(runtimeParent, "latex-renderer-mutation");
 const mutationLock = join(mutationDirectory, "mutation.lock");
 if (!existsSync(join(root, "mutation.lock"))) writeFileSync(join(root, "mutation.lock"), "", { mode: 0o440 });
-const mapMutationPath = (path) => path === mutationDirectory ? root :
+const mapMutationPath = (path) => path === mutationDirectory || path === runtimeParent ? root :
   path === mutationLock ? join(root, "mutation.lock") : path;
 const hostMutationStats = (path, info) => {
-  if (path !== mutationDirectory && path !== mutationLock) return info;
+  if (path !== mutationDirectory && path !== mutationLock && path !== runtimeParent) return info;
   const big = typeof info.uid === "bigint";
   const value = (number) => big ? BigInt(number) : number;
-  const permissions = path === mutationDirectory ? 0o750 : 0o440;
+  const permissions = path === runtimeParent ? 0o755 : path === mutationDirectory ? 0o750 : 0o440;
   return Object.assign(info, {
     uid: value(0),
     mode: (info.mode & (big ? ~0o7777n : ~0o7777)) | value(permissions),
