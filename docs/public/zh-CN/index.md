@@ -46,7 +46,7 @@ Hello, LaTeX!
 - **CLI / Local MCP / HTTP API**：需要管理员签发的渲染 API 密钥（以 `lrk_` 开头）。
 - **CLI 运行环境**：
   - Debian / Ubuntu（APT 软件包）：已内置专用的 Node.js，无需单独安装。
-  - macOS（Homebrew 版）：Homebrew 会安装所需的 Node.js。
+  - 搭载 Apple 芯片的 Mac（Homebrew 版）：Homebrew 会安装所需的 Node.js。
   - Windows / macOS / Linux（独立安装程序）：需要 Node.js 24 或更高版本。
 
 所有转换都在服务器上完成。无论选择哪种方式，都无需在本机安装 TeX Live。

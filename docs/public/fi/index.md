@@ -46,7 +46,7 @@ Jos haluat käyttää päätettä, [asenna käyttöjärjestelmäsi komentorivity
 - **CLI, Local MCP ja HTTP-rajapinta.** Pyydä ylläpitäjältä renderöintirajapinnan avain, jonka alussa on `lrk_`.
 - **Komentorivityökalun vaatimukset asennustavan mukaan**
   - Debian ja Ubuntu, APT-asennus: paketti sisältää oman Node.js-version.
-  - macOS, Homebrew-asennus: Homebrew asentaa tarvittavan Node.js-version.
+  - Apple Silicon -Mac, Homebrew-asennus: Homebrew asentaa tarvittavan Node.js-version.
   - Ladattava asennusohjelma Windowsille, macOS:lle tai Linuxille: tarvitset Node.js-version 24 tai uudemman.
 
 Palvelin kääntää asiakirjat. Mikään näistä käyttötavoista ei vaadi TeX Liven asentamista omalle koneelle.

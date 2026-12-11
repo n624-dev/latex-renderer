@@ -16,7 +16,7 @@ Verwenden Sie die Installationsmethode für Ihr System und hinterlegen Sie den A
 | --- | --- | --- |
 | Debian 12 / 13 oder Ubuntu 24.04 / 26.04 (amd64 oder arm64) | **[APT-Paket](#debian-ubuntu-の-apt-パッケージ)** | Enthalten |
 | Windows | **[Anleitung für Windows](/de/docs/windows/)** | Ab Version 24 |
-| macOS (Apple Silicon oder Intel) | **[Homebrew](#homebrew-でインストール)** | Wird von Homebrew installiert |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Wird von Homebrew installiert |
 | macOS oder andere Linux-Distributionen | **[Installationsprogramm zum Herunterladen](#linux-macos)** | Ab Version 24 |
 
 ## Mit APT unter Debian oder Ubuntu installieren {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. Fahren Sie mit [Das erste PDF erstellen](#最初の-pdf-を作る) fort. Möchten Sie einen Server installieren, folgen Sie der [Anleitung zum Selbsthosting](/de/docs/self-hosting/).
 
 ## Mit Homebrew installieren {#homebrew-でインストール}
+
+Das Homebrew-Paket unterstützt nur Macs mit Apple Silicon. Verwenden Sie auf einem Intel-Mac das [Installationsprogramm zum Herunterladen](#linux-macos).
 
 Führen Sie diese Befehle auf einem Mac mit installiertem Homebrew aus.
 

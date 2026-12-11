@@ -36,16 +36,8 @@ concurrency:
 
 jobs:
   native:
-    name: Homebrew / ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-          - runner: macos-15-intel
-            arch: x64
-    runs-on: ${{ matrix.runner }}
+    name: Homebrew / arm64
+    runs-on: macos-15
     timeout-minutes: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -63,7 +55,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_ARCH: ${{ matrix.arch }}
+          EXPECTED_ARCH: arm64
           RELEASE_TAG: ${{ inputs.published_stable }}
         run: |
           set -euo pipefail
@@ -100,7 +92,7 @@ jobs:
           node deploy/homebrew/test-macos.mjs "$HOMEBREW_CLIENT_ARCHIVE" "$HOMEBREW_LEGACY_ARCHIVE" ${PUBLISHED_FORMULA:+"$PUBLISHED_FORMULA"} \
             2>&1 | tee "$MACOS_DIAGNOSTICS_DIR/native-homebrew.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'release' && matrix.arch == 'arm64'
+        if: github.event_name == 'release'
         with:
           name: homebrew-formula-${{ inputs.published_stable }}-attempt-${{ github.run_attempt }}
           path: ${{ steps.archive.outputs.formula }}

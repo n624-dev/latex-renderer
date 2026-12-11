@@ -16,7 +16,7 @@ OSに合う方法でインストールし、サーバー管理者から受け取
 | --- | --- | --- |
 | Debian 12 / 13、Ubuntu 24.04 / 26.04（amd64・arm64） | **[APT パッケージ](#debian-ubuntu-の-apt-パッケージ)** | パッケージに同梱 |
 | Windows | **[Windows の手順](/docs/windows/)** | 24 以降 |
-| macOS（Apple Silicon・Intel） | **[Homebrew](#homebrew-でインストール)** | Homebrew が用意 |
+| macOS（Apple Silicon） | **[Homebrew](#homebrew-でインストール)** | Homebrew が用意 |
 | macOS / その他の Linux | **[配布インストーラー](#linux-macos)** | 24 以降 |
 
 ## Debian / Ubuntu の APT パッケージ
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. [最初の PDF を作る](#最初の-pdf-を作る)へ進みます。サーバーを構築する場合は[セルフホストの導入手順](/docs/self-hosting/)へ進みます。
 
 ## Homebrew でインストール
+
+Homebrew 版は Apple Silicon 搭載の Mac 専用です。Intel 搭載の Mac では[配布インストーラー](#linux-macos)を使ってください。
 
 Homebrew が入っている Mac で実行します。
 

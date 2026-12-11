@@ -3,9 +3,9 @@
 The formula installs the renderer CLI, its compatibility commands, and Local
 MCP. Homebrew provides the runtime through `node@24` and manages the package
 files. The client keeps API keys in the user's existing configuration
-directory. The supported installation target is macOS.
+directory. The formula supports Apple Silicon Macs only.
 
-1. Validate the candidate on native Apple Silicon and Intel macOS runners with
+1. Validate the candidate on a native Apple Silicon runner with
    the **homebrew** workflow.
 2. Publish the Stable client release. Run the **homebrew** workflow with its tag
    in `published_stable` to test the same verified ZIP that users will get.

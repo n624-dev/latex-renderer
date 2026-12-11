@@ -16,7 +16,7 @@ Instale pelo método adequado ao sistema e registre a chave de API (`lrk_...`) f
 | --- | --- | --- |
 | Debian 12 / 13 ou Ubuntu 24.04 / 26.04 (amd64 ou arm64) | **[Pacote APT](#debian-ubuntu-の-apt-パッケージ)** | Incluído |
 | Windows | **[Instruções para Windows](/pt/docs/windows/)** | 24 ou posterior |
-| macOS (Apple Silicon ou Intel) | **[Homebrew](#homebrew-でインストール)** | Instalado pelo Homebrew |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Instalado pelo Homebrew |
 | macOS ou outras distribuições Linux | **[Instalador para download](#linux-macos)** | 24 ou posterior |
 
 ## Instalar com APT no Debian ou Ubuntu {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. Continue em [Criar o primeiro PDF](#最初の-pdf-を作る). Para montar um servidor, siga o [guia de hospedagem própria](/pt/docs/self-hosting/).
 
 ## Instalar com Homebrew {#homebrew-でインストール}
+
+O pacote do Homebrew é compatível apenas com Macs com Apple Silicon. Em um Mac com processador Intel, use o [instalador para download](#linux-macos).
 
 Execute os comandos abaixo em um Mac com Homebrew instalado.
 

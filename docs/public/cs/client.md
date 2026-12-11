@@ -16,7 +16,7 @@ Nainstalujte CLI způsobem odpovídajícím vašemu systému a uložte klíč AP
 | --- | --- | --- |
 | Debian 12 / 13 nebo Ubuntu 24.04 / 26.04 (amd64 nebo arm64) | **[Balíček APT](#debian-ubuntu-の-apt-パッケージ)** | Součást balíčku |
 | Windows | **[Pokyny pro Windows](/cs/docs/windows/)** | 24 nebo novější |
-| macOS (Apple Silicon nebo Intel) | **[Homebrew](#homebrew-でインストール)** | Instaluje Homebrew |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Instaluje Homebrew |
 | macOS nebo jiné distribuce Linuxu | **[Instalační program ke stažení](#linux-macos)** | 24 nebo novější |
 
 ## Instalace přes APT v Debianu nebo Ubuntu {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. Pokračujte částí [Vytvoření prvního PDF](#最初の-pdf-を作る). Při instalaci serveru postupujte podle [návodu pro vlastní server](/cs/docs/self-hosting/).
 
 ## Instalace přes Homebrew {#homebrew-でインストール}
+
+Balíček Homebrew podporuje pouze Macy s čipem Apple Silicon. Na Macu s procesorem Intel použijte [instalační program ke stažení](#linux-macos).
 
 Na Macu s nainstalovaným Homebrew spusťte tyto příkazy.
 

@@ -16,7 +16,7 @@ CLI’yi sisteminize uygun yöntemle kurun ve yöneticiden aldığınız API ana
 | --- | --- | --- |
 | Debian 12 / 13 veya Ubuntu 24.04 / 26.04 (amd64 ya da arm64) | **[APT paketi](#debian-ubuntu-の-apt-パッケージ)** | Pakete dahil |
 | Windows | **[Windows yönergeleri](/tr/docs/windows/)** | 24 veya üzeri |
-| macOS (Apple Silicon veya Intel) | **[Homebrew](#homebrew-でインストール)** | Homebrew kurar |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Homebrew kurar |
 | macOS veya diğer Linux dağıtımları | **[İndirilebilir yükleyici](#linux-macos)** | 24 veya üzeri |
 
 ## Debian veya Ubuntu’da APT ile kurma {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. [İlk PDF’nizi oluşturun](#最初の-pdf-を作る) bölümüne geçin. Sunucu kurmak istiyorsanız [kendi sunucunuzda barındırma yönergelerini](/tr/docs/self-hosting/) izleyin.
 
 ## Homebrew ile kurma {#homebrew-でインストール}
+
+Homebrew paketi yalnızca Apple Silicon çipli Mac’leri destekler. Intel işlemcili bir Mac’te [indirilebilir yükleyiciyi](#linux-macos) kullanın.
 
 Homebrew kurulu bir Mac’te şu komutları çalıştırın.
 

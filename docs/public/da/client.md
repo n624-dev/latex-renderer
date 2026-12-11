@@ -16,7 +16,7 @@ Installér CLI med metoden til dit system, og gem API-nøglen (`lrk_...`) fra ad
 | --- | --- | --- |
 | Debian 12 / 13 eller Ubuntu 24.04 / 26.04 (amd64 eller arm64) | **[APT-pakke](#debian-ubuntu-の-apt-パッケージ)** | Medfølger |
 | Windows | **[Vejledning til Windows](/da/docs/windows/)** | 24 eller nyere |
-| macOS (Apple Silicon eller Intel) | **[Homebrew](#homebrew-でインストール)** | Installeres af Homebrew |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Installeres af Homebrew |
 | macOS eller andre Linux-distributioner | **[Installationsprogram til download](#linux-macos)** | 24 eller nyere |
 
 ## Installér med APT i Debian eller Ubuntu {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. Fortsæt med [Lav din første PDF](#最初の-pdf-を作る). Vil du installere en server, skal du følge [vejledningen til egen drift](/da/docs/self-hosting/).
 
 ## Installér med Homebrew {#homebrew-でインストール}
+
+Homebrew-pakken understøtter kun Mac-computere med Apple Silicon. Brug [installationsprogrammet til download](#linux-macos) på en Mac med Intel-processor.
 
 Kør følgende på en Mac med Homebrew installeret.
 

@@ -16,7 +16,7 @@ Installeer de CLI met de methode voor je besturingssysteem en sla de API-sleutel
 | --- | --- | --- |
 | Debian 12 / 13 of Ubuntu 24.04 / 26.04 (amd64 of arm64) | **[APT-pakket](#debian-ubuntu-の-apt-パッケージ)** | Inbegrepen |
 | Windows | **[Instructies voor Windows](/nl/docs/windows/)** | 24 of hoger |
-| macOS (Apple Silicon of Intel) | **[Homebrew](#homebrew-でインストール)** | Geïnstalleerd door Homebrew |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Geïnstalleerd door Homebrew |
 | macOS of andere Linux-distributies | **[Downloadbaar installatieprogramma](#linux-macos)** | 24 of hoger |
 
 ## Installeren met APT op Debian of Ubuntu {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. Ga verder met [Je eerste PDF maken](#最初の-pdf-を作る). Wil je een server installeren, volg dan de [instructies voor een eigen server](/nl/docs/self-hosting/).
 
 ## Installeren met Homebrew {#homebrew-でインストール}
+
+Het Homebrew-pakket ondersteunt alleen Macs met Apple Silicon. Gebruik op een Intel-Mac het [downloadbare installatieprogramma](#linux-macos).
 
 Voer de volgende opdrachten uit op een Mac waarop Homebrew is geïnstalleerd.
 

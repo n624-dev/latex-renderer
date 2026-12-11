@@ -46,7 +46,7 @@ Per lavorare dal terminale, [installa la CLI per il tuo sistema](/it/docs/client
 - **CLI, Local MCP e API HTTP.** Chiedi all’amministratore una chiave API di rendering che inizi con `lrk_`.
 - **Requisiti della CLI per metodo di installazione**
   - Debian e Ubuntu con APT: il pacchetto include la propria versione di Node.js.
-  - macOS con Homebrew: Homebrew installa la versione necessaria di Node.js.
+  - Mac con Apple Silicon e Homebrew: Homebrew installa la versione necessaria di Node.js.
   - Programma di installazione scaricabile per Windows, macOS o Linux: occorre Node.js 24 o successivo.
 
 Il server si occupa della compilazione. Tutti i metodi possono essere usati senza installare TeX Live sul computer.

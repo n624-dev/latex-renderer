@@ -16,7 +16,7 @@ Instala la CLI con el método correspondiente a tu sistema y registra la clave d
 | --- | --- | --- |
 | Debian 12 / 13 o Ubuntu 24.04 / 26.04 (amd64 o arm64) | **[Paquete APT](#debian-ubuntu-の-apt-パッケージ)** | Incluido |
 | Windows | **[Instrucciones para Windows](/es/docs/windows/)** | 24 o posterior |
-| macOS (Apple Silicon o Intel) | **[Homebrew](#homebrew-でインストール)** | Lo instala Homebrew |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Lo instala Homebrew |
 | macOS u otras distribuciones de Linux | **[Instalador descargable](#linux-macos)** | 24 o posterior |
 
 ## Instalar con APT en Debian o Ubuntu {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. Continúa con [Crear tu primer PDF](#最初の-pdf-を作る). Si quieres instalar un servidor, sigue las [instrucciones de alojamiento propio](/es/docs/self-hosting/).
 
 ## Instalar con Homebrew {#homebrew-でインストール}
+
+El paquete de Homebrew solo es compatible con los Mac con Apple Silicon. En un Mac con procesador Intel, usa el [instalador descargable](#linux-macos).
 
 Ejecuta estos comandos en un Mac con Homebrew instalado.
 

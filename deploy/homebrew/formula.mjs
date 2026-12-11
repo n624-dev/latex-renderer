@@ -36,8 +36,9 @@ class N624Latex < Formula
   sha256 "${sha256}"
   license "Apache-2.0"
 ${revision === undefined ? "" : `  revision ${revision}\n`}
-  depends_on "node@24"
+  depends_on arch: :arm64
   depends_on :macos
+  depends_on "node@24"
 
   def install
     libexec.install "app", "skill"

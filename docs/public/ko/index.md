@@ -46,7 +46,7 @@ Hello, LaTeX!
 - **CLI, Local MCP, HTTP API**에는 관리자가 발급한 렌더링 API 키(`lrk_`로 시작)가 필요합니다.
 - **CLI 실행 환경**은 설치 방식에 따라 다릅니다.
   - Debian 및 Ubuntu용 APT 패키지에는 전용 Node.js가 포함되어 있습니다.
-  - macOS용 Homebrew 패키지는 필요한 Node.js를 함께 설치합니다.
+  - Apple Silicon Mac용 Homebrew 패키지는 필요한 Node.js를 함께 설치합니다.
   - Windows, macOS, Linux용 배포 설치 프로그램에는 Node.js 24 이상이 필요합니다.
 
 모든 변환은 서버에서 처리하므로 어떤 방식을 사용하든 로컬 기기에 TeX Live를 설치할 필요가 없습니다.

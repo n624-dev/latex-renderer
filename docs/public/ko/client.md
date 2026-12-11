@@ -16,7 +16,7 @@ since: "v1.0.0"
 | --- | --- | --- |
 | Debian 12 / 13, Ubuntu 24.04 / 26.04(amd64, arm64) | **[APT 패키지](#debian-ubuntu-の-apt-パッケージ)** | 패키지에 포함 |
 | Windows | **[Windows 설치 안내](/ko/docs/windows/)** | 24 이상 |
-| macOS(Apple Silicon, Intel) | **[Homebrew](#homebrew-でインストール)** | Homebrew가 설치 |
+| macOS(Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Homebrew가 설치 |
 | macOS 및 기타 Linux | **[배포 설치 프로그램](#linux-macos)** | 24 이상 |
 
 ## Debian 또는 Ubuntu에서 APT로 설치 {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. [첫 PDF 만들기](#最初の-pdf-を作る)로 이동합니다. 서버를 구축하려면 [자체 호스팅 설치 안내](/ko/docs/self-hosting/)를 따르세요.
 
 ## Homebrew로 설치 {#homebrew-でインストール}
+
+Homebrew 패키지는 Apple Silicon이 탑재된 Mac만 지원합니다. Intel Mac에서는 [배포 설치 프로그램](#linux-macos)을 사용하세요.
 
 Homebrew가 설치된 Mac에서 다음을 실행합니다.
 

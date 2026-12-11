@@ -48,7 +48,7 @@ Hello, LaTeX!
 - **CLI, Local MCP, or HTTP API.** Ask your administrator for a rendering API key beginning with `lrk_`.
 - **CLI requirements** depend on how you install it.
   - Debian or Ubuntu APT package. The package includes its own Node.js runtime.
-  - macOS Homebrew package. Homebrew installs the required Node.js version.
+  - Homebrew package for Apple Silicon Macs. Homebrew installs the required Node.js version.
   - Downloadable installer for Windows, macOS, or Linux. Install Node.js 24 or later.
 
 The server compiles your files, so you can use any of these methods without installing TeX Live locally.

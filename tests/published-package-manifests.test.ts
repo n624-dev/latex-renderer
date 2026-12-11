@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { renderHomebrewFormula } from "../deploy/homebrew/formula.mjs";
 
 const repository = "n624-dev/latex-renderer";
@@ -41,6 +42,70 @@ it("validates published package artifacts before uploading them", async () => {
   expect(macos).toMatch(
     /test-macos\.mjs[^\n]+PUBLISHED_FORMULA[^\n]+\n[\s\S]+actions\/upload-artifact/,
   );
+});
+
+it("runs PR and release Homebrew checks only on native Apple Silicon", async () => {
+  type Step = {
+    id?: string;
+    env?: Record<string, string>;
+    run?: string;
+    uses?: string;
+    "timeout-minutes"?: number;
+  };
+  type Workflow = {
+    on: { pull_request?: { paths?: string[] } };
+    jobs: Record<string, { name?: string; steps?: Step[]; needs?: string[] }>;
+  };
+  const [reusableSource, releaseSource] = await Promise.all([
+    readFile(".github/workflows/homebrew.yml", "utf8"),
+    readFile(".github/workflows/server-release.yml", "utf8"),
+  ]);
+  const reusable = parse(reusableSource) as Workflow;
+  const release = parse(releaseSource) as Workflow;
+  expect(reusable.on.pull_request?.paths).toContain("deploy/homebrew/**");
+  expect(reusable.on).toHaveProperty(
+    "workflow_call.inputs.published_stable.required",
+    true,
+  );
+  expect(Object.keys(reusable.jobs)).toEqual(["native"]);
+  const native = reusable.jobs.native;
+  const candidate = release.jobs.homebrew;
+  for (const job of [native, candidate]) {
+    expect(job).toMatchObject({ "runs-on": "macos-15", "timeout-minutes": 24 });
+    expect(job).not.toHaveProperty("strategy");
+  }
+  expect(native?.name).toBe("Homebrew / arm64");
+  const archive = native?.steps?.find((step) => step.id === "archive");
+  expect(archive?.env?.EXPECTED_ARCH).toBe("arm64");
+  expect(archive?.run).toContain("process.arch !== process.env.EXPECTED_ARCH");
+  const exercise = native?.steps?.find((step) =>
+    step.run?.includes("test-macos.mjs"),
+  );
+  expect(exercise?.["timeout-minutes"]).toBe(20);
+  const upload = native?.steps?.find((step) =>
+    step.uses?.startsWith("actions/upload-artifact@"),
+  );
+  expect(upload).toMatchObject({
+    if: "github.event_name == 'release'",
+    with: {
+      path: "${{ steps.archive.outputs.formula }}",
+      "if-no-files-found": "error",
+    },
+  });
+  const verifyCandidate = candidate?.steps?.find((step) =>
+    step.run?.includes("test-macos.mjs"),
+  );
+  expect(verifyCandidate?.["timeout-minutes"]).toBe(20);
+  expect(verifyCandidate?.env?.BREW_ARCH).toBe("arm64");
+  expect(verifyCandidate?.run).toContain(
+    '[[ "$(node -p process.arch)" == "$BREW_ARCH" ]]',
+  );
+  expect(release.jobs["upload-draft"]?.needs).toContain("homebrew");
+  expect(release.jobs["published-homebrew"]).toMatchObject({
+    uses: "./.github/workflows/homebrew.yml",
+    with: { published_stable: "${{ github.event.release.tag_name }}" },
+  });
+  expect(release.jobs["published-homebrew"]).not.toHaveProperty("strategy");
 });
 
 describe("published client package artifacts", () => {
@@ -142,7 +207,11 @@ syncBuiltinESMExports();
     const expected = renderHomebrewFormula(version, hash(homebrewArchive));
     expect(run("homebrew/published-formula", [formula]).trim()).toBe(archive);
     expect(await readFile(archive, "utf8")).toBe(homebrewArchive);
-    expect(await readFile(formula, "utf8")).toBe(expected);
+    const published = await readFile(formula, "utf8");
+    expect(published).toBe(expected);
+    expect(published).toContain(
+      "  depends_on arch: :arm64\n  depends_on :macos\n",
+    );
     expect(await readFile(join(directory, "attestations"), "utf8")).toBe(
       `${homebrewArchive}\n`,
     );

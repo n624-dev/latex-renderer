@@ -16,7 +16,7 @@ since: "v1.0.0"
 | --- | --- | --- |
 | Debian 12 / 13 или Ubuntu 24.04 / 26.04 (amd64 или arm64) | **[Пакет APT](#debian-ubuntu-の-apt-パッケージ)** | Включён в пакет |
 | Windows | **[Инструкции для Windows](/ru/docs/windows/)** | Версия 24 или новее |
-| macOS (Apple Silicon или Intel) | **[Homebrew](#homebrew-でインストール)** | Устанавливается через Homebrew |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Устанавливается через Homebrew |
 | macOS или другие дистрибутивы Linux | **[Загружаемый установщик](#linux-macos)** | Версия 24 или новее |
 
 ## Установка через APT в Debian или Ubuntu {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. Перейдите к разделу [Создайте свой первый PDF](#最初の-pdf-を作る). Для установки сервера см. [Инструкции по самостоятельному размещению](/ru/docs/self-hosting/).
 
 ## Установка через Homebrew {#homebrew-でインストール}
+
+Пакет Homebrew поддерживает только компьютеры Mac с чипом Apple Silicon. На Mac с процессором Intel используйте [загружаемый установщик](#linux-macos).
 
 Выполните эти команды на Mac с установленным Homebrew.
 

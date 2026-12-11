@@ -16,7 +16,7 @@ since: "v1.0.0"
 | --- | --- | --- |
 | Debian 12 / 13、Ubuntu 24.04 / 26.04（amd64 或 arm64） | **[APT 软件包](#debian-ubuntu-の-apt-パッケージ)** | 随软件包提供 |
 | Windows | **[Windows 安装指南](/zh-CN/docs/windows/)** | 24 或更高版本 |
-| macOS（Apple 芯片或 Intel） | **[Homebrew](#homebrew-でインストール)** | 由 Homebrew 安装 |
+| macOS（Apple 芯片） | **[Homebrew](#homebrew-でインストール)** | 由 Homebrew 安装 |
 | macOS 或其他 Linux 发行版 | **[独立安装程序](#linux-macos)** | 24 或更高版本 |
 
 ## 在 Debian 或 Ubuntu 上使用 APT 安装 {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. 接下来[生成第一份 PDF](#最初の-pdf-を作る)。如需搭建服务器，请参见[自托管安装指南](/zh-CN/docs/self-hosting/)。
 
 ## 使用 Homebrew 安装 {#homebrew-でインストール}
+
+Homebrew 软件包仅支持搭载 Apple 芯片的 Mac。使用 Intel 处理器的 Mac 请使用[独立安装程序](#linux-macos)。
 
 在已安装 Homebrew 的 Mac 上运行以下命令。
 
