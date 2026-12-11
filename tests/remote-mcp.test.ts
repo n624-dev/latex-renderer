@@ -2347,7 +2347,17 @@ describe("Remote MCP HTTP server", () => {
         },
         ...(v2 && { quotaOnly }),
       });
-      if (!v2) expectLegacyStorageOutput(editTool, failure.result.structuredContent);
+      const text = contentText(failure);
+      expect(text).toContain(`Quota usage is ${legacyTotalBytes} of ${legacyTotalBytes} bytes`);
+      if (v2) {
+        expect(text).toContain(`, Job input metadata ${metadataBytes},`);
+        expect(text).toContain(
+          `Quota-only usage in bytes: retained Job input metadata ${retainedMetadataBytes}, other internal usage 0`,
+        );
+      } else {
+        expectLegacyStorageOutput(editTool, failure.result.structuredContent);
+        expect(text).not.toMatch(/Job input metadata|Quota-only usage/);
+      }
     }
   });
 
@@ -2381,12 +2391,17 @@ describe("Remote MCP HTTP server", () => {
         expect(legacy.result).toMatchObject({ isError: true, structuredContent: { error: { code, status } } });
         expect(legacy.result.structuredContent).not.toHaveProperty("error.details");
         expectLegacyStorageOutput(editTool, legacy.result.structuredContent);
+        const legacyText = contentText(legacy);
+        expect(legacyText).toContain(code);
+        expect(legacyText).not.toMatch(/Retained Draft replies|Draft reply limit/);
         const extended = await call(editTool, { ...next, storageDiagnostics: "v2" });
         expect(extended.result).toMatchObject({ isError: true, structuredContent: { error: { code, status } } });
         expect(extended.result.structuredContent).toHaveProperty("error.details", {
           draftReplyQuota: { usedBytes: 4_096, quotaBytes, reason },
         });
-        expect(contentText(extended)).toContain(reason === "account"
+        const extendedText = contentText(extended);
+        expect(extendedText).toContain(`Retained Draft replies use 4096 of ${quotaBytes} bytes`);
+        expect(extendedText).toContain(reason === "account"
           ? "Your account's Draft reply limit blocked this request."
           : "The server-wide Draft reply limit blocked this request.");
         expectAdvertisedStorageOutput(catalogue, editTool, extended.result.structuredContent);

@@ -6,6 +6,7 @@ import type {
 } from "@latex-renderer/contracts";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import {
+  isDraftReplyQuotaErrorCode,
   localizedDiagnostic,
   localizedStorageQuotaDetails,
 } from "@latex-renderer/shared/diagnostic-locale";
@@ -138,16 +139,15 @@ function toolFailure(
         ? "sourceAttachmentExpired"
         : attachmentErrorMessages.get(safe.code),
     details = error instanceof AppError ? error.details : undefined,
-    quota = localizedStorageQuotaDetails(error, identity.locale),
-    structuredQuota = extendedStorageDiagnostics
-      ? quota
-      : localizedStorageQuotaDetails(error, identity.locale, false),
+    quota = localizedStorageQuotaDetails(error, identity.locale, extendedStorageDiagnostics),
     structuredError = {
       ...safe,
       ...(message ? { message: mcpText(identity.locale, message) } : {}),
-      ...(quota && { message: localizedDiagnostic(safe.message, identity.locale) }),
-      ...(structuredQuota?.storageQuota && { details: { storageQuota: structuredQuota.storageQuota } }),
-      ...(structuredQuota?.draftReplyQuota && { details: { draftReplyQuota: structuredQuota.draftReplyQuota } }),
+      ...((quota || isDraftReplyQuotaErrorCode(safe.code)) && {
+        message: localizedDiagnostic(safe.message, identity.locale),
+      }),
+      ...(quota?.storageQuota && { details: { storageQuota: quota.storageQuota } }),
+      ...(quota?.draftReplyQuota && { details: { draftReplyQuota: quota.draftReplyQuota } }),
       ...(typeof details?.retryAfterSeconds === "number"
         ? { retryAfterSeconds: details.retryAfterSeconds }
         : {}),

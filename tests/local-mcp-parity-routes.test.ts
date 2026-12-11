@@ -282,6 +282,7 @@ describe("Local MCP parity Internal API routes", () => {
         mcp("tools/call", { name, arguments: { projectId, ...args } }) as Promise<{
           isError?: boolean;
           structuredContent: unknown;
+          content: { type: "text"; text: string }[];
         }>;
       const edit = { files: [], idempotencyKey: "storage-first-edit", version: 1 };
       const revisionId = `revision_${"a".repeat(32)}`;
@@ -374,7 +375,26 @@ describe("Local MCP parity Internal API routes", () => {
         expect(failure).toMatchObject({ isError: true, structuredContent: { error: { code: "USER_STORAGE_QUOTA", status: 429 } } });
         expect(failure.structuredContent).toHaveProperty("error.details.storageQuota", expectedQuota);
         expectAdvertisedStorageOutput(catalogue, editTool, failure.structuredContent);
-        if (!extended) expectLegacyStorageOutput(editTool, failure.structuredContent);
+        const text = failure.content[0]?.text;
+        expect(text).toContain(`Quota usage is ${legacyTotalBytes} of ${legacyTotalBytes} bytes`);
+        if (extended) {
+          for (const diagnostic of [
+            `, Job input metadata ${metadataBytes},`,
+            `Quota-only usage in bytes: retained Job input metadata ${retainedMetadataBytes}, other internal usage 0`,
+          ]) {
+            expect(result).toHaveProperty(
+              "error.details.storageUsage", expect.stringContaining(diagnostic),
+            );
+            expect(text).toContain(diagnostic);
+          }
+        } else {
+          const extendedFields = /Job input metadata|Quota-only usage/;
+          expect(result).toHaveProperty(
+            "error.details.storageUsage", expect.not.stringMatching(extendedFields),
+          );
+          expect(text).not.toMatch(extendedFields);
+          expectLegacyStorageOutput(editTool, failure.structuredContent);
+        }
       }
 
       const accepted = await call(editTool, edit);
@@ -396,6 +416,9 @@ describe("Local MCP parity Internal API routes", () => {
         expect(legacy).toMatchObject({ isError: true, structuredContent: { error: { code, status } } });
         expect(legacy.structuredContent).not.toHaveProperty("error.details");
         expectLegacyStorageOutput(editTool, legacy.structuredContent);
+        const legacyText = legacy.content[0]?.text;
+        expect(legacyText).toContain(code);
+        expect(legacyText).not.toMatch(/Retained Draft replies|Draft reply limit/);
 
         const extended = await call(editTool, { ...next, storageDiagnostics: "v2" });
         expect(extended).toMatchObject({
@@ -405,6 +428,11 @@ describe("Local MCP parity Internal API routes", () => {
         expect(extended.structuredContent).toHaveProperty("error.details", {
           draftReplyQuota: { usedBytes: 4_096, quotaBytes, reason },
         });
+        const extendedText = extended.content[0]?.text;
+        expect(extendedText).toContain(`Retained Draft replies use 4096 of ${quotaBytes} bytes`);
+        expect(extendedText).toContain(reason === "account"
+          ? "Your account's Draft reply limit blocked this request."
+          : "The server-wide Draft reply limit blocked this request.");
         expectAdvertisedStorageOutput(catalogue, editTool, extended.structuredContent);
         expectLegacyStorageOutput(editTool, extended.structuredContent, false);
       }
