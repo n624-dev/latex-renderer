@@ -93,7 +93,8 @@ export function modelReadableContent(
     }
     case "get_project_storage_usage": {
       const project = recordField(result, "project"),
-        user = recordField(result, "user");
+        user = recordField(result, "user"),
+        draftReplies = recordField(user, "draftReplyQuota");
       return textContent([
         `This Project attributes ${numberField(project, "sourceCount")} Source archives totaling ${numberField(project, "sourceBytes")} bytes. Each archive counts once per Project and once in account Source bytes, even if several revisions, Drafts or Jobs use it. Project totals can overlap.`,
         "See sourceAttribution in structuredContent for owner-visible saved revisions, current Drafts, and Jobs retaining each archive. A Job may retain a direct Source or pin it as a Draft preview input.",
@@ -103,8 +104,12 @@ export function modelReadableContent(
             ]
           : []),
         `This Project uses ${numberField(project, "outputBytes")} artifact bytes, with ${numberField(project, "reservedOutputBytes")} bytes reserved for Job output and ${numberField(project, "previewReservationBytes")} for previews.`,
+        `Recorded Job input metadata uses ${numberField(project, "jobMetadataBytes")} bytes in this Project and ${numberField(user, "jobMetadataBytes")} visible bytes in the account.`,
         `The account has ${numberField(user, "outputBytes")} visible artifact bytes, with ${numberField(user, "reservedOutputBytes")} bytes reserved for Job output and ${numberField(user, "previewReservationBytes")} for previews. Visible logical usage is ${numberField(user, "totalBytes")} bytes and the configured quota is ${numberField(user, "quotaBytes")} bytes. Physical disk usage is unmeasured.`,
         `Quota checks use ${numberField(user, "quotaUsedBytes")} logical bytes, which include internal accounting such as expanded Source cache reservations. Use plan_project_revision_cleanup for protection reasons and a release estimate for selected revisions.`,
+        ...(typeof draftReplies.usedBytes === "number"
+          ? [`Retained Draft replies use ${draftReplies.usedBytes} of ${numberField(draftReplies, "quotaBytes")} bytes in the separate account Draft reply quota.`]
+          : []),
       ]);
     }
     case "protect_project_revision":

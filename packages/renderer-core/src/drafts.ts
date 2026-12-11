@@ -366,7 +366,11 @@ export class RendererDrafts {
             error.replyBytes,
           ),
         );
-        throw quotaError ?? new DraftReplyQuotaError(error.replyBytes, true);
+        throw quotaError ?? new DraftReplyQuotaError(
+          error.replyBytes,
+          true,
+          this.database.security.draftReplyStorageUsage(actor.userId),
+        );
       }
       throw error;
     }

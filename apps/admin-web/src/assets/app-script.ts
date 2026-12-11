@@ -107,9 +107,7 @@ async function json(
         error?: { code?: string; message?: string; details?: unknown };
       };
       code = body.error?.code ?? code;
-      message = body.error?.message ?? message;
-      if (code === "USER_STORAGE_QUOTA")
-        message = storageDiagnosticMessage(message, body.error?.details);
+      message = storageDiagnosticMessage(body.error?.message ?? message, body.error?.details);
     } catch {
       // Use the safe status message.
     }

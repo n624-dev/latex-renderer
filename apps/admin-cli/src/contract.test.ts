@@ -8,7 +8,43 @@ import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import { expect, it, vi } from "vitest";
+import { AdminHttpError, reportAdminError } from "./diagnostics.js";
 import { program, runAdminCli } from "./index.js";
+
+it("keeps Job metadata in Admin CLI quota diagnostics", () => {
+  const details = {
+    storageQuota: {
+      requestedBytes: 1,
+      used: 12,
+      maximum: 12,
+      visible: {
+        sourceBytes: 0,
+        outputBytes: 0,
+        legacyJobSourceBytes: 0,
+        jobMetadataBytes: 12,
+        reservedOutputBytes: 0,
+        previewReservationBytes: 0,
+        draftCacheBytes: 0,
+      },
+    },
+    storageUsage: "Visible usage in bytes: Job input metadata 12.",
+    storageGuidance: "Review completed Jobs in History.",
+  };
+  const error = new AdminHttpError(429, {
+    error: { code: "USER_STORAGE_QUOTA", message: "User storage quota is exhausted", details },
+  });
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  try {
+    expect(reportAdminError(error, false)).toBe(1);
+    expect(stderr.mock.lastCall?.[0]).toContain(details.storageUsage);
+    expect(reportAdminError(error, true)).toBe(1);
+    expect(JSON.parse(String(stderr.mock.lastCall?.[0]))).toMatchObject({
+      error: { details },
+    });
+  } finally {
+    stderr.mockRestore();
+  }
+});
 
 const job = `job_${"a".repeat(32)}`;
 const source = `source_${"b".repeat(32)}`;

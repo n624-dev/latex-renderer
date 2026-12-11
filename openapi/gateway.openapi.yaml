@@ -406,8 +406,10 @@ paths:
         retained Job inputs. A Source is counted once per Project. Its
         attribution lists owner-visible revisions, Drafts, and Jobs with direct
         or pinned Draft input references. The list may be truncated while totals
-        still cover the whole Project. Account quotaUsedBytes includes internal
-        accounting excluded from visible totalBytes. Physical bytes are unmeasured.
+        still cover the whole Project. Job metadata includes recorded input hashes
+        and SyncTeX source-map paths. Account quotaUsedBytes includes internal
+        accounting and retained metadata for expired or deleted Jobs. Retained
+        Draft replies have a separate quota. Physical bytes are unmeasured.
       security: [{ renderApiKey: [] }]
       responses:
         "200":
@@ -1888,13 +1890,14 @@ components:
         measuredAt: { type: string, format: date-time }
         project:
           type: object
-          required: [sourceCount, sourceBytes, outputBytes, reservedOutputBytes, previewReservationBytes, sourceAttribution, sourceAttributionTruncated]
+          required: [sourceCount, sourceBytes, outputBytes, reservedOutputBytes, previewReservationBytes, jobMetadataBytes, sourceAttribution, sourceAttributionTruncated]
           properties:
             sourceCount: { type: integer, minimum: 0 }
             sourceBytes: { $ref: "#/components/schemas/StorageBytes" }
             outputBytes: { $ref: "#/components/schemas/StorageBytes" }
             reservedOutputBytes: { $ref: "#/components/schemas/StorageBytes" }
             previewReservationBytes: { $ref: "#/components/schemas/StorageBytes" }
+            jobMetadataBytes: { $ref: "#/components/schemas/StorageBytes" }
             sourceAttributionTruncated: { type: boolean }
             sourceAttribution:
               type: array
@@ -1924,21 +1927,58 @@ components:
         user:
           type: object
           required: [sourceBytes, jobAndReservationBytes, outputBytes, reservedOutputBytes, legacyJobSourceBytes,
-            previewReservationBytes, sourceTreeBytes, draftCacheBytes, totalBytes, quotaUsedBytes, quotaBytes]
+            jobMetadataBytes, previewReservationBytes, sourceTreeBytes, draftCacheBytes, totalBytes, quotaUsedBytes,
+            quotaBytes, draftReplyQuota]
           properties:
             sourceBytes: { $ref: "#/components/schemas/StorageBytes" }
-            jobAndReservationBytes: { $ref: "#/components/schemas/StorageBytes" }
+            jobAndReservationBytes:
+              $ref: "#/components/schemas/StorageBytes"
+              description: Sum of outputBytes, reservedOutputBytes, legacyJobSourceBytes, and jobMetadataBytes.
             outputBytes: { $ref: "#/components/schemas/StorageBytes" }
             reservedOutputBytes: { $ref: "#/components/schemas/StorageBytes" }
             legacyJobSourceBytes: { $ref: "#/components/schemas/StorageBytes" }
+            jobMetadataBytes: { $ref: "#/components/schemas/StorageBytes" }
             previewReservationBytes: { $ref: "#/components/schemas/StorageBytes" }
             sourceTreeBytes: { type: "null" }
             draftCacheBytes: { $ref: "#/components/schemas/StorageBytes" }
             totalBytes: { $ref: "#/components/schemas/StorageBytes" }
             quotaUsedBytes: { $ref: "#/components/schemas/StorageBytes" }
             quotaBytes: { $ref: "#/components/schemas/StorageBytes" }
+            draftReplyQuota: { $ref: "#/components/schemas/DraftReplyQuotaUsage" }
         physicalBytes: { type: "null" }
     StorageBytes: { type: integer, minimum: 0 }
+    DraftReplyQuotaUsage:
+      type: object
+      description: Usage of the separate per-account quota for retained Draft replies. Includes expired replies pending cleanup.
+      required: [usedBytes, quotaBytes]
+      properties:
+        usedBytes: { $ref: "#/components/schemas/StorageBytes" }
+        quotaBytes: { $ref: "#/components/schemas/StorageBytes" }
+    StorageQuotaDiagnostic:
+      type: object
+      required: [storageGuidance]
+      properties:
+        storageUsage: { type: string, maxLength: 1024 }
+        storageGuidance: { type: string, maxLength: 2048 }
+        draftReplyQuota: { $ref: "#/components/schemas/DraftReplyQuotaUsage" }
+        storageQuota:
+          type: object
+          required: [requestedBytes, used, maximum, visible]
+          properties:
+            requestedBytes: { $ref: "#/components/schemas/StorageBytes" }
+            used: { $ref: "#/components/schemas/StorageBytes" }
+            maximum: { $ref: "#/components/schemas/StorageBytes" }
+            visible:
+              type: object
+              required: [sourceBytes, outputBytes, legacyJobSourceBytes, jobMetadataBytes, reservedOutputBytes, previewReservationBytes, draftCacheBytes]
+              properties:
+                sourceBytes: { $ref: "#/components/schemas/StorageBytes" }
+                outputBytes: { $ref: "#/components/schemas/StorageBytes" }
+                legacyJobSourceBytes: { $ref: "#/components/schemas/StorageBytes" }
+                jobMetadataBytes: { $ref: "#/components/schemas/StorageBytes" }
+                reservedOutputBytes: { $ref: "#/components/schemas/StorageBytes" }
+                previewReservationBytes: { $ref: "#/components/schemas/StorageBytes" }
+                draftCacheBytes: { $ref: "#/components/schemas/StorageBytes" }
     ProjectDisplayName:
       type: string
       pattern: '^\s*\S[\s\S]{0,199}\s*$'
@@ -2307,6 +2347,7 @@ components:
             message: { type: string }
             requestId: { type: string }
             cleanupRetention: { $ref: "#/components/schemas/CleanupRetention" }
+            details: { $ref: "#/components/schemas/StorageQuotaDiagnostic" }
   responses:
     Error:
       description: Error response

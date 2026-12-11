@@ -137,6 +137,7 @@ export class ProjectStorage {
           "max_user_storage_bytes",
           defaultMaxBytes,
         ),
+        draftReplyQuota: this.db.security.draftReplyStorageUsage(actor.userId),
       },
       physicalBytes: null,
     };

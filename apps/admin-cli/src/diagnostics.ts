@@ -4,6 +4,7 @@ import {
   type StorageQuotaDiagnostic,
 } from "@latex-renderer/contracts";
 import { ApiKeyReceiptUncertainError, AppError } from "@latex-renderer/shared";
+import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/diagnostic-locale";
 import { CommanderError } from "commander";
 import { humanDiagnostic } from "./messages.js";
 
@@ -17,7 +18,7 @@ export class AdminHttpError extends AppError {
   constructor(status: number, body: unknown) {
     const { code, message, details } = record(record(body).error);
     const quota =
-      code === "USER_STORAGE_QUOTA"
+      code === "USER_STORAGE_QUOTA" || isDraftReplyQuotaErrorCode(code)
         ? storageQuotaDiagnosticSchema.safeParse(details).data
         : undefined;
     super(
@@ -70,7 +71,7 @@ function describeError(error: unknown): {
       status: error.status,
       ...(typeof operationId === "string" ? { operationId } : {}),
       details:
-        error.code === "USER_STORAGE_QUOTA"
+        error.code === "USER_STORAGE_QUOTA" || isDraftReplyQuotaErrorCode(error.code)
           ? storageQuotaDiagnosticSchema.safeParse(error.details).data
           : undefined,
     };

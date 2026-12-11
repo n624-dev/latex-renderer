@@ -51,10 +51,14 @@ describe("display locale", () => {
         reservedOutputBytes: 707,
         previewReservationBytes: 808,
         draftCacheBytes: 909,
+        jobMetadataBytes: 919,
       },
     });
     const preview = new AppError("PREVIEW_FAILED", "Preview failed", 409, {
       previewErrorCode: "USER_STORAGE_QUOTA_EXCEEDED",
+    });
+    const draftReply = new AppError("DRAFT_REPLY_STORAGE_QUOTA", "Draft reply storage is full", 429, {
+      draftReplyQuota: { usedBytes: 8192, quotaBytes: 12288 },
     });
     const english = localizedStorageQuotaDetails(error, "en");
     const englishPreview = localizedStorageQuotaDetails(preview, "en");
@@ -63,17 +67,23 @@ describe("display locale", () => {
     for (const locale of displayLocales) {
       const diagnostic = localizedStorageQuotaDetails(error, locale);
       const previewDiagnostic = localizedStorageQuotaDetails(preview, locale);
+      const replyDiagnostic = localizedStorageQuotaDetails(draftReply, locale);
       const localized = localizedDiagnostic(message, locale);
       expect(diagnostic?.storageUsage?.match(/\d+/g)?.map(Number).sort(), locale)
-        .toEqual([101, 202, 303, 404, 505, 606, 707, 808, 909]);
+        .toEqual([101, 202, 303, 404, 505, 606, 707, 808, 909, 919]);
       expect(diagnostic?.storageUsage, locale).not.toMatch(/\{\w+\}/);
       expect(diagnostic?.storageGuidance, locale).toBeTruthy();
       expect(previewDiagnostic?.storageGuidance, locale).toContain(diagnostic?.storageGuidance ?? "");
+      expect(replyDiagnostic?.draftReplyQuota, locale).toEqual({ usedBytes: 8192, quotaBytes: 12288 });
+      expect(replyDiagnostic?.storageUsage?.match(/\d+/g)?.map(Number).sort(), locale)
+        .toEqual([12288, 8192]);
       if (locale === "en") continue;
       expect(localized, locale).not.toBe(message);
       expect(diagnostic?.storageUsage, locale).not.toBe(english?.storageUsage);
       expect(diagnostic?.storageGuidance, locale).not.toBe(english?.storageGuidance);
       expect(previewDiagnostic?.storageGuidance, locale).not.toContain("Job's output budget");
+      expect(replyDiagnostic?.storageUsage, locale).not.toContain("Retained Draft replies use");
+      expect(localizedDiagnostic(draftReply.message, locale)).not.toBe(draftReply.message);
     }
   });
 

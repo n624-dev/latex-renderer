@@ -35,6 +35,7 @@ import {
   renderOutputsSchema,
   jobStagesSchema,
   previewRecoverySchema,
+  draftReplyQuotaUsageSchema,
   storageQuotaDiagnosticSchema,
   renderApiScopes,
   sourceLimitsSchema,
@@ -428,10 +429,15 @@ const quotaToolDetailsSchema = z.object({
 const quotaErrorSchema = errorSchema.extend({
   details: quotaToolDetailsSchema.optional(),
 });
+const draftEditQuotaErrorSchema = errorSchema.extend({
+  details: quotaToolDetailsSchema
+    .partial()
+    .extend({ draftReplyQuota: draftReplyQuotaUsageSchema.optional() })
+    .optional(),
+});
 // Avoid repeating the storage breakdown in the advertised schemas of tools
 // that cannot reserve bytes or create a new Source.
 const quotaAdmissionTools = new Set<string>([
-  "apply_project_changes",
   "begin_source_upload",
   "create_render",
   "create_source",
@@ -466,9 +472,11 @@ function operationOutput<T extends z.ZodType, const Name extends string>(
       ? errorSchema.extend({
           cleanupRetention: cleanupRetentionSchema.optional(),
         })
-      : quotaAdmissionTools.has(operation)
-        ? quotaErrorSchema
-        : errorSchema;
+      : operation === "apply_project_changes"
+        ? draftEditQuotaErrorSchema
+        : quotaAdmissionTools.has(operation)
+          ? quotaErrorSchema
+          : errorSchema;
   return compactMcpOutputJsonSchema(
     z.strictObject({
       success: z.boolean(),
@@ -2437,7 +2445,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("get_project_storage_usage"),
       title: "Get Project storage use",
       description:
-        "Read logical storage and quota usage. Each shared Source archive counts once per Project and once per account. Sources come from saved revisions, the current Draft and retained Job inputs. Physical disk usage is unmeasured.",
+        "Read Project storage and account quotas, including retained Draft replies.",
       inputSchema: z.object({ projectId }).strict(),
       outputSchema: operationOutput(
         "get_project_storage_usage",
@@ -2452,6 +2460,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                 outputBytes: bytes,
                 reservedOutputBytes: bytes,
                 previewReservationBytes: bytes.optional(),
+                jobMetadataBytes: bytes.optional(),
                 sourceAttribution: z
                   .array(
                     z
@@ -2469,22 +2478,16 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                               kind: z.enum(["source", "draft_input"]),
                             }),
                           )
-                          .optional()
-                          .describe(
-                            "Owner-visible Jobs retaining this archive directly or as a pinned Draft preview input.",
-                          ),
+                          .optional(),
                       })
                       .strict(),
                   )
-                  .optional()
-                  .describe(
-                    "Owner-visible revisions, Drafts by Project ID, and Jobs retaining these archives.",
-                  ),
+                  .optional(),
                 sourceAttributionTruncated: z
                   .boolean()
                   .optional()
                   .describe(
-                    "Source totals cover the full Project even if some references are omitted.",
+                    "The reference list is partial.",
                   ),
               })
               .strict(),
@@ -2495,14 +2498,14 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                 outputBytes: bytes.optional(),
                 reservedOutputBytes: bytes.optional(),
                 legacyJobSourceBytes: bytes.optional(),
+                jobMetadataBytes: bytes.optional(),
                 previewReservationBytes: bytes,
                 sourceTreeBytes: z.null(),
                 draftCacheBytes: bytes,
-                totalBytes: bytes.describe("Visible logical usage in the account breakdown."),
-                quotaUsedBytes: bytes.optional().describe(
-                  "Quota usage includes internal reservations such as the expanded Source cache.",
-                ),
+                totalBytes: bytes.describe("Visible account usage."),
+                quotaUsedBytes: bytes.optional().describe("Enforced account usage."),
                 quotaBytes: bytes,
+                draftReplyQuota: draftReplyQuotaUsageSchema.optional(),
               })
               .strict(),
             physicalBytes: z.null(),

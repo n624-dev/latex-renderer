@@ -266,7 +266,13 @@ describe("Local MCP parity Internal API routes", () => {
         const result = await post("/changes", { ...next, files });
         expect(result.status).toBe(429);
         expect(await result.json()).toMatchObject({
-          error: { code: "DRAFT_REPLY_STORAGE_QUOTA" },
+          error: {
+            code: "DRAFT_REPLY_STORAGE_QUOTA",
+            details: {
+              draftReplyQuota: { usedBytes: 4_096, quotaBytes: limits.userBytes },
+              storageUsage: "Retained Draft replies use 4096 of 4096 bytes in your Draft reply quota.",
+            },
+          },
         });
       }
       expect(read).not.toHaveBeenCalled();
@@ -309,7 +315,10 @@ describe("Local MCP parity Internal API routes", () => {
       const result = await post("/changes", { ...next, files });
       expect(result.status).toBe(429);
       expect(await result.json()).toMatchObject({
-        error: { code: "DRAFT_REPLY_STORAGE_QUOTA" },
+        error: {
+          code: "DRAFT_REPLY_STORAGE_QUOTA",
+          details: { draftReplyQuota: { usedBytes: 0, quotaBytes: limits.userBytes } },
+        },
       });
       expect(capacity).toHaveLastReturnedWith(true);
       expect(reserve).toHaveBeenCalledTimes(1);

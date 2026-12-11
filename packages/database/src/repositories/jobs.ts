@@ -433,16 +433,21 @@ export class JobsRepository {
   }
 
   storageBreakdownForProject(userId: string, projectId: string) {
-    const { outputBytes, reservedOutputBytes, previewReservationBytes } =
-      this.storageBreakdownForJobs(
-        userId,
-        `AND ${userJobSql("j")} AND j.status NOT IN ('deleted','expired')
+    const {
+      outputBytes,
+      reservedOutputBytes,
+      previewReservationBytes,
+      jobMetadataBytes,
+    } = this.storageBreakdownForJobs(
+      userId,
+      `AND ${userJobSql("j")} AND j.status NOT IN ('deleted','expired')
          AND (j.project_revision_id IN (SELECT id FROM project_revisions WHERE project_id=?)
            OR j.id IN (SELECT job_id FROM job_draft_inputs WHERE project_id=?))`,
-        projectId,
-        projectId,
-      );
-    return { outputBytes, reservedOutputBytes, previewReservationBytes };
+      "1",
+      projectId,
+      projectId,
+    );
+    return { outputBytes, reservedOutputBytes, previewReservationBytes, jobMetadataBytes };
   }
 
   storageBreakdownForUser(id: string, visibleOnly = false) {
@@ -454,26 +459,17 @@ export class JobsRepository {
         .get(id) as { bytes: number }
     ).bytes;
     const scope = visibleOnly ? `AND ${userJobSql("j")}` : "";
-    const { inputFileHashesBytes, ...jobs } = this.storageBreakdownForJobs(
+    // Retained metadata for deleted and expired Jobs still counts toward quota.
+    const jobs = this.storageBreakdownForJobs(
       id,
       scope,
+      visibleOnly ? "j.status NOT IN ('deleted','expired')" : "1",
     );
-    const sourceMapPathsBytes = (
-      this.db
-        .prepare(
-          `SELECT COALESCE(SUM(octet_length(m.paths_json)),0) AS bytes
-         FROM jobs j JOIN artifacts a ON a.job_id=j.id
-         JOIN pdf_source_maps m ON m.artifact_id=a.id
-         WHERE j.user_id=? ${scope}`,
-        )
-        .get(id) as { bytes: number }
-    ).bytes;
     const jobBytes =
       jobs.outputBytes +
       jobs.reservedOutputBytes +
       jobs.legacyJobSourceBytes +
-      inputFileHashesBytes +
-      sourceMapPathsBytes;
+      jobs.jobMetadataBytes;
     const trees = visibleOnly
       ? { bytes: 0 }
       : (this.db
@@ -504,9 +500,9 @@ export class JobsRepository {
   private storageBreakdownForJobs(
     userId: string,
     scopeSql: string,
+    metadataCondition: string,
     ...scopeParams: string[]
   ) {
-    // Older history rows can still have a manifest after artifact deletion.
     return this.db
       .prepare(
         `WITH job_usage AS (
@@ -514,19 +510,27 @@ export class JobsRepository {
         COALESCE(SUM(CASE WHEN j.status IN (${ACTIVE})
           THEN MAX(j.reserved_output_bytes-COALESCE(j.output_size,0),0) ELSE 0 END),0) AS reservedOutputBytes,
         COALESCE(SUM(CASE WHEN j.status!='deleted' AND j.source_id IS NULL THEN j.source_size END),0) AS legacyJobSourceBytes,
-        COALESCE(SUM(octet_length(j.input_file_hashes_json)),0) AS inputFileHashesBytes
+        COALESCE(SUM(CASE WHEN ${metadataCondition} THEN octet_length(j.input_file_hashes_json) END),0) AS inputFileHashesBytes
         FROM jobs j WHERE j.user_id=? ${scopeSql}
       ), preview_usage AS (
         SELECT COALESCE(SUM(p.reserved_bytes),0) AS previewReservationBytes
         FROM job_preview_requests p JOIN jobs j ON j.id=p.job_id
         WHERE j.user_id=? AND p.status='running' ${scopeSql}
-      ) SELECT job_usage.*,preview_usage.* FROM job_usage CROSS JOIN preview_usage`,
+      ), source_map_usage AS (
+        SELECT COALESCE(SUM(octet_length(m.paths_json)),0) AS sourceMapPathsBytes
+        FROM jobs j JOIN artifacts a ON a.job_id=j.id
+        JOIN pdf_source_maps m ON m.artifact_id=a.id
+        WHERE j.user_id=? AND ${metadataCondition} ${scopeSql}
       )
-      .get(userId, ...scopeParams, userId, ...scopeParams) as {
+      SELECT outputBytes,reservedOutputBytes,legacyJobSourceBytes,previewReservationBytes,
+        inputFileHashesBytes+sourceMapPathsBytes AS jobMetadataBytes
+      FROM job_usage CROSS JOIN preview_usage CROSS JOIN source_map_usage`,
+      )
+      .get(userId, ...scopeParams, userId, ...scopeParams, userId, ...scopeParams) as {
       outputBytes: number;
       reservedOutputBytes: number;
       legacyJobSourceBytes: number;
-      inputFileHashesBytes: number;
+      jobMetadataBytes: number;
       previewReservationBytes: number;
     };
   }

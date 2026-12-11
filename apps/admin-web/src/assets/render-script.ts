@@ -718,11 +718,7 @@ export async function responseError(response: Response): Promise<Error> {
         const record = error as Record<string, unknown>;
         if (typeof record.code === "string") code = record.code;
         if (typeof record.message === "string") message = record.message;
-        if (
-          code === "USER_STORAGE_QUOTA" ||
-          record.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED"
-        )
-          message = storageDiagnosticMessage(message, record.details);
+        message = storageDiagnosticMessage(message, record.details);
       }
     }
   } catch {

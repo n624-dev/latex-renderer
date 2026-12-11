@@ -11,6 +11,13 @@ const draftReplyLimits = {
   totalBytes: 128 * 1024 ** 2,
 };
 
+// Expired replies continue to occupy space until cleanup removes them.
+const ownerDraftReplyBytesSql = `SELECT COALESCE(SUM(draft_retained_bytes),0)
+  FROM idempotency_records
+  WHERE draft_retained_bytes IS NOT NULL AND draft_owner_user_id=?`;
+
+type DraftReplyStorageUsage = { usedBytes: number; quotaBytes: number };
+
 type DraftReplyKey = {
   ownerUserId: string;
   actorType: string;
@@ -19,13 +26,18 @@ type DraftReplyKey = {
 };
 
 export class DraftReplyQuotaError extends AppError {
-  constructor(readonly replyBytes = 0, retryable = false) {
+  constructor(
+    readonly replyBytes = 0,
+    retryable = false,
+    draftReplyQuota?: DraftReplyStorageUsage,
+  ) {
     super(
       retryable ? "DRAFT_REPLY_STORAGE_RETRY" : "DRAFT_REPLY_STORAGE_QUOTA",
       retryable
         ? "Draft reply storage is temporarily unavailable. Retry the request."
         : "Draft reply storage is full",
       retryable ? 503 : 429,
+      draftReplyQuota && { draftReplyQuota },
     );
   }
 }
@@ -234,6 +246,13 @@ export class SecurityRepository {
     return !pressure.user && !pressure.total;
   }
 
+  draftReplyStorageUsage(userId: string): DraftReplyStorageUsage {
+    const { usedBytes } = this.db
+      .prepare(`SELECT (${ownerDraftReplyBytesSql}) AS usedBytes`)
+      .get(userId) as { usedBytes: number };
+    return { usedBytes, quotaBytes: this.replyLimits.userBytes };
+  }
+
   // Return quota errors so a cleanup-only transaction can commit its progress.
   makeDraftReplyRoom(
     key: DraftReplyKey,
@@ -256,7 +275,11 @@ export class SecurityRepository {
         const remaining = this.db
           .prepare(`${expiredReplies} LIMIT 1`)
           .get(...params);
-        return new DraftReplyQuotaError(replyBytes, remaining !== undefined);
+        return new DraftReplyQuotaError(
+          replyBytes,
+          remaining !== undefined,
+          this.draftReplyStorageUsage(key.ownerUserId),
+        );
       }
       const deleted = this.db
         .prepare(
@@ -265,7 +288,12 @@ export class SecurityRepository {
           )`,
         )
         .run(...params, draftReplyCleanupBatch);
-      if (deleted.changes === 0) return new DraftReplyQuotaError(replyBytes);
+      if (deleted.changes === 0)
+        return new DraftReplyQuotaError(
+          replyBytes,
+          false,
+          this.draftReplyStorageUsage(key.ownerUserId),
+        );
       batches += 1;
       pressure = this.draftReplyPressure(key, timestamp, replyBytes);
     }
@@ -296,8 +324,7 @@ export class SecurityRepository {
     const usage = this.db
       .prepare(
         `SELECT
-           (SELECT COALESCE(SUM(draft_retained_bytes),0) FROM idempotency_records
-            WHERE draft_retained_bytes IS NOT NULL AND draft_owner_user_id=?) AS ownerBytes,
+           (${ownerDraftReplyBytesSql}) AS ownerBytes,
            (SELECT COALESCE(SUM(draft_retained_bytes),0) FROM idempotency_records
             WHERE draft_retained_bytes IS NOT NULL) AS totalBytes`,
       )

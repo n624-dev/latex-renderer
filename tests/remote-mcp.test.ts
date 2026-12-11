@@ -2385,6 +2385,7 @@ describe("Remote MCP HTTP server", () => {
     expect(storage.result.structuredContent).toMatchObject({
       result: {
         project: {
+          jobMetadataBytes: 0,
           sourceAttribution: expect.arrayContaining([
             expect.objectContaining({
               sourceId: first.sourceId,
@@ -2393,10 +2394,14 @@ describe("Remote MCP HTTP server", () => {
           ]) as unknown,
         },
         user: {
+          jobMetadataBytes: 0,
+          draftReplyQuota: { usedBytes: 0, quotaBytes: 32 * 1024 ** 2 },
           quotaUsedBytes: f.database.jobs.storageUsageForUser(identity.userId),
         },
       },
     });
+    expect(contentText(storage)).toContain("Recorded Job input metadata uses 0 bytes");
+    expect(contentText(storage)).toContain("Retained Draft replies use 0 of 33554432 bytes");
     f.database.raw.prepare("UPDATE jobs SET status='expired' WHERE id=?").run(retained.id);
     const retainedPlan = await call(9, "plan_project_revision_cleanup", selection);
     expect(retainedPlan.result.structuredContent).toMatchObject({

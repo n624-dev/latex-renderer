@@ -4,6 +4,7 @@ import { lstat, rename, rm } from "node:fs/promises";
 import { Readable, Transform, type Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/diagnostic-locale";
 import {
   JobStatusSchema,
   jobResponseSchema,
@@ -1125,6 +1126,7 @@ function throwFromValue(status: number, value: unknown): never {
     ).error;
     if (typeof error?.code === "string" && typeof error.message === "string") {
       const quota = error.code === "USER_STORAGE_QUOTA" ||
+        isDraftReplyQuotaErrorCode(error.code) ||
         (error.code === "PREVIEW_FAILED" &&
           error.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED")
         ? storageQuotaDiagnosticSchema.safeParse(error.details).data

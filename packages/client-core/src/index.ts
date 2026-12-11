@@ -24,6 +24,7 @@ import {
 } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/diagnostic-locale";
 import type {
   JobResponse,
   SourceRenderResponse,
@@ -621,6 +622,7 @@ export function renderFailureRecovery(
 export function quotaDiagnostic(error: unknown) {
   return error instanceof AppError &&
     (error.code === "USER_STORAGE_QUOTA" ||
+      isDraftReplyQuotaErrorCode(error.code) ||
       (error.code === "PREVIEW_FAILED" &&
         error.details?.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED"))
     ? storageQuotaDiagnosticSchema.safeParse(error.details).data

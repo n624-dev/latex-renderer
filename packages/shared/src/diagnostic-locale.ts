@@ -39,19 +39,28 @@ export function localizedDiagnostic(
 }
 
 const quotaUsage =
-  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.";
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job input metadata {jobMetadataBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.";
 const quotaGuidance =
   "Review completed Jobs in History and delete only results you no longer need. Active processing and downloads can delay reclamation. Before removing saved revisions, plan cleanup for the selected revisions. The latest, adopted, explicitly protected and reviewed revisions, a Draft's starting revision, and revisions linked to retained Job history are protected. Waiting alone will not free Source archives still referenced by saved revisions, Drafts, or Jobs. Cleanup can reclaim an archive after its last reference is gone and its expiry and backup protection allow removal.";
 const previewQuotaGuidance =
   "The preview needs room in both the Job's output budget and the account quota. Review account storage usage if the quota is full.";
+const draftReplyUsage =
+  "Retained Draft replies use {usedBytes} of {quotaBytes} bytes in your Draft reply quota.";
+const draftReplyGuidance =
+  "The server-wide Draft reply limit can also block requests. Expired replies are reclaimed automatically.";
 const visibleQuotaFields = [
   "sourceBytes",
   "outputBytes",
   "legacyJobSourceBytes",
+  "jobMetadataBytes",
   "reservedOutputBytes",
   "previewReservationBytes",
   "draftCacheBytes",
 ] as const;
+
+export function isDraftReplyQuotaErrorCode(code: unknown): boolean {
+  return code === "DRAFT_REPLY_STORAGE_QUOTA" || code === "DRAFT_REPLY_STORAGE_RETRY";
+}
 
 /** Public quota data and display text. Only account-visible categories are exposed. */
 export function localizedStorageQuotaDetails(
@@ -60,6 +69,17 @@ export function localizedStorageQuotaDetails(
 ) {
   if (!(error instanceof AppError)) return undefined;
   const details = error.details;
+  if (isDraftReplyQuotaErrorCode(error.code)) {
+    const quota = details?.draftReplyQuota;
+    if (typeof quota !== "object" || quota === null) return undefined;
+    const { usedBytes, quotaBytes } = quota as Record<string, unknown>;
+    if (!byteCount(usedBytes) || !byteCount(quotaBytes)) return undefined;
+    return {
+      draftReplyQuota: { usedBytes, quotaBytes },
+      storageUsage: interpolateBytes(draftReplyUsage, acceptLanguage, { usedBytes, quotaBytes }),
+      storageGuidance: localizedDiagnostic(draftReplyGuidance, acceptLanguage),
+    };
+  }
   const guidance = () => localizedDiagnostic(quotaGuidance, acceptLanguage);
   if (
     error.code === "PREVIEW_FAILED" &&
@@ -93,13 +113,21 @@ export function localizedStorageQuotaDetails(
   };
   return {
     storageQuota,
-    storageUsage: localizedDiagnostic(quotaUsage, acceptLanguage).replaceAll(
-      /\{([a-zA-Z]+)\}/g,
-      (placeholder, field: string) =>
-        Object.hasOwn(values, field) ? String(values[field]) : placeholder,
-    ),
+    storageUsage: interpolateBytes(quotaUsage, acceptLanguage, values),
     storageGuidance: guidance(),
   };
+}
+
+function interpolateBytes(
+  template: string,
+  acceptLanguage: string | undefined,
+  values: Readonly<Record<string, number>>,
+) {
+  return localizedDiagnostic(template, acceptLanguage).replaceAll(
+    /\{([a-zA-Z]+)\}/g,
+    (placeholder, field: string) =>
+      Object.hasOwn(values, field) ? String(values[field]) : placeholder,
+  );
 }
 
 function byteCount(value: unknown): value is number {

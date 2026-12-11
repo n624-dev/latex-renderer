@@ -30,11 +30,7 @@ function messageFrom(value: unknown, fallback: string): string {
     typeof error?.message === "string" && error.message
       ? error.message
       : fallback;
-  return code + (
-    error?.code === "USER_STORAGE_QUOTA"
-      ? storageDiagnosticMessage(message, error.details)
-      : message
-  );
+  return code + storageDiagnosticMessage(message, error?.details);
 }
 
 export function installAdmin(

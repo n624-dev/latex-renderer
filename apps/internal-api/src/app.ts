@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { AppError, safeError } from "@latex-renderer/shared";
 import {
+  isDraftReplyQuotaErrorCode,
   localizedDiagnostic,
   localizedStorageQuotaDetails,
 } from "@latex-renderer/shared/diagnostic-locale";
@@ -49,7 +50,7 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
         error: {
           code,
           message:
-            code === "USER_STORAGE_QUOTA"
+            code === "USER_STORAGE_QUOTA" || isDraftReplyQuotaErrorCode(code)
               ? localizedDiagnostic(message, language)
               : message,
           details: localizedStorageQuotaDetails(error, language),

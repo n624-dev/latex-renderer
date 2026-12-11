@@ -272,7 +272,7 @@ async function fixture(
                 ? {
                     message: "User storage quota is exhausted",
                     details: {
-                      storageUsage: "Quota usage is 12 of 12 bytes. Source archives 12.",
+                      storageUsage: "Quota usage is 12 of 12 bytes. Source archives 8, Job input metadata 4.",
                       storageGuidance: "Waiting alone will not free referenced Source archives.",
                     },
                   }
@@ -1609,7 +1609,7 @@ describe("App render in the selected browser", () => {
     await ready(page);
     const message = page.locator("#app-error");
     expect(await message.textContent()).toContain(
-      "User storage quota is exhausted Quota usage is 12 of 12 bytes. Source archives 12.",
+      "User storage quota is exhausted Quota usage is 12 of 12 bytes. Source archives 8, Job input metadata 4.",
     );
     expect(await message.textContent()).toContain(
       "Waiting alone will not free referenced Source archives.",

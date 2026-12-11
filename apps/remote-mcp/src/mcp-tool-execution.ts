@@ -143,6 +143,7 @@ function toolFailure(
       ...(message ? { message: mcpText(identity.locale, message) } : {}),
       ...(quota && { message: localizedDiagnostic(safe.message, identity.locale) }),
       ...(quota?.storageQuota && { details: { storageQuota: quota.storageQuota } }),
+      ...(quota?.draftReplyQuota && { details: { draftReplyQuota: quota.draftReplyQuota } }),
       ...(typeof details?.retryAfterSeconds === "number"
         ? { retryAfterSeconds: details.retryAfterSeconds }
         : {}),

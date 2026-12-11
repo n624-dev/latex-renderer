@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import {
+  assertUserStorageQuota,
   ProjectDraftOperations,
   ProjectOperations,
   ProjectStorage,
@@ -293,7 +294,16 @@ it("separates artifact and reservation bytes while preserving account quota acco
   db.drafts.attachRender("draft", project, 1, null);
   insertJob("complete", "succeeded", 7, 30, revision, sourceId);
   insertJob("expired", "expired", 11, 30, revision, sourceId);
+  insertJob("deleted", "deleted", 13, 30, revision, sourceId);
   insertJob("legacy", "succeeded", 3, 30);
+  const paths = ["章.tex"];
+  const manifest = JSON.stringify({
+    files: [{ path: paths[0], sha256: "1".repeat(64) }],
+    truncated: false,
+  });
+  db.raw.prepare("UPDATE jobs SET input_file_hashes_json=?").run(manifest);
+  const manifestBytes = Buffer.byteLength(manifest);
+  const pathBytes = Buffer.byteLength(JSON.stringify(paths));
   db.artifacts.insert({
     id: "pdf",
     job_id: "complete",
@@ -303,6 +313,20 @@ it("separates artifact and reservation bytes while preserving account quota acco
     sha256: "1".repeat(64),
     created_at: timestamp,
   });
+  db.artifacts.recordSourceMap("pdf", "1".repeat(64), 123, paths);
+  for (const status of ["expired", "deleted"]) {
+    const artifactId = `pdf-${status}`;
+    db.artifacts.insert({
+      id: artifactId,
+      job_id: status,
+      type: "pdf",
+      relative_path: "result.pdf",
+      size: 7,
+      sha256: "1".repeat(64),
+      created_at: timestamp,
+    });
+    db.artifacts.recordSourceMap(artifactId, "1".repeat(64), 123, paths);
+  }
   db.raw
     .prepare(
       "INSERT INTO job_preview_documents VALUES ('complete','pdf',?,2,'test',?)",
@@ -314,29 +338,94 @@ it("separates artifact and reservation bytes while preserving account quota acco
     VALUES ('complete',1,'running',5,?,?),('complete',2,'queued',0,?,?)`,
     )
     .run(timestamp, timestamp, timestamp, timestamp);
-  db.settings.upsert("max_user_storage_bytes", 500, actor.id, timestamp);
   db.raw
     .prepare("INSERT INTO source_trees VALUES ('tree','identity',?,?,'ready',9,'{}',?,?,?)")
     .run(sourceId, actor.userId, timestamp, timestamp, timestamp);
+  db.raw
+    .prepare(
+      `INSERT INTO draft_work_cache(job_id,generation,project_id,user_id,cache_key,bytes)
+       VALUES ('draft',1,?,?,?,6)`,
+    )
+    .run(project, actor.userId, "1".repeat(64));
+  const replyJson = JSON.stringify({ projectId: project, changedPaths: ["章".repeat(1500)] });
+  db.transaction(() => {
+    for (const [userId, responseJson] of [
+      [actor.userId, "{}"],
+      [actor.userId, replyJson],
+      [other.userId, "{}"],
+    ] as const) {
+      db.security.insertIdempotency({
+        actorType: "oauth",
+        actorId: userId,
+        draftOwnerUserId: userId,
+        operation: "remote_mcp.apply_project_changes",
+        keyHash: responseJson,
+        requestHash: "request",
+        resourceId: "1",
+        responseCode: 200,
+        responseJson,
+        createdAt: timestamp,
+        expiresAt: "2026-11-30T00:00:00.000Z",
+      });
+    }
+  });
+
+  const visibleMetadataBytes = 4 * manifestBytes + pathBytes;
+  const enforcedMetadataBytes = 6 * manifestBytes + 3 * pathBytes;
+  const enforced = db.jobs.storageBreakdownForUser(actor.userId);
+  const chargedJobBytes =
+    enforced.outputBytes + enforced.reservedOutputBytes +
+    enforced.legacyJobSourceBytes + enforced.jobMetadataBytes;
+  const chargedBytes =
+    enforced.sourceBytes + chargedJobBytes + enforced.previewReservationBytes +
+    enforced.sourceTreeBytes + enforced.draftCacheBytes;
+  expect(enforced.jobMetadataBytes).toBe(enforcedMetadataBytes);
+  expect(enforced.jobAndReservationBytes).toBe(chargedJobBytes);
+  expect(chargedBytes).toBe(106 + enforcedMetadataBytes);
+  expect(chargedBytes).toBe(db.jobs.storageUsageForUser(actor.userId));
+
+  db.settings.upsert("max_user_storage_bytes", chargedBytes, actor.id, timestamp);
+  expect(() => assertUserStorageQuota(db, actor.userId, 1000, 0)).not.toThrow();
+  expect(() => assertUserStorageQuota(db, actor.userId, 1000, 1)).toThrow(
+    expect.objectContaining({
+      code: "USER_STORAGE_QUOTA",
+      details: expect.objectContaining({
+        used: chargedBytes,
+        visible: expect.objectContaining({ jobMetadataBytes: visibleMetadataBytes }) as unknown,
+      }) as unknown,
+    }),
+  );
 
   const result = new ProjectStorage(db).usage(actor, project, 1000);
   expect(result.project).toMatchObject({
     outputBytes: 40,
     reservedOutputBytes: 18,
     previewReservationBytes: 5,
+    jobMetadataBytes: 3 * manifestBytes + pathBytes,
   });
   expect(result.user).toMatchObject({
     sourceBytes: 10,
     outputBytes: 54,
     reservedOutputBytes: 18,
     legacyJobSourceBytes: 4,
-    jobAndReservationBytes: 76,
+    jobMetadataBytes: visibleMetadataBytes,
+    jobAndReservationBytes: 76 + visibleMetadataBytes,
     previewReservationBytes: 5,
-    totalBytes: 91,
-    quotaUsedBytes: 100,
-    quotaBytes: 500,
+    draftCacheBytes: 6,
+    totalBytes: 97 + visibleMetadataBytes,
+    quotaUsedBytes: chargedBytes,
+    quotaBytes: chargedBytes,
+    draftReplyQuota: {
+      usedBytes: 4096 + 512 + Buffer.byteLength(replyJson),
+      quotaBytes: 32 * 1024 ** 2,
+    },
   });
-  expect(db.jobs.storageUsageForUser(actor.userId)).toBe(100);
+  const visible = result.user;
+  expect(
+    visible.sourceBytes + visible.outputBytes + visible.reservedOutputBytes +
+    visible.legacyJobSourceBytes + visible.jobMetadataBytes +
+    visible.previewReservationBytes + visible.draftCacheBytes,
+  ).toBe(visible.totalBytes);
 });
 
 it("invalidates a cleanup plan when a retaining revision changes without changing the count", () => {

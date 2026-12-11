@@ -780,6 +780,7 @@ components:
             message: { type: string }
             previewErrorCode: { type: string }
             retryable: { type: boolean }
+            details: { $ref: "gateway.openapi.yaml#/components/schemas/StorageQuotaDiagnostic" }
     ProjectRender:
       allOf:
         - $ref: "gateway.openapi.yaml#/components/schemas/ProjectRender"
