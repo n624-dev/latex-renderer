@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Return `408` when requests forwarded by retained v1.7.2 Standalone proxies take too long to send their body.
+- On Gateway routes still sent to the Renderer by retained v1.7.2 Standalone proxies, the Renderer returns `408` if reading the JSON body from the proxy takes more than five seconds. With Nginx request buffering enabled, the Renderer deadline starts after Nginx has buffered the body and forwarded the request headers.
 
 ## 1.7.4 - 2026-12-11
 

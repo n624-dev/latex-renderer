@@ -211,6 +211,7 @@
   "Request body is required": "Gerekli: istek gövdesi",
   "Request body is too large": "Boyut sınırı aşıldı: istek gövdesi",
   "Request body must be a JSON object": "İstek gövdesi: beklenen değer: JSON nesnesi.",
+  "Request body timed out": "İstek gövdesi alınırken zaman aşımı oluştu",
   "Request must be form encoded": "İstek: beklenen değer: form kodlaması.",
   "Requested OAuth scope is invalid": "Geçersiz değer: istenen OAuth kapsamı",
   "Requested OAuth scope is not supported": "Desteklenmiyor: İstenen OAuth kapsamı.",

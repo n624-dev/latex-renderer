@@ -8,8 +8,8 @@ export function createRendererHttpServer(
   return createServer(
     {
       headersTimeout: 10_000,
-      // The Renderer also receives ZIP uploads through this listener.
-      requestTimeout: 120_000,
+      // Streaming proxies also send ZIP uploads through this listener.
+      requestTimeout: 300_000,
       connectionsCheckingInterval: 1_000,
     },
     (incoming, outgoing) => {

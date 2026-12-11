@@ -211,6 +211,7 @@
   "Request body is required": "Vyžaduje se: tělo požadavku",
   "Request body is too large": "Překročen limit velikosti: tělo požadavku",
   "Request body must be a JSON object": "Tělo požadavku: očekávaná hodnota: objekt JSON.",
+  "Request body timed out": "Vypršel časový limit pro příjem těla požadavku",
   "Request must be form encoded": "Požadavek: očekávaná hodnota: kódování formuláře.",
   "Requested OAuth scope is invalid": "Neplatná hodnota: požadovaný rozsah OAuth",
   "Requested OAuth scope is not supported": "Nepodporováno: Požadovaný rozsah OAuth.",

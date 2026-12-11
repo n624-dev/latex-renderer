@@ -210,6 +210,7 @@
   "Request body is required": "必須：リクエスト本文",
   "Request body is too large": "サイズ上限超過：リクエスト本文",
   "Request body must be a JSON object": "リクエスト本文 は JSONオブジェクト で指定してください。",
+  "Request body timed out": "リクエスト本文の読み取りがタイムアウトしました",
   "Request must be form encoded": "リクエスト は フォームエンコード で指定してください。",
   "Requested OAuth scope is invalid": "不正な値：要求されたOAuthスコープ",
   "Requested OAuth scope is not supported": "要求されたOAuthスコープ はサポートされていません。",

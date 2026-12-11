@@ -211,6 +211,7 @@
   "Request body is required": "必填项：请求正文",
   "Request body is too large": "超出大小限制：请求正文",
   "Request body must be a JSON object": "请求正文：应为JSON 对象。",
+  "Request body timed out": "接收请求正文超时",
   "Request must be form encoded": "请求：应为表单编码。",
   "Requested OAuth scope is invalid": "无效值：请求的 OAuth 权限范围",
   "Requested OAuth scope is not supported": "不支持：请求的 OAuth 权限范围。",

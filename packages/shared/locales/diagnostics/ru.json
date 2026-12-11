@@ -211,6 +211,7 @@
   "Request body is required": "Требуется: тело запроса",
   "Request body is too large": "Превышен допустимый размер: тело запроса",
   "Request body must be a JSON object": "Тело запроса: ожидается объект JSON.",
+  "Request body timed out": "Истекло время ожидания получения тела запроса",
   "Request must be form encoded": "Запрос: ожидается кодирование формы.",
   "Requested OAuth scope is invalid": "Недопустимое значение: запрошенная область доступа OAuth",
   "Requested OAuth scope is not supported": "Не поддерживается: Запрошенная область доступа OAuth.",

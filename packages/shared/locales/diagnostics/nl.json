@@ -211,6 +211,7 @@
   "Request body is required": "Vereist: verzoekinhoud",
   "Request body is too large": "Groottelimiet overschreden: verzoekinhoud",
   "Request body must be a JSON object": "Verzoekinhoud: verwachte waarde: een JSON-object.",
+  "Request body timed out": "De tijdslimiet voor het ontvangen van de verzoekinhoud is verstreken",
   "Request must be form encoded": "Verzoek: verwachte waarde: formuliercodering.",
   "Requested OAuth scope is invalid": "Ongeldige waarde: gevraagd OAuth-bereik",
   "Requested OAuth scope is not supported": "Niet ondersteund: Gevraagd OAuth-bereik.",

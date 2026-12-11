@@ -211,6 +211,7 @@
   "Request body is required": "필수: 요청 본문",
   "Request body is too large": "크기 제한 초과: 요청 본문",
   "Request body must be a JSON object": "요청 본문: 필요한 형식 — JSON 객체",
+  "Request body timed out": "요청 본문을 받는 중 시간 제한을 초과했습니다",
   "Request must be form encoded": "요청: 필요한 형식 — 폼 인코딩",
   "Requested OAuth scope is invalid": "잘못된 값: 요청한 OAuth 범위",
   "Requested OAuth scope is not supported": "지원되지 않음: 요청한 OAuth 범위.",
