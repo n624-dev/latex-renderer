@@ -26,7 +26,29 @@ const defaultSleep = delay;
 const downloadAttempts = 3;
 const maxRetryDelayMs = 30_000;
 const downloadBudgetMs = 120_000;
-const retryable = (status) => status === 429 || (status >= 500 && status < 600);
+const retryableStatus = (status) =>
+  status === 429 || (status >= 500 && status < 600);
+const transientCodes = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+  "EPIPE",
+  "ERR_STREAM_PREMATURE_CLOSE",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+]);
+function transientTransport(error) {
+  // Node fetch usually wraps the underlying socket error in a TypeError.
+  for (let depth = 0; error && depth < 4; depth++, error = error.cause) {
+    if (error.name === "AbortError") return false;
+    if (transientCodes.has(error.code)) return true;
+  }
+  return false;
+}
+
 const httpDate =
   /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
 // RFC 9110 section 10.2.3: delta-seconds or an HTTP-date. Never logged.
@@ -36,32 +58,64 @@ const retryAfterMs = (response, now) => {
   const date = httpDate.test(header) ? Date.parse(header) : Number.NaN;
   return Number.isNaN(date) ? null : Math.max(0, date - now);
 };
-async function fetchAsset(request, signal, { sleep, started }) {
+
+async function bufferAsset(response, maximum) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > maximum) throw new Error("Release exceeds expected size");
+    chunks.push(chunk);
+  }
+  // Replay the completed body without allocating a second buffer of its size.
+  return new globalThis.Response(globalThis.ReadableStream.from(chunks), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
+async function fetchAsset(request, signal, sleep, maximum) {
+  // The frozen tail also creates the shared abort signal at the asset request.
+  const deadline = globalThis.performance.now() + downloadBudgetMs;
   for (let attempt = 1; ; attempt++) {
-    const response = await request();
-    if (response.ok && response.body) return response;
-    const failure = new Error(httpFailure("Release download failed", response));
-    if (!retryable(response.status) || attempt >= downloadAttempts)
+    let failure;
+    let wait = 1000 * 2 ** (attempt - 1);
+    try {
+      const response = await request();
+      if (response.ok && response.body)
+        return await bufferAsset(response, maximum);
+      failure = new Error(httpFailure("Release download failed", response));
+      await response.body?.cancel().catch(() => {});
+      if (!retryableStatus(response.status)) throw failure;
+      wait = retryAfterMs(response, Date.now()) ?? wait;
+    } catch (error) {
+      if (signal?.aborted || !transientTransport(error)) throw error;
+      failure = error;
+    }
+    if (
+      attempt >= downloadAttempts ||
+      signal?.aborted ||
+      wait > maxRetryDelayMs ||
+      wait >= deadline - globalThis.performance.now()
+    )
       throw failure;
-    const now = Date.now();
-    const wait = retryAfterMs(response, now) ?? 1000 * 2 ** (attempt - 1);
-    if (wait > maxRetryDelayMs || wait >= downloadBudgetMs - (now - started))
-      throw failure;
-    await response.body?.cancel().catch(() => {});
     try {
       await sleep(wait, { signal });
     } catch {
-      // Preserve the HTTP diagnostic if the request deadline aborts the wait.
+      // Preserve the last failure if the request deadline aborts the wait.
       throw failure;
     }
-    if (signal?.aborted || Date.now() - started >= downloadBudgetMs)
+    if (signal?.aborted || globalThis.performance.now() >= deadline)
       throw failure;
   }
 }
 
-// The frozen verification tail calls globalThis.fetch directly. The permanent
-// dispatcher shares its storage across module evaluations and applies retries
-// before the tail consumes the response body.
+// The frozen verification tail calls globalThis.fetch directly. Install the
+// dispatcher on the first download, wrapping the fetch then in use, and keep
+// it installed for the lifetime of the process. The marker shares storage
+// across module evaluations. Only the matching asset fetch in an active
+// download's async context is intercepted. Other calls use the wrapped fetch.
 const dispatcherMarker = Symbol.for("latex-renderer.ci-release-fetch");
 function installDispatcher() {
   const original = globalThis.fetch;
@@ -74,9 +128,18 @@ function installDispatcher() {
       const request = input instanceof globalThis.Request ? input : undefined;
       const url =
         request?.url ?? (input instanceof globalThis.URL ? input.href : input);
-      if (typeof url === "string" && url.startsWith(assetPrefix)) {
+      if (
+        typeof url === "string" &&
+        url.startsWith(assetPrefix) &&
+        url === context.asset?.browser_download_url
+      ) {
         const signal = options?.signal ?? request?.signal;
-        return fetchAsset(() => original.apply(this, args), signal, context);
+        return fetchAsset(
+          () => original.apply(this, args),
+          signal,
+          context.sleep,
+          context.asset.size,
+        );
       }
     }
     return original.apply(this, args);
@@ -85,7 +148,6 @@ function installDispatcher() {
   globalThis.fetch = dispatcher;
   return storage;
 }
-const releaseDownloads = installDispatcher();
 
 async function responseBytes(url, maximum, apiToken) {
   const response = await globalThis.fetch(url, {
@@ -123,12 +185,17 @@ export async function downloadPublishedRelease(
   stage,
   { sleep = defaultSleep, apiToken } = {},
 ) {
-  return releaseDownloads.run({ sleep, started: Date.now() }, () =>
-    verifiedDownload(requested, stage, apiToken),
-  );
+  const context = { sleep, asset: undefined };
+  return installDispatcher().run(context, async () => {
+    try {
+      return await verifiedDownload(requested, stage, apiToken, context);
+    } finally {
+      context.asset = undefined;
+    }
+  });
 }
 
-async function verifiedDownload(requested, stage, apiToken) {
+async function verifiedDownload(requested, stage, apiToken, context) {
   if (
     apiToken !== undefined &&
     // RFC 6750 section 2.1: opaque b64token, not a GitHub prefix/format.
@@ -139,7 +206,18 @@ async function verifiedDownload(requested, stage, apiToken) {
   )
     throw new Error("Invalid release API credential");
   // Explicit opt-in for CI only. Never read ambient host credentials.
-  const github = (path) => githubRequest(path, apiToken);
+  const releasePath = "releases/tags/v";
+  const github = async (path) => {
+    const metadata = await githubRequest(path, apiToken);
+    if (path.startsWith(releasePath) && Array.isArray(metadata?.assets)) {
+      // The tail below checks the asset's identity, size and digest metadata
+      // before fetching it. Pass its advertised size to the transport so a
+      // failed transfer never hands a partial body to the artifact writer.
+      const name = `latex-renderer-server-${path.slice(releasePath.length)}.tar.gz`;
+      context.asset = metadata.assets.find((asset) => asset?.name === name);
+    }
+    return metadata;
+  };
   const version = validReleaseVersion(requested.replace(/^v/, "")),
     tag = `v${version}`;
   const release = await github(`releases/tags/${tag}`);

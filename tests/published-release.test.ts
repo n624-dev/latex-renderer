@@ -127,11 +127,15 @@ it("reports only bounded numeric API failure diagnostics and stops immediately",
   expect(originalFetch).toHaveBeenCalledTimes(1);
 });
 
-function stubRelease(assetResponses: Array<() => Response>) {
+const assetName = "latex-renderer-server-1.3.4-rc.5.tar.gz";
+const assetUrl = `https://github.com/n624-dev/latex-renderer/releases/download/v1.3.4-rc.5/${assetName}`;
+
+function stubRelease(
+  assetResponses: Array<() => Response | Promise<Response>>,
+  onMetadata?: () => void,
+) {
   const bytes = Buffer.from("fixture");
   const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-  const assetUrl =
-    "https://github.com/n624-dev/latex-renderer/releases/download/v1.3.4-rc.5/latex-renderer-server-1.3.4-rc.5.tar.gz";
   let assetCalls = 0;
   originalFetch.mockImplementation((url) => {
     if (typeof url !== "string")
@@ -141,7 +145,8 @@ function stubRelease(assetResponses: Array<() => Response>) {
       if (!respond) throw new Error("Unexpected asset request");
       return respond();
     }
-    if (url.includes("/releases/tags/"))
+    if (url.includes("/releases/tags/")) {
+      onMetadata?.();
       return Response.json({
         draft: false,
         immutable: true,
@@ -149,17 +154,20 @@ function stubRelease(assetResponses: Array<() => Response>) {
         prerelease: true,
         assets: [
           {
-            name: "latex-renderer-server-1.3.4-rc.5.tar.gz",
+            name: assetName,
             browser_download_url: assetUrl,
             digest,
             size: bytes.length,
           },
         ],
       });
-    if (url.includes("/git/ref/"))
+    }
+    if (url.includes("/git/ref/")) {
+      onMetadata?.();
       return Response.json({
         object: { type: "commit", sha: "b".repeat(40) },
       });
+    }
     return Response.json({ attestations: [] });
   });
   return { calls: () => assetCalls };
@@ -228,12 +236,60 @@ it("retries 429 and 5xx asset downloads, honouring retry-after, then verifies th
   ).rejects.toThrow("Release attestation missing");
   expect(state.calls()).toBe(3);
   expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([7000, 2000]);
-  expect(
-    await readFile(
-      join(stage, "latex-renderer-server-1.3.4-rc.5.tar.gz"),
-      "utf8",
-    ),
-  ).toBe("fixture");
+  expect(await readFile(join(stage, assetName), "utf8")).toBe("fixture");
+});
+
+it("retries a fetch rejection and a socket failure after a partial body", async () => {
+  const stage = await newStage();
+  const sleep = sleepMock();
+  const reset = new TypeError("fetch failed", {
+    cause: Object.assign(new Error("connection reset"), { code: "ECONNRESET" }),
+  });
+  const disconnected = new TypeError("terminated", {
+    cause: Object.assign(new Error("remote socket closed"), {
+      code: "UND_ERR_SOCKET",
+    }),
+  });
+  const brokenStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(Buffer.from("part"));
+    },
+    pull(controller) {
+      controller.error(disconnected);
+    },
+  });
+  const state = stubRelease([
+    () => Promise.reject(reset),
+    () => new Response(brokenStream),
+    () => new Response("fixture"),
+  ]);
+  sleep.mockImplementation(async () => {
+    expect(await readFile(join(stage, assetName))).toHaveLength(0);
+  });
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+  ).rejects.toThrow("Release attestation missing");
+  expect(state.calls()).toBe(3);
+  expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 2000]);
+  expect(await readFile(join(stage, assetName), "utf8")).toBe("fixture");
+});
+
+it.each([
+  new DOMException("transfer cancelled", "AbortError"),
+  new TypeError("fetch failed", {
+    cause: Object.assign(new Error("invalid certificate"), {
+      code: "CERT_HAS_EXPIRED",
+    }),
+  }),
+])("does not retry a non-transient fetch rejection (%s)", async (error) => {
+  const stage = await newStage();
+  const sleep = sleepMock();
+  const state = stubRelease([() => Promise.reject(error)]);
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+  ).rejects.toBe(error);
+  expect(state.calls()).toBe(1);
+  expect(sleep).not.toHaveBeenCalled();
 });
 
 it("gives up after three attempts with the last HTTP diagnostic", async () => {
@@ -305,15 +361,33 @@ it("honours an HTTP-date retry-after within the cap without logging it", async (
   }
 });
 
-it("stops when retry-after exceeds the remaining wall-clock budget", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+it("starts the retry budget after slow release and tag metadata requests", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "performance"] });
+  try {
+    const stage = await newStage();
+    const sleep = sleepMock();
+    const state = stubRelease(
+      [failure(503), () => new Response("fixture")],
+      () => vi.advanceTimersByTime(65_000),
+    );
+    await expect(
+      downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+    ).rejects.toThrow("Release attestation missing");
+    expect(state.calls()).toBe(2);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("stops when retry-after exceeds the remaining asset budget", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
   try {
     const stage = await newStage();
     const sleep = sleepMock();
     const state = stubRelease([
       () => {
-        vi.setSystemTime(Date.now() + 115_000);
+        vi.advanceTimersByTime(115_000);
         return failure(503, { "retry-after": "6" })();
       },
     ]);
@@ -367,10 +441,10 @@ it("isolates retry state for overlapping downloads", async () => {
         gates[1] = release;
       }),
   );
-  const dispatcher = globalThis.fetch;
   const a = downloadPublishedRelease("1.3.4-rc.5", stageA, {
     sleep: sleepA,
   }).catch((reason: unknown) => reason);
+  const dispatcher = globalThis.fetch;
   const b = downloadPublishedRelease("1.3.4-rc.5", stageB, {
     sleep: sleepB,
   }).catch((reason: unknown) => reason);
@@ -396,11 +470,14 @@ it("isolates retry state for overlapping downloads", async () => {
 });
 
 it("passes asset-prefix fetches through untouched outside a download", async () => {
+  originalFetch.mockImplementation(failure(403));
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", "/unused"),
+  ).rejects.toThrow("Release request failed: HTTP 403");
+  originalFetch.mockClear();
   const raw = failure(503, { "retry-after": "1" })();
   const result = Promise.resolve(raw);
   originalFetch.mockReturnValue(result);
-  const assetUrl =
-    "https://github.com/n624-dev/latex-renderer/releases/download/v1.0.0/other.tar.gz";
   const response = globalThis.fetch(assetUrl);
   expect(response).toBe(result);
   expect(await response).toBe(raw);
@@ -431,9 +508,17 @@ it("passes non-asset URLs through untouched during a download", async () => {
   expect(raw.bodyUsed).toBe(false);
 });
 
-it("installs one dispatcher and shares its retry scope across module evaluations", async () => {
+it("installs lazily around the current fetch and reuses the dispatcher after reimport", async () => {
+  expect(globalThis.fetch).toBe(originalFetch);
+  const configuredFetch = vi.fn(originalFetch);
+  vi.stubGlobal("fetch", configuredFetch);
+  originalFetch.mockImplementation(failure(403));
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", "/unused"),
+  ).rejects.toThrow("Release request failed: HTTP 403");
+  expect(configuredFetch).toHaveBeenCalledTimes(1);
   const dispatcher = globalThis.fetch;
-  expect(dispatcher).not.toBe(originalFetch);
+  expect(dispatcher).not.toBe(configuredFetch);
   vi.resetModules();
   const reloaded = await import("../deploy/ci/published-release.mjs");
   expect(reloaded.downloadPublishedRelease).not.toBe(downloadPublishedRelease);
@@ -450,13 +535,40 @@ it("installs one dispatcher and shares its retry scope across module evaluations
   expect(globalThis.fetch).toBe(dispatcher);
 });
 
-it("keeps size and digest checks strict across a retried download", async () => {
+it("cancels an oversized stream without writing it or trying again", async () => {
   const stage = await newStage();
-  stubRelease([failure(500), () => new Response(Buffer.from("tampered"))]);
+  const sleep = sleepMock();
+  const cancel = vi.fn();
+  const oversized = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(Buffer.from("fixture"));
+      controller.enqueue(Buffer.from("!"));
+    },
+    cancel,
+  });
+  const state = stubRelease([() => new Response(oversized)]);
   await expect(
-    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep: vi.fn() }),
+    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
   ).rejects.toThrow("Release exceeds expected size");
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(await readFile(join(stage, assetName))).toHaveLength(0);
+  expect(state.calls()).toBe(1);
+  expect(sleep).not.toHaveBeenCalled();
 });
+
+it.each(["changed", "short"])(
+  "does not retry a checksum mismatch (%s)",
+  async (body) => {
+    const stage = await newStage();
+    const sleep = sleepMock();
+    const state = stubRelease([failure(500), () => new Response(body)]);
+    await expect(
+      downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+    ).rejects.toThrow("Release checksum mismatch");
+    expect(state.calls()).toBe(2);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000]);
+  },
+);
 
 it("keeps verifier output out of setup JSON and propagates download failures", async () => {
   const stage = await mkdtemp(join(tmpdir(), "setup release test-"));
