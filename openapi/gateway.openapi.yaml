@@ -410,6 +410,8 @@ paths:
         and SyncTeX source-map paths. Account quotaUsedBytes includes internal
         accounting and retained metadata for expired or deleted Jobs. Retained
         Draft replies have a separate quota. Physical bytes are unmeasured.
+      parameters:
+        - { $ref: "#/components/parameters/StorageDiagnosticsPreference" }
       security: [{ renderApiKey: [] }]
       responses:
         "200":
@@ -643,6 +645,8 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     post:
       summary: Apply an idempotent batch to the exact draft version
+      parameters:
+        - { $ref: "#/components/parameters/StorageDiagnosticsPreference" }
       description: >-
         Requires the render:draft:write scope. For 24 hours after acceptance, use the same
         idempotencyKey and body to replay the stored reply, even when reply storage is full.
@@ -1603,6 +1607,11 @@ paths:
     summary: Compatibility alias for /api/v1/job-tickets/{jobId}
 components:
   parameters:
+    StorageDiagnosticsPreference:
+      in: header
+      name: Prefer
+      description: Request Job metadata, quota-only usage, and retained Draft reply diagnostics when applicable.
+      schema: { type: string, const: storage-diagnostics-v2 }
     SourceId:
       in: path
       name: sourceId
@@ -1890,7 +1899,7 @@ components:
         measuredAt: { type: string, format: date-time }
         project:
           type: object
-          required: [sourceCount, sourceBytes, outputBytes, reservedOutputBytes, previewReservationBytes, jobMetadataBytes, sourceAttribution, sourceAttributionTruncated]
+          required: [sourceCount, sourceBytes, outputBytes, reservedOutputBytes, previewReservationBytes, sourceAttribution, sourceAttributionTruncated]
           properties:
             sourceCount: { type: integer, minimum: 0 }
             sourceBytes: { $ref: "#/components/schemas/StorageBytes" }
@@ -1927,8 +1936,7 @@ components:
         user:
           type: object
           required: [sourceBytes, jobAndReservationBytes, outputBytes, reservedOutputBytes, legacyJobSourceBytes,
-            jobMetadataBytes, previewReservationBytes, sourceTreeBytes, draftCacheBytes, totalBytes, quotaUsedBytes,
-            quotaBytes, draftReplyQuota]
+            previewReservationBytes, sourceTreeBytes, draftCacheBytes, totalBytes, quotaUsedBytes, quotaBytes]
           properties:
             sourceBytes: { $ref: "#/components/schemas/StorageBytes" }
             jobAndReservationBytes:
@@ -1943,10 +1951,20 @@ components:
             draftCacheBytes: { $ref: "#/components/schemas/StorageBytes" }
             totalBytes: { $ref: "#/components/schemas/StorageBytes" }
             quotaUsedBytes: { $ref: "#/components/schemas/StorageBytes" }
+            quotaOnly: { $ref: "#/components/schemas/QuotaOnlyStorage" }
             quotaBytes: { $ref: "#/components/schemas/StorageBytes" }
             draftReplyQuota: { $ref: "#/components/schemas/DraftReplyQuotaUsage" }
         physicalBytes: { type: "null" }
     StorageBytes: { type: integer, minimum: 0 }
+    QuotaOnlyStorage:
+      type: object
+      description: Together with visible usage, these charges sum to enforced account usage.
+      required: [retainedJobMetadataBytes, otherInternalBytes]
+      properties:
+        retainedJobMetadataBytes:
+          $ref: "#/components/schemas/StorageBytes"
+          description: Recorded input hashes and source-map paths still retained for deleted or expired Jobs.
+        otherInternalBytes: { $ref: "#/components/schemas/StorageBytes" }
     DraftReplyQuotaUsage:
       type: object
       description: Usage of the separate per-account quota for retained Draft replies. Includes expired replies pending cleanup.
@@ -1960,7 +1978,15 @@ components:
       properties:
         storageUsage: { type: string, maxLength: 1024 }
         storageGuidance: { type: string, maxLength: 2048 }
-        draftReplyQuota: { $ref: "#/components/schemas/DraftReplyQuotaUsage" }
+        draftReplyQuota:
+          allOf:
+            - { $ref: "#/components/schemas/DraftReplyQuotaUsage" }
+            - type: object
+              properties:
+                reason:
+                  type: string
+                  enum: [account, server]
+                  description: The limit that blocked the edit. Byte counts report the caller's account usage and quota.
         storageQuota:
           type: object
           required: [requestedBytes, used, maximum, visible]
@@ -1968,9 +1994,10 @@ components:
             requestedBytes: { $ref: "#/components/schemas/StorageBytes" }
             used: { $ref: "#/components/schemas/StorageBytes" }
             maximum: { $ref: "#/components/schemas/StorageBytes" }
+            quotaOnly: { $ref: "#/components/schemas/QuotaOnlyStorage" }
             visible:
               type: object
-              required: [sourceBytes, outputBytes, legacyJobSourceBytes, jobMetadataBytes, reservedOutputBytes, previewReservationBytes, draftCacheBytes]
+              required: [sourceBytes, outputBytes, legacyJobSourceBytes, reservedOutputBytes, previewReservationBytes, draftCacheBytes]
               properties:
                 sourceBytes: { $ref: "#/components/schemas/StorageBytes" }
                 outputBytes: { $ref: "#/components/schemas/StorageBytes" }

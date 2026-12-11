@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Consultar el estado del trabajo y los metadatos de los artefactos",
   "レンダリングの作成・確認・中止・削除": "Crear, consultar, cancelar y eliminar renderizados",
   "レンダリングジョブの作成": "Crear trabajos de renderizado",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Si autoriza esta conexión, solo podrá operar sobre los archivos de entrada y las conversiones que le pertenezcan."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Si autoriza esta conexión, solo podrá operar sobre los archivos de entrada y las conversiones que le pertenezcan.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "La solicitud necesita {requestedBytes} bytes adicionales. Se usan {used} de los {maximum} bytes de la cuota. Uso visible en bytes: archivos de fuentes {sourceBytes}, resultados de trabajos {outputBytes}, entradas de trabajos antiguos {legacyJobSourceBytes}, reservas para resultados {reservedOutputBytes}, reservas para vistas previas {previewReservationBytes}, caché de borradores {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Uso computado solo para la cuota, en bytes: metadatos de entradas de trabajos conservados {retainedJobMetadataBytes}, otro uso interno {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "El límite de respuestas de borrador de tu cuenta bloqueó esta solicitud. Las respuestas caducadas se eliminan automáticamente.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "El límite de respuestas de borrador de todo el servidor bloqueó esta solicitud. Las respuestas caducadas se eliminan automáticamente."
 }

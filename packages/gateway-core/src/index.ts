@@ -1,3 +1,4 @@
+import { storageDiagnosticsPreference } from "@latex-renderer/contracts";
 import { maxDraftReplyBytes } from "@latex-renderer/contracts/draft-replies";
 
 const MAX_JSON_BYTES = 1024;
@@ -146,7 +147,9 @@ export async function proxyGatewayJson(input: {
   const language = input.request.headers.get("Accept-Language");
   if (language !== null) headers.set("Accept-Language", language);
   const upstreamUrl = new URL(input.upstreamPath, "http://internal-api.local");
+  const prefer = input.request.headers.get("Prefer");
   if (
+    prefer === storageDiagnosticsPreference ||
     upstreamUrl.pathname === "/internal/v1/environment" ||
     upstreamUrl.pathname === "/internal/v1/environment/requirements/check" ||
     upstreamUrl.pathname === "/internal/v1/environment/requirements/probe" ||
@@ -154,7 +157,6 @@ export async function proxyGatewayJson(input: {
     /^\/internal\/v1\/projects\/project_[a-f0-9]{32}\/revision-cleanup\/(apply|status)$/.test(upstreamUrl.pathname) ||
     /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/(diagnostics|manifest)$/.test(upstreamUrl.pathname)
   ) {
-    const prefer = input.request.headers.get("Prefer");
     if (prefer !== null) headers.set("Prefer", prefer);
   }
   if (

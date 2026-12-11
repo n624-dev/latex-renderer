@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Granska jobbstatus och artefakternas metadata",
   "レンダリングの作成・確認・中止・削除": "Skapa, granska, avbryt och ta bort renderingar",
   "レンダリングジョブの作成": "Skapa renderingsjobb",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Om du tillåter anslutningen kan den endast arbeta med indatafiler och konverteringar som du äger."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Om du tillåter anslutningen kan den endast arbeta med indatafiler och konverteringar som du äger.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "Begäran behöver ytterligare {requestedBytes} byte. {used} av kvotens {maximum} byte används. Synlig användning i byte: källarkiv {sourceBytes}, jobbresultat {outputBytes}, äldre jobbindata {legacyJobSourceBytes}, reservationer för jobbresultat {reservedOutputBytes}, reservationer för förhandsvisningar {previewReservationBytes}, cache för utkast {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Användning som bara räknas mot kvoten, i byte: sparade metadata för jobbindata {retainedJobMetadataBytes}, övrig intern användning {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Kontots gräns för utkastssvar blockerade begäran. Utgångna svar tas bort automatiskt.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Serverns gemensamma gräns för utkastssvar blockerade begäran. Utgångna svar tas bort automatiskt."
 }

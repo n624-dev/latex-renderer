@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Sprawdzanie stanu zadań i metadanych artefaktów",
   "レンダリングの作成・確認・中止・削除": "Tworzenie, sprawdzanie, anulowanie i usuwanie zadań renderowania",
   "レンダリングジョブの作成": "Tworzenie zadań renderowania",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Jeśli zezwolisz na to połączenie, będzie ono mogło wykonywać operacje wyłącznie na należących do Ciebie plikach wejściowych i konwersjach."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Jeśli zezwolisz na to połączenie, będzie ono mogło wykonywać operacje wyłącznie na należących do Ciebie plikach wejściowych i konwersjach.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "Żądanie wymaga dodatkowych {requestedBytes} bajtów. Wykorzystano {used} z {maximum} bajtów przydziału. Widoczne użycie w bajtach: archiwa źródłowe {sourceBytes}, wyniki zadań {outputBytes}, wejścia starszych zadań {legacyJobSourceBytes}, rezerwacje na wyniki zadań {reservedOutputBytes}, rezerwacje na podglądy {previewReservationBytes}, pamięć podręczna szkiców {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Użycie wliczane tylko do limitu, w bajtach: zachowane metadane wejściowe zadań {retainedJobMetadataBytes}, pozostałe użycie wewnętrzne {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Limit odpowiedzi na operacje na wersjach roboczych dla Twojego konta zablokował żądanie. Wygasłe odpowiedzi są usuwane automatycznie.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Limit odpowiedzi na operacje na wersjach roboczych dla całego serwera zablokował żądanie. Wygasłe odpowiedzi są usuwane automatycznie."
 }

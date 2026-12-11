@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Kontrollere jobstatus og artefakters metadata",
   "レンダリングの作成・確認・中止・削除": "Oprette, kontrollere, annullere og slette gengivelser",
   "レンダリングジョブの作成": "Oprette gengivelsesjob",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Hvis du tillader forbindelsen, kan den kun udføre handlinger på inputfiler og konverteringer, som du ejer."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Hvis du tillader forbindelsen, kan den kun udføre handlinger på inputfiler og konverteringer, som du ejer.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "Anmodningen kræver yderligere {requestedBytes} byte. Der bruges {used} af kvotens {maximum} byte. Synligt forbrug i byte: kildearkiver {sourceBytes}, jobresultater {outputBytes}, ældre jobinput {legacyJobSourceBytes}, reservationer til jobresultater {reservedOutputBytes}, reservationer til forhåndsvisninger {previewReservationBytes}, cache for kladder {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Forbrug, der kun tæller med i kvoten, i byte: bevarede metadata for jobinput {retainedJobMetadataBytes}, øvrigt internt forbrug {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Din kontos grænse for kladdesvar blokerede anmodningen. Udløbne svar fjernes automatisk.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Serverens fælles grænse for kladdesvar blokerede anmodningen. Udløbne svar fjernes automatisk."
 }

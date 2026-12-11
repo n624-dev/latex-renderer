@@ -17,6 +17,8 @@ const ownerDraftReplyBytesSql = `SELECT COALESCE(SUM(draft_retained_bytes),0)
   WHERE draft_retained_bytes IS NOT NULL AND draft_owner_user_id=?`;
 
 type DraftReplyStorageUsage = { usedBytes: number; quotaBytes: number };
+type DraftReplyPressureReason = "account" | "server";
+type DraftReplyQuotaDiagnostic = DraftReplyStorageUsage & { reason: DraftReplyPressureReason };
 
 type DraftReplyKey = {
   ownerUserId: string;
@@ -27,9 +29,9 @@ type DraftReplyKey = {
 
 export class DraftReplyQuotaError extends AppError {
   constructor(
-    readonly replyBytes = 0,
-    retryable = false,
-    draftReplyQuota?: DraftReplyStorageUsage,
+    readonly replyBytes: number,
+    retryable: boolean,
+    readonly draftReplyQuota: DraftReplyQuotaDiagnostic,
   ) {
     super(
       retryable ? "DRAFT_REPLY_STORAGE_RETRY" : "DRAFT_REPLY_STORAGE_QUOTA",
@@ -37,7 +39,7 @@ export class DraftReplyQuotaError extends AppError {
         ? "Draft reply storage is temporarily unavailable. Retry the request."
         : "Draft reply storage is full",
       retryable ? 503 : 429,
-      draftReplyQuota && { draftReplyQuota },
+      { draftReplyQuota },
     );
   }
 }
@@ -271,15 +273,17 @@ export class SecurityRepository {
       const params = pressure.user ? [timestamp, key.ownerUserId] : [timestamp];
       const expiredReplies = `SELECT rowid FROM idempotency_records
         WHERE draft_retained_bytes IS NOT NULL AND expires_at<=? ${ownerFilter}`;
+      const reason = pressure.user ? "account" : "server";
+      const quotaError = (retryable: boolean) =>
+        new DraftReplyQuotaError(replyBytes, retryable, {
+          ...this.draftReplyStorageUsage(key.ownerUserId),
+          reason,
+        });
       if (batches === draftReplyCleanupMaxBatches) {
         const remaining = this.db
           .prepare(`${expiredReplies} LIMIT 1`)
           .get(...params);
-        return new DraftReplyQuotaError(
-          replyBytes,
-          remaining !== undefined,
-          this.draftReplyStorageUsage(key.ownerUserId),
-        );
+        return quotaError(remaining !== undefined);
       }
       const deleted = this.db
         .prepare(
@@ -288,12 +292,7 @@ export class SecurityRepository {
           )`,
         )
         .run(...params, draftReplyCleanupBatch);
-      if (deleted.changes === 0)
-        return new DraftReplyQuotaError(
-          replyBytes,
-          false,
-          this.draftReplyStorageUsage(key.ownerUserId),
-        );
+      if (deleted.changes === 0) return quotaError(false);
       batches += 1;
       pressure = this.draftReplyPressure(key, timestamp, replyBytes);
     }

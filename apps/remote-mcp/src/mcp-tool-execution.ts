@@ -53,7 +53,7 @@ export async function execute(
   renders: RemoteRenderService,
   limit: number,
   action: () => Promise<Record<string, unknown>>,
-  options?: { sourceResourceLinks: boolean },
+  options?: { sourceResourceLinks?: boolean; storageDiagnostics?: "v2" | undefined },
 ): Promise<CallToolResult> {
   try {
     renders.enforceRateLimit(identity.userId, operation, limit);
@@ -70,7 +70,7 @@ export async function execute(
       ),
     };
   } catch (error) {
-    return toolFailure(operation, identity, renders, error);
+    return toolFailure(operation, identity, renders, error, options?.storageDiagnostics === "v2");
   }
 }
 
@@ -130,6 +130,7 @@ function toolFailure(
   identity: LocalizedMcpIdentity,
   renders: RemoteRenderService,
   error: unknown,
+  extendedStorageDiagnostics = false,
 ) {
   const safe = safeError(error),
     message =
@@ -138,12 +139,15 @@ function toolFailure(
         : attachmentErrorMessages.get(safe.code),
     details = error instanceof AppError ? error.details : undefined,
     quota = localizedStorageQuotaDetails(error, identity.locale),
+    structuredQuota = extendedStorageDiagnostics
+      ? quota
+      : localizedStorageQuotaDetails(error, identity.locale, false),
     structuredError = {
       ...safe,
       ...(message ? { message: mcpText(identity.locale, message) } : {}),
       ...(quota && { message: localizedDiagnostic(safe.message, identity.locale) }),
-      ...(quota?.storageQuota && { details: { storageQuota: quota.storageQuota } }),
-      ...(quota?.draftReplyQuota && { details: { draftReplyQuota: quota.draftReplyQuota } }),
+      ...(structuredQuota?.storageQuota && { details: { storageQuota: structuredQuota.storageQuota } }),
+      ...(structuredQuota?.draftReplyQuota && { details: { draftReplyQuota: structuredQuota.draftReplyQuota } }),
       ...(typeof details?.retryAfterSeconds === "number"
         ? { retryAfterSeconds: details.retryAfterSeconds }
         : {}),

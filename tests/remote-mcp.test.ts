@@ -88,6 +88,11 @@ import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollme
 import yazl from "yazl";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 import {
+  draftReplyPressureFixture,
+  expectAdvertisedStorageOutput,
+  expectLegacyStorageOutput,
+} from "./helpers/storage-diagnostics.js";
+import {
   assertCompleteWireCatalog,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from "../apps/remote-mcp/testing/catalog.js";
@@ -2273,6 +2278,49 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
+  it("reports account and server Draft reply pressure through the Remote MCP tool", async () => {
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const identity = { userId: "user_test", scopes: ["mcp:read", "mcp:render"] as const };
+    const { id: projectId } = f.renders.createProject(identity, "Draft pressure");
+    const pressure = draftReplyPressureFixture(f.database);
+    let id = 0;
+    const call = (name: string, args: Record<string, unknown> = {}) =>
+      callTool(f.app, token, ++id, name, { projectId, ...args });
+    const editTool = "apply_project_changes";
+    try {
+      const { result: catalogue } = await mcpRequest(f.app, token, {
+        jsonrpc: "2.0", id: ++id, method: "tools/list",
+      });
+      expect((await call("open_project_draft")).result.structuredContent).toMatchObject({ success: true });
+      const edit = { files: [], version: 1, idempotencyKey: "remote-draft-first-edit" };
+      expect((await call(editTool, edit)).result.structuredContent).toMatchObject({ success: true });
+      for (const { status, code, reason, quotaBytes } of [
+        { status: 429, code: "DRAFT_REPLY_STORAGE_QUOTA", reason: "account", quotaBytes: 4_096 },
+        { status: 503, code: "DRAFT_REPLY_STORAGE_RETRY", reason: "server", quotaBytes: 16_384 },
+      ]) {
+        if (status === 503) pressure.fillServerQuota();
+        const next = { ...edit, version: 2, idempotencyKey: "remote-draft-next-edit" };
+        const legacy = await call(editTool, next);
+        expect(legacy.result).toMatchObject({ isError: true, structuredContent: { error: { code, status } } });
+        expect(legacy.result.structuredContent).not.toHaveProperty("error.details");
+        expectLegacyStorageOutput(editTool, legacy.result.structuredContent);
+        const extended = await call(editTool, { ...next, storageDiagnostics: "v2" });
+        expect(extended.result).toMatchObject({ isError: true, structuredContent: { error: { code, status } } });
+        expect(extended.result.structuredContent).toHaveProperty("error.details", {
+          draftReplyQuota: { usedBytes: 4_096, quotaBytes, reason },
+        });
+        expect(contentText(extended)).toContain(reason === "account"
+          ? "Your account's Draft reply limit blocked this request."
+          : "The server-wide Draft reply limit blocked this request.");
+        expectAdvertisedStorageOutput(catalogue, editTool, extended.result.structuredContent);
+        expectLegacyStorageOutput(editTool, extended.result.structuredContent, false);
+      }
+    } finally {
+      pressure.restore();
+    }
+  });
+
   it("keeps document conditions versioned and invalidates changed cleanup plans", async () => {
     const f = await createFixture(),
       token = issueAccessToken(f.oauth);
@@ -2381,11 +2429,21 @@ describe("Remote MCP HTTP server", () => {
       projectId,
       first.id,
     );
-    const storage = await call(16, "get_project_storage_usage", {});
+    const manifest = JSON.stringify({ "章.tex": "hash" });
+    const metadataBytes = Buffer.byteLength(manifest);
+    f.database.raw.prepare("UPDATE jobs SET input_file_hashes_json=? WHERE id=?")
+      .run(manifest, retained.id);
+    const legacyStorage = await call(16, "get_project_storage_usage", {});
+    expectLegacyStorageOutput("get_project_storage_usage", legacyStorage.result.structuredContent);
+    const storage = await call(17, "get_project_storage_usage", { storageDiagnostics: "v2" });
+    const { result: catalogue } = await mcpRequest(f.app, token, {
+      jsonrpc: "2.0", id: 18, method: "tools/list",
+    });
+    expectAdvertisedStorageOutput(catalogue, "get_project_storage_usage", storage.result.structuredContent);
     expect(storage.result.structuredContent).toMatchObject({
       result: {
         project: {
-          jobMetadataBytes: 0,
+          jobMetadataBytes: metadataBytes,
           sourceAttribution: expect.arrayContaining([
             expect.objectContaining({
               sourceId: first.sourceId,
@@ -2394,13 +2452,13 @@ describe("Remote MCP HTTP server", () => {
           ]) as unknown,
         },
         user: {
-          jobMetadataBytes: 0,
+          jobMetadataBytes: metadataBytes,
           draftReplyQuota: { usedBytes: 0, quotaBytes: 32 * 1024 ** 2 },
           quotaUsedBytes: f.database.jobs.storageUsageForUser(identity.userId),
         },
       },
     });
-    expect(contentText(storage)).toContain("Recorded Job input metadata uses 0 bytes");
+    expect(contentText(storage)).toContain(`Recorded Job input metadata uses ${metadataBytes} bytes`);
     expect(contentText(storage)).toContain("Retained Draft replies use 0 of 33554432 bytes");
     f.database.raw.prepare("UPDATE jobs SET status='expired' WHERE id=?").run(retained.id);
     const retainedPlan = await call(9, "plan_project_revision_cleanup", selection);

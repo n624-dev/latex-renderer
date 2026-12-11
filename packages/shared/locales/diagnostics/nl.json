@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Taakstatus en metadata van artefacten bekijken",
   "レンダリングの作成・確認・中止・削除": "Rendertaken aanmaken, bekijken, annuleren en verwijderen",
   "レンダリングジョブの作成": "Rendertaken aanmaken",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Als u deze verbinding toestaat, kan deze alleen uw eigen invoerbestanden en conversies bewerken."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Als u deze verbinding toestaat, kan deze alleen uw eigen invoerbestanden en conversies bewerken.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "Voor dit verzoek is {requestedBytes} byte extra nodig. Van het quotum van {maximum} byte is {used} byte in gebruik. Zichtbaar gebruik in bytes: bronarchieven {sourceBytes}, taakresultaten {outputBytes}, invoer van oudere taken {legacyJobSourceBytes}, reserveringen voor taakresultaten {reservedOutputBytes}, reserveringen voor voorvertoningen {previewReservationBytes}, cache van concepten {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Gebruik dat alleen meetelt voor het quotum, in bytes: bewaarde metadata van taakinvoer {retainedJobMetadataBytes}, overig intern gebruik {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "De limiet voor conceptantwoorden van uw account heeft dit verzoek geblokkeerd. Verlopen antwoorden worden automatisch verwijderd.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "De serverbrede limiet voor conceptantwoorden heeft dit verzoek geblokkeerd. Verlopen antwoorden worden automatisch verwijderd."
 }

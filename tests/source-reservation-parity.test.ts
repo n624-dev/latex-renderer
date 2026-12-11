@@ -10,8 +10,10 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { TicketService } from "@latex-renderer/ticket";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
+import { storageDiagnosticsPreference } from "../packages/contracts/src/index.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
+import { responseContract } from "./helpers/openapi-response.js";
 
 const databases: RendererDatabase[] = [];
 const temporary: string[] = [];
@@ -154,7 +156,7 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
   });
   const http = holdTicketIssue(tickets);
   const web = holdTicketIssue(peer.tickets);
-  const httpRequest = send("http");
+  const httpRequest = send("http", undefined, storageDiagnosticsPreference);
   const webRequest = peer.send("web");
   let responses: Response[];
   try {
@@ -171,6 +173,16 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
     web.release();
     responses = await Promise.all([httpRequest, webRequest]);
   }
+  const checkGateway = responseContract("gateway");
+  const operation = "POST /api/v1/source-tickets";
+  const httpResponse = responses[0];
+  if (!httpResponse) throw new Error("Missing HTTP response");
+  await checkGateway(operation, httpResponse, 429);
+  const legacyResponse = await send("http");
+  const legacy = await checkGateway(operation, legacyResponse, 429);
+  expect(legacy).toHaveProperty("error.details.storageQuota.visible.sourceBytes", 12);
+  expect(legacy).not.toHaveProperty("error.details.storageQuota.visible.jobMetadataBytes");
+  expect(legacy).not.toHaveProperty("error.details.storageQuota.quotaOnly");
   for (const response of responses) {
     expect(response.status).toBe(429);
     await expect(response.json()).resolves.toMatchObject({
@@ -534,13 +546,14 @@ function connect(
   );
   const beginRemote = ({ size, sha256 } = input) =>
     remote.beginSourceUpload(remoteIdentity, size, sha256);
-  const send = (surface: "http" | "web", language?: string) => {
+  const send = (surface: "http" | "web", language?: string, prefer?: string) => {
     const options = {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Idempotency-Key": idempotencyKey,
         ...(language ? { "Accept-Language": language } : {}),
+        ...(prefer ? { Prefer: prefer } : {}),
       },
     };
     return surface === "http"

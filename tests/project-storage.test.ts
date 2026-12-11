@@ -372,6 +372,10 @@ it("separates artifact and reservation bytes while preserving account quota acco
 
   const visibleMetadataBytes = 4 * manifestBytes + pathBytes;
   const enforcedMetadataBytes = 6 * manifestBytes + 3 * pathBytes;
+  const quotaOnly = {
+    retainedJobMetadataBytes: 2 * manifestBytes + 2 * pathBytes,
+    otherInternalBytes: 9,
+  };
   const enforced = db.jobs.storageBreakdownForUser(actor.userId);
   const chargedJobBytes =
     enforced.outputBytes + enforced.reservedOutputBytes +
@@ -391,6 +395,7 @@ it("separates artifact and reservation bytes while preserving account quota acco
       code: "USER_STORAGE_QUOTA",
       details: expect.objectContaining({
         used: chargedBytes,
+        quotaOnly,
         visible: expect.objectContaining({ jobMetadataBytes: visibleMetadataBytes }) as unknown,
       }) as unknown,
     }),
@@ -414,6 +419,7 @@ it("separates artifact and reservation bytes while preserving account quota acco
     draftCacheBytes: 6,
     totalBytes: 97 + visibleMetadataBytes,
     quotaUsedBytes: chargedBytes,
+    quotaOnly,
     quotaBytes: chargedBytes,
     draftReplyQuota: {
       usedBytes: 4096 + 512 + Buffer.byteLength(replyJson),
@@ -426,6 +432,8 @@ it("separates artifact and reservation bytes while preserving account quota acco
     visible.legacyJobSourceBytes + visible.jobMetadataBytes +
     visible.previewReservationBytes + visible.draftCacheBytes,
   ).toBe(visible.totalBytes);
+  expect(visible.totalBytes + visible.quotaOnly.retainedJobMetadataBytes +
+    visible.quotaOnly.otherInternalBytes).toBe(visible.quotaUsedBytes);
 });
 
 it("invalidates a cleanup plan when a retaining revision changes without changing the count", () => {

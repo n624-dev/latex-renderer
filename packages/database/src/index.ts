@@ -178,6 +178,19 @@ export class RendererDatabase {
     return readCleanupBacklog(this.raw, retentionHours);
   }
 
+  readSnapshot<T>(operation: () => T): T {
+    if (this.raw.isTransaction) return operation();
+    this.raw.exec("BEGIN");
+    try {
+      const result = operation();
+      this.raw.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.raw.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   transaction<T>(operation: () => T): T {
     this.raw.exec("BEGIN IMMEDIATE");
     this.inTransaction = true;

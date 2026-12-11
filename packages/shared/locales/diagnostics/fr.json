@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Consulter l’état des tâches et les métadonnées des artefacts",
   "レンダリングの作成・確認・中止・削除": "Créer, consulter, annuler et supprimer des rendus",
   "レンダリングジョブの作成": "Créer des tâches de rendu",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Si vous autorisez cette connexion, elle ne pourra agir que sur vos propres fichiers d’entrée et conversions."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Si vous autorisez cette connexion, elle ne pourra agir que sur vos propres fichiers d’entrée et conversions.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "La requête nécessite {requestedBytes} octets supplémentaires. Le quota est utilisé à hauteur de {used} sur {maximum} octets. Utilisation visible en octets : archives sources {sourceBytes}, résultats de tâches {outputBytes}, anciennes entrées de tâches {legacyJobSourceBytes}, réservations pour résultats {reservedOutputBytes}, réservations pour aperçus {previewReservationBytes}, cache des brouillons {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Utilisation comptabilisée uniquement dans le quota, en octets : métadonnées d’entrée de tâches conservées {retainedJobMetadataBytes}, autre utilisation interne {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "La limite de réponses de brouillons de votre compte a bloqué cette demande. Les réponses expirées sont supprimées automatiquement.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "La limite de réponses de brouillons de l’ensemble du serveur a bloqué cette demande. Les réponses expirées sont supprimées automatiquement."
 }

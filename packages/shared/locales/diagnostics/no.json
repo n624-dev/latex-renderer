@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Inspisere jobbstatus og metadata for artefakter",
   "レンダリングの作成・確認・中止・削除": "Opprette, inspisere, avbryte og slette gjengivelser",
   "レンダリングジョブの作成": "Opprette gjengivelsesjobber",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Hvis du tillater denne tilkoblingen, kan den bare arbeide med inndatafiler og konverteringer du eier."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Hvis du tillater denne tilkoblingen, kan den bare arbeide med inndatafiler og konverteringer du eier.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "Forespørselen trenger {requestedBytes} byte ekstra. {used} av {maximum} byte av kvoten er i bruk. Synlig bruk i byte: kildearkiver {sourceBytes}, jobbresultater {outputBytes}, eldre jobbinndata {legacyJobSourceBytes}, reservasjoner for jobbresultater {reservedOutputBytes}, reservasjoner for forhåndsvisning {previewReservationBytes}, hurtiglager for utkast {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Bruk som bare teller mot kvoten, i byte: beholdte metadata for jobbinndata {retainedJobMetadataBytes}, annen intern bruk {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Kontoens grense for utkastssvar blokkerte forespørselen. Utløpte svar fjernes automatisk.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Serverens felles grense for utkastssvar blokkerte forespørselen. Utløpte svar fjernes automatisk."
 }

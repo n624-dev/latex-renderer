@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Просматривать состояние заданий и метаданные артефактов",
   "レンダリングの作成・確認・中止・削除": "Создавать, просматривать, отменять и удалять задания рендеринга",
   "レンダリングジョブの作成": "Создавать задания рендеринга",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Если разрешить это подключение, оно сможет работать только с принадлежащими вам входными файлами и преобразованиями."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Если разрешить это подключение, оно сможет работать только с принадлежащими вам входными файлами и преобразованиями.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "Для запроса нужно ещё {requestedBytes} байт. Использовано {used} из {maximum} байт квоты. Видимое использование в байтах: архивы исходников {sourceBytes}, результаты заданий {outputBytes}, входные данные старых заданий {legacyJobSourceBytes}, резервы для результатов {reservedOutputBytes}, резервы для предпросмотров {previewReservationBytes}, кэш черновиков {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Использование, учитываемое только в квоте, в байтах: сохранённые метаданные входных файлов заданий {retainedJobMetadataBytes}, прочее внутреннее использование {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Запрос заблокирован лимитом ответов для черновиков вашей учётной записи. Ответы с истёкшим сроком хранения удаляются автоматически.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Запрос заблокирован общим для сервера лимитом ответов для черновиков. Ответы с истёкшим сроком хранения удаляются автоматически."
 }

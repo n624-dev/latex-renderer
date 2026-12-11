@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Auftragsstatus und Artefaktmetadaten einsehen",
   "レンダリングの作成・確認・中止・削除": "Renderaufträge erstellen, prüfen, abbrechen und löschen",
   "レンダリングジョブの作成": "Renderaufträge erstellen",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Wenn Sie diese Verbindung zulassen, kann sie ausschließlich auf Ihre eigenen Eingabedateien und Konvertierungen zugreifen und die erlaubten Aktionen ausführen."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Wenn Sie diese Verbindung zulassen, kann sie ausschließlich auf Ihre eigenen Eingabedateien und Konvertierungen zugreifen und die erlaubten Aktionen ausführen.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "Die Anfrage benötigt weitere {requestedBytes} Bytes. Das Kontingent ist mit {used} von {maximum} Bytes belegt. Sichtbare Belegung in Bytes: Quellarchive {sourceBytes}, Auftragsergebnisse {outputBytes}, ältere Auftragseingaben {legacyJobSourceBytes}, Reservierungen für Auftragsergebnisse {reservedOutputBytes}, Vorschaureservierungen {previewReservationBytes}, Entwurfs-Cache {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Nur für das Kontingent berücksichtigte Bytes: aufbewahrte Metadaten zu Auftragseingaben {retainedJobMetadataBytes}, sonstige interne Belegung {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Das Limit für Entwurfsantworten Ihres Kontos hat diese Anfrage blockiert. Abgelaufene Antworten werden automatisch entfernt.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Das serverweite Limit für Entwurfsantworten hat diese Anfrage blockiert. Abgelaufene Antworten werden automatisch entfernt."
 }

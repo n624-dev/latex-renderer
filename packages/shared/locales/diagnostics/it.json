@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Consulta lo stato del processo e i metadati degli artefatti",
   "レンダリングの作成・確認・中止・削除": "Crea, consulta, annulla ed elimina rendering",
   "レンダリングジョブの作成": "Crea processi di rendering",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Se autorizzi questa connessione, potrà operare solo sui file di input e sulle conversioni di tua proprietà."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Se autorizzi questa connessione, potrà operare solo sui file di input e sulle conversioni di tua proprietà.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "La richiesta richiede altri {requestedBytes} byte. Sono in uso {used} dei {maximum} byte della quota. Uso visibile in byte: archivi sorgente {sourceBytes}, risultati dei processi {outputBytes}, input dei processi precedenti {legacyJobSourceBytes}, riserve per i risultati {reservedOutputBytes}, riserve per le anteprime {previewReservationBytes}, cache delle bozze {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Uso conteggiato solo nella quota, in byte: metadati degli input dei processi conservati {retainedJobMetadataBytes}, altro uso interno {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Il limite di risposte delle bozze del tuo account ha bloccato la richiesta. Le risposte scadute vengono eliminate automaticamente.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Il limite di risposte delle bozze dell’intero server ha bloccato la richiesta. Le risposte scadute vengono eliminate automaticamente."
 }

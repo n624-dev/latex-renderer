@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Consultar o estado da tarefa e os metadados dos artefactos",
   "レンダリングの作成・確認・中止・削除": "Criar, consultar, cancelar e eliminar renderizações",
   "レンダリングジョブの作成": "Criar tarefas de renderização",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Se autorizar esta ligação, só poderá operar sobre ficheiros de entrada e conversões que lhe pertençam."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Se autorizar esta ligação, só poderá operar sobre ficheiros de entrada e conversões que lhe pertençam.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "O pedido precisa de mais {requestedBytes} bytes. Estão em uso {used} de {maximum} bytes da quota. Utilização visível em bytes: arquivos de origem {sourceBytes}, resultados de tarefas {outputBytes}, entradas de tarefas antigas {legacyJobSourceBytes}, reservas para resultados {reservedOutputBytes}, reservas para pré-visualizações {previewReservationBytes}, cache de rascunhos {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Uso contabilizado apenas na quota, em bytes: metadados de entradas de trabalhos retidos {retainedJobMetadataBytes}, outro uso interno {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "O limite de respostas de rascunho da sua conta bloqueou este pedido. As respostas expiradas são removidas automaticamente.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "O limite de respostas de rascunho de todo o servidor bloqueou este pedido. As respostas expiradas são removidas automaticamente."
 }

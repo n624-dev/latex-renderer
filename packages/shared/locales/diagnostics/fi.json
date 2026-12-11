@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "Tarkastele työn tilaa ja tulostiedostojen metatietoja",
   "レンダリングの作成・確認・中止・削除": "Luo, tarkastele, peru ja poista renderöintejä",
   "レンダリングジョブの作成": "Luo renderöintitöitä",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Jos sallit yhteyden, se voi käsitellä vain omistamiasi syötetiedostoja ja muunnoksia."
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "Jos sallit yhteyden, se voi käsitellä vain omistamiasi syötetiedostoja ja muunnoksia.",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "Pyyntö tarvitsee {requestedBytes} tavua lisää. Kiintiöstä on käytössä {used}/{maximum} tavua. Näkyvä käyttö tavuina: lähdearkistot {sourceBytes}, töiden tulokset {outputBytes}, vanhojen töiden syötteet {legacyJobSourceBytes}, tulosvaraukset {reservedOutputBytes}, esikatseluvaraukset {previewReservationBytes}, luonnosten välimuisti {draftCacheBytes}.",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "Vain kiintiöön laskettava käyttö tavuina: säilytetyt työn syötteen metatiedot {retainedJobMetadataBytes}, muu sisäinen käyttö {otherInternalBytes}.",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Tilisi luonnosvastausten raja esti pyynnön. Vanhentuneet vastaukset poistetaan automaattisesti.",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "Palvelimen yhteinen luonnosvastausten raja esti pyynnön. Vanhentuneet vastaukset poistetaan automaattisesti."
 }

@@ -9,7 +9,7 @@ import {
   sourceReferenceKindsSql,
   sourceReferenceSetsSql,
 } from "./source-lifecycle.js";
-import { userJobSql } from "./user-visible.js";
+import { projectLinkedJobIdsSql, userJobSql } from "./user-visible.js";
 
 // Keep the reference list within the gateway's JSON response budget.
 const MAX_SOURCE_REFERENCES = 1_000;
@@ -29,17 +29,16 @@ export class ProjectStorage {
   constructor(private readonly db: RendererDatabase) {}
 
   usage(actor: ProjectActor, projectId: string, defaultMaxBytes: number) {
+    return this.db.readSnapshot(() => this.readUsage(actor, projectId, defaultMaxBytes));
+  }
+
+  private readUsage(actor: ProjectActor, projectId: string, defaultMaxBytes: number) {
     this.assertOwned(actor, projectId);
     const references = this.db.raw
       .prepare(
         `WITH project_jobs AS (
-      SELECT j.id,j.source_id,j.status,j.lease_owner,j.source_retention_hours FROM jobs j
-      JOIN (
-        SELECT id FROM jobs WHERE project_revision_id IN (
-          SELECT id FROM project_revisions WHERE project_id=:projectId
-        )
-        UNION SELECT job_id FROM job_draft_inputs WHERE project_id=:projectId
-      ) linked ON linked.id=j.id
+      SELECT j.id,j.source_id,j.status,j.lease_owner,j.source_retention_hours
+      FROM (${projectLinkedJobIdsSql}) linked CROSS JOIN jobs j ON j.id=linked.id
       WHERE j.user_id=:userId AND ${userJobSql("j")}
     ), refs(id) AS (
       SELECT source_id FROM project_revisions WHERE project_id=:projectId
@@ -119,6 +118,8 @@ export class ProjectStorage {
         });
       else source.jobs.push({ jobId: ref.referenceId, kind: ref.kind });
     }
+    const enforced = this.db.jobs.storageBreakdownForUser(actor.userId);
+    const { visible, quotaOnly } = this.db.jobs.describeStorageQuota(actor.userId, enforced);
     return {
       projectId,
       measuredAt: nowIso(),
@@ -130,9 +131,10 @@ export class ProjectStorage {
         ...this.db.jobs.storageBreakdownForProject(actor.userId, projectId),
       },
       user: {
-        ...this.db.jobs.storageBreakdownForUser(actor.userId, true),
+        ...visible,
         sourceTreeBytes: null,
-        quotaUsedBytes: this.db.jobs.storageUsageForUser(actor.userId),
+        quotaUsedBytes: enforced.totalBytes,
+        quotaOnly,
         quotaBytes: this.db.settings.value(
           "max_user_storage_bytes",
           defaultMaxBytes,

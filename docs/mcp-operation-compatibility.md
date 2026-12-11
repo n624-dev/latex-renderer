@@ -7,6 +7,12 @@
 - **直接Remote MCP** はRendererのOAuthを使います。**公開MCP** はゲートウェイと選択したRendererの両方の認可に従います。公開MCPからRendererに接続するHTTPS方式と外向きエージェント方式は同じカタログを使います。
 - 公開MCPのカタログには、`create_render` の入力元や `create_source` のファイル内容の指定方法など、実行時に検証する引数の制約が含まれます。`get_profile` は引数を受け取りません。
 
+## 保存容量の応答形式
+
+`get_project_storage_usage` と `apply_project_changes` は、ツール一覧に `storageDiagnostics` がある場合、引数に `"storageDiagnostics": "v2"` を指定できます。HTTP APIでは `Prefer: storage-diagnostics-v2` を送ります。指定を省略すると、v1.7.4の応答形式が返ります。更新前のHTTPサーバーからは、指定しても従来の応答形式が返ります。
+
+拡張応答の `user.totalBytes` に `user.quotaOnly` の保持中のジョブ入力メタデータとその他の内部使用量を足すと、判定に使われる `user.quotaUsedBytes` になります。下書き応答の保存上限に達した場合は、`draftReplyQuota.reason` が `account`（アカウントの上限）または `server`（サーバー全体の上限）を示します。バイト数は自分のアカウントの使用量と上限です。
+
 ## 接続・ガイド・環境
 
 | ツール                        | 操作                                   | Local MCP | 直接Remote MCP | 公開MCP | 権限・補足                                                              |

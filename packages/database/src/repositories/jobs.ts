@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { userJobSql } from "../user-visible.js";
+import { projectLinkedJobIdsSql, userJobSql } from "../user-visible.js";
 import { readySourceSql } from "../source-lifecycle.js";
 import { jobCredentialId } from "../job-credentials.js";
 import { jobIsFinalSql } from "../artifact-availability.js";
@@ -440,11 +440,7 @@ export class JobsRepository {
       jobMetadataBytes,
     } = this.storageBreakdownForJobs(
       userId,
-      `AND ${userJobSql("j")} AND j.status NOT IN ('deleted','expired')
-         AND (j.project_revision_id IN (SELECT id FROM project_revisions WHERE project_id=?)
-           OR j.id IN (SELECT job_id FROM job_draft_inputs WHERE project_id=?))`,
-      "1",
-      projectId,
+      true,
       projectId,
     );
     return { outputBytes, reservedOutputBytes, previewReservationBytes, jobMetadataBytes };
@@ -458,13 +454,8 @@ export class JobsRepository {
         )
         .get(id) as { bytes: number }
     ).bytes;
-    const scope = visibleOnly ? `AND ${userJobSql("j")}` : "";
     // Retained metadata for deleted and expired Jobs still counts toward quota.
-    const jobs = this.storageBreakdownForJobs(
-      id,
-      scope,
-      visibleOnly ? "j.status NOT IN ('deleted','expired')" : "1",
-    );
+    const { retainedJobMetadataBytes, ...jobs } = this.storageBreakdownForJobs(id, visibleOnly);
     const jobBytes =
       jobs.outputBytes +
       jobs.reservedOutputBytes +
@@ -488,6 +479,7 @@ export class JobsRepository {
       ...jobs,
       sourceTreeBytes: trees.bytes,
       draftCacheBytes: draftWork.bytes,
+      retainedJobMetadataBytes,
       totalBytes:
         sourceBytes +
         jobBytes +
@@ -497,40 +489,75 @@ export class JobsRepository {
     };
   }
 
+  // Callers read both breakdowns inside the same transaction.
+  describeStorageQuota(userId: string, enforced: ReturnType<JobsRepository["storageBreakdownForUser"]>) {
+    const { retainedJobMetadataBytes: visibleRetainedBytes, ...visible } =
+      this.storageBreakdownForUser(userId, true);
+    const retainedJobMetadataBytes = enforced.retainedJobMetadataBytes - visibleRetainedBytes;
+    return {
+      visible,
+      quotaOnly: {
+        retainedJobMetadataBytes,
+        otherInternalBytes: enforced.totalBytes - visible.totalBytes - retainedJobMetadataBytes,
+      },
+    };
+  }
+
   private storageBreakdownForJobs(
     userId: string,
-    scopeSql: string,
-    metadataCondition: string,
-    ...scopeParams: string[]
+    visibleOnly: boolean,
+    projectId?: string,
   ) {
+    const forProject = projectId !== undefined;
+    const closed = "j.status IN ('deleted','expired')";
+    const metadataCondition = visibleOnly ? `NOT (${closed})` : "1";
+    // For a Project, build the small union via the revision and Draft indexes
+    // and probe artifacts and previews by Job ID.
+    const jobsFrom = forProject
+      ? "linked_jobs linked CROSS JOIN jobs j ON j.id=linked.id"
+      : "jobs j";
+    const join = forProject ? "CROSS JOIN" : "JOIN";
+    const linkedJobs = forProject
+      ? `linked_jobs AS MATERIALIZED (${projectLinkedJobIdsSql}),`
+      : "";
     return this.db
       .prepare(
-        `WITH job_usage AS (
+        `WITH ${linkedJobs} job_rows AS NOT MATERIALIZED (
+        SELECT j.id,j.status,j.output_size,j.reserved_output_bytes,j.source_id,
+          j.source_size,j.input_file_hashes_json
+        FROM ${jobsFrom} WHERE j.user_id=:userId
+          ${visibleOnly ? `AND ${userJobSql("j")}` : ""}
+          ${forProject ? `AND NOT (${closed})` : ""}
+      ), job_usage AS (
         SELECT COALESCE(SUM(CASE WHEN j.status!='deleted' THEN j.output_size END),0) AS outputBytes,
         COALESCE(SUM(CASE WHEN j.status IN (${ACTIVE})
           THEN MAX(j.reserved_output_bytes-COALESCE(j.output_size,0),0) ELSE 0 END),0) AS reservedOutputBytes,
         COALESCE(SUM(CASE WHEN j.status!='deleted' AND j.source_id IS NULL THEN j.source_size END),0) AS legacyJobSourceBytes,
-        COALESCE(SUM(CASE WHEN ${metadataCondition} THEN octet_length(j.input_file_hashes_json) END),0) AS inputFileHashesBytes
-        FROM jobs j WHERE j.user_id=? ${scopeSql}
+        COALESCE(SUM(CASE WHEN ${metadataCondition} THEN octet_length(j.input_file_hashes_json) END),0) AS inputFileHashesBytes,
+        COALESCE(SUM(CASE WHEN ${metadataCondition} AND ${closed} THEN octet_length(j.input_file_hashes_json) END),0) AS retainedManifestBytes
+        FROM job_rows j
       ), preview_usage AS (
         SELECT COALESCE(SUM(p.reserved_bytes),0) AS previewReservationBytes
-        FROM job_preview_requests p JOIN jobs j ON j.id=p.job_id
-        WHERE j.user_id=? AND p.status='running' ${scopeSql}
+        FROM job_rows j ${join} job_preview_requests p ON p.job_id=j.id
+        WHERE p.status='running'
       ), source_map_usage AS (
-        SELECT COALESCE(SUM(octet_length(m.paths_json)),0) AS sourceMapPathsBytes
-        FROM jobs j JOIN artifacts a ON a.job_id=j.id
-        JOIN pdf_source_maps m ON m.artifact_id=a.id
-        WHERE j.user_id=? AND ${metadataCondition} ${scopeSql}
+        SELECT COALESCE(SUM(octet_length(m.paths_json)),0) AS sourceMapPathsBytes,
+          COALESCE(SUM(CASE WHEN ${closed} THEN octet_length(m.paths_json) END),0) AS retainedSourceMapBytes
+        FROM job_rows j ${join} artifacts a ON a.job_id=j.id
+        ${join} pdf_source_maps m ON m.artifact_id=a.id
+        WHERE ${metadataCondition}
       )
       SELECT outputBytes,reservedOutputBytes,legacyJobSourceBytes,previewReservationBytes,
-        inputFileHashesBytes+sourceMapPathsBytes AS jobMetadataBytes
+        inputFileHashesBytes+sourceMapPathsBytes AS jobMetadataBytes,
+        retainedManifestBytes+retainedSourceMapBytes AS retainedJobMetadataBytes
       FROM job_usage CROSS JOIN preview_usage CROSS JOIN source_map_usage`,
       )
-      .get(userId, ...scopeParams, userId, ...scopeParams, userId, ...scopeParams) as {
+      .get(forProject ? { userId, projectId } : { userId }) as {
       outputBytes: number;
       reservedOutputBytes: number;
       legacyJobSourceBytes: number;
       jobMetadataBytes: number;
+      retainedJobMetadataBytes: number;
       previewReservationBytes: number;
     };
   }

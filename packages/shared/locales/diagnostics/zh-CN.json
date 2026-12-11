@@ -318,5 +318,9 @@
   "ジョブ状態と成果物メタデータの確認": "查看任务状态和产物元数据",
   "レンダリングの作成・確認・中止・削除": "创建、查看、取消和删除渲染任务",
   "レンダリングジョブの作成": "创建渲染任务",
-  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "授权后，此连接只能操作您拥有的输入文件和转换任务。"
+  "許可すると、この接続はあなたが所有する入力ファイルと変換だけを操作できます。": "授权后，此连接只能操作您拥有的输入文件和转换任务。",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "此请求还需要 {requestedBytes} 字节。配额为 {maximum} 字节，已使用 {used} 字节。可见用量（字节）：源文件归档 {sourceBytes}，作业产物 {outputBytes}，旧版作业输入 {legacyJobSourceBytes}，作业输出预留 {reservedOutputBytes}，预览预留 {previewReservationBytes}，草稿缓存 {draftCacheBytes}。",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "仅计入配额的用量（字节）：保留的作业输入元数据 {retainedJobMetadataBytes}，其他内部用量 {otherInternalBytes}。",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "你的账户已达到草稿回复存储限制，此请求被拒绝。过期回复会自动清理。",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "服务器已达到全局草稿回复存储限制，此请求被拒绝。过期回复会自动清理。"
 }

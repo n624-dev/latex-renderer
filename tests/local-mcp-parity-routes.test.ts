@@ -13,6 +13,7 @@ import {
   localMcpRenderManifestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpDocumentRequirementsPreference,
+  storageDiagnosticsPreference,
   type RenderApiScope,
 } from "../packages/contracts/src/index.js";
 import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
@@ -27,6 +28,9 @@ import { TicketService } from "@latex-renderer/ticket";
 import addFormats from "ajv-formats";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
+import { createLatexRendererMcpServer } from "../apps/mcp-server/src/server.js";
+import { RendererClient } from "../packages/api-client/src/index.js";
+import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import {
   gatewayRoute,
   proxyGatewayJson,
@@ -34,6 +38,12 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import legacyManifestSchema from "./fixtures/legacy-local-mcp-render-manifest.schema.json" with { type: "json" };
 import { responseContract } from "./helpers/openapi-response.js";
+import { connectLocalMcp } from "./helpers/local-mcp.js";
+import {
+  draftReplyPressureFixture,
+  expectAdvertisedStorageOutput,
+  expectLegacyStorageOutput,
+} from "./helpers/storage-diagnostics.js";
 
 const jobId = `job_${"1".repeat(32)}`;
 const secondJob = `job_${"2".repeat(32)}`;
@@ -222,6 +232,119 @@ async function fixture(withStorage = true) {
 }
 
 describe("Local MCP parity Internal API routes", () => {
+  it("negotiates storage diagnostics through the Local MCP tools and HTTP gateway", async () => {
+    const f = await fixture();
+    const owner = { type: "user", id: "user_local", userId: "user_local" };
+    const { id: projectId } = new ProjectOperations(f.database).create(owner, "Storage");
+    const projectPath = `/api/v1/projects/${projectId}`;
+    const storageOperation = "GET /api/v1/projects/{projectId}/storage-usage";
+    const manifest = JSON.stringify({ "章.tex": "hash" });
+
+    const gateway = (request: Request) => {
+      const route = gatewayRoute(new URL(request.url).pathname, request.method);
+      if (typeof route !== "object") throw new Error("Missing gateway route");
+      return proxyGatewayJson({
+        ...route,
+        request,
+        requestId: "storage-tests",
+        fetchUpstream: (url, init) => Promise.resolve(f.app.request(url, init)),
+      });
+    };
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) => {
+        const request = new Request(input, init);
+        // Node's HTTP transport supplies this header for a string body.
+        if (typeof init?.body === "string")
+          request.headers.set("Content-Length", String(Buffer.byteLength(init.body)));
+        return gateway(request);
+      });
+    const pressure = draftReplyPressureFixture(f.database);
+    const origin = "https://renderer.example.test";
+    const client = new RendererClient(origin, f.author.token);
+    const server = createLatexRendererMcpServer(
+      createMcpOperations({ clientFactory: () => Promise.resolve(client) }),
+      "test",
+    );
+    try {
+      const mcp = await connectLocalMcp(server);
+      const catalogue = await mcp("tools/list", {});
+      const call = (name: string, args: Record<string, unknown> = {}) =>
+        mcp("tools/call", { name, arguments: { projectId, ...args } }) as Promise<{
+          isError?: boolean;
+          structuredContent: unknown;
+        }>;
+      const edit = { files: [], idempotencyKey: "storage-first-edit", version: 1 };
+      const opened = await call("open_project_draft");
+      expect(opened, JSON.stringify(opened.structuredContent)).toMatchObject({
+        structuredContent: { success: true },
+      });
+      expect(await call("apply_project_changes", edit)).toMatchObject({ structuredContent: { success: true } });
+      const revisionId = `revision_${"a".repeat(32)}`;
+      f.database.projects.insertRevision({
+        id: revisionId,
+        projectId,
+        sourceId,
+        displayName: "Saved",
+        originalFilename: "source.zip",
+        entrypoint: "main.tex",
+        timestamp: new Date().toISOString(),
+      });
+      f.database.raw.prepare("UPDATE jobs SET project_revision_id=?,input_file_hashes_json=? WHERE id=?")
+        .run(revisionId, manifest, jobId);
+      const usageTool = "get_project_storage_usage";
+      for (const extended of [false, true]) {
+        const response = await gateway(new Request(origin + projectPath + "/storage-usage", {
+          headers: {
+            Authorization: `Bearer ${f.author.token}`,
+            ...(extended && { Prefer: storageDiagnosticsPreference }),
+          },
+        }));
+        const result = await gatewayResponse(storageOperation, response, 200);
+        const httpOutput = { success: true, operation: usageTool, result };
+        expectLegacyStorageOutput(usageTool, httpOutput, !extended);
+        const { structuredContent } = await call(usageTool, extended ? { storageDiagnostics: "v2" } : {});
+        expectAdvertisedStorageOutput(catalogue, usageTool, structuredContent);
+        expectLegacyStorageOutput(usageTool, structuredContent, !extended);
+        if (extended) {
+          expect(structuredContent).toMatchObject({
+            result: {
+              project: { jobMetadataBytes: Buffer.byteLength(manifest) },
+              user: { jobMetadataBytes: Buffer.byteLength(manifest), draftReplyQuota: { usedBytes: 4_096 } },
+            },
+          });
+        }
+      }
+
+      const editTool = "apply_project_changes";
+      for (const { status, code, reason, quotaBytes } of [
+        { status: 429, code: "DRAFT_REPLY_STORAGE_QUOTA", reason: "account", quotaBytes: 4_096 },
+        { status: 503, code: "DRAFT_REPLY_STORAGE_RETRY", reason: "server", quotaBytes: 16_384 },
+      ]) {
+        if (status === 503) pressure.fillServerQuota();
+        const next = { ...edit, version: 2, idempotencyKey: "storage-next-edit" };
+        const legacy = await call(editTool, next);
+        expect(legacy).toMatchObject({ isError: true, structuredContent: { error: { code, status } } });
+        expect(legacy.structuredContent).not.toHaveProperty("error.details");
+        expectLegacyStorageOutput(editTool, legacy.structuredContent);
+
+        const extended = await call(editTool, { ...next, storageDiagnostics: "v2" });
+        expect(extended).toMatchObject({
+          isError: true,
+          structuredContent: { error: { code, status } },
+        });
+        expect(extended.structuredContent).toHaveProperty("error.details", {
+          draftReplyQuota: { usedBytes: 4_096, quotaBytes, reason },
+        });
+        expectAdvertisedStorageOutput(catalogue, editTool, extended.structuredContent);
+        expectLegacyStorageOutput(editTool, extended.structuredContent, false);
+      }
+    } finally {
+      await server.close();
+      fetch.mockRestore();
+      pressure.restore();
+    }
+  });
+
   it("replays accepted Draft edits at capacity and reclaims expired replies after rollback", async () => {
     const f = await fixture();
     const owner = { type: "user", id: "user_local", userId: "user_local" };
@@ -231,7 +354,7 @@ describe("Local MCP parity Internal API routes", () => {
     );
     const path = `/projects/${project.id}/draft`;
     const post = (suffix: string, payload: object) =>
-      f.request(f.author.token, "POST", path + suffix, payload);
+      f.request(f.author.token, "POST", path + suffix, payload, storageDiagnosticsPreference);
     expect((await post("/open", {})).status).toBe(200);
 
     const limits = {
@@ -269,7 +392,7 @@ describe("Local MCP parity Internal API routes", () => {
           error: {
             code: "DRAFT_REPLY_STORAGE_QUOTA",
             details: {
-              draftReplyQuota: { usedBytes: 4_096, quotaBytes: limits.userBytes },
+              draftReplyQuota: { usedBytes: 4_096, quotaBytes: limits.userBytes, reason: "account" },
               storageUsage: "Retained Draft replies use 4096 of 4096 bytes in your Draft reply quota.",
             },
           },
@@ -317,7 +440,7 @@ describe("Local MCP parity Internal API routes", () => {
       expect(await result.json()).toMatchObject({
         error: {
           code: "DRAFT_REPLY_STORAGE_QUOTA",
-          details: { draftReplyQuota: { usedBytes: 0, quotaBytes: limits.userBytes } },
+          details: { draftReplyQuota: { usedBytes: 0, quotaBytes: limits.userBytes, reason: "account" } },
         },
       });
       expect(capacity).toHaveLastReturnedWith(true);

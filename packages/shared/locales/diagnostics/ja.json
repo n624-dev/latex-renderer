@@ -313,5 +313,9 @@
   "Web render ticket service is unavailable": "利用できません：Webレンダリングのチケットサービス",
   "ZIP body is required": "必須：ZIP形式のリクエスト本文",
   "autoUpdate is only available with the latest selector": "autoUpdate はセレクターが latest の場合のみ利用できます",
-  "state is invalid": "不正な値：state"
+  "state is invalid": "不正な値：state",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "このリクエストには追加で {requestedBytes} バイト必要です。保存容量の上限 {maximum} バイトのうち {used} バイトを使用しています。表示対象の内訳（バイト）: ソースアーカイブ {sourceBytes}、ジョブの成果物 {outputBytes}、旧形式のジョブ入力 {legacyJobSourceBytes}、ジョブ出力の予約 {reservedOutputBytes}、プレビューの予約 {previewReservationBytes}、下書きキャッシュ {draftCacheBytes}。",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "上限の判定にのみ含まれる使用量（バイト）: 保持中のジョブ入力メタデータ {retainedJobMetadataBytes}、その他の内部使用量 {otherInternalBytes}。",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "アカウントの下書き応答の保存上限により、このリクエストは拒否されました。有効期限が切れた応答は自動的に削除されます。",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "サーバー全体の下書き応答の保存上限により、このリクエストは拒否されました。有効期限が切れた応答は自動的に削除されます。"
 }

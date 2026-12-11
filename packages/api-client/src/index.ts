@@ -16,6 +16,7 @@ import {
   localMcpPdfComparisonDatesPreference,
   localMcpDocumentRequirementsPreference,
   localMcpCleanupRetentionPreference,
+  storageDiagnosticsPreference,
   projectPageSchema,
   projectDetailSchema,
   projectFinalVersionSchema,
@@ -385,10 +386,11 @@ export class RendererClient {
   ): Promise<unknown> {
     const route = rendererApiAuthoringRoutes[operation];
     let path: string = route.suffix;
-    let parameters = input;
+    const { storageDiagnostics, ...operationInput } = input;
+    let parameters = operationInput;
     if (route.resource !== "collection") {
       const idKey = route.resource === "project" ? "projectId" : "jobId";
-      const { [idKey]: id, ...resourceParameters } = input;
+      const { [idKey]: id, ...resourceParameters } = operationInput;
       const pattern =
         route.resource === "project"
           ? /^project_[a-f0-9]{32}$/
@@ -481,7 +483,8 @@ export class RendererClient {
       ...(hasBody ? { body: JSON.stringify(body) } : {}),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
-    const response = await request(evidence?.prefer);
+    const response = await request(evidence?.prefer ??
+      (storageDiagnostics === "v2" ? storageDiagnosticsPreference : undefined));
     const value = await authoringResponse(response, route.resource === "job");
     if (
       evidence && response.status === 200 &&

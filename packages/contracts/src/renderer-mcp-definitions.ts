@@ -36,6 +36,7 @@ import {
   jobStagesSchema,
   previewRecoverySchema,
   draftReplyQuotaUsageSchema,
+  quotaOnlyStorageSchema,
   storageQuotaDiagnosticSchema,
   renderApiScopes,
   sourceLimitsSchema,
@@ -424,17 +425,51 @@ const errorSchema = z
 const quotaToolDetailsSchema = z.object({
   storageQuota: storageQuotaDiagnosticSchema.shape.storageQuota
     .unwrap()
+    .omit({ quotaOnly: true })
     .extend({ visible: z.record(z.string(), z.int().nonnegative()) }),
 });
 const quotaErrorSchema = errorSchema.extend({
   details: quotaToolDetailsSchema.optional(),
 });
 const draftEditQuotaErrorSchema = errorSchema.extend({
-  details: quotaToolDetailsSchema
-    .partial()
-    .extend({ draftReplyQuota: draftReplyQuotaUsageSchema.optional() })
+  details: z.object({
+    storageQuota: quotaToolDetailsSchema.shape.storageQuota
+      .extend({ quotaOnly: quotaOnlyStorageSchema.optional() })
+      .optional(),
+    draftReplyQuota: storageQuotaDiagnosticSchema.shape.draftReplyQuota,
+  })
     .optional(),
 });
+
+const storageDiagnostics = z.literal("v2").optional();
+
+/** Preserve the v1.7.4 Project and account storage response. */
+export function legacyProjectStorageUsage<
+  P extends { jobMetadataBytes: number },
+  U extends {
+    jobMetadataBytes: number;
+    jobAndReservationBytes: number;
+    totalBytes: number;
+    quotaOnly: unknown;
+    draftReplyQuota: unknown;
+  },
+>(usage: { projectId: string; measuredAt: string; project: P; user: U; physicalBytes: null }) {
+  const project: Partial<P> = { ...usage.project };
+  const user: Partial<U> = { ...usage.user };
+  delete project.jobMetadataBytes;
+  delete user.jobMetadataBytes;
+  delete user.quotaOnly;
+  delete user.draftReplyQuota;
+  return {
+    ...usage,
+    project,
+    user: {
+      ...user,
+      jobAndReservationBytes: usage.user.jobAndReservationBytes - usage.user.jobMetadataBytes,
+      totalBytes: usage.user.totalBytes - usage.user.jobMetadataBytes,
+    },
+  };
+}
 // Avoid repeating the storage breakdown in the advertised schemas of tools
 // that cannot reserve bytes or create a new Source.
 const quotaAdmissionTools = new Set<string>([
@@ -2445,8 +2480,8 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("get_project_storage_usage"),
       title: "Get Project storage use",
       description:
-        "Read Project storage and account quotas, including retained Draft replies.",
-      inputSchema: z.object({ projectId }).strict(),
+        "Read Project and account storage. Set storageDiagnostics to v2 for the full breakdown.",
+      inputSchema: z.object({ projectId, storageDiagnostics }).strict(),
       outputSchema: operationOutput(
         "get_project_storage_usage",
         z
@@ -2504,6 +2539,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                 draftCacheBytes: bytes,
                 totalBytes: bytes.describe("Visible account usage."),
                 quotaUsedBytes: bytes.optional().describe("Enforced account usage."),
+                quotaOnly: quotaOnlyStorageSchema.optional(),
                 quotaBytes: bytes,
                 draftReplyQuota: draftReplyQuotaUsageSchema.optional(),
               })
@@ -2532,7 +2568,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("plan_project_revision_cleanup"),
       title: "Plan cleanup of selected saved revisions",
       description:
-        "Read retention reasons for the selected revisions and estimate the Source archive bytes that can become eligible for later cleanup. A change to the retaining Project, Draft, or Job references requires a fresh plan.",
+        "Estimate reclaimable Source bytes and check retention for selected revisions. Replan if Project, Draft or Job references change.",
       inputSchema: cleanupSelection,
       outputSchema: operationOutput(
         "plan_project_revision_cleanup",
@@ -2541,7 +2577,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
             projectId,
             planHash: cleanupHash,
             estimatedSourceBytes: bytes.describe(
-              "Logical archive bytes that would lose their last Project, Draft or Job reference. Reclamation follows the Source expiry and backup protection rules.",
+              "Bytes losing their last reference. Source expiry and backup protection still apply.",
             ),
             entries: z.array(
               z
@@ -2549,11 +2585,11 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                   revisionId,
                   sourceId,
                   reasons: z.array(z.string()).describe(
-                    "Empty means eligible for cleanup. latest marks the newest saved revision, adopted the selected version, protected an explicit setting, reviewed a PDF review, draft_origin the current Draft base, and linked_job Job history after artifact expiry or deletion.",
+                    "Empty means eligible. Reasons include latest, adopted, explicit protection, PDF review, Draft base or Job history.",
                   ),
                   sourceBytes: bytes,
                   references: bytes.describe(
-                    "The number of current archive-retaining references, including the selected revision.",
+                    "Archive references, including this revision.",
                   ),
                 })
                 .strict(),
@@ -2601,7 +2637,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("open_project_draft"),
       title: "Open or replace the shared Project draft",
       description:
-        "Continue an existing draft, or start from the latest saved revision. To start from an older revision, specify revisionId. Only supply replaceVersion after the user explicitly chooses to replace the existing draft at that version.",
+        "Continue the draft or start from the latest revision. Use revisionId for an older revision. Supply replaceVersion only after the user confirms replacement.",
       inputSchema: constrainInput(
         z.strictObject({
           projectId,
@@ -2643,12 +2679,13 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("apply_project_changes"),
       title: "Apply changes to the shared Project draft",
       description:
-        "Apply the full batch to the exact draft version, including any entrypoint, engine, and output changes. Use text or base64 to add or replace a file, remove:true to delete one, or patch text using the file digest and exact old text. The summary reports a rename for a unique same-content delete/add pair. Include the same idempotencyKey and inputs after a lost reply.",
+        "Edit files and settings on an exact draft version. Use text or base64, remove:true, or patch with the digest and exact old text. Replay lost replies with the same key and inputs. Set storageDiagnostics to v2 for quota details.",
       inputSchema: z
         .object({
           projectId,
           version: draftVersion,
           idempotencyKey: idempotencyKey.unwrap(),
+          storageDiagnostics,
           entrypoint: path.optional(),
           engine: renderEngineSchema.optional(),
           outputs: renderOutputsSchema.unwrap().optional(),

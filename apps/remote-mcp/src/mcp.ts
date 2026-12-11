@@ -23,6 +23,7 @@ import type {
 import {
   mcpConnectionCapabilities,
   rendererMcpResourceDefinitions,
+  legacyProjectStorageUsage,
   pdfInspectionToolResult,
   rendererMcpToolDefinitions,
   withSourceDownloads,
@@ -731,10 +732,13 @@ function registerProjectTools(
   server.registerTool(
     "get_project_storage_usage",
     definitions.get_project_storage_usage,
-    ({ projectId }) =>
-      execute("get_project_storage_usage", identity, renders, 30, () =>
-        Promise.resolve(renders.projectStorageUsage(identity, projectId)),
-      ),
+    ({ projectId, storageDiagnostics }) =>
+      execute("get_project_storage_usage", identity, renders, 30, () => {
+        const usage = renders.projectStorageUsage(identity, projectId);
+        return Promise.resolve(
+          storageDiagnostics === "v2" ? usage : legacyProjectStorageUsage(usage),
+        );
+      }),
   );
   server.registerTool(
     "protect_project_revision",
@@ -817,9 +821,10 @@ function registerProjectTools(
   server.registerTool(
     "apply_project_changes",
     definitions.apply_project_changes,
-    (input) =>
+    ({ storageDiagnostics, ...input }) =>
       execute("apply_project_changes", identity, renders, 20, () =>
         renders.applyProjectChanges(identity, input),
+        { storageDiagnostics },
       ),
   );
   server.registerTool(
