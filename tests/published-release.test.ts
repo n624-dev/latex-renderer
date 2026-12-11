@@ -4,10 +4,27 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, expect, it, vi } from "vitest";
-import { downloadPublishedRelease } from "../deploy/ci/published-release.mjs";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+type ReleaseModule = typeof import("../deploy/ci/published-release.mjs");
+let downloadPublishedRelease: ReleaseModule["downloadPublishedRelease"];
+const originalFetch =
+  vi.fn<
+    (
+      input: Parameters<typeof globalThis.fetch>[0],
+      options?: RequestInit,
+    ) => Response | Promise<Response>
+  >();
 const stages: string[] = [];
+
+beforeEach(async () => {
+  originalFetch.mockReset();
+  vi.stubGlobal("fetch", originalFetch);
+  vi.resetModules();
+  ({ downloadPublishedRelease } =
+    await import("../deploy/ci/published-release.mjs"));
+});
+
 afterEach(async () => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -41,46 +58,45 @@ it.each([
     const assetUrl =
       "https://github.com/n624-dev/latex-renderer/releases/download/v1.3.4-rc.5/latex-renderer-server-1.3.4-rc.5.tar.gz";
     const calls: string[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((url: string, options: RequestInit) => {
-        calls.push(url);
-        if (url === assetUrl) {
-          expect(options.headers).toBeUndefined();
-          return new Response(bytes);
-        }
-        expect(new URL(url).origin).toBe("https://api.github.com");
-        expect(options.redirect).toBe("error");
-        expect(new Headers(options.headers).get("Authorization")).toBe(
-          apiToken ? `Bearer ${apiToken}` : null,
-        );
-        if (url.includes("/releases/tags/"))
-          return Response.json({
-            draft: false,
-            immutable: true,
-            tag_name: "v1.3.4-rc.5",
-            prerelease: true,
-            assets: [
-              {
-                name: "latex-renderer-server-1.3.4-rc.5.tar.gz",
-                browser_download_url: assetUrl,
-                digest,
-                size: bytes.length,
-              },
-            ],
-          });
-        if (url.includes("/git/ref/"))
-          return Response.json({
-            object: { type: "tag", sha: "a".repeat(40) },
-          });
-        if (url.includes("/git/tags/"))
-          return Response.json({
-            object: { type: "commit", sha: "b".repeat(40) },
-          });
-        // Stop before privileged verification; proof remains mandatory.
-        return Response.json({ attestations: [] });
-      }),
-    );
+    originalFetch.mockImplementation((url, options) => {
+      if (typeof url !== "string")
+        throw new Error("Expected a release URL string");
+      calls.push(url);
+      if (url === assetUrl) {
+        expect(options?.headers).toBeUndefined();
+        return new Response(bytes);
+      }
+      expect(new URL(url).origin).toBe("https://api.github.com");
+      expect(options?.redirect).toBe("error");
+      expect(new Headers(options?.headers).get("Authorization")).toBe(
+        apiToken ? `Bearer ${apiToken}` : null,
+      );
+      if (url.includes("/releases/tags/"))
+        return Response.json({
+          draft: false,
+          immutable: true,
+          tag_name: "v1.3.4-rc.5",
+          prerelease: true,
+          assets: [
+            {
+              name: "latex-renderer-server-1.3.4-rc.5.tar.gz",
+              browser_download_url: assetUrl,
+              digest,
+              size: bytes.length,
+            },
+          ],
+        });
+      if (url.includes("/git/ref/"))
+        return Response.json({
+          object: { type: "tag", sha: "a".repeat(40) },
+        });
+      if (url.includes("/git/tags/"))
+        return Response.json({
+          object: { type: "commit", sha: "b".repeat(40) },
+        });
+      // Stop before privileged verification; proof remains mandatory.
+      return Response.json({ attestations: [] });
+    });
     await expect(
       downloadPublishedRelease("v1.3.4-rc.5", stage, { apiToken }),
     ).rejects.toThrow("Release attestation missing");
@@ -90,7 +106,7 @@ it.each([
 );
 
 it("reports only bounded numeric API failure diagnostics and stops immediately", async () => {
-  const fetch = vi.fn(
+  originalFetch.mockImplementation(
     () =>
       new Response("secret response body", {
         status: 403,
@@ -101,7 +117,6 @@ it("reports only bounded numeric API failure diagnostics and stops immediately",
         },
       }),
   );
-  vi.stubGlobal("fetch", fetch);
   await expect(
     downloadPublishedRelease("1.3.4-rc.5", "/unused", {
       apiToken: "secret_token",
@@ -109,7 +124,338 @@ it("reports only bounded numeric API failure diagnostics and stops immediately",
   ).rejects.toThrow(
     "Release request failed: HTTP 403 (x-ratelimit-remaining=0, x-ratelimit-reset=1234567890)",
   );
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(originalFetch).toHaveBeenCalledTimes(1);
+});
+
+function stubRelease(assetResponses: Array<() => Response>) {
+  const bytes = Buffer.from("fixture");
+  const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+  const assetUrl =
+    "https://github.com/n624-dev/latex-renderer/releases/download/v1.3.4-rc.5/latex-renderer-server-1.3.4-rc.5.tar.gz";
+  let assetCalls = 0;
+  originalFetch.mockImplementation((url) => {
+    if (typeof url !== "string")
+      throw new Error("Expected a release URL string");
+    if (url === assetUrl) {
+      const respond = assetResponses[assetCalls++];
+      if (!respond) throw new Error("Unexpected asset request");
+      return respond();
+    }
+    if (url.includes("/releases/tags/"))
+      return Response.json({
+        draft: false,
+        immutable: true,
+        tag_name: "v1.3.4-rc.5",
+        prerelease: true,
+        assets: [
+          {
+            name: "latex-renderer-server-1.3.4-rc.5.tar.gz",
+            browser_download_url: assetUrl,
+            digest,
+            size: bytes.length,
+          },
+        ],
+      });
+    if (url.includes("/git/ref/"))
+      return Response.json({
+        object: { type: "commit", sha: "b".repeat(40) },
+      });
+    return Response.json({ attestations: [] });
+  });
+  return { calls: () => assetCalls };
+}
+
+const sleepMock = () =>
+  vi.fn<
+    (
+      milliseconds: number,
+      options: { signal: AbortSignal | undefined },
+    ) => Promise<void>
+  >(() => Promise.resolve());
+
+const failure =
+  (status: number, headers: Record<string, string> = {}) =>
+  () =>
+    new Response("secret response body", { status, headers });
+
+async function newStage() {
+  const stage = await mkdtemp(join(tmpdir(), "published-release-test-"));
+  stages.push(stage);
+  return stage;
+}
+
+it("reports the HTTP status and bounded numeric headers for asset download failures", async () => {
+  const stage = await newStage();
+  const state = stubRelease([
+    failure(403, {
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-reset": "1234567890",
+      "retry-after": "secret response header",
+    }),
+  ]);
+  const error = await downloadPublishedRelease("1.3.4-rc.5", stage, {
+    apiToken: "secret_token",
+  }).catch((reason: unknown) => reason);
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).toBe(
+    "Release download failed: HTTP 403 (x-ratelimit-remaining=0, x-ratelimit-reset=1234567890)",
+  );
+  expect(state.calls()).toBe(1);
+});
+
+it("does not retry a 404 asset download", async () => {
+  const stage = await newStage();
+  const sleep = sleepMock();
+  const state = stubRelease([failure(404)]);
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+  ).rejects.toThrow("Release download failed: HTTP 404");
+  expect(state.calls()).toBe(1);
+  expect(sleep).not.toHaveBeenCalled();
+});
+
+it("retries 429 and 5xx asset downloads, honouring retry-after, then verifies the final response from scratch", async () => {
+  const stage = await newStage();
+  const sleep = sleepMock();
+  const state = stubRelease([
+    failure(429, { "retry-after": "7" }),
+    failure(503),
+    () => new Response(Buffer.from("fixture")),
+  ]);
+  // Success reaches the mandatory attestation check, which the stub leaves empty.
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+  ).rejects.toThrow("Release attestation missing");
+  expect(state.calls()).toBe(3);
+  expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([7000, 2000]);
+  expect(
+    await readFile(
+      join(stage, "latex-renderer-server-1.3.4-rc.5.tar.gz"),
+      "utf8",
+    ),
+  ).toBe("fixture");
+});
+
+it("gives up after three attempts with the last HTTP diagnostic", async () => {
+  const stage = await newStage();
+  const sleep = sleepMock();
+  const state = stubRelease([
+    failure(429, { "retry-after": "5" }),
+    failure(500),
+    failure(502, { "retry-after": "3" }),
+  ]);
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+  ).rejects.toThrow("Release download failed: HTTP 502 (retry-after=3)");
+  expect(state.calls()).toBe(3);
+  expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([5000, 2000]);
+});
+
+it.each([
+  ["a delta above the cap", "31"],
+  ["a delta above the whole budget", "100000"],
+  ["a large delta in seconds", "1234567890"],
+  ["an HTTP-date above the cap", "DATE+60"],
+])(
+  "stops at once when retry-after asks for more than allowed (%s)",
+  async (_name, value) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    try {
+      const stage = await newStage();
+      const sleep = sleepMock();
+      const header = value.startsWith("DATE+")
+        ? new Date(Date.now() + Number(value.slice(5)) * 1000).toUTCString()
+        : value;
+      const state = stubRelease([failure(429, { "retry-after": header })]);
+      const error = await downloadPublishedRelease("1.3.4-rc.5", stage, {
+        sleep,
+      }).catch((reason: unknown) => reason);
+      expect((error as Error).message).toMatch(
+        /^Release download failed: HTTP 429( \(retry-after=\d+\))?$/,
+      );
+      expect((error as Error).message).not.toContain("GMT");
+      expect(state.calls()).toBe(1);
+      expect(sleep).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("honours an HTTP-date retry-after within the cap without logging it", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+  try {
+    const stage = await newStage();
+    const sleep = sleepMock();
+    const state = stubRelease([
+      failure(503, {
+        "retry-after": new Date(Date.now() + 9000).toUTCString(),
+      }),
+      () => new Response(Buffer.from("fixture")),
+    ]);
+    await expect(
+      downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+    ).rejects.toThrow("Release attestation missing");
+    expect(state.calls()).toBe(2);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([9000]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("stops when retry-after exceeds the remaining wall-clock budget", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+  try {
+    const stage = await newStage();
+    const sleep = sleepMock();
+    const state = stubRelease([
+      () => {
+        vi.setSystemTime(Date.now() + 115_000);
+        return failure(503, { "retry-after": "6" })();
+      },
+    ]);
+    await expect(
+      downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+    ).rejects.toThrow("Release download failed: HTTP 503 (retry-after=6)");
+    expect(state.calls()).toBe(1);
+    expect(sleep).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("reports the last HTTP diagnostic when the shared deadline ends the backoff", async () => {
+  const stage = await newStage();
+  const sleep = sleepMock().mockRejectedValue(
+    new DOMException("deadline", "TimeoutError"),
+  );
+  const state = stubRelease([failure(503, { "retry-after": "2" })]);
+  const error = await downloadPublishedRelease("1.3.4-rc.5", stage, {
+    sleep,
+  }).catch((reason: unknown) => reason);
+  expect((error as Error).message).toBe(
+    "Release download failed: HTTP 503 (retry-after=2)",
+  );
+  expect(state.calls()).toBe(1);
+  const signal = sleep.mock.calls[0]?.[1].signal;
+  expect(signal).toBeInstanceOf(AbortSignal);
+  expect(signal).toBe(originalFetch.mock.lastCall?.[1]?.signal);
+});
+
+it("isolates retry state for overlapping downloads", async () => {
+  const stageA = await newStage();
+  const stageB = await newStage();
+  const state = stubRelease([
+    failure(503),
+    failure(503),
+    () => new Response(Buffer.from("fixture")),
+    () => new Response(Buffer.from("fixture")),
+  ]);
+  const gates: Array<(() => void) | undefined> = [];
+  const sleepA = sleepMock().mockImplementation(
+    () =>
+      new Promise<void>((release) => {
+        gates[0] = release;
+      }),
+  );
+  const sleepB = sleepMock().mockImplementation(
+    () =>
+      new Promise<void>((release) => {
+        gates[1] = release;
+      }),
+  );
+  const dispatcher = globalThis.fetch;
+  const a = downloadPublishedRelease("1.3.4-rc.5", stageA, {
+    sleep: sleepA,
+  }).catch((reason: unknown) => reason);
+  const b = downloadPublishedRelease("1.3.4-rc.5", stageB, {
+    sleep: sleepB,
+  }).catch((reason: unknown) => reason);
+  try {
+    await vi.waitFor(() => {
+      expect(sleepA).toHaveBeenCalledTimes(1);
+      expect(sleepB).toHaveBeenCalledTimes(1);
+    });
+    expect(sleepA.mock.calls[0]?.[1].signal).not.toBe(
+      sleepB.mock.calls[0]?.[1].signal,
+    );
+    expect(globalThis.fetch).toBe(dispatcher);
+    gates[0]?.();
+    expect(await a).toMatchObject({ message: "Release attestation missing" });
+    expect(state.calls()).toBe(3);
+    gates[1]?.();
+    expect(await b).toMatchObject({ message: "Release attestation missing" });
+    expect(state.calls()).toBe(4);
+    expect(globalThis.fetch).toBe(dispatcher);
+  } finally {
+    for (const release of gates) release?.();
+  }
+});
+
+it("passes asset-prefix fetches through untouched outside a download", async () => {
+  const raw = failure(503, { "retry-after": "1" })();
+  const result = Promise.resolve(raw);
+  originalFetch.mockReturnValue(result);
+  const assetUrl =
+    "https://github.com/n624-dev/latex-renderer/releases/download/v1.0.0/other.tar.gz";
+  const response = globalThis.fetch(assetUrl);
+  expect(response).toBe(result);
+  expect(await response).toBe(raw);
+  expect(raw.bodyUsed).toBe(false);
+  expect(originalFetch.mock.calls).toEqual([[assetUrl]]);
+});
+
+it("passes non-asset URLs through untouched during a download", async () => {
+  const stage = await newStage();
+  const state = stubRelease([failure(503), failure(404)]);
+  const request = new Request("https://example.invalid/other");
+  const options = { redirect: "manual" } as const;
+  const raw = failure(503, { "retry-after": "1" })();
+  let response: Response | undefined;
+  const sleep = sleepMock().mockImplementation(async () => {
+    originalFetch.mockResolvedValueOnce(raw);
+    response = await globalThis.fetch(request, options);
+  });
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+  ).rejects.toThrow("Release download failed: HTTP 404");
+  expect(sleep).toHaveBeenCalledTimes(1);
+  expect(state.calls()).toBe(2);
+  const calls = originalFetch.mock.calls.filter(([input]) => input === request);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.[1]).toBe(options);
+  expect(response).toBe(raw);
+  expect(raw.bodyUsed).toBe(false);
+});
+
+it("installs one dispatcher and shares its retry scope across module evaluations", async () => {
+  const dispatcher = globalThis.fetch;
+  expect(dispatcher).not.toBe(originalFetch);
+  vi.resetModules();
+  const reloaded = await import("../deploy/ci/published-release.mjs");
+  expect(reloaded.downloadPublishedRelease).not.toBe(downloadPublishedRelease);
+  expect(globalThis.fetch).toBe(dispatcher);
+
+  const stage = await newStage();
+  const sleep = sleepMock();
+  const state = stubRelease([failure(503), failure(404)]);
+  await expect(
+    reloaded.downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+  ).rejects.toThrow("Release download failed: HTTP 404");
+  expect(state.calls()).toBe(2);
+  expect(sleep).toHaveBeenCalledTimes(1);
+  expect(globalThis.fetch).toBe(dispatcher);
+});
+
+it("keeps size and digest checks strict across a retried download", async () => {
+  const stage = await newStage();
+  stubRelease([failure(500), () => new Response(Buffer.from("tampered"))]);
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep: vi.fn() }),
+  ).rejects.toThrow("Release exceeds expected size");
 });
 
 it("keeps verifier output out of setup JSON and propagates download failures", async () => {
@@ -171,18 +517,17 @@ it("keeps verifier output out of setup JSON and propagates download failures", a
 });
 
 it("rejects API redirects without requesting the external destination", async () => {
-  const fetch = vi.fn((_url: string, options: RequestInit) => {
-    expect(options.redirect).toBe("error");
+  originalFetch.mockImplementation((_url, options) => {
+    expect(options?.redirect).toBe("error");
     return new Response(null, {
       status: 302,
       headers: { location: "https://untrusted.invalid/" },
     });
   });
-  vi.stubGlobal("fetch", fetch);
   await expect(
     downloadPublishedRelease("1.3.4", "/unused", { apiToken: "ci_token" }),
   ).rejects.toThrow("HTTP 302");
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(originalFetch).toHaveBeenCalledTimes(1);
 });
 
 it.each([
@@ -201,12 +546,10 @@ it.each([
 ])(
   "rejects malformed explicit credentials before network access",
   async (apiToken) => {
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
     await expect(
       downloadPublishedRelease("1.3.4", "/unused", { apiToken }),
     ).rejects.toThrow("Invalid release API credential");
-    expect(fetch).not.toHaveBeenCalled();
+    expect(originalFetch).not.toHaveBeenCalled();
   },
 );
 

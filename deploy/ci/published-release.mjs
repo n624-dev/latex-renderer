@@ -1,8 +1,10 @@
 // CI-only authenticated transport. Keep verification tail identical to frozen bootstrap.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { open, writeFile, lstat } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   validReleaseVersion,
   isReleaseCandidate,
@@ -11,6 +13,80 @@ import { releaseAttestationArgs } from "../scripts/release-attestation.mjs";
 import { validateReleaseArchive } from "../scripts/release-archive.mjs";
 
 const repo = "n624-dev/latex-renderer";
+// Only bounded numeric diagnostics, never response bodies or credentials.
+const httpFailure = (prefix, response) => {
+  const limits = ["x-ratelimit-remaining", "x-ratelimit-reset", "retry-after"]
+    .map((name) => [name, response.headers.get(name)])
+    .filter(([, value]) => /^\d{1,16}$/.test(value ?? ""))
+    .map(([name, value]) => `${name}=${value}`);
+  return `${prefix}: HTTP ${response.status}${limits.length ? ` (${limits.join(", ")})` : ""}`;
+};
+const assetPrefix = `https://github.com/${repo}/releases/download/`;
+const defaultSleep = delay;
+const downloadAttempts = 3;
+const maxRetryDelayMs = 30_000;
+const downloadBudgetMs = 120_000;
+const retryable = (status) => status === 429 || (status >= 500 && status < 600);
+const httpDate =
+  /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+// RFC 9110 section 10.2.3: delta-seconds or an HTTP-date. Never logged.
+const retryAfterMs = (response, now) => {
+  const header = response.headers.get("retry-after") ?? "";
+  if (/^\d+$/.test(header)) return Number(header) * 1000;
+  const date = httpDate.test(header) ? Date.parse(header) : Number.NaN;
+  return Number.isNaN(date) ? null : Math.max(0, date - now);
+};
+async function fetchAsset(request, signal, { sleep, started }) {
+  for (let attempt = 1; ; attempt++) {
+    const response = await request();
+    if (response.ok && response.body) return response;
+    const failure = new Error(httpFailure("Release download failed", response));
+    if (!retryable(response.status) || attempt >= downloadAttempts)
+      throw failure;
+    const now = Date.now();
+    const wait = retryAfterMs(response, now) ?? 1000 * 2 ** (attempt - 1);
+    if (wait > maxRetryDelayMs || wait >= downloadBudgetMs - (now - started))
+      throw failure;
+    await response.body?.cancel().catch(() => {});
+    try {
+      await sleep(wait, { signal });
+    } catch {
+      // Preserve the HTTP diagnostic if the request deadline aborts the wait.
+      throw failure;
+    }
+    if (signal?.aborted || Date.now() - started >= downloadBudgetMs)
+      throw failure;
+  }
+}
+
+// The frozen verification tail calls globalThis.fetch directly. The permanent
+// dispatcher shares its storage across module evaluations and applies retries
+// before the tail consumes the response body.
+const dispatcherMarker = Symbol.for("latex-renderer.ci-release-fetch");
+function installDispatcher() {
+  const original = globalThis.fetch;
+  if (original[dispatcherMarker]) return original[dispatcherMarker];
+  const storage = new AsyncLocalStorage();
+  function dispatcher(...args) {
+    const context = storage.getStore();
+    if (context) {
+      const [input, options] = args;
+      const request = input instanceof globalThis.Request ? input : undefined;
+      const url =
+        request?.url ?? (input instanceof globalThis.URL ? input.href : input);
+      if (typeof url === "string" && url.startsWith(assetPrefix)) {
+        const signal = options?.signal ?? request?.signal;
+        return fetchAsset(() => original.apply(this, args), signal, context);
+      }
+    }
+    return original.apply(this, args);
+  }
+  dispatcher[dispatcherMarker] = storage;
+  globalThis.fetch = dispatcher;
+  return storage;
+}
+const releaseDownloads = installDispatcher();
+
 async function responseBytes(url, maximum, apiToken) {
   const response = await globalThis.fetch(url, {
     signal: globalThis.AbortSignal.timeout(120_000),
@@ -20,16 +96,8 @@ async function responseBytes(url, maximum, apiToken) {
       ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {}),
     },
   });
-  if (!response.ok || !response.body) {
-    // Only bounded numeric diagnostics, never response bodies or credentials.
-    const limits = ["x-ratelimit-remaining", "x-ratelimit-reset", "retry-after"]
-      .map((name) => [name, response.headers.get(name)])
-      .filter(([, value]) => /^\d{1,16}$/.test(value ?? ""))
-      .map(([name, value]) => `${name}=${value}`);
-    throw new Error(
-      `Release request failed: HTTP ${response.status}${limits.length ? ` (${limits.join(", ")})` : ""}`,
-    );
-  }
+  if (!response.ok || !response.body)
+    throw new Error(httpFailure("Release request failed", response));
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body) {
@@ -53,8 +121,14 @@ const githubRequest = async (path, apiToken) =>
 export async function downloadPublishedRelease(
   requested,
   stage,
-  { apiToken } = {},
+  { sleep = defaultSleep, apiToken } = {},
 ) {
+  return releaseDownloads.run({ sleep, started: Date.now() }, () =>
+    verifiedDownload(requested, stage, apiToken),
+  );
+}
+
+async function verifiedDownload(requested, stage, apiToken) {
   if (
     apiToken !== undefined &&
     // RFC 6750 section 2.1: opaque b64token, not a GitHub prefix/format.
