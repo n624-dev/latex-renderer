@@ -1,23 +1,15 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { authoringTopics, type AuthoringTopic } from "./renderer-mcp.js";
-import guideFiles from "./authoring-guide-files.json" with { type: "json" };
-
-declare const __latexRendererAuthoringGuide: Readonly<Record<AuthoringTopic, string>> | undefined;
+// The CJS client builds resolve this module to its embedded variant.
+import { readAuthoringGuideTopic } from "./authoring-guide-source.fs.js";
 
 export { authoringTopics };
 export type { AuthoringTopic };
 
 async function loadGuide() {
-  const embedded = typeof __latexRendererAuthoringGuide === "undefined"
-    ? undefined
-    : __latexRendererAuthoringGuide;
   const topics = await Promise.all(
     authoringTopics.map(async (topic) => {
-      const body = embedded?.[topic] ?? await readFile(
-        new URL(`../../../integrations/latex-renderer/skills/latex-renderer/${guideFiles[topic]}`, import.meta.url),
-        "utf8",
-      );
+      const body = await readAuthoringGuideTopic(topic);
       if (Buffer.byteLength(body, "utf8") > 8192)
         throw new Error("Authoring guide topic exceeds its delivery limit");
       return [topic, body] as const;

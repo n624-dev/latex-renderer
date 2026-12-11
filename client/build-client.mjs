@@ -16,6 +16,11 @@ import { pipeline } from "node:stream/promises";
 import { build } from "esbuild";
 import { buildSetupBrowser } from "../packages/setup-web/build-browser.mjs";
 import { authoringGuideDefine } from "./authoring-guide-define.mjs";
+import {
+  writeBundleOutputs,
+  embeddedSourcesPlugin,
+  strictImportMeta,
+} from "./embedded-sources.mjs";
 import yazl from "yazl";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -197,7 +202,7 @@ process.stdout.write(
 );
 
 async function bundle(entry, outfile, define = {}, format = "cjs") {
-  await build({
+  const result = await build({
     entryPoints: [join(repository, entry)],
     outfile,
     bundle: true,
@@ -208,6 +213,9 @@ async function bundle(entry, outfile, define = {}, format = "cjs") {
     legalComments: "none",
     define,
     alias: workspaceAliases,
+    plugins: [embeddedSourcesPlugin(repository, define)],
+    logOverride: strictImportMeta,
+    ...(format === "cjs" ? { write: false } : {}),
     ...(format === "esm"
       ? {
           banner: {
@@ -216,6 +224,7 @@ async function bundle(entry, outfile, define = {}, format = "cjs") {
         }
       : {}),
   });
+  await writeBundleOutputs(result.outputFiles ?? [], entry);
 }
 
 async function createZip(root, destination) {

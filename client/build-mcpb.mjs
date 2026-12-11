@@ -22,6 +22,11 @@ import {
 } from "./mcpb-format.mjs";
 import { build } from "esbuild";
 import { authoringGuideDefine } from "./authoring-guide-define.mjs";
+import {
+  writeBundleOutputs,
+  embeddedSourcesPlugin,
+  strictImportMeta,
+} from "./embedded-sources.mjs";
 
 const repository = resolve(import.meta.dirname, ".."),
   outputRoot = join(repository, "client-dist"),
@@ -79,7 +84,11 @@ if (validateMcpbManifest(manifestBytes).version !== version)
 await mkdir(outputRoot, { recursive: true });
 const staging = await mkdtemp(join(outputRoot, ".mcpb-build-"));
 try {
-  await build({
+  const define = {
+    "process.env.LATEX_RENDER_CLIENT_VERSION": JSON.stringify(version),
+    ...(await authoringGuideDefine(repository)),
+  };
+  const result = await build({
     entryPoints: [join(repository, "apps/mcp-server/src/index.ts")],
     outfile: join(staging, entryPoint),
     bundle: true,
@@ -88,12 +97,13 @@ try {
     target: "node24",
     sourcemap: false,
     legalComments: "none",
-    define: {
-      "process.env.LATEX_RENDER_CLIENT_VERSION": JSON.stringify(version),
-      ...(await authoringGuideDefine(repository)),
-    },
+    define,
     alias: aliases,
+    plugins: [embeddedSourcesPlugin(repository, define)],
+    logOverride: strictImportMeta,
+    write: false,
   });
+  await writeBundleOutputs(result.outputFiles, "mcpb");
 
   const archive = join(staging, filename);
   const zip = new yazl.ZipFile();
