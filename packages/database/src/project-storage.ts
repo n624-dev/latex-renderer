@@ -28,11 +28,23 @@ type CleanupResult = {
 export class ProjectStorage {
   constructor(private readonly db: RendererDatabase) {}
 
-  usage(actor: ProjectActor, projectId: string, defaultMaxBytes: number) {
-    return this.db.readSnapshot(() => this.readUsage(actor, projectId, defaultMaxBytes));
+  usage(
+    actor: ProjectActor,
+    projectId: string,
+    defaultMaxBytes: number,
+    includeRetainedJobMetadataInTotals = false,
+  ) {
+    return this.db.readSnapshot(() =>
+      this.readUsage(actor, projectId, defaultMaxBytes, includeRetainedJobMetadataInTotals),
+    );
   }
 
-  private readUsage(actor: ProjectActor, projectId: string, defaultMaxBytes: number) {
+  private readUsage(
+    actor: ProjectActor,
+    projectId: string,
+    defaultMaxBytes: number,
+    includeRetainedJobMetadataInTotals: boolean,
+  ) {
     this.assertOwned(actor, projectId);
     const references = this.db.raw
       .prepare(
@@ -119,7 +131,10 @@ export class ProjectStorage {
       else source.jobs.push({ jobId: ref.referenceId, kind: ref.kind });
     }
     const enforced = this.db.jobs.storageBreakdownForUser(actor.userId);
-    const { visible, quotaOnly } = this.db.jobs.describeStorageQuota(actor.userId, enforced);
+    const { visible, quotaOnly, retainedVisibleJobMetadataBytes } =
+      this.db.jobs.describeStorageQuota(actor.userId, enforced);
+    // v1.7.4 included metadata from expired and deleted Jobs in the account totals.
+    const retainedBytes = includeRetainedJobMetadataInTotals ? retainedVisibleJobMetadataBytes : 0;
     return {
       projectId,
       measuredAt: nowIso(),
@@ -132,6 +147,8 @@ export class ProjectStorage {
       },
       user: {
         ...visible,
+        jobAndReservationBytes: visible.jobAndReservationBytes + retainedBytes,
+        totalBytes: visible.totalBytes + retainedBytes,
         sourceTreeBytes: null,
         quotaUsedBytes: enforced.totalBytes,
         quotaOnly,

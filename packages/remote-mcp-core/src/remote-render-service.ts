@@ -352,8 +352,12 @@ export class RemoteRenderService {
     );
   }
 
-  projectStorageUsage(identity: RemoteMcpIdentity, projectId: string) {
-    return this.projects.projectStorageUsage(identity, projectId);
+  projectStorageUsage(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    includeRetainedJobMetadataInTotals = false,
+  ) {
+    return this.projects.projectStorageUsage(identity, projectId, includeRetainedJobMetadataInTotals);
   }
 
   protectSavedRevision(

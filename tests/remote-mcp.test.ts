@@ -91,6 +91,7 @@ import {
   draftReplyPressureFixture,
   expectAdvertisedStorageOutput,
   expectLegacyStorageOutput,
+  seedJobStorageMetadata,
 } from "./helpers/storage-diagnostics.js";
 import {
   assertCompleteWireCatalog,
@@ -2210,7 +2211,7 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
-  it("labels Project revision Jobs according to Remote MCP detail access", async () => {
+  it("labels Project revision Jobs and preserves their legacy storage totals across Remote MCP connections", async () => {
     const f = await createFixture();
     const token = issueAccessToken(f.oauth);
     const identity = { userId: "user_test", scopes: ["mcp"] as const };
@@ -2276,6 +2277,78 @@ describe("Remote MCP HTTP server", () => {
     expect(structuredResult(project)).toMatchObject({
       project: { revisions: [{ id: revisionId, jobs }] },
     });
+
+    const outputBytes = 7;
+    f.database.raw.prepare("UPDATE jobs SET status='succeeded',output_size=? WHERE id=?")
+      .run(outputBytes, remoteJob.id);
+    f.database.raw.prepare("UPDATE jobs SET status='expired' WHERE id=?").run(webJob.id);
+    const metadataBytes = seedJobStorageMetadata(f.database, remoteJob.id);
+    const retainedMetadataBytes = seedJobStorageMetadata(f.database, webJob.id);
+    const legacyJobBytes = outputBytes + metadataBytes + retainedMetadataBytes;
+    const legacyTotalBytes = source.size + legacyJobBytes;
+    const visibleJobBytes = outputBytes + metadataBytes;
+    const quotaOnly = {
+      retainedJobMetadataBytes: retainedMetadataBytes,
+      otherInternalBytes: 0,
+    };
+    expect(f.database.jobs.storageUsageForUser(identity.userId)).toBe(legacyTotalBytes);
+
+    const usageTool = "get_project_storage_usage";
+    const legacy = await call(5, usageTool, { projectId });
+    expectLegacyStorageOutput(usageTool, legacy.result.structuredContent);
+    expect(structuredResult(legacy)).toMatchObject({
+      project: { sourceBytes: source.size, outputBytes, reservedOutputBytes: 0 },
+      user: {
+        jobAndReservationBytes: legacyJobBytes,
+        totalBytes: legacyTotalBytes,
+        quotaUsedBytes: legacyTotalBytes,
+      },
+    });
+    const extended = await call(6, usageTool, { projectId, storageDiagnostics: "v2" });
+    expect(structuredResult(extended)).toMatchObject({
+      project: { sourceBytes: source.size, outputBytes, jobMetadataBytes: metadataBytes },
+      user: {
+        jobMetadataBytes: metadataBytes,
+        jobAndReservationBytes: visibleJobBytes,
+        totalBytes: source.size + visibleJobBytes,
+        quotaUsedBytes: legacyTotalBytes,
+        quotaOnly,
+      },
+    });
+
+    expect((await call(7, "open_project_draft", { projectId })).result.structuredContent)
+      .toMatchObject({ success: true });
+    f.database.settings.upsert("max_user_storage_bytes", legacyTotalBytes, "test", new Date().toISOString());
+    const editTool = "apply_project_changes";
+    const edit = {
+      projectId,
+      version: 1,
+      idempotencyKey: "remote-storage-quota-edit",
+      files: [{ path: "new.tex", text: "New Draft content" }],
+    };
+    for (const v2 of [false, true]) {
+      const failure = await call(v2 ? 9 : 8, editTool, { ...edit, ...(v2 && { storageDiagnostics: "v2" }) });
+      expect(failure.result).toMatchObject({
+        isError: true,
+        structuredContent: { error: { code: "USER_STORAGE_QUOTA", status: 429 } },
+      });
+      expect(failure.result.structuredContent).toHaveProperty("error.details.storageQuota", {
+        used: legacyTotalBytes,
+        maximum: legacyTotalBytes,
+        requestedBytes: expect.any(Number) as unknown,
+        visible: {
+          sourceBytes: source.size,
+          outputBytes,
+          legacyJobSourceBytes: 0,
+          reservedOutputBytes: 0,
+          previewReservationBytes: 0,
+          draftCacheBytes: 0,
+          ...(v2 && { jobMetadataBytes: metadataBytes }),
+        },
+        ...(v2 && { quotaOnly }),
+      });
+      if (!v2) expectLegacyStorageOutput(editTool, failure.result.structuredContent);
+    }
   });
 
   it("reports account and server Draft reply pressure through the Remote MCP tool", async () => {
@@ -2294,7 +2367,10 @@ describe("Remote MCP HTTP server", () => {
       });
       expect((await call("open_project_draft")).result.structuredContent).toMatchObject({ success: true });
       const edit = { files: [], version: 1, idempotencyKey: "remote-draft-first-edit" };
-      expect((await call(editTool, edit)).result.structuredContent).toMatchObject({ success: true });
+      const accepted = (await call(editTool, edit)).result.structuredContent;
+      expect(accepted).toMatchObject({ success: true, result: { projectId, baseVersion: 1, version: 2, changedPaths: [] } });
+      expectLegacyStorageOutput(editTool, accepted);
+      expect((await call(editTool, { ...edit, storageDiagnostics: "v2" })).result.structuredContent).toEqual(accepted);
       for (const { status, code, reason, quotaBytes } of [
         { status: 429, code: "DRAFT_REPLY_STORAGE_QUOTA", reason: "account", quotaBytes: 4_096 },
         { status: 503, code: "DRAFT_REPLY_STORAGE_RETRY", reason: "server", quotaBytes: 16_384 },

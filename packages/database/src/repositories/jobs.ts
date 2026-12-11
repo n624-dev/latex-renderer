@@ -491,11 +491,12 @@ export class JobsRepository {
 
   // Callers read both breakdowns inside the same transaction.
   describeStorageQuota(userId: string, enforced: ReturnType<JobsRepository["storageBreakdownForUser"]>) {
-    const { retainedJobMetadataBytes: visibleRetainedBytes, ...visible } =
+    const { retainedJobMetadataBytes: retainedVisibleJobMetadataBytes, ...visible } =
       this.storageBreakdownForUser(userId, true);
-    const retainedJobMetadataBytes = enforced.retainedJobMetadataBytes - visibleRetainedBytes;
+    const { retainedJobMetadataBytes } = enforced;
     return {
       visible,
+      retainedVisibleJobMetadataBytes,
       quotaOnly: {
         retainedJobMetadataBytes,
         otherInternalBytes: enforced.totalBytes - visible.totalBytes - retainedJobMetadataBytes,
@@ -534,18 +535,17 @@ export class JobsRepository {
           THEN MAX(j.reserved_output_bytes-COALESCE(j.output_size,0),0) ELSE 0 END),0) AS reservedOutputBytes,
         COALESCE(SUM(CASE WHEN j.status!='deleted' AND j.source_id IS NULL THEN j.source_size END),0) AS legacyJobSourceBytes,
         COALESCE(SUM(CASE WHEN ${metadataCondition} THEN octet_length(j.input_file_hashes_json) END),0) AS inputFileHashesBytes,
-        COALESCE(SUM(CASE WHEN ${metadataCondition} AND ${closed} THEN octet_length(j.input_file_hashes_json) END),0) AS retainedManifestBytes
+        COALESCE(SUM(CASE WHEN ${closed} THEN octet_length(j.input_file_hashes_json) END),0) AS retainedManifestBytes
         FROM job_rows j
       ), preview_usage AS (
         SELECT COALESCE(SUM(p.reserved_bytes),0) AS previewReservationBytes
         FROM job_rows j ${join} job_preview_requests p ON p.job_id=j.id
         WHERE p.status='running'
       ), source_map_usage AS (
-        SELECT COALESCE(SUM(octet_length(m.paths_json)),0) AS sourceMapPathsBytes,
+        SELECT COALESCE(SUM(CASE WHEN ${metadataCondition} THEN octet_length(m.paths_json) END),0) AS sourceMapPathsBytes,
           COALESCE(SUM(CASE WHEN ${closed} THEN octet_length(m.paths_json) END),0) AS retainedSourceMapBytes
         FROM job_rows j ${join} artifacts a ON a.job_id=j.id
         ${join} pdf_source_maps m ON m.artifact_id=a.id
-        WHERE ${metadataCondition}
       )
       SELECT outputBytes,reservedOutputBytes,legacyJobSourceBytes,previewReservationBytes,
         inputFileHashesBytes+sourceMapPathsBytes AS jobMetadataBytes,

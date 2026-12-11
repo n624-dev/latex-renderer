@@ -460,15 +460,7 @@ export function legacyProjectStorageUsage<
   delete user.jobMetadataBytes;
   delete user.quotaOnly;
   delete user.draftReplyQuota;
-  return {
-    ...usage,
-    project,
-    user: {
-      ...user,
-      jobAndReservationBytes: usage.user.jobAndReservationBytes - usage.user.jobMetadataBytes,
-      totalBytes: usage.user.totalBytes - usage.user.jobMetadataBytes,
-    },
-  };
+  return { ...usage, project, user };
 }
 // Avoid repeating the storage breakdown in the advertised schemas of tools
 // that cannot reserve bytes or create a new Source.

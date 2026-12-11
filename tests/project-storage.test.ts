@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
+import {
+  legacyProjectStorageUsage,
+  rendererApiAuthoringTools,
+} from "../packages/contracts/src/renderer-mcp-definitions.js";
 import {
   assertUserStorageQuota,
   ProjectDraftOperations,
@@ -327,6 +330,32 @@ it("separates artifact and reservation bytes while preserving account quota acco
     });
     db.artifacts.recordSourceMap(artifactId, "1".repeat(64), 123, paths);
   }
+  const smokeServiceAccountId = "service_smoke";
+  const smokeKeyId = "key_smoke";
+  db.serviceAccounts.insert({
+    id: smokeServiceAccountId,
+    ownerUserId: actor.userId,
+    name: "Production smoke test",
+    clientType: "ci",
+    timestamp,
+  });
+  db.raw.prepare("UPDATE service_accounts SET purpose='production-smoke' WHERE id=?")
+    .run(smokeServiceAccountId);
+  db.apiKeys.insert({
+    id: smokeKeyId,
+    serviceAccountId: smokeServiceAccountId,
+    name: "Production smoke test",
+    prefix: "smoke",
+    kind: "render",
+    secretHash: "test",
+    pepperId: "test",
+    scopes: ["render:create"],
+    createdAt: timestamp,
+    createdBy: "test",
+  });
+  insertJob("smoke", "deleted", 0, 0, revision, sourceId);
+  db.raw.prepare("UPDATE jobs SET service_account_id=?,api_key_id=?,input_file_hashes_json=? WHERE id='smoke'")
+    .run(smokeServiceAccountId, smokeKeyId, manifest);
   db.raw
     .prepare(
       "INSERT INTO job_preview_documents VALUES ('complete','pdf',?,2,'test',?)",
@@ -371,9 +400,10 @@ it("separates artifact and reservation bytes while preserving account quota acco
   });
 
   const visibleMetadataBytes = 4 * manifestBytes + pathBytes;
-  const enforcedMetadataBytes = 6 * manifestBytes + 3 * pathBytes;
+  const legacyMetadataBytes = 6 * manifestBytes + 3 * pathBytes;
+  const enforcedMetadataBytes = legacyMetadataBytes + manifestBytes;
   const quotaOnly = {
-    retainedJobMetadataBytes: 2 * manifestBytes + 2 * pathBytes,
+    retainedJobMetadataBytes: 3 * manifestBytes + 2 * pathBytes,
     otherInternalBytes: 9,
   };
   const enforced = db.jobs.storageBreakdownForUser(actor.userId);
@@ -401,7 +431,27 @@ it("separates artifact and reservation bytes while preserving account quota acco
     }),
   );
 
-  const result = new ProjectStorage(db).usage(actor, project, 1000);
+  const storage = new ProjectStorage(db);
+  const legacy = legacyProjectStorageUsage(storage.usage(actor, project, 1000, true));
+  expect(legacy.project).toMatchObject({ outputBytes: 40, reservedOutputBytes: 18, previewReservationBytes: 5 });
+  expect(legacy.project).not.toHaveProperty("jobMetadataBytes");
+  // v1.7.4 sums the metadata of visible Jobs regardless of status.
+  const legacyJobBytes = 54 + 18 + 4 + legacyMetadataBytes;
+  expect(legacy.user).toEqual({
+    sourceBytes: 10,
+    outputBytes: 54,
+    reservedOutputBytes: 18,
+    legacyJobSourceBytes: 4,
+    jobAndReservationBytes: legacyJobBytes,
+    previewReservationBytes: 5,
+    draftCacheBytes: 6,
+    sourceTreeBytes: null,
+    totalBytes: 10 + legacyJobBytes + 5 + 6,
+    quotaBytes: chargedBytes,
+    quotaUsedBytes: chargedBytes,
+  });
+
+  const result = storage.usage(actor, project, 1000);
   expect(result.project).toMatchObject({
     outputBytes: 40,
     reservedOutputBytes: 18,

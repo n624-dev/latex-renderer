@@ -734,10 +734,9 @@ function registerProjectTools(
     definitions.get_project_storage_usage,
     ({ projectId, storageDiagnostics }) =>
       execute("get_project_storage_usage", identity, renders, 30, () => {
-        const usage = renders.projectStorageUsage(identity, projectId);
-        return Promise.resolve(
-          storageDiagnostics === "v2" ? usage : legacyProjectStorageUsage(usage),
-        );
+        const legacy = storageDiagnostics !== "v2";
+        const usage = renders.projectStorageUsage(identity, projectId, legacy);
+        return Promise.resolve(legacy ? legacyProjectStorageUsage(usage) : usage);
       }),
   );
   server.registerTool(

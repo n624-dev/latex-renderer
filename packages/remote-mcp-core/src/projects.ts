@@ -29,12 +29,17 @@ export class RemoteProjects {
     private readonly artifactRetentionHours: number,
   ) {}
 
-  projectStorageUsage(identity: RemoteMcpIdentity, projectId: string) {
+  projectStorageUsage(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    includeRetainedJobMetadataInTotals = false,
+  ) {
     requireScope(identity.scopes, "mcp:read");
     return new ProjectStorage(this.database).usage(
       projectActor(identity),
       projectId,
       this.maxUserStorageBytes,
+      includeRetainedJobMetadataInTotals,
     );
   }
 

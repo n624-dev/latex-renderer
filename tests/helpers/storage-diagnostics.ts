@@ -30,6 +30,25 @@ export function expectAdvertisedStorageOutput(catalogue: unknown, tool: StorageT
   expect(valid, ajv.errorsText(validate.errors)).toBe(true);
 }
 
+export function seedJobStorageMetadata(database: RendererDatabase, jobId: string) {
+  const sha256 = "a".repeat(64);
+  const paths = ["章.tex"];
+  const manifest = JSON.stringify({ files: [{ path: paths[0], sha256 }], truncated: false });
+  const artifactId = `metadata-pdf-${jobId}`;
+  database.raw.prepare("UPDATE jobs SET input_file_hashes_json=? WHERE id=?").run(manifest, jobId);
+  database.artifacts.insert({
+    id: artifactId,
+    job_id: jobId,
+    type: "pdf",
+    relative_path: "result.pdf",
+    size: 7,
+    sha256,
+    created_at: new Date().toISOString(),
+  });
+  database.artifacts.recordSourceMap(artifactId, sha256, 123, paths);
+  return Buffer.byteLength(manifest) + Buffer.byteLength(JSON.stringify(paths));
+}
+
 export function draftReplyPressureFixture(database: RendererDatabase) {
   const limits = { replyBytes: 16_384, userBytes: 4_096, totalBytes: 16_384 };
   const repository = new SecurityRepository(database.raw, limits);

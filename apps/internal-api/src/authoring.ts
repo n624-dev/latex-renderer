@@ -194,10 +194,9 @@ export function mountAuthoringRoutes(
         projectId: c.req.param("id"),
       },
     );
-    const usage = storage.usage(owner, projectId, deps.maxUserStorageBytes);
-    return c.json(c.req.header("Prefer") === storageDiagnosticsPreference
-      ? usage
-      : legacyProjectStorageUsage(usage));
+    const legacy = c.req.header("Prefer") !== storageDiagnosticsPreference;
+    const usage = storage.usage(owner, projectId, deps.maxUserStorageBytes, legacy);
+    return c.json(legacy ? legacyProjectStorageUsage(usage) : usage);
   });
   router.post(`${projectPath}/revision-protection`, async (c) => {
     const owner = actor(c, scopes.protect_project_revision);

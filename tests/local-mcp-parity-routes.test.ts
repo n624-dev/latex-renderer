@@ -43,6 +43,7 @@ import {
   draftReplyPressureFixture,
   expectAdvertisedStorageOutput,
   expectLegacyStorageOutput,
+  seedJobStorageMetadata,
 } from "./helpers/storage-diagnostics.js";
 
 const jobId = `job_${"1".repeat(32)}`;
@@ -238,7 +239,7 @@ describe("Local MCP parity Internal API routes", () => {
     const { id: projectId } = new ProjectOperations(f.database).create(owner, "Storage");
     const projectPath = `/api/v1/projects/${projectId}`;
     const storageOperation = "GET /api/v1/projects/{projectId}/storage-usage";
-    const manifest = JSON.stringify({ "章.tex": "hash" });
+    const editOperation = "POST /api/v1/projects/{projectId}/draft/changes";
 
     const gateway = (request: Request) => {
       const route = gatewayRoute(new URL(request.url).pathname, request.method);
@@ -250,7 +251,7 @@ describe("Local MCP parity Internal API routes", () => {
         fetchUpstream: (url, init) => Promise.resolve(f.app.request(url, init)),
       });
     };
-    const fetch = vi.spyOn(globalThis, "fetch")
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
       .mockImplementation((input, init) => {
         const request = new Request(input, init);
         // Node's HTTP transport supplies this header for a string body.
@@ -260,6 +261,15 @@ describe("Local MCP parity Internal API routes", () => {
       });
     const pressure = draftReplyPressureFixture(f.database);
     const origin = "https://renderer.example.test";
+    const http = (path: string, extended: boolean, body?: object) =>
+      fetch(origin + projectPath + path, {
+        headers: {
+          Authorization: `Bearer ${f.author.token}`,
+          ...(extended && { Prefer: storageDiagnosticsPreference }),
+          ...(body && { "Content-Type": "application/json" }),
+        },
+        ...(body && { method: "POST", body: JSON.stringify(body) }),
+      });
     const client = new RendererClient(origin, f.author.token);
     const server = createLatexRendererMcpServer(
       createMcpOperations({ clientFactory: () => Promise.resolve(client) }),
@@ -274,11 +284,6 @@ describe("Local MCP parity Internal API routes", () => {
           structuredContent: unknown;
         }>;
       const edit = { files: [], idempotencyKey: "storage-first-edit", version: 1 };
-      const opened = await call("open_project_draft");
-      expect(opened, JSON.stringify(opened.structuredContent)).toMatchObject({
-        structuredContent: { success: true },
-      });
-      expect(await call("apply_project_changes", edit)).toMatchObject({ structuredContent: { success: true } });
       const revisionId = `revision_${"a".repeat(32)}`;
       f.database.projects.insertRevision({
         id: revisionId,
@@ -289,33 +294,98 @@ describe("Local MCP parity Internal API routes", () => {
         entrypoint: "main.tex",
         timestamp: new Date().toISOString(),
       });
-      f.database.raw.prepare("UPDATE jobs SET project_revision_id=?,input_file_hashes_json=? WHERE id=?")
-        .run(revisionId, manifest, jobId);
+      f.database.raw.prepare("UPDATE sources SET paths_json=? WHERE id=?")
+        .run(JSON.stringify(["main.tex"]), sourceId);
+      const opened = await call("open_project_draft", { revisionId });
+      expect(opened, JSON.stringify(opened.structuredContent)).toMatchObject({
+        structuredContent: { success: true },
+      });
+      const outputBytes = 7;
+      f.database.raw.prepare("UPDATE jobs SET project_revision_id=?,output_size=? WHERE id=?")
+        .run(revisionId, outputBytes, jobId);
+      f.database.raw.prepare("UPDATE jobs SET project_revision_id=?,status='deleted' WHERE id=?")
+        .run(revisionId, secondJob);
+      const metadataBytes = seedJobStorageMetadata(f.database, jobId);
+      const retainedMetadataBytes = seedJobStorageMetadata(f.database, secondJob);
+      const sourceBytes = 10;
+      const legacyJobBytes = outputBytes + metadataBytes + retainedMetadataBytes;
+      const legacyTotalBytes = sourceBytes + legacyJobBytes;
+      const visibleJobBytes = outputBytes + metadataBytes;
+      const visibleTotalBytes = sourceBytes + visibleJobBytes;
+      expect(f.database.jobs.storageUsageForUser(owner.userId)).toBe(legacyTotalBytes);
+      const quotaOnly = {
+        retainedJobMetadataBytes: retainedMetadataBytes,
+        otherInternalBytes: 0,
+      };
       const usageTool = "get_project_storage_usage";
       for (const extended of [false, true]) {
-        const response = await gateway(new Request(origin + projectPath + "/storage-usage", {
-          headers: {
-            Authorization: `Bearer ${f.author.token}`,
-            ...(extended && { Prefer: storageDiagnosticsPreference }),
-          },
-        }));
+        const response = await http("/storage-usage", extended);
         const result = await gatewayResponse(storageOperation, response, 200);
         const httpOutput = { success: true, operation: usageTool, result };
         expectLegacyStorageOutput(usageTool, httpOutput, !extended);
         const { structuredContent } = await call(usageTool, extended ? { storageDiagnostics: "v2" } : {});
         expectAdvertisedStorageOutput(catalogue, usageTool, structuredContent);
         expectLegacyStorageOutput(usageTool, structuredContent, !extended);
-        if (extended) {
-          expect(structuredContent).toMatchObject({
-            result: {
-              project: { jobMetadataBytes: Buffer.byteLength(manifest) },
-              user: { jobMetadataBytes: Buffer.byteLength(manifest), draftReplyQuota: { usedBytes: 4_096 } },
-            },
-          });
-        }
+        const expected = {
+          project: {
+            sourceCount: 1,
+            sourceBytes,
+            outputBytes,
+            reservedOutputBytes: 0,
+            previewReservationBytes: 0,
+            ...(extended && { jobMetadataBytes: metadataBytes }),
+          },
+          user: {
+            jobAndReservationBytes: extended ? visibleJobBytes : legacyJobBytes,
+            totalBytes: extended ? visibleTotalBytes : legacyTotalBytes,
+            quotaUsedBytes: legacyTotalBytes,
+            ...(extended && { jobMetadataBytes: metadataBytes, quotaOnly, draftReplyQuota: { usedBytes: 0 } }),
+          },
+        };
+        expect(result).toMatchObject(expected);
+        expect(structuredContent).toMatchObject({ result: expected });
       }
 
       const editTool = "apply_project_changes";
+      f.database.settings.upsert("max_user_storage_bytes", legacyTotalBytes, owner.id, new Date().toISOString());
+      const blockedEdit = { ...edit, files: [{ path: "new.tex", text: "New Draft content" }] };
+      for (const extended of [false, true]) {
+        const expectedQuota = {
+          used: legacyTotalBytes,
+          maximum: legacyTotalBytes,
+          requestedBytes: expect.any(Number) as unknown,
+          visible: {
+            sourceBytes,
+            outputBytes,
+            legacyJobSourceBytes: 0,
+            reservedOutputBytes: 0,
+            previewReservationBytes: 0,
+            draftCacheBytes: 0,
+            ...(extended && { jobMetadataBytes: metadataBytes }),
+          },
+          ...(extended && { quotaOnly }),
+        };
+        const response = await http("/draft/changes", extended, blockedEdit);
+        const result = await gatewayResponse(editOperation, response, 429);
+        expect(result).toMatchObject({ error: { code: "USER_STORAGE_QUOTA" } });
+        expect(result).toHaveProperty("error.details.storageQuota", expectedQuota);
+
+        const failure = await call(editTool, { ...blockedEdit, ...(extended && { storageDiagnostics: "v2" }) });
+        expect(failure).toMatchObject({ isError: true, structuredContent: { error: { code: "USER_STORAGE_QUOTA", status: 429 } } });
+        expect(failure.structuredContent).toHaveProperty("error.details.storageQuota", expectedQuota);
+        expectAdvertisedStorageOutput(catalogue, editTool, failure.structuredContent);
+        if (!extended) expectLegacyStorageOutput(editTool, failure.structuredContent);
+      }
+
+      const accepted = await call(editTool, edit);
+      expect(accepted.structuredContent).toMatchObject({ success: true, result: { projectId, baseVersion: 1, version: 2, changedPaths: [] } });
+      expectLegacyStorageOutput(editTool, accepted.structuredContent);
+      const replay = await call(editTool, { ...edit, storageDiagnostics: "v2" });
+      expect(replay.structuredContent).toEqual(accepted.structuredContent);
+      const httpReplay = await http("/draft/changes", false, edit);
+      const result = await gatewayResponse(editOperation, httpReplay, 200);
+      expect(accepted.structuredContent).toHaveProperty("result", result);
+
       for (const { status, code, reason, quotaBytes } of [
         { status: 429, code: "DRAFT_REPLY_STORAGE_QUOTA", reason: "account", quotaBytes: 4_096 },
         { status: 503, code: "DRAFT_REPLY_STORAGE_RETRY", reason: "server", quotaBytes: 16_384 },
@@ -340,7 +410,7 @@ describe("Local MCP parity Internal API routes", () => {
       }
     } finally {
       await server.close();
-      fetch.mockRestore();
+      fetchSpy.mockRestore();
       pressure.restore();
     }
   });
