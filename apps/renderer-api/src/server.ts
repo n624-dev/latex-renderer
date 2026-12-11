@@ -1,5 +1,4 @@
 import { mkdir } from "node:fs/promises";
-import { createAdaptorServer } from "@hono/node-server";
 import {
   startHttpService,
   createHttpActivity,
@@ -14,6 +13,7 @@ import {
 } from "@latex-renderer/shared";
 import { createRendererApp } from "./app.js";
 import { readLoopbackProxyTrust } from "./gateway-forwarding-limit.js";
+import { createRendererHttpServer } from "./http-server.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -62,10 +62,7 @@ const app = createRendererApp(
 const port = validPortEnvironment(process.env, "PORT", 3100);
 const activity = createHttpActivity();
 startHttpService(
-  createAdaptorServer({
-    fetch: activity.track(app.fetch),
-    hostname: "127.0.0.1",
-  }),
+  createRendererHttpServer(activity.track(app.fetch)),
   {
     activity,
     port,

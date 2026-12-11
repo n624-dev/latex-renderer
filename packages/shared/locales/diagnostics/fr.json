@@ -211,6 +211,7 @@
   "Request body is required": "Élément requis : corps de la requête",
   "Request body is too large": "Taille maximale dépassée : corps de la requête",
   "Request body must be a JSON object": "Corps de la requête : valeur attendue : un objet JSON.",
+  "Request body timed out": "Le délai de réception du corps de la requête a expiré",
   "Request must be form encoded": "Requête : valeur attendue : encodage de formulaire.",
   "Requested OAuth scope is invalid": "Valeur incorrecte : portée OAuth demandée",
   "Requested OAuth scope is not supported": "Non pris en charge : Portée OAuth demandée.",

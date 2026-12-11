@@ -211,6 +211,7 @@
   "Request body is required": "Obrigatório: corpo do pedido",
   "Request body is too large": "Limite de tamanho excedido: corpo do pedido",
   "Request body must be a JSON object": "Corpo do pedido: valor esperado: um objeto JSON.",
+  "Request body timed out": "O tempo limite para receber o corpo do pedido foi excedido",
   "Request must be form encoded": "Pedido: valor esperado: codificação de formulário.",
   "Requested OAuth scope is invalid": "Valor inválido: âmbito OAuth pedido",
   "Requested OAuth scope is not supported": "Sem suporte: Âmbito OAuth pedido.",

@@ -211,6 +211,7 @@
   "Request body is required": "Påkrævet: anmodningens indhold",
   "Request body is too large": "Størrelsesgrænsen er overskredet: anmodningens indhold",
   "Request body must be a JSON object": "Anmodningens indhold: forventet værdi: et JSON-objekt.",
+  "Request body timed out": "Tidsfristen for at modtage anmodningens indhold er overskredet",
   "Request must be form encoded": "Anmodning: forventet værdi: formularkodning.",
   "Requested OAuth scope is invalid": "Ugyldig værdi: ønsket OAuth-adgangsområde",
   "Requested OAuth scope is not supported": "Understøttes ikke: Ønsket OAuth-adgangsområde.",

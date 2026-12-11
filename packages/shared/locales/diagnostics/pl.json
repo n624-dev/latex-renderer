@@ -211,6 +211,7 @@
   "Request body is required": "Wymagane: treść żądania",
   "Request body is too large": "Przekroczono limit rozmiaru: treść żądania",
   "Request body must be a JSON object": "Treść żądania: oczekiwana wartość: obiekt JSON.",
+  "Request body timed out": "Przekroczono limit czasu odbierania treści żądania",
   "Request must be form encoded": "Żądanie: oczekiwana wartość: kodowanie formularza.",
   "Requested OAuth scope is invalid": "Nieprawidłowa wartość: żądany zakres OAuth",
   "Requested OAuth scope is not supported": "Nieobsługiwane: Żądany zakres OAuth.",

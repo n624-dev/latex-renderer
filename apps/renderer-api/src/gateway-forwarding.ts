@@ -8,6 +8,7 @@ import {
 } from "@latex-renderer/shared";
 import type { Hono } from "hono";
 import { proxy } from "hono/proxy";
+import type { UnofficialStatusCode } from "hono/utils/http-status";
 import type { IncomingMessage } from "node:http";
 import {
   createGatewayForwardingLimit,
@@ -19,6 +20,7 @@ type NodeBindings = {
 };
 
 const gatewayHeaderTimeoutMs = 30_000;
+const forwardedBodyTimeoutMs = 5_000;
 // The moved Gateway operations accept JSON up to the requirements limit.
 const maxForwardedBodyBytes = 64 * 1024;
 
@@ -26,24 +28,47 @@ const maxForwardedBodyBytes = 64 * 1024;
 // fetch fails on Node 24.15 ("expected non-null body source").
 async function readForwardedBody(
   request: Request,
-): Promise<Uint8Array<ArrayBuffer> | undefined | null> {
+): Promise<
+  Uint8Array<ArrayBuffer> | undefined | "too-large" | "timeout" | "canceled"
+> {
   if (request.method === "GET" || request.method === "HEAD") return undefined;
   const declared = request.headers.get("Content-Length");
   if (declared !== null && !(Number(declared) <= maxForwardedBodyBytes))
-    return null;
+    return "too-large";
+  const signal = request.signal;
+  if (signal.aborted) return "canceled";
   if (request.body === null) return new Uint8Array(0);
   const chunks: Uint8Array[] = [];
   let size = 0;
   const reader = request.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxForwardedBodyBytes) {
-      await reader.cancel();
-      return null;
+  const deadline = new AbortController();
+  const readSignal = AbortSignal.any([signal, deadline.signal]);
+  const cancelRead = () => {
+    // Cancel settles pending reads immediately, even if stream cleanup stalls.
+    void reader.cancel().catch(() => {});
+  };
+  const timer = setTimeout(() => deadline.abort(), forwardedBodyTimeoutMs);
+  readSignal.addEventListener("abort", cancelRead, { once: true });
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxForwardedBodyBytes) {
+        cancelRead();
+        return "too-large";
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+    readSignal.throwIfAborted();
+  } catch (error) {
+    if (deadline.signal.aborted) return "timeout";
+    if (readSignal.aborted) return "canceled";
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    readSignal.removeEventListener("abort", cancelRead);
+    reader.releaseLock();
   }
   const body = new Uint8Array(size);
   let offset = 0;
@@ -139,7 +164,24 @@ export function installGatewayForwarding(
         if (value !== undefined) headers.set(name, value);
       }
       const body = await readForwardedBody(c.req.raw);
-      if (body === null)
+      if (body === "canceled") return c.body(null, 499 as UnofficialStatusCode);
+      if (body === "timeout") {
+        // Send the response before closing the HTTP/1 connection.
+        c.header("Connection", "close");
+        return c.json(
+          {
+            error: {
+              code: "REQUEST_TIMEOUT",
+              message: localizedDiagnostic(
+                "Request body timed out",
+                c.req.header("Accept-Language"),
+              ),
+            },
+          },
+          408,
+        );
+      }
+      if (body === "too-large")
         return c.json(
           {
             error: {

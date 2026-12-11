@@ -211,6 +211,7 @@
   "Request body is required": "Vaaditaan: pyynnön runko",
   "Request body is too large": "Kokoraja ylittyi: pyynnön runko",
   "Request body must be a JSON object": "Pyynnön runko: odotettu arvo: JSON-objekti.",
+  "Request body timed out": "Aikakatkaisu pyynnön runkoa vastaanotettaessa",
   "Request must be form encoded": "Pyyntö: odotettu arvo: lomakekoodaus.",
   "Requested OAuth scope is invalid": "Virheellinen arvo: pyydetty OAuth-käyttöoikeusalue",
   "Requested OAuth scope is not supported": "Ei tuettu: Pyydetty OAuth-käyttöoikeusalue.",

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On Gateway routes still sent to the Renderer by retained v1.7.2 Standalone proxies, the Renderer returns `408` if reading the JSON body from the proxy takes more than five seconds. With Nginx request buffering enabled, the Renderer deadline starts after Nginx has buffered the body and forwarded the request headers.
+
 ## 1.7.4 - 2026-12-11
 
 - Fix new installations, which stopped before deployment because the direct deployment opened a mutation lock path that no longer existed on a fresh host. Direct deployments keep their locks out of non-root build steps and leave no split lock layout behind when they fail on a host that has not been migrated.
