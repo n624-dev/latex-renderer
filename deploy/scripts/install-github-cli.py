@@ -131,26 +131,21 @@ def publish(stage_fd, directory_fd, name, stage):
         previous = False
     os.fsync(stage_fd)
 
-    signals = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
-    mask = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+    os.replace("gh", name, src_dir_fd=stage_fd, dst_dir_fd=directory_fd)
     try:
-        os.replace("gh", name, src_dir_fd=stage_fd, dst_dir_fd=directory_fd)
+        os.fsync(directory_fd)
+    except OSError:
         try:
-            os.fsync(directory_fd)
+            if previous:
+                os.replace("previous", name, src_dir_fd=stage_fd, dst_dir_fd=directory_fd)
+            else:
+                os.unlink(name, dir_fd=directory_fd)
         except OSError:
-            try:
-                if previous:
-                    os.replace("previous", name, src_dir_fd=stage_fd, dst_dir_fd=directory_fd)
-                else:
-                    os.unlink(name, dir_fd=directory_fd)
-            except OSError:
-                if previous:
-                    raise UnrestoredEntry(f"Previous GitHub CLI entry retained at {stage}/previous") from None
-                raise
-            os.fsync(directory_fd)
+            if previous:
+                raise UnrestoredEntry(f"Previous GitHub CLI entry retained at {stage}/previous") from None
             raise
-    finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        os.fsync(directory_fd)
+        raise
 
 
 def install(runtime, destination):
@@ -167,6 +162,7 @@ def install(runtime, destination):
 
 
 def install_locked(runtime, directory, fd, name, cpu, digest):
+    retain_stage = False
     stage = mkdtemp(prefix=".latex-renderer-gh.", dir=directory)
     try:
         state = os.path.join(stage, "state")
@@ -187,14 +183,18 @@ def install_locked(runtime, directory, fd, name, cpu, digest):
             os.fsync(binary_fd)
             if not os.path.samestat(os.fstat(binary_fd), os.stat("gh", dir_fd=stage_fd, follow_symlinks=False)):
                 raise ValueError("Staged GitHub CLI changed during validation")
-            publish(stage_fd, fd, name, stage)
-    except UnrestoredEntry:
-        raise
-    except BaseException:
-        shutil.rmtree(stage)
-        raise
-    else:
-        shutil.rmtree(stage)
+            signals = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+            mask = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+            try:
+                publish(stage_fd, fd, name, stage)
+            except UnrestoredEntry:
+                retain_stage = True
+                raise
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+    finally:
+        if not retain_stage:
+            shutil.rmtree(stage)
 
 
 def main():

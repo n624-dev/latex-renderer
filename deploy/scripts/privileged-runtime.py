@@ -12,9 +12,22 @@ import json
 import os
 import re
 import stat
+from typing import NamedTuple
 
 APP = "/opt/latex-renderer"
-GH = "/usr/local/bin/gh"
+SERVER = "/usr/lib/n624-latex/server"
+LOCAL_BIN = "/usr/local/bin"
+GH = LOCAL_BIN + "/gh"
+LIBEXEC = "/usr/local/libexec"
+BOOTSTRAP_V1 = {
+    "updater-bootstrap.mjs": "ec59e9d2ead82c24b2ee1cbad27eb205c1824f87c5689764c19ae51f3d43b561",
+    "updater-entry.mjs": "330b972ad055a815f0c7c2972f09aa853e604dafe176dbcdf35943eead841ac0",
+    "updater-slots.mjs": "402ebdba9d848bf80ef461ef4c1a8fd8a055cb2248a54ac19c28ded4ca81fd8e",
+    "published-release.mjs": "8c9d729f8ebc09cc520fa856a5185594bfbc717966cdc1fa7af39643dda771c8",
+    "release-attestation.mjs": "b7acdd46acb37e89147776000801ea709410585e37d0e733b8c3c40f05a85131",
+    "release-version.mjs": "d7a4ef1be08e3b6eadaabd007731b7d560f9bc6e110e82151542a6591f512eb6",
+    "release-archive.mjs": "3a764abbbea928ed7a598154602d06dc2cc5797dacfc6d2c07bb3018d58bd298",
+}
 SYSTEM_PATH = "/usr/bin:/usr/sbin:/bin:/sbin"
 REPAIR = (
     "Use root-owned, sealed host directories and verified Node.js, Corepack "
@@ -110,11 +123,14 @@ def open_sealed(path, kind=stat.S_ISREG, *, links=None, executable=False, select
         os.close(fd)
 
 
-def exact_link(alias, path):
-    relative = os.path.relpath(path, os.path.dirname(alias))
+def exact_link(alias, path, *, via=None):
+    targets = {path}
+    if via is not None:
+        targets.add(via)
+    targets.update(os.path.relpath(target, os.path.dirname(alias)) for target in tuple(targets))
 
     def resolve(target):
-        if target not in (path, relative):
+        if target not in targets:
             raise ValueError(f"Unsupported host link: {alias}")
         return path
 
@@ -131,7 +147,7 @@ def release_links(app=APP):
     return {app + "/current": resolve}
 
 
-def managed_runtime(*, confirmed=False, app=APP, initial_version=None):
+def managed_runtime(*, confirmed=False, app=APP):
     root = app + "/host-runtime"
     selector = root + ("/confirmed" if confirmed else "/active")
 
@@ -143,15 +159,18 @@ def managed_runtime(*, confirmed=False, app=APP, initial_version=None):
         return root + "/" + target
 
     with open_sealed(selector, stat.S_ISDIR, links={selector: resolve}) as (path, _):
-        version = initial_version if path == root else GENERATION.fullmatch(os.path.basename(path))[1]
+        version = None if path == root else GENERATION.fullmatch(os.path.basename(path))[1]
         return path + "/bin/node", path + "/corepack", version
 
 
-def read_package(root_fd, root):
-    info = os.stat("package.json", dir_fd=root_fd, follow_symlinks=False)
-    fd = checked_open(root_fd, "package.json", root + "/package.json", stat.S_ISREG, info)
-    with os.fdopen(fd, encoding="utf-8") as file:
-        return json.load(file)
+def initial_corepack_version():
+    with open_sealed(SERVER + "/node-runtime.json") as (_, fd):
+        with os.fdopen(fd, encoding="utf-8", closefd=False) as source:
+            metadata = json.load(source)
+    package = metadata.get("corepack") if isinstance(metadata, dict) else None
+    if not isinstance(package, dict):
+        raise ValueError("Expected the installed host runtime metadata")
+    return package.get("version")
 
 
 def sha256(fd):
@@ -159,7 +178,9 @@ def sha256(fd):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def check_tree(fd, path, files=None, prefix=""):
+def sealed_tree(fd, path):
+    """Yield sealed directories and files while their descriptors are open."""
+    yield path, fd, os.fstat(fd)
     with os.scandir(fd) as entries:
         for entry in entries:
             info = os.stat(entry.name, dir_fd=fd, follow_symlinks=False)
@@ -168,19 +189,53 @@ def check_tree(fd, path, files=None, prefix=""):
             child = checked_open(fd, entry.name, child_path, kind, info)
             try:
                 if kind is stat.S_ISDIR:
-                    check_tree(child, child_path, files, prefix + entry.name + "/")
-                elif files is not None and files.pop(prefix + entry.name, None) != sha256(child):
-                    raise ValueError("Corepack file does not match the registered package")
+                    yield from sealed_tree(child, child_path)
+                else:
+                    yield child_path, child, os.fstat(child)
             finally:
                 os.close(child)
 
 
-def corepack_path(root, expected_version, *, compatibility=None, expected_files=None):
-    """Check the Corepack package selected by the managed or registered layout."""
+def file_version(info):
+    return identity(info), info.st_size, info.st_ctime_ns
+
+
+class CorepackPackage(NamedTuple):
+    root: str
+    entry: str
+    versions: dict
+
+    def revalidate(self):
+        with open_sealed(self.root, stat.S_ISDIR) as (_, fd):
+            current = {path: file_version(info) for path, _, info in sealed_tree(fd, self.root)}
+            if current != self.versions:
+                raise ValueError("Corepack package changed during validation")
+
+
+def select_corepack(root, expected_version, *, compatibility=None, expected_files=None, active=None):
+    """Bind the declared entry and registered hashes to the selected package."""
     if not isinstance(expected_version, str) or not re.fullmatch(VERSION, expected_version):
         raise ValueError("Expected a registered Corepack package version")
+    files = None if expected_files is None else dict(expected_files)
+    versions = {}
+    metadata = None
     with open_sealed(root, stat.S_ISDIR) as (_, fd):
-        metadata = read_package(fd, root)
+        for path, child, info in sealed_tree(fd, root):
+            versions[path] = file_version(info)
+            if stat.S_ISDIR(info.st_mode):
+                continue
+            relative = path[len(root) + 1:]
+            if relative == "package.json":
+                with os.fdopen(child, "rb", closefd=False) as source:
+                    raw = source.read()
+                metadata = json.loads(raw.decode("utf-8"))
+                digest = hashlib.sha256(raw).hexdigest()
+            elif files is not None:
+                digest = sha256(child)
+            if files is not None and files.pop(relative, None) != digest:
+                raise ValueError("Corepack file does not match the registered package")
+        if files:
+            raise ValueError("Corepack package is missing registered files")
         if (
             not isinstance(metadata, dict)
             or metadata.get("name") != "corepack"
@@ -194,17 +249,14 @@ def corepack_path(root, expected_version, *, compatibility=None, expected_files=
         entry = entry.removeprefix("./")
         path = root + "/" + entry
         components(path)
-        files = None if expected_files is None else dict(expected_files)
-        check_tree(fd, root, files)
-        if files:
-            raise ValueError("Corepack package is missing registered files")
-        with open_sealed(path) as (_, entry_fd):
-            if compatibility is not None and compatibility != path:
-                links = {compatibility: exact_link(compatibility, path)}
-                with open_sealed(compatibility, links=links) as (_, alias_fd):
-                    if identity(os.fstat(alias_fd)) != identity(os.fstat(entry_fd)):
-                        raise ValueError("Corepack compatibility entry does not match the package")
-        return path
+        links = {}
+        if compatibility is not None and compatibility != path:
+            via = active + "/corepack/" + entry if active else None
+            links[compatibility] = exact_link(compatibility, path, via=via)
+        with open_sealed(compatibility or path, links=links) as (_, entry_fd):
+            if file_version(os.fstat(entry_fd)) != versions.get(path):
+                raise ValueError("Corepack entry does not match the selected package")
+        return CorepackPackage(root, path, versions)
 
 
 def clean_environment():
@@ -217,7 +269,9 @@ def service_environment():
 
 def prepare_exec(environment, preserve_fds):
     environment = dict(environment)
-    listen = {name: os.environ.get(name) for name in ("LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES")}
+    listen = {name: os.environ.get(name) for name in (
+        "LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES", "LISTEN_PIDFDID",
+    )}
     for name in listen:
         environment.pop(name, None)
     activation = ()
@@ -245,8 +299,8 @@ def prepare_exec(environment, preserve_fds):
     return environment
 
 
-def run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_fds=(),
-             expected_sha256=None):
+def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_fds=(),
+              expected_sha256=None, corepack=None):
     """Start Node with the checked script and working directory."""
     if any(not re.fullmatch(r"--max-old-space-size=[1-9][0-9]*", flag) for flag in flags):
         raise ValueError("Unsupported privileged Node option")
@@ -261,14 +315,18 @@ def run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_f
                 raise ValueError("Node.js does not match the registered package")
             os.fchdir(directory_fd)
             environment = prepare_exec(service_environment(), preserve_fds)
+            if corepack is not None:
+                corepack.revalidate()
             with open_sealed(entry) as (_, checked):
+                if corepack is not None and file_version(os.fstat(checked)) != corepack.versions[entry]:
+                    raise ValueError("Corepack entry changed during validation")
                 if identity(os.fstat(entry_fd)) != identity(os.fstat(checked)):
                     raise ValueError("Privileged script changed during validation")
             os.execve(node_fd, [executable, *flags, entry, *args], environment)
 
 
-def run_registered_node(record, script=None, args=(), *, cwd="/", local_bin="/usr/local/bin"):
-    """Use a sealed host registration, or check its Corepack version when no script is given."""
+def check_registered_corepack(record, *, local_bin=LOCAL_BIN):
+    """Check Corepack using a sealed host registration."""
     with open_sealed(record) as (_, fd):
         with os.fdopen(fd, encoding="utf-8", closefd=False) as source:
             registration = json.load(source)
@@ -284,32 +342,67 @@ def run_registered_node(record, script=None, args=(), *, cwd="/", local_bin="/us
         raise ValueError("Expected a registered Node.js 24 or 26 package")
     if not isinstance(package.get("files"), dict):
         raise ValueError("Expected the registered Corepack file hashes")
-    entry = corepack_path(package["path"], package["version"],
-                          compatibility=local_bin + "/corepack", expected_files=package["files"])
+    selected = select_corepack(package["path"], package["version"],
+                               compatibility=local_bin + "/corepack", expected_files=package["files"])
     alias = local_bin + "/node"
-    links = release_links()
-    if alias != node["path"]:
-        links[alias] = exact_link(alias, node["path"])
-    if script is None:
-        script, args = entry, ("--version",)
-    run_node(alias, script, args, cwd=cwd, links=links, expected_sha256=node["sha256"])
+    links = {} if alias == node["path"] else {alias: exact_link(alias, node["path"])}
+    _run_node(alias, selected.entry, ("--version",), links=links,
+              expected_sha256=node["sha256"], corepack=selected)
+
+
+def check_managed_corepack():
+    node, root, version = managed_runtime(app=APP)
+    if version is None:
+        version = initial_corepack_version()
+    active = APP + "/host-runtime/active"
+    selected = select_corepack(root, version, compatibility=LOCAL_BIN + "/corepack", active=active)
+    alias = LOCAL_BIN + "/node"
+    links = {alias: exact_link(alias, node, via=active + "/bin/node")}
+    _run_node(alias, selected.entry, ("--version",), links=links, corepack=selected)
+
+
+def check_code_tree(directory, hashes=None):
+    expected = dict(hashes or {})
+    with open_sealed(directory, stat.S_ISDIR) as (_, fd):
+        for path, child, info in sealed_tree(fd, directory):
+            digest = expected.pop(path[len(directory) + 1:], None)
+            if digest and (not stat.S_ISREG(info.st_mode) or sha256(child) != digest):
+                raise ValueError("Expected the installed bootstrap-v1 modules")
+    if expected:
+        raise ValueError("Missing installed bootstrap-v1 modules")
 
 
 def main(args):
-    if len(args) == 2 and args[0] in ("file", "directory"):
-        kind = stat.S_ISREG if args[0] == "file" else stat.S_ISDIR
-        with open_sealed(args[1], kind, links=release_links()):
-            return
-    if len(args) >= 2 and args[0] in ("node", "confirmed-node"):
-        node, _, _ = managed_runtime(confirmed=args[0] == "confirmed-node")
-        run_node(node, args[1], args[2:])
-        return
-    if args == ["corepack-check"]:
-        node, root, expected_version = managed_runtime()
-        entry = corepack_path(root, expected_version)
-        run_node(node, entry, ("--version",))
-        return
-    raise ValueError("Expected file PATH, directory PATH, node SCRIPT, confirmed-node SCRIPT, or corepack-check")
+    """Dispatch fixed host operations with their supported arguments."""
+    match args:
+        case ["corepack-check"]:
+            check_managed_corepack()
+        case ["runtime-refresh"] | ["runtime-refresh", "--recover"]:
+            node, _, _ = managed_runtime(confirmed=len(args) == 2, app=APP)
+            with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
+                check_code_tree(release + "/deploy/scripts")
+                _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release)
+        case ["updater-status"] | ["updater-controller"]:
+            node, _, _ = managed_runtime(app=APP)
+            bootstrap = APP + "/updater/bootstrap-v1"
+            check_code_tree(bootstrap, BOOTSTRAP_V1)
+            # Both installed entries select the slot through UpdaterSlots.verify().
+            if args[0] == "updater-status":
+                _run_node(node, "updater-bootstrap.mjs", ("status",), cwd=bootstrap)
+            else:
+                with open_sealed(LIBEXEC + "/latex-renderer-updater-transport.mjs"):
+                    _run_node(node, "latex-renderer-updater-controller.mjs", cwd=LIBEXEC)
+        case ["host-boot", action] if action in ("provision", "auth", "finish"):
+            node, _, _ = managed_runtime(confirmed=True, app=APP)
+            policy = APP + "/updater/host-mutation-v1"
+            check_code_tree(policy)
+            _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy)
+        case ["server-help"]:
+            check_code_tree(SERVER)
+            node = os.path.dirname(SERVER) + "/runtime/bin/node"
+            _run_node(node, "deploy/scripts/n624-latex-server.mjs", ("setup", "--help"), cwd=SERVER)
+        case _:
+            raise ValueError("Expected a supported host runtime operation and arguments")
 
 
 if __name__ == "__main__":
