@@ -51,8 +51,27 @@ class GuestStateTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "once, in order"):
                     guest_state.verify(self.root, self.marker, restarted=True)
 
+    def test_prepare_requires_clean_runtime_state_before_recording(self):
+        runtime = self.root / "run/stage0-host"
+        journal = self.root / "var/lib/stage0-host/units"
+        for name in ("marker", "prepared"):
+            with self.subTest(name=name):
+                shutil.rmtree(runtime)
+                runtime.mkdir()
+                (runtime / name).touch()
+                with self.assertRaisesRegex(ValueError, "clean state in /run"):
+                    guest_state.record_unit(self.root, "prepare")
+                self.assertEqual(journal.read_text(encoding="utf-8"), "prepare\nrecord\n")
+
+    def test_requires_prepared_file_after_restart(self):
+        self.restart()
+        (self.root / "run/stage0-host/prepared").unlink()
+        with self.assertRaisesRegex(ValueError, "prepared file in /run"):
+            guest_state.verify(self.root, self.marker, restarted=True)
+
     def test_requires_a_clean_run_directory(self):
-        self.boot_units()
+        self.restart()
+        (self.root / "run/stage0-host/marker").write_text(self.marker, encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "survived in /run"):
             guest_state.verify(self.root, self.marker, restarted=True)
 

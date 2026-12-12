@@ -32,17 +32,18 @@ def install(root):
 
 def record_unit(root, unit):
     prepared = root / RUNTIME / "prepared"
-    if unit == "record" and not prepared.is_file():
+    if unit == "prepare":
+        if (prepared.parent / "marker").exists() or prepared.exists():
+            raise ValueError("The prepare unit requires clean state in /run.")
+        prepared.parent.mkdir(parents=True, exist_ok=True)
+        prepared.touch(exist_ok=False)
+    elif unit == "record" and not prepared.is_file():
         raise ValueError("The prepare unit must run before the record unit.")
 
     journal = root / JOURNAL
     journal.parent.mkdir(parents=True, exist_ok=True)
     with journal.open("a", encoding="utf-8") as stream:
         stream.write(f"{unit}\n")
-
-    if unit == "prepare":
-        prepared.parent.mkdir(parents=True, exist_ok=True)
-        prepared.touch()
 
 
 def seed(root):
@@ -60,6 +61,9 @@ def verify(root, marker, *, restarted):
 
     if (root / JOURNAL).read_text(encoding="utf-8") != BOOT_ORDER * (2 if restarted else 1):
         raise ValueError("Each boot must run the prepare and record units once, in order.")
+
+    if not (root / RUNTIME / "prepared").is_file():
+        raise ValueError("The test host requires a prepared file in /run.")
 
     runtime_marker = root / RUNTIME / "marker"
     if restarted:
