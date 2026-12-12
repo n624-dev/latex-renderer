@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fixture_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=deploy/ci/test-hosts/check-reboot.sh
+source "$fixture_dir/check-reboot.sh"
+
+label=$1
+base_image=$2
+if [[ ! "$base_image" =~ @sha256:[0-9a-f]{64}$ ]]; then
+    echo 'The container test host requires a digest-pinned base image.' >&2
+    exit 1
+fi
+
+name="stage0-host-$(cat /proc/sys/kernel/random/uuid)"
+image="stage0-test-host:$name"
+
+run_docker() {
+    local limit=$1
+    shift
+    timeout --kill-after=5s "$limit" docker "$@"
+}
+
+cleanup() {
+    local status=$?
+    if (( status != 0 )); then
+        run_docker 10s logs --tail 80 "$name" >&2 || true
+        guest journalctl -b -u stage0-prepare -u stage0-record --no-pager -n 40 >&2 || true
+    fi
+    run_docker 10s rm -f "$name" >/dev/null 2>&1 || true
+    run_docker 10s volume rm "$name-opt" "$name-etc" "$name-var" >/dev/null 2>&1 || true
+    run_docker 10s image rm "$image" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+guest() {
+    run_docker 10s exec "$name" "$@"
+}
+
+boot_identity() {
+    # The host PID can be reused. The record unit runs once per systemd boot.
+    local started_at invocation_id
+    started_at=$(run_docker 10s inspect --format '{{.State.StartedAt}}' "$name") || return 1
+    invocation_id=$(guest systemctl show --property=InvocationID --value stage0-record.service) || return 1
+    [[ -n "$started_at" && -n "$invocation_id" ]] || return 1
+    printf '%s/%s\n' "$started_at" "$invocation_id"
+}
+
+check_mounts() {
+    local directory
+    for directory in /opt /etc /var; do
+        if ! guest mountpoint --quiet "$directory"; then
+            echo "The test host requires a persistent volume at $directory." >&2
+            return 1
+        fi
+    done
+    if [[ $(guest findmnt --raw --noheadings --mountpoint /run --output FSTYPE) != tmpfs ]]; then
+        echo 'The test host requires a tmpfs mount at /run.' >&2
+        return 1
+    fi
+}
+
+restart_host() {
+    run_docker 45s stop "$name" >/dev/null
+    if [[ $(run_docker 10s inspect --format '{{.State.ExitCode}}' "$name") != 0 ]]; then
+        echo 'systemd did not stop the container cleanly.' >&2
+        return 1
+    fi
+    run_docker 30s start "$name" >/dev/null
+    check_mounts
+}
+
+run_docker 240s build --build-arg "BASE_IMAGE=$base_image" --tag "$image" "$fixture_dir"
+# systemd requires a writable cgroup hierarchy on the disposable runner.
+run_docker 30s run -d --name "$name" --network none --privileged --cgroupns private \
+    --stop-timeout 30 --tmpfs /run:rw,nosuid,nodev,mode=0755 \
+    --mount "type=volume,src=$name-opt,dst=/opt" \
+    --mount "type=volume,src=$name-etc,dst=/etc" \
+    --mount "type=volume,src=$name-var,dst=/var" \
+    "$image" >/dev/null
+
+test "$(guest uname -m)" = "$(uname -m)"
+check_mounts
+check_reboot "$label container on $(uname -m)"
