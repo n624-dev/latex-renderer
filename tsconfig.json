@@ -9,6 +9,9 @@
         "./packages/shared/src/resource-limits.ts"
       ],
       "@latex-renderer/shared/locale": ["./packages/shared/src/locale.ts"],
+      "@latex-renderer/shared/draft-reply-quota": [
+        "./packages/shared/src/draft-reply-quota.ts"
+      ],
       "@latex-renderer/shared/api-key-receipt": [
         "./packages/shared/src/api-key-receipt.ts"
       ],

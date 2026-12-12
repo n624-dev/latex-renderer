@@ -651,6 +651,15 @@ the isolated provenance verifier. API redirects fail closed. Production
 bootstrap does not consume ambient GitHub credentials.
 The authenticated downloader lives only in `deploy/ci/published-release.mjs`.
 Its verification tail is checked against the frozen production implementation.
+On the first download, the CI helper wraps the process's current `fetch` and
+leaves the wrapper installed for the life of the process. `AsyncLocalStorage`
+limits retries to the matching asset request in each active download. Metadata
+and unrelated requests pass through to the wrapped `fetch`.
+Each asset gets up to three attempts within 120 seconds of its first request.
+The helper buffers each attempt up to the asset's declared size before handing
+it to verification. HTTP 429, HTTP 5xx, and transient connection or body-stream
+errors can trigger a retry. Size and checksum failures end the download.
+
 The bootstrap installer recognizes the published layouts from v1.3.4-rc.6,
 v1.3.5-rc.1, and v1.3.5-rc.2. Installation checks the legacy file against
 the live lock descriptor before binding that inode at the protected location

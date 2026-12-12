@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { clientSetupMessages } from "./messages.js";
 import {
@@ -126,12 +125,5 @@ button { min-width:44px; min-height:44px; font:inherit; font-weight:700; }
 @media(max-width:480px) { main { width:calc(100% - 1.5rem); padding-top:1.25rem; padding-bottom:max(3rem,env(safe-area-inset-bottom)); } section { padding:1rem; } .actions > button { flex:1 1 10rem; } }
 `;
 
-declare const __latexRendererSetupBrowserScript: string | undefined;
-
-export const setupJavaScript =
-  typeof __latexRendererSetupBrowserScript === "string"
-    ? __latexRendererSetupBrowserScript
-    : readFileSync(
-        new URL("../dist/browser-assets/setup.js", import.meta.url),
-        "utf8",
-      );
+// The CJS client build resolves this module to its embedded variant.
+export { setupJavaScript } from "./setup-script.fs.js";

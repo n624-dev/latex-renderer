@@ -1,5 +1,5 @@
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
-import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/diagnostic-locale";
+import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import { AppError } from "@latex-renderer/shared";
 import type { StorageQuotaDiagnostic } from "@latex-renderer/contracts";
 import { mcpText } from "./mcp-messages.js";

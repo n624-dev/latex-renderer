@@ -19,6 +19,10 @@
       "types": "./dist/locale.d.ts",
       "import": "./dist/locale.js"
     },
+    "./draft-reply-quota": {
+      "types": "./dist/draft-reply-quota.d.ts",
+      "import": "./dist/draft-reply-quota.js"
+    },
     "./api-key-receipt": {
       "types": "./dist/api-key-receipt.d.ts",
       "import": "./dist/api-key-receipt.js"

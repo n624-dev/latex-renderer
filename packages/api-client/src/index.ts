@@ -4,7 +4,7 @@ import { lstat, rename, rm } from "node:fs/promises";
 import { Readable, Transform, type Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/diagnostic-locale";
+import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import {
   JobStatusSchema,
   jobResponseSchema,
