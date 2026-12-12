@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -273,7 +273,7 @@ export async function recoverHostApplication(
     );
     const host = await createInitialServerSetupHost(
       "auto",
-      { bootRecovery: !finishIngress },
+      { bootRecovery: !finishIngress, recoveryRoot: resolve(root) },
     );
     const result = finishIngress
       ? await host.recover(false, true)
@@ -343,7 +343,8 @@ if (process.argv[1] && entry === (await realpath(process.argv[1]))) {
   const action = process.argv[2];
   if (
     process.getuid() !== 0 ||
-    process.argv.length !== 3 ||
+    (process.argv.length !== 3 &&
+      (action === "provision" || process.argv.length !== 4)) ||
     !["provision", "auth", "finish"].includes(action)
   )
     throw new Error("Invalid host mutation boot entry");
@@ -364,10 +365,13 @@ if (process.argv[1] && entry === (await realpath(process.argv[1]))) {
       }),
     );
   } else {
-    const root = await realpath("/opt/latex-renderer/current");
+    // The guarded entry has already sampled current. Legacy launchers still
+    // pass just the action until the host policy is upgraded.
+    const root = process.argv[3] ?? (await realpath("/opt/latex-renderer/current"));
     const info = await lstat(root);
     if (
-      !/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9._-]+$/.test(root) ||
+      !/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(root) ||
+      (await realpath(root)) !== root ||
       !info.isDirectory() ||
       info.uid !== 0 ||
       info.mode & 0o022

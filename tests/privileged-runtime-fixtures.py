@@ -53,6 +53,7 @@ class HostFixture:
     def host_stat(self, info, path):
         fields = list(info)
         fields[4] = self.owners.get(path, 0)
+        fields[5] = 0
         if path == "/" or any(anchor.startswith(path + "/") for anchor in self.anchors):
             fields[0] &= ~0o022
         return os.stat_result(fields, {"st_ctime_ns": info.st_ctime_ns})
@@ -105,22 +106,16 @@ class Runtime(FilesystemTest):
 
     def test_dispatch_uses_selected_release_and_installed_entries(self):
         launch = self.capture_launch()
-        active = self.write("host-runtime/node-26.13.0-corepack-0.34.6/bin/node", mode=0o755)
+        active, bootstrap, controller = self.updater()
         confirmed = self.write("host-runtime/bin/node", mode=0o755)
-        (self.root / "host-runtime/active").symlink_to(active.parent.parent.name)
         (self.root / "host-runtime/confirmed").symlink_to(".")
         release = self.write("releases/v1/deploy/scripts/refresh-host-runtime.mjs")
         (self.root / "current").symlink_to("releases/v1")
         boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
         server = self.write("server/deploy/scripts/n624-latex-server.mjs")
         bundled = self.write("runtime/bin/node", mode=0o755)
-        bootstrap = self.root / "updater/bootstrap-v1"
-        for name in (*runtime.BOOTSTRAP_V1, "mutation-lock.mjs"):
-            self.write(bootstrap / name, (SCRIPTS / name).read_text())
-        controller = self.write("libexec/latex-renderer-updater-controller.mjs")
-        self.write("libexec/latex-renderer-updater-transport.mjs")
         for args, node, script, options in (
-            (["runtime-refresh"], active, release, []),
+            (["runtime-refresh"], confirmed, release, []),
             (["runtime-refresh", "--recover"], confirmed, release, ["--recover"]),
             (["host-boot", "provision"], confirmed, boot, ["provision"]),
             (["server-help"], bundled, server, ["setup", "--help"]),
@@ -129,7 +124,9 @@ class Runtime(FilesystemTest):
         ):
             with self.subTest(args=args):
                 runtime.main(args)
-                self.assertEqual(launch.call_args.args[1], [str(node), str(script), *options])
+                argv = launch.call_args.args[1]
+                self.assertEqual(argv[0], str(node))
+                self.assertEqual(argv[-1-len(options):], [str(script), *options])
                 launch.reset_mock()
         self.write(bootstrap / "updater-slots.mjs", "changed")
         with self.assertRaisesRegex(ValueError, "bootstrap-v1"):
@@ -138,6 +135,174 @@ class Runtime(FilesystemTest):
         with self.assertRaisesRegex(ValueError, "sealed root-owned"):
             runtime.main(["runtime-refresh"])
         launch.assert_not_called()
+
+    def updater(self):
+        active = self.write("host-runtime/node-26.13.0-corepack-0.34.6/bin/node", mode=0o755)
+        (self.root / "host-runtime/active").symlink_to(active.parent.parent.name)
+        bootstrap = self.root / "updater/bootstrap-v1"
+        for name in (*runtime.BOOTSTRAP_V1, "mutation-lock.mjs"):
+            self.write(bootstrap / name, (SCRIPTS / name).read_text())
+        controller = self.write("libexec/latex-renderer-updater-controller.mjs")
+        self.write("libexec/latex-renderer-updater-transport.mjs")
+        self.enterContext(patch.dict(os.environ, UPDATE_DEPLOY_USER="deploy",
+                                     UPDATE_MANAGER_TOKEN_FILE=self.token))
+        return active, bootstrap, controller
+
+    token = "/run/credentials/latex-renderer-update-manager.service/update-manager-token"
+
+    def test_controller_startup_contract_is_operation_specific(self):
+        launch = self.capture_launch()
+        self.updater()
+        with patch.dict(os.environ, NODE_OPTIONS="--inspect", GH_TOKEN="secret",
+                        UPDATE_MANAGER_STATE_ROOT="/untrusted", UPDATE_CURRENT_LINK="/untrusted",
+                        RENDERER_RUNTIME_MODE="compact", WORKER_IDLE_ENABLED="true"):
+            runtime.main(["updater-controller"])
+            env = launch.call_args.args[2]
+            self.assertEqual(env["UPDATE_MANAGER_TOKEN_FILE"], self.token)
+            self.assertEqual(env["UPDATE_DEPLOY_USER"], "deploy")
+            self.assertEqual(env["UPDATE_MANAGER_STATE_ROOT"], "/var/lib/latex-renderer/update-manager")
+            self.assertEqual(env["RENDERER_RUNTIME_MODE"], "compact")
+            self.assertEqual(env["WORKER_IDLE_ENABLED"], "true")
+            self.assertNotIn("UPDATE_CURRENT_LINK", env)
+            self.assertNotIn("NODE_OPTIONS", env)
+            self.assertNotIn("GH_TOKEN", env)
+            runtime.main(["updater-status"])
+            self.assertEqual(launch.call_args.args[2], runtime.service_environment())
+        launch.reset_mock()
+        for values in ({"UPDATE_MANAGER_TOKEN_FILE": "/etc/latex-renderer/secrets/update-manager-token"},
+                       {"RENDERER_RUNTIME_MODE": "other"}, {"CREDENTIALS_DIRECTORY": "/untrusted"}, {"UPDATE_DEPLOY_USER": "root"},
+                       {"UPDATE_DEPLOY_USER": "latex-renderer-update"}, {"UPDATE_DEPLOY_USER": "-x"}):
+            with self.subTest(values=values), patch.dict(os.environ, **values), self.assertRaises(ValueError):
+                runtime.main(["updater-controller"])
+        launch.assert_not_called()
+
+    def test_bootstrap_replacement_after_hashing_blocks_both_entries(self):
+        launch = self.capture_launch()
+        _, bootstrap, _ = self.updater()
+        verify = runtime.check_code_tree
+        for operation, name in (("updater-status", "updater-bootstrap.mjs"),
+                                ("updater-controller", "updater-slots.mjs")):
+            target = bootstrap / name
+            replacement = self.write("replacement", target.read_text())
+
+            def replace_after_hash(*args):
+                tree = verify(*args)
+                replacement.replace(target)
+                return tree
+
+            with self.subTest(name=name), patch.object(runtime, "check_code_tree", side_effect=replace_after_hash):
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    runtime.main([operation])
+            self.assertFalse(replacement.exists())
+        launch.assert_not_called()
+
+    def test_controller_uses_verified_bootstrap_bytes_after_startup(self):
+        launch = self.capture_launch()
+        _, bootstrap, controller = self.updater()
+        slots = bootstrap / "updater-slots.mjs"
+        controller.write_text(f"""
+import {{ writeFileSync }} from 'node:fs';
+writeFileSync({json.dumps(str(slots))}, 'throw new Error("replacement")');
+const {{ UpdaterSlots }} = await import({json.dumps(str(slots))});
+console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.env.UPDATE_DEPLOY_USER);
+""")
+        runtime.main(["updater-controller"])
+        _, argv, env = launch.call_args.args
+        result = subprocess.run([os.environ["FIXTURE_NODE"], *argv[1:]], env=env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), f"UpdaterSlots {self.token} deploy")
+        replacement = self.write("replacement", (SCRIPTS / slots.name).read_text())
+        replacement.replace(slots)
+        result = subprocess.run([os.environ["FIXTURE_NODE"], *argv[1:]], env=env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("identity changed before startup", result.stderr)
+
+    def test_boot_checks_release_dependencies_and_pins_current(self):
+        launch = self.capture_launch()
+        self.write("host-runtime/bin/node", mode=0o755)
+        (self.root / "host-runtime/confirmed").symlink_to(".")
+        boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
+        release = self.root / "releases/first"
+        selected = self.root / "current"
+        selected.symlink_to(release)
+        scripts = release / "deploy/scripts"
+        auth = self.write(scripts / "configure-authentication.mjs")
+        setup = self.write(scripts / "server-setup-initial-host.mjs")
+        legacy = self.write(scripts / "server-setup-recovery.mjs")
+        module = self.write(release / "packages/server-setup-core/src/index.mjs")
+        dep = self.write(release / "node_modules/.pnpm/dependency/index.js")
+        link = release / "node_modules/dependency"
+        link.symlink_to(".pnpm/dependency")
+        for action in ("auth", "finish"):
+            for path in (auth, setup, legacy, module, dep):
+                with self.subTest(action=action, path=path):
+                    path.chmod(0o664)
+                    with self.assertRaisesRegex(ValueError, "sealed root-owned"):
+                        runtime.main(["host-boot", action])
+                    path.chmod(0o644)
+                    self.host.owners[str(path)] = 1000
+                    with self.assertRaisesRegex(ValueError, "sealed root-owned"):
+                        runtime.main(["host-boot", action])
+                    del self.host.owners[str(path)]
+        link.unlink()
+        link.symlink_to(os.path.relpath(boot, link.parent))
+        with self.assertRaisesRegex(ValueError, "dependency link"):
+            runtime.main(["host-boot", "auth"])
+        link.unlink()
+        link.symlink_to(".pnpm/dependency")
+        launch.assert_not_called()
+        prepare = runtime.prepare_exec
+
+        def switch(*args):
+            selected.unlink()
+            selected.symlink_to("releases/other")
+            return prepare(*args)
+
+        for action in ("auth", "finish"):
+            with patch.object(runtime, "prepare_exec", side_effect=switch):
+                runtime.main(["host-boot", action])
+            self.assertEqual(launch.call_args.args[1][1:], [str(boot), action, str(release)])
+            selected.unlink()
+            selected.symlink_to(release)
+
+    def test_refresh_before_migration_requires_the_direct_node_link(self):
+        launch = self.capture_launch()
+        node = self.write("host-runtime/bin/node", mode=0o755)
+        self.write("releases/v1/deploy/scripts/refresh-host-runtime.mjs")
+        (self.root / "current").symlink_to("releases/v1")
+        local = self.root / "local"
+        local.mkdir()
+        alias = local / "node"
+        alias.symlink_to(node)
+        (local / "corepack").symlink_to(self.package(node.parent.parent))
+        for options in ([], ["--recover"]):
+            runtime.main(["runtime-refresh", *options])
+            self.assertEqual(launch.call_args.args[1][0], str(node))
+        launch.reset_mock()
+        alias.unlink()
+        alias.symlink_to(self.write("other/node", mode=0o755))
+        with self.assertRaisesRegex(ValueError, "Unsupported host link"):
+            runtime.main(["runtime-refresh"])
+        alias.unlink()
+        alias.symlink_to(node)
+        (self.root / "host-runtime/active").symlink_to(".")
+        with self.assertRaisesRegex(ValueError, "Missing managed runtime selector"):
+            runtime.main(["runtime-refresh"])
+        launch.assert_not_called()
+
+    def test_refresh_can_repair_an_unusable_active_runtime(self):
+        launch = self.capture_launch()
+        node, _, _ = self.updater()
+        node.unlink()
+        confirmed = self.write("host-runtime/bin/node", mode=0o755)
+        (self.root / "host-runtime/confirmed").symlink_to(".")
+        self.write("releases/v1/deploy/scripts/refresh-host-runtime.mjs")
+        (self.root / "current").symlink_to("releases/v1")
+        for options in ([], ["--recover"]):
+            runtime.main(["runtime-refresh", *options])
+            self.assertEqual(launch.call_args.args[1][0], str(confirmed))
 
     def test_checks_ownership_and_mode_of_ancestors_and_file(self):
         executable = self.write("local/bin/node", mode=0o755)
@@ -258,7 +423,7 @@ class Runtime(FilesystemTest):
     def test_corepack_dispatch_checks_initial_and_active_layouts(self):
         launch = self.capture_launch()
         root = self.root / "host-runtime"
-        manifest = self.write("server/node-runtime.json", json.dumps({
+        manifest = self.write("host-runtime/node-runtime.json", json.dumps({
             "version": "26.13.0", "corepack": {"version": "0.34.6"},
         }))
         local = self.root / "local"
@@ -268,6 +433,19 @@ class Runtime(FilesystemTest):
             base = root / generation
             node = self.write(base / "bin/node", mode=0o755)
             entry = self.package(base)
+            if generation == ".":
+                (local / "node").symlink_to(node)
+                (local / "corepack").symlink_to(entry)
+                apt = self.write("server/node-runtime.json", '{"corepack":{"version":"0.35.0"}}')
+                runtime.main(["corepack-check"])
+                apt.unlink()
+                runtime.main(["corepack-check"])
+                self.assertEqual(launch.call_count, 2)
+                launch.reset_mock()
+                (local / "corepack").unlink()
+                (local / "corepack").symlink_to(active / "corepack/dist/entrypoint.cjs")
+                with self.assertRaisesRegex(ValueError, "Unsupported host link"):
+                    runtime.main(["corepack-check"])
             active.symlink_to(generation)
             for target in ([root, active] if generation == "." else [active]):
                 with self.subTest(generation=generation, target=target):
@@ -276,9 +454,13 @@ class Runtime(FilesystemTest):
                         alias.unlink(missing_ok=True)
                         alias.symlink_to(target / path.relative_to(base))
                     runtime.main(["corepack-check"])
-                    self.assertEqual(launch.call_args.args[1], [str(node), str(entry), "--version"])
+                    argv = launch.call_args.args[1]
+                    self.assertEqual([argv[0], *argv[-2:]], [str(node), str(entry), "--version"])
                     launch.reset_mock()
             if generation == ".":
+                self.write("server/node-runtime.json", '{"corepack":{"version":"0.35.0"}}')
+                runtime.main(["corepack-check"])
+                launch.reset_mock()
                 manifest.chmod(0o664)
                 with self.assertRaisesRegex(ValueError, "sealed root-owned"):
                     runtime.main(["corepack-check"])
@@ -287,6 +469,8 @@ class Runtime(FilesystemTest):
                 with self.assertRaisesRegex(ValueError, "package identity"):
                     runtime.main(["corepack-check"])
                 manifest.unlink()
+                runtime.main(["corepack-check"])  # Legacy copy with just its sealed package.json
+                launch.reset_mock()
                 active.unlink()
         for name, path in (("node", node), ("corepack", entry)):
             alias = local / name
@@ -384,7 +568,7 @@ class Runtime(FilesystemTest):
         def check_launch(fd, argv, env):
             self.assertTrue(os.path.samestat(os.fstat(fd), node.stat()))
             self.assertFalse(os.get_inheritable(fd))
-            self.assertEqual(argv, [str(node), str(entry), "--version"])
+            self.assertEqual([argv[0], *argv[-2:]], [str(node), str(entry), "--version"])
             self.assertEqual(env, runtime.service_environment())
 
         with (patch.object(self.host, "execve", side_effect=check_launch) as launch,
@@ -414,7 +598,7 @@ class Runtime(FilesystemTest):
             return result
 
         with patch.object(runtime, "sha256", side_effect=check_file):
-            with self.assertRaisesRegex(ValueError, "Corepack entry"):
+            with self.assertRaisesRegex(ValueError, "changed|Corepack entry"):
                 runtime.check_registered_corepack(str(record), local_bin=str(local))
         self.assertFalse(replacement.exists())
         launch.assert_not_called()
@@ -438,9 +622,63 @@ class Runtime(FilesystemTest):
                 return prepare(*args)
 
             with self.subTest(path=path), patch.object(runtime, "prepare_exec", side_effect=prepare_launch):
-                with self.assertRaisesRegex(ValueError, "Corepack package changed"):
+                with self.assertRaisesRegex(ValueError, "changed during validation"):
                     runtime.check_registered_corepack(str(record), local_bin=str(local))
         launch.assert_not_called()
+
+    def test_registered_dependency_replaced_during_revalidation(self):
+        launch = self.capture_launch()
+        record, local, _, _ = self.registered_host()
+        package = self.root / "corepack"
+        dep = package / "dist/lib/check.cjs"
+        replacement = self.write("replacement", "different dependency")
+        walk = runtime.sealed_tree
+        passes = 0
+
+        def swap_after_visit(fd, path, **options):
+            nonlocal passes
+            if path == str(package):
+                passes += 1
+            for item in walk(fd, path, **options):
+                yield item
+                if passes == 2 and path == str(package) and item[0] == str(dep):
+                    replacement.replace(dep)
+
+        with patch.object(runtime, "sealed_tree", side_effect=swap_after_visit):
+            with self.assertRaisesRegex(ValueError, "changed"):
+                runtime.check_registered_corepack(str(record), local_bin=str(local))
+        self.assertEqual(passes, 2)
+        self.assertFalse(replacement.exists())
+        launch.assert_not_called()
+
+    def test_corepack_loads_snapshot_and_rejects_a_swap_at_exec(self):
+        launch = self.capture_launch()
+        record, local, _, entry = self.registered_host()
+        dependency = entry.parent / "lib/check.js"
+        (entry.parent / "lib/check.cjs").rename(dependency)
+        dependency.write_text("module.exports = 'original';")
+        entry.write_text("""
+require('fs').writeFileSync(__dirname + '/lib/check.js', "module.exports = 'replacement';");
+console.log(require('./lib/check.js'));
+""")
+        registration = json.loads(record.read_text())
+        del registration["corepack"]["files"]["dist/lib/check.cjs"]
+        for path in (entry, dependency):
+            name = str(path.relative_to(self.root / "corepack"))
+            registration["corepack"]["files"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        record.write_text(json.dumps(registration))
+        runtime.check_registered_corepack(str(record), local_bin=str(local))
+        _, argv, env = launch.call_args.args
+        command = [os.environ["FIXTURE_NODE"], *argv[1:]]
+        result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "original")
+        # The previous run replaced the dependency. A new process must fail
+        # before evaluating even the entry if its manifest no longer matches.
+        result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("changed before startup", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_service_environment_checks_descriptor_count_and_process_identity(self):
         with patch.dict(os.environ, LISTEN_PID="0", LISTEN_FDS="1", LISTEN_FDNAMES="fixture",
@@ -557,6 +795,7 @@ class Installer(FilesystemTest):
         output = io.BytesIO()
         with tarfile.open(fileobj=output, mode="w:gz") as archive:
             info = tarfile.TarInfo(self.member)
+            info.mode = 0o755
             info.size = len(self.binary)
             archive.addfile(info, io.BytesIO(self.binary))
         return output.getvalue()
@@ -568,15 +807,75 @@ class Installer(FilesystemTest):
         self.assertEqual(environment, runtime.clean_environment())
         Path(asset).write_bytes(self.archive)
 
-    def install(self, *, digest=None):
+    def install(self, *, digest=None, binary_digest=None):
         if digest is None:
             digest = hashlib.sha256(self.archive).hexdigest()
-        with patch.dict(installer.ASSETS, {"x86_64": ("amd64", digest)}):
+        if binary_digest is None:
+            binary_digest = hashlib.sha256(self.binary).hexdigest()
+        with (patch.dict(installer.ASSETS, {"x86_64": ("amd64", digest)}),
+              patch.dict(installer.BINARY_SHA256, {"amd64": binary_digest})):
             installer.install(runtime, str(self.destination))
 
     def assert_previous_and_clean(self):
         self.assertEqual(os.readlink(self.destination), self.previous.name)
         self.assertEqual(self.previous.read_text(), "previous verifier")
+        self.assertFalse(list(self.root.glob(".latex-renderer-gh.*")))
+
+    def test_only_reuses_sealed_pinned_binary(self):
+        self.destination.unlink()
+        marker = self.root / "unverified-ran"
+        self.write("gh", f"#!/bin/sh\ntouch '{marker}'\necho 'gh version 3.0.0'\n", 0o755)
+        host = HostFixture(str(self.root))
+        with patch.object(installer, "os", host), patch.object(host, "geteuid", return_value=0):
+            self.install()
+            self.assertFalse(marker.exists())
+            self.assertEqual(self.destination.read_bytes(), self.binary)
+            original = self.destination.stat()
+            self.install()
+            self.assertTrue(os.path.samestat(self.destination.stat(), original))
+            self.download.assert_called_once()
+            self.destination.chmod(0o777)
+            self.install()
+            self.assertEqual(self.download.call_count, 2)
+
+    def test_binary_pin_mismatch_preserves_previous_entry(self):
+        with self.assertRaisesRegex(ValueError, "binary failed"):
+            self.install(binary_digest="0" * 64)
+        self.assert_previous_and_clean()
+
+    def test_setup_installer_matches_checker_and_replaces_unverified_newer_cli(self):
+        script = (SCRIPTS / "install-github-cli.sh").read_text()
+        checker = (SCRIPTS / "github-cli.mjs").read_text()
+        for cpu, digest in installer.BINARY_SHA256.items():
+            self.assertIn(digest, checker)
+            self.assertIn("binary_sha256=" + digest, script)
+        # Exercise the real shell branch and archive checks without privileges
+        # or network. Substitute the destination, fixture pins and OS boundary.
+        self.destination.unlink()
+        marker = self.root / "unverified-ran"
+        self.write("gh", f"#!/bin/sh\ntouch '{marker}'\necho 'gh version 3.0.0'\n", 0o755)
+        archive = self.root / "fixture.tar.gz"
+        archive.write_bytes(self.archive)
+        script = script.replace("/usr/local/bin/gh", f"'{self.destination}'")
+        script = script.replace(installer.ASSETS["x86_64"][1], hashlib.sha256(self.archive).hexdigest())
+        script = script.replace(installer.BINARY_SHA256["amd64"], hashlib.sha256(self.binary).hexdigest())
+        fixture = self.write("installer.sh", f"""
+id() {{ echo 0; }}
+uname() {{ echo x86_64; }}
+stat() {{ echo 0:0:755; }}
+curl() {{
+  while [ "$1" != --output ]; do shift; done
+  mv '{archive}' "$2"
+}}
+install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
+""" + script)
+        subprocess.run(["/bin/sh", fixture], check=True, timeout=10)
+        self.assertFalse(marker.exists())
+        self.assertFalse(archive.exists())
+        self.assertEqual(self.destination.read_bytes(), self.binary)
+        original = self.destination.stat()
+        subprocess.run(["/bin/sh", fixture], check=True, timeout=10)
+        self.assertTrue(os.path.samestat(self.destination.stat(), original))
         self.assertFalse(list(self.root.glob(".latex-renderer-gh.*")))
 
     def test_architecture_pins_and_host_requirements(self):

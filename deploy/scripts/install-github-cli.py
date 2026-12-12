@@ -24,6 +24,11 @@ ASSETS = {
     "aarch64": ("arm64", "cf689084f3a3618f7eae4a2420d335d74626d65f5e594b9828d125d69f800d86"),
 }
 
+BINARY_SHA256 = {
+    "amd64": "62885b97de6a0cd85e616cdd94bcda908bf5cf1018094385892b05cea3537163",
+    "arm64": "4077aa6d52198268c228121ca125a92a6e9e319fdd72ac425040bc668b6916f2",
+}
+
 
 def load_runtime():
     """Load the sibling module from the sealed installation directory."""
@@ -161,12 +166,28 @@ def install(runtime, destination):
         install_locked(runtime, directory, fd, name, cpu, digest)
 
 
+def reusable(runtime, path, digest, state):
+    try:
+        with runtime.open_sealed(path, executable=True) as (_, fd):
+            info = os.fstat(fd)
+            if (info.st_gid != 0 or stat.S_IMODE(info.st_mode) != 0o755
+                    or runtime.sha256(fd) != digest):
+                return False
+            probe(fd, state, runtime.clean_environment())
+            return runtime.file_version(info) == runtime.file_version(os.lstat(path))
+    except (FileNotFoundError, ValueError):
+        return False
+
+
 def install_locked(runtime, directory, fd, name, cpu, digest):
     retain_stage = False
     stage = mkdtemp(prefix=".latex-renderer-gh.", dir=directory)
     try:
         state = os.path.join(stage, "state")
         os.mkdir(state, 0o700)
+        binary_digest = BINARY_SHA256[cpu]
+        if reusable(runtime, os.path.join(directory, name), binary_digest, state):
+            return
         archive_root = f"gh_{VERSION}_linux_{cpu}"
         asset = os.path.join(stage, "asset.tar.gz")
         url = f"https://github.com/cli/cli/releases/download/v{VERSION}/{archive_root}.tar.gz"
@@ -178,6 +199,8 @@ def install_locked(runtime, directory, fd, name, cpu, digest):
             runtime.open_sealed(stage, stat.S_ISDIR) as (_, stage_fd),
             runtime.open_sealed(staged, executable=True) as (_, binary_fd),
         ):
+            if runtime.sha256(binary_fd) != binary_digest:
+                raise ValueError("The GitHub CLI binary failed its pinned SHA-256 check")
             probe(binary_fd, state, runtime.clean_environment())
             shutil.rmtree(state)
             os.fsync(binary_fd)

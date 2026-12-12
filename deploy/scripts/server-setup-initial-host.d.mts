@@ -4,7 +4,7 @@ import type {
   ServerInitialCredentials,
   ServerIngressCredentials,
 } from "../../packages/server-setup-core/src/index.mjs";
-export function controlledServerSetupRelease(): Promise<string>;
+export function controlledServerSetupRelease(recoveryRoot?: string): Promise<string>;
 export function requireInitialRuntimeInventory(
   root: string,
   image: string,
@@ -60,7 +60,7 @@ export function createIngressSetupWizard(
 ): Pick<ServerSetupSessionHost, "preview" | "apply">;
 export function createInitialServerSetupHost(
   kind?: "initial" | "ingress" | "auto",
-  options?: { readOnly?: boolean },
+  options?: { readOnly?: boolean; bootRecovery?: boolean; recoveryRoot?: string },
 ): Promise<
   ServerSetupSessionHost & {
     current(): Promise<ServerSetupReview>;

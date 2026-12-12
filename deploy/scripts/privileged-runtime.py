@@ -6,6 +6,7 @@ if not (sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_si
     sys.exit("Start with /usr/bin/python3 -I -B -S")
 
 from contextlib import contextmanager
+import base64
 import errno
 import hashlib
 import json
@@ -147,7 +148,15 @@ def release_links(app=APP):
     return {app + "/current": resolve}
 
 
-def managed_runtime(*, confirmed=False, app=APP):
+def has_entry(fd, name):
+    try:
+        os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def managed_runtime(*, confirmed=False, app=APP, selections=None):
     root = app + "/host-runtime"
     selector = root + ("/confirmed" if confirmed else "/active")
 
@@ -158,19 +167,35 @@ def managed_runtime(*, confirmed=False, app=APP):
             raise ValueError("Expected a recognized host runtime generation")
         return root + "/" + target
 
-    with open_sealed(selector, stat.S_ISDIR, links={selector: resolve}) as (path, _):
+    # Only a genuinely absent pair denotes the original, direct-link layout.
+    # In particular a dangling selector must never trigger this fallback.
+    with open_sealed(root, stat.S_ISDIR) as (_, fd):
+        if not has_entry(fd, os.path.basename(selector)):
+            if has_entry(fd, "active" if confirmed else "confirmed"):
+                raise ValueError("Missing managed runtime selector")
+            node = root + "/bin/node"
+            alias = LOCAL_BIN + "/node"
+            with open_sealed(alias, links={alias: exact_link(alias, node)}, executable=True):
+                return node, root + "/corepack", None
+
+    with open_sealed(selector, stat.S_ISDIR, links={selector: resolve}, selections=selections) as (path, _):
         version = None if path == root else GENERATION.fullmatch(os.path.basename(path))[1]
         return path + "/bin/node", path + "/corepack", version
 
 
-def initial_corepack_version():
-    with open_sealed(SERVER + "/node-runtime.json") as (_, fd):
+def initial_corepack_version(root):
+    # Older installations retained only the sealed package itself. Never use
+    # the currently installed APT client as the identity of a server copy.
+    with open_sealed(root, stat.S_ISDIR) as (_, fd):
+        name = "node-runtime.json" if has_entry(fd, "node-runtime.json") else "corepack/package.json"
+    with open_sealed(root + "/" + name) as (_, fd):
         with os.fdopen(fd, encoding="utf-8", closefd=False) as source:
             metadata = json.load(source)
-    package = metadata.get("corepack") if isinstance(metadata, dict) else None
-    if not isinstance(package, dict):
+    if isinstance(metadata, dict) and name == "node-runtime.json":
+        metadata = metadata.get("corepack")
+    if not isinstance(metadata, dict):
         raise ValueError("Expected the installed host runtime metadata")
-    return package.get("version")
+    return metadata.get("version")
 
 
 def sha256(fd):
@@ -178,38 +203,89 @@ def sha256(fd):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def sealed_tree(fd, path):
+def sealed_tree(fd, path, *, links=None):
     """Yield sealed directories and files while their descriptors are open."""
-    yield path, fd, os.fstat(fd)
+    directory = os.fstat(fd)
+    yield path, fd, directory
     with os.scandir(fd) as entries:
         for entry in entries:
             info = os.stat(entry.name, dir_fd=fd, follow_symlinks=False)
             child_path = os.path.join(path, entry.name)
+            if links is not None and stat.S_ISLNK(info.st_mode):
+                if info.st_uid:
+                    raise ValueError("Expected a root-owned release dependency link")
+                links[child_path] = os.readlink(entry.name, dir_fd=fd)
+                yield child_path, None, info
+                continue
             kind = stat.S_ISDIR if stat.S_ISDIR(info.st_mode) else stat.S_ISREG
             child = checked_open(fd, entry.name, child_path, kind, info)
             try:
                 if kind is stat.S_ISDIR:
-                    yield from sealed_tree(child, child_path)
+                    yield from sealed_tree(child, child_path, links=links)
                 else:
                     yield child_path, child, os.fstat(child)
             finally:
                 os.close(child)
+    if file_version(os.fstat(fd)) != file_version(directory):
+        raise ValueError(f"Directory changed during validation: {path}")
+
+
+def walk_code(fd, root, release):
+    if not release:
+        yield from sealed_tree(fd, root)
+        return
+
+    # Release assembly allows pnpm dependency links. Never traverse a link
+    # during the walk. Require its target to be an independently sealed entry.
+    links, entries = {}, set()
+    for path, child, info in sealed_tree(fd, root, links=links):
+        if child is not None:
+            entries.add(path)
+        yield path, child, info
+    for path, target in links.items():
+        relative = path[len(root) + 1:]
+        if (not re.match(r"(?:(?:apps|packages)/[^/]+/)?node_modules/", relative)
+                or os.path.isabs(target)):
+            raise ValueError("Invalid release dependency link")
+        resolved = os.path.dirname(path)
+        for part in target.split("/"):
+            if part == "..":
+                resolved = os.path.dirname(resolved)
+            elif part not in ("", "."):
+                resolved = os.path.join(resolved, part)
+            if resolved not in entries:
+                raise ValueError("Invalid release dependency link")
 
 
 def file_version(info):
     return identity(info), info.st_size, info.st_ctime_ns
 
 
-class CorepackPackage(NamedTuple):
-    root: str
-    entry: str
+class CheckedTree(NamedTuple):
+    root: str | None
     versions: dict
+    digests: dict
+    release: bool = False
 
     def revalidate(self):
-        with open_sealed(self.root, stat.S_ISDIR) as (_, fd):
-            current = {path: file_version(info) for path, _, info in sealed_tree(fd, self.root)}
-            if current != self.versions:
-                raise ValueError("Corepack package changed during validation")
+        if self.root is not None:
+            with open_sealed(self.root, stat.S_ISDIR) as (_, fd):
+                entries = walk_code(fd, self.root, self.release)
+                current = {path: file_version(info) for path, _, info in entries}
+                if self.versions != current:
+                    raise ValueError(f"Code tree changed during validation: {self.root}")
+
+        # A previously visited subdirectory may have changed while the walk
+        # was elsewhere. Compare against the identities captured at hashing.
+        for path in self.digests:
+            with open_sealed(path) as (_, fd):
+                if file_version(os.fstat(fd)) != self.versions[path]:
+                    raise ValueError(f"Verified module changed during validation: {path}")
+
+
+class CorepackPackage(NamedTuple):
+    entry: str
+    tree: CheckedTree
 
 
 def select_corepack(root, expected_version, *, compatibility=None, expected_files=None, active=None):
@@ -218,6 +294,7 @@ def select_corepack(root, expected_version, *, compatibility=None, expected_file
         raise ValueError("Expected a registered Corepack package version")
     files = None if expected_files is None else dict(expected_files)
     versions = {}
+    digests = {}
     metadata = None
     with open_sealed(root, stat.S_ISDIR) as (_, fd):
         for path, child, info in sealed_tree(fd, root):
@@ -230,8 +307,9 @@ def select_corepack(root, expected_version, *, compatibility=None, expected_file
                     raw = source.read()
                 metadata = json.loads(raw.decode("utf-8"))
                 digest = hashlib.sha256(raw).hexdigest()
-            elif files is not None:
+            else:
                 digest = sha256(child)
+            digests[path] = digest
             if files is not None and files.pop(relative, None) != digest:
                 raise ValueError("Corepack file does not match the registered package")
         if files:
@@ -256,7 +334,7 @@ def select_corepack(root, expected_version, *, compatibility=None, expected_file
         with open_sealed(compatibility or path, links=links) as (_, entry_fd):
             if file_version(os.fstat(entry_fd)) != versions.get(path):
                 raise ValueError("Corepack entry does not match the selected package")
-        return CorepackPackage(root, path, versions)
+        return CorepackPackage(path, CheckedTree(root, versions, digests))
 
 
 def clean_environment():
@@ -265,6 +343,115 @@ def clean_environment():
 
 def service_environment():
     return clean_environment() | {"NODE_USE_SYSTEM_CA": "1"}
+
+
+def controller_environment():
+    credentials = "/run/credentials/latex-renderer-update-manager.service"
+    token = credentials + "/update-manager-token"
+    if (os.environ.get("CREDENTIALS_DIRECTORY", credentials) != credentials
+            or os.environ.get("UPDATE_MANAGER_TOKEN_FILE") != token):
+        raise ValueError("Expected the Update Manager service credential")
+    user = os.environ.get("UPDATE_DEPLOY_USER", "")
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user) or user in ("root", "latex-renderer-update"):
+        raise ValueError("Expected a separate UPDATE_DEPLOY_USER")
+    # update-manager.mjs also checks the account UID before pending activation.
+    state = "/var/lib/latex-renderer/update-manager"
+    environment = service_environment() | {
+        "UPDATE_MANAGER_TOKEN_FILE": token, "UPDATE_DEPLOY_USER": user,
+        "UPDATE_MANAGER_SOCKET": "/run/latex-renderer/update-manager.sock",
+        "UPDATE_MANAGER_STATE_ROOT": state, "HOME": state + "/gh-home",
+        "GH_CONFIG_DIR": state + "/gh-config", "GH_PROMPT_DISABLED": "1",
+        "XDG_CACHE_HOME": state + "/gh-cache",
+    }
+    # Retain the controller's compact-mode and resource settings. Its normal
+    # startup validators enforce the bounds and cross-field constraints.
+    for key, pattern in {
+        "RENDERER_RUNTIME_MODE": "classic|compact",
+        "HTTP_IDLE_ENABLED": "true|false",
+        "WORKER_IDLE_ENABLED": "true|false",
+        "ALLOW_ROOTFUL_DOCKER": "true|false",
+        **{name: r"[0-9]{1,10}" for name in (
+            "MANAGER_IDLE_TIMEOUT_SECONDS", "UPDATE_MAX_BUNDLE_BYTES", "UPDATE_MAX_ARCHIVE_ENTRIES",
+            "UPDATE_MAX_EXPANDED_BYTES", "UPDATE_MAX_EXPANDED_FILE_BYTES", "UPDATE_MAX_OPERATION_LOG_BYTES",
+            "UPDATE_LOG_RETENTION_DAYS", "UPDATE_LOG_TOTAL_MAX_BYTES",
+        )},
+    }.items():
+        if key in os.environ:
+            if not re.fullmatch(pattern, os.environ[key]):
+                raise ValueError(f"Invalid controller setting: {key}")
+            environment[key] = os.environ[key]
+    return environment
+
+
+# A pathname check alone cannot cover Node's later imports. Before loading
+# the main module, materialize the entire verified package in memory. Serve
+# those bytes to both require() and import(), without passing any extra fds.
+# Only the controller may proceed into a separately verified Updater slot.
+SNAPSHOT_LOADER = """
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { isBuiltin, registerHooks } from 'node:module';
+import { pathToFileURL } from 'node:url';
+const sources = new Map();
+for (const [path, hash, device, inode] of manifest) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = fstatSync(fd, {bigint: true});
+    if (!info.isFile() || info.dev !== BigInt(device) || info.ino !== BigInt(inode))
+      throw new Error('Verified module identity changed before startup: ' + path);
+    const source = readFileSync(fd);
+    if (createHash('sha256').update(source).digest('hex') !== hash)
+      throw new Error('Verified module changed before startup: ' + path);
+    sources.set(pathToFileURL(path).href, source);
+  } finally {
+    closeSync(fd);
+  }
+}
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier.startsWith('/') || specifier.startsWith('./') || specifier.startsWith('file:')) {
+      const url = new URL(specifier, context.parentURL ?? 'file:///').href;
+      if (sources.has(url)) return {url, shortCircuit: true};
+    }
+    return next(specifier, context);
+  },
+  load(url, context, next) {
+    if (sources.has(url)) {
+      let format = 'commonjs';
+      if (url.endsWith('.mjs')) format = 'module';
+      if (url.endsWith('.json')) format = 'json';
+      if (url.endsWith('.js')) {
+        let dir = new URL('.', url);
+        while (dir.pathname !== '/') {
+          const metadata = sources.get(new URL('package.json', dir).href);
+          if (metadata) {
+            if (JSON.parse(metadata).type === 'module') format = 'module';
+            break;
+          }
+          dir = new URL('..', dir);
+        }
+      }
+      return {source: sources.get(url), format, shortCircuit: true};
+    }
+    if (isBuiltin(url) || (slots && url.startsWith(slots)))
+      return next(url, context);
+    throw new Error('Module outside verified package: ' + url);
+  }
+});
+"""
+
+
+def snapshot_option(trees, controller):
+    manifest = []
+    for tree in trees:
+        for path, digest in tree.digests.items():
+            device, inode = tree.versions[path][0]
+            manifest.append([path, digest, str(device), str(inode)])
+    if not manifest:
+        return []
+    slots = "file://" + APP + "/updater/slots/" if controller else None
+    source = f"const manifest = {json.dumps(manifest)}, slots = {json.dumps(slots)};\n" + SNAPSHOT_LOADER
+    return ["--import=data:text/javascript;base64," + base64.b64encode(source.encode()).decode()]
 
 
 def prepare_exec(environment, preserve_fds):
@@ -300,7 +487,7 @@ def prepare_exec(environment, preserve_fds):
 
 
 def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_fds=(),
-              expected_sha256=None, corepack=None):
+              expected_sha256=None, trees=(), controller=False):
     """Start Node with the checked script and working directory."""
     if any(not re.fullmatch(r"--max-old-space-size=[1-9][0-9]*", flag) for flag in flags):
         raise ValueError("Unsupported privileged Node option")
@@ -314,15 +501,17 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
             if expected_sha256 is not None and sha256(node_fd) != expected_sha256:
                 raise ValueError("Node.js does not match the registered package")
             os.fchdir(directory_fd)
-            environment = prepare_exec(service_environment(), preserve_fds)
-            if corepack is not None:
-                corepack.revalidate()
+            environment = controller_environment() if controller else service_environment()
+            environment = prepare_exec(environment, preserve_fds)
+            preload = snapshot_option(trees, controller)
+            for tree in trees:
+                tree.revalidate()
             with open_sealed(entry) as (_, checked):
-                if corepack is not None and file_version(os.fstat(checked)) != corepack.versions[entry]:
-                    raise ValueError("Corepack entry changed during validation")
-                if identity(os.fstat(entry_fd)) != identity(os.fstat(checked)):
+                version = file_version(os.fstat(checked))
+                if (file_version(os.fstat(entry_fd)) != version
+                        or any(tree.versions[entry] != version for tree in trees if entry in tree.versions)):
                     raise ValueError("Privileged script changed during validation")
-            os.execve(node_fd, [executable, *flags, entry, *args], environment)
+            os.execve(node_fd, [executable, *flags, *preload, entry, *args], environment)
 
 
 def check_registered_corepack(record, *, local_bin=LOCAL_BIN):
@@ -347,29 +536,47 @@ def check_registered_corepack(record, *, local_bin=LOCAL_BIN):
     alias = local_bin + "/node"
     links = {} if alias == node["path"] else {alias: exact_link(alias, node["path"])}
     _run_node(alias, selected.entry, ("--version",), links=links,
-              expected_sha256=node["sha256"], corepack=selected)
+              expected_sha256=node["sha256"], trees=(selected.tree,))
 
 
 def check_managed_corepack():
-    node, root, version = managed_runtime(app=APP)
+    selections = {}
+    node, root, version = managed_runtime(app=APP, selections=selections)
     if version is None:
-        version = initial_corepack_version()
-    active = APP + "/host-runtime/active"
+        version = initial_corepack_version(os.path.dirname(root))
+    active = APP + "/host-runtime/active" if selections else None
     selected = select_corepack(root, version, compatibility=LOCAL_BIN + "/corepack", active=active)
     alias = LOCAL_BIN + "/node"
-    links = {alias: exact_link(alias, node, via=active + "/bin/node")}
-    _run_node(alias, selected.entry, ("--version",), links=links, corepack=selected)
+    links = {alias: exact_link(alias, node, via=active and active + "/bin/node")}
+    _run_node(alias, selected.entry, ("--version",), links=links, trees=(selected.tree,))
 
 
-def check_code_tree(directory, hashes=None):
+def check_code_tree(directory, hashes=None, *, release=False):
     expected = dict(hashes or {})
+    versions, digests = {}, {}
     with open_sealed(directory, stat.S_ISDIR) as (_, fd):
-        for path, child, info in sealed_tree(fd, directory):
-            digest = expected.pop(path[len(directory) + 1:], None)
-            if digest and (not stat.S_ISREG(info.st_mode) or sha256(child) != digest):
-                raise ValueError("Expected the installed bootstrap-v1 modules")
+        for path, child, info in walk_code(fd, directory, release):
+            versions[path] = file_version(info)
+            name = path[len(directory) + 1:]
+            if hashes is not None and (name in expected or name == "mutation-lock.mjs"):
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError("Expected a regular bootstrap module")
+                digests[path] = sha256(child)
+                if name in expected and expected.pop(name) != digests[path]:
+                    raise ValueError("Expected the installed bootstrap-v1 modules")
     if expected:
         raise ValueError("Missing installed bootstrap-v1 modules")
+    return CheckedTree(directory, versions, digests, release)
+
+
+def controller_modules():
+    versions, digests = {}, {}
+    for name in ("controller", "transport"):
+        path = LIBEXEC + "/latex-renderer-updater-" + name + ".mjs"
+        with open_sealed(path) as (_, fd):
+            versions[path] = file_version(os.fstat(fd))
+            digests[path] = sha256(fd)
+    return CheckedTree(None, versions, digests)
 
 
 def main(args):
@@ -378,29 +585,35 @@ def main(args):
         case ["corepack-check"]:
             check_managed_corepack()
         case ["runtime-refresh"] | ["runtime-refresh", "--recover"]:
-            node, _, _ = managed_runtime(confirmed=len(args) == 2, app=APP)
+            node, _, _ = managed_runtime(confirmed=True, app=APP)
             with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
-                check_code_tree(release + "/deploy/scripts")
-                _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release)
+                scripts = check_code_tree(release + "/deploy/scripts")
+                _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release, trees=(scripts,))
         case ["updater-status"] | ["updater-controller"]:
             node, _, _ = managed_runtime(app=APP)
             bootstrap = APP + "/updater/bootstrap-v1"
-            check_code_tree(bootstrap, BOOTSTRAP_V1)
+            verified = check_code_tree(bootstrap, BOOTSTRAP_V1)
             # Both installed entries select the slot through UpdaterSlots.verify().
             if args[0] == "updater-status":
-                _run_node(node, "updater-bootstrap.mjs", ("status",), cwd=bootstrap)
+                _run_node(node, "updater-bootstrap.mjs", ("status",), cwd=bootstrap, trees=(verified,))
             else:
-                with open_sealed(LIBEXEC + "/latex-renderer-updater-transport.mjs"):
-                    _run_node(node, "latex-renderer-updater-controller.mjs", cwd=LIBEXEC)
+                _run_node(node, "latex-renderer-updater-controller.mjs", cwd=LIBEXEC,
+                          trees=(verified, controller_modules()), controller=True)
         case ["host-boot", action] if action in ("provision", "auth", "finish"):
             node, _, _ = managed_runtime(confirmed=True, app=APP)
             policy = APP + "/updater/host-mutation-v1"
-            check_code_tree(policy)
-            _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy)
+            boot = check_code_tree(policy)
+            if action == "provision":
+                _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=(boot,))
+            else:
+                with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
+                    recovery = check_code_tree(release, release=True)
+                    _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy, trees=(boot, recovery))
         case ["server-help"]:
-            check_code_tree(SERVER)
+            server = check_code_tree(SERVER)
             node = os.path.dirname(SERVER) + "/runtime/bin/node"
-            _run_node(node, "deploy/scripts/n624-latex-server.mjs", ("setup", "--help"), cwd=SERVER)
+            _run_node(node, "deploy/scripts/n624-latex-server.mjs", ("setup", "--help"),
+                      cwd=SERVER, trees=(server,))
         case _:
             raise ValueError("Expected a supported host runtime operation and arguments")
 

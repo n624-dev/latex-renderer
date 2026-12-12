@@ -404,9 +404,9 @@ export async function prepareServerSetupDirectory(path, gid, mode, uid = 0) {
       "Prepare application directory ownership and permissions first",
     );
 }
-export async function controlledServerSetupRelease() {
-  const release = await realpath("/opt/latex-renderer/current");
-  if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9._-]+$/.test(release))
+export async function controlledServerSetupRelease(recoveryRoot) {
+  const release = recoveryRoot ?? (await realpath("/opt/latex-renderer/current"));
+  if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(release))
     throw new Error("Verified prepared release required");
   for (const suffix of [
     "deploy/scripts/server-setup-owner.mjs",
@@ -805,7 +805,7 @@ function preflightInitialRuntime(release, image, confirm = false) {
  */
 export async function createInitialServerSetupHost(
   kind = "initial",
-  { readOnly = false, bootRecovery = false } = {},
+  { readOnly = false, bootRecovery = false, recoveryRoot } = {},
 ) {
   if (!["initial", "ingress", "auto"].includes(kind))
     throw new Error("Invalid setup scope");
@@ -819,7 +819,7 @@ export async function createInitialServerSetupHost(
   const rendererUid = account("latex-renderer");
   account("latex-renderer-update");
   account("latex-renderer-backup");
-  const release = await controlledServerSetupRelease();
+  const release = await controlledServerSetupRelease(recoveryRoot);
   const recoverRuntime = (values, action, image) => command(
     "/usr/bin/systemd-run",
     setupRuntimeRecoveryArgs(release, workerUid, runtimeMode(values), action, image),
@@ -1241,7 +1241,7 @@ export async function createInitialServerSetupHost(
           );
     },
     prepareServices: async (files, units, beforeStart) => {
-      const source = "/opt/latex-renderer/current";
+      const source = release;
       const values = runtimeEnvironment(files.environment);
       if (!beforeStart && kind === "ingress" && units?.includes("latex-renderer-worker.service"))
         prepareRendererOutputIfChanged(parseEnv(files.environment));
@@ -1293,6 +1293,7 @@ export async function createInitialServerSetupHost(
     finishServices: (files, units) => {
       if (kind === "ingress" && managers.some((unit) => units?.includes(unit)))
         finishIdleActivation(units.filter(httpSocketUnit), {
+          source: release,
           run: systemctl,
           values: runtimeEnvironment(files.environment),
         });

@@ -250,6 +250,11 @@ export function createAuthenticationChangeHost(setupOperation = true) {
   if (!Number.isSafeInteger(gid) || gid < 0)
     throw new Error("Renderer group is unavailable");
   const store = authenticationStore(gid);
+  // Boot invokes this module by its selected release path.
+  const release = resolve(import.meta.dirname, "../..");
+  const source = release.startsWith("/opt/latex-renderer/releases/")
+    ? release
+    : "/opt/latex-renderer/current";
   const host = {
     prepareBackupSchedule: (contents) =>
       prepareBackupSchedule(contents, systemctl),
@@ -257,14 +262,14 @@ export function createAuthenticationChangeHost(setupOperation = true) {
       if (!beforeStart && units.includes("latex-renderer-worker.service"))
         prepareRendererOutputIfChanged(parseEnv(contents));
       if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
-        prepareIdleActivation("/opt/latex-renderer/current", {
+        prepareIdleActivation(source, {
           run: systemctl,
           values: runtimeEnvironment(contents),
           units,
           beforeStart,
         });
       else if (units.includes("latex-renderer-web.service"))
-        prepareHttpActivation("/opt/latex-renderer/current");
+        prepareHttpActivation(source);
     },
     activateEngine: (units, contents) => {
       if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
@@ -273,6 +278,7 @@ export function createAuthenticationChangeHost(setupOperation = true) {
     finishServices: (units, contents) => {
       if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
         finishIdleActivation(units, {
+          source,
           run: systemctl,
           values: runtimeEnvironment(contents),
         });
