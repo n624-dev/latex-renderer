@@ -65,9 +65,7 @@ const visibleQuotaFields = [
   "draftCacheBytes",
 ] as const;
 
-export function isDraftReplyQuotaErrorCode(code: unknown): boolean {
-  return code === "DRAFT_REPLY_STORAGE_QUOTA" || code === "DRAFT_REPLY_STORAGE_RETRY";
-}
+export { isDraftReplyQuotaErrorCode } from "./draft-reply-quota.js";
 
 /** Public quota data and display text, with account-scoped byte counts. */
 export function localizedStorageQuotaDetails(

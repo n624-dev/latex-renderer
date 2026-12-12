@@ -24,7 +24,7 @@ import {
 } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/diagnostic-locale";
+import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import type {
   JobResponse,
   SourceRenderResponse,

@@ -83,9 +83,9 @@ const workspaceAliases = {
     repository,
     "packages/shared/src/locale.ts",
   ),
-  "@latex-renderer/shared/diagnostic-locale": join(
+  "@latex-renderer/shared/draft-reply-quota": join(
     repository,
-    "packages/shared/src/diagnostic-locale.ts",
+    "packages/shared/src/draft-reply-quota.ts",
   ),
   "@latex-renderer/shared/update-completion": join(
     repository,

@@ -4,7 +4,7 @@ import {
   type StorageQuotaDiagnostic,
 } from "@latex-renderer/contracts";
 import { ApiKeyReceiptUncertainError, AppError } from "@latex-renderer/shared";
-import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/diagnostic-locale";
+import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import { CommanderError } from "commander";
 import { humanDiagnostic } from "./messages.js";
 
