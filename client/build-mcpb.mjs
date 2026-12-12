@@ -63,6 +63,10 @@ const repository = resolve(import.meta.dirname, ".."),
       "packages/shared/src/source-zip-node.ts",
     ),
     "@latex-renderer/shared/locale": join(repository, "packages/shared/src/locale.ts"),
+    "@latex-renderer/shared/diagnostic-locale": join(
+      repository,
+      "packages/shared/src/diagnostic-locale.ts",
+    ),
     "@latex-renderer/zip-validation": join(
       repository,
       "packages/zip-validation/src/index.ts",

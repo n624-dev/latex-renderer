@@ -1,4 +1,4 @@
-import { storageDiagnosticsPreference } from "@latex-renderer/contracts";
+import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { maxDraftReplyBytes } from "@latex-renderer/contracts/draft-replies";
 
 const MAX_JSON_BYTES = 1024;
