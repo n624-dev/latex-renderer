@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { controlService, httpServiceStatus } from "./http-services.mjs";
 import { withContainerEngine } from "./on-demand-engine.mjs";
-import { collectDocumentRequirementsInventory } from "./document-requirements-inventory.mjs";
+import { collectDocumentRequirementsInventory, recoveryInventory, recoveryDistributions } from "./document-requirements-inventory.mjs";
 import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
 import {
   activationJournalRecord, readManagerRecord, restoreActivationJournalRecord, serializeManagerRecord,
@@ -80,7 +80,8 @@ import {
   validPortEnvironment,
 } from "./environment.mjs";
 
-if (["--restore-runtime", "--confirm-initial-runtime"].includes(process.argv[2]))
+const guardedRecovery = Boolean(globalThis[Symbol.for("latex-renderer.runRecovery")]);
+if (guardedRecovery && ["--restore-runtime", "--confirm-initial-runtime"].includes(process.argv[2]))
   await loadRestoreSettings();
 
 const host = process.env.IMAGE_MANAGER_HOST ?? "127.0.0.1";
@@ -1200,6 +1201,9 @@ async function rebuildDatedBase(op, date) {
 }
 
 async function installedLanguageCollections(ref) {
+  if (guardedRecovery)
+    return (await recoveryDistributions(requireImageReference(ref), dockerCapture))
+      .filter((name) => name.startsWith("collection-lang")).sort();
   const installed = await dockerCapture([
     "run",
     "--rm",
@@ -1508,7 +1512,7 @@ async function validateRuntime(op, runtimeRef) {
   };
 }
 
-async function collectInventory(runtimeRef, engineCapabilities = null) {
+async function legacyInventory(runtimeRef) {
   const packages = await dockerCapture([
     "run",
     "--rm",
@@ -1533,6 +1537,13 @@ async function collectInventory(runtimeRef, engineCapabilities = null) {
     "-c",
     "{ fc-list --format '%{family}\\n'; find /opt/texlive/2026/texmf-dist/fonts -type f \\( -name '*.otf' -o -name '*.ttf' \\) -print0 | xargs -0 -r fc-scan --format '%{family}\\n'; } | tr ',' '\\n' | sed '/^[[:space:]]*$/d' | LC_ALL=C sort -fu",
   ]);
+  return { packages, fonts };
+}
+
+async function collectInventory(runtimeRef, engineCapabilities = null) {
+  const { packages, fonts } = guardedRecovery
+    ? await recoveryInventory(requireImageReference(runtimeRef), dockerCapture)
+    : await legacyInventory(runtimeRef);
   if (!packages.trim() || !fonts.trim())
     throw new Error("Renderer environment inventory generation failed");
   const documentRequirements = await collectDocumentRequirementsInventory(

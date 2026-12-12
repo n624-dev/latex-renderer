@@ -483,7 +483,8 @@ registerHooks({
 RECOVERY_DISPATCH = r"""
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 if (recovery) {
   const { ChildProcess, execFileSync, spawn, spawnSync } = childProcess;
   const originalSpawn = ChildProcess.prototype.spawn;
@@ -492,11 +493,11 @@ if (recovery) {
   const clean = ['/usr/bin/env', '-i', 'PATH=/usr/bin:/usr/sbin:/bin:/sbin', 'LANG=C.UTF-8'];
   const systems = new Set([
     '/usr/bin/mount', '/usr/bin/id', '/usr/bin/getent', '/usr/bin/ss', '/usr/bin/age-keygen',
-    '/usr/bin/docker', '/usr/bin/curl', '/usr/bin/xz', '/usr/bin/head', '/usr/bin/chmod',
+    '/usr/bin/curl', '/usr/bin/xz', '/usr/bin/head', '/usr/bin/chmod',
     '/usr/bin/apt-get', '/usr/bin/dpkg-query', '/usr/bin/fallocate', '/usr/sbin/losetup',
     '/usr/sbin/mkfs.ext4', '/usr/sbin/resize2fs', '/usr/sbin/setquota', '/usr/sbin/quotaon',
     '/usr/sbin/repquota', '/usr/bin/chattr', '/usr/bin/lsattr', '/usr/sbin/zfs',
-    '/usr/bin/findmnt', '/usr/bin/btrfs', '/usr/bin/setfacl', '/usr/bin/systemctl',
+    '/usr/bin/findmnt', '/usr/bin/btrfs', '/usr/bin/setfacl',
   ]);
   const descriptors = new Map();
   const shells = new Map();
@@ -522,15 +523,74 @@ if (recovery) {
     return source;
   }
   function deny() { throw new Error('Denied recovery executable or arguments'); }
-  function safeEnvironment(environment = process.env) {
-    const env = {...environment};
+  function safeEnvironment(environment) {
+    const env = {...(environment ?? process.env)};
     for (const key of Object.keys(env))
       if (/^(NODE_|LD_|MALLOC_|GCONV_PATH$)/.test(key) && key !== 'NODE_USE_SYSTEM_CA') delete env[key];
     return env;
   }
-  function checkArgs(args) {
-    if (args.some(arg => typeof arg !== 'string' ||
-        /\/opt\/latex-renderer(?:\/|$)|\/usr\/local\/bin\/node|\/proc\/[^/]+\/exe/.test(arg))) deny();
+  // Verified callers supply argv. Check path operands, assignment values and
+  // mount fields, preserving both the logical name and the kernel's symlink
+  // resolution (notably for /proc/.../exe and symlink/../ paths).
+  const dockerShells = new Set(['sh', 'bash', 'env', 'dash']);
+  function checkPath(value, cwd, docker, executable = false) {
+    const path = value.startsWith('/') ? value : (cwd ?? process.cwd()) + '/' + value;
+    function inspect(name) {
+      if (/^(?:\/opt\/latex-renderer|\/usr\/local\/bin\/node|\/proc\/[^/]+\/exe)(?:\/|$)/.test(name) ||
+          name === nodePath || (!executable && name === '/bin/sh') ||
+          (docker && dockerShells.has(basename(name)))) deny();
+    }
+    inspect(resolve(path));
+    try { inspect(realpathSync.native(path)); }
+    catch (error) {
+      if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
+    }
+  }
+  function checkArgs(args, cwd, docker = false) {
+    for (const arg of args) {
+      if (typeof arg !== 'string') deny();
+      for (const field of arg.split(/[=:,]/)) {
+        if (field.includes('/') && /\s/.test(field)) checkPath(field, cwd, docker);
+        for (const part of field.split(/\s+/)) {
+          if (docker && dockerShells.has(part)) deny();
+          if (part.includes('/') || part === '..' || field === '.') checkPath(part, cwd, docker);
+        }
+      }
+    }
+  }
+  function checkSystemctl([verb, ...args]) {
+    if (verb === 'daemon-reload' && !args.length) return;
+    if (verb === 'start' && args.length === 1 && /^user@[1-9][0-9]*\.service$/.test(args[0])) return;
+    if (verb === 'show' && args.length === 3 && ['--property=LoadState', '--property=ActiveState'].includes(args[0]) &&
+        args[1] === '--value' && args[2] === 'cloudflared.service') return;
+    const flags = {
+      show: [
+        '--no-pager', '--value', '--property=Id', '--property=MainPID', '--property=ControlGroup',
+        '--property=LoadState', '--property=ActiveState', '--property=Before', '--property=Requires',
+        '--property=LoadState,ActiveState,SubState,Result,UnitFileState,MainPID',
+        '--property=Id,LoadState,ActiveState,SubState,Result,UnitFileState',
+        '--property=Id,LoadState,ActiveState,SubState,Result,MainPID',
+      ],
+      'is-active': ['--quiet'], 'is-enabled': ['--quiet'],
+      enable: ['--now'], disable: ['--now'], start: ['--no-block'], stop: [], restart: [], 'try-restart': [],
+    };
+    if (!Object.hasOwn(flags, verb)) deny();
+    let units = 0;
+    for (const arg of args) {
+      if (flags[verb].includes(arg)) continue;
+      if (!/^latex-renderer-[a-z0-9-]+\.(?:service|socket|timer)$/.test(arg)) deny();
+      units++;
+    }
+    if (!units) deny();
+  }
+  function checkDocker(args, cwd) {
+    checkArgs(args, cwd, true);
+    const index = args[0] === '--host' && /^unix:\/\/\/run\/user\/[1-9][0-9]*\/docker\.sock$/.test(args[1]) ? 2 : 0;
+    const [command, operation] = args.slice(index);
+    if (['info', 'ps', 'pull', 'build', 'run'].includes(command) ||
+        (command === 'image' && ['inspect', 'ls', 'rm', 'save'].includes(operation)) ||
+        (command === 'builder' && operation === 'prune')) return;
+    deny();
   }
   function workerTarget(args) {
     if (args[0] !== '-u' || args[1] !== 'latex-render-worker' || args[2] !== '--') deny();
@@ -542,32 +602,75 @@ if (recovery) {
     }
     return args.slice(index);
   }
-  const properties = new Set([
-    'Type', 'User', 'Group', 'CapabilityBoundingSet', 'AmbientCapabilities', 'NoNewPrivileges',
-    'ProtectSystem', 'ProtectHome', 'PrivateTmp', 'PrivateDevices', 'RestrictSUIDSGID',
-    'ProtectKernelTunables', 'ProtectKernelModules', 'ProtectControlGroups', 'LockPersonality',
-    'RuntimeMaxSec', 'TimeoutStartSec', 'TimeoutStopSec', 'UMask', 'ReadWritePaths', 'PartOf',
-    'Requires', 'Wants', 'After', 'BindReadOnlyPaths', 'RestrictAddressFamilies', 'JobTimeoutSec',
-  ]);
-  function serviceProperty(arg) {
-    return properties.has(/^--property=([A-Za-z]+)=/.exec(arg)?.[1]);
+  // Match the two production builders in full, including option boundaries.
+  function sameArgs(args, expected) {
+    return args.length === expected.length && args.every((arg, i) => arg === expected[i]);
+  }
+  function checkIngress(args) {
+    const unit = args[4], path = args.at(-1);
+    if (path === '/etc/latex-renderer/ingress-nginx.conf'
+        ? !/^--unit=latex-renderer-ingress-(config|baseline)-check$/.test(unit)
+        : !/^\/run\/latex-renderer-ingress-check-[a-zA-Z0-9]{6}\/nginx[.]conf$/.test(path) ||
+          !/^--unit=latex-renderer-ingress-(staged|rollback)-check$/.test(unit)) deny();
+    if (!sameArgs(args, [
+      '--quiet', '--wait', '--pipe', '--collect', unit,
+      ...[
+        'Type=exec', 'User=latex-renderer', 'Group=latex-renderer',
+        'CapabilityBoundingSet=CAP_NET_BIND_SERVICE', 'AmbientCapabilities=CAP_NET_BIND_SERVICE',
+        'NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=yes', 'PrivateTmp=yes',
+        'PrivateDevices=yes', 'RestrictSUIDSGID=yes', 'ProtectKernelTunables=yes',
+        'ProtectKernelModules=yes', 'ProtectControlGroups=yes', 'LockPersonality=yes',
+        'RuntimeMaxSec=30s', 'TimeoutStartSec=30s', 'TimeoutStopSec=5s', 'UMask=0027',
+        'ReadWritePaths=/var/lib/latex-renderer/ingress /run/latex-renderer-ingress',
+      ].map(value => '--property=' + value),
+      '/usr/sbin/nginx', '-t', '-c', path,
+    ])) deny();
+  }
+  function checkSetup(args) {
+    const uid = /^--property=Requires=user@([1-9][0-9]*)\.service$/.exec(args[6])?.[1];
+    const index = args.indexOf('/usr/local/bin/node');
+    const [entry, mode, action, image] = args.slice(index + 1);
+    if (!uid || Number(uid) >= 2 ** 32 - 1 || !['classic', 'compact'].includes(mode) ||
+        !['restore', 'confirm', 'replace'].includes(action) ||
+        (action !== 'restore' && !/^sha256:[a-f0-9]{64}$/.test(image))) deny();
+    if (!sameArgs(args, [
+      '--pipe', '--wait', '--collect', '--quiet', '--service-type=exec',
+      ...[
+        'PartOf=latex-renderer-authentication-recovery.service', 'Requires=user@' + uid + '.service',
+        'Wants=network-online.target', 'After=user@' + uid + '.service network-online.target',
+        'Group=latex-renderer', 'NoNewPrivileges=no', 'ProtectHome=tmpfs',
+        'BindReadOnlyPaths=/run/user/' + uid, 'PrivateTmp=yes', 'PrivateDevices=yes',
+        'ProtectSystem=strict', 'ProtectKernelTunables=yes', 'ProtectKernelModules=yes',
+        'ProtectControlGroups=yes', 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6',
+        'ReadWritePaths=/etc/latex-renderer /run/latex-renderer /var/lib/latex-renderer /var/lib/latex-renderer-image-manager',
+        'UMask=0077', 'JobTimeoutSec=1min', 'RuntimeMaxSec=' + (action === 'replace' ? '65min' : '5min'),
+      ].map(value => '--property=' + value),
+      '--setenv=NODE_USE_SYSTEM_CA=1', '/usr/local/bin/node',
+      release + '/deploy/scripts/setup-runtime-recovery.mjs', mode, action,
+      ...(action === 'restore' ? [] : [image]),
+    ])) deny();
+    checkArgs(args.slice(0, index));
+    check(entry);
+    return index;
   }
   function checkExec(file, args, options = {}, replace = false) {
-    if (probing || options.shell || options.argv0) deny();
+    if (probing || options.shell || options.argv0 || typeof file !== 'string') deny();
+    const match = /^\/proc\/self\/fd\/(\d+)$/.exec(file);
+    if (!match) checkPath(file, options.cwd, false, true);
     if (file === '/bin/sh') {
       const [flag, source, script, ...rest] = args;
       if (flag !== '-c' || !shells.has(script) || shells.get(script) !== source) deny();
-      checkArgs(rest);
+      checkArgs(rest, options.cwd);
       selectedNode();
       return;
     }
     if (file === '/usr/bin/python3') {
       if (args.slice(0, 4).join(' ') !== '-I -B -S -c' ||
           args[4] !== check(release + '/deploy/scripts/renderer-project-quota.py').toString()) deny();
-      return checkArgs(args.slice(5));
+      return checkArgs(args.slice(5), options.cwd);
     }
-    checkArgs(args);
-    const match = /^\/proc\/self\/fd\/(\d+)$/.exec(file);
+    if (file === '/usr/bin/docker') return checkDocker(args, options.cwd);
+    checkArgs(args, options.cwd);
     if (match) {
       // spawn remaps the parent's verified descriptor to a child stdio slot.
       const fd = replace ? Number(match[1]) : options.stdio?.[Number(match[1])];
@@ -575,20 +678,16 @@ if (recovery) {
       descriptors.delete(fd);
       return;
     }
-    if (args.includes('/bin/sh') && !((file === '/usr/bin/docker' || file === '/usr/sbin/runuser') &&
-        args[args.indexOf('/bin/sh') - 1] === '--entrypoint')) deny();
+    if (file === '/usr/bin/systemctl') return checkSystemctl(args);
     if (systems.has(file)) return;
     if (file === '/usr/bin/flock' &&
         /^(?:(?:--shared|--exclusive) --nonblock --conflict-exit-code 75|--exclusive --timeout 10) 3$/.test(args.join(' ')))
       return;
-    if (file === '/usr/sbin/runuser' && workerTarget(args)[0] === '/usr/bin/docker') return;
-    if (file === '/usr/bin/systemd-run' &&
-        args.slice(0, 4).join(' ') === '--quiet --wait --pipe --collect' &&
-        /^--unit=latex-renderer-ingress-(config|staged|rollback|baseline)-check$/.test(args[4]) &&
-        args.slice(5, -4).every(serviceProperty) &&
-        args.slice(-4, -1).join(' ') === '/usr/sbin/nginx -t -c' &&
-        /^(?:\/etc\/latex-renderer\/ingress-nginx[.]conf|\/run\/latex-renderer-ingress-check-[a-zA-Z0-9]{6}\/nginx[.]conf)$/.test(args.at(-1)))
-      return;
+    if (file === '/usr/sbin/runuser') {
+      const [command, ...dockerArgs] = workerTarget(args);
+      if (command === '/usr/bin/docker') return checkDocker(dockerArgs, options.cwd);
+    }
+    if (file === '/usr/bin/systemd-run') return checkIngress(args);
     deny();
   }
 
@@ -597,20 +696,23 @@ if (recovery) {
   let internalArgs;
   ChildProcess.prototype.spawn = function(options) {
     const [argv0, ...args] = options.args;
-    if (internalArgs && options.file === '/usr/sbin/runuser' &&
-        args.length === internalArgs.length && args.every((arg, i) => arg === internalArgs[i])) {
+    if (internalArgs && options.file === '/usr/sbin/runuser' && sameArgs(args, internalArgs)) {
       internalArgs = undefined;
     } else {
       if (argv0 !== options.file) deny();
       checkExec(options.file, args, options);
     }
-    return originalSpawn.call(this, options);
+    // Node has already serialized the environment by this boundary.
+    const env = safeEnvironment(options.env);
+    const envPairs = Object.entries(env).filter(([, value]) => value !== undefined)
+      .map(([key, value]) => key + '=' + value);
+    return originalSpawn.call(this, {...options, env, envPairs});
   };
   for (const [name, original] of Object.entries({execFileSync, spawnSync})) {
     childProcess[name] = (file, args, options) => {
       if (!Array.isArray(args)) { options = args; args = []; }
       checkExec(file, args, options);
-      return original(file, args, options);
+      return original(file, args, {...options, env: safeEnvironment(options?.env)});
     };
   }
   childProcess.execSync = deny;
@@ -621,6 +723,11 @@ if (recovery) {
   };
   syncBuiltinESMExports();
 
+  function rejectIncludes(source) {
+    const code = source.replace(/\\\n/g, '').replace(/^[ \t]*#.*$/gm, '');
+    if (/(?:^|[\s;|&()`])(?:\.|source)(?=[\s;|&()<>`]|$)/m.test(code))
+      throw new Error('Unsupported recovery shell include');
+  }
   function runRecovery(args, options, command = '/proc/self/exe') {
     if (!release || options.shell || options.argv0) deny();
     const {stdio, ...rest} = options;
@@ -633,6 +740,7 @@ if (recovery) {
       if (!['wait-rootless-docker.sh', 'configure-renderer-storage-acl.sh', 'restore-managed-runtime.sh']
           .some(name => script === release + '/deploy/scripts/' + name)) deny();
       const source = check(script).toString();
+      rejectIncludes(source);
       if (!script.endsWith('/restore-managed-runtime.sh'))
         return execFileSync(command, ['-c', source, script, ...flags], {...options, env});
       argv = ['-c', source, preload + '#recovery', node, ...flags];
@@ -640,13 +748,7 @@ if (recovery) {
         return execFileSync(command, argv, {...options, env});
       check(release + '/deploy/scripts/image-manager.mjs');
     } else if (command === '/usr/bin/systemd-run') {
-      const index = args.indexOf('/usr/local/bin/node');
-      if (index < 0 || args.slice(0, 5).join(' ') !== '--pipe --wait --collect --quiet --service-type=exec' ||
-          !args.slice(5, index).every(arg => serviceProperty(arg) || arg === '--setenv=NODE_USE_SYSTEM_CA=1') ||
-          args[index + 1] !== release + '/deploy/scripts/setup-runtime-recovery.mjs')
-        throw new Error('Invalid recovery service');
-      checkArgs(args.slice(0, index));
-      check(args[index + 1]);
+      const index = checkSetup(args);
       argv = args.toSpliced(index, 1, ...clean, 'NODE_USE_SYSTEM_CA=1', node, preload + '#recovery');
     } else {
       if (command !== '/proc/self/exe' || !args[0]?.startsWith(release + '/deploy/') ||
@@ -693,8 +795,7 @@ if (recovery) {
       source = 'node() { "' + selectedNode() + '" "$@"; }\n' +
         parts.join(check(directory + 'smoke-container.sh').toString());
     }
-    if (/(?:^|[\s;|&()])(?:\.|source)(?=\s|$)/m.test(source.replace(/^[ \t]*#.*$/gm, '')))
-      throw new Error('Unsupported recovery shell include');
+    rejectIncludes(source);
     shells.set(script, source);
     return ['-c', source, script, ...flags];
   };

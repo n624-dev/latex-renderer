@@ -21,14 +21,19 @@ bootstrap=
 # Only the verified sh -c invocation sets $0 to the preload. Its manifest
 # arrives on stdin. Never accept a Node option from the restore arguments.
 node=/usr/local/bin/node
-preload=
+node_option=--env-file-if-exists="$renderer_env"
 case "$0" in
-  '--import=data:text/javascript;base64,'*'#recovery') preload=$0
+  '--import=data:text/javascript;base64,'*'#recovery') node_option=$0
     node=${1-}
     case "$node" in
+      # managed_runtime selects the root for both direct and confirmed -> .
+      /opt/latex-renderer/host-runtime/bin/node) ;;
       /opt/latex-renderer/host-runtime/node-*/bin/node)
         generation=${node#/opt/latex-renderer/host-runtime/node-}
-        case "${generation%/bin/node}" in ''|*[!A-Za-z0-9.-]*) exit 64 ;; esac
+        generation=${generation%/bin/node}
+        case "$generation" in *[!0-9a-z.-]*) exit 64 ;; esac
+        part='(0|[1-9][0-9]*)'
+        printf '%s\n' "$generation" | grep -Eq "^(24|26)[.]${part}[.]${part}-corepack-${part}[.]${part}[.]${part}$" || exit 64
         ;;
       *) exit 64 ;;
     esac
@@ -104,7 +109,7 @@ restore_runtime() {
   IMAGE_MANAGER_STATE_ROOT="$state_root" IMAGE_MANAGER_STATE_FILE="$state_file" \
     IMAGE_MANAGER_REPO_ROOT="$repo_root" RENDERER_ENV_FILE="$renderer_env" \
     RENDERER_ENVIRONMENT_ROOT="$environment_root" RENDERER_WORKER_USER="$worker_user" \
-    TMPDIR="$tmp_root" "$node" ${preload:+"$preload"} \
+    TMPDIR="$tmp_root" "$node" "$node_option" \
     "$repo_root/deploy/scripts/image-manager.mjs" "$@"
 }
 
