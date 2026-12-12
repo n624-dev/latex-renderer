@@ -1,9 +1,12 @@
 // CI-only authenticated transport. Keep verification tail identical to frozen bootstrap.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { open, writeFile, lstat } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { open, writeFile, lstat, mkdtemp, rm } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   validReleaseVersion,
@@ -64,25 +67,57 @@ const retryAfterMs = (response, now) => {
   return Number.isNaN(date) ? null : Math.max(0, date - now);
 };
 
-async function bufferAsset(response, expectedSize) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > expectedSize) throw new Error("Release exceeds expected size");
-    chunks.push(chunk);
+async function* replayAsset(file, directory, signal) {
+  try {
+    yield* createReadStream(file, { signal });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
-  if (size < expectedSize)
-    throw new IncompleteAssetError("Release download incomplete");
-  // Replay the completed body without allocating a second buffer of its size.
-  return new globalThis.Response(globalThis.ReadableStream.from(chunks), {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers,
-  });
 }
 
-async function fetchAsset(request, signal, sleep, expectedSize) {
+async function spoolAsset(response, expectedSize, stage, signal) {
+  let directory;
+  try {
+    directory = await mkdtemp(join(stage, ".release-download-"));
+    const file = join(directory, "asset");
+    let size = 0;
+    const limit = new Transform({
+      transform(chunk, _encoding, callback) {
+        size += chunk.length;
+        if (size > expectedSize) {
+          callback(new Error("Release exceeds expected size"));
+        } else {
+          callback(null, chunk);
+        }
+      },
+    });
+    await pipeline(
+      Readable.fromWeb(response.body),
+      limit,
+      createWriteStream(file, { flags: "wx", mode: 0o600 }),
+      { signal },
+    );
+    if (size < expectedSize)
+      throw new IncompleteAssetError("Release download incomplete");
+    signal?.throwIfAborted();
+    // Replay the completed file with backpressure and remove it when the
+    // verifier finishes reading or stops early.
+    return new globalThis.Response(
+      globalThis.ReadableStream.from(replayAsset(file, directory, signal)),
+      {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      },
+    );
+  } catch (error) {
+    if (directory) await rm(directory, { recursive: true, force: true });
+    if (!response.body.locked) await response.body.cancel().catch(() => {});
+    throw error;
+  }
+}
+
+async function fetchAsset(request, signal, { asset, sleep, stage }) {
   // The frozen tail also creates the shared abort signal at the asset request.
   const deadline = globalThis.performance.now() + downloadBudgetMs;
   for (let attempt = 1; ; attempt++) {
@@ -91,7 +126,7 @@ async function fetchAsset(request, signal, sleep, expectedSize) {
     try {
       const response = await request();
       if (response.ok && response.body)
-        return await bufferAsset(response, expectedSize);
+        return await spoolAsset(response, asset.size, stage, signal);
       failure = new Error(httpFailure("Release download failed", response));
       await response.body?.cancel().catch(() => {});
       if (!retryableStatus(response.status)) throw failure;
@@ -141,12 +176,7 @@ function installDispatcher() {
         url === context.asset?.browser_download_url
       ) {
         const signal = options?.signal ?? request?.signal;
-        return fetchAsset(
-          () => original.apply(this, args),
-          signal,
-          context.sleep,
-          context.asset.size,
-        );
+        return fetchAsset(() => original.apply(this, args), signal, context);
       }
     }
     return original.apply(this, args);
@@ -192,7 +222,7 @@ export async function downloadPublishedRelease(
   stage,
   { sleep = defaultSleep, apiToken } = {},
 ) {
-  const context = { sleep, asset: undefined };
+  const context = { sleep, stage, asset: undefined };
   return installDispatcher().run(context, async () => {
     try {
       return await verifiedDownload(requested, stage, apiToken, context);

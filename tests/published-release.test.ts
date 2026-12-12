@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -220,6 +220,7 @@ it("does not retry a 404 asset download", async () => {
   ).rejects.toThrow("Release download failed: HTTP 404");
   expect(state.calls()).toBe(1);
   expect(sleep).not.toHaveBeenCalled();
+  expect(await readdir(stage)).toEqual([assetName]);
 });
 
 it("retries 429 and 5xx asset downloads, honouring retry-after, then verifies the final response from scratch", async () => {
@@ -237,6 +238,7 @@ it("retries 429 and 5xx asset downloads, honouring retry-after, then verifies th
   expect(state.calls()).toBe(3);
   expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([7000, 2000]);
   expect(await readFile(join(stage, assetName), "utf8")).toBe("fixture");
+  expect(await readdir(stage)).toEqual([assetName]);
 });
 
 it.each([
@@ -267,6 +269,7 @@ it.each([
   ]);
   sleep.mockImplementation(async () => {
     expect(await readFile(join(stage, assetName))).toHaveLength(0);
+    expect(await readdir(stage)).toEqual([assetName]);
   });
   await expect(
     downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
@@ -274,6 +277,7 @@ it.each([
   expect(state.calls()).toBe(3);
   expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 2000]);
   expect(await readFile(join(stage, assetName), "utf8")).toBe("fixture");
+  expect(await readdir(stage)).toEqual([assetName]);
 });
 
 it.each([
@@ -447,6 +451,51 @@ it("cancels the default backoff when the asset budget signal aborts", async () =
   }
 });
 
+it("cancels a stalled asset body and removes its private partial spool on abort", async () => {
+  const stage = await newStage();
+  const controller = new AbortController();
+  const timeout = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValue(controller.signal);
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({
+    start(stream) {
+      stream.enqueue(Buffer.from("part"));
+    },
+    cancel,
+  });
+  const state = stubRelease([() => new Response(body)]);
+  const sleep = sleepMock();
+  const aborted = expect(
+    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  try {
+    await vi.waitFor(async () => {
+      const directory = (await readdir(stage)).find((name) => name !== assetName);
+      expect(directory).toBeDefined();
+      const spool = join(stage, directory ?? "");
+      expect((await stat(spool)).mode & 0o777).toBe(0o700);
+      const [file] = await readdir(spool);
+      expect(file).toBeDefined();
+      const path = join(spool, file ?? "");
+      expect((await stat(path)).mode & 0o777).toBe(0o600);
+      expect(await readFile(path, "utf8")).toBe("part");
+      expect(await readFile(join(stage, assetName))).toHaveLength(0);
+    });
+  } finally {
+    controller.abort();
+    try {
+      await aborted;
+    } finally {
+      timeout.mockRestore();
+    }
+  }
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(state.calls()).toBe(1);
+  expect(sleep).not.toHaveBeenCalled();
+  expect(await readdir(stage)).toEqual([assetName]);
+});
+
 it("isolates retry state for overlapping downloads", async () => {
   const stageA = await newStage();
   const stageB = await newStage();
@@ -580,6 +629,7 @@ it("cancels an oversized stream without writing it or trying again", async () =>
   ).rejects.toThrow("Release exceeds expected size");
   expect(cancel).toHaveBeenCalledTimes(1);
   expect(await readFile(join(stage, assetName))).toHaveLength(0);
+  expect(await readdir(stage)).toEqual([assetName]);
   expect(state.calls()).toBe(1);
   expect(sleep).not.toHaveBeenCalled();
 });
@@ -588,6 +638,7 @@ it("retries a cleanly terminated short 200 response and verifies the full respon
   const stage = await newStage();
   const sleep = sleepMock().mockImplementation(async () => {
     expect(await readFile(join(stage, assetName))).toHaveLength(0);
+    expect(await readdir(stage)).toEqual([assetName]);
   });
   const state = stubRelease([
     () => new Response("short"),
@@ -599,6 +650,7 @@ it("retries a cleanly terminated short 200 response and verifies the full respon
   expect(state.calls()).toBe(2);
   expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000]);
   expect(await readFile(join(stage, assetName), "utf8")).toBe("fixture");
+  expect(await readdir(stage)).toEqual([assetName]);
 });
 
 it("does not retry a checksum mismatch in an exact-size response", async () => {
@@ -610,6 +662,67 @@ it("does not retry a checksum mismatch in an exact-size response", async () => {
   ).rejects.toThrow("Release checksum mismatch");
   expect(state.calls()).toBe(1);
   expect(sleep).not.toHaveBeenCalled();
+  expect(await readdir(stage)).toEqual([assetName]);
+});
+
+it("does not retain the downloaded chunks while spooling an asset", async () => {
+  const stage = await newStage();
+  const moduleUrl = new URL("../deploy/ci/published-release.mjs", import.meta.url);
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    "--expose-gc",
+    "--input-type=module",
+    "-e",
+    `import assert from "node:assert/strict";
+     import { setImmediate } from "node:timers/promises";
+     const [moduleUrl, stage, name, assetUrl] = process.argv.slice(1);
+     const { downloadPublishedRelease } = await import(moduleUrl);
+     const chunkSize = 1024 ** 2;
+     const chunkCount = 32;
+     const chunks = [];
+     let retainedChunks;
+     const body = new ReadableStream({
+       async pull(controller) {
+         if (chunks.length < chunkCount) {
+           const chunk = Buffer.alloc(chunkSize, 0x61);
+           chunks.push(new WeakRef(chunk));
+           controller.enqueue(chunk);
+           return;
+         }
+         // Yield a turn so weakly referenced chunks can be collected.
+         await setImmediate();
+         globalThis.gc();
+         retainedChunks = chunks.filter((chunk) => chunk.deref() !== undefined).length;
+         controller.close();
+       },
+     }, { highWaterMark: 0 });
+     globalThis.fetch = async (url) => {
+       if (url === assetUrl) return new Response(body);
+       if (url.includes("/git/ref/")) {
+         return Response.json({ object: { type: "commit", sha: "b".repeat(40) } });
+       }
+       return Response.json({
+         draft: false,
+         immutable: true,
+         tag_name: "v1.3.4-rc.5",
+         prerelease: true,
+         assets: [{
+           name,
+           browser_download_url: assetUrl,
+           digest: "sha256:" + "0".repeat(64),
+           size: chunkCount * chunkSize,
+         }],
+       });
+     };
+     await assert.rejects(downloadPublishedRelease("1.3.4-rc.5", stage), /checksum mismatch/);
+     console.log(retainedChunks);`,
+    moduleUrl.href,
+    stage,
+    assetName,
+    assetUrl,
+  ]);
+  expect(Number.parseInt(stdout, 10)).toBeLessThan(8);
+  expect((await stat(join(stage, assetName))).size).toBe(32 * 1024 ** 2);
+  expect(await readdir(stage)).toEqual([assetName]);
 });
 
 it("keeps verifier output out of setup JSON and propagates download failures", async () => {
