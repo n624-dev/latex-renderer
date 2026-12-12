@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { isDraftReplyQuotaErrorCode } from "./draft-reply-quota.js";
 import { AppError } from "./index.js";
 import {
   preferredDisplayLanguages,
@@ -65,7 +66,7 @@ const visibleQuotaFields = [
   "draftCacheBytes",
 ] as const;
 
-export { isDraftReplyQuotaErrorCode } from "./draft-reply-quota.js";
+export { isDraftReplyQuotaErrorCode };
 
 /** Public quota data and display text, with account-scoped byte counts. */
 export function localizedStorageQuotaDetails(
