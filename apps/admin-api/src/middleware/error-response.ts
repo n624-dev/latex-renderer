@@ -1,0 +1,34 @@
+import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
+import { publicPreviewErrorDetails, safeError } from "@latex-renderer/shared";
+import {
+  localizedDiagnostic,
+  localizedStorageQuotaDetails,
+} from "@latex-renderer/shared/diagnostic-locale";
+import type { Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+
+export function handleAdminError(error: Error, c: Context): Response {
+  const safe = safeError(error);
+  const language = c.req.header("Accept-Language");
+  const extended = c.req.header("Prefer") === storageDiagnosticsPreference;
+  if (safe.status === 503 && safe.code.startsWith("PREVIEW_"))
+    c.header("Retry-After", "2");
+  console.error(
+    JSON.stringify({
+      event: "admin_api.error",
+      code: safe.code,
+      path: c.req.path,
+    }),
+  );
+  return c.json(
+    {
+      error: {
+        code: safe.code,
+        message: localizedDiagnostic(safe.message, language),
+        details: localizedStorageQuotaDetails(error, language, extended),
+        ...publicPreviewErrorDetails(error),
+      },
+    },
+    safe.status as ContentfulStatusCode,
+  );
+}
