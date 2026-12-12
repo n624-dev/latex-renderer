@@ -15,10 +15,12 @@ import signal
 import stat
 import subprocess
 import tarfile
+import time
 from tempfile import mkdtemp
 from types import ModuleType
 
 VERSION = "2.98.0"
+LOCK_TIMEOUT = 30
 ASSETS = {
     "x86_64": ("amd64", "3b8ac6b30336802fc1a858d7c084e11cdf24ac1a761ca90b68022d7d729208de"),
     "aarch64": ("arm64", "cf689084f3a3618f7eae4a2420d335d74626d65f5e594b9828d125d69f800d86"),
@@ -162,8 +164,25 @@ def install(runtime, destination):
     cpu, digest = ASSETS[machine]
     directory, name = os.path.split(destination)
     with runtime.open_sealed(directory, stat.S_ISDIR) as (_, fd):
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        install_locked(runtime, directory, fd, name, cpu, digest)
+        lock = ".latex-renderer-gh-lock"
+        try:
+            os.mkdir(lock, 0o700, dir_fd=fd)
+        except FileExistsError:
+            pass
+        with runtime.open_sealed(os.path.join(directory, lock), stat.S_ISDIR) as (_, lock_fd):
+            if stat.S_IMODE(os.fstat(lock_fd).st_mode) not in (0o700, 0o2700):
+                raise ValueError("Expected a private root-owned GitHub CLI lock")
+            deadline = time.monotonic() + LOCK_TIMEOUT
+            while True:
+                try:
+                    fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("Timed out acquiring the GitHub CLI installation lock") from None
+                    time.sleep(min(remaining, 0.1))
+            install_locked(runtime, directory, fd, name, cpu, digest)
 
 
 def reusable(runtime, path, digest, state):
@@ -186,7 +205,8 @@ def reclaim_stages(runtime, fd):
         if not re.fullmatch(r"\.latex-renderer-gh\.(?:[A-Za-z0-9]{6}|[a-z0-9_]{8})", name):
             continue
         info = os.stat(name, dir_fd=fd, follow_symlinks=False)
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o700:
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0
+                or stat.S_IMODE(info.st_mode) not in (0o700, 0o2700)):
             continue
         if not runtime.has_entry(fd, name + "/previous"):
             shutil.rmtree(name, dir_fd=fd)
@@ -197,6 +217,7 @@ def install_locked(runtime, directory, fd, name, cpu, digest):
     retain_stage = False
     stage = mkdtemp(prefix=".latex-renderer-gh.", dir=directory)
     try:
+        os.chmod(stage, 0o700)
         state = os.path.join(stage, "state")
         os.mkdir(state, 0o700)
         binary_digest = BINARY_SHA256[cpu]

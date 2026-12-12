@@ -4,6 +4,7 @@ import type {
   ServerInitialCredentials,
   ServerIngressCredentials,
 } from "../../packages/server-setup-core/src/index.mjs";
+export const supportsRecoveryRoot: true;
 export function controlledServerSetupRelease(recoveryRoot?: string): Promise<string>;
 export function requireInitialRuntimeInventory(
   root: string,

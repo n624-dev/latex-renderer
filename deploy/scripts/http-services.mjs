@@ -327,6 +327,14 @@ export function controlServices(
     controlService(action, unit, { run, enabled: enabledFor(unit) });
 }
 
+function checkCompactTransport(source) {
+  const args = [join(source, "deploy/scripts/updater-transport.mjs"), "check"];
+  const options = { timeout: 30000, stdio: ["ignore", "pipe", "pipe"] };
+  const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
+  if (guarded) return guarded(args, options);
+  return execFileSync("/usr/local/bin/node", args, options);
+}
+
 // Called only inside the existing privileged, quiesced host preparation. An
 // older release needs ordinary service boot links and must not inherit a socket
 // dependency or a port held by this release's activation units.
@@ -337,12 +345,7 @@ export function prepareHttpActivation(
     unitRoot = "/etc/systemd/system",
     values,
     preserveUpdater = process.env.LATEX_RENDERER_APPLICATION_ROLLBACK === "1",
-    validateCompact = () =>
-      execFileSync(
-        "/usr/local/bin/node",
-        [join(source, "deploy/scripts/updater-transport.mjs"), "check"],
-        { timeout: 30000, stdio: ["ignore", "pipe", "pipe"] },
-      ),
+    validateCompact = () => checkCompactTransport(source),
   } = {},
 ) {
   if (!isAbsolute(source))
@@ -651,12 +654,7 @@ export async function reconcileHttpServices({
       compactCapable &&
       runtimeMode(values ?? environment("/etc/latex-renderer/renderer.env")) ===
         "compact";
-    if (compact)
-      execFileSync(
-        "/usr/local/bin/node",
-        [join(source, "deploy/scripts/updater-transport.mjs"), "check"],
-        { timeout: 30000, stdio: ["ignore", "pipe", "pipe"] },
-      );
+    if (compact) checkCompactTransport(source);
     const names = ["api", "web", "admin-api", "internal-api", "remote-mcp"];
     if (
       supportsWorkerActivation(source) &&

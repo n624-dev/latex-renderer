@@ -954,7 +954,7 @@ describe("shared idle and Owner preparation transaction", () => {
       expect(await f.store.journal()).toMatchObject({
         phase: "restoring-activation",
       });
-      queueSetupRecoveryActivation("authentication", start);
+      queueSetupRecoveryActivation("authentication", start, "/opt/latex-renderer/releases/selected");
     };
     await expect(
       recoverAuthenticationChange(f.store, f.host, true),

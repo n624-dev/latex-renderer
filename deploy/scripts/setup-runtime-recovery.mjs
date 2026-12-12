@@ -61,6 +61,17 @@ export function setupRuntimeEnvironment(release) {
   };
 }
 
+export function runSetupRecoveryCommand(command, args, options) {
+  const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
+  if (guarded) {
+    if (command === "/usr/local/bin/node") return guarded(args, options);
+    if (command === "/bin/sh" ||
+        (command === "/usr/bin/systemd-run" && args.includes("/usr/local/bin/node")))
+      return guarded(args, options, command);
+  }
+  return execFileSync(command, args, options);
+}
+
 /**
  * @param {string} mode
  * @param {string} action
@@ -71,7 +82,7 @@ export function setupRuntimeEnvironment(release) {
  * }} [dependencies]
  */
 export async function recoverSetupRuntime(mode, action, image, {
-  exec = execFileSync, withEngine = withScopedContainerEngine,
+  exec = runSetupRecoveryCommand, withEngine = withScopedContainerEngine,
 } = {}) {
   validateRecoveryRequest(mode, action, image);
   // The parent validates the journal's runtime mode. Before renderer.env

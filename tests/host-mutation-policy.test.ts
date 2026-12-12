@@ -3,6 +3,33 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { stageHostMutationBoot } from "../deploy/scripts/host-mutation-policy.mjs";
+import { selectedBootRelease } from "../deploy/scripts/host-mutation-boot.mjs";
+import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-activation.mjs";
+
+it.each(["ingress", "authentication"] as const)(
+  "keeps the queued %s generation through the installed finish override",
+  async (kind) => {
+    const release = "/opt/latex-renderer/releases/A";
+    const units = new Map<string, string>();
+    await stageHostMutationBoot((name: string, contents: string) => {
+      units.set(name, contents);
+    });
+    let args: string[] = [];
+    const run = (_command: string, argv: string[]) => { args = argv; };
+    queueSetupRecoveryActivation(kind, run, release);
+    const unit = args.find((arg) => arg.startsWith("--unit="))?.slice(7);
+    const override = units.get(`${unit}.service.d/30-host-mutation.conf`);
+    expect(override).toMatch(/ExecStart=\nExecStart=.+host-mutation-boot\.sh finish\n/);
+    const key = "--setenv=LATEX_RENDERER_RECOVERY_RELEASE=";
+    const queued = args.find((arg) => arg.startsWith(key))?.slice(key.length);
+    await expect(selectedBootRelease("finish", undefined, queued)).resolves.toBe(release);
+    for (const invalid of [undefined, "/opt/latex-renderer/current", release + "/../B"])
+      await expect(selectedBootRelease("finish", undefined, invalid)).rejects.toThrow(/selected release/);
+    await expect(selectedBootRelease("finish", release + "B", queued)).rejects.toThrow(/selected release/);
+    expect(() => queueSetupRecoveryActivation(kind, run, "/opt/latex-renderer/current")).toThrow();
+  },
+);
 
 const history =
   spawnSync(

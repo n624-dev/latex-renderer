@@ -368,6 +368,8 @@ def controller_environment():
     # still require signing even if the settings disappear before apply.
     if "MCPB_SIGNING_CERT_FILE" in os.environ or "MCPB_SIGNING_KEY_FILE" in os.environ:
         environment["UPDATE_REQUIRE_MCPB_SIGNER"] = "1"
+        # v1.7.4 only tests for presence. Never forward either private path.
+        environment["MCPB_SIGNING_CERT_FILE"] = ""
     # Retain the controller's compact-mode and resource settings. Its normal
     # startup validators enforce the bounds and cross-field constraints.
     for key, pattern in {
@@ -409,18 +411,7 @@ async function readManifest() {
   }
 }
 const manifest = await readManifest();
-if (recovery) {
-  // Direct boot children need the same verified module set. Keep stdin
-  // private to the preload, without retaining a descriptor in application code.
-  const preload = '--import=' + import.meta.url.split('#')[0] + '#recovery';
-  globalThis[Symbol.for('latex-renderer.runRecovery')] = (args, options) => {
-    const {stdio, ...rest} = options;
-    execFileSync('/proc/self/exe', [preload, ...args], {
-      ...rest, input: manifest, stdio: ['pipe', stdio, stdio],
-    });
-  };
-}
-for (const [path, hash, device, inode] of JSON.parse(manifest)) {
+function verifiedSource([path, hash, device, inode]) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = fstatSync(fd, {bigint: true});
@@ -429,10 +420,52 @@ for (const [path, hash, device, inode] of JSON.parse(manifest)) {
     const source = readFileSync(fd);
     if (createHash('sha256').update(source).digest('hex') !== hash)
       throw new Error('Verified module changed before startup: ' + path);
-    sources.set(pathToFileURL(path).href, source);
+    return source;
   } finally {
     closeSync(fd);
   }
+}
+const entries = new Map();
+for (const record of JSON.parse(manifest)) {
+  const path = record[0];
+  const source = verifiedSource(record);
+  if (recovery) entries.set(path, record);
+  if (!path.endsWith('.sh')) sources.set(pathToFileURL(path).href, source);
+}
+if (recovery) {
+  // systemd-run --pipe and the restore shell forward stdin to the Node
+  // preload. Recheck the entry before dispatch and the entire set in Node.
+  const preload = '--import=' + import.meta.url.split('#')[0] + '#recovery';
+  function check(path) {
+    if (!entries.has(path)) throw new Error('Unverified recovery entry: ' + path);
+    return verifiedSource(entries.get(path));
+  }
+  globalThis[Symbol.for('latex-renderer.runRecovery')] = (args, options, command = '/proc/self/exe') => {
+    const {stdio, ...rest} = options;
+    const outputs = Array.isArray(stdio) ? stdio.slice(1) : [stdio, stdio];
+    let argv;
+    if (command === '/bin/sh') {
+      const [script, ...flags] = args;
+      // Execute the checked bytes, without reopening the shell script by name.
+      const source = check(script).toString();
+      if (!script.endsWith('/restore-managed-runtime.sh') || flags[0] === '--check-initial-image')
+        return execFileSync(command, ['-c', source, script, ...flags], options);
+      check(script.slice(0, script.lastIndexOf('/')) + '/image-manager.mjs');
+      // sh -c supplies $0 separately from the public restore arguments.
+      argv = ['-c', source, preload, ...flags];
+    } else if (command === '/usr/bin/systemd-run') {
+      const node = args.indexOf('/usr/local/bin/node');
+      if (node < 0 || !args.includes('--pipe')) throw new Error('Invalid recovery service');
+      check(args[node + 1]);
+      argv = args.toSpliced(node + 1, 0, preload);
+    } else {
+      check(args[0]);
+      argv = [preload, ...args];
+    }
+    return execFileSync(command, argv, {
+      ...rest, input: manifest, stdio: ['pipe', ...outputs],
+    });
+  };
 }
 registerHooks({
   resolve(specifier, context, next) {
@@ -476,7 +509,10 @@ def snapshot_option(trees, controller):
         for path, digest in tree.digests.items():
             # Release archives and build artifacts are checked by revalidate,
             # but must neither consume Node heap nor be importable as code.
-            if tree.release and not path.endswith((".mjs", ".cjs", ".js", ".json")):
+            if tree.release and not path.endswith((
+                ".mjs", ".cjs", ".js", ".json", "/deploy/scripts/wait-rootless-docker.sh",
+                "/deploy/scripts/restore-managed-runtime.sh", "/deploy/scripts/configure-renderer-storage-acl.sh",
+            )):
                 continue
             device, inode = tree.versions[path][0]
             manifest.append([path, digest, str(device), str(inode)])
@@ -657,9 +693,18 @@ def main(args):
             if action == "provision":
                 _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=(boot,))
             else:
-                with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
+                selected = APP + "/current"
+                if action == "finish":
+                    selected = os.environ.get("LATEX_RENDERER_RECOVERY_RELEASE", "")
+                    if not re.fullmatch(re.escape(APP) + r"/releases/[A-Za-z0-9][A-Za-z0-9._-]*", selected):
+                        raise ValueError("Expected the queued release for boot recovery")
+                with open_sealed(selected, stat.S_ISDIR, links=release_links(APP)) as (release, _):
                     recovery = check_code_tree(release, release=True)
-                    _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy, trees=(boot, recovery))
+                    trees = (boot, recovery)
+                    # Compact activation's transport check imports the installed slots module.
+                    if release + "/deploy/scripts/updater-socket-v1.mjs" in recovery.digests:
+                        trees += (check_code_tree(APP + "/updater/bootstrap-v1", BOOTSTRAP_V1),)
+                    _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy, trees=trees)
         case ["server-help"]:
             server = check_code_tree(SERVER)
             node = os.path.dirname(SERVER) + "/runtime/bin/node"

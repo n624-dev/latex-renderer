@@ -80,7 +80,7 @@ import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { prepareBackupSchedule } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
 import { withScopedContainerEngine } from "./on-demand-engine.mjs";
-import { setupRuntimeEnvironment, setupRuntimeRecoveryArgs } from "./setup-runtime-recovery.mjs";
+import { runSetupRecoveryCommand, setupRuntimeEnvironment, setupRuntimeRecoveryArgs } from "./setup-runtime-recovery.mjs";
 import { runtimeEnvironment, runtimeMode } from "./runtime-mode.mjs";
 import {
   prepareApplicationDatabase,
@@ -338,7 +338,7 @@ export function serverSetupEnvironmentFile(
   return result;
 }
 function command(path, args, timeout = 60_000, env = childEnvironment) {
-  return execFileSync(path, args, {
+  return runSetupRecoveryCommand(path, args, {
     encoding: "utf8",
     timeout,
     maxBuffer: 64 * 1024,
@@ -404,6 +404,7 @@ export async function prepareServerSetupDirectory(path, gid, mode, uid = 0) {
       "Prepare application directory ownership and permissions first",
     );
 }
+export const supportsRecoveryRoot = true;
 export async function controlledServerSetupRelease(recoveryRoot) {
   const release = recoveryRoot ?? (await realpath("/opt/latex-renderer/current"));
   if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(release))

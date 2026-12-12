@@ -180,7 +180,8 @@ ExecStart=${bootstrapEntry} provision
       `[Unit]\nRequires=${unit}\nAfter=${unit}\n${service}${recovery}`,
     );
   }
-  // Predecessor applications queue this transient unit themselves.
+  // ExecStart replaces the queued argv. The unit's LATEX_RENDERER_RECOVERY_RELEASE
+  // survives the override and is required by finish, even for predecessor queues.
   await write(
     "latex-renderer-authentication-recovery-finish.service.d/30-host-mutation.conf",
     `[Service]\nExecStart=\nExecStart=${bootstrapEntry} finish\n`,

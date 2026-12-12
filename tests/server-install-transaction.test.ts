@@ -12,7 +12,7 @@ import {
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { once } from "node:events";
@@ -43,7 +43,7 @@ import {
   serverSetupDeploymentReviewEnvironment,
   type ServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
-import { setupRuntimeEnvironment } from "../deploy/scripts/setup-runtime-recovery.mjs";
+import { runSetupRecoveryCommand, setupRuntimeEnvironment } from "../deploy/scripts/setup-runtime-recovery.mjs";
 import { createSetupOwner } from "../deploy/scripts/server-setup-owner.mjs";
 import { readSetupRuntimeOverrides } from "../deploy/scripts/server-setup-state.mjs";
 import {
@@ -510,7 +510,7 @@ console.log(RENDERER_IMAGE);
       };
     })()`,
   ).runInNewContext({
-    execFileSync,
+    runSetupRecoveryCommand,
     setupRuntimeEnvironment,
     kind: "initial",
     managers: [],

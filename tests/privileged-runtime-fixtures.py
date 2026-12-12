@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
@@ -31,6 +32,10 @@ def load(name):
 
 runtime = load("privileged-runtime")
 installer = load("install-github-cli")
+
+
+def predecessor(name):
+    return subprocess.check_output(["git", "show", f"v1.7.4:deploy/scripts/{name}"], text=True)
 
 
 class HostFixture:
@@ -189,6 +194,10 @@ class Runtime(FilesystemTest):
     def test_controller_retains_only_the_signing_requirement(self):
         launch = self.capture_launch()
         self.updater()
+        old = predecessor("update-manager.mjs")
+        node = os.environ["FIXTURE_NODE"]
+        expressions = [re.search(r"requiresMcpbSigner:\s*([^,]+),", source)[1]
+                       for source in (old, (SCRIPTS / "update-manager.mjs").read_text())]
         for settings in ({}, {"MCPB_SIGNING_CERT_FILE": "/private/cert"},
                          {"MCPB_SIGNING_KEY_FILE": "/private/key"},
                          {"MCPB_SIGNING_CERT_FILE": "", "MCPB_SIGNING_KEY_FILE": "private key contents"}):
@@ -199,8 +208,14 @@ class Runtime(FilesystemTest):
                 runtime.main(["updater-controller"])
                 env = launch.call_args.args[2]
                 self.assertEqual(env.get("UPDATE_REQUIRE_MCPB_SIGNER"), "1" if settings else None)
-                self.assertFalse(any(name.startswith("MCPB_") for name in env))
+                self.assertEqual({k: v for k, v in env.items() if k.startswith("MCPB_")},
+                                 {"MCPB_SIGNING_CERT_FILE": ""} if settings else {})
                 self.assertNotRegex(str(env), r"private|secret")
+                result = subprocess.check_output([
+                    node, "-p",
+                    "JSON.stringify([" + ",".join(expressions) + "])",
+                ], env=env, text=True)
+                self.assertEqual(json.loads(result), [bool(settings)] * 2)
 
     def test_bootstrap_replacement_after_hashing_blocks_both_entries(self):
         launch = self.capture_launch()
@@ -252,10 +267,30 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
         (self.root / "host-runtime/confirmed").symlink_to(".")
         boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
         release = self.root / "releases/first"
+        self.enterContext(patch.dict(os.environ, LATEX_RENDERER_RECOVERY_RELEASE=str(release)))
         (self.root / "current").symlink_to(release)
         dep = self.write(release / "node_modules/.pnpm/dependency/index.js", "module.exports = 'verified';")
         (release / "node_modules/dependency").symlink_to(".pnpm/dependency")
         return boot, release, dep
+
+    def test_finish_requires_queued_generation_even_if_current_changed(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        (self.root / "current").unlink()
+        self.write("releases/other/deploy/scripts/unused.mjs")
+        (self.root / "current").symlink_to("releases/other")
+        runtime.main(["host-boot", "finish"])
+        self.assertEqual(launch.call_args.args[1][-3:], [str(boot), "finish", str(release)])
+        launch.reset_mock()
+        for bad in (None, "", str(self.root / "current"), str(release) + "/../other"):
+            with patch.dict(os.environ):
+                if bad is None:
+                    del os.environ["LATEX_RENDERER_RECOVERY_RELEASE"]
+                else:
+                    os.environ["LATEX_RENDERER_RECOVERY_RELEASE"] = bad
+                with self.assertRaisesRegex(ValueError, "queued release"):
+                    runtime.main(["host-boot", "finish"])
+        launch.assert_not_called()
 
     def test_recovery_dependency_replaced_after_its_second_directory_walk(self):
         launch = self.capture_launch()
@@ -310,6 +345,8 @@ console.log(policy, recovery.default);
         boot, release, dep = self.boot_fixture()
         self.write(boot.parent / "dispatch.mjs", (SCRIPTS / boot.name).read_text())
         self.write(boot.parent / "mutation-lock.mjs", (SCRIPTS / "mutation-lock.mjs").read_text())
+        for name in (boot.name, "mutation-lock.mjs"):
+            self.write(release / "deploy/scripts" / name, (SCRIPTS / name).read_text())
         self.write("etc/authentication-transaction/journal.json")
         replacement = self.write("replacement", dep.read_text())
         self.write(release / "deploy/scripts/configure-authentication.mjs", """
@@ -334,6 +371,141 @@ await recoverSelectedApplication(process.argv[3], true, options);
         launch.side_effect = check_snapshot
         runtime.main(["host-boot", "finish"])
         launch.assert_called_once()
+
+    def test_predecessor_recovery_is_refused_before_auth_or_setup(self):
+        self.updater()
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        self.write(boot.parent / "dispatch.mjs", (SCRIPTS / boot.name).read_text())
+        self.write(boot.parent / "mutation-lock.mjs", (SCRIPTS / "mutation-lock.mjs").read_text())
+        archive = subprocess.check_output([
+            "git", "archive", "v1.7.4", "deploy/scripts", "deploy/lan-https", "packages/server-setup-core",
+        ])
+        subprocess.run(["tar", "-xf", "-", "-C", release], input=archive, check=True)
+        self.write("etc/installation-transaction/journal.json")
+        (self.root / "current").unlink()
+        (self.root / "current").symlink_to("releases/other")
+        boot.write_text(f"""
+import assert from 'node:assert/strict';
+import {{ recoverSelectedApplication, recoverHostApplication }} from './dispatch.mjs';
+const configuration = {json.dumps(str(self.root / "etc"))};
+const root = process.argv[3];
+for (const ready of [false, true])
+  await assert.rejects(recoverSelectedApplication(root, ready), /does not support verified recovery/);
+for (const finish of [false, true])
+  await assert.rejects(recoverHostApplication(root, finish, configuration), /cannot pin the selected/);
+""")
+
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        launch.side_effect = check_snapshot
+        runtime.main(["host-boot", "finish"])
+
+    def test_compact_transport_rechecks_entry_and_uses_frozen_slots(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        _, bootstrap, _ = self.updater()
+        scripts = release / "deploy/scripts"
+        for name in ("http-services", "http-idle-server", "activation-socket", "is-main-module",
+                     "mutation-lock", "environment", "runtime-mode", "on-demand-engine", "updater-socket-v1"):
+            self.write(scripts / (name + ".mjs"), (SCRIPTS / (name + ".mjs")).read_text())
+        entry = self.write(scripts / "updater-transport.mjs", f"""
+import {{UpdaterSlots}} from '{bootstrap}/updater-slots.mjs';
+if (!UpdaterSlots || process.argv[2] !== 'check') process.exit(2);
+""")
+        replacement = self.write("replacement", entry.read_text())
+        boot.write_text(f"""
+import assert from 'node:assert/strict';
+import {{renameSync}} from 'node:fs';
+import {{prepareHttpActivation}} from '{scripts}/http-services.mjs';
+const check = () => prepareHttpActivation(process.argv[3], {{
+  values: {{RENDERER_RUNTIME_MODE:'compact', HTTP_IDLE_ENABLED:'true', WORKER_IDLE_ENABLED:'true'}},
+  run() {{ throw new Error('transport passed'); }},
+}});
+assert.throws(check, /transport passed/);
+renameSync('{replacement}', '{entry}');
+assert.throws(check, /identity changed before startup: .*updater-transport.mjs/);
+""")
+
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        launch.side_effect = check_snapshot
+        runtime.main(["host-boot", "auth"])
+
+    def test_runtime_wrapper_and_image_manager_use_original_manifest(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        scripts = release / "deploy/scripts"
+        wrapper = self.write(scripts / "setup-runtime-recovery.mjs",
+                             (SCRIPTS / "setup-runtime-recovery.mjs").read_text().replace(
+                                 "process.geteuid?.()", "0"))
+        self.write(scripts / "is-main-module.mjs", (SCRIPTS / "is-main-module.mjs").read_text())
+        self.write(scripts / "on-demand-engine.mjs", """
+export const withScopedContainerEngine = fn => fn();
+export const workerEngineCommand = () => {};
+""")
+        self.write(scripts / "wait-rootless-docker.sh", "exit 0")
+        restore = (SCRIPTS / "restore-managed-runtime.sh").read_text()
+        self.write(scripts / "restore-managed-runtime.sh", f"""
+id() {{ echo 0; }}
+chown() {{ :; }}
+getent() {{ echo user; }}
+TMPDIR='{self.root}/restore'
+RENDERER_ENV_FILE='{self.root}/renderer.env'
+""" + restore.replace("/usr/local/bin/node", os.environ["FIXTURE_NODE"]))
+        manager = self.write(scripts / "image-manager.mjs", """
+if (!globalThis[Symbol.for('latex-renderer.runRecovery')]) throw new Error('missing preload');
+console.log(process.argv[2]);
+""")
+        # Stand in only for systemd's --pipe forwarding. Run both Node children
+        # and the real restore shell, including their complete stdin transfer.
+        boot.write_text(f"""
+import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
+import {{syncBuiltinESMExports}} from 'node:module';
+import {{copyFileSync, renameSync}} from 'node:fs';
+import {{setupRuntimeRecoveryArgs, runSetupRecoveryCommand, recoverSetupRuntime}} from '{wrapper}';
+const exec = childProcess.execFileSync;
+childProcess.execFileSync = (command, args, options) => {{
+  if (command !== '/usr/bin/systemd-run') return exec(command, args, options);
+  assert(args.includes('--pipe'));
+  return exec(process.execPath, args.slice(args.indexOf('/usr/local/bin/node') + 1), options);
+}};
+syncBuiltinESMExports();
+const image = 'sha256:' + 'a'.repeat(64);
+function invoke(action) {{
+  const args = setupRuntimeRecoveryArgs('/opt/latex-renderer/releases/first', 1000, 'compact',
+     action, action === 'restore' ? undefined : image);
+  args[args.indexOf('/usr/local/bin/node') + 1] = '{wrapper}';
+  return runSetupRecoveryCommand('/usr/bin/systemd-run', args, {{
+    encoding: 'utf8', stdio: ['ignore','pipe','pipe'],
+  }});
+}}
+assert.match(invoke('replace'), /--prepare-initial-runtime/);
+assert.match(invoke('confirm'), /--confirm-initial-runtime/);
+assert.match(invoke('restore'), /--restore-runtime/);
+function replace(path) {{
+  copyFileSync(path, path + '.new');
+  renameSync(path + '.new', path);
+}}
+replace('{manager}');
+for (const action of ['replace', 'confirm', 'restore'])
+  await assert.rejects(recoverSetupRuntime('compact', action, action === 'restore' ? undefined : image),
+    /identity changed before startup: .*image-manager.mjs/);
+replace('{wrapper}');
+assert.throws(() => invoke('restore'), /identity changed before startup: .*setup-runtime-recovery.mjs/);
+""")
+
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        launch.side_effect = check_snapshot
+        runtime.main(["host-boot", "auth"])
 
     def test_boot_checks_release_dependencies_and_pins_current(self):
         launch = self.capture_launch()
@@ -1038,6 +1210,7 @@ install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
             with self.subTest(shell=shell):
                 directory = self.root / ("shell" if shell else "python")
                 directory.mkdir()
+                directory.chmod(0o2755)
                 self.destination = directory / "gh"
 
                 def stage(suffix):
@@ -1047,6 +1220,8 @@ install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
                     return path
 
                 abandoned = [stage("abc123"), stage("old_1234")]
+                abandoned[0].chmod(0o700)
+                abandoned[1].chmod(0o2700)
                 retained = stage("kept1234")
                 (retained / "previous").symlink_to("missing")
                 previous = self.write(stage("backup") / "previous", "verifier")
@@ -1056,7 +1231,11 @@ install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
                 link = directory / ".latex-renderer-gh.link12"
                 link.symlink_to(unrelated)
                 if shell:
-                    subprocess.run(["/bin/sh", self.shell_fixture()], check=True, timeout=10)
+                    fixture = self.shell_fixture()
+                    fixture.write_text(fixture.read_text().replace(
+                        'curl() {', '''curl() {
+  [ "$(/usr/bin/stat -c %a "$temporary_root")" = 700 ] || exit 1'''))
+                    subprocess.run(["/bin/sh", fixture], check=True, timeout=10)
                 else:
                     with patch.object(installer, "os", self.host):
                         self.install()
@@ -1066,6 +1245,41 @@ install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
                 self.assertTrue(link.is_symlink())
                 self.assertTrue((unrelated / "state/cache").exists())
                 self.assertTrue(unsafe.is_dir())
+
+    def test_shell_preserves_stage_on_previous_inspection_error(self):
+        previous = self.write(".latex-renderer-gh.abc123/previous", "saved verifier")
+        previous.parent.chmod(0o700)
+        fixture = self.shell_fixture()
+        fixture.write_text(fixture.read_text().replace(
+            "os.lstat(sys.argv[1])", 'raise OSError(5, "injected lookup failure")'))
+        result = subprocess.run(["/bin/sh", fixture], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("injected lookup failure", result.stderr)
+        self.assertEqual(previous.read_text(), "saved verifier")
+
+    def test_shared_private_lock_and_bounded_wait(self):
+        fixture = self.shell_fixture()
+        fixture.write_text(fixture.read_text().replace("flock -x -w 30", "flock -x -w 0.1"))
+        lock = self.root / ".latex-renderer-gh-lock"
+        # Hold the Python installer's actual descriptor while running the shell.
+        def contend(*_):
+            self.assertEqual(stat.S_IMODE(lock.stat().st_mode), 0o700)
+            result = subprocess.run(["/bin/sh", fixture], capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 75, result.stderr)
+            self.assertIn("Timed out acquiring", result.stderr)
+            self.assertFalse((self.root / "staged").exists())
+            with patch.object(installer, "LOCK_TIMEOUT", 0.1):
+                with self.assertRaisesRegex(TimeoutError, "Timed out acquiring"):
+                    self.install()
+
+        with patch.object(installer, "install_locked", side_effect=contend):
+            self.install()
+        subprocess.run(["/bin/sh", fixture], check=True, timeout=10)
+        lock.chmod(0o755)
+        with self.assertRaisesRegex(ValueError, "private root-owned"):
+            self.install()
+        result = subprocess.run(["/bin/sh", fixture], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 78, result.stderr)
 
     def test_setup_installer_matches_checker_and_replaces_unverified_newer_cli(self):
         script = (SCRIPTS / "install-github-cli.sh").read_text()

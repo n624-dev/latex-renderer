@@ -26,6 +26,7 @@ import {
   provisionHostMutationBoot,
   readHostMutationLayoutReady,
   recoverSelectedApplication,
+  selectedBootRelease,
   verifyHostMutationLayout,
 } from "../../deploy/scripts/host-mutation-boot.mjs";
 import { installUpdaterBootstrap } from "../../deploy/scripts/install-updater-bootstrap.mjs";
@@ -536,9 +537,11 @@ if (action === "direct") {
     import { recoverInstallation } from './server-install-transaction.mjs';
     import { acquireMutationLock } from './mutation-lock.mjs';
     const journal = ${JSON.stringify(journal)};
+    export const supportsRecoveryRoot = true;
     export const controlledServerSetupRelease = () => ${JSON.stringify(application)};
-    export const createInitialServerSetupHost = async () => ({
+    export const createInitialServerSetupHost = async (_, { recoveryRoot }) => ({
       async recover(beforeStart, activationOnly) {
+        assert.equal(recoveryRoot, ${JSON.stringify(application)});
         const lock = await acquireMutationLock();
         try {
           return await recoverInstallation({
@@ -588,6 +591,10 @@ if (action === "direct") {
   await stageHostMutationBoot(async (name, contents) => {
     if (name.startsWith(`${service}.service.d/`)) {
       assert.match(contents, /^ExecStart=.+host-mutation-boot\.sh finish$/m);
+      assert(!queued.some((arg) => arg.startsWith("--setenv=LATEX_RENDERER_RECOVERY_RELEASE=")));
+      await assert.rejects(selectedBootRelease("finish"), /missing selected release/);
+      await lstat(journal);
+      // A retry with an explicit selection still completes the old journal.
       await recoverSelectedApplication(
         await readlink(join(root, "current")),
         true,

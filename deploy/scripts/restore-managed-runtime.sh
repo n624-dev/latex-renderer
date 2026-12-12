@@ -18,6 +18,12 @@ override=
 defer=
 reconcile_legacy=
 bootstrap=
+# Only the verified sh -c invocation sets $0 to the preload. Its manifest
+# arrives on stdin. Never accept a Node option from the restore arguments.
+preload=
+case "$0" in
+  '--import=data:text/javascript;base64,'*'#recovery') preload=$0 ;;
+esac
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --cold) [ -z "$cold" ] || exit 64; cold=$1 ;;
@@ -86,7 +92,7 @@ restore_runtime() {
   IMAGE_MANAGER_STATE_ROOT="$state_root" IMAGE_MANAGER_STATE_FILE="$state_file" \
     IMAGE_MANAGER_REPO_ROOT="$repo_root" RENDERER_ENV_FILE="$renderer_env" \
     RENDERER_ENVIRONMENT_ROOT="$environment_root" RENDERER_WORKER_USER="$worker_user" \
-    TMPDIR="$tmp_root" /usr/local/bin/node --env-file-if-exists="$renderer_env" \
+    TMPDIR="$tmp_root" /usr/local/bin/node ${preload:+"$preload"} --env-file-if-exists="$renderer_env" \
     "$repo_root/deploy/scripts/image-manager.mjs" "$@"
 }
 

@@ -261,7 +261,9 @@ export async function provisionHostMutationBoot({
 
 // The guarded preload supplies the same module manifest to direct children.
 // Legacy boot launchers continue to use the existing Node invocation.
-const runRecovery = globalThis[Symbol.for("latex-renderer.runRecovery")] ??
+export const recoveryProtocol = 1;
+const guardedRecovery = globalThis[Symbol.for("latex-renderer.runRecovery")];
+const runRecovery = guardedRecovery ??
   ((args, options) => execFileSync(process.execPath, args, options));
 
 export async function recoverHostApplication(
@@ -273,9 +275,11 @@ export async function recoverHostApplication(
     join(configuration, "installation-transaction/journal.json"),
   );
   if (journal) {
-    const { createInitialServerSetupHost } = await import(
+    const { createInitialServerSetupHost, supportsRecoveryRoot } = await import(
       pathToFileURL(join(root, "deploy/scripts/server-setup-initial-host.mjs"))
     );
+    if (supportsRecoveryRoot !== true)
+      throw new Error("Incompatible setup host cannot pin the selected recovery release");
     const host = await createInitialServerSetupHost(
       "auto",
       { bootRecovery: !finishIngress, recoveryRoot: resolve(root) },
@@ -306,12 +310,20 @@ export async function recoverSelectedApplication(
   ready,
   { configuration = "/etc/latex-renderer", finish = false } = {},
 ) {
-  if (
-    finish &&
-    !(await optionalStat(
-      join(configuration, "installation-transaction/journal.json"),
-    ))
-  ) {
+  const installation = await optionalStat(
+    join(configuration, "installation-transaction/journal.json"),
+  );
+  if (guardedRecovery || (!ready && installation)) {
+    // Published boot modules can spawn unverified grandchildren, even when
+    // their own entry was preloaded. They also reselect current for setup
+    // journals when invoked through the pre-migration recovery entry.
+    const boot = await import(
+      pathToFileURL(join(root, "deploy/scripts/host-mutation-boot.mjs"))
+    );
+    if (boot.recoveryProtocol !== recoveryProtocol)
+      throw new Error("Incompatible release does not support verified recovery of the selected generation");
+  }
+  if (finish && !installation) {
     // Authentication and ingress both queue the same completion service.
     if (
       await optionalStat(
@@ -341,6 +353,16 @@ export async function recoverSelectedApplication(
   } else await recoverHostApplication(root, finish, configuration);
 }
 
+export async function selectedBootRelease(action, argument, queued) {
+  const root = action === "finish"
+    ? argument ?? queued
+    : argument ?? (await realpath("/opt/latex-renderer/current"));
+  if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(root) ||
+      (action === "finish" && queued !== undefined && queued !== root))
+    throw new Error("Invalid or missing selected release for boot recovery");
+  return root;
+}
+
 if (process.argv[1] && entry === (await realpath(process.argv[1]))) {
   const action = process.argv[2];
   if (
@@ -367,12 +389,11 @@ if (process.argv[1] && entry === (await realpath(process.argv[1]))) {
       }),
     );
   } else {
-    // The guarded entry has already sampled current. Legacy launchers still
-    // pass just the action until the host policy is upgraded.
-    const root = process.argv[3] ?? (await realpath("/opt/latex-renderer/current"));
+    const root = await selectedBootRelease(
+      action, process.argv[3], process.env.LATEX_RENDERER_RECOVERY_RELEASE,
+    );
     const info = await lstat(root);
     if (
-      !/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(root) ||
       (await realpath(root)) !== root ||
       !info.isDirectory() ||
       info.uid !== 0 ||

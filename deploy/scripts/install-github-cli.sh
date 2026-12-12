@@ -28,10 +28,40 @@ if ! sealed_directory "$TMPDIR"; then
   exit 78
 fi
 
-# Serialize both installers on the destination directory. Only their private
-# mktemp/mkdtemp directories are disposable. A previous entry can be a link.
-exec 9<"$TMPDIR"
-flock -x 9
+# Both installers flock this persistent private directory. Never remove it
+# while a waiter might still have its inode open.
+lock="$TMPDIR/.latex-renderer-gh-lock"
+mkdir -m 0700 -- "$lock" 2>/dev/null || [ -d "$lock" ]
+[ ! -L "$lock" ] && [ -d "$lock" ] || exit 78
+lock_mode=$(stat -c '%u:%a' -- "$lock")
+case "$lock_mode" in
+  0:700|0:2700) ;;
+  *) echo "Expected a private root-owned GitHub CLI lock" >&2; exit 78 ;;
+esac
+exec 9<"$lock"
+flock -x -w 30 -E 75 9 || {
+  status=$?
+  if [ "$status" -eq 75 ]; then
+    echo "Timed out acquiring the GitHub CLI installation lock" >&2
+  fi
+  exit "$status"
+}
+
+previous_absent() {
+  /usr/bin/python3 -I -B -S - "$1" <<'PY'
+import os
+import sys
+
+try:
+    os.lstat(sys.argv[1])
+except FileNotFoundError:
+    sys.exit(0)
+except OSError as error:
+    print(f"Preserving GitHub CLI stage: {error}", file=sys.stderr)
+sys.exit(1)
+PY
+}
+
 for stage in "$TMPDIR"/.latex-renderer-gh.*; do
   suffix=${stage#"$TMPDIR"/.latex-renderer-gh.}
   case "$suffix" in
@@ -40,8 +70,12 @@ for stage in "$TMPDIR"/.latex-renderer-gh.*; do
     *) continue ;;
   esac
   if [ -L "$stage" ] || [ ! -d "$stage" ]; then continue; fi
-  [ "$(stat -c '%u:%a' -- "$stage")" = 0:700 ] || continue
-  if [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; then continue; fi
+  stage_mode=$(stat -c '%u:%a' -- "$stage") || continue
+  case "$stage_mode" in
+    0:700|0:2700) ;;
+    *) continue ;;
+  esac
+  previous_absent "$stage/previous" || continue
   rm -rf --one-file-system -- "$stage"
 done
 temporary_root=$(mktemp -d "$TMPDIR/.latex-renderer-gh.XXXXXX")
@@ -54,6 +88,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+chmod 00700 -- "$temporary_root"
 
 # version/help probes can create state too. Never let HOME-unset fall back to cwd.
 HOME="$temporary_root/home"
