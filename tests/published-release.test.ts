@@ -270,6 +270,26 @@ it.each([
   }
 });
 
+it("reads an RFC 850 year by the full timestamp 50 years ahead", async () => {
+  // 2076-12-12T00:00:05Z is 50 years and 5 seconds ahead, so it means 1976
+  // and is already past, so the retry waits 0 ms.
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 12));
+  try {
+    const stage = await newStage();
+    const sleep = sleepMock();
+    stubRelease([
+      failure(503, { "retry-after": "Saturday, 12-Dec-76 00:00:05 GMT" }),
+      () => new Response(Buffer.from("fixture")),
+    ]);
+    await expect(
+      downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+    ).rejects.toThrow("Release attestation missing");
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([0]);
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it.each([
   "UND_ERR_SOCKET",
   "UND_ERR_BODY_TIMEOUT",

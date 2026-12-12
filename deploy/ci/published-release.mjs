@@ -94,9 +94,14 @@ const parseHttpDate = (header, now) => {
     return utc(+m[3], m[2], +m[1], +m[4], +m[5], +m[6]);
   if ((m = rfc850Date.exec(header))) {
     const current = new Date(now).getUTCFullYear();
-    let year = current - (current % 100) + Number(m[3]);
-    if (year > current + 50) year -= 100;
-    return utc(year, m[2], +m[1], +m[4], +m[5], +m[6]);
+    const year = current - (current % 100) + Number(m[3]);
+    const time = utc(year, m[2], +m[1], +m[4], +m[5], +m[6]);
+    const limit = new Date(now);
+    limit.setUTCFullYear(current + 50);
+    // Compare the whole timestamp, not only the year, against now + 50 years.
+    return time > limit.getTime()
+      ? utc(year - 100, m[2], +m[1], +m[4], +m[5], +m[6])
+      : time;
   }
   if ((m = asctimeDate.exec(header)))
     return utc(+m[6], m[1], +m[2].trim(), +m[3], +m[4], +m[5]);
