@@ -239,23 +239,25 @@ it("retries 429 and 5xx asset downloads, honouring retry-after, then verifies th
   expect(await readFile(join(stage, assetName), "utf8")).toBe("fixture");
 });
 
-it("retries a fetch rejection and a socket failure after a partial body", async () => {
+it.each([
+  "UND_ERR_SOCKET",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
+])("retries a fetch rejection and a %s body failure", async (code) => {
   const stage = await newStage();
   const sleep = sleepMock();
   const reset = new TypeError("fetch failed", {
     cause: Object.assign(new Error("connection reset"), { code: "ECONNRESET" }),
   });
-  const disconnected = new TypeError("terminated", {
-    cause: Object.assign(new Error("remote socket closed"), {
-      code: "UND_ERR_SOCKET",
-    }),
+  const interrupted = new TypeError("terminated", {
+    cause: Object.assign(new Error("body transfer interrupted"), { code }),
   });
   const brokenStream = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(Buffer.from("part"));
     },
     pull(controller) {
-      controller.error(disconnected);
+      controller.error(interrupted);
     },
   });
   const state = stubRelease([
@@ -419,6 +421,32 @@ it("reports the last HTTP diagnostic when the shared deadline ends the backoff",
   expect(signal).toBe(originalFetch.mock.lastCall?.[1]?.signal);
 });
 
+it("cancels the default backoff when the asset budget signal aborts", async () => {
+  const stage = await newStage();
+  const controller = new AbortController();
+  const timeout = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValue(controller.signal);
+  try {
+    const state = stubRelease([
+      () => {
+        setTimeout(() => controller.abort(), 20);
+        return failure(503, { "retry-after": "2" })();
+      },
+    ]);
+    const started = performance.now();
+    await expect(downloadPublishedRelease("1.3.4-rc.5", stage)).rejects.toThrow(
+      "Release download failed: HTTP 503 (retry-after=2)",
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(timeout).toHaveBeenLastCalledWith(120_000);
+    expect(originalFetch.mock.lastCall?.[1]?.signal).toBe(controller.signal);
+    expect(state.calls()).toBe(1);
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
 it("isolates retry state for overlapping downloads", async () => {
   const stageA = await newStage();
   const stageB = await newStage();
@@ -556,19 +584,33 @@ it("cancels an oversized stream without writing it or trying again", async () =>
   expect(sleep).not.toHaveBeenCalled();
 });
 
-it.each(["changed", "short"])(
-  "does not retry a checksum mismatch (%s)",
-  async (body) => {
-    const stage = await newStage();
-    const sleep = sleepMock();
-    const state = stubRelease([failure(500), () => new Response(body)]);
-    await expect(
-      downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
-    ).rejects.toThrow("Release checksum mismatch");
-    expect(state.calls()).toBe(2);
-    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000]);
-  },
-);
+it("retries a cleanly terminated short 200 response and verifies the full response", async () => {
+  const stage = await newStage();
+  const sleep = sleepMock().mockImplementation(async () => {
+    expect(await readFile(join(stage, assetName))).toHaveLength(0);
+  });
+  const state = stubRelease([
+    () => new Response("short"),
+    () => new Response("fixture"),
+  ]);
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+  ).rejects.toThrow("Release attestation missing");
+  expect(state.calls()).toBe(2);
+  expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000]);
+  expect(await readFile(join(stage, assetName), "utf8")).toBe("fixture");
+});
+
+it("does not retry a checksum mismatch in an exact-size response", async () => {
+  const stage = await newStage();
+  const sleep = sleepMock();
+  const state = stubRelease([() => new Response("changed")]);
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+  ).rejects.toThrow("Release checksum mismatch");
+  expect(state.calls()).toBe(1);
+  expect(sleep).not.toHaveBeenCalled();
+});
 
 it("keeps verifier output out of setup JSON and propagates download failures", async () => {
   const stage = await mkdtemp(join(tmpdir(), "setup release test-"));

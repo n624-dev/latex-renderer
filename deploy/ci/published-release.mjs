@@ -22,7 +22,8 @@ const httpFailure = (prefix, response) => {
   return `${prefix}: HTTP ${response.status}${limits.length ? ` (${limits.join(", ")})` : ""}`;
 };
 const assetPrefix = `https://github.com/${repo}/releases/download/`;
-const defaultSleep = delay;
+const defaultSleep = (milliseconds, { signal }) =>
+  delay(milliseconds, undefined, { signal });
 const downloadAttempts = 3;
 const maxRetryDelayMs = 30_000;
 const downloadBudgetMs = 120_000;
@@ -38,13 +39,17 @@ const transientCodes = new Set([
   "UND_ERR_CONNECT_TIMEOUT",
   "UND_ERR_HEADERS_TIMEOUT",
   "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
   "UND_ERR_SOCKET",
 ]);
+class IncompleteAssetError extends Error {}
+
 function transientTransport(error) {
   // Node fetch usually wraps the underlying socket error in a TypeError.
   for (let depth = 0; error && depth < 4; depth++, error = error.cause) {
     if (error.name === "AbortError") return false;
-    if (transientCodes.has(error.code)) return true;
+    if (error instanceof IncompleteAssetError || transientCodes.has(error.code))
+      return true;
   }
   return false;
 }
@@ -59,14 +64,16 @@ const retryAfterMs = (response, now) => {
   return Number.isNaN(date) ? null : Math.max(0, date - now);
 };
 
-async function bufferAsset(response, maximum) {
+async function bufferAsset(response, expectedSize) {
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body) {
     size += chunk.length;
-    if (size > maximum) throw new Error("Release exceeds expected size");
+    if (size > expectedSize) throw new Error("Release exceeds expected size");
     chunks.push(chunk);
   }
+  if (size < expectedSize)
+    throw new IncompleteAssetError("Release download incomplete");
   // Replay the completed body without allocating a second buffer of its size.
   return new globalThis.Response(globalThis.ReadableStream.from(chunks), {
     status: response.status,
@@ -75,7 +82,7 @@ async function bufferAsset(response, maximum) {
   });
 }
 
-async function fetchAsset(request, signal, sleep, maximum) {
+async function fetchAsset(request, signal, sleep, expectedSize) {
   // The frozen tail also creates the shared abort signal at the asset request.
   const deadline = globalThis.performance.now() + downloadBudgetMs;
   for (let attempt = 1; ; attempt++) {
@@ -84,7 +91,7 @@ async function fetchAsset(request, signal, sleep, maximum) {
     try {
       const response = await request();
       if (response.ok && response.body)
-        return await bufferAsset(response, maximum);
+        return await bufferAsset(response, expectedSize);
       failure = new Error(httpFailure("Release download failed", response));
       await response.body?.cancel().catch(() => {});
       if (!retryableStatus(response.status)) throw failure;
