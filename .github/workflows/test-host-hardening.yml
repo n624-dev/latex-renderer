@@ -59,7 +59,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends --yes acl genisoimage qemu-system-x86
-          sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+          # The qemu package triggers udev, which resets a direct ACL on /dev/kvm.
+          echo "KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0660\", TAG+=\"uaccess\", RUN+=\"/usr/bin/setfacl -m u:$(id -u):rw /dev/kvm\"" |
+            sudo tee /etc/udev/rules.d/99-stage0-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
           python3 -B deploy/ci/test-hosts/probe_kvm.py --require | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify systemd and persistence across a kernel reboot
         env:

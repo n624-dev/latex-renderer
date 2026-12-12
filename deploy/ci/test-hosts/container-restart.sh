@@ -62,7 +62,8 @@ check_mounts() {
 
 restart_host() {
     run_docker 45s stop "$name" >/dev/null
-    if [[ $(run_docker 10s inspect --format '{{.State.ExitCode}}' "$name") != 0 ]]; then
+    # Per reboot(2), poweroff in a PID namespace terminates init with SIGINT (128 + 2).
+    if [[ $(run_docker 10s inspect --format '{{.State.ExitCode}}' "$name") != 130 ]]; then
         echo 'systemd did not stop the container cleanly.' >&2
         return 1
     fi

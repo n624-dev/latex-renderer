@@ -11,5 +11,5 @@ RUN python3 /usr/local/lib/stage0-host-state.py install \
     && systemctl --root=/ enable stage0-record.service
 
 ENV container=docker
-STOPSIGNAL SIGRTMIN+3
+STOPSIGNAL SIGRTMIN+4
 CMD ["/lib/systemd/systemd", "--unit=multi-user.target"]

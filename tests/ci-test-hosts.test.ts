@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { expect, it } from "vitest";
 
-function runContainerRestart(startResult: "timeout" | "success") {
+function runContainerRestart(startResult: "timeout" | "success", exitCode = 130) {
   return spawnSync(
     "bash",
     [
@@ -27,7 +27,7 @@ function runContainerRestart(startResult: "timeout" | "success") {
             ;;
           "inspect {{.State.Pid}}") echo 123 ;;
           "inspect {{.State.StartedAt}}") echo "2026-12-12T00:00:0\${boot}Z" ;;
-          "inspect {{.State.ExitCode}}") echo 0 ;;
+          "inspect {{.State.ExitCode}}") echo "$EXIT_CODE" ;;
         esac
       }
       unset GITHUB_STEP_SUMMARY
@@ -38,7 +38,11 @@ function runContainerRestart(startResult: "timeout" | "success") {
       "test",
       `test@sha256:${"a".repeat(64)}`,
     ],
-    { encoding: "utf8", timeout: 5000, env: { ...process.env, START_RESULT: startResult } },
+    {
+      encoding: "utf8",
+      timeout: 5000,
+      env: { ...process.env, START_RESULT: startResult, EXIT_CODE: String(exitCode) },
+    },
   );
 }
 
@@ -67,6 +71,16 @@ it.skipIf(process.platform !== "linux")(
     );
     const stop = calls.find((call) => call.endsWith(" docker stop"));
     expect(Number.parseInt(stop?.split(" ")[1] ?? "", 10)).toBeGreaterThan(30);
+  },
+);
+
+it.skipIf(process.platform !== "linux").each([0, 137])(
+  "rejects Docker exit code %i after stopping systemd",
+  (exitCode) => {
+    const result = runContainerRestart("success", exitCode);
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stderr).toContain("systemd did not stop the container cleanly.");
+    expect(result.stdout).not.toContain("docker start");
   },
 );
 
