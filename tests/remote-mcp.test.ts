@@ -31,6 +31,7 @@ import * as rendererStage from "../apps/renderer-worker/src/renderer-stage.js";
 import {
   rendererMcpResourceUris,
   rendererMcpToolPolicies,
+  storageDiagnosticsPreference,
 } from "../packages/contracts/src/renderer-mcp.js";
 import {
   rendererRelayAcceptBeforeHeader,
@@ -2293,9 +2294,24 @@ describe("Remote MCP HTTP server", () => {
     };
     expect(f.database.jobs.storageUsageForUser(identity.userId)).toBe(legacyTotalBytes);
 
+    const storageLimit = 1024 ** 3;
+    f.database.settings.upsert("max_user_storage_bytes", storageLimit, "test", new Date().toISOString());
+    const webApi = protectedSourceWeb(f);
+    const webUsage = async (extended: boolean) => {
+      const response = await webApi.request(`/app/api/v1/projects/${projectId}/storage-usage`, {
+        headers: {
+          "Cf-Access-Jwt-Assertion": "access-subject",
+          ...(extended && { Prefer: storageDiagnosticsPreference }),
+        },
+      });
+      expect(response.status).toBe(200);
+      const result = (await response.json()) as Record<string, unknown>;
+      return { ...result, measuredAt: expect.any(String) as unknown };
+    };
     const usageTool = "get_project_storage_usage";
     const legacy = await call(5, usageTool, { projectId });
     expectLegacyStorageOutput(usageTool, legacy.result.structuredContent);
+    expect(structuredResult(legacy)).toEqual(await webUsage(false));
     expect(structuredResult(legacy)).toMatchObject({
       project: { sourceBytes: source.size, outputBytes, reservedOutputBytes: 0 },
       user: {
@@ -2305,6 +2321,7 @@ describe("Remote MCP HTTP server", () => {
       },
     });
     const extended = await call(6, usageTool, { projectId, storageDiagnostics: "v2" });
+    expect(structuredResult(extended)).toEqual(await webUsage(true));
     expect(structuredResult(extended)).toMatchObject({
       project: { sourceBytes: source.size, outputBytes, jobMetadataBytes: metadataBytes },
       user: {
@@ -2313,6 +2330,7 @@ describe("Remote MCP HTTP server", () => {
         totalBytes: source.size + visibleJobBytes,
         quotaUsedBytes: legacyTotalBytes,
         quotaOnly,
+        draftReplyQuota: { usedBytes: 0, quotaBytes: 32 * 1024 ** 2 },
       },
     });
 

@@ -62,17 +62,18 @@ describe("display locale", () => {
       new AppError("DRAFT_REPLY_STORAGE_QUOTA", "Draft reply storage is full", 429, {
         draftReplyQuota: { usedBytes: 8192, quotaBytes: 12288, reason },
       });
-    const english = localizedStorageQuotaDetails(error, "en");
+    const english = localizedStorageQuotaDetails(error, "en", true);
     const englishPreview = localizedStorageQuotaDetails(preview, "en");
     expect(english?.storageGuidance).toContain("revisions linked to retained Job history are protected");
     expect(englishPreview?.storageGuidance).toContain("Job's output budget");
     for (const locale of displayLocales) {
-      const diagnostic = localizedStorageQuotaDetails(error, locale);
+      const diagnostic = localizedStorageQuotaDetails(error, locale, true);
       const previewDiagnostic = localizedStorageQuotaDetails(preview, locale);
       const accountError = draftReply("account");
-      const replyDiagnostic = localizedStorageQuotaDetails(accountError, locale);
-      const serverDiagnostic = localizedStorageQuotaDetails(draftReply("server"), locale);
-      const legacyDiagnostic = localizedStorageQuotaDetails(error, locale, false);
+      const replyDiagnostic = localizedStorageQuotaDetails(accountError, locale, true);
+      const serverDiagnostic = localizedStorageQuotaDetails(draftReply("server"), locale, true);
+      const legacyDiagnostic = localizedStorageQuotaDetails(error, locale);
+      expect(localizedStorageQuotaDetails(accountError, locale)).toBeUndefined();
       const localized = localizedDiagnostic(message, locale);
       expect(diagnostic?.storageUsage?.match(/\d+/g)?.map(Number).sort(), locale)
         .toEqual([101, 202, 303, 404, 505, 606, 707, 808, 909, 919, 929, 939]);

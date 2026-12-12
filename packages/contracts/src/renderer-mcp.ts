@@ -360,7 +360,7 @@ export const localMcpSplitPdfComparisonPreference = "split-pdf-comparison";
 export const localMcpPdfComparisonDatesPreference = "compare-pdf-execution-dates";
 export const localMcpDocumentRequirementsPreference = "document-requirements-evidence";
 export const localMcpCleanupRetentionPreference = "revision-cleanup-retention";
-export const storageDiagnosticsPreference = "storage-diagnostics-v2";
+export { storageDiagnosticsPreference } from "./storage-diagnostics.js";
 export const maxPreviewPagesPerRequest = 8;
 export const maxPreviewSheetPages = 4;
 export const maxLocalPreviewDownloadPages = 100;

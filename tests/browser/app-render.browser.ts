@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import type { PreviewRecovery } from "../../packages/contracts/src/index.js";
+import { storageDiagnosticsPreference } from "../../packages/contracts/src/storage-diagnostics.js";
 import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import {
   effectiveResourceLimits,
@@ -264,6 +265,7 @@ async function fixture(
       });
       if (state.ticketError) {
         const quota = state.ticketError === "USER_STORAGE_QUOTA";
+        if (quota) expect(request.headers().prefer).toBe(storageDiagnosticsPreference);
         await json(
           {
             error: {

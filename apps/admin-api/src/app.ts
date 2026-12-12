@@ -1,3 +1,4 @@
+import { storageDiagnosticsPreference } from "@latex-renderer/contracts";
 import {
   localizedDiagnostic,
   localizedStorageQuotaDetails,
@@ -62,7 +63,9 @@ export function createAdminApp(deps: AdminDependencies): Hono {
         error: {
           code: safe.code,
           message: localizedDiagnostic(safe.message, language),
-          details: localizedStorageQuotaDetails(error, language),
+          details: localizedStorageQuotaDetails(
+            error, language, c.req.header("Prefer") === storageDiagnosticsPreference,
+          ),
           ...publicPreviewErrorDetails(error),
         },
       },

@@ -157,7 +157,7 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
   const http = holdTicketIssue(tickets);
   const web = holdTicketIssue(peer.tickets);
   const httpRequest = send("http", undefined, storageDiagnosticsPreference);
-  const webRequest = peer.send("web");
+  const webRequest = peer.send("web", undefined, storageDiagnosticsPreference);
   let responses: Response[];
   try {
     await Promise.all([
@@ -180,9 +180,22 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
   await checkGateway(operation, httpResponse, 429);
   const legacyResponse = await send("http");
   const legacy = await checkGateway(operation, legacyResponse, 429);
-  expect(legacy).toHaveProperty("error.details.storageQuota.visible.sourceBytes", 12);
-  expect(legacy).not.toHaveProperty("error.details.storageQuota.visible.jobMetadataBytes");
-  expect(legacy).not.toHaveProperty("error.details.storageQuota.quotaOnly");
+  const legacyWeb = await send("web");
+  expect(legacyWeb.status).toBe(429);
+  expect(await legacyWeb.json()).toEqual(legacy);
+  expect(legacy).toHaveProperty("error.details.storageQuota", {
+    requestedBytes: 12,
+    used: 12,
+    maximum: 12,
+    visible: {
+      sourceBytes: 12,
+      outputBytes: 0,
+      legacyJobSourceBytes: 0,
+      reservedOutputBytes: 0,
+      previewReservationBytes: 0,
+      draftCacheBytes: 0,
+    },
+  });
   for (const response of responses) {
     expect(response.status).toBe(429);
     await expect(response.json()).resolves.toMatchObject({

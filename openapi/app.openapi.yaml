@@ -188,6 +188,8 @@ paths:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
       summary: Read logical Project storage and account quota as the Project owner
+      parameters:
+        - { $ref: "gateway.openapi.yaml#/components/parameters/StorageDiagnosticsPreference" }
       responses:
         "200":
           description: Project and account storage totals and owner-visible Source references

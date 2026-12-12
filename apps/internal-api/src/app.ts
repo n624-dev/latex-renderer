@@ -52,7 +52,7 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
         error: {
           code,
           message:
-            code === "USER_STORAGE_QUOTA" || isDraftReplyQuotaErrorCode(code)
+            code === "USER_STORAGE_QUOTA" || (extended && isDraftReplyQuotaErrorCode(code))
               ? localizedDiagnostic(message, language)
               : message,
           details: localizedStorageQuotaDetails(error, language, extended),

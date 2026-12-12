@@ -1,3 +1,4 @@
+import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import {
   matchDisplayLocale,
   type DisplayLocale,
@@ -80,6 +81,7 @@ async function json(
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   headers.set("Accept-Language", appLanguage());
+  headers.set("Prefer", storageDiagnosticsPreference);
   headers.set("Cache-Control", "no-store");
   const method = init.method ?? "GET";
   if (init.body !== undefined && !headers.has("Content-Type")) {

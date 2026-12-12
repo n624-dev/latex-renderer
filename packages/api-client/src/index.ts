@@ -63,6 +63,7 @@ export class RendererClient {
   readonly #baseUrl: URL;
   readonly #trustedOrigins: readonly string[];
   readonly #displayLocale: DisplayLocale | undefined;
+  readonly #storageDiagnostics: "v2" | undefined;
   constructor(
     baseUrl: string,
     private readonly apiKey: string,
@@ -70,6 +71,7 @@ export class RendererClient {
   ) {
     this.#baseUrl = credentialUrl(baseUrl);
     this.#displayLocale = options.displayLocale;
+    this.#storageDiagnostics = options.storageDiagnostics;
     this.#trustedOrigins = [
       this.#baseUrl.origin,
       ...(options.trustedRendererOrigins ?? []),
@@ -993,6 +995,7 @@ export class RendererClient {
     return {
       Authorization: `Bearer ${this.apiKey}`,
       ...(this.#displayLocale ? { "Accept-Language": this.#displayLocale } : {}),
+      ...(this.#storageDiagnostics === "v2" ? { Prefer: storageDiagnosticsPreference } : {}),
       ...extra,
     };
   }
@@ -1033,6 +1036,7 @@ export interface RendererRequestOptions {
 export interface RendererClientOptions {
   readonly trustedRendererOrigins?: readonly string[];
   readonly displayLocale?: DisplayLocale;
+  readonly storageDiagnostics?: "v2";
 }
 function freshUrl(url: URL): URL {
   url.searchParams.set("fresh", `${Date.now()}-${randomUUID()}`);

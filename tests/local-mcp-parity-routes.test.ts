@@ -270,6 +270,9 @@ describe("Local MCP parity Internal API routes", () => {
         },
         ...(body && { method: "POST", body: JSON.stringify(body) }),
       });
+    const internal = (path: string, extended: boolean, body?: object) =>
+      f.request(f.author.token, body === undefined ? "GET" : "POST", `/projects/${projectId}${path}`,
+        body, extended ? storageDiagnosticsPreference : undefined);
     const client = new RendererClient(origin, f.author.token);
     const server = createLatexRendererMcpServer(
       createMcpOperations({ clientFactory: () => Promise.resolve(client) }),
@@ -284,7 +287,7 @@ describe("Local MCP parity Internal API routes", () => {
           structuredContent: unknown;
           content: { type: "text"; text: string }[];
         }>;
-      const edit = { files: [], idempotencyKey: "storage-first-edit", version: 1 };
+      const edit = { files: [], idempotencyKey: "storage-first-edit", version: 1, engine: "xelatex" };
       const revisionId = `revision_${"a".repeat(32)}`;
       f.database.projects.insertRevision({
         id: revisionId,
@@ -327,6 +330,11 @@ describe("Local MCP parity Internal API routes", () => {
         const { structuredContent } = await call(usageTool, extended ? { storageDiagnostics: "v2" } : {});
         expectAdvertisedStorageOutput(catalogue, usageTool, structuredContent);
         expectLegacyStorageOutput(usageTool, structuredContent, !extended);
+        const internalResult = await internal("/storage-usage", extended);
+        expect(internalResult.status).toBe(200);
+        const expectedResult = { ...(result as object), measuredAt: expect.any(String) as unknown };
+        expect(await internalResult.json()).toEqual(expectedResult);
+        expect(structuredContent).toEqual({ ...httpOutput, result: expectedResult });
         const expected = {
           project: {
             sourceCount: 1,
@@ -340,7 +348,11 @@ describe("Local MCP parity Internal API routes", () => {
             jobAndReservationBytes: extended ? visibleJobBytes : legacyJobBytes,
             totalBytes: extended ? visibleTotalBytes : legacyTotalBytes,
             quotaUsedBytes: legacyTotalBytes,
-            ...(extended && { jobMetadataBytes: metadataBytes, quotaOnly, draftReplyQuota: { usedBytes: 0 } }),
+            ...(extended && {
+              jobMetadataBytes: metadataBytes,
+              quotaOnly,
+              draftReplyQuota: { usedBytes: 0, quotaBytes: 4096 },
+            }),
           },
         };
         expect(result).toMatchObject(expected);
@@ -370,6 +382,9 @@ describe("Local MCP parity Internal API routes", () => {
         const result = await gatewayResponse(editOperation, response, 429);
         expect(result).toMatchObject({ error: { code: "USER_STORAGE_QUOTA" } });
         expect(result).toHaveProperty("error.details.storageQuota", expectedQuota);
+        const direct = await internal("/draft/changes", extended, blockedEdit);
+        expect(direct.status).toBe(429);
+        expect(await direct.json()).toEqual(result);
 
         const failure = await call(editTool, { ...blockedEdit, ...(extended && { storageDiagnostics: "v2" }) });
         expect(failure).toMatchObject({ isError: true, structuredContent: { error: { code: "USER_STORAGE_QUOTA", status: 429 } } });
@@ -398,19 +413,37 @@ describe("Local MCP parity Internal API routes", () => {
       }
 
       const accepted = await call(editTool, edit);
-      expect(accepted.structuredContent).toMatchObject({ success: true, result: { projectId, baseVersion: 1, version: 2, changedPaths: [] } });
+      expect(accepted.structuredContent).toMatchObject({
+        success: true,
+        result: {
+          projectId,
+          baseVersion: 1,
+          version: 2,
+          changedPaths: [],
+          summary: {
+            files: [],
+            buildSettings: { engine: { before: "lualatex", after: "xelatex" } },
+            noOp: false,
+          },
+        },
+      });
       expectLegacyStorageOutput(editTool, accepted.structuredContent);
       const replay = await call(editTool, { ...edit, storageDiagnostics: "v2" });
       expect(replay.structuredContent).toEqual(accepted.structuredContent);
-      const httpReplay = await http("/draft/changes", false, edit);
-      const result = await gatewayResponse(editOperation, httpReplay, 200);
-      expect(accepted.structuredContent).toHaveProperty("result", result);
+      for (const extended of [false, true]) {
+        const httpReplay = await http("/draft/changes", extended, edit);
+        const result = await gatewayResponse(editOperation, httpReplay, 200);
+        const direct = await internal("/draft/changes", extended, edit);
+        expect(direct.status).toBe(200);
+        expect(await direct.json()).toEqual(result);
+        expect(accepted.structuredContent).toEqual({ success: true, operation: editTool, result });
+      }
 
       for (const { status, code, reason, quotaBytes } of [
         { status: 429, code: "DRAFT_REPLY_STORAGE_QUOTA", reason: "account", quotaBytes: 4_096 },
         { status: 503, code: "DRAFT_REPLY_STORAGE_RETRY", reason: "server", quotaBytes: 16_384 },
       ]) {
-        if (status === 503) pressure.fillServerQuota();
+        if (status === 503) pressure.fillServerQuota(6);
         const next = { ...edit, version: 2, idempotencyKey: "storage-next-edit" };
         const legacy = await call(editTool, next);
         expect(legacy).toMatchObject({ isError: true, structuredContent: { error: { code, status } } });
@@ -435,6 +468,19 @@ describe("Local MCP parity Internal API routes", () => {
           : "The server-wide Draft reply limit blocked this request.");
         expectAdvertisedStorageOutput(catalogue, editTool, extended.structuredContent);
         expectLegacyStorageOutput(editTool, extended.structuredContent, false);
+
+        for (const versioned of [false, true]) {
+          const result = await gatewayResponse(editOperation, await http("/draft/changes", versioned, next), status);
+          const direct = await internal("/draft/changes", versioned, next);
+          expect(direct.status).toBe(status);
+          expect(await direct.json()).toEqual(result);
+          expect(result).toHaveProperty("error.code", code);
+          if (versioned) {
+            expect(result).toHaveProperty("error.details.draftReplyQuota", { usedBytes: 4_096, quotaBytes, reason });
+          } else {
+            expect(result).not.toHaveProperty("error.details");
+          }
+        }
       }
     } finally {
       await server.close();

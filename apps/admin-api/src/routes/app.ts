@@ -34,7 +34,9 @@ import {
   projectRevisionIdSchema,
   renderEngineSchema,
   renderOutputsSchema,
+  storageDiagnosticsPreference,
 } from "@latex-renderer/contracts";
+import { legacyProjectStorageUsage } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   AppError,
   DEFAULT_RESOURCE_LIMITS,
@@ -480,13 +482,14 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   )));
   router.get("/projects/:id/storage-usage", async (c) => {
     const actor = await requireAppActor(deps, c);
-    return c.json(
-      new ProjectStorage(deps.database).usage(
-        actor,
-        parse(projectId, c.req.param("id")),
-        deps.maxUserStorageBytes,
-      ),
+    const legacy = c.req.header("Prefer") !== storageDiagnosticsPreference;
+    const usage = new ProjectStorage(deps.database).usage(
+      actor,
+      parse(projectId, c.req.param("id")),
+      deps.maxUserStorageBytes,
+      legacy,
     );
+    return c.json(legacy ? legacyProjectStorageUsage(usage) : usage);
   });
   router.patch("/projects/:id/document-state/conditions", async (c) => {
     const actor = await requireAppActor(deps, c);

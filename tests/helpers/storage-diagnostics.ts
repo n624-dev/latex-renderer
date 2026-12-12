@@ -61,12 +61,12 @@ export function draftReplyPressureFixture(database: RendererDatabase) {
       .mockImplementation((...args) => repository.draftReplyStorageUsage(...args)),
   ];
   return {
-    fillServerQuota() {
+    fillServerQuota(requests = 2) {
       limits.userBytes = 16_384;
       const seedRepository = new SecurityRepository(database.raw);
-      // Leave reclaimable rows after two requests exhaust their 128-row cleanup budgets.
+      // Leave reclaimable rows after every request exhausts its cleanup budget.
       database.transaction(() => {
-        for (let i = 0; i < 270; i++) {
+        for (let i = 0; i < (requests + 1) * 128; i++) {
           seedRepository.insertIdempotency({
             actorType: "oauth",
             actorId: "other-account",

@@ -6,7 +6,6 @@ import type {
 } from "@latex-renderer/contracts";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import {
-  isDraftReplyQuotaErrorCode,
   localizedDiagnostic,
   localizedStorageQuotaDetails,
 } from "@latex-renderer/shared/diagnostic-locale";
@@ -143,7 +142,7 @@ function toolFailure(
     structuredError = {
       ...safe,
       ...(message ? { message: mcpText(identity.locale, message) } : {}),
-      ...((quota || isDraftReplyQuotaErrorCode(safe.code)) && {
+      ...(quota && {
         message: localizedDiagnostic(safe.message, identity.locale),
       }),
       ...(quota?.storageQuota && { details: { storageQuota: quota.storageQuota } }),

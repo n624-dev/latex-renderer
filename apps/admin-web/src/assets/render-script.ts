@@ -1,5 +1,6 @@
 import type { AdminRenderMessage } from "./admin-render-messages.js";
 import { UploadDiagnostic, type UploadMessages } from "./upload-messages.js";
+import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import type {
   JobResponse,
   JobRetryResponse,
@@ -1331,6 +1332,7 @@ export function installRenderWorkflow(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
     headers.set("Accept-Language", document.documentElement.lang || "en");
+    headers.set("Prefer", storageDiagnosticsPreference);
     return globalThis.fetch(input, { ...init, headers });
   };
   const origin = globalThis.location.origin,

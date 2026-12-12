@@ -73,7 +73,7 @@ export function isDraftReplyQuotaErrorCode(code: unknown): boolean {
 export function localizedStorageQuotaDetails(
   error: unknown,
   acceptLanguage?: string,
-  extended = true,
+  extended = false,
 ) {
   if (!(error instanceof AppError)) return undefined;
   const details = error.details;

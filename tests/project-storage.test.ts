@@ -10,6 +10,7 @@ import {
   ProjectStorage,
   RendererDatabase,
 } from "@latex-renderer/database";
+import { expectLegacyStorageOutput } from "./helpers/storage-diagnostics.js";
 
 const timestamp = "2026-11-29T00:00:00.000Z";
 const actor = { type: "user", id: "owner", userId: "owner" };
@@ -292,10 +293,13 @@ it("separates artifact and reservation bytes while preserving account quota acco
       .prepare("UPDATE jobs SET status=?,output_size=? WHERE id=?")
       .run(status, output, id);
   };
-  insertJob("active", "running", 12, 30, revision, sourceId);
-  insertJob("draft", "running", 21, 20, undefined, sourceId);
-  db.drafts.attachRender("draft", project, 1, null);
-  insertJob("complete", "succeeded", 7, 30, revision, sourceId);
+  const activeJob = `job_${"1".repeat(32)}`;
+  const draftJob = `job_${"2".repeat(32)}`;
+  const completedJob = `job_${"3".repeat(32)}`;
+  insertJob(activeJob, "running", 12, 30, revision, sourceId);
+  insertJob(draftJob, "running", 21, 20, undefined, sourceId);
+  db.drafts.attachRender(draftJob, project, 1, null);
+  insertJob(completedJob, "succeeded", 7, 30, revision, sourceId);
   insertJob("expired", "expired", 11, 30, revision, sourceId);
   insertJob("deleted", "deleted", 13, 30, revision, sourceId);
   insertJob("legacy", "succeeded", 3, 30);
@@ -309,7 +313,7 @@ it("separates artifact and reservation bytes while preserving account quota acco
   const pathBytes = Buffer.byteLength(JSON.stringify(paths));
   db.artifacts.insert({
     id: "pdf",
-    job_id: "complete",
+    job_id: completedJob,
     type: "pdf",
     relative_path: "result.pdf",
     size: 7,
@@ -358,24 +362,24 @@ it("separates artifact and reservation bytes while preserving account quota acco
     .run(smokeServiceAccountId, smokeKeyId, manifest);
   db.raw
     .prepare(
-      "INSERT INTO job_preview_documents VALUES ('complete','pdf',?,2,'test',?)",
+      "INSERT INTO job_preview_documents VALUES (?,'pdf',?,2,'test',?)",
     )
-    .run("1".repeat(64), timestamp);
+    .run(completedJob, "1".repeat(64), timestamp);
   db.raw
     .prepare(
       `INSERT INTO job_preview_requests(job_id,page,status,reserved_bytes,created_at,updated_at)
-    VALUES ('complete',1,'running',5,?,?),('complete',2,'queued',0,?,?)`,
+    VALUES (?,1,'running',5,?,?),(?,2,'queued',0,?,?)`,
     )
-    .run(timestamp, timestamp, timestamp, timestamp);
+    .run(completedJob, timestamp, timestamp, completedJob, timestamp, timestamp);
   db.raw
     .prepare("INSERT INTO source_trees VALUES ('tree','identity',?,?,'ready',9,'{}',?,?,?)")
     .run(sourceId, actor.userId, timestamp, timestamp, timestamp);
   db.raw
     .prepare(
       `INSERT INTO draft_work_cache(job_id,generation,project_id,user_id,cache_key,bytes)
-       VALUES ('draft',1,?,?,?,6)`,
+       VALUES (?,1,?,?,?,6)`,
     )
-    .run(project, actor.userId, "1".repeat(64));
+    .run(draftJob, project, actor.userId, "1".repeat(64));
   const replyJson = JSON.stringify({ projectId: project, changedPaths: ["章".repeat(1500)] });
   db.transaction(() => {
     for (const [userId, responseJson] of [
@@ -432,7 +436,15 @@ it("separates artifact and reservation bytes while preserving account quota acco
   );
 
   const storage = new ProjectStorage(db);
-  const legacy = legacyProjectStorageUsage(storage.usage(actor, project, 1000, true));
+  const usageWithLegacyTotals = storage.usage(actor, project, 1000, true);
+  const unprojected = {
+    ...usageWithLegacyTotals,
+    user: { ...usageWithLegacyTotals.user, retainedJobMetadataBytes: enforced.retainedJobMetadataBytes },
+  };
+  const legacy = legacyProjectStorageUsage(unprojected);
+  expectLegacyStorageOutput("get_project_storage_usage", {
+    success: true, operation: "get_project_storage_usage", result: legacy,
+  });
   expect(legacy.project).toMatchObject({ outputBytes: 40, reservedOutputBytes: 18, previewReservationBytes: 5 });
   expect(legacy.project).not.toHaveProperty("jobMetadataBytes");
   // v1.7.4 sums the metadata of visible Jobs regardless of status.

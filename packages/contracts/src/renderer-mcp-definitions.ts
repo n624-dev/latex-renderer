@@ -443,25 +443,66 @@ const draftEditQuotaErrorSchema = errorSchema.extend({
 
 const storageDiagnostics = z.literal("v2").optional();
 
-/** Preserve the v1.7.4 Project and account storage response. */
-export function legacyProjectStorageUsage<
-  P extends { jobMetadataBytes: number },
-  U extends {
-    jobMetadataBytes: number;
-    jobAndReservationBytes: number;
-    totalBytes: number;
-    quotaOnly: unknown;
-    draftReplyQuota: unknown;
-  },
->(usage: { projectId: string; measuredAt: string; project: P; user: U; physicalBytes: null }) {
-  const project: Partial<P> = { ...usage.project };
-  const user: Partial<U> = { ...usage.user };
-  delete project.jobMetadataBytes;
-  delete user.jobMetadataBytes;
-  delete user.quotaOnly;
-  delete user.draftReplyQuota;
-  return { ...usage, project, user };
+const bytes = z.number().int().nonnegative();
+const sourceAttributionSchema = z.strictObject({
+  sourceId,
+  archiveBytes: bytes,
+  revisions: z.array(z.strictObject({
+    projectId: projectIdSchema,
+    revisionId: projectRevisionIdSchema,
+  })),
+  draftProjectIds: z.array(projectIdSchema),
+  jobs: z.array(z.strictObject({
+    jobId,
+    kind: z.enum(["source", "draft_input"]),
+  })).optional(),
+});
+
+const legacyProjectBreakdownSchema = z.object({
+  sourceCount: bytes,
+  sourceBytes: bytes,
+  outputBytes: bytes,
+  reservedOutputBytes: bytes,
+  previewReservationBytes: bytes.optional(),
+  sourceAttribution: z.array(sourceAttributionSchema).optional(),
+  sourceAttributionTruncated: z.boolean().optional().describe("The reference list is partial."),
+});
+const legacyAccountBreakdownSchema = z.object({
+  sourceBytes: bytes,
+  jobAndReservationBytes: bytes,
+  outputBytes: bytes.optional(),
+  reservedOutputBytes: bytes.optional(),
+  legacyJobSourceBytes: bytes.optional(),
+  previewReservationBytes: bytes,
+  sourceTreeBytes: z.null(),
+  draftCacheBytes: bytes,
+  totalBytes: bytes.describe("Visible account usage."),
+  quotaUsedBytes: bytes.optional().describe("Enforced account usage."),
+  quotaBytes: bytes,
+});
+const legacyProjectStorageUsageSchema = z.object({
+  projectId: projectIdSchema,
+  measuredAt: z.string(),
+  project: legacyProjectBreakdownSchema,
+  user: legacyAccountBreakdownSchema,
+  physicalBytes: z.null(),
+});
+const projectStorageUsageSchema = legacyProjectStorageUsageSchema.strict().extend({
+  project: legacyProjectBreakdownSchema.strict().extend({
+    jobMetadataBytes: bytes.optional(),
+  }),
+  user: legacyAccountBreakdownSchema.strict().extend({
+    jobMetadataBytes: bytes.optional(),
+    quotaOnly: quotaOnlyStorageSchema.optional(),
+    draftReplyQuota: draftReplyQuotaUsageSchema.optional(),
+  }),
+});
+
+/** Project the response onto the fields published in v1.7.4. */
+export function legacyProjectStorageUsage(usage: z.input<typeof legacyProjectStorageUsageSchema>) {
+  return legacyProjectStorageUsageSchema.parse(usage);
 }
+
 // Avoid repeating the storage breakdown in the advertised schemas of tools
 // that cannot reserve bytes or create a new Source.
 const quotaAdmissionTools = new Set<string>([
@@ -2268,7 +2309,6 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
     runtimeDigest: z.string().nullable(),
     createdAt: z.string(),
   });
-  const bytes = z.number().int().nonnegative();
   const cleanupSelection = z
     .object({ projectId, revisionIds: z.array(revisionId).min(1).max(50) })
     .strict();
@@ -2476,69 +2516,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       inputSchema: z.object({ projectId, storageDiagnostics }).strict(),
       outputSchema: operationOutput(
         "get_project_storage_usage",
-        z
-          .object({
-            projectId,
-            measuredAt: z.string(),
-            project: z
-              .object({
-                sourceCount: bytes,
-                sourceBytes: bytes,
-                outputBytes: bytes,
-                reservedOutputBytes: bytes,
-                previewReservationBytes: bytes.optional(),
-                jobMetadataBytes: bytes.optional(),
-                sourceAttribution: z
-                  .array(
-                    z
-                      .object({
-                        sourceId,
-                        archiveBytes: bytes,
-                        revisions: z.array(
-                          z.object({ projectId, revisionId }).strict(),
-                        ),
-                        draftProjectIds: z.array(projectId),
-                        jobs: z
-                          .array(
-                            z.strictObject({
-                              jobId,
-                              kind: z.enum(["source", "draft_input"]),
-                            }),
-                          )
-                          .optional(),
-                      })
-                      .strict(),
-                  )
-                  .optional(),
-                sourceAttributionTruncated: z
-                  .boolean()
-                  .optional()
-                  .describe(
-                    "The reference list is partial.",
-                  ),
-              })
-              .strict(),
-            user: z
-              .object({
-                sourceBytes: bytes,
-                jobAndReservationBytes: bytes,
-                outputBytes: bytes.optional(),
-                reservedOutputBytes: bytes.optional(),
-                legacyJobSourceBytes: bytes.optional(),
-                jobMetadataBytes: bytes.optional(),
-                previewReservationBytes: bytes,
-                sourceTreeBytes: z.null(),
-                draftCacheBytes: bytes,
-                totalBytes: bytes.describe("Visible account usage."),
-                quotaUsedBytes: bytes.optional().describe("Enforced account usage."),
-                quotaOnly: quotaOnlyStorageSchema.optional(),
-                quotaBytes: bytes,
-                draftReplyQuota: draftReplyQuotaUsageSchema.optional(),
-              })
-              .strict(),
-            physicalBytes: z.null(),
-          })
-          .strict(),
+        projectStorageUsageSchema,
       ),
       annotations: readOnly,
     },

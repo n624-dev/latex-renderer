@@ -10,12 +10,14 @@ import {
 } from "@latex-renderer/auth";
 import { ProjectOperations, RendererDatabase } from "@latex-renderer/database";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { storageDiagnosticsPreference } from "../packages/contracts/src/index.js";
 
 import {
   normalizedRoute,
   openApiOperations,
 } from "./helpers/http-route-contract.js";
 import { responseContract } from "./helpers/openapi-response.js";
+import { expectLegacyStorageOutput } from "./helpers/storage-diagnostics.js";
 
 const conform = responseContract("app");
 const origin = "https://latex.example.test";
@@ -292,11 +294,26 @@ describe("App API route contract", () => {
 
     const headers = { Cookie: `${SESSION_COOKIE}=${session.token}` };
     const owned = await app.request(path, { headers });
-    await expect(conform(operation, owned, 200)).resolves.toMatchObject({
+    const result = await conform(operation, owned, 200);
+    expect(result).toMatchObject({
       projectId: project.id,
       project: { sourceAttribution: [], sourceCount: 0 },
       user: { quotaUsedBytes: 0, quotaBytes: 1024 * 1024 },
       physicalBytes: null,
+    });
+    expectLegacyStorageOutput("get_project_storage_usage", {
+      success: true, operation: "get_project_storage_usage", result,
+    });
+    const extended = await app.request(path, {
+      headers: { ...headers, Prefer: storageDiagnosticsPreference },
+    });
+    await expect(conform(operation, extended, 200)).resolves.toMatchObject({
+      project: { jobMetadataBytes: 0 },
+      user: {
+        jobMetadataBytes: 0,
+        quotaOnly: { retainedJobMetadataBytes: 0, otherInternalBytes: 0 },
+        draftReplyQuota: { usedBytes: 0, quotaBytes: 32 * 1024 ** 2 },
+      },
     });
 
     const other = "other-owner";
