@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { githubCliEnvironment } from "../deploy/scripts/github-cli-environment.mjs";
+import { githubCliEnvironment } from "../deploy/scripts/github-cli.mjs";
 const roots: string[] = [];
 afterEach(async () => {
   for (const root of roots.splice(0))

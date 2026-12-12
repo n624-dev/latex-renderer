@@ -230,19 +230,15 @@ describe("application updater privilege boundary", () => {
       "Root-owned release bundle digest does not match GitHub",
     );
     expect(helper).toContain("githubCliEnvironment(rootStage)");
-    expect(read("deploy/scripts/github-cli-environment.mjs")).toContain(
+    expect(read("deploy/scripts/github-cli.mjs")).toContain(
       "GH_CONFIG_DIR",
     );
-    expect(read("deploy/scripts/github-cli-environment.mjs")).toContain(
+    expect(read("deploy/scripts/github-cli.mjs")).toContain(
       'GH_PROMPT_DISABLED: "1"',
     );
-    expect(helper).toContain(
-      'const githubCliCandidates = ["/usr/local/bin/gh", "/usr/bin/gh"]',
-    );
-    expect(helper).toContain("info.uid !== 0");
-    expect(helper).toContain("(info.mode & 0o022) !== 0");
-    expect(helper).toContain('compareVersions(version, "2.98.0") < 0');
-    expect(helper).toContain('["attestation", "verify", "--help"]');
+    expect(helper).toContain("await resolveGitHubCli(githubEnvironment)");
+    expect(helper).toContain("executableFd: githubCli.fd");
+    expect(helper).toContain("await githubCli.close()");
     expect(helper).toContain("releaseAttestationArgs({");
     expect(helper).toContain("commit: release.commit");
     const trust = read("deploy/scripts/release-attestation.mjs");

@@ -31,7 +31,7 @@ import {
   recordTrustedBuild,
 } from "../deploy/scripts/release-assembly.mjs";
 
-import { githubCliEnvironment } from "../deploy/scripts/github-cli-environment.mjs";
+import { githubCliEnvironment } from "../deploy/scripts/github-cli.mjs";
 
 const roots: string[] = [];
 // Fixture identities must not become the application's active RC on a bump.

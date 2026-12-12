@@ -56,7 +56,7 @@ import {
 } from "./release-extraction.mjs";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
 import { assertRollbackPublication } from "./release-publication.mjs";
-import { githubCliEnvironment } from "./github-cli-environment.mjs";
+import { githubCliEnvironment } from "./github-cli.mjs";
 import { validatedReleaseRendererFingerprint } from "./runtime-image-identity.mjs";
 import {
   assertValidatedCandidateTag,

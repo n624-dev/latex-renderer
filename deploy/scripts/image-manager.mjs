@@ -36,7 +36,7 @@ import {
   restoreLegacyImageUpdatePolicy,
 } from "./image-update-policy.mjs";
 import { syncDirectory, writeAtomic } from "./durable-storage.mjs";
-import { githubCliEnvironment } from "./github-cli-environment.mjs";
+import { githubCliEnvironment } from "./github-cli.mjs";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
