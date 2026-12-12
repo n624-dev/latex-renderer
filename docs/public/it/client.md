@@ -112,9 +112,18 @@ La connessione e la chiave API salvate vengono mantenute. Per aggiornare il serv
 
 ### Aggiornare il pacchetto Homebrew {#homebrew-版の更新}
 
+Su un Mac con Apple Silicon, esegui il comando seguente.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Passare da Homebrew al programma di installazione scaricabile su un Mac Intel {#migrate-intel-homebrew}
+
+1. Assicurati di avere Node.js 24 o successivo, quindi installa il client con il [programma di installazione scaricabile](#linux-macos).
+2. Esegui `type -a n624-latex` per verificare quale eseguibile trova per primo la shell. Se Homebrew ha la precedenza, sposta all’inizio di `PATH` la cartella dell’eseguibile della versione scaricabile (per impostazione predefinita `$HOME/.local/bin`). Controlla di nuovo l’ordine in un nuovo terminale e prova la CLI con `n624-latex --version`.
+3. Se usi Local MCP, controlla la registrazione esistente con `codex mcp get latex-renderer --json` oppure `claude mcp get latex-renderer`. Nella voce `latex-renderer`, imposta `command` sul percorso completo dell’eseguibile della versione scaricabile. Il percorso predefinito è `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Sostituisci `~` con il percorso assoluto della tua cartella home. Mantieni le altre impostazioni, riavvia lo strumento di IA e verifica la connessione a Local MCP.
+4. Disinstalla il pacchetto Homebrew con `brew uninstall n624-dev/tap/n624-latex`. La chiave API salvata viene conservata.
 
 ### Aggiornare il client del programma di installazione scaricabile {#配布インストーラー版の更新}
 

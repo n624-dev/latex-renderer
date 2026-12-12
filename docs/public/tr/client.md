@@ -112,9 +112,18 @@ Kayıtlı bağlantı ve API anahtarı korunur. Barındırdığınız sunucuyu g�
 
 ### Homebrew paketini güncelleme {#homebrew-版の更新}
 
+Apple Silicon çipli bir Mac’te şu komutu çalıştırın.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Intel işlemcili Mac’te Homebrew’dan geçiş {#migrate-intel-homebrew}
+
+1. Node.js 24 veya üzerinin kullanılabilir olduğundan emin olun ve istemciyi [indirilebilir yükleyiciyle](#linux-macos) kurun.
+2. Kabuğun önce hangi başlatıcıyı bulduğunu `type -a n624-latex` ile denetleyin. Homebrew önce geliyorsa indirilen sürümün başlatıcısının bulunduğu dizini (varsayılan olarak `$HOME/.local/bin`) `PATH` değişkeninin başına alın. Yeni bir terminalde sıralamayı yeniden denetleyin ve CLI’yi `n624-latex --version` ile sınayın.
+3. Local MCP kullanıyorsanız mevcut kaydı `codex mcp get latex-renderer --json` veya `claude mcp get latex-renderer` ile denetleyin. `latex-renderer` kaydındaki `command` alanına indirilen sürümün MCP başlatıcısının tam yolunu yazın. Varsayılan yol `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp` şeklindedir. `~` yerine ev dizininizin mutlak yolunu yazın. Diğer ayarları koruyun, yapay zekâ aracını yeniden başlatın ve Local MCP bağlantısını doğrulayın.
+4. Homebrew paketini `brew uninstall n624-dev/tap/n624-latex` komutuyla kaldırın. Kayıtlı API anahtarınız korunur.
 
 ### İndirilebilir yükleyici ile kurulan istemciyi güncelleme {#配布インストーラー版の更新}
 

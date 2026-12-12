@@ -112,9 +112,18 @@ Tallennettu yhteys ja API-avain säilyvät. Päivitä oma palvelin [hallinnan p�
 
 ### Homebrew-paketin päivittäminen {#homebrew-版の更新}
 
+Aja seuraava komento Apple Silicon -Macissa.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Siirtyminen Homebrew’sta Intel-Macissa {#migrate-intel-homebrew}
+
+1. Varmista, että Node.js 24 tai uudempi on käytettävissä, ja asenna asiakasohjelma [ladattavalla asennusohjelmalla](#linux-macos).
+2. Tarkista komennolla `type -a n624-latex`, minkä käynnistimen komentotulkki löytää ensin. Jos Homebrew tulee ensin, siirrä ladattavan version käynnistimen kansio (oletuksena `$HOME/.local/bin`) `PATH`-muuttujan alkuun. Tarkista järjestys uudessa päätteessä ja testaa komentorivityökalu komennolla `n624-latex --version`.
+3. Jos käytät paikallista MCP:tä, tarkista nykyinen rekisteröinti komennolla `codex mcp get latex-renderer --json` tai `claude mcp get latex-renderer`. Aseta `latex-renderer`-määrityksen `command`-kenttään ladattavan version käynnistimen koko polku. Oletuspolku on `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Korvaa `~` kotihakemistosi absoluuttisella polulla. Säilytä muut asetukset, käynnistä tekoälytyökalu uudelleen ja varmista, että se saa yhteyden paikalliseen MCP:hen.
+4. Poista Homebrew-paketti komennolla `brew uninstall n624-dev/tap/n624-latex`. Tallennettu API-avain säilyy.
 
 ### Ladattavalla asennusohjelmalla asennetun asiakkaan päivittäminen {#配布インストーラー版の更新}
 

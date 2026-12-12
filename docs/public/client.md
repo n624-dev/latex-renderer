@@ -112,9 +112,18 @@ sudo apt install --only-upgrade n624-latex
 
 ### Homebrew 版の更新
 
+Apple Silicon 搭載の Mac では、次のコマンドで更新します。
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Intel 搭載の Mac で Homebrew 版から移行する {#migrate-intel-homebrew}
+
+1. Node.js 24 以降を用意し、[配布インストーラー](#linux-macos)でクライアントをインストールします。
+2. `type -a n624-latex` で、シェルが最初に見つけるランチャーを確認します。Homebrew 版が先に見つかる場合は、配布インストーラー版のランチャーのディレクトリ（標準では `$HOME/.local/bin`）を `PATH` の先頭に置きます。新しいターミナルで順序を確認し、`n624-latex --version` で配布インストーラー版の CLI が動くことを確かめます。
+3. Local MCP を使っている場合は、`codex mcp get latex-renderer --json` または `claude mcp get latex-renderer` で既存の登録を確認します。`latex-renderer` の `command` に配布インストーラー版のランチャーの絶対パスを指定します。標準の場所は `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp` です。`~` はホームディレクトリの絶対パスに置き換えます。他の設定はそのままにして AI ツールを再起動し、Local MCP に接続できることを確認します。
+4. `brew uninstall n624-dev/tap/n624-latex` で Homebrew 版をアンインストールします。保存済みの API キーは引き継がれます。
 
 ### 配布インストーラー版の更新
 

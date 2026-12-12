@@ -112,9 +112,18 @@ Připojení a uložený klíč API zůstanou zachovány. Pro aktualizaci vlastn�
 
 ### Aktualizace balíčku Homebrew {#homebrew-版の更新}
 
+Na Macu s čipem Apple Silicon spusťte následující příkaz.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Přechod z Homebrew na Macu s procesorem Intel {#migrate-intel-homebrew}
+
+1. S Node.js 24 nebo novějším nainstalujte klienta pomocí [instalačního programu ke stažení](#linux-macos).
+2. Příkazem `type -a n624-latex` zjistěte, který spouštěč shell najde jako první. Pokud má přednost Homebrew, přesuňte adresář spouštěče ze stažené instalace (standardně `$HOME/.local/bin`) na začátek proměnné `PATH`. V novém terminálu znovu zkontrolujte pořadí a ověřte funkčnost CLI příkazem `n624-latex --version`.
+3. Pokud používáte Local MCP, zkontrolujte stávající registraci příkazem `codex mcp get latex-renderer --json` nebo `claude mcp get latex-renderer`. V položce `latex-renderer` nastavte `command` na úplnou cestu ke spouštěči ze stažené instalace. Výchozí cesta je `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Nahraďte `~` absolutní cestou k domovskému adresáři. Ostatní nastavení ponechte, restartujte nástroj AI a ověřte připojení k Local MCP.
+4. Odinstalujte balíček Homebrew příkazem `brew uninstall n624-dev/tap/n624-latex`. Uložený klíč API zůstane zachován.
 
 ### Aktualizace klienta ze staženého instalátoru {#配布インストーラー版の更新}
 

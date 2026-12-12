@@ -112,9 +112,18 @@ Tilkoblingen og den lagrede API-nøkkelen beholdes. Vil du oppdatere en egen ser
 
 ### Oppdater Homebrew-pakken {#homebrew-版の更新}
 
+Kjør følgende kommando på en Mac med Apple Silicon.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Bytt fra Homebrew på en Mac med Intel-prosessor {#migrate-intel-homebrew}
+
+1. Sørg for at Node.js 24 eller nyere er tilgjengelig, og installer klienten med det [nedlastbare installasjonsprogrammet](#linux-macos).
+2. Kjør `type -a n624-latex` for å se hvilket program skallet finner først. Hvis Homebrew kommer først, legg mappen med startfilen for den nedlastede versjonen (som standard `$HOME/.local/bin`) først i `PATH`. Sjekk rekkefølgen i en ny terminal, og test CLI-en med `n624-latex --version`.
+3. Hvis du bruker Local MCP, sjekk den eksisterende registreringen med `codex mcp get latex-renderer --json` eller `claude mcp get latex-renderer`. Sett `command` i oppføringen `latex-renderer` til den fullstendige stien til startfilen for den nedlastede versjonen. Standardstien er `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Bytt ut `~` med den absolutte stien til hjemmemappen din. Behold de andre innstillingene, start KI-verktøyet på nytt og sjekk tilkoblingen til Local MCP.
+4. Avinstaller Homebrew-pakken med `brew uninstall n624-dev/tap/n624-latex`. Den lagrede API-nøkkelen beholdes.
 
 ### Oppdater klienten fra det nedlastbare installasjonsprogrammet {#配布インストーラー版の更新}
 

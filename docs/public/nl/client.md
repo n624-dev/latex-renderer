@@ -112,9 +112,18 @@ De opgeslagen verbinding en API-sleutel blijven behouden. Werk je eigen server b
 
 ### Het Homebrew-pakket bijwerken {#homebrew-版の更新}
 
+Voer de volgende opdracht uit op een Mac met Apple Silicon.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Overstappen van Homebrew op een Intel-Mac {#migrate-intel-homebrew}
+
+1. Zorg dat Node.js 24 of hoger beschikbaar is en installeer de client met het [downloadbare installatieprogramma](#linux-macos).
+2. Controleer met `type -a n624-latex` welk startbestand je shell als eerste vindt. Krijgt Homebrew voorrang, zet dan de map met het startbestand van de gedownloade versie (standaard `$HOME/.local/bin`) vooraan in `PATH`. Controleer de volgorde in een nieuwe terminal en test de CLI met `n624-latex --version`.
+3. Gebruik je Local MCP, bekijk dan de bestaande registratie met `codex mcp get latex-renderer --json` of `claude mcp get latex-renderer`. Vul bij `command` in de vermelding `latex-renderer` het volledige pad naar het startbestand van de gedownloade versie in. Het standaardpad is `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Vervang `~` door het absolute pad naar je thuismap. Behoud de overige instellingen, herstart je AI-tool en controleer de verbinding met Local MCP.
+4. Verwijder het Homebrew-pakket met `brew uninstall n624-dev/tap/n624-latex`. Je opgeslagen API-sleutel blijft bewaard.
 
 ### De client van het downloadbare installatieprogramma bijwerken {#配布インストーラー版の更新}
 

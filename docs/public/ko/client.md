@@ -112,9 +112,18 @@ sudo apt install --only-upgrade n624-latex
 
 ### Homebrew 패키지 업데이트 {#homebrew-版の更新}
 
+Apple Silicon Mac에서는 다음 명령으로 업데이트합니다.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Intel Mac에서 Homebrew 버전 마이그레이션 {#migrate-intel-homebrew}
+
+1. Node.js 24 이상을 준비한 뒤 [배포 설치 프로그램](#linux-macos)으로 클라이언트를 설치합니다.
+2. `type -a n624-latex`로 셸이 어떤 실행 파일을 먼저 찾는지 확인합니다. Homebrew 버전이 먼저 나오면 배포 설치 버전의 실행 파일이 있는 디렉터리(기본값 `$HOME/.local/bin`)를 `PATH` 맨 앞에 둡니다. 새 터미널에서 순서를 다시 확인하고 `n624-latex --version`으로 CLI가 실행되는지 확인합니다.
+3. Local MCP를 사용 중이면 `codex mcp get latex-renderer --json` 또는 `claude mcp get latex-renderer`로 기존 등록을 확인합니다. `latex-renderer` 항목의 `command`에 배포 설치 버전의 MCP 실행 파일 절대 경로를 지정합니다. 기본 경로는 `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`입니다. `~`를 홈 디렉터리의 절대 경로로 바꿉니다. 다른 설정은 그대로 두고 AI 도구를 다시 시작한 뒤 Local MCP에 연결되는지 확인합니다.
+4. `brew uninstall n624-dev/tap/n624-latex`로 Homebrew 패키지를 제거합니다. 저장된 API 키는 유지됩니다.
 
 ### 배포 설치 프로그램으로 설치한 버전 업데이트 {#配布インストーラー版の更新}
 

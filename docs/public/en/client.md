@@ -112,9 +112,18 @@ The update preserves your connection settings and API key. To update a self-host
 
 ### Update the Homebrew package {#homebrew-版の更新}
 
+On an Apple Silicon Mac, run the following command.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Migrate from Homebrew on an Intel Mac {#migrate-intel-homebrew}
+
+1. Make sure Node.js 24 or later is available, then install the client with the [downloadable installer](#linux-macos).
+2. Run `type -a n624-latex` to see which launcher your shell finds first. If Homebrew comes first, put the standalone launcher’s directory (by default `$HOME/.local/bin`) first in your `PATH`. Open a new terminal, check the order again, and verify the standalone CLI with `n624-latex --version`.
+3. If you use Local MCP, inspect the existing registration with `codex mcp get latex-renderer --json` or `claude mcp get latex-renderer`. In the `latex-renderer` entry, set `command` to the full path of the standalone launcher. The default is `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`, with `~` replaced by the absolute path to your home directory. Keep the other settings, restart the AI tool, and confirm it can connect to Local MCP.
+4. Uninstall the Homebrew package with `brew uninstall n624-dev/tap/n624-latex`. Your saved API key is kept.
 
 ### Update a client installed with the downloadable installer {#配布インストーラー版の更新}
 
