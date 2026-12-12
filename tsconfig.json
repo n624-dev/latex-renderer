@@ -49,6 +49,9 @@
       "@latex-renderer/contracts/renderer-mcp-messages": [
         "./packages/contracts/src/renderer-mcp-messages.ts"
       ],
+      "@latex-renderer/contracts/storage-diagnostics": [
+        "./packages/contracts/src/storage-diagnostics.ts"
+      ],
       "@latex-renderer/database": ["./packages/database/src/index.ts"],
       "@latex-renderer/auth": ["./packages/auth/src/index.ts"],
       "@latex-renderer/ticket": ["./packages/ticket/src/index.ts"],
