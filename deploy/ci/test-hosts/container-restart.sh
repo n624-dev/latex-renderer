@@ -38,7 +38,12 @@ guest() {
 }
 
 boot_identity() {
-    run_docker 10s inspect --format '{{.State.Pid}}' "$name"
+    # The host PID can be reused. The record unit runs once per systemd boot.
+    local started_at invocation_id
+    started_at=$(run_docker 10s inspect --format '{{.State.StartedAt}}' "$name") || return 1
+    invocation_id=$(guest systemctl show --property=InvocationID --value stage0-record.service) || return 1
+    [[ -n "$started_at" && -n "$invocation_id" ]] || return 1
+    printf '%s/%s\n' "$started_at" "$invocation_id"
 }
 
 check_mounts() {
