@@ -1,0 +1,67 @@
+name: test-host-hardening
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  systemd-container:
+    name: Container restart (${{ matrix.image.name }}, ${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        # These digests identify multi-architecture image indexes.
+        image:
+          - name: Debian 13
+            ref: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+          - name: Ubuntu 24.04
+            ref: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Report KVM availability
+        run: sudo python3 -B deploy/ci/test-hosts/probe_kvm.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Test the host checks
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B -m unittest discover -s deploy/ci/test-hosts
+      - name: Verify systemd and persistence across a container restart
+        env:
+          HOST_LABEL: ${{ matrix.image.name }}
+          BASE_IMAGE: ${{ matrix.image.ref }}
+        run: bash deploy/ci/test-hosts/container-restart.sh "$HOST_LABEL" "$BASE_IMAGE"
+
+  kvm-reboot:
+    name: Supplementary Debian KVM reboot (amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require the KVM device
+        run: |
+          if [[ ! -c /dev/kvm ]]; then
+            echo 'KVM unavailable (x86_64). The VM requires the /dev/kvm character device.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install VM prerequisites and verify KVM access
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes acl genisoimage qemu-system-x86
+          sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+          python3 -B deploy/ci/test-hosts/probe_kvm.py --require | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify systemd and persistence across a kernel reboot
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bash deploy/ci/test-hosts/vm-reboot.sh
