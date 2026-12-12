@@ -24,6 +24,9 @@ For the hosted service, ask your administrator to set up your account for Web an
 Remote MCP access, or to issue a rendering API key for CLI, Local MCP, and HTTP
 API access. The same guides apply to a self-hosted server using its own URL.
 
+The Homebrew package supports Apple Silicon Macs only. On an Intel Mac, use the
+[downloadable client installer](https://latex-render.n624.jp/docs/client/#linux-macos).
+
 ### Try a small document
 
 Save the following as `main.tex`. Select it in the Web app and choose **PDFに変換**

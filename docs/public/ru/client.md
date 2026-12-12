@@ -16,7 +16,7 @@ since: "v1.0.0"
 | --- | --- | --- |
 | Debian 12 / 13 или Ubuntu 24.04 / 26.04 (amd64 или arm64) | **[Пакет APT](#debian-ubuntu-の-apt-パッケージ)** | Включён в пакет |
 | Windows | **[Инструкции для Windows](/ru/docs/windows/)** | Версия 24 или новее |
-| macOS (Apple Silicon или Intel) | **[Homebrew](#homebrew-でインストール)** | Устанавливается через Homebrew |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Устанавливается через Homebrew |
 | macOS или другие дистрибутивы Linux | **[Загружаемый установщик](#linux-macos)** | Версия 24 или новее |
 
 ## Установка через APT в Debian или Ubuntu {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. Перейдите к разделу [Создайте свой первый PDF](#最初の-pdf-を作る). Для установки сервера см. [Инструкции по самостоятельному размещению](/ru/docs/self-hosting/).
 
 ## Установка через Homebrew {#homebrew-でインストール}
+
+Пакет Homebrew поддерживает только компьютеры Mac с чипом Apple Silicon. На Mac с процессором Intel используйте [загружаемый установщик](#linux-macos).
 
 Выполните эти команды на Mac с установленным Homebrew.
 
@@ -110,9 +112,18 @@ sudo apt install --only-upgrade n624-latex
 
 ### Обновление пакета Homebrew {#homebrew-版の更新}
 
+На Mac с чипом Apple Silicon выполните следующую команду.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Переход с Homebrew на Mac с процессором Intel {#migrate-intel-homebrew}
+
+1. Убедитесь, что доступен Node.js версии 24 или новее, и установите клиент с помощью [загружаемого установщика](#linux-macos).
+2. Выполните `type -a n624-latex`, чтобы узнать, какой исполняемый файл оболочка находит первым. Если первой идёт версия пакета Homebrew, переместите каталог с командой из самостоятельно установленной версии (по умолчанию `$HOME/.local/bin`) в начало `PATH`. Проверьте порядок в новом терминале и запустите `n624-latex --version`, чтобы проверить работу CLI.
+3. Если вы используете Local MCP, проверьте существующую регистрацию командой `codex mcp get latex-renderer --json` или `claude mcp get latex-renderer`. В поле `command` записи `latex-renderer` укажите полный путь к файлу запуска MCP из версии, установленной загружаемым установщиком. Путь по умолчанию — `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Замените `~` абсолютным путём к домашнему каталогу. Сохраните остальные настройки, перезапустите ИИ-инструмент и проверьте подключение к Local MCP.
+4. Удалите пакет Homebrew командой `brew uninstall n624-dev/tap/n624-latex`. Сохранённый ключ API останется доступен.
 
 ### Обновление клиента, установленного загружаемым установщиком {#配布インストーラー版の更新}
 

@@ -16,7 +16,7 @@ Installér CLI med metoden til dit system, og gem API-nøglen (`lrk_...`) fra ad
 | --- | --- | --- |
 | Debian 12 / 13 eller Ubuntu 24.04 / 26.04 (amd64 eller arm64) | **[APT-pakke](#debian-ubuntu-の-apt-パッケージ)** | Medfølger |
 | Windows | **[Vejledning til Windows](/da/docs/windows/)** | 24 eller nyere |
-| macOS (Apple Silicon eller Intel) | **[Homebrew](#homebrew-でインストール)** | Installeres af Homebrew |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Installeres af Homebrew |
 | macOS eller andre Linux-distributioner | **[Installationsprogram til download](#linux-macos)** | 24 eller nyere |
 
 ## Installér med APT i Debian eller Ubuntu {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. Fortsæt med [Lav din første PDF](#最初の-pdf-を作る). Vil du installere en server, skal du følge [vejledningen til egen drift](/da/docs/self-hosting/).
 
 ## Installér med Homebrew {#homebrew-でインストール}
+
+Homebrew-pakken understøtter kun Mac-computere med Apple Silicon. Brug [installationsprogrammet til download](#linux-macos) på en Mac med Intel-processor.
 
 Kør følgende på en Mac med Homebrew installeret.
 
@@ -110,9 +112,18 @@ Den gemte forbindelse og API-nøgle bevares. Brug [opdateringssiden i administra
 
 ### Opdater Homebrew-pakken {#homebrew-版の更新}
 
+Kør følgende kommando på en Mac med Apple Silicon.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Skift fra Homebrew på en Mac med Intel-processor {#migrate-intel-homebrew}
+
+1. Sørg for, at Node.js 24 eller nyere er tilgængelig, og installer klienten med [installationsprogrammet til download](#linux-macos).
+2. Kør `type -a n624-latex` for at se, hvilken startfil skallen finder først. Hvis Homebrew står først, skal du sætte mappen med den downloadede versions startfil (som standard `$HOME/.local/bin`) først i `PATH`. Tjek rækkefølgen i en ny terminal, og kontrollér med `n624-latex --version`, at CLI’en virker.
+3. Hvis du bruger Local MCP, skal du tjekke den eksisterende registrering med `codex mcp get latex-renderer --json` eller `claude mcp get latex-renderer`. Sæt `command` i posten `latex-renderer` til den fulde sti til den downloadede versions startfil. Standardstien er `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Erstat `~` med den absolutte sti til din hjemmemappe. Behold de øvrige indstillinger, genstart dit AI-værktøj, og kontrollér forbindelsen til Local MCP.
+4. Afinstaller Homebrew-pakken med `brew uninstall n624-dev/tap/n624-latex`. Din gemte API-nøgle bevares.
 
 ### Opdater klienten fra det downloadede installationsprogram {#配布インストーラー版の更新}
 

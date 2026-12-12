@@ -16,7 +16,7 @@ OSに合う方法でインストールし、サーバー管理者から受け取
 | --- | --- | --- |
 | Debian 12 / 13、Ubuntu 24.04 / 26.04（amd64・arm64） | **[APT パッケージ](#debian-ubuntu-の-apt-パッケージ)** | パッケージに同梱 |
 | Windows | **[Windows の手順](/docs/windows/)** | 24 以降 |
-| macOS（Apple Silicon・Intel） | **[Homebrew](#homebrew-でインストール)** | Homebrew が用意 |
+| macOS（Apple Silicon） | **[Homebrew](#homebrew-でインストール)** | Homebrew が用意 |
 | macOS / その他の Linux | **[配布インストーラー](#linux-macos)** | 24 以降 |
 
 ## Debian / Ubuntu の APT パッケージ
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. [最初の PDF を作る](#最初の-pdf-を作る)へ進みます。サーバーを構築する場合は[セルフホストの導入手順](/docs/self-hosting/)へ進みます。
 
 ## Homebrew でインストール
+
+Homebrew 版は Apple Silicon 搭載の Mac 専用です。Intel 搭載の Mac では[配布インストーラー](#linux-macos)を使ってください。
 
 Homebrew が入っている Mac で実行します。
 
@@ -110,9 +112,18 @@ sudo apt install --only-upgrade n624-latex
 
 ### Homebrew 版の更新
 
+Apple Silicon 搭載の Mac では、次のコマンドで更新します。
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Intel 搭載の Mac で Homebrew 版から移行する {#migrate-intel-homebrew}
+
+1. Node.js 24 以降を用意し、[配布インストーラー](#linux-macos)でクライアントをインストールします。
+2. `type -a n624-latex` で、シェルが最初に見つけるランチャーを確認します。Homebrew 版が先に見つかる場合は、配布インストーラー版のランチャーのディレクトリ（標準では `$HOME/.local/bin`）を `PATH` の先頭に置きます。新しいターミナルで順序を確認し、`n624-latex --version` で配布インストーラー版の CLI が動くことを確かめます。
+3. Local MCP を使っている場合は、`codex mcp get latex-renderer --json` または `claude mcp get latex-renderer` で既存の登録を確認します。`latex-renderer` の `command` に配布インストーラー版のランチャーの絶対パスを指定します。標準の場所は `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp` です。`~` はホームディレクトリの絶対パスに置き換えます。他の設定はそのままにして AI ツールを再起動し、Local MCP に接続できることを確認します。
+4. `brew uninstall n624-dev/tap/n624-latex` で Homebrew 版をアンインストールします。保存済みの API キーは引き継がれます。
 
 ### 配布インストーラー版の更新
 

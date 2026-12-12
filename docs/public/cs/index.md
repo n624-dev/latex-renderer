@@ -46,7 +46,7 @@ Chcete-li pracovat v terminálu, [nainstalujte CLI pro svůj systém](/cs/docs/c
 - **CLI, Local MCP a HTTP API.** Vyžádejte si od správce klíč vykreslovacího API s předponou `lrk_`.
 - **Požadavky CLI podle způsobu instalace**
   - Debian a Ubuntu s APT: balíček obsahuje vlastní Node.js.
-  - macOS s Homebrew: potřebnou verzi Node.js nainstaluje Homebrew.
+  - Mac s čipem Apple Silicon a Homebrew: potřebnou verzi Node.js nainstaluje Homebrew.
   - Stažený instalační program pro Windows, macOS nebo Linux: potřebujete Node.js 24 nebo novější.
 
 Dokumenty překládá server. Pro žádnou z uvedených metod si nemusíte na počítač instalovat TeX Live.

@@ -16,7 +16,7 @@ Instale pelo método adequado ao sistema e registre a chave de API (`lrk_...`) f
 | --- | --- | --- |
 | Debian 12 / 13 ou Ubuntu 24.04 / 26.04 (amd64 ou arm64) | **[Pacote APT](#debian-ubuntu-の-apt-パッケージ)** | Incluído |
 | Windows | **[Instruções para Windows](/pt/docs/windows/)** | 24 ou posterior |
-| macOS (Apple Silicon ou Intel) | **[Homebrew](#homebrew-でインストール)** | Instalado pelo Homebrew |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Instalado pelo Homebrew |
 | macOS ou outras distribuições Linux | **[Instalador para download](#linux-macos)** | 24 ou posterior |
 
 ## Instalar com APT no Debian ou Ubuntu {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. Continue em [Criar o primeiro PDF](#最初の-pdf-を作る). Para montar um servidor, siga o [guia de hospedagem própria](/pt/docs/self-hosting/).
 
 ## Instalar com Homebrew {#homebrew-でインストール}
+
+O pacote do Homebrew é compatível apenas com Macs com Apple Silicon. Em um Mac com processador Intel, use o [instalador para download](#linux-macos).
 
 Execute os comandos abaixo em um Mac com Homebrew instalado.
 
@@ -110,9 +112,18 @@ As configurações de conexão e a chave são preservadas. Para atualizar o pró
 
 ### Atualizar o pacote Homebrew {#homebrew-版の更新}
 
+Em um Mac com Apple Silicon, execute o comando a seguir.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Migrar do Homebrew em um Mac com Intel {#migrate-intel-homebrew}
+
+1. Verifique se o Node.js 24 ou posterior está disponível e instale o cliente com o [instalador para download](#linux-macos).
+2. Use `type -a n624-latex` para ver qual executável o shell encontra primeiro. Se o Homebrew aparecer primeiro, coloque o diretório do executável da versão instalada por download (por padrão, `$HOME/.local/bin`) no início do `PATH`. Confira a ordem em um novo terminal e teste a CLI com `n624-latex --version`.
+3. Se você usa o Local MCP, confira o registro existente com `codex mcp get latex-renderer --json` ou `claude mcp get latex-renderer`. No campo `command` da entrada `latex-renderer`, informe o caminho completo do executável MCP da versão instalada por download. O padrão é `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Substitua `~` pelo caminho absoluto do seu diretório pessoal. Mantenha as demais configurações, reinicie a ferramenta de IA e verifique a conexão com o Local MCP.
+4. Desinstale o pacote do Homebrew com `brew uninstall n624-dev/tap/n624-latex`. A chave de API salva é preservada.
 
 ### Atualizar uma instalação por download {#配布インストーラー版の更新}
 

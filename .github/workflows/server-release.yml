@@ -567,15 +567,7 @@ jobs:
 
   homebrew:
     needs: [build, verify]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-          - runner: macos-15-intel
-            arch: x64
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
     timeout-minutes: 24
     permissions:
       actions: read
@@ -614,7 +606,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.version }}
           SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
-          BREW_ARCH: ${{ matrix.arch }}
+          BREW_ARCH: arm64
         run: |
           set -euo pipefail
           [[ "$(node -p process.arch)" == "$BREW_ARCH" ]]

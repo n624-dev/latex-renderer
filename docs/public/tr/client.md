@@ -16,7 +16,7 @@ CLI’yi sisteminize uygun yöntemle kurun ve yöneticiden aldığınız API ana
 | --- | --- | --- |
 | Debian 12 / 13 veya Ubuntu 24.04 / 26.04 (amd64 ya da arm64) | **[APT paketi](#debian-ubuntu-の-apt-パッケージ)** | Pakete dahil |
 | Windows | **[Windows yönergeleri](/tr/docs/windows/)** | 24 veya üzeri |
-| macOS (Apple Silicon veya Intel) | **[Homebrew](#homebrew-でインストール)** | Homebrew kurar |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Homebrew kurar |
 | macOS veya diğer Linux dağıtımları | **[İndirilebilir yükleyici](#linux-macos)** | 24 veya üzeri |
 
 ## Debian veya Ubuntu’da APT ile kurma {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. [İlk PDF’nizi oluşturun](#最初の-pdf-を作る) bölümüne geçin. Sunucu kurmak istiyorsanız [kendi sunucunuzda barındırma yönergelerini](/tr/docs/self-hosting/) izleyin.
 
 ## Homebrew ile kurma {#homebrew-でインストール}
+
+Homebrew paketi yalnızca Apple Silicon çipli Mac’leri destekler. Intel işlemcili bir Mac’te [indirilebilir yükleyiciyi](#linux-macos) kullanın.
 
 Homebrew kurulu bir Mac’te şu komutları çalıştırın.
 
@@ -110,9 +112,18 @@ Kayıtlı bağlantı ve API anahtarı korunur. Barındırdığınız sunucuyu g�
 
 ### Homebrew paketini güncelleme {#homebrew-版の更新}
 
+Apple Silicon çipli bir Mac’te şu komutu çalıştırın.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Intel işlemcili Mac’te Homebrew’dan geçiş {#migrate-intel-homebrew}
+
+1. Node.js 24 veya üzerinin kullanılabilir olduğundan emin olun ve istemciyi [indirilebilir yükleyiciyle](#linux-macos) kurun.
+2. Kabuğun önce hangi başlatıcıyı bulduğunu `type -a n624-latex` ile denetleyin. Homebrew önce geliyorsa indirilen sürümün başlatıcısının bulunduğu dizini (varsayılan olarak `$HOME/.local/bin`) `PATH` değişkeninin başına alın. Yeni bir terminalde sıralamayı yeniden denetleyin ve CLI’yi `n624-latex --version` ile sınayın.
+3. Local MCP kullanıyorsanız mevcut kaydı `codex mcp get latex-renderer --json` veya `claude mcp get latex-renderer` ile denetleyin. `latex-renderer` kaydındaki `command` alanına indirilen sürümün MCP başlatıcısının tam yolunu yazın. Varsayılan yol `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp` şeklindedir. `~` yerine ev dizininizin mutlak yolunu yazın. Diğer ayarları koruyun, yapay zekâ aracını yeniden başlatın ve Local MCP bağlantısını doğrulayın.
+4. Homebrew paketini `brew uninstall n624-dev/tap/n624-latex` komutuyla kaldırın. Kayıtlı API anahtarınız korunur.
 
 ### İndirilebilir yükleyici ile kurulan istemciyi güncelleme {#配布インストーラー版の更新}
 

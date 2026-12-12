@@ -46,7 +46,7 @@ Terminalde çalışmak için [sisteminize uygun CLI’yi kurun](/tr/docs/client/
 - **CLI, Local MCP ve HTTP API.** Yöneticiden `lrk_` ile başlayan bir işleme API anahtarı isteyin.
 - **Kurulum yöntemine göre CLI gereksinimleri**
   - Debian ve Ubuntu’da APT: Pakete ayrı bir Node.js sürümü dahildir.
-  - macOS’ta Homebrew: Gerekli Node.js sürümünü Homebrew kurar.
+  - Apple Silicon çipli Mac’te Homebrew: Gerekli Node.js sürümünü Homebrew kurar.
   - Windows, macOS veya Linux için indirilebilir yükleyici: Node.js 24 veya üzeri gerekir.
 
 Belgeleri sunucu derler. Bu yöntemlerin hepsini bilgisayarınıza TeX Live kurmadan kullanabilirsiniz.

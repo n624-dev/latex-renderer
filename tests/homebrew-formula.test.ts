@@ -11,8 +11,13 @@ describe("Homebrew client package", () => {
       'url "https://github.com/n624-dev/latex-renderer/releases/download/v1.8.0/latex-renderer-client-1.8.0.zip"',
     );
     expect(formula).toContain(`sha256 "${checksum}"`);
-    expect(formula).toContain('depends_on "node@24"');
-    expect(formula).toContain("depends_on :macos");
+    expect(formula.match(/^ {2}depends_on .+$/gm)).toMatchInlineSnapshot(`
+      [
+        "  depends_on arch: :arm64",
+        "  depends_on :macos",
+        "  depends_on "node@24"",
+      ]
+    `);
     expect(formula).toContain('libexec.install "app", "skill"');
     expect(formula).toContain('"N624_LATEX_PACKAGE"             => "homebrew"');
     expect(formula).toContain('HOMEBREW_PREFIX/"bin/latex-render"');

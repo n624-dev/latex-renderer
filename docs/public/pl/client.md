@@ -16,7 +16,7 @@ Zainstaluj CLI metodą odpowiednią dla systemu i zarejestruj klucz API (`lrk_..
 | --- | --- | --- |
 | Debian 12 / 13 lub Ubuntu 24.04 / 26.04 (amd64 albo arm64) | **[Pakiet APT](#debian-ubuntu-の-apt-パッケージ)** | W pakiecie |
 | Windows | **[Instrukcja dla Windows](/pl/docs/windows/)** | Wersja 24 lub nowsza |
-| macOS (Apple Silicon lub Intel) | **[Homebrew](#homebrew-でインストール)** | Instaluje Homebrew |
+| macOS (Apple Silicon) | **[Homebrew](#homebrew-でインストール)** | Instaluje Homebrew |
 | macOS lub inne dystrybucje Linux | **[Instalator do pobrania](#linux-macos)** | Wersja 24 lub nowsza |
 
 ## Instalacja przez APT w Debianie lub Ubuntu {#debian-ubuntu-の-apt-パッケージ}
@@ -33,6 +33,8 @@ sudo apt install n624-latex
 3. Przejdź do sekcji [Utwórz pierwszy PDF](#最初の-pdf-を作る). Aby zainstalować serwer, postępuj zgodnie z [instrukcją dla własnego serwera](/pl/docs/self-hosting/).
 
 ## Instalacja przez Homebrew {#homebrew-でインストール}
+
+Pakiet Homebrew obsługuje tylko komputery Mac z układem Apple Silicon. Na Macu z procesorem Intel użyj [instalatora do pobrania](#linux-macos).
 
 Wykonaj te polecenia na Macu z zainstalowanym Homebrew.
 
@@ -110,9 +112,18 @@ Zapisane połączenie i klucz API zostają zachowane. Do aktualizacji własnego 
 
 ### Aktualizacja pakietu Homebrew {#homebrew-版の更新}
 
+Na Macu z układem Apple Silicon wykonaj poniższe polecenie.
+
 ```sh
 brew upgrade n624-dev/tap/n624-latex
 ```
+
+### Przejście z Homebrew na Macu z procesorem Intel {#migrate-intel-homebrew}
+
+1. Upewnij się, że masz Node.js w wersji 24 lub nowszej, i zainstaluj klienta za pomocą [instalatora do pobrania](#linux-macos).
+2. Poleceniem `type -a n624-latex` sprawdź, który plik wykonywalny powłoka znajduje jako pierwszy. Jeśli pierwsza jest wersja z Homebrew, umieść katalog z plikiem wykonywalnym pobranej wersji (domyślnie `$HOME/.local/bin`) na początku zmiennej `PATH`. Sprawdź kolejność w nowym terminalu i przetestuj CLI poleceniem `n624-latex --version`.
+3. Jeśli używasz Local MCP, sprawdź istniejącą rejestrację poleceniem `codex mcp get latex-renderer --json` lub `claude mcp get latex-renderer`. W polu `command` wpisu `latex-renderer` podaj pełną ścieżkę do pliku uruchamiającego MCP w pobranej wersji. Domyślna ścieżka to `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Zastąp `~` bezwzględną ścieżką do swojego katalogu domowego. Zachowaj pozostałe ustawienia, uruchom ponownie narzędzie AI i sprawdź połączenie z Local MCP.
+4. Odinstaluj pakiet Homebrew poleceniem `brew uninstall n624-dev/tap/n624-latex`. Zapisany klucz API zostanie zachowany.
 
 ### Aktualizacja klienta z instalatora do pobrania {#配布インストーラー版の更新}
 
