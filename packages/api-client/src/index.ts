@@ -4,6 +4,7 @@ import { lstat, rename, rm } from "node:fs/promises";
 import { Readable, Transform, type Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/diagnostic-locale";
 import {
   JobStatusSchema,
   jobResponseSchema,
@@ -15,6 +16,7 @@ import {
   localMcpPdfComparisonDatesPreference,
   localMcpDocumentRequirementsPreference,
   localMcpCleanupRetentionPreference,
+  storageDiagnosticsPreference,
   projectPageSchema,
   projectDetailSchema,
   projectFinalVersionSchema,
@@ -61,6 +63,7 @@ export class RendererClient {
   readonly #baseUrl: URL;
   readonly #trustedOrigins: readonly string[];
   readonly #displayLocale: DisplayLocale | undefined;
+  readonly #storageDiagnostics: "v2" | undefined;
   constructor(
     baseUrl: string,
     private readonly apiKey: string,
@@ -68,6 +71,7 @@ export class RendererClient {
   ) {
     this.#baseUrl = credentialUrl(baseUrl);
     this.#displayLocale = options.displayLocale;
+    this.#storageDiagnostics = options.storageDiagnostics;
     this.#trustedOrigins = [
       this.#baseUrl.origin,
       ...(options.trustedRendererOrigins ?? []),
@@ -384,10 +388,11 @@ export class RendererClient {
   ): Promise<unknown> {
     const route = rendererApiAuthoringRoutes[operation];
     let path: string = route.suffix;
-    let parameters = input;
+    const { storageDiagnostics, ...operationInput } = input;
+    let parameters = operationInput;
     if (route.resource !== "collection") {
       const idKey = route.resource === "project" ? "projectId" : "jobId";
-      const { [idKey]: id, ...resourceParameters } = input;
+      const { [idKey]: id, ...resourceParameters } = operationInput;
       const pattern =
         route.resource === "project"
           ? /^project_[a-f0-9]{32}$/
@@ -480,7 +485,8 @@ export class RendererClient {
       ...(hasBody ? { body: JSON.stringify(body) } : {}),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
-    const response = await request(evidence?.prefer);
+    const response = await request(evidence?.prefer ??
+      (storageDiagnostics === "v2" ? storageDiagnosticsPreference : undefined));
     const value = await authoringResponse(response, route.resource === "job");
     if (
       evidence && response.status === 200 &&
@@ -989,6 +995,7 @@ export class RendererClient {
     return {
       Authorization: `Bearer ${this.apiKey}`,
       ...(this.#displayLocale ? { "Accept-Language": this.#displayLocale } : {}),
+      ...(this.#storageDiagnostics === "v2" ? { Prefer: storageDiagnosticsPreference } : {}),
       ...extra,
     };
   }
@@ -1029,6 +1036,7 @@ export interface RendererRequestOptions {
 export interface RendererClientOptions {
   readonly trustedRendererOrigins?: readonly string[];
   readonly displayLocale?: DisplayLocale;
+  readonly storageDiagnostics?: "v2";
 }
 function freshUrl(url: URL): URL {
   url.searchParams.set("fresh", `${Date.now()}-${randomUUID()}`);
@@ -1125,6 +1133,7 @@ function throwFromValue(status: number, value: unknown): never {
     ).error;
     if (typeof error?.code === "string" && typeof error.message === "string") {
       const quota = error.code === "USER_STORAGE_QUOTA" ||
+        isDraftReplyQuotaErrorCode(error.code) ||
         (error.code === "PREVIEW_FAILED" &&
           error.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED")
         ? storageQuotaDiagnosticSchema.safeParse(error.details).data

@@ -14,9 +14,11 @@ import {
   localMcpPdfComparisonDatesPreference,
   localMcpDocumentRequirementsPreference,
   localMcpCleanupRetentionPreference,
+  storageDiagnosticsPreference,
   type RenderApiScope,
 } from "@latex-renderer/contracts";
 import {
+  legacyProjectStorageUsage,
   mcpConnectionCapabilities,
   rendererApiAuthoringTools,
   rendererApiAuthoringRoutes,
@@ -186,13 +188,15 @@ export function mountAuthoringRoutes(
   router.get(`${projectPath}/storage-usage`, (c) => {
     const owner = actor(c, scopes.get_project_storage_usage);
     const { projectId } = parse(
-      definitions.get_project_storage_usage.inputSchema,
+      definitions.get_project_storage_usage.inputSchema.omit({ storageDiagnostics: true }),
       {
         ...c.req.query(),
         projectId: c.req.param("id"),
       },
     );
-    return c.json(storage.usage(owner, projectId, deps.maxUserStorageBytes));
+    const legacy = c.req.header("Prefer") !== storageDiagnosticsPreference;
+    const usage = storage.usage(owner, projectId, deps.maxUserStorageBytes, legacy);
+    return c.json(legacy ? legacyProjectStorageUsage(usage) : usage);
   });
   router.post(`${projectPath}/revision-protection`, async (c) => {
     const owner = actor(c, scopes.protect_project_revision);
@@ -308,7 +312,7 @@ export function mountAuthoringRoutes(
       const owner = actor(c, scopes.apply_project_changes);
       const input = await projectInput(
         c,
-        definitions.apply_project_changes.inputSchema,
+        definitions.apply_project_changes.inputSchema.omit({ storageDiagnostics: true }),
       );
       return c.json(await drafts().applyProjectChanges(owner, input));
     },

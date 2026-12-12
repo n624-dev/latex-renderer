@@ -51,29 +51,51 @@ describe("display locale", () => {
         reservedOutputBytes: 707,
         previewReservationBytes: 808,
         draftCacheBytes: 909,
+        jobMetadataBytes: 919,
       },
+      quotaOnly: { retainedJobMetadataBytes: 929, otherInternalBytes: 939 },
     });
     const preview = new AppError("PREVIEW_FAILED", "Preview failed", 409, {
       previewErrorCode: "USER_STORAGE_QUOTA_EXCEEDED",
     });
-    const english = localizedStorageQuotaDetails(error, "en");
+    const draftReply = (reason: "account" | "server") =>
+      new AppError("DRAFT_REPLY_STORAGE_QUOTA", "Draft reply storage is full", 429, {
+        draftReplyQuota: { usedBytes: 8192, quotaBytes: 12288, reason },
+      });
+    const english = localizedStorageQuotaDetails(error, "en", true);
     const englishPreview = localizedStorageQuotaDetails(preview, "en");
     expect(english?.storageGuidance).toContain("revisions linked to retained Job history are protected");
     expect(englishPreview?.storageGuidance).toContain("Job's output budget");
     for (const locale of displayLocales) {
-      const diagnostic = localizedStorageQuotaDetails(error, locale);
+      const diagnostic = localizedStorageQuotaDetails(error, locale, true);
       const previewDiagnostic = localizedStorageQuotaDetails(preview, locale);
+      const accountError = draftReply("account");
+      const replyDiagnostic = localizedStorageQuotaDetails(accountError, locale, true);
+      const serverDiagnostic = localizedStorageQuotaDetails(draftReply("server"), locale, true);
+      const legacyDiagnostic = localizedStorageQuotaDetails(error, locale);
+      expect(localizedStorageQuotaDetails(accountError, locale)).toBeUndefined();
       const localized = localizedDiagnostic(message, locale);
       expect(diagnostic?.storageUsage?.match(/\d+/g)?.map(Number).sort(), locale)
+        .toEqual([101, 202, 303, 404, 505, 606, 707, 808, 909, 919, 929, 939]);
+      expect(legacyDiagnostic?.storageUsage?.match(/\d+/g)?.map(Number).sort(), locale)
         .toEqual([101, 202, 303, 404, 505, 606, 707, 808, 909]);
       expect(diagnostic?.storageUsage, locale).not.toMatch(/\{\w+\}/);
       expect(diagnostic?.storageGuidance, locale).toBeTruthy();
       expect(previewDiagnostic?.storageGuidance, locale).toContain(diagnostic?.storageGuidance ?? "");
+      expect(replyDiagnostic?.draftReplyQuota, locale).toEqual({ usedBytes: 8192, quotaBytes: 12288, reason: "account" });
+      expect(serverDiagnostic?.draftReplyQuota, locale).toEqual({ usedBytes: 8192, quotaBytes: 12288, reason: "server" });
+      expect(serverDiagnostic?.storageGuidance, locale).not.toBe(replyDiagnostic?.storageGuidance);
+      expect(replyDiagnostic?.storageUsage?.match(/\d+/g)?.map(Number).sort(), locale)
+        .toEqual([12288, 8192]);
       if (locale === "en") continue;
       expect(localized, locale).not.toBe(message);
       expect(diagnostic?.storageUsage, locale).not.toBe(english?.storageUsage);
       expect(diagnostic?.storageGuidance, locale).not.toBe(english?.storageGuidance);
       expect(previewDiagnostic?.storageGuidance, locale).not.toContain("Job's output budget");
+      expect(replyDiagnostic?.storageUsage, locale).not.toContain("Retained Draft replies use");
+      expect(replyDiagnostic?.storageGuidance, locale).not.toContain("Your account's Draft reply limit");
+      expect(serverDiagnostic?.storageGuidance, locale).not.toContain("The server-wide Draft reply limit");
+      expect(localizedDiagnostic(accountError.message, locale)).not.toBe(accountError.message);
     }
   });
 

@@ -301,7 +301,11 @@
   "User does not exist": "見つかりません：ユーザー",
   "User is not eligible for Remote MCP": "このユーザーはリモートMCPの利用条件を満たしていません",
   "User pending job limit reached": "ユーザーの保留中ジョブ数が上限に達しました。",
-  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "このリクエストには追加で {requestedBytes} バイト必要です。保存容量の上限 {maximum} バイトのうち {used} バイトを使用しています。表示対象の内訳（バイト）: ソースアーカイブ {sourceBytes}、ジョブの成果物 {outputBytes}、旧形式のジョブ入力 {legacyJobSourceBytes}、ジョブ出力の予約 {reservedOutputBytes}、プレビューの予約 {previewReservationBytes}、下書きキャッシュ {draftCacheBytes}。",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job input metadata {jobMetadataBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "このリクエストには追加で {requestedBytes} バイト必要です。保存容量の上限 {maximum} バイトのうち {used} バイトを使用しています。表示対象の内訳（バイト）: ソースアーカイブ {sourceBytes}、ジョブの成果物 {outputBytes}、旧形式のジョブ入力 {legacyJobSourceBytes}、ジョブ入力のメタデータ {jobMetadataBytes}、ジョブ出力の予約 {reservedOutputBytes}、プレビューの予約 {previewReservationBytes}、下書きキャッシュ {draftCacheBytes}。",
+  "Retained Draft replies use {usedBytes} of {quotaBytes} bytes in your Draft reply quota.": "保持中の下書き応答は、下書き応答の保存上限 {quotaBytes} バイトのうち {usedBytes} バイトを使用しています。",
+  "The server-wide Draft reply limit can also block requests. Expired replies are reclaimed automatically.": "サーバー全体の下書き応答の上限に達した場合も、リクエストは処理されません。期限切れの応答は自動的に削除されます。",
+  "Draft reply storage is full": "下書き応答の保存容量を使い切りました。",
+  "Draft reply storage is temporarily unavailable. Retry the request.": "下書き応答の保存領域を一時的に利用できません。リクエストを再試行してください。",
   "Review completed Jobs in History and delete only results you no longer need. Active processing and downloads can delay reclamation. Before removing saved revisions, plan cleanup for the selected revisions. The latest, adopted, explicitly protected and reviewed revisions, a Draft's starting revision, and revisions linked to retained Job history are protected. Waiting alone will not free Source archives still referenced by saved revisions, Drafts, or Jobs. Cleanup can reclaim an archive after its last reference is gone and its expiry and backup protection allow removal.": "履歴で完了したジョブを確認し、不要になった結果だけを削除してください。処理中の作業やダウンロードがあると、容量の解放が遅れることがあります。保存済みのリビジョンを削除する前に、選択したリビジョンのクリーンアップを計画してください。最新、採用済み、明示的に保護済み、レビュー済みのリビジョン、下書きの起点、保持中のジョブ履歴に関連するリビジョンは保護されています。保存済みのリビジョン、下書き、ジョブが参照しているソースアーカイブは、待つだけでは解放されません。最後の参照がなくなり、有効期限とバックアップ保護の条件を満たすと削除できます。",
   "Preview could not be generated because storage is insufficient. The original PDF is still available.": "保存容量が不足しているため、プレビューを生成できませんでした。元のPDFは引き続き利用できます。",
   "The preview needs room in both the Job's output budget and the account quota. Review account storage usage if the quota is full.": "プレビューには、ジョブの出力上限とアカウントの保存容量の両方に空きが必要です。上限に達している場合は、アカウントの使用量を確認してください。",
@@ -309,5 +313,9 @@
   "Web render ticket service is unavailable": "利用できません：Webレンダリングのチケットサービス",
   "ZIP body is required": "必須：ZIP形式のリクエスト本文",
   "autoUpdate is only available with the latest selector": "autoUpdate はセレクターが latest の場合のみ利用できます",
-  "state is invalid": "不正な値：state"
+  "state is invalid": "不正な値：state",
+  "The request needs {requestedBytes} more bytes. Quota usage is {used} of {maximum} bytes. Visible usage in bytes: Source archives {sourceBytes}, Job artifacts {outputBytes}, legacy Job inputs {legacyJobSourceBytes}, Job output reservations {reservedOutputBytes}, preview reservations {previewReservationBytes}, Draft cache {draftCacheBytes}.": "このリクエストには追加で {requestedBytes} バイト必要です。保存容量の上限 {maximum} バイトのうち {used} バイトを使用しています。表示対象の内訳（バイト）: ソースアーカイブ {sourceBytes}、ジョブの成果物 {outputBytes}、旧形式のジョブ入力 {legacyJobSourceBytes}、ジョブ出力の予約 {reservedOutputBytes}、プレビューの予約 {previewReservationBytes}、下書きキャッシュ {draftCacheBytes}。",
+  "Quota-only usage in bytes: retained Job input metadata {retainedJobMetadataBytes}, other internal usage {otherInternalBytes}.": "上限の判定にのみ含まれる使用量（バイト）: 保持中のジョブ入力メタデータ {retainedJobMetadataBytes}、その他の内部使用量 {otherInternalBytes}。",
+  "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "アカウントの下書き応答の保存上限により、このリクエストは拒否されました。有効期限が切れた応答は自動的に削除されます。",
+  "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.": "サーバー全体の下書き応答の保存上限により、このリクエストは拒否されました。有効期限が切れた応答は自動的に削除されます。"
 }

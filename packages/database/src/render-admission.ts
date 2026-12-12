@@ -3,7 +3,7 @@ import { AppError } from "@latex-renderer/shared";
 import type { RendererDatabase } from "./index.js";
 import { defaultMaxUserActiveJobs } from "./runtime-settings.js";
 
-type AdmissionDatabase = Pick<RendererDatabase, "jobs" | "settings">;
+type AdmissionDatabase = Pick<RendererDatabase, "jobs" | "settings" | "readSnapshot">;
 
 export interface RenderStorageLimits {
   storageRoot?: string | undefined;
@@ -50,19 +50,19 @@ export function assertUserStorageQuota(
   maxUserStorageBytes: number,
   requestedBytes: number,
 ): void {
-  const maximum = db.settings.value(
-    "max_user_storage_bytes",
-    maxUserStorageBytes,
-  );
-  const used = db.jobs.storageUsageForUser(userId);
-  if (requestedBytes <= maximum - used) return;
-  const visible = db.jobs.storageBreakdownForUser(userId, true);
-  throw new AppError(
-    "USER_STORAGE_QUOTA",
-    "User storage quota is exhausted",
-    429,
-    { requestedBytes, used, maximum, visible },
-  );
+  db.readSnapshot(() => {
+    const maximum = db.settings.value("max_user_storage_bytes", maxUserStorageBytes);
+    const enforced = db.jobs.storageBreakdownForUser(userId);
+    const used = enforced.totalBytes;
+    if (requestedBytes <= maximum - used) return;
+    const { visible, quotaOnly } = db.jobs.describeStorageQuota(userId, enforced);
+    throw new AppError(
+      "USER_STORAGE_QUOTA",
+      "User storage quota is exhausted",
+      429,
+      { requestedBytes, used, maximum, visible, quotaOnly },
+    );
+  });
 }
 
 // Keep the final check and the reservation in the same database transaction.

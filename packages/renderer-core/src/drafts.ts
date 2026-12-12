@@ -359,14 +359,25 @@ export class RendererDrafts {
       if (error instanceof DraftEditReplayed) return error.result;
       // Keep reclamation progress when the edit transaction had to roll back.
       if (error instanceof DraftReplyQuotaError) {
-        const quotaError = this.database.transaction(() =>
-          this.database.security.makeDraftReplyRoom(
+        const quotaError = this.database.transaction(() => {
+          const blocked = this.database.security.makeDraftReplyRoom(
             replyKey,
             nowIso(),
             error.replyBytes,
-          ),
-        );
-        throw quotaError ?? new DraftReplyQuotaError(error.replyBytes, true);
+          );
+          if (blocked) return blocked;
+          // Cleanup made room after the edit rolled back. Preserve the reason
+          // that interrupted this edit and report the updated account usage.
+          return new DraftReplyQuotaError(
+            error.replyBytes,
+            true,
+            {
+              ...this.database.security.draftReplyStorageUsage(actor.userId),
+              reason: error.draftReplyQuota.reason,
+            },
+          );
+        });
+        throw quotaError;
       }
       throw error;
     }

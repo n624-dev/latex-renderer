@@ -1,3 +1,4 @@
+import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import {
   matchDisplayLocale,
   type DisplayLocale,
@@ -80,6 +81,7 @@ async function json(
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   headers.set("Accept-Language", appLanguage());
+  headers.set("Prefer", storageDiagnosticsPreference);
   headers.set("Cache-Control", "no-store");
   const method = init.method ?? "GET";
   if (init.body !== undefined && !headers.has("Content-Type")) {
@@ -107,9 +109,7 @@ async function json(
         error?: { code?: string; message?: string; details?: unknown };
       };
       code = body.error?.code ?? code;
-      message = body.error?.message ?? message;
-      if (code === "USER_STORAGE_QUOTA")
-        message = storageDiagnosticMessage(message, body.error?.details);
+      message = storageDiagnosticMessage(body.error?.message ?? message, body.error?.details);
     } catch {
       // Use the safe status message.
     }

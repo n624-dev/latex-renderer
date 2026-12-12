@@ -188,6 +188,8 @@ paths:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
       summary: Read logical Project storage and account quota as the Project owner
+      parameters:
+        - { $ref: "#/components/parameters/StorageDiagnosticsPreference" }
       responses:
         "200":
           description: Project and account storage totals and owner-visible Source references
@@ -477,6 +479,11 @@ components:
     csrfHeader: { type: apiKey, in: header, name: X-CSRF-Token }
     csrfCookie: { type: apiKey, in: cookie, name: __Host-latex_renderer_csrf }
   parameters:
+    StorageDiagnosticsPreference:
+      in: header
+      name: Prefer
+      description: Include Job metadata, quota-only usage, and retained Draft reply quota usage when applicable.
+      schema: { type: string, const: storage-diagnostics-v2 }
     jobPathId: { in: path, name: id, required: true, schema: { type: string, pattern: "^job_[a-f0-9]{32}$" } }
     projectPathId: { in: path, name: id, required: true, schema: { type: string, pattern: "^project_[a-f0-9]{32}$" } }
     sourcePathId: { in: path, name: id, required: true, schema: { type: string, pattern: "^source_[a-f0-9]{32}$" } }
@@ -780,6 +787,7 @@ components:
             message: { type: string }
             previewErrorCode: { type: string }
             retryable: { type: boolean }
+            details: { $ref: "gateway.openapi.yaml#/components/schemas/StorageQuotaDiagnostic" }
     ProjectRender:
       allOf:
         - $ref: "gateway.openapi.yaml#/components/schemas/ProjectRender"

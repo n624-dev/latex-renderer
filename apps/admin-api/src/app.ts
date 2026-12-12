@@ -1,16 +1,9 @@
-import {
-  localizedDiagnostic,
-  localizedStorageQuotaDetails,
-} from "@latex-renderer/shared/diagnostic-locale";
+import { ADMIN_API_PREFIX } from "@latex-renderer/shared";
+import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
-import {
-  ADMIN_API_PREFIX,
-  publicPreviewErrorDetails,
-  safeError,
-} from "@latex-renderer/shared";
 import { installBodyLimit } from "./middleware/body-limit.js";
+import { handleAdminError } from "./middleware/error-response.js";
 import { installLegacyAdminDeprecation, LEGACY_ADMIN_PREFIX } from "./middleware/legacy-admin-prefix.js";
 import { installRequestPolicy } from "./middleware/request-policy.js";
 import { createAdminV1Router } from "./routes/index.js";
@@ -45,30 +38,7 @@ export function createAdminApp(deps: AdminDependencies): Hono {
       ? c.json(publicHealth)
       : c.json(publicHealth, 503);
   });
-  app.onError((error, c) => {
-    const safe = safeError(error);
-    const language = c.req.header("Accept-Language");
-    if (safe.status === 503 && safe.code.startsWith("PREVIEW_"))
-      c.header("Retry-After", "2");
-    console.error(
-      JSON.stringify({
-        event: "admin_api.error",
-        code: safe.code,
-        path: c.req.path,
-      }),
-    );
-    return c.json(
-      {
-        error: {
-          code: safe.code,
-          message: localizedDiagnostic(safe.message, language),
-          details: localizedStorageQuotaDetails(error, language),
-          ...publicPreviewErrorDetails(error),
-        },
-      },
-      safe.status as ContentfulStatusCode,
-    );
-  });
+  app.onError(handleAdminError);
   app.notFound((c) =>
     c.json({ error: { code: "NOT_FOUND", message: localizedDiagnostic("Route not found", c.req.header("Accept-Language")) } }, 404),
   );

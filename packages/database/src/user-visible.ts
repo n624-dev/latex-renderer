@@ -7,6 +7,16 @@ export function userJobSql(alias = "jobs"): string {
   return userServiceAccountSql(`${alias}.service_account_id`);
 }
 
+// Drive the join from Project revisions even after ANALYZE on a Job table
+// where most project_revision_id values are NULL.
+export const projectLinkedJobIdsSql = `
+  SELECT j.id FROM project_revisions r
+  CROSS JOIN jobs j INDEXED BY idx_jobs_project_revision ON j.project_revision_id=r.id
+  WHERE r.project_id=:projectId
+  UNION SELECT job_id FROM job_draft_inputs INDEXED BY idx_job_draft_inputs_project
+    WHERE project_id=:projectId
+`;
+
 // Web and MCP accounting rows can own visible Jobs, while credential
 // management is restricted to independently issued keys and accounts.
 export function separateFromInternalPrincipals(column: "id", field: "service_account_id" | "api_key_id"): string {

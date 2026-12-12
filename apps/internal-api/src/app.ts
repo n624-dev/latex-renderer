@@ -1,8 +1,10 @@
 import { cleanupRecovery } from "@latex-renderer/contracts/renderer-mcp-definitions";
+import { storageDiagnosticsPreference } from "@latex-renderer/contracts";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { AppError, safeError } from "@latex-renderer/shared";
 import {
+  isDraftReplyQuotaErrorCode,
   localizedDiagnostic,
   localizedStorageQuotaDetails,
 } from "@latex-renderer/shared/diagnostic-locale";
@@ -44,15 +46,16 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
         ? { currentVersion }
         : {};
     const language = c.req.header("Accept-Language");
+    const extended = c.req.header("Prefer") === storageDiagnosticsPreference;
     return c.json(
       {
         error: {
           code,
           message:
-            code === "USER_STORAGE_QUOTA"
+            code === "USER_STORAGE_QUOTA" || (extended && isDraftReplyQuotaErrorCode(code))
               ? localizedDiagnostic(message, language)
               : message,
-          details: localizedStorageQuotaDetails(error, language),
+          details: localizedStorageQuotaDetails(error, language, extended),
           ...recovery,
           ...cleanupRecovery(
             code,

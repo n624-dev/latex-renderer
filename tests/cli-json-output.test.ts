@@ -67,7 +67,7 @@ describe("CLI structured output", () => {
           },
         );
         const message = "ユーザーの保存容量を使い切りました。";
-        const usage = "ソースアーカイブ 0";
+        const usage = "ジョブ入力のメタデータ 0";
         const guidance = "不要になった結果だけを削除";
         const failure = await command.catch((error: unknown) => error as {
           code: number;
@@ -84,7 +84,7 @@ describe("CLI structured output", () => {
               code: "USER_STORAGE_QUOTA",
               message,
               details: {
-                storageQuota: { used: 0, maximum: 1, visible: { sourceBytes: 0 } },
+                storageQuota: { used: 0, maximum: 1, visible: { sourceBytes: 0, jobMetadataBytes: 0 } },
                 storageUsage: expect.stringContaining(usage) as unknown,
                 storageGuidance: expect.stringContaining(guidance) as unknown,
               },

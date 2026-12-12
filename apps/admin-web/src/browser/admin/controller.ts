@@ -1,3 +1,4 @@
+import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { readApiKeyReceipt } from "@latex-renderer/shared/api-key-receipt";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
@@ -30,11 +31,7 @@ function messageFrom(value: unknown, fallback: string): string {
     typeof error?.message === "string" && error.message
       ? error.message
       : fallback;
-  return code + (
-    error?.code === "USER_STORAGE_QUOTA"
-      ? storageDiagnosticMessage(message, error.details)
-      : message
-  );
+  return code + storageDiagnosticMessage(message, error?.details);
 }
 
 export function installAdmin(
@@ -76,6 +73,7 @@ export function installAdmin(
     const headers = new Headers(options.headers);
     headers.set("Accept", "application/json");
     headers.set("Accept-Language", document.documentElement.lang || "en");
+    headers.set("Prefer", storageDiagnosticsPreference);
     if (method !== "GET" && method !== "HEAD") {
       if (!csrfToken)
         throw new Error(adminMessage("reloadThePageToRefreshYour"));

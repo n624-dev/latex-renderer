@@ -19,6 +19,10 @@
       "types": "./dist/draft-replies.d.ts",
       "import": "./dist/draft-replies.js"
     },
+    "./storage-diagnostics": {
+      "types": "./dist/storage-diagnostics.d.ts",
+      "import": "./dist/storage-diagnostics.js"
+    },
     "./renderer-mcp-definitions": {
       "types": "./dist/renderer-mcp-definitions.d.ts",
       "import": "./dist/renderer-mcp-definitions.js"

@@ -19,7 +19,7 @@ export function installRequestPolicy(app: Hono, deps: AdminDependencies): void {
       return new Response(null, { status: 204, headers: {
         "Access-Control-Allow-Origin": origin,
         "Access-Control-Allow-Credentials": "true",
-        "Access-Control-Allow-Headers": "Content-Type,X-CSRF-Token,Authorization,Idempotency-Key",
+        "Access-Control-Allow-Headers": "Content-Type,X-CSRF-Token,Authorization,Idempotency-Key,Prefer",
         "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
         "Vary": "Origin",
       } });

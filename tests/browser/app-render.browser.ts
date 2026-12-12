@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import type { PreviewRecovery } from "../../packages/contracts/src/index.js";
+import { storageDiagnosticsPreference } from "../../packages/contracts/src/storage-diagnostics.js";
 import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import {
   effectiveResourceLimits,
@@ -264,6 +265,7 @@ async function fixture(
       });
       if (state.ticketError) {
         const quota = state.ticketError === "USER_STORAGE_QUOTA";
+        if (quota) expect(request.headers().prefer).toBe(storageDiagnosticsPreference);
         await json(
           {
             error: {
@@ -272,7 +274,7 @@ async function fixture(
                 ? {
                     message: "User storage quota is exhausted",
                     details: {
-                      storageUsage: "Quota usage is 12 of 12 bytes. Source archives 12.",
+                      storageUsage: "Quota usage is 12 of 12 bytes. Source archives 8, Job input metadata 4.",
                       storageGuidance: "Waiting alone will not free referenced Source archives.",
                     },
                   }
@@ -1609,7 +1611,7 @@ describe("App render in the selected browser", () => {
     await ready(page);
     const message = page.locator("#app-error");
     expect(await message.textContent()).toContain(
-      "User storage quota is exhausted Quota usage is 12 of 12 bytes. Source archives 12.",
+      "User storage quota is exhausted Quota usage is 12 of 12 bytes. Source archives 8, Job input metadata 4.",
     );
     expect(await message.textContent()).toContain(
       "Waiting alone will not free referenced Source archives.",

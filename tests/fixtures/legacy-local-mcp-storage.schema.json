@@ -1,0 +1,563 @@
+{
+  "get_project_storage_usage": {
+    "type": "object",
+    "properties": {
+      "success": {
+        "type": "boolean"
+      },
+      "operation": {
+        "const": "get_project_storage_usage"
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "$ref": "#/$defs/0"
+          },
+          "measuredAt": {
+            "type": "string"
+          },
+          "project": {
+            "type": "object",
+            "properties": {
+              "sourceCount": {
+                "$ref": "#/$defs/1"
+              },
+              "sourceBytes": {
+                "$ref": "#/$defs/1"
+              },
+              "outputBytes": {
+                "$ref": "#/$defs/1"
+              },
+              "reservedOutputBytes": {
+                "$ref": "#/$defs/1"
+              },
+              "previewReservationBytes": {
+                "$ref": "#/$defs/1"
+              },
+              "sourceAttribution": {
+                "description": "Owner-visible revisions, Drafts by Project ID, and Jobs retaining these archives.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sourceId": {
+                      "type": "string",
+                      "pattern": "^source_[a-f0-9]{32}$"
+                    },
+                    "archiveBytes": {
+                      "$ref": "#/$defs/1"
+                    },
+                    "revisions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "projectId": {
+                            "$ref": "#/$defs/0"
+                          },
+                          "revisionId": {
+                            "type": "string",
+                            "pattern": "^revision_[a-f0-9]{32}$"
+                          }
+                        },
+                        "required": [
+                          "projectId",
+                          "revisionId"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "draftProjectIds": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/0"
+                      }
+                    },
+                    "jobs": {
+                      "description": "Owner-visible Jobs retaining this archive directly or as a pinned Draft preview input.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "jobId": {
+                            "type": "string",
+                            "pattern": "^job_[a-f0-9]{32}$"
+                          },
+                          "kind": {
+                            "enum": [
+                              "source",
+                              "draft_input"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "kind"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "sourceId",
+                    "archiveBytes",
+                    "revisions",
+                    "draftProjectIds"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "sourceAttributionTruncated": {
+                "description": "Source totals cover the full Project even if some references are omitted.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sourceCount",
+              "sourceBytes",
+              "outputBytes",
+              "reservedOutputBytes"
+            ],
+            "additionalProperties": false
+          },
+          "user": {
+            "type": "object",
+            "properties": {
+              "sourceBytes": {
+                "$ref": "#/$defs/1"
+              },
+              "jobAndReservationBytes": {
+                "$ref": "#/$defs/1"
+              },
+              "outputBytes": {
+                "$ref": "#/$defs/1"
+              },
+              "reservedOutputBytes": {
+                "$ref": "#/$defs/1"
+              },
+              "legacyJobSourceBytes": {
+                "$ref": "#/$defs/1"
+              },
+              "previewReservationBytes": {
+                "$ref": "#/$defs/1"
+              },
+              "sourceTreeBytes": {
+                "type": "null"
+              },
+              "draftCacheBytes": {
+                "$ref": "#/$defs/1"
+              },
+              "totalBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Visible logical usage in the account breakdown."
+              },
+              "quotaUsedBytes": {
+                "description": "Quota usage includes internal reservations such as the expanded Source cache.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "quotaBytes": {
+                "$ref": "#/$defs/1"
+              }
+            },
+            "required": [
+              "sourceBytes",
+              "jobAndReservationBytes",
+              "previewReservationBytes",
+              "sourceTreeBytes",
+              "draftCacheBytes",
+              "totalBytes",
+              "quotaBytes"
+            ],
+            "additionalProperties": false
+          },
+          "physicalBytes": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "projectId",
+          "measuredAt",
+          "project",
+          "user",
+          "physicalBytes"
+        ],
+        "additionalProperties": false
+      },
+      "error": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "expectedOffset": {
+            "$ref": "#/$defs/1"
+          },
+          "previewErrorCode": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_]{1,64}$"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "currentVersion": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "status"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "success",
+      "operation"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "0": {
+        "type": "string",
+        "pattern": "^project_[a-f0-9]{32}$"
+      },
+      "1": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    }
+  },
+  "apply_project_changes": {
+    "type": "object",
+    "properties": {
+      "success": {
+        "type": "boolean"
+      },
+      "operation": {
+        "const": "apply_project_changes"
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "pattern": "^project_[a-f0-9]{32}$"
+          },
+          "baseVersion": {
+            "$ref": "#/$defs/0"
+          },
+          "version": {
+            "$ref": "#/$defs/0"
+          },
+          "changedPaths": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/1"
+            }
+          },
+          "summary": {
+            "description": "Summary with resulting file SHA-256 digests. Absent on replay of edits accepted before summaries.",
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "$ref": "#/$defs/1"
+                        },
+                        "sha256": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "kind": {
+                          "enum": [
+                            "added",
+                            "modified"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "sha256",
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "const": "deleted"
+                        },
+                        "path": {
+                          "$ref": "#/$defs/1"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "path"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "$ref": "#/$defs/1"
+                        },
+                        "sha256": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "kind": {
+                          "const": "renamed"
+                        },
+                        "fromPath": {
+                          "$ref": "#/$defs/1"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "sha256",
+                        "kind",
+                        "fromPath"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "buildSettings": {
+                "type": "object",
+                "properties": {
+                  "entrypoint": {
+                    "type": "object",
+                    "properties": {
+                      "before": {
+                        "$ref": "#/$defs/1"
+                      },
+                      "after": {
+                        "$ref": "#/$defs/1"
+                      }
+                    },
+                    "required": [
+                      "before",
+                      "after"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "engine": {
+                    "type": "object",
+                    "properties": {
+                      "before": {
+                        "$ref": "#/$defs/2"
+                      },
+                      "after": {
+                        "$ref": "#/$defs/2"
+                      }
+                    },
+                    "required": [
+                      "before",
+                      "after"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "outputs": {
+                    "type": "object",
+                    "properties": {
+                      "before": {
+                        "$ref": "#/$defs/3"
+                      },
+                      "after": {
+                        "$ref": "#/$defs/3"
+                      }
+                    },
+                    "required": [
+                      "before",
+                      "after"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "noOp": {
+                "type": "boolean",
+                "description": "True when file contents, paths, and build settings are unchanged. The accepted draft version still advances."
+              }
+            },
+            "required": [
+              "files",
+              "buildSettings",
+              "noOp"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "projectId",
+          "baseVersion",
+          "version",
+          "changedPaths"
+        ],
+        "additionalProperties": false
+      },
+      "error": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "retryAfterSeconds": {
+            "$ref": "#/$defs/0"
+          },
+          "expectedOffset": {
+            "$ref": "#/$defs/4"
+          },
+          "previewErrorCode": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_]{1,64}$"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "currentVersion": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/4"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "type": "object",
+            "properties": {
+              "storageQuota": {
+                "type": "object",
+                "properties": {
+                  "requestedBytes": {
+                    "$ref": "#/$defs/4"
+                  },
+                  "used": {
+                    "$ref": "#/$defs/4"
+                  },
+                  "maximum": {
+                    "$ref": "#/$defs/4"
+                  },
+                  "visible": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/4"
+                    }
+                  }
+                },
+                "required": [
+                  "requestedBytes",
+                  "used",
+                  "maximum",
+                  "visible"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "storageQuota"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "status"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "success",
+      "operation"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "0": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      },
+      "1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2048
+      },
+      "2": {
+        "enum": [
+          "lualatex",
+          "pdflatex",
+          "xelatex",
+          "uplatex",
+          "platex"
+        ]
+      },
+      "3": {
+        "minItems": 1,
+        "maxItems": 2,
+        "type": "array",
+        "items": {
+          "enum": [
+            "pdf",
+            "svg"
+          ]
+        }
+      },
+      "4": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    }
+  }
+}

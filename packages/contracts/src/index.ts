@@ -8,22 +8,37 @@ export * from "./document-probe-fonts.js";
 export * from "./renderer-mcp.js";
 export * from "./renderer-relay.js";
 
+export const draftReplyQuotaUsageSchema = z.object({
+  usedBytes: z.int().nonnegative(),
+  quotaBytes: z.int().nonnegative(),
+});
+
+export const quotaOnlyStorageSchema = z.object({
+  retainedJobMetadataBytes: z.int().nonnegative(),
+  otherInternalBytes: z.int().nonnegative(),
+});
+
 export const storageQuotaDiagnosticSchema = z.object({
   storageQuota: z
     .object({
       requestedBytes: z.int().nonnegative(),
       used: z.int().nonnegative(),
       maximum: z.int().nonnegative(),
+      quotaOnly: quotaOnlyStorageSchema.optional(),
       visible: z.object({
         sourceBytes: z.int().nonnegative(),
         outputBytes: z.int().nonnegative(),
         legacyJobSourceBytes: z.int().nonnegative(),
+        jobMetadataBytes: z.int().nonnegative().optional(),
         reservedOutputBytes: z.int().nonnegative(),
         previewReservationBytes: z.int().nonnegative(),
         draftCacheBytes: z.int().nonnegative(),
       }),
     })
     .optional(),
+  draftReplyQuota: draftReplyQuotaUsageSchema.extend({
+    reason: z.enum(["account", "server"]).optional(),
+  }).optional(),
   storageUsage: z.string().max(1024).optional(),
   storageGuidance: z.string().max(2048),
 });

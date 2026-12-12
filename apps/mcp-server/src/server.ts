@@ -1,4 +1,5 @@
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
+import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/diagnostic-locale";
 import { AppError } from "@latex-renderer/shared";
 import type { StorageQuotaDiagnostic } from "@latex-renderer/contracts";
 import { mcpText } from "./mcp-messages.js";
@@ -476,7 +477,7 @@ function registerAuthoringTools(
             content: [
               {
                 type: "text" as const,
-                text: failure.error.code === "USER_STORAGE_QUOTA"
+                text: failure.error.code === "USER_STORAGE_QUOTA" || failure.error.details
                   ? storageQuotaSummary(failure.error)
                   : `${definition.title} failed (${failure.error.code}).`,
               },
@@ -819,6 +820,7 @@ function shortSummary(output: McpToolOutput): string {
 }
 
 function storageQuotaSummary(error: {
+  code: string;
   message: string;
   details?: StorageQuotaDiagnostic | undefined;
 }): string {
@@ -826,7 +828,9 @@ function storageQuotaSummary(error: {
     error.message,
     error.details?.storageUsage,
     error.details?.storageGuidance,
-    "get_project_storage_usage · plan_project_revision_cleanup",
+    isDraftReplyQuotaErrorCode(error.code)
+      ? "get_project_storage_usage"
+      : "get_project_storage_usage · plan_project_revision_cleanup",
   ].filter(Boolean).join("\n");
 }
 

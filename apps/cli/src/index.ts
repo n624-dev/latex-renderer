@@ -900,6 +900,7 @@ async function configuredClient(): Promise<RendererClient> {
   const { origin, apiKey } = await clientConnections().resolve(activeProfile());
   return new RendererClient(origin, apiKey, {
     displayLocale: terminalDisplayLocale(process.env),
+    storageDiagnostics: "v2",
   });
 }
 

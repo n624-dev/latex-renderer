@@ -7,6 +7,9 @@
       "@latex-renderer/contracts/draft-replies": [
         "../../packages/contracts/src/draft-replies.ts"
       ],
+      "@latex-renderer/contracts/storage-diagnostics": [
+        "../../packages/contracts/src/storage-diagnostics.ts"
+      ],
       "@latex-renderer/gateway-core": [
         "../../packages/gateway-core/src/index.ts"
       ]
