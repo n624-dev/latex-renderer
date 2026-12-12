@@ -1,5 +1,6 @@
 """Filesystem and process fixtures for the privileged runtime and installer."""
 import errno
+import fcntl
 import hashlib
 import importlib.util
 import io
@@ -84,6 +85,15 @@ class Runtime(FilesystemTest):
         self.enterContext(patch.object(self.host, "fchdir"))
         self.enterContext(patch.object(self.host, "set_inheritable"))
         return self.enterContext(patch.object(self.host, "execve"))
+
+    def run_snapshot(self, argv, env):
+        # Run at the exec boundary, while the manifest is still open.
+        fd, inheritable = self.host.set_inheritable.call_args.args
+        self.assertTrue(inheritable)
+        self.assertTrue(fcntl.fcntl(fd, fcntl.F_GET_SEALS) & fcntl.F_SEAL_WRITE)
+        os.lseek(fd, 0, os.SEEK_SET)
+        return subprocess.run([os.environ["FIXTURE_NODE"], *argv[1:]], env=env, pass_fds=(fd,),
+                              capture_output=True, text=True, timeout=10)
 
     def test_dispatch_requires_declared_operations_and_arguments(self):
         launch = self.capture_launch()
@@ -176,6 +186,22 @@ class Runtime(FilesystemTest):
                 runtime.main(["updater-controller"])
         launch.assert_not_called()
 
+    def test_controller_retains_only_the_signing_requirement(self):
+        launch = self.capture_launch()
+        self.updater()
+        for settings in ({}, {"MCPB_SIGNING_CERT_FILE": "/private/cert"},
+                         {"MCPB_SIGNING_KEY_FILE": "/private/key"},
+                         {"MCPB_SIGNING_CERT_FILE": "", "MCPB_SIGNING_KEY_FILE": "private key contents"}):
+            with self.subTest(settings=settings), patch.dict(
+                os.environ, clear=True, UPDATE_DEPLOY_USER="deploy", UPDATE_MANAGER_TOKEN_FILE=self.token,
+                UPDATE_REQUIRE_MCPB_SIGNER="1", MCPB_SIGNING_KEY="secret", **settings
+            ):
+                runtime.main(["updater-controller"])
+                env = launch.call_args.args[2]
+                self.assertEqual(env.get("UPDATE_REQUIRE_MCPB_SIGNER"), "1" if settings else None)
+                self.assertFalse(any(name.startswith("MCPB_") for name in env))
+                self.assertNotRegex(str(env), r"private|secret")
+
     def test_bootstrap_replacement_after_hashing_blocks_both_entries(self):
         launch = self.capture_launch()
         _, bootstrap, _ = self.updater()
@@ -206,35 +232,119 @@ writeFileSync({json.dumps(str(slots))}, 'throw new Error("replacement")');
 const {{ UpdaterSlots }} = await import({json.dumps(str(slots))});
 console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.env.UPDATE_DEPLOY_USER);
 """)
-        runtime.main(["updater-controller"])
-        _, argv, env = launch.call_args.args
-        result = subprocess.run([os.environ["FIXTURE_NODE"], *argv[1:]], env=env,
-                                capture_output=True, text=True, timeout=10)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), f"UpdaterSlots {self.token} deploy")
-        replacement = self.write("replacement", (SCRIPTS / slots.name).read_text())
-        replacement.replace(slots)
-        result = subprocess.run([os.environ["FIXTURE_NODE"], *argv[1:]], env=env,
-                                capture_output=True, text=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("identity changed before startup", result.stderr)
 
-    def test_boot_checks_release_dependencies_and_pins_current(self):
-        launch = self.capture_launch()
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), f"UpdaterSlots {self.token} deploy")
+            replacement = self.write("replacement", (SCRIPTS / slots.name).read_text())
+            replacement.replace(slots)
+            result = self.run_snapshot(argv, env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("identity changed before startup", result.stderr)
+
+        launch.side_effect = check_snapshot
+        runtime.main(["updater-controller"])
+        launch.assert_called_once()
+
+    def boot_fixture(self):
         self.write("host-runtime/bin/node", mode=0o755)
         (self.root / "host-runtime/confirmed").symlink_to(".")
         boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
         release = self.root / "releases/first"
+        (self.root / "current").symlink_to(release)
+        dep = self.write(release / "node_modules/.pnpm/dependency/index.js", "module.exports = 'verified';")
+        (release / "node_modules/dependency").symlink_to(".pnpm/dependency")
+        return boot, release, dep
+
+    def test_recovery_dependency_replaced_after_its_second_directory_walk(self):
+        launch = self.capture_launch()
+        _, _, dep = self.boot_fixture()
+        replacement = self.write("replacement", dep.read_text())
+        walk = runtime.sealed_tree
+        passes = 0
+
+        def swap_after_directory(fd, path, **options):
+            nonlocal passes
+            yield from walk(fd, path, **options)
+            if path == str(dep.parent):
+                passes += 1
+                if passes == 2:
+                    replacement.replace(dep)
+
+        with patch.object(runtime, "sealed_tree", side_effect=swap_after_directory):
+            with self.assertRaisesRegex(ValueError, "Verified module changed"):
+                runtime.main(["host-boot", "auth"])
+        self.assertEqual(passes, 2)
+        self.assertFalse(replacement.exists())
+        launch.assert_not_called()
+
+    def test_boot_and_release_imports_use_the_verified_snapshot(self):
+        launch = self.capture_launch()
+        boot, release, dep = self.boot_fixture()
+        policy = self.write(boot.parent / "mutation-lock.mjs", "export const policy = 'boot';")
+        self.write(release / "deploy/scripts/recover.mjs", "export {default} from 'dependency';")
+        boot.write_text(f"""
+import {{ writeFileSync }} from 'node:fs';
+writeFileSync({json.dumps(str(policy))}, 'throw new Error("replacement")');
+writeFileSync({json.dumps(str(dep))}, 'throw new Error("replacement")');
+const {{policy}} = await import('./mutation-lock.mjs');
+const recovery = await import(process.argv[3] + '/deploy/scripts/recover.mjs');
+console.log(policy, recovery.default);
+""")
+
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "boot verified")
+            result = self.run_snapshot(argv, env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("changed before startup", result.stderr)
+
+        launch.side_effect = check_snapshot
+        runtime.main(["host-boot", "finish"])
+        launch.assert_called_once()
+
+    def test_boot_child_rechecks_the_original_dependency_manifest(self):
+        launch = self.capture_launch()
+        boot, release, dep = self.boot_fixture()
+        self.write(boot.parent / "dispatch.mjs", (SCRIPTS / boot.name).read_text())
+        self.write(boot.parent / "mutation-lock.mjs", (SCRIPTS / "mutation-lock.mjs").read_text())
+        self.write("etc/authentication-transaction/journal.json")
+        replacement = self.write("replacement", dep.read_text())
+        self.write(release / "deploy/scripts/configure-authentication.mjs", """
+import value from 'dependency';
+console.log(process.argv[2], value);
+""")
+        boot.write_text(f"""
+import {{ recoverSelectedApplication }} from './dispatch.mjs';
+import {{ renameSync }} from 'node:fs';
+const options = {{ finish: true, configuration: {json.dumps(str(self.root / "etc"))} }};
+await recoverSelectedApplication(process.argv[3], true, options);
+renameSync({json.dumps(str(replacement))}, {json.dumps(str(dep))});
+await recoverSelectedApplication(process.argv[3], true, options);
+""")
+
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env)
+            self.assertEqual(result.stdout.strip(), "--recover-activation verified", result.stderr)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("identity changed before startup", result.stderr)
+
+        launch.side_effect = check_snapshot
+        runtime.main(["host-boot", "finish"])
+        launch.assert_called_once()
+
+    def test_boot_checks_release_dependencies_and_pins_current(self):
+        launch = self.capture_launch()
+        boot, release, dep = self.boot_fixture()
         selected = self.root / "current"
-        selected.symlink_to(release)
         scripts = release / "deploy/scripts"
         auth = self.write(scripts / "configure-authentication.mjs")
         setup = self.write(scripts / "server-setup-initial-host.mjs")
         legacy = self.write(scripts / "server-setup-recovery.mjs")
         module = self.write(release / "packages/server-setup-core/src/index.mjs")
-        dep = self.write(release / "node_modules/.pnpm/dependency/index.js")
         link = release / "node_modules/dependency"
-        link.symlink_to(".pnpm/dependency")
         for action in ("auth", "finish"):
             for path in (auth, setup, legacy, module, dep):
                 with self.subTest(action=action, path=path):
@@ -263,7 +373,7 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
         for action in ("auth", "finish"):
             with patch.object(runtime, "prepare_exec", side_effect=switch):
                 runtime.main(["host-boot", action])
-            self.assertEqual(launch.call_args.args[1][1:], [str(boot), action, str(release)])
+            self.assertEqual(launch.call_args.args[1][-3:], [str(boot), action, str(release)])
             selected.unlink()
             selected.symlink_to(release)
 
@@ -543,8 +653,9 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
         with self.assertRaisesRegex(ValueError, "sealed root-owned"):
             runtime.select_corepack(str(package), "0.34.6")
 
-    def registered_host(self):
-        entry = self.package()
+    def registered_host(self, entry=None):
+        if entry is None:
+            entry = self.package()
         package = self.root / "corepack"
         node = self.write("bin/node", "registered node", mode=0o755)
         local = self.root / "local"
@@ -667,18 +778,46 @@ console.log(require('./lib/check.js'));
             name = str(path.relative_to(self.root / "corepack"))
             registration["corepack"]["files"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
         record.write_text(json.dumps(registration))
+
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "original")
+            # A second startup must detect the previous run's replacement.
+            result = self.run_snapshot(argv, env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("changed before startup", result.stderr)
+            self.assertEqual(result.stdout, "")
+
+        launch.side_effect = check_snapshot
         runtime.check_registered_corepack(str(record), local_bin=str(local))
-        _, argv, env = launch.call_args.args
-        command = [os.environ["FIXTURE_NODE"], *argv[1:]]
-        result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "original")
-        # The previous run replaced the dependency. A new process must fail
-        # before evaluating even the entry if its manifest no longer matches.
-        result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("changed before startup", result.stderr)
-        self.assertEqual(result.stdout, "")
+        launch.assert_called_once()
+
+    def test_large_corepack_manifest_has_bounded_argv_and_no_descriptor_leak(self):
+        launch = self.capture_launch()
+        entry = self.package()
+        for index in range(700):
+            self.write(entry.parent / f"file-{index}.cjs", f"module.exports = {index};")
+        entry.write_text("""
+const fs = require('node:fs');
+for (const fd of fs.readdirSync('/proc/self/fd')) {
+  try {
+    if (fs.readlinkSync('/proc/self/fd/' + fd).includes('verified-modules')) process.exit(2);
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+}
+console.log(require('./file-699.cjs'));
+""")
+        record, local, _, _ = self.registered_host(entry)
+
+        def check_snapshot(_, argv, env):
+            self.assertLess(sum(map(len, argv)), 8192)
+            result = self.run_snapshot(argv, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "699")
+
+        launch.side_effect = check_snapshot
+        runtime.check_registered_corepack(str(record), local_bin=str(local))
+        launch.assert_called_once()
 
     def test_service_environment_checks_descriptor_count_and_process_identity(self):
         with patch.dict(os.environ, LISTEN_PID="0", LISTEN_FDS="1", LISTEN_FDNAMES="fixture",
@@ -696,7 +835,7 @@ console.log(require('./lib/check.js'));
 import { fstatSync, readdirSync, readlinkSync } from 'node:fs';
 const retained = readdirSync('/proc/self/fd').flatMap(fd => {
   try { return [readlinkSync('/proc/self/fd/' + fd)]; } catch { return []; }
-}).filter(target => target.startsWith(process.cwd() + '/'));
+}).filter(target => target.startsWith(process.cwd() + '/') || target.includes('verified-modules'));
 let extra;
 try { fstatSync(100); extra = true; } catch (error) { extra = error.code; }
 console.log(JSON.stringify({
@@ -728,7 +867,7 @@ console.log(JSON.stringify({
 
 
 def exec_node(root, activation, peer, extra):
-    node = root + "/releases/first/node"
+    node = root + "/node"
     shutil.copyfile(os.environ["FIXTURE_NODE"], node)
     os.chmod(node, 0o755)
     runtime.os = HostFixture(root, node)
@@ -748,8 +887,9 @@ def exec_node(root, activation, peer, extra):
         return original(*args)
 
     runtime.prepare_exec = change_selector
+    tree = runtime.check_code_tree(root + "/releases/first")
     runtime._run_node(node, root + "/current/tool.mjs", ("fixture",),
-                      cwd=root + "/current", links=runtime.release_links(root), preserve_fds=(99,))
+                      cwd=root + "/current", links=runtime.release_links(root), preserve_fds=(99,), trees=(tree,))
 
 
 class Isolation(FilesystemTest):
@@ -843,6 +983,90 @@ class Installer(FilesystemTest):
             self.install(binary_digest="0" * 64)
         self.assert_previous_and_clean()
 
+    def shell_fixture(self):
+        script = (SCRIPTS / "install-github-cli.sh").read_text()
+        archive = self.root / "fixture.tar.gz"
+        archive.write_bytes(self.archive)
+        script = script.replace("/usr/local/bin/gh", f"'{self.destination}'")
+        script = script.replace(installer.ASSETS["x86_64"][1], hashlib.sha256(self.archive).hexdigest())
+        script = script.replace(installer.BINARY_SHA256["amd64"], hashlib.sha256(self.binary).hexdigest())
+        return self.write("installer.sh", f"""
+id() {{ echo 0; }}
+uname() {{ echo x86_64; }}
+stat() {{
+  if [ "$2" = '%u:%g:%a' ]; then echo 0:0:755; return; fi
+  case "$4" in
+    "$untrusted") echo 1000:755 ;;
+    '{self.root}'|'{self.root}'/*) /usr/bin/stat -c '0:%a' -- "$4" ;;
+    *) echo 0:755 ;;
+  esac
+}}
+untrusted=${{1:-}}
+mktemp() {{ touch '{self.root}/staged'; /usr/bin/mktemp "$@"; }}
+curl() {{
+  while [ "$1" != --output ]; do shift; done
+  mv '{archive}' "$2"
+}}
+install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
+""" + script)
+
+    def test_shell_rejects_unsafe_destination_before_staging(self):
+        self.destination = self.root / "usr/local/bin/gh"
+        self.destination.parent.mkdir(parents=True)
+        fixture = self.shell_fixture()
+
+        def reject(*args):
+            result = subprocess.run(["/bin/sh", fixture, *args], capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 78, result.stderr)
+            self.assertIn("sealed root-owned", result.stderr)
+            self.assertFalse((self.root / "staged").exists())
+
+        for path in (self.destination.parent, self.root / "usr/local", self.root / "usr"):
+            with self.subTest(path=path):
+                reject(path)
+                path.chmod(0o775)
+                reject()
+                path.chmod(0o755)
+                original = path.rename(self.root / "redirect")
+                path.symlink_to(original)
+                reject()
+                path.unlink()
+                original.rename(path)
+
+    def test_installers_reclaim_only_private_abandoned_stages(self):
+        for shell in (True, False):
+            with self.subTest(shell=shell):
+                directory = self.root / ("shell" if shell else "python")
+                directory.mkdir()
+                self.destination = directory / "gh"
+
+                def stage(suffix):
+                    path = directory / (".latex-renderer-gh." + suffix)
+                    path.mkdir(mode=0o700)
+                    self.write(path / "state/cache")
+                    return path
+
+                abandoned = [stage("abc123"), stage("old_1234")]
+                retained = stage("kept1234")
+                (retained / "previous").symlink_to("missing")
+                previous = self.write(stage("backup") / "previous", "verifier")
+                unsafe = stage("unsafe")
+                unsafe.chmod(0o777)
+                unrelated = stage("other.abc123")
+                link = directory / ".latex-renderer-gh.link12"
+                link.symlink_to(unrelated)
+                if shell:
+                    subprocess.run(["/bin/sh", self.shell_fixture()], check=True, timeout=10)
+                else:
+                    with patch.object(installer, "os", self.host):
+                        self.install()
+                self.assertTrue(all(not entry.exists() for entry in abandoned))
+                self.assertEqual(os.readlink(retained / "previous"), "missing")
+                self.assertEqual(previous.read_text(), "verifier")
+                self.assertTrue(link.is_symlink())
+                self.assertTrue((unrelated / "state/cache").exists())
+                self.assertTrue(unsafe.is_dir())
+
     def test_setup_installer_matches_checker_and_replaces_unverified_newer_cli(self):
         script = (SCRIPTS / "install-github-cli.sh").read_text()
         checker = (SCRIPTS / "github-cli.mjs").read_text()
@@ -855,20 +1079,7 @@ class Installer(FilesystemTest):
         marker = self.root / "unverified-ran"
         self.write("gh", f"#!/bin/sh\ntouch '{marker}'\necho 'gh version 3.0.0'\n", 0o755)
         archive = self.root / "fixture.tar.gz"
-        archive.write_bytes(self.archive)
-        script = script.replace("/usr/local/bin/gh", f"'{self.destination}'")
-        script = script.replace(installer.ASSETS["x86_64"][1], hashlib.sha256(self.archive).hexdigest())
-        script = script.replace(installer.BINARY_SHA256["amd64"], hashlib.sha256(self.binary).hexdigest())
-        fixture = self.write("installer.sh", f"""
-id() {{ echo 0; }}
-uname() {{ echo x86_64; }}
-stat() {{ echo 0:0:755; }}
-curl() {{
-  while [ "$1" != --output ]; do shift; done
-  mv '{archive}' "$2"
-}}
-install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
-""" + script)
+        fixture = self.shell_fixture()
         subprocess.run(["/bin/sh", fixture], check=True, timeout=10)
         self.assertFalse(marker.exists())
         self.assertFalse(archive.exists())

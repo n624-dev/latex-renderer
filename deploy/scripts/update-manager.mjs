@@ -967,7 +967,10 @@ async function deployPrepared(operation, release, prepared) {
       verb: "apply",
       version: release.version,
       stage,
-      requiresMcpbSigner: process.env.MCPB_SIGNING_CERT_FILE !== undefined || process.env.MCPB_SIGNING_KEY_FILE !== undefined,
+      requiresMcpbSigner:
+        process.env.UPDATE_REQUIRE_MCPB_SIGNER === "1" ||
+        process.env.MCPB_SIGNING_CERT_FILE !== undefined ||
+        process.env.MCPB_SIGNING_KEY_FILE !== undefined,
       expectedReleaseId: before?.releaseId,
     });
   } catch (deploymentError) {

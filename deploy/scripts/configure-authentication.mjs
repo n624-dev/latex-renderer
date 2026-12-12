@@ -255,6 +255,7 @@ export function createAuthenticationChangeHost(setupOperation = true) {
   const source = release.startsWith("/opt/latex-renderer/releases/")
     ? release
     : "/opt/latex-renderer/current";
+  const services = { source, run: systemctl };
   const host = {
     prepareBackupSchedule: (contents) =>
       prepareBackupSchedule(contents, systemctl),
@@ -284,13 +285,13 @@ export function createAuthenticationChangeHost(setupOperation = true) {
         });
     },
     queueRecoveryActivation: () =>
-      queueSetupRecoveryActivation("authentication"),
+      queueSetupRecoveryActivation("authentication", execFileSync, source),
     operational: (unit) =>
       httpServiceStatus(unit, { run: systemctl }).operational,
     verifyActivation: (units, contents) => {
       if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
         verifyIdleActivation({
-          run: systemctl,
+          ...services,
           values: runtimeEnvironment(contents),
         });
     },
@@ -347,8 +348,8 @@ export function createAuthenticationChangeHost(setupOperation = true) {
     run: (action, unit) => {
       failurePhase = action === "stop" ? "service-stop" : "service-start";
       if (action === "start" && httpSocketUnit(unit))
-        controlService("enable", unit, { run: systemctl });
-      controlService(action, unit, { run: systemctl });
+        controlService("enable", unit, services);
+      controlService(action, unit, services);
     },
     health: (contents) => {
       failurePhase = "readiness";

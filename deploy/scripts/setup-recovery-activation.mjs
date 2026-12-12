@@ -1,6 +1,10 @@
 import { execFileSync } from "node:child_process";
 
-export function queueSetupRecoveryActivation(kind, run = execFileSync) {
+export function queueSetupRecoveryActivation(
+  kind,
+  run = execFileSync,
+  source = "/opt/latex-renderer/current",
+) {
   const command = {
     authentication: ["configure-authentication.mjs", "--recover-activation"],
     ingress: ["server-setup-recovery.mjs", "--finish-ingress-activation"],
@@ -18,7 +22,7 @@ export function queueSetupRecoveryActivation(kind, run = execFileSync) {
       "--property=Requires=latex-renderer-authentication-recovery.service",
       "--setenv=NODE_USE_SYSTEM_CA=1",
       "/usr/local/bin/node",
-      "/opt/latex-renderer/current/deploy/scripts/" + command[0],
+      `${source}/deploy/scripts/${command[0]}`,
       command[1],
     ],
     { timeout: 10_000, stdio: "ignore" },

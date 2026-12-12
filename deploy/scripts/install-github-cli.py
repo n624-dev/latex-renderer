@@ -179,7 +179,21 @@ def reusable(runtime, path, digest, state):
         return False
 
 
+def reclaim_stages(runtime, fd):
+    # The directory flock is shared with install-github-cli.sh. Recognize
+    # both stage formats, and retain even a dangling previous symlink.
+    for name in os.listdir(fd):
+        if not re.fullmatch(r"\.latex-renderer-gh\.(?:[A-Za-z0-9]{6}|[a-z0-9_]{8})", name):
+            continue
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o700:
+            continue
+        if not runtime.has_entry(fd, name + "/previous"):
+            shutil.rmtree(name, dir_fd=fd)
+
+
 def install_locked(runtime, directory, fd, name, cpu, digest):
+    reclaim_stages(runtime, fd)
     retain_stage = False
     stage = mkdtemp(prefix=".latex-renderer-gh.", dir=directory)
     try:

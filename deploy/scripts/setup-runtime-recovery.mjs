@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { fileURLToPath, URL } from "node:url";
+import { resolve } from "node:path";
 import { isMainModule } from "./is-main-module.mjs";
 import { withScopedContainerEngine } from "./on-demand-engine.mjs";
 
@@ -54,6 +54,13 @@ export function setupRuntimeRecoveryArgs(release, workerUid, mode, action, image
   ];
 }
 
+export function setupRuntimeEnvironment(release) {
+  return {
+    IMAGE_MANAGER_REPO_ROOT: release,
+    LATEX_RENDERER_RESTORE_LOCK_HELD: "1",
+  };
+}
+
 /**
  * @param {string} mode
  * @param {string} action
@@ -73,20 +80,22 @@ export async function recoverSetupRuntime(mode, action, image, {
     RENDERER_RUNTIME_MODE: mode,
     ...(mode === "compact" ? { HTTP_IDLE_ENABLED: "true", WORKER_IDLE_ENABLED: "true" } : {}),
   };
+  // The parent launches this wrapper from the already selected release.
+  const release = resolve(import.meta.dirname, "../..");
   const run = (command, args) => exec(command, args, {
     shell: false,
     stdio: ["ignore", "inherit", "inherit"],
     env: {
       PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8", NODE_USE_SYSTEM_CA: "1",
-      LATEX_RENDERER_RESTORE_LOCK_HELD: "1", ...values,
+      ...setupRuntimeEnvironment(release), ...values,
     },
   });
   await withEngine(() => {
-    run("/bin/sh", [fileURLToPath(new URL("./wait-rootless-docker.sh", import.meta.url))]);
+    run("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`]);
     if (action === "replace")
-      run("/usr/local/bin/node", [fileURLToPath(new URL("./image-manager.mjs", import.meta.url)), "--prepare-initial-runtime", image]);
+      run("/usr/local/bin/node", [`${release}/deploy/scripts/image-manager.mjs`, "--prepare-initial-runtime", image]);
     else
-      run("/bin/sh", [fileURLToPath(new URL("./restore-managed-runtime.sh", import.meta.url)),
+      run("/bin/sh", [`${release}/deploy/scripts/restore-managed-runtime.sh`,
         ...(action === "restore" ? ["--cold"] : ["--confirm-initial-image", image])]);
   }, values);
 }

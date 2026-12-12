@@ -227,7 +227,7 @@ function activationEnabledFor(unit, options = {}) {
 export function controlService(
   action,
   unit,
-  { run = systemctl, enabled = activationEnabledFor(unit) } = {},
+  { run = systemctl, source, values, enabled = activationEnabledFor(unit, { source, values }) } = {},
 ) {
   if (action === "stop" && unit === "latex-renderer-web.service") {
     for (const name of [unit, "latex-renderer-admin-web.service"]) {

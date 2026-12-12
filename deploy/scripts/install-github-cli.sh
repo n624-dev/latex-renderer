@@ -14,6 +14,36 @@ fi
 required_version=2.98.0
 gh_bin=/usr/local/bin/gh
 TMPDIR=${gh_bin%/*}
+sealed_directory() {
+  if [ "$1" != / ]; then
+    parent=${1%/*}
+    sealed_directory "${parent:-/}" || return 1
+  fi
+  [ ! -L "$1" ] && [ -d "$1" ] || return 1
+  owner_mode=$(stat -c '%u:%a' -- "$1") || return 1
+  [ "${owner_mode%:*}" = 0 ] && [ "$((0${owner_mode#*:} & 022))" -eq 0 ]
+}
+if ! sealed_directory "$TMPDIR"; then
+  echo "GitHub CLI installation requires sealed root-owned directories: $TMPDIR" >&2
+  exit 78
+fi
+
+# Serialize both installers on the destination directory. Only their private
+# mktemp/mkdtemp directories are disposable. A previous entry can be a link.
+exec 9<"$TMPDIR"
+flock -x 9
+for stage in "$TMPDIR"/.latex-renderer-gh.*; do
+  suffix=${stage#"$TMPDIR"/.latex-renderer-gh.}
+  case "$suffix" in
+    ??????) case "$suffix" in *[!a-zA-Z0-9]*) continue ;; esac ;;
+    ????????) case "$suffix" in *[!a-z0-9_]*) continue ;; esac ;;
+    *) continue ;;
+  esac
+  if [ -L "$stage" ] || [ ! -d "$stage" ]; then continue; fi
+  [ "$(stat -c '%u:%a' -- "$stage")" = 0:700 ] || continue
+  if [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; then continue; fi
+  rm -rf --one-file-system -- "$stage"
+done
 temporary_root=$(mktemp -d "$TMPDIR/.latex-renderer-gh.XXXXXX")
 cleanup() {
   status=$?

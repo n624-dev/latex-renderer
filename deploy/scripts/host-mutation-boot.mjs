@@ -259,6 +259,11 @@ export async function provisionHostMutationBoot({
   }
 }
 
+// The guarded preload supplies the same module manifest to direct children.
+// Legacy boot launchers continue to use the existing Node invocation.
+const runRecovery = globalThis[Symbol.for("latex-renderer.runRecovery")] ??
+  ((args, options) => execFileSync(process.execPath, args, options));
+
 export async function recoverHostApplication(
   root,
   finishIngress = false,
@@ -282,8 +287,7 @@ export async function recoverHostApplication(
     if (!finishIngress && result.awaitingCredentials)
       throw new Error("Initial credentials required");
   } else if (!finishIngress) {
-    execFileSync(
-      process.execPath,
+    runRecovery(
       [
         join(root, "deploy/scripts/configure-authentication.mjs"),
         "--recover-before-start",
@@ -314,8 +318,7 @@ export async function recoverSelectedApplication(
         join(configuration, "authentication-transaction/journal.json"),
       )
     )
-      execFileSync(
-        process.execPath,
+      runRecovery(
         [
           join(root, "deploy/scripts/configure-authentication.mjs"),
           "--recover-activation",
@@ -328,8 +331,7 @@ export async function recoverSelectedApplication(
   // entry until the boot provider has switched the host to the prepared lock.
   const entry = join(root, "deploy/scripts/server-setup-recovery.mjs");
   if (!ready && (await optionalStat(entry))) {
-    execFileSync(
-      process.execPath,
+    runRecovery(
       [entry, ...(finish ? ["--finish-ingress-activation"] : [])],
       {
         stdio: "inherit",

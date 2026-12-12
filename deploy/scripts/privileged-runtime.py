@@ -8,6 +8,7 @@ if not (sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_si
 from contextlib import contextmanager
 import base64
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -363,6 +364,10 @@ def controller_environment():
         "GH_CONFIG_DIR": state + "/gh-config", "GH_PROMPT_DISABLED": "1",
         "XDG_CACHE_HOME": state + "/gh-cache",
     }
+    # The helper reloads the private settings. A partial configuration must
+    # still require signing even if the settings disappear before apply.
+    if "MCPB_SIGNING_CERT_FILE" in os.environ or "MCPB_SIGNING_KEY_FILE" in os.environ:
+        environment["UPDATE_REQUIRE_MCPB_SIGNER"] = "1"
     # Retain the controller's compact-mode and resource settings. Its normal
     # startup validators enforce the bounds and cross-field constraints.
     for key, pattern in {
@@ -384,16 +389,38 @@ def controller_environment():
 
 
 # A pathname check alone cannot cover Node's later imports. Before loading
-# the main module, materialize the entire verified package in memory. Serve
-# those bytes to both require() and import(), without passing any extra fds.
+# the main module, close the manifest descriptor and snapshot verified sources
+# for both require() and import().
 # Only the controller may proceed into a separately verified Updater slot.
 SNAPSHOT_LOADER = """
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { buffer } from 'node:stream/consumers';
 import { isBuiltin, registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 const sources = new Map();
-for (const [path, hash, device, inode] of manifest) {
+async function readManifest() {
+  if (recovery && import.meta.url.endsWith('#recovery')) return buffer(process.stdin);
+  try {
+    return readFileSync(manifestFd);
+  } finally {
+    closeSync(manifestFd);
+  }
+}
+const manifest = await readManifest();
+if (recovery) {
+  // Direct boot children need the same verified module set. Keep stdin
+  // private to the preload, without retaining a descriptor in application code.
+  const preload = '--import=' + import.meta.url.split('#')[0] + '#recovery';
+  globalThis[Symbol.for('latex-renderer.runRecovery')] = (args, options) => {
+    const {stdio, ...rest} = options;
+    execFileSync('/proc/self/exe', [preload, ...args], {
+      ...rest, input: manifest, stdio: ['pipe', stdio, stdio],
+    });
+  };
+}
+for (const [path, hash, device, inode] of JSON.parse(manifest)) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = fstatSync(fd, {bigint: true});
@@ -409,7 +436,8 @@ for (const [path, hash, device, inode] of manifest) {
 }
 registerHooks({
   resolve(specifier, context, next) {
-    if (specifier.startsWith('/') || specifier.startsWith('./') || specifier.startsWith('file:')) {
+    if (specifier.startsWith('/') || specifier.startsWith('./') ||
+        specifier.startsWith('../') || specifier.startsWith('file:')) {
       const url = new URL(specifier, context.parentURL ?? 'file:///').href;
       if (sources.has(url)) return {url, shortCircuit: true};
     }
@@ -441,17 +469,37 @@ registerHooks({
 """
 
 
+@contextmanager
 def snapshot_option(trees, controller):
     manifest = []
     for tree in trees:
         for path, digest in tree.digests.items():
+            # Release archives and build artifacts are checked by revalidate,
+            # but must neither consume Node heap nor be importable as code.
+            if tree.release and not path.endswith((".mjs", ".cjs", ".js", ".json")):
+                continue
             device, inode = tree.versions[path][0]
             manifest.append([path, digest, str(device), str(inode)])
     if not manifest:
-        return []
+        yield []
+        return
     slots = "file://" + APP + "/updater/slots/" if controller else None
-    source = f"const manifest = {json.dumps(manifest)}, slots = {json.dumps(slots)};\n" + SNAPSHOT_LOADER
-    return ["--import=data:text/javascript;base64," + base64.b64encode(source.encode()).decode()]
+    recovery = any(tree.release for tree in trees)
+    # Keep argv independent of the number of dependencies. Pass only a sealed
+    # anonymous file across exec, after checking systemd's descriptor range.
+    fd = os.memfd_create("verified-modules", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", closefd=False) as output:
+            json.dump(manifest, output, separators=(",", ":"))
+        os.lseek(fd, 0, os.SEEK_SET)
+        fcntl.fcntl(fd, fcntl.F_ADD_SEALS,
+                    fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+        source = (f"const manifestFd = {fd}, slots = {json.dumps(slots)}, "
+                  f"recovery = {json.dumps(recovery)};\n" + SNAPSHOT_LOADER)
+        os.set_inheritable(fd, True)
+        yield ["--import=data:text/javascript;base64," + base64.b64encode(source.encode()).decode()]
+    finally:
+        os.close(fd)
 
 
 def prepare_exec(environment, preserve_fds):
@@ -503,15 +551,15 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
             os.fchdir(directory_fd)
             environment = controller_environment() if controller else service_environment()
             environment = prepare_exec(environment, preserve_fds)
-            preload = snapshot_option(trees, controller)
-            for tree in trees:
-                tree.revalidate()
-            with open_sealed(entry) as (_, checked):
-                version = file_version(os.fstat(checked))
-                if (file_version(os.fstat(entry_fd)) != version
-                        or any(tree.versions[entry] != version for tree in trees if entry in tree.versions)):
-                    raise ValueError("Privileged script changed during validation")
-            os.execve(node_fd, [executable, *flags, *preload, entry, *args], environment)
+            with snapshot_option(trees, controller) as preload:
+                for tree in trees:
+                    tree.revalidate()
+                with open_sealed(entry) as (_, checked):
+                    version = file_version(os.fstat(checked))
+                    if (file_version(os.fstat(entry_fd)) != version
+                            or any(tree.versions[entry] != version for tree in trees if entry in tree.versions)):
+                        raise ValueError("Privileged script changed during validation")
+                os.execve(node_fd, [executable, *flags, *preload, entry, *args], environment)
 
 
 def check_registered_corepack(record, *, local_bin=LOCAL_BIN):
@@ -558,7 +606,10 @@ def check_code_tree(directory, hashes=None, *, release=False):
         for path, child, info in walk_code(fd, directory, release):
             versions[path] = file_version(info)
             name = path[len(directory) + 1:]
-            if hashes is not None and (name in expected or name == "mutation-lock.mjs"):
+            if hashes is None:
+                if stat.S_ISREG(info.st_mode):
+                    digests[path] = sha256(child)
+            elif name in expected or name == "mutation-lock.mjs":
                 if not stat.S_ISREG(info.st_mode):
                     raise ValueError("Expected a regular bootstrap module")
                 digests[path] = sha256(child)

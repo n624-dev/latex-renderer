@@ -29,7 +29,12 @@ export function httpActivationEnabled(options?: {
 export function controlService(
   action: string,
   unit: string,
-  options?: { run?: (...args: string[]) => string; enabled?: boolean },
+  options?: {
+    run?: (...args: string[]) => string;
+    source?: string;
+    values?: NodeJS.ProcessEnv;
+    enabled?: boolean;
+  },
 ): string;
 export function controlServices(
   action: string,

@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { serverSetupChildEnvironment } from "../deploy/scripts/server-setup.mjs";
 import { requireServerSetupRecoveryOrdering } from "../deploy/scripts/configure-authentication.mjs";
 import { serverSetupUnits } from "../deploy/scripts/authentication-change.mjs";
+import { controlService, verifyIdleActivation } from "../deploy/scripts/http-services.mjs";
 import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-activation.mjs";
 import { recoverSetupRuntime, setupRuntimeRecoveryArgs } from "../deploy/scripts/setup-runtime-recovery.mjs";
 import { withScopedContainerEngine } from "../deploy/scripts/on-demand-engine.mjs";
@@ -172,15 +173,36 @@ it("sets system CA trust on both systemd recovery entry points", async () => {
   );
   expect(boot).toMatch(/^Environment=NODE_USE_SYSTEM_CA=1$/m);
   const run = vi.fn();
-  queueSetupRecoveryActivation("ingress", run);
+  const selected = "/opt/latex-renderer/releases/selected";
+  queueSetupRecoveryActivation("ingress", run, selected);
   expect(run).toHaveBeenCalledWith(
     "/usr/bin/systemd-run",
     expect.arrayContaining([
       "--setenv=NODE_USE_SYSTEM_CA=1",
+      `${selected}/deploy/scripts/server-setup-recovery.mjs`,
       "--finish-ingress-activation",
     ]),
     expect.anything(),
   );
+});
+
+it("activates and verifies sockets from the selected recovery release", async () => {
+  const { root } = await fixture();
+  const source = join(root, "selected");
+  const scripts = join(source, "deploy/scripts");
+  await mkdir(scripts, { recursive: true });
+  await writeFile(join(scripts, "http-idle-server.mjs"), "");
+  await writeFile(join(scripts, "passive-health.py"), "");
+  const run = vi.fn<(...args: string[]) => string>()
+    .mockReturnValue("LoadState=loaded\nActiveState=active\nSubState=listening\n");
+  const services = { run, source, values: { HTTP_IDLE_ENABLED: "true" } };
+  controlService("enable", "latex-renderer-api.service", services);
+  controlService("start", "latex-renderer-api.service", services);
+  expect(run).toHaveBeenCalledWith("enable", "latex-renderer-api.socket");
+  expect(run).toHaveBeenCalledWith("start", "latex-renderer-api.socket");
+  run.mockClear();
+  verifyIdleActivation(services);
+  expect(run.mock.calls.map((args) => args.at(-1))).toEqual(["latex-renderer-status.socket"]);
 });
 
 it.each(["classic", "compact"])("uses a scoped worker Docker helper during %s boot recovery", async (mode) => {
@@ -240,11 +262,13 @@ it.each([
   expect(prepare).toHaveBeenCalledOnce();
   expect(exec).toHaveBeenCalledTimes(2);
   const [wait, run] = exec.mock.calls;
-  expect(wait?.[1]).toEqual([expect.stringMatching(/\/wait-rootless-docker\.sh$/)]);
-  expect(run?.[1]).toEqual([expect.stringContaining(`/${script}`), flag, ...(image ? [image] : [])]);
+  const selected = dirname(import.meta.dirname);
+  expect(wait?.[1]).toEqual([`${selected}/deploy/scripts/wait-rootless-docker.sh`]);
+  expect(run?.[1]).toEqual([`${selected}/deploy/scripts/${script}`, flag, ...(image ? [image] : [])]);
   for (const [, , options] of exec.mock.calls) {
     expect(runtimeMode(options.env)).toBe("compact");
     expect(options.env).toMatchObject({
+      IMAGE_MANAGER_REPO_ROOT: selected,
       HTTP_IDLE_ENABLED: "true", WORKER_IDLE_ENABLED: "true", LATEX_RENDERER_RESTORE_LOCK_HELD: "1",
     });
   }
