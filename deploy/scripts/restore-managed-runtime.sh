@@ -20,9 +20,21 @@ reconcile_legacy=
 bootstrap=
 # Only the verified sh -c invocation sets $0 to the preload. Its manifest
 # arrives on stdin. Never accept a Node option from the restore arguments.
+node=/usr/local/bin/node
 preload=
 case "$0" in
-  '--import=data:text/javascript;base64,'*'#recovery') preload=$0 ;;
+  '--import=data:text/javascript;base64,'*'#recovery') preload=$0
+    node=${1-}
+    case "$node" in
+      /opt/latex-renderer/host-runtime/node-*/bin/node)
+        generation=${node#/opt/latex-renderer/host-runtime/node-}
+        case "${generation%/bin/node}" in ''|*[!A-Za-z0-9.-]*) exit 64 ;; esac
+        ;;
+      *) exit 64 ;;
+    esac
+    shift
+    unset NODE_OPTIONS
+    ;;
 esac
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -92,12 +104,12 @@ restore_runtime() {
   IMAGE_MANAGER_STATE_ROOT="$state_root" IMAGE_MANAGER_STATE_FILE="$state_file" \
     IMAGE_MANAGER_REPO_ROOT="$repo_root" RENDERER_ENV_FILE="$renderer_env" \
     RENDERER_ENVIRONMENT_ROOT="$environment_root" RENDERER_WORKER_USER="$worker_user" \
-    TMPDIR="$tmp_root" /usr/local/bin/node ${preload:+"$preload"} --env-file-if-exists="$renderer_env" \
+    TMPDIR="$tmp_root" "$node" ${preload:+"$preload"} \
     "$repo_root/deploy/scripts/image-manager.mjs" "$@"
 }
 
 configured_runtime() {
-  /usr/local/bin/node --input-type=module - "$renderer_env" <<'NODE'
+  "$node" --input-type=module - "$renderer_env" <<'NODE'
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 const image = parseEnv(readFileSync(process.argv[2], 'utf8')).RENDERER_IMAGE;

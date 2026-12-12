@@ -97,7 +97,8 @@ function verifyExecutables({ node, corepack, nodeVersion, corepackVersion }) {
     [["--version"], `v${nodeVersion}`],
     [[corepack, "--version"], corepackVersion],
   ]) {
-    const result = spawnSync(node, args, {
+    const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
+    const result = guarded ? guarded.probeVersion(node, args) : spawnSync(node, args, {
       cwd: "/",
       env: { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" },
       timeout: 10_000,

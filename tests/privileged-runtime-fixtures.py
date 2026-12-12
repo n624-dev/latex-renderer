@@ -91,13 +91,15 @@ class Runtime(FilesystemTest):
         self.enterContext(patch.object(self.host, "set_inheritable"))
         return self.enterContext(patch.object(self.host, "execve"))
 
-    def run_snapshot(self, argv, env):
+    def run_snapshot(self, argv, env, *, before=None):
         # Run at the exec boundary, while the manifest is still open.
         fd, inheritable = self.host.set_inheritable.call_args.args
         self.assertTrue(inheritable)
         self.assertTrue(fcntl.fcntl(fd, fcntl.F_GET_SEALS) & fcntl.F_SEAL_WRITE)
         os.lseek(fd, 0, os.SEEK_SET)
-        return subprocess.run([os.environ["FIXTURE_NODE"], *argv[1:]], env=env, pass_fds=(fd,),
+        node = getattr(self, "selected", os.environ["FIXTURE_NODE"])
+        flags = ["--import=" + before.as_uri()] if before else []
+        return subprocess.run([node, *flags, *argv[1:]], env=env, pass_fds=(fd,),
                               capture_output=True, text=True, timeout=10)
 
     def test_dispatch_requires_declared_operations_and_arguments(self):
@@ -263,8 +265,10 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
         launch.assert_called_once()
 
     def boot_fixture(self):
-        self.write("host-runtime/bin/node", mode=0o755)
-        (self.root / "host-runtime/confirmed").symlink_to(".")
+        generation = "node-24.20.0-corepack-0.34.6"
+        self.selected = self.write(f"host-runtime/{generation}/bin/node", mode=0o755)
+        shutil.copyfile(os.environ["FIXTURE_NODE"], self.selected)
+        (self.root / "host-runtime/confirmed").symlink_to(generation)
         boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
         release = self.root / "releases/first"
         self.enterContext(patch.dict(os.environ, LATEX_RENDERER_RECOVERY_RELEASE=str(release)))
@@ -381,7 +385,8 @@ await recoverSelectedApplication(process.argv[3], true, options);
         archive = subprocess.check_output([
             "git", "archive", "v1.7.4", "deploy/scripts", "deploy/lan-https", "packages/server-setup-core",
         ])
-        subprocess.run(["tar", "-xf", "-", "-C", release], input=archive, check=True)
+        subprocess.run(["tar", "--no-same-permissions", "-xf", "-", "-C", release], input=archive, check=True)
+        self.assertFalse((release / "deploy/scripts" / boot.name).stat().st_mode & 0o022)
         self.write("etc/installation-transaction/journal.json")
         (self.root / "current").unlink()
         (self.root / "current").symlink_to("releases/other")
@@ -448,7 +453,40 @@ assert.throws(check, /identity changed before startup: .*updater-transport.mjs/)
 export const withScopedContainerEngine = fn => fn();
 export const workerEngineCommand = () => {};
 """)
-        self.write(scripts / "wait-rootless-docker.sh", "exit 0")
+        selected = self.selected
+        active = self.write("host-runtime/node-26.0.1-corepack-0.34.6/bin/node", "#!/bin/sh\nexit 93", 0o755)
+        (self.root / "host-runtime/active").symlink_to(active.parent.parent.name)
+        self.write("local/placeholder")
+        (self.root / "local/node").symlink_to("../host-runtime/active/bin/node")
+        # Keep the readiness loop and production PATH. Only replace the host
+        # account data, Docker socket location and privileged runuser binary.
+        sock = self.enterContext(socket.socket(socket.AF_UNIX))
+        sock.bind(os.path.relpath(self.root / "docker.sock"))
+        wait = (SCRIPTS / "wait-rootless-docker.sh").read_text()
+        self.assertIn("&& /usr/sbin/runuser -u", wait)
+        runuser = self.write("runuser", f"""#!/bin/sh
+set -eu
+[ "$PATH" = /usr/local/bin:/usr/bin:/bin ]
+[ "$1 $2 $3 $4" = "-u latex-render-worker -- env" ]
+[ "$8 $9" = "docker info" ]
+echo ready >> '{self.root}/ready'
+""", 0o755)
+        self.write(scripts / "wait-rootless-docker.sh", """
+id() { echo 1000; }
+getent() { echo user; }
+ROOTLESS_DOCKER_WAIT_ATTEMPTS=1
+""" + wait.replace("/run/user/$worker_uid", str(self.root)).replace("/usr/sbin/runuser", str(runuser)))
+        for name in ("image-manager-recovery", "runtime-image-identity", "release-version"):
+            self.write(scripts / (name + ".mjs"), (SCRIPTS / (name + ".mjs")).read_text())
+        marker = self.root / "executed"
+        before = self.write("before.mjs", f"import fs from 'node:fs'; fs.writeFileSync('{marker}', 'bad');")
+        self.write("renderer.env", f"""NODE_OPTIONS=--import={before}
+NODE_PATH=/unsafe
+TEXLIVE_CI_MIRROR_HOST=unsafe
+IMAGE_MANAGER_FETCH_TIMEOUT_MS=5678
+RENDERER_RUNTIME_MODE=classic
+RENDERER_IMAGE=sha256:{'0' * 64}
+""")
         restore = (SCRIPTS / "restore-managed-runtime.sh").read_text()
         self.write(scripts / "restore-managed-runtime.sh", f"""
 id() {{ echo 0; }}
@@ -456,26 +494,47 @@ chown() {{ :; }}
 getent() {{ echo user; }}
 TMPDIR='{self.root}/restore'
 RENDERER_ENV_FILE='{self.root}/renderer.env'
-""" + restore.replace("/usr/local/bin/node", os.environ["FIXTURE_NODE"]))
-        manager = self.write(scripts / "image-manager.mjs", """
-if (!globalThis[Symbol.for('latex-renderer.runRecovery')]) throw new Error('missing preload');
+""" + restore.replace("/usr/local/bin/node", str(self.root / "local/node"))
+             .replace("/opt/latex-renderer/host-runtime/", str(self.root / "host-runtime") + "/"))
+        manager = self.write(scripts / "image-manager.mjs", f"""
+import assert from 'node:assert/strict';
+import {{existsSync}} from 'node:fs';
+import {{loadRestoreSettings}} from './image-manager-recovery.mjs';
+assert(globalThis[Symbol.for('latex-renderer.runRecovery')]);
+assert.equal(process.execPath, '{selected}');
+assert(!process.execArgv.some(arg => arg.startsWith('--env-file')));
+if (process.argv[2] !== '--prepare-initial-runtime') {{
+  await loadRestoreSettings();
+  assert.equal(process.env.IMAGE_MANAGER_FETCH_TIMEOUT_MS, '5678');
+  if (existsSync('{self.root}/busy')) process.exit(75);
+}}
+assert.equal(process.env.RENDERER_RUNTIME_MODE, 'compact');
+for (const name of ['NODE_OPTIONS', 'NODE_PATH', 'TEXLIVE_CI_MIRROR_HOST'])
+  assert.equal(process.env[name], undefined);
 console.log(process.argv[2]);
 """)
         # Stand in only for systemd's --pipe forwarding. Run both Node children
         # and the real restore shell, including their complete stdin transfer.
-        boot.write_text(f"""
+        stub = self.write("systemd.mjs", f"""
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
-import {{syncBuiltinESMExports}} from 'node:module';
-import {{copyFileSync, renameSync}} from 'node:fs';
-import {{setupRuntimeRecoveryArgs, runSetupRecoveryCommand, recoverSetupRuntime}} from '{wrapper}';
 const exec = childProcess.execFileSync;
 childProcess.execFileSync = (command, args, options) => {{
   if (command !== '/usr/bin/systemd-run') return exec(command, args, options);
   assert(args.includes('--pipe'));
-  return exec(process.execPath, args.slice(args.indexOf('/usr/local/bin/node') + 1), options);
+  assert(!args.includes('/usr/local/bin/node'));
+  assert(args.includes('{selected}'));
+  const start = args.indexOf('/usr/bin/env');
+  assert(start > 0);
+  return exec(args[start], args.slice(start + 1), {{
+    ...options, env: {{...options.env, NODE_OPTIONS: '--import={before}'}},
+  }});
 }};
-syncBuiltinESMExports();
+""")
+        boot.write_text(f"""
+import assert from 'node:assert/strict';
+import {{copyFileSync, renameSync}} from 'node:fs';
+import {{setupRuntimeRecoveryArgs, runSetupRecoveryCommand, recoverSetupRuntime}} from '{wrapper}';
 const image = 'sha256:' + 'a'.repeat(64);
 function invoke(action) {{
   const args = setupRuntimeRecoveryArgs('/opt/latex-renderer/releases/first', 1000, 'compact',
@@ -488,6 +547,8 @@ function invoke(action) {{
 assert.match(invoke('replace'), /--prepare-initial-runtime/);
 assert.match(invoke('confirm'), /--confirm-initial-runtime/);
 assert.match(invoke('restore'), /--restore-runtime/);
+copyFileSync('{before}', '{self.root}/busy');
+assert.equal(invoke('restore'), ''); // status 75 uses the checked inline reader
 function replace(path) {{
   copyFileSync(path, path + '.new');
   renameSync(path + '.new', path);
@@ -501,8 +562,495 @@ assert.throws(() => invoke('restore'), /identity changed before startup: .*setup
 """)
 
         def check_snapshot(_, argv, env):
+            self.assertEqual(argv[0], str(selected))
+            result = self.run_snapshot(argv, env, before=stub)
+            self.assertFalse(marker.exists())
+            self.assertGreaterEqual(len((self.root / "ready").read_text().splitlines()), 4, result.stderr)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        launch.side_effect = check_snapshot
+        runtime.main(["host-boot", "auth"])
+
+    def test_lan_child_separates_manifest_and_invitation(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        scripts = release / "deploy/scripts"
+        for name in ("is-main-module.mjs", "server-setup-child.mjs", "setup-recovery-activation.mjs"):
+            self.write(scripts / name, (SCRIPTS / name).read_text().replace(
+                r"\/opt\/latex-renderer", re.escape(str(self.root)).replace("/", r"\/")))
+        for directory in ("deploy/lan-https", "packages/server-setup-core/src"):
+            for module in (SCRIPTS.parents[1] / directory).glob("*.mjs"):
+                self.write(release / directory / module.name, module.read_text())
+        state = self.root / "lan"
+        state.mkdir(mode=0o700)
+        config = self.write("lan.json", json.dumps({
+            "format": 1, "role": "client", "stateDirectory": str(state),
+            "issuerId": "test", "termsAccepted": True, "allowedNetworks": ["192.168.1.0/24"],
+            "provider": {"format": 1, "provider": "akebi-keyless", "keylessFallback": True,
+                         "address": "192.168.1.50", "lanDomain": "lan.example.test",
+                         "serverOrigin": "https://akebi.example.test"},
+        }))
+        cli = release / "deploy/lan-https/cli.mjs"
+        arch = {"x86_64": "amd64", "aarch64": "arm64"}[os.uname().machine]
+        binary = self.write(cli.parent / "bin" / ("lan-https-linux-" + arch), mode=0o755)
+        shutil.copyfile("/usr/bin/true", binary)
+        self.write(cli.parent / "binaries.json", json.dumps({
+            "format": 1, "version": "1.0.0", "commit": "a" * 40, "binaries": {arch: {
+                "path": "bin/" + binary.name, "bytes": binary.stat().st_size,
+                "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+            }},
+        }))
+        # Stand in for PAM and systemd before the preload captures the originals.
+        stub = self.write("user.mjs", f"""
+import assert from 'node:assert/strict';
+import cp from 'node:child_process';
+const spawn = cp.ChildProcess.prototype.spawn;
+cp.ChildProcess.prototype.spawn = function(options) {{
+  assert.equal(options.file, '/usr/sbin/runuser');
+  assert.equal(options.cwd, '/');
+  assert.deepEqual(options.args.slice(1, 6), ['-u', 'latex-renderer', '--', '/usr/bin/env', '-i']);
+  assert(options.args.includes('/proc/self/fd/4'));
+  assert(!JSON.stringify([options.args, options.envPairs]).includes('a'.repeat(43)));
+  options.file = '/usr/bin/env';
+  options.args = options.args.slice(4);
+  options.envPairs.push('NODE_OPTIONS=--import=/missing.mjs');
+  return spawn.call(this, options);
+}};
+cp.execFileSync = (file, args) => {{
+  assert.equal(file, '/usr/bin/systemd-run');
+  assert.equal(args.at(-1), '/usr/bin/false');
+  assert(args.includes('--setenv=LATEX_RENDERER_RECOVERY_RELEASE={release}'));
+  globalThis.queued = (globalThis.queued ?? 0) + 1;
+}};
+""")
+        boot.write_text(f"""
+import assert from 'node:assert/strict';
+import {{copyFileSync, renameSync, readFileSync}} from 'node:fs';
+import {{runServerSetupChild}} from '{scripts}/server-setup-child.mjs';
+import {{queueSetupRecoveryActivation}} from '{scripts}/setup-recovery-activation.mjs';
+for (const kind of ['ingress', 'authentication'])
+  queueSetupRecoveryActivation(kind, undefined, '{release}');
+assert.equal(globalThis.queued, 2);
+const invitationCode = 'a'.repeat(43);
+const run = (action, input = '') => runServerSetupChild('/usr/sbin/runuser',
+  ['-u', 'latex-renderer', '--', '/usr/local/bin/node', '{cli}', 'client', action, '--config', '{config}'],
+  input, {{ timeoutMs: 5000, maxOutputBytes: 1024 }});
+assert(JSON.parse(await run('init')).initialized);
+assert(JSON.parse(await run('set-invitation', JSON.stringify({{invitationCode}}))).saved);
+assert.equal(JSON.parse(readFileSync('{state}/invitation.json')).invitationCode, invitationCode);
+assert.equal(await run('keyless-check'), '');
+renameSync('{binary}', '{binary}.old');
+copyFileSync('{binary}.old', '{binary}');
+await assert.rejects(run('keyless-check'), /Prepared setup child failed/);
+renameSync('{binary}.old', '{binary}');
+const dependency = '{cli.parent}/client-state.mjs';
+copyFileSync(dependency, dependency + '.new');
+renameSync(dependency + '.new', dependency);
+await assert.rejects(run('init'), /Prepared setup child failed/);
+copyFileSync('{cli}', '{cli}.new');
+renameSync('{cli}.new', '{cli}');
+await assert.rejects(run('init'), /identity changed before startup/);
+""")
+
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env, before=stub)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        launch.side_effect = check_snapshot
+        runtime.main(["host-boot", "finish"])
+
+    def test_image_shell_sources_and_docker_inputs_are_bound_to_recovery(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        scripts = release / "deploy/scripts"
+        for name in ("is-main-module", "image-manager-recovery", "runtime-image-identity", "release-version"):
+            self.write(scripts / (name + ".mjs"), (SCRIPTS / (name + ".mjs")).read_text())
+        names = ["build-language-runtime.sh", "generate-texlive-profile.sh", "resolve-texlive-snapshot.sh",
+                 "smoke-test-renderer-basic.sh", "smoke-test-renderer-engines.sh"]
+        for name in [*names, "smoke-container.sh"]:
+            self.write(scripts / name, (SCRIPTS / name).read_text())
+        for source in (SCRIPTS.parents[1] / "renderer").iterdir():
+            if source.is_file():
+                self.write(release / "renderer" / source.name, source.read_text())
+        boot.write_text(f"""
+import assert from 'node:assert/strict';
+import {{execFileSync}} from 'node:child_process';
+import {{copyFileSync, renameSync, writeFileSync}} from 'node:fs';
+import {{deploymentScript, shellArgs, stageRenderer}} from '{scripts}/image-manager-recovery.mjs';
+const names = {json.dumps(names)};
+for (const name of names) {{
+  const path = deploymentScript(name);
+  const args = shellArgs([path, 'one argument']);
+  assert.deepEqual(args.slice(2), [path, 'one argument']);
+  assert.throws(() => execFileSync('/bin/sh', ['-n', ...args]), /Denied/);
+  assert(!args[1].includes('exec node'));
+  console.log(JSON.stringify(args[1]));
+  if (name.startsWith('smoke-')) {{
+    assert(!args[1].includes('. "$repo_root/deploy/scripts/smoke-container.sh"'));
+    assert(args[1].includes('run_smoke_container()'));
+    assert(args[1].startsWith('node() {{ "{self.selected}" "$@"; }}'));
+  }}
+}}
+await stageRenderer('{release}', '{self.root}/base', true);
+await stageRenderer('{release}', '{self.root}/runtime', false);
+writeFileSync('{release}/renderer/compile.sh', 'exit 90');
+await assert.rejects(stageRenderer('{release}', '{self.root}/changed', false), /module changed/);
+process.env.TEXLIVE_CI_MIRROR_HOST = 'unexpected';
+assert.throws(() => shellArgs([deploymentScript(names[2])]), /CI snapshot/);
+delete process.env.TEXLIVE_CI_MIRROR_HOST;
+const helper = deploymentScript('smoke-container.sh');
+renameSync(helper, helper + '.old');
+copyFileSync(helper + '.old', helper);
+for (const name of names.slice(3))
+  assert.throws(() => shellArgs([deploymentScript(name)]), /identity changed.*smoke-container/);
+for (const name of names) {{
+  const path = deploymentScript(name);
+  writeFileSync(path, 'exit 91');
+  assert.throws(() => shellArgs([path]), /module changed/);
+}}
+assert.throws(() => shellArgs(['{self.root}/not-registered.sh']), /Unverified recovery entry/);
+""")
+
+        def check_snapshot(_, argv, env):
             result = self.run_snapshot(argv, env)
             self.assertEqual(result.returncode, 0, result.stderr)
+
+            sources = [json.loads(line) for line in result.stdout.splitlines()]
+            self.assertEqual(len(sources), len(names))
+            for source in sources:
+                subprocess.run(["/bin/sh", "-n", "-c", source], check=True)
+                if source.startswith("node()"):
+                    path = subprocess.check_output(["/bin/sh", "-c", source.splitlines()[0] + "\nnode -p process.execPath"],
+                                                   text=True, env={"PATH": "/missing"})
+                    self.assertEqual(path.strip(), str(self.selected))
+
+        launch.side_effect = check_snapshot
+        runtime.main(["host-boot", "auth"])
+
+    def test_recovery_quota_source_and_checked_advisory_executable(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        scripts = release / "deploy/scripts"
+        for name in ("scoped-renderer-storage.mjs", "command-output.mjs"):
+            self.write(scripts / name, (SCRIPTS / name).read_text())
+        quota = self.write(scripts / "renderer-project-quota.py", f"""
+import json, os, sys
+assert sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode
+info = os.stat('{self.root}')
+print(json.dumps(dict(device=str(info.st_dev), inode=str(info.st_ino), project='12',
+                      enforced=True, hardBytes=456, hardInodes=12)))
+""")
+        self.write(scripts / "github-cli.mjs", """
+import { open } from 'node:fs/promises';
+export let closed = false;
+export async function openGitHubCli(command) {
+  if (command !== '/usr/local/bin/gh' || closed) throw new Error('unverified');
+  const handle = await open('/usr/bin/printf', 'r');
+  return { fd: handle.fd, close() { closed = true; return handle.close(); } };
+}
+""")
+        boot.write_text(f"""
+import assert from 'node:assert/strict';
+import {{writeFileSync}} from 'node:fs';
+import {{readProjectHardLimits}} from '{scripts}/scoped-renderer-storage.mjs';
+import {{runCapture}} from '{scripts}/command-output.mjs';
+import {{closed}} from '{scripts}/github-cli.mjs';
+const limits = () => readProjectHardLimits('{self.root}', 12);
+assert.deepEqual(limits(), {{bytes:456n, files:12n}});
+writeFileSync('{quota}', 'raise RuntimeError()');
+assert.throws(limits, error => error.cause.message.includes('changed before startup'));
+assert.equal(await runCapture('/usr/local/bin/gh', ['%s', 'verified']), 'verified');
+assert(closed);
+await assert.rejects(runCapture('/usr/local/bin/gh', []), /unverified/);
+""")
+
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        launch.side_effect = check_snapshot
+        runtime.main(["host-boot", "auth"])
+
+    def test_provision_and_refresh_enforce_policy_without_a_release_manifest(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        common = """
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+const guarded = globalThis[Symbol.for('latex-renderer.runRecovery')];
+assert(guarded);
+assert.throws(() => spawnSync('/usr/local/bin/node', ['--version']), /Denied/);
+assert.equal(spawnSync('/usr/bin/id', ['-u']).status, 0);
+"""
+        boot.write_text(common + "assert.equal(guarded.probeVersion, undefined);")
+        candidate = self.root / "host-runtime/.runtime-stage-abcdef"
+        (candidate / "bin").mkdir(parents=True)
+        node = candidate / "bin/node"
+        os.link(self.selected, node)
+        corepack = self.write(candidate / "corepack/dist/corepack.js", """
+const assert = require('node:assert/strict');
+assert.throws(() => require('node:child_process').spawnSync('/usr/bin/id'), /Denied/);
+assert.equal(process.argv[2], '--version');
+console.log(require('./version.cjs'));
+""")
+        self.write(corepack.parent / "version.cjs", "module.exports = '0.34.6';")
+        self.write(release / "deploy/scripts/refresh-host-runtime.mjs", common + f"""
+const node = '{node}';
+const corepack = '{corepack}';
+assert.throws(() => guarded.probeVersion('/usr/local/bin/node', ['--version']), /Denied/);
+assert.throws(() => guarded.probeVersion(node, [corepack, 'install']), /Denied/);
+for (const [args, expected] of [[['--version'], process.version], [[corepack, '--version'], '0.34.6']]) {{
+  const result = guarded.probeVersion(node, args);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), expected);
+}}
+""")
+        # Model the sealed candidate's ownership in JS as in HostFixture.
+        owner = self.write("candidate-owner.mjs", f"""
+import fs from 'node:fs';
+import {{syncBuiltinESMExports}} from 'node:module';
+const fstat = fs.fstatSync;
+fs.fstatSync = (fd, options) => {{
+  const info = fstat(fd, options);
+  if (fs.readlinkSync('/proc/self/fd/' + fd) === '{node}') info.uid = 0;
+  return info;
+}};
+syncBuiltinESMExports();
+""")
+
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env, before=owner)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        launch.side_effect = check_snapshot
+        runtime.main(["host-boot", "provision"])
+        runtime.main(["runtime-refresh"])
+        self.assertEqual(launch.call_count, 2)
+
+    def test_guarded_restore_rejects_unselected_node_paths(self):
+        source = "id() { echo 0; }\n" + (SCRIPTS / "restore-managed-runtime.sh").read_text()
+        for path in ("", "/usr/local/bin/node", "/proc/123/exe", "/opt/latex-renderer/host-runtime/active/bin/node",
+                     "/opt/latex-renderer/host-runtime/node-24/../active/bin/node"):
+            result = subprocess.run(["/bin/sh", "-c", source, "--import=data:text/javascript;base64,abc#recovery",
+                                     path, "--check-initial-image"], env={"TMPDIR": str(self.root / "restore")})
+            self.assertEqual(result.returncode, 64)
+            self.assertFalse((self.root / "restore").exists())
+
+    def test_guarded_exec_inventory(self):
+        # Include dynamic entry points as well as transitive local imports.
+        pending = [SCRIPTS / (name + ".mjs") for name in (
+            "host-mutation-boot", "configure-authentication", "server-setup-recovery", "server-setup-initial-host",
+            "setup-runtime-recovery", "image-manager", "prepare-renderer-output", "updater-transport",
+            "server-setup-owner", "refresh-host-runtime",
+        )] + [SCRIPTS.parent / "lan-https/cli.mjs"]
+        seen, calls = set(), {}
+        while pending:
+            path = pending.pop().resolve()
+            if path in seen:
+                continue
+            seen.add(path)
+            code = path.read_text()
+            for name in re.findall(r"""(?:from\s*|import\s*\(\s*)["'](\.[^"']+\.mjs)["']""", code):
+                pending.append(path.parent / name)
+            if "child_process" in code or "process.execve" in code:
+                calls[path.stem] = len(re.findall(
+                    r"\b(?:execFileSync|spawnSync|execSync|spawn|execFile|fork|process.execve)\s*\(", code))
+        # Modules with zero direct calls pass the imported function to a helper.
+        # Some imported modules also contain CLI-only code, still denied at runtime.
+        self.assertEqual(calls, {
+            "cli": 2, "client-state": 1, "signer-process": 1, "refresh-host-runtime": 1,
+            "host-runtime-generation": 1, "http-services": 2, "on-demand-engine": 1,
+            "mutation-lock": 3, "http-idle-server": 1, "updater-transport": 2,
+            "prepare-renderer-output": 2, "scoped-renderer-storage": 1, "image-manager": 1,
+            "worker-health": 1, "runtime-image-identity": 2, "github-cli": 1, "ghcr-base-publication": 1,
+            "command-output": 1, "setup-runtime-recovery": 1, "server-setup-initial-host": 0,
+            "configure-authentication": 2, "setup-recovery-activation": 0, "server-ingress": 1,
+            "validate-production-profile": 1, "application-database-file": 1, "server-setup-child": 1,
+            "server-setup-prepare": 1, "host-mutation-boot": 3,
+        })
+        self.assertNotIn("wait-update-manager-socket.sh", (SCRIPTS / "refresh-host-runtime.mjs").read_text())
+
+    def test_checked_shell_inventory(self):
+        dispatch = {"wait-rootless-docker.sh", "configure-renderer-storage-acl.sh", "restore-managed-runtime.sh"}
+        manager = {"build-language-runtime.sh", "generate-texlive-profile.sh", "resolve-texlive-snapshot.sh",
+                   "smoke-test-renderer-basic.sh", "smoke-test-renderer-engines.sh"}
+        self.assertEqual(set(re.findall(r'deploymentScript\("([^"]+)"\)', (SCRIPTS / "image-manager.mjs").read_text())),
+                         manager)
+        for group, expected in (("function runRecovery(", dispatch), ("runRecovery.shellArgs =", manager)):
+            body = runtime.RECOVERY_DISPATCH.split(group)[1].split(".some(name =>")[0]
+            self.assertEqual(set(re.findall(r"'([\w-]+\.sh)'", body)), expected)
+        # F6: these two data inputs remain path reads, not executable inputs.
+        data = set()
+        for name in dispatch | manager | {"smoke-container.sh"}:
+            source = (SCRIPTS / name).read_text()
+            subprocess.run(["/bin/sh", "-n", "-c", source], check=True)
+            if name == "resolve-texlive-snapshot.sh":
+                # The dispatcher removes this exact CI branch before sh -c.
+                source = source.replace('  resolver_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\n'
+                                        '  exec node "$resolver_dir/resolve-texlive-ci-snapshot.mjs" "$requested"', "")
+            if name.startswith("smoke-test-"):
+                include = '. "$repo_root/deploy/scripts/smoke-container.sh"'
+                self.assertEqual(source.count(include), 1)
+                source = source.replace(include, "")
+                data.update(re.findall(r'\$repo_root/([^"]+)', source))
+            for line in source.splitlines():
+                line = line.strip()
+                if line.startswith("#"):
+                    continue
+                self.assertNotRegex(line, r"(?:^|[\s;|&()])(?:\.|source)(?=\s|$)", name)
+                if name == "configure-renderer-storage-acl.sh" and line.startswith('find "$storage_root" '):
+                    self.assertIn(" -exec setfacl -m ", line)
+                    line = line.replace(" -exec setfacl -m ", " ", 1)
+                self.assertNotRegex(line, r'\bexec\s+|(?:^|[\s;|&()])(?:[^ ]*/)?python[0-9.]*\s', name)
+                if "$repo_root" in line:
+                    self.assertTrue(line.startswith((
+                        'IMAGE_MANAGER_REPO_ROOT="$repo_root" ', '"$repo_root/deploy/scripts/image-manager.mjs" "$@"',
+                        'renderer_source=${RENDERER_RUNTIME_SOURCE:-$repo_root/renderer}',
+                        'cp -R "$repo_root/tests/fixtures/runtime-basic/." "$input/"',
+                        '--security-opt "seccomp=$repo_root/deploy/security/seccomp.json"',
+                    )), line)
+                if "$0" in line:
+                    self.assertTrue(line.startswith(("repo_root=$(CDPATH=", 'case "$0" in',
+                                                     "'--import=data:text/javascript;base64,'")), line)
+                if re.search(r'(?:^|[\s;|&()])(?:[^ ]*/)?node\s', line):
+                    self.assertTrue(name.startswith("smoke-test-") and line.startswith("node --input-type=module - ")
+                                    and line.endswith("<<'NODE'"), line)
+                if '"$node"' in line:
+                    self.assertTrue(line in ('case "$node" in', '"$node" --input-type=module - "$renderer_env" <<\'NODE\'')
+                                    or '"$node" ${preload:+"$preload"}' in line, line)
+        self.assertEqual(data, {"deploy/security/seccomp.json", "tests/fixtures/runtime-basic/."})
+
+    def test_restore_setting_inventory(self):
+        manager = (SCRIPTS / "image-manager.mjs").read_text()
+        settings = set(re.findall(r'process\.env(?:\.|,\s*")([A-Z_0-9]+)', manager))
+        policy = (SCRIPTS / "image-cleanup-policy.mjs").read_text()
+        environment = (SCRIPTS / "environment.mjs").read_text()
+        policy += environment.split("export function runtimeMode(")[1].split("export function httpIdle")[0]
+        policy += environment.split("export function managerIdleConfiguration(")[1]
+        settings.update(re.findall(r'environment(?:\.|,\s*")([A-Z_0-9]+)', policy))
+        for name in ("restore-managed-runtime", "resolve-texlive-snapshot", "generate-texlive-profile",
+                     "build-language-runtime", "smoke-test-renderer-basic", "smoke-test-renderer-engines",
+                     "smoke-container"):
+            settings.update(re.findall(r'\$\{([A-Z][A-Z_0-9]*)', (SCRIPTS / (name + ".sh")).read_text()))
+        # Service/restore-owned paths and switches, CI and generated build values
+        # cannot be supplied by renderer.env. Proxies and RENDERER_IMAGE are parsed separately.
+        fixed = {
+            "IMAGE_MANAGER_HOST", "IMAGE_MANAGER_PORT", "IMAGE_MANAGER_TOKEN_FILE", "RENDERER_ENV_FILE",
+            "IMAGE_MANAGER_REPO_ROOT", "IMAGE_MANAGER_STATE_ROOT", "IMAGE_MANAGER_STATE_FILE", "TMPDIR",
+            "RENDERER_ENVIRONMENT_ROOT", "RENDERER_WORKER_USER", "LATEX_RENDERER_RESTORE_LOCK_HELD",
+            "DOCKER_CONFIG", "NOTIFY_SOCKET", "GITHUB_OUTPUT", "TEXLIVE_CI_MIRROR_HOST",
+            "RENDERER_RUNTIME_SOURCE", "RUNTIME_EXPECTED_BASE_ID", "RUNTIME_BUILD_METADATA_FILE",
+            "RUNTIME_BUILDX_BUILDER", "RUNTIME_NO_CACHE", "BASE_IMAGE", "TEXLIVE_LANGUAGES", "TEXLIVE_REPOSITORY",
+            "CI_RENDERER_IO_BENCHMARK", "RENDERER_SMOKE_GEOMETRY",
+        }
+        loader = (SCRIPTS / "image-manager-recovery.mjs").read_text().split("for (const key of [")[1].split("]")[0]
+        self.assertEqual(set(re.findall(r'"([A-Z_0-9]+)"', loader)), settings - fixed)
+
+    def test_empty_verified_manifest_refused(self):
+        with self.assertRaisesRegex(ValueError, "Empty verified module manifest"):
+            with runtime.snapshot_option([runtime.CheckedTree(None, {}, {})], False):
+                self.fail("empty snapshot reached exec")
+
+    def test_recovery_policy_sync_async_and_execve(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        scripts = release / "deploy/scripts"
+        for name in ("server-setup-child", "setup-runtime-recovery", "is-main-module", "on-demand-engine",
+                     "runtime-mode", "environment"):
+            self.write(scripts / (name + ".mjs"), (SCRIPTS / (name + ".mjs")).read_text())
+        self.write(scripts / "build-language-runtime.sh", "printf checked")
+        self.write(scripts / "generate-texlive-profile.sh", "true; . /missing")
+        self.write(scripts / "resolve-texlive-snapshot.sh", "source /missing")
+        self.write(scripts / "other.sh", "exit 0")
+        self.write(scripts / "restore-managed-runtime.sh", """
+case "$0" in '--import=data:text/javascript;base64,'*'#recovery') ;; *) exit 1 ;; esac
+[ "$1" = "$EXPECTED" ] && [ "$2" = --check-initial-image ]
+""")
+        self.write(scripts / "child.mjs", """
+import assert from 'node:assert/strict';
+for (const key of ['NODE_OPTIONS', 'NODE_PATH', 'LD_PRELOAD', 'LD_LIBRARY_PATH', 'GCONV_PATH', 'MALLOC_TRACE'])
+  assert.equal(process.env[key], undefined);
+assert.equal(process.env.NODE_USE_SYSTEM_CA, '1');
+""")
+        # Exercise the real ingress argument builder without touching systemd.
+        host = (SCRIPTS / "server-setup-initial-host.mjs").read_text()
+        builder = host[host.index("export function serverSetupIngressCheckArgs"):host.index("function lanConfiguration")]
+        self.write(scripts / "nginx.mjs", builder)
+        stub = self.write("system-tools.mjs", """
+import cp from 'node:child_process';
+const run = cp.execFileSync;
+cp.execFileSync = (file, args, options) => {
+  if (file === '/usr/sbin/runuser' || file === '/usr/bin/systemd-run') return 'accepted';
+  return run(file, args, options);
+};
+""")
+        boot.write_text(f"""
+import assert from 'node:assert/strict';
+import {{createRequire}} from 'node:module';
+import {{execFileSync, spawnSync, execSync, execFile, spawn, fork, exec}} from 'node:child_process';
+import {{once}} from 'node:events';
+import {{runSetupRecoveryCommand}} from '{scripts}/setup-runtime-recovery.mjs';
+import {{runServerSetupChild}} from '{scripts}/server-setup-child.mjs';
+const guarded = globalThis[Symbol.for('latex-renderer.runRecovery')];
+const denied = fn => assert.throws(fn, /Denied recovery/);
+import {{serverSetupIngressCheckArgs}} from '{scripts}/nginx.mjs';
+const nginx = serverSetupIngressCheckArgs('/etc/latex-renderer/ingress-nginx.conf');
+assert.equal(runSetupRecoveryCommand('/usr/bin/systemd-run', nginx, {{}}), 'accepted');
+denied(() => execFileSync('/usr/bin/systemd-run', nginx.toSpliced(-4, 0, '--property=ExecStart=/usr/bin/id')));
+denied(() => execFileSync('/usr/bin/systemd-run', nginx.with(-4, '/usr/bin/id')));
+const worker = ['-u', 'latex-render-worker', '--', '/usr/bin/env', '-i', 'HOME=/var/lib/latex-render-worker'];
+assert.equal(execFileSync('/usr/sbin/runuser', [...worker, '/usr/bin/docker', 'info']), 'accepted');
+const engine = [...worker, '/usr/bin/systemctl', '--user', 'start', 'docker.service'];
+denied(() => execFileSync('/usr/sbin/runuser', engine));
+assert.equal(guarded.spawnAsUser(engine, {{}}), 'accepted');
+denied(() => guarded.spawnAsUser(engine.with(-1, 'other.service'), {{}}));
+for (const api of [createRequire(import.meta.url)('child_process'),
+                   {{execFileSync, spawnSync, execSync, execFile, spawn, fork, exec}}]) {{
+  assert.equal(api.spawnSync('/usr/bin/id', ['-u']).status, 0);
+  assert.equal(Number(api.execFileSync('/usr/bin/id', ['-u'])), process.getuid());
+  for (const launch of [api.execFileSync, api.spawnSync, api.spawn, api.execFile]) {{
+    for (const [file, ...args] of [
+      ['id'], ['/usr/bin/true'], ['/usr/local/bin/node'], ['/proc/self/exe'], ['/proc/self/fd/3'],
+      ['/bin/sh', '/missing'], ['/bin/sh', '-c', 'true'], ['/usr/bin/python3', '-c', 'pass'],
+      ['/usr/bin/id', '/opt/latex-renderer/current/entry'], ['/usr/bin/id', '--x=/opt/latex-renderer/updater/test'],
+      ['/usr/bin/id', '/usr/local/bin/node'], ['/usr/bin/id', '/proc/123/exe'],
+      ['/usr/sbin/runuser', '-u', 'latex-render-worker', '--', '/usr/bin/id', '/usr/bin/docker'],
+      ['/usr/bin/systemd-run', '--pipe', '/usr/bin/id'], ['/usr/bin/flock', '3', '/bin/sh', '/missing'],
+    ]) denied(() => launch(file, args));
+    denied(() => launch('/usr/bin/id', [], {{shell:true}}));
+  }}
+  denied(() => api.execSync('true'));
+  denied(() => api.exec('true'));
+  denied(() => api.fork('{scripts}/child.mjs'));
+}}
+assert.equal((await once(spawn('/usr/bin/id', ['-u']), 'close'))[0], 0);
+denied(() => process.execve('/usr/bin/true', ['/usr/bin/true'], {{}}));
+denied(() => runSetupRecoveryCommand('/usr/bin/env', [], {{}}));
+await assert.rejects(runServerSetupChild('/usr/bin/env', [], '', {{timeoutMs:1000}}), /Denied/);
+denied(() => guarded(['{scripts}/other.sh'], {{}}, '/bin/sh'));
+for (const name of ['resolve-texlive-snapshot', 'generate-texlive-profile'])
+  assert.throws(() => guarded.shellArgs(['{scripts}/' + name + '.sh']), /shell include/);
+const args = guarded.shellArgs(['{scripts}/build-language-runtime.sh']);
+assert.equal(execFileSync('/bin/sh', args).toString(), 'checked');
+denied(() => execFileSync('/bin/sh', ['-c', 'echo unchecked', args[2]]));
+guarded(['{scripts}/restore-managed-runtime.sh', '--check-initial-image'], {{
+  env: {{EXPECTED:process.execPath}},
+}}, '/bin/sh');
+guarded(['{scripts}/child.mjs'], {{env: {{
+  NODE_USE_SYSTEM_CA:'1', NODE_OPTIONS:'--import=/missing', NODE_PATH:'/private',
+  LD_PRELOAD:'/missing', LD_LIBRARY_PATH:'/private', GCONV_PATH:'/private', MALLOC_TRACE:'/private',
+}}}});
+""")
+
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env, before=stub)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.selected.rename(str(self.selected) + ".old")
+            shutil.copyfile(os.environ["FIXTURE_NODE"], self.selected)
+            self.selected.chmod(0o755)
+            result = self.run_snapshot(argv, env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Selected Node generation changed", result.stderr)
 
         launch.side_effect = check_snapshot
         runtime.main(["host-boot", "auth"])

@@ -261,7 +261,7 @@ export async function provisionHostMutationBoot({
 
 // The guarded preload supplies the same module manifest to direct children.
 // Legacy boot launchers continue to use the existing Node invocation.
-export const recoveryProtocol = 1;
+export const recoveryProtocol = 2;
 const guardedRecovery = globalThis[Symbol.for("latex-renderer.runRecovery")];
 const runRecovery = guardedRecovery ??
   ((args, options) => execFileSync(process.execPath, args, options));

@@ -243,8 +243,12 @@ export function readProjectHardLimits(pool, project) {
     throw new Error("The renderer output project mount is read-only or unavailable");
   let quota;
   try {
+    const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
+    const reader = guarded
+      ? ["-I", "-B", "-S", "-c", guarded.source(quotaReader).toString()]
+      : ["-I", quotaReader];
     quota = JSON.parse(command("/usr/bin/python3", [
-      "-I", quotaReader, ...(process.getuid() === 0 ? ["read", path] : ["client"]),
+      ...reader, ...(process.getuid() === 0 ? ["read", path] : ["client"]),
     ]));
   } catch (error) {
     throw new Error("The renderer output project hard limits could not be read", { cause: error });

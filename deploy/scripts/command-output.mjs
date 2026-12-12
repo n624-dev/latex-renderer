@@ -12,11 +12,16 @@ export async function runCapture(command, args, options = {}) {
   if (!/^\/(?:usr\/)?(?:local\/)?s?bin\/[A-Za-z0-9._-]+$/.test(command) || options.shell)
     throw new Error("Command capture requires an absolute executable path and no shell");
   const { maxOutputBytes = 32 * 1024 * 1024, timeoutMs, onStdout, cwd, env, uid, gid, signal } = options;
+  // Recovery advisory verification must execute the exact checked package.
+  const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
+  const gh = command === "/usr/local/bin/gh" && guarded
+    ? await guarded.openGitHubCli()
+    : undefined;
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+    const child = spawn(gh ? "/proc/self/fd/3" : command, args, {
       cwd, env, uid, gid, signal,
       shell: false,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["ignore", "pipe", "pipe", ...(gh ? [gh.fd] : [])],
     });
     let stdout = "";
     let stderr = "";
@@ -65,5 +70,5 @@ export async function runCapture(command, args, options = {}) {
       if (code === 0) resolve(stdout);
       else reject(new Error(`${command} exited ${code}: ${stderr.trim()}`));
     });
-  });
+  }).finally(() => gh?.close());
 }

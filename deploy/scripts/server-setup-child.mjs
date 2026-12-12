@@ -41,7 +41,8 @@ export async function runServerSetupChild(
   const bytes = Buffer.from(input);
   try {
     return await new Promise((resolve, reject) => {
-      const child = spawn(command, args, {
+      const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
+      const options = {
         detached: true,
         env: {
           PATH: "/usr/local/bin:/usr/bin:/bin",
@@ -49,7 +50,10 @@ export async function runServerSetupChild(
           ...environment,
         },
         stdio: ["pipe", maxOutputBytes ? "pipe" : "ignore", "ignore"],
-      });
+      };
+      const child = guarded && command === "/usr/sbin/runuser"
+        ? guarded.spawnAsUser(args, options)
+        : guarded ? guarded.spawnSystem(command, args, options) : spawn(command, args, options);
       const chunks = [];
       let length = 0,
         failure = null,

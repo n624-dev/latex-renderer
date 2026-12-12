@@ -14,6 +14,8 @@ export function queueSetupRecoveryActivation(
     throw new Error("Expected the selected release for setup recovery");
   // The guard is a Requires/After dependency of consumers. A blocking start
   // here would wait for the guard that is still running this very command.
+  const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
+  if (guarded) return guarded.queueFinish(source);
   run(
     "/usr/bin/systemd-run",
     [

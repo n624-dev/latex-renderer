@@ -1,7 +1,8 @@
 import { mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { waitForUpdateManagerSocket } from "../deploy/scripts/refresh-host-runtime.mjs";
 import { isHostRuntimeGeneration, replaceHostRuntimeLink, stageHostRuntime } from "../deploy/scripts/host-runtime-generation.mjs";
 
 it.skipIf(process.getuid === undefined)(
@@ -60,3 +61,32 @@ it.skipIf(process.getuid === undefined)(
     }
   },
 );
+
+it("checks the service before each socket poll and stops as soon as it is ready", async () => {
+  const systemctl = vi.fn();
+  const inspect = vi.fn()
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce({ isSocket: () => false })
+    .mockResolvedValueOnce({ isSocket: () => true });
+  const sleep = vi.fn(async () => {});
+  await waitForUpdateManagerSocket({ systemctl, inspect, sleep });
+  expect(systemctl).toHaveBeenCalledTimes(3);
+  expect(systemctl).toHaveBeenCalledWith("/usr/bin/systemctl", [
+    "is-active", "--quiet", "latex-renderer-update-manager.service",
+  ]);
+  expect(inspect).toHaveBeenCalledWith("/run/latex-renderer/update-manager.sock");
+  expect(sleep.mock.calls).toEqual([[1000], [1000]]);
+  systemctl.mockImplementation(() => { throw new Error("inactive"); });
+  await expect(waitForUpdateManagerSocket({ systemctl, inspect, sleep })).rejects.toThrow("service stopped");
+  expect(inspect).toHaveBeenCalledTimes(3);
+});
+
+it("limits Update Manager readiness to 30 attempts with no final sleep", async () => {
+  const systemctl = vi.fn();
+  const sleep = vi.fn(async () => {});
+  await expect(waitForUpdateManagerSocket({
+    systemctl, sleep, inspect: () => Promise.resolve(undefined),
+  })).rejects.toThrow("after 30 attempts");
+  expect(systemctl).toHaveBeenCalledTimes(30);
+  expect(sleep).toHaveBeenCalledTimes(29);
+});

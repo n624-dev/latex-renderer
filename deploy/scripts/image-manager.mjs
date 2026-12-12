@@ -9,6 +9,7 @@ import {
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
 import { baseDigestIdentities, baseRepository, periodPinStore, registryClient } from "./ghcr-base-publication.mjs";
 import { readLocalBaseMetadata, resolveBaseIdentity } from "./base-native-identity.mjs";
+import { deploymentScript, loadRestoreSettings, shellArgs, stageRenderer } from "./image-manager-recovery.mjs";
 import { runCapture } from "./command-output.mjs";
 import { currentPeriodTags } from "./ghcr-period-tags.mjs";
 import {
@@ -44,7 +45,6 @@ import { constants as fsConstants } from "node:fs";
 import {
   chmod,
   chown,
-  cp,
   link,
   lstat,
   mkdir,
@@ -59,7 +59,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath, URL } from "node:url";
+import { URL } from "node:url";
 import { parseEnv } from "node:util";
 import {
   rendererRuntimeFingerprint,
@@ -79,6 +79,9 @@ import {
   boundedIntegerEnvironment,
   validPortEnvironment,
 } from "./environment.mjs";
+
+if (["--restore-runtime", "--confirm-initial-runtime"].includes(process.argv[2]))
+  await loadRestoreSettings();
 
 const host = process.env.IMAGE_MANAGER_HOST ?? "127.0.0.1";
 const idleConfiguration = managerIdleConfiguration();
@@ -356,10 +359,6 @@ function requireAbsolutePath(path) {
   return path;
 }
 
-function deploymentScript(name) {
-  return fileURLToPath(new URL(`./${name}`, import.meta.url));
-}
-
 function requireImageReference(reference) {
   // One anchored allowlist test guards the returned value. A value starting
   // with "sha256:" must be a complete image ID, never a repository name.
@@ -568,7 +567,7 @@ function fetchWithTimeout(url, init = {}) {
 
 async function runLogged(op, command, args, options = {}) {
   await appendLog(op, `$ ${command} ${args.join(" ")}\n`);
-  const child = spawn(command, args, {
+  const child = spawn(command, command === "/bin/sh" ? shellArgs(args) : args, {
     env: options.env ?? { ...process.env, PATH: "/usr/local/bin:/usr/bin:/bin" },
     shell: false,
     stdio: ["ignore", "pipe", "pipe"],
@@ -1065,7 +1064,7 @@ async function resolveSnapshot(requested, op) {
     requireSnapshotRepository(process.env.TEXLIVE_ARCHIVE_ROOT);
   const output = await runCapture(
     "/bin/sh",
-    [deploymentScript("resolve-texlive-snapshot.sh"), requested],
+    shellArgs([deploymentScript("resolve-texlive-snapshot.sh"), requested]),
     { env: { ...process.env, PATH: "/usr/local/bin:/usr/bin:/bin" } },
   );
   if (op) await appendLog(op, output);
@@ -1164,7 +1163,7 @@ async function rebuildDatedBase(op, date) {
   const work = await mkdtemp(join(stateRoot, `base-${date}-`));
   const context = join(work, "renderer");
   try {
-    await cp(join(repoRoot, "renderer"), context, { recursive: true });
+    await stageRenderer(repoRoot, context, true);
     await runLogged(op, "/bin/sh", [
       deploymentScript("generate-texlive-profile.sh"),
       snapshot.repository,
@@ -1346,6 +1345,10 @@ async function buildRuntime(op, base, languages, expected, requireBuildProof) {
   const tag = `latex-renderer:${expected.tag}`;
   return withPrivilegedDocker(async (trustedEnv) => {
     const metadataFile = join(trustedEnv.DOCKER_CONFIG, "build-metadata.json");
+    if (globalThis[Symbol.for("latex-renderer.runRecovery")]) {
+      trustedEnv.RENDERER_RUNTIME_SOURCE = join(trustedEnv.DOCKER_CONFIG, "renderer");
+      await stageRenderer(repoRoot, trustedEnv.RENDERER_RUNTIME_SOURCE, false);
+    }
     const buildRef = requireBuildProof ? await verifyFixBase(op, base, trustedEnv) : base.buildRef;
     const originalBase = await inspectRuntimeImage(base.imageId, trustedEnv);
     await configureDockerBuildProxies(trustedEnv.DOCKER_CONFIG);

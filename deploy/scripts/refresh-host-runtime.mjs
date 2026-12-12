@@ -170,6 +170,22 @@ async function restartAndCheck(units) {
   await Promise.all(units.map(checkService));
 }
 
+export async function waitForUpdateManagerSocket({
+  systemctl = run, inspect = entry, sleep = delay,
+} = {}) {
+  const unit = "latex-renderer-update-manager.service";
+  for (let attempt = 1; attempt <= 30; attempt++) {
+    try {
+      systemctl("/usr/bin/systemctl", ["is-active", "--quiet", unit]);
+    } catch (cause) {
+      throw new Error("Update Manager service stopped before its socket became ready", { cause });
+    }
+    if ((await inspect("/run/latex-renderer/update-manager.sock"))?.isSocket()) return;
+    if (attempt < 30) await sleep(1000);
+  }
+  throw new Error("Update Manager socket did not become ready after 30 attempts");
+}
+
 async function checkService(unit) {
   const port = HTTP_SERVICE_PORTS[unit];
   if (port && unit !== "latex-renderer-standalone-gateway.service") {
@@ -189,9 +205,7 @@ async function checkService(unit) {
     }
   }
   if (unit === "latex-renderer-update-manager.service")
-    run("/bin/sh", [
-      "/opt/latex-renderer/current/deploy/scripts/wait-update-manager-socket.sh",
-    ]);
+    await waitForUpdateManagerSocket();
   run("/usr/bin/systemctl", ["is-active", unit]);
   const pid = run("/usr/bin/systemctl", [
     "show",
@@ -267,7 +281,9 @@ async function refresh(bootRecovery) {
     const { apt } = await serverToolchainStatus({
       nodePath: launchers[0][0],
       corepackPath: launchers[1][0],
-      nodeVersion: run(launchers[0][0], ["--version"]).slice(1),
+      nodeVersion: globalThis[Symbol.for("latex-renderer.runRecovery")]
+        ? process.versions.node
+        : run(launchers[0][0], ["--version"]).slice(1),
     });
     if (apt?.status !== "available" || renderBusy(databasePath)) return;
     await cleanGenerations([confirmed]);

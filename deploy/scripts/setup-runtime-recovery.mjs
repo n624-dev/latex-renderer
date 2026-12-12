@@ -68,6 +68,7 @@ export function runSetupRecoveryCommand(command, args, options) {
     if (command === "/bin/sh" ||
         (command === "/usr/bin/systemd-run" && args.includes("/usr/local/bin/node")))
       return guarded(args, options, command);
+    return guarded.execSystem(command, args, options);
   }
   return execFileSync(command, args, options);
 }
