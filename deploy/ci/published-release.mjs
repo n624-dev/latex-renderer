@@ -57,13 +57,56 @@ function transientTransport(error) {
   return false;
 }
 
-const httpDate =
-  /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+const months = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec";
+const imfFixdate = new RegExp(
+  `^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\\d{2}) (${months}) (\\d{4}) (\\d{2}):(\\d{2}):(\\d{2}) GMT$`,
+);
+const rfc850Date = new RegExp(
+  `^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\\d{2})-(${months})-(\\d{2}) (\\d{2}):(\\d{2}):(\\d{2}) GMT$`,
+);
+const asctimeDate = new RegExp(
+  `^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (${months}) ([ \\d]\\d) (\\d{2}):(\\d{2}):(\\d{2}) (\\d{4})$`,
+);
+const utc = (year, month, day, hour, minute, second) => {
+  const time = Date.UTC(
+    year,
+    months.split("|").indexOf(month),
+    day,
+    hour,
+    minute,
+    second,
+  );
+  const date = new Date(time);
+  // Reject calendar overflow such as 31 Feb instead of normalising it.
+  return date.getUTCDate() === day &&
+    date.getUTCHours() === hour &&
+    date.getUTCMinutes() === minute &&
+    date.getUTCSeconds() === second
+    ? time
+    : Number.NaN;
+};
+// RFC 9110 section 5.6.7: recipients accept IMF-fixdate and the obsolete
+// RFC 850 and asctime formats. A two-digit RFC 850 year more than 50 years in
+// the future means the most recent past year with the same last two digits.
+const parseHttpDate = (header, now) => {
+  let m;
+  if ((m = imfFixdate.exec(header)))
+    return utc(+m[3], m[2], +m[1], +m[4], +m[5], +m[6]);
+  if ((m = rfc850Date.exec(header))) {
+    const current = new Date(now).getUTCFullYear();
+    let year = current - (current % 100) + Number(m[3]);
+    if (year > current + 50) year -= 100;
+    return utc(year, m[2], +m[1], +m[4], +m[5], +m[6]);
+  }
+  if ((m = asctimeDate.exec(header)))
+    return utc(+m[6], m[1], +m[2].trim(), +m[3], +m[4], +m[5]);
+  return Number.NaN;
+};
 // RFC 9110 section 10.2.3: delta-seconds or an HTTP-date. Never logged.
 const retryAfterMs = (response, now) => {
   const header = response.headers.get("retry-after") ?? "";
   if (/^\d+$/.test(header)) return Number(header) * 1000;
-  const date = httpDate.test(header) ? Date.parse(header) : Number.NaN;
+  const date = parseHttpDate(header, now);
   return Number.isNaN(date) ? null : Math.max(0, date - now);
 };
 

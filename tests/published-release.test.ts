@@ -1,6 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -242,6 +249,28 @@ it("retries 429 and 5xx asset downloads, honouring retry-after, then verifies th
 });
 
 it.each([
+  ["IMF-fixdate", "Sat, 12 Dec 2026 00:00:05 GMT"],
+  ["RFC 850", "Saturday, 12-Dec-26 00:00:05 GMT"],
+  ["asctime", "Sat Dec 12 00:00:05 2026"],
+])("honours a retry-after %s HTTP-date", async (_format, header) => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 12));
+  try {
+    const stage = await newStage();
+    const sleep = sleepMock();
+    stubRelease([
+      failure(503, { "retry-after": header }),
+      () => new Response(Buffer.from("fixture")),
+    ]);
+    await expect(
+      downloadPublishedRelease("1.3.4-rc.5", stage, { sleep }),
+    ).rejects.toThrow("Release attestation missing");
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([5000]);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it.each([
   "UND_ERR_SOCKET",
   "UND_ERR_BODY_TIMEOUT",
   "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
@@ -471,7 +500,9 @@ it("cancels a stalled asset body and removes its private partial spool on abort"
   ).rejects.toMatchObject({ name: "AbortError" });
   try {
     await vi.waitFor(async () => {
-      const directory = (await readdir(stage)).find((name) => name !== assetName);
+      const directory = (await readdir(stage)).find(
+        (name) => name !== assetName,
+      );
       expect(directory).toBeDefined();
       const spool = join(stage, directory ?? "");
       expect((await stat(spool)).mode & 0o777).toBe(0o700);
@@ -667,7 +698,10 @@ it("does not retry a checksum mismatch in an exact-size response", async () => {
 
 it("does not retain the downloaded chunks while spooling an asset", async () => {
   const stage = await newStage();
-  const moduleUrl = new URL("../deploy/ci/published-release.mjs", import.meta.url);
+  const moduleUrl = new URL(
+    "../deploy/ci/published-release.mjs",
+    import.meta.url,
+  );
   const { stdout } = await promisify(execFile)(process.execPath, [
     "--expose-gc",
     "--input-type=module",
