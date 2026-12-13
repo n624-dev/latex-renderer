@@ -32,6 +32,7 @@ import {
 } from "../deploy/scripts/release-assembly.mjs";
 
 import { githubCliEnvironment } from "../deploy/scripts/github-cli.mjs";
+import { defined } from "./helpers/assert-defined.js";
 
 const roots: string[] = [];
 // Fixture identities must not become the application's active RC on a bump.
@@ -161,6 +162,11 @@ const copy = async (source: string, destination: string) => {
     dereference: false,
     verbatimSymlinks: true,
   });
+};
+// A copy stopped after creating a link, before the entry that link names.
+const interruptedLinkCopy = async (_source: string, destination: string) => {
+  await symlink("bin/run", join(destination, "native"));
+  throw new Error("interrupted");
 };
 const pending = async (root: string) =>
   (await readdir(root)).filter((x) => x.startsWith(".pending-"));
@@ -604,6 +610,119 @@ describe.skipIf(process.platform !== "linux")(
       expect(await readFile(join(f.source, "package.json"), "utf8")).toContain(
         fixtureVersion,
       );
+    });
+    it("recovers an interrupted copy that left a link before its destination", async () => {
+      const f = await fixture();
+      await expect(
+        publishRelease({ ...f, copy: interruptedLinkCopy }),
+      ).rejects.toThrow("interrupted");
+      const stage = defined((await pending(f.releasesRoot))[0]);
+      expect(await readlink(join(f.releasesRoot, stage, "native"))).toBe(
+        "bin/run",
+      );
+      await expect(
+        lstat(join(f.releasesRoot, stage, "bin")),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await publishRelease({ ...f, copy })).toEqual({
+        releaseId: f.releaseId,
+        reused: false,
+      });
+      expect(await pending(f.releasesRoot)).toEqual([]);
+      expect(
+        (await readdir(f.journalRoot)).filter((x) => x.endsWith(".json")),
+      ).toEqual([]);
+    });
+    it("publishes another release and finishes periodic cleanup after such an interruption", async () => {
+      const f = await fixture();
+      await expect(
+        publishRelease({ ...f, copy: interruptedLinkCopy }),
+      ).rejects.toThrow("interrupted");
+      const other = {
+        ...f,
+        releaseId: f.releaseId.replace("aaaaaaaaaaaa", "bbbbbbbbbbbb"),
+      };
+      expect(await publishRelease({ ...other, copy })).toEqual({
+        releaseId: other.releaseId,
+        reused: false,
+      });
+      const options = {
+        releasesRoot: f.releasesRoot,
+        journalRoot: f.journalRoot,
+      };
+      // A recent stage stays available as a retry candidate.
+      expect(await collectReleasePublications(options)).toBe(0);
+      expect(await pending(f.releasesRoot)).toHaveLength(1);
+      expect(
+        await collectReleasePublications({
+          ...options,
+          now: Date.now() + 25 * 3600_000,
+        }),
+      ).toBe(1);
+      expect(await readdir(f.releasesRoot)).toEqual([other.releaseId]);
+      expect(
+        (await readdir(f.journalRoot)).filter((x) => x.endsWith(".json")),
+      ).toEqual([]);
+    });
+    it("recovers an interrupted copy whose link leaves the stage by name but resolves inside it", async () => {
+      const f = await fixture();
+      await expect(
+        publishRelease({ ...f, copy: interruptedLinkCopy }),
+      ).rejects.toThrow("interrupted");
+      const stage = join(
+        f.releasesRoot,
+        defined((await pending(f.releasesRoot))[0]),
+      );
+      await mkdir(join(stage, "a", "b"), { recursive: true });
+      await writeFile(join(stage, "c"), "c");
+      await symlink("a/b", join(stage, "d"));
+      await symlink("d/../../c", join(stage, "e"));
+      expect(await publishRelease({ ...f, copy })).toEqual({
+        releaseId: f.releaseId,
+        reused: false,
+      });
+      expect(await pending(f.releasesRoot)).toEqual([]);
+    });
+    it("keeps an interrupted stage whose unresolved link names a destination outside it", async () => {
+      const f = await fixture();
+      await expect(
+        publishRelease({ ...f, copy: interruptedLinkCopy }),
+      ).rejects.toThrow("interrupted");
+      const stage = defined((await pending(f.releasesRoot))[0]);
+      await symlink("../../absent", join(f.releasesRoot, stage, "outside"));
+      await expect(publishRelease({ ...f, copy })).rejects.toThrow(
+        "External release symlink",
+      );
+      await expect(
+        collectReleasePublications({
+          releasesRoot: f.releasesRoot,
+          journalRoot: f.journalRoot,
+          now: Date.now() + 25 * 3600_000,
+        }),
+      ).rejects.toThrow("External release symlink");
+      expect(await pending(f.releasesRoot)).toEqual([stage]);
+    });
+    it("requires every link destination to exist in a completed copy and a published release", async () => {
+      const f = await fixture();
+      await expect(
+        publishRelease({
+          ...f,
+          copy: async (s, d) => {
+            await copy(s, d);
+            await rm(join(d, "bin"), { recursive: true });
+          },
+        }),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readdir(f.releasesRoot)).not.toContain(f.releaseId);
+      await publishRelease({ ...f, copy });
+      const target = join(f.releasesRoot, f.releaseId);
+      await verifyPublishedRelease(target, f.releaseId);
+      await symlink("absent", join(target, "unresolved"));
+      await expect(
+        verifyPublishedRelease(target, f.releaseId),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(publishRelease({ ...f, copy })).rejects.toMatchObject({
+        code: "ENOENT",
+      });
     });
     it("detects a bad copy before the final name becomes visible", async () => {
       const f = await fixture();
