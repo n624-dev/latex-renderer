@@ -1,7 +1,7 @@
 #!/bin/sh
 
 # Sourced by smoke fixtures. Docker-managed output avoids assumptions about
-# host/container UID mappings (rootful, rootless, and userns-remap).
+# host/container UID mappings in rootful, rootless, and userns-remap modes.
 run_smoke_container() (
   set -eu
   smoke_image=$1

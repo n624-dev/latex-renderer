@@ -964,16 +964,18 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
         for group, expected in (("function runRecovery(", dispatch), ("runRecovery.shellArgs =", manager)):
             body = runtime.RECOVERY_DISPATCH.split(group)[1].split(".some(name =>")[0]
             self.assertEqual(set(re.findall(r"'([\w-]+\.sh)'", body)), expected)
-        sourcing = r"(?:^|[\s;|&()`])(?:\.|source)(?=[\s;|&()<>`]|$)"
+        sourcing = re.compile(r"(?:(?:^|[;|&(){`#])\s*|\b(?:then|do|else)\s+)(?:\.|source)(?=[\s;|&()<>`]|$)", re.M)
 
-        def shell_code(source):
-            code = re.sub(r"(?m)^[ \t]*#.*$", "", source).replace("\\\n", "")
-            return re.sub(r"""['"\\]""", "", code)
+        def sources_file(source):
+            return any(sourcing.search(re.sub(r"""['"\\]""", "", text))
+                       for text in (source, source.replace("\\\n", "")))
 
-        self.assertRegex(shell_code('# comment \\\n"." /dev/null'), sourcing)
-        for prefix in ("", "true;", "true&&", "true|"):
+        self.assertTrue(sources_file('# comment \\\n"." /dev/null'))
+        self.assertTrue(sources_file("echo x\\\n#; . /dev/null"))
+        self.assertTrue(sources_file("so\\\nurce /dev/null"))
+        for prefix in ("", "true;", "true&&", "true|", "(", "{ ", "then ", "do\t", "else ", "# ", "# comment; "):
             for keyword in (".", "source", "'.'", '"."', r"\.", "'source'", '"source"', r"\source", 'so"ur"ce'):
-                self.assertRegex(shell_code(prefix + keyword + "\tfile"), sourcing)
+                self.assertTrue(sources_file(prefix + keyword + "\tfile"), prefix + keyword)
         # F6: these two data inputs remain path reads, not executable inputs.
         data = set()
         for name in dispatch | manager | {"smoke-container.sh"}:
@@ -988,7 +990,7 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
                 self.assertEqual(source.count(include), 1)
                 source = source.replace(include, "")
                 data.update(re.findall(r'\$repo_root/([^"]+)', source))
-            self.assertNotRegex(shell_code(source), sourcing, name)
+            self.assertFalse(sources_file(source), name)
             for line in source.splitlines():
                 line = line.strip()
                 if line.startswith("#"):
@@ -1056,12 +1058,12 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
         self.write(scripts / "build-language-runtime.sh", "printf checked")
         self.write(scripts / "generate-texlive-profile.sh", "true;'.'\t/missing")
         self.write(scripts / "resolve-texlive-snapshot.sh", "true&&'source'\t/missing")
-        self.write(scripts / "wait-rootless-docker.sh", '# comment \\\ntrue|"."\t/missing')
-        self.write(scripts / "configure-renderer-storage-acl.sh", r"\. /missing")
+        self.write(scripts / "wait-rootless-docker.sh", '# comment \\\n"." /dev/null')
+        self.write(scripts / "configure-renderer-storage-acl.sh", "echo x\\\n#; . /dev/null")
         self.write(scripts / "smoke-container.sh", "true")
-        for suffix, keyword in (("basic", "."), ("engines", "source")):
+        for suffix, command in (("basic", r"true|\."), ("engines", "true;source")):
             self.write(scripts / f"smoke-test-renderer-{suffix}.sh",
-                       '. "$repo_root/deploy/scripts/smoke-container.sh"\ntrue;' + keyword + "\t/missing")
+                       '. "$repo_root/deploy/scripts/smoke-container.sh"\n' + command + "\t/missing")
         self.write(scripts / "other.sh", "exit 0")
         (self.root / "node-link").symlink_to("/proc/self/exe")
         self.write(scripts / "document-requirements-inventory.mjs",

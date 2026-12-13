@@ -809,10 +809,12 @@ if (recovery) {
   syncBuiltinESMExports();
 
   function rejectIncludes(source) {
-    // A trailing backslash in a shell comment cannot continue the line.
-    const code = source.replace(/^[ \t]*#.*$/gm, '').replace(/\\\n/g, '').replace(/['"\\]/g, '');
-    if (/(?:^|[\s;|&()`])(?:\.|source)(?=[\s;|&()<>`]|$)/m.test(code))
-      throw new Error('Unsupported recovery shell include');
+    // Keep comments and check both physical and joined lines since # can also be part of a word.
+    const sourcing = /(?:(?:^|[;|&(){`#])\s*|\b(?:then|do|else)\s+)(?:\.|source)(?=[\s;|&()<>`]|$)/m;
+    for (const text of [source, source.replace(/\\\n/g, '')]) {
+      if (sourcing.test(text.replace(/['"\\]/g, '')))
+        throw new Error('Unsupported recovery shell include');
+    }
   }
   function runRecovery(args, options, command = '/proc/self/exe') {
     if (!release || options.shell || options.argv0) deny();
