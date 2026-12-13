@@ -935,6 +935,7 @@ const sync = cp.spawnSync;
 shell("command"); start("file", ["a"]); launch(binary, flags); sync(other, ["b"]);
 let x, y, fork, tools;
 x = cp.exec; x("assigned");
+let run; (run) = cp.exec; run("test");
 tools = { run: cp.spawn }; tools.run(file, options);
 tools.launch = cp.execFile; tools["launch"](path, args);
 ({ execSync: y, fork, spawnSync: tools.sync } = cp);
@@ -945,7 +946,7 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
         self.assertEqual(list(inventory([sample]).values()), [[
             ["exec", '"command"'], ["spawn", '"file"', '["a"]'], ["execFile", "binary", "flags"],
             ["spawnSync", "other", '["b"]'],
-            ["exec", '"assigned"'], ["spawn", "file", "options"], ["execFile", "path", "args"],
+            ["exec", '"assigned"'], ["exec", '"test"'], ["spawn", "file", "options"], ["execFile", "path", "args"],
             ["execSync", '"destructured"'], ["fork", "modulePath", "argv"], ["spawnSync", "other", "flags"],
             ["execFile", "path", "args"], ["spawn", '"array"', "flags"],
         ]])
@@ -966,9 +967,10 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
         sourcing = r"(?:^|[\s;|&()`])(?:\.|source)(?=[\s;|&()<>`]|$)"
 
         def shell_code(source):
-            code = re.sub(r"(?m)^[ \t]*#.*$", "", source.replace("\\\n", ""))
+            code = re.sub(r"(?m)^[ \t]*#.*$", "", source).replace("\\\n", "")
             return re.sub(r"""['"\\]""", "", code)
 
+        self.assertRegex(shell_code('# comment \\\n"." /dev/null'), sourcing)
         for prefix in ("", "true;", "true&&", "true|"):
             for keyword in (".", "source", "'.'", '"."', r"\.", "'source'", '"source"', r"\source", 'so"ur"ce'):
                 self.assertRegex(shell_code(prefix + keyword + "\tfile"), sourcing)
@@ -1054,7 +1056,7 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
         self.write(scripts / "build-language-runtime.sh", "printf checked")
         self.write(scripts / "generate-texlive-profile.sh", "true;'.'\t/missing")
         self.write(scripts / "resolve-texlive-snapshot.sh", "true&&'source'\t/missing")
-        self.write(scripts / "wait-rootless-docker.sh", 'true|"."\t/missing')
+        self.write(scripts / "wait-rootless-docker.sh", '# comment \\\ntrue|"."\t/missing')
         self.write(scripts / "configure-renderer-storage-acl.sh", r"\. /missing")
         self.write(scripts / "smoke-container.sh", "true")
         for suffix, keyword in (("basic", "."), ("engines", "source")):
@@ -1094,7 +1096,8 @@ for (const name of ['execFileSync', 'spawnSync']) {
     if (options.env?.KEEP || process.env.KEEP) checkEnvironment(options.env);
     if (['/usr/sbin/runuser', '/usr/bin/systemd-run', '/usr/bin/systemctl', '/usr/bin/docker',
          '/usr/bin/apt-get', '/usr/bin/curl', '/usr/bin/mount', '/usr/bin/dpkg-query',
-         '/usr/bin/findmnt', '/usr/bin/xz', '/usr/sbin/zfs', '/usr/bin/setfacl'].includes(file))
+         '/usr/bin/findmnt', '/usr/bin/xz', '/usr/sbin/zfs', '/usr/bin/setfacl',
+         '/usr/sbin/quotaon', '/usr/sbin/repquota', '/usr/sbin/setquota'].includes(file))
       return 'accepted';
     return run(file, args, options);
   };
@@ -1170,6 +1173,17 @@ for (const [file, ...args] of [
   assert.equal(execFileSync(file, args), 'accepted');
   denied(() => execFileSync(file, [...args, '--config=/etc/other']));
 }}
+for (const [file, ...args] of [
+    ['/usr/sbin/quotaon', '-p', '-P', '/'],
+    ['/usr/sbin/repquota', '-P', '-n', '-v', '-O', 'csv', '/'],
+    ['/usr/sbin/setquota', '-P', '1847', '0', '40', '0', '40', '/'],
+    ['/usr/sbin/setquota', '-F', 'xfs', '-P', '1847', '0', '40', '0', '40', '/'],
+]) {{
+  assert.equal(execFileSync(file, args), 'accepted');
+  for (const target of ['relative', '/opt/x/../latex-renderer/current'])
+    denied(() => execFileSync(file, args.with(-1, target)));
+}}
+denied(() => execFileSync('/usr/bin/xz', ['-dc', '--', '/']));
 for (const option of ['-o', '-oDir=/etc', '--option', '--option=Dir=/etc', '-c', '-c/etc/other', '--config-file'])
   denied(() => execFileSync('/usr/bin/apt-get', ['update', option, '/etc/other']));
 for (const option of ['-K', '--config', '--config=/etc/other', '-o/opt/latex-renderer/current/example'])

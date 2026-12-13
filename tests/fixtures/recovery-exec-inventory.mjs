@@ -47,6 +47,7 @@ function inventory(path) {
   }
   function bind(name, value) {
     if (!value) return;
+    if (ts.isParenthesizedExpression(name)) return bind(name.expression, value);
     if (ts.isIdentifier(name) || property(name)) bindings.set(local(name), value);
     if (property(name)) {
       const object = binding(name.expression);

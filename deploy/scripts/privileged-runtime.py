@@ -495,7 +495,8 @@ if (recovery) {
   // even when a tool accepts flags after its command or positional arguments.
   const number = /^\d+$/, absolute = /^\/.+$/, account = /^[^-\s/][^\s/]*$/;
   const output = /^(?:\.|\/.+)$/, loop = /^\/dev\/loop\d+$/;
-  const quota = ['-P', number, '0', number, '0', number, absolute];
+  const quotaMount = /^\/.*$/;
+  const quota = ['-P', number, '0', number, '0', number, quotaMount];
   const acl = ['--set', /^u::rwx,u:\d+:rwx,u:\d+:rwx,g::---,m::rwx,o::---$/, output];
   const systems = {
     '/usr/bin/mount': [
@@ -527,8 +528,8 @@ if (recovery) {
                             '-E', 'quotatype=prjquota,nodiscard', absolute]],
     '/usr/sbin/resize2fs': [[loop]],
     '/usr/sbin/setquota': [quota, ['-F', 'xfs', ...quota]],
-    '/usr/sbin/quotaon': [['-p', '-P', absolute]],
-    '/usr/sbin/repquota': [['-P', '-n', '-v', '-O', 'csv', absolute]],
+    '/usr/sbin/quotaon': [['-p', '-P', quotaMount]],
+    '/usr/sbin/repquota': [['-P', '-n', '-v', '-O', 'csv', quotaMount]],
     '/usr/bin/chattr': [['-p', number, '+P', output]],
     '/usr/bin/lsattr': [['-p', '-d', '.'], ['-pd', '--', absolute]],
     '/usr/sbin/zfs': [['get', '-Hp', '-o', 'value', /^(?:quota|refquota|project(?:obj)?quota@\d+)$/,
@@ -808,7 +809,8 @@ if (recovery) {
   syncBuiltinESMExports();
 
   function rejectIncludes(source) {
-    const code = source.replace(/\\\n/g, '').replace(/^[ \t]*#.*$/gm, '').replace(/['"\\]/g, '');
+    // A trailing backslash in a shell comment cannot continue the line.
+    const code = source.replace(/^[ \t]*#.*$/gm, '').replace(/\\\n/g, '').replace(/['"\\]/g, '');
     if (/(?:^|[\s;|&()`])(?:\.|source)(?=[\s;|&()<>`]|$)/m.test(code))
       throw new Error('Unsupported recovery shell include');
   }
