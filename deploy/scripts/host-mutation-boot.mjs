@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -259,6 +259,13 @@ export async function provisionHostMutationBoot({
   }
 }
 
+// The guarded preload supplies the same module manifest to direct children.
+// Legacy boot launchers continue to use the existing Node invocation.
+export const recoveryProtocol = 2;
+const guardedRecovery = globalThis[Symbol.for("latex-renderer.runRecovery")];
+const runRecovery = guardedRecovery ??
+  ((args, options) => execFileSync(process.execPath, args, options));
+
 export async function recoverHostApplication(
   root,
   finishIngress = false,
@@ -268,12 +275,14 @@ export async function recoverHostApplication(
     join(configuration, "installation-transaction/journal.json"),
   );
   if (journal) {
-    const { createInitialServerSetupHost } = await import(
+    const { createInitialServerSetupHost, supportsRecoveryRoot } = await import(
       pathToFileURL(join(root, "deploy/scripts/server-setup-initial-host.mjs"))
     );
+    if (supportsRecoveryRoot !== true)
+      throw new Error("Incompatible setup host cannot pin the selected recovery release");
     const host = await createInitialServerSetupHost(
       "auto",
-      { bootRecovery: !finishIngress },
+      { bootRecovery: !finishIngress, recoveryRoot: resolve(root) },
     );
     const result = finishIngress
       ? await host.recover(false, true)
@@ -282,8 +291,7 @@ export async function recoverHostApplication(
     if (!finishIngress && result.awaitingCredentials)
       throw new Error("Initial credentials required");
   } else if (!finishIngress) {
-    execFileSync(
-      process.execPath,
+    runRecovery(
       [
         join(root, "deploy/scripts/configure-authentication.mjs"),
         "--recover-before-start",
@@ -302,20 +310,27 @@ export async function recoverSelectedApplication(
   ready,
   { configuration = "/etc/latex-renderer", finish = false } = {},
 ) {
-  if (
-    finish &&
-    !(await optionalStat(
-      join(configuration, "installation-transaction/journal.json"),
-    ))
-  ) {
+  const installation = await optionalStat(
+    join(configuration, "installation-transaction/journal.json"),
+  );
+  if (guardedRecovery || (!ready && installation)) {
+    // Published boot modules can spawn unverified grandchildren, even when
+    // their own entry was preloaded. They also reselect current for setup
+    // journals when invoked through the pre-migration recovery entry.
+    const boot = await import(
+      pathToFileURL(join(root, "deploy/scripts/host-mutation-boot.mjs"))
+    );
+    if (boot.recoveryProtocol !== recoveryProtocol)
+      throw new Error("Incompatible release does not support verified recovery of the selected generation");
+  }
+  if (finish && !installation) {
     // Authentication and ingress both queue the same completion service.
     if (
       await optionalStat(
         join(configuration, "authentication-transaction/journal.json"),
       )
     )
-      execFileSync(
-        process.execPath,
+      runRecovery(
         [
           join(root, "deploy/scripts/configure-authentication.mjs"),
           "--recover-activation",
@@ -328,8 +343,7 @@ export async function recoverSelectedApplication(
   // entry until the boot provider has switched the host to the prepared lock.
   const entry = join(root, "deploy/scripts/server-setup-recovery.mjs");
   if (!ready && (await optionalStat(entry))) {
-    execFileSync(
-      process.execPath,
+    runRecovery(
       [entry, ...(finish ? ["--finish-ingress-activation"] : [])],
       {
         stdio: "inherit",
@@ -339,11 +353,22 @@ export async function recoverSelectedApplication(
   } else await recoverHostApplication(root, finish, configuration);
 }
 
+export async function selectedBootRelease(action, argument, queued) {
+  const root = action === "finish"
+    ? argument ?? queued
+    : argument ?? (await realpath("/opt/latex-renderer/current"));
+  if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(root) ||
+      (action === "finish" && queued !== undefined && queued !== root))
+    throw new Error("Invalid or missing selected release for boot recovery");
+  return root;
+}
+
 if (process.argv[1] && entry === (await realpath(process.argv[1]))) {
   const action = process.argv[2];
   if (
     process.getuid() !== 0 ||
-    process.argv.length !== 3 ||
+    (process.argv.length !== 3 &&
+      (action === "provision" || process.argv.length !== 4)) ||
     !["provision", "auth", "finish"].includes(action)
   )
     throw new Error("Invalid host mutation boot entry");
@@ -364,10 +389,12 @@ if (process.argv[1] && entry === (await realpath(process.argv[1]))) {
       }),
     );
   } else {
-    const root = await realpath("/opt/latex-renderer/current");
+    const root = await selectedBootRelease(
+      action, process.argv[3], process.env.LATEX_RENDERER_RECOVERY_RELEASE,
+    );
     const info = await lstat(root);
     if (
-      !/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9._-]+$/.test(root) ||
+      (await realpath(root)) !== root ||
       !info.isDirectory() ||
       info.uid !== 0 ||
       info.mode & 0o022

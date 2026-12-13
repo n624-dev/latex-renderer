@@ -310,9 +310,8 @@ describe("release-based application updates", () => {
       "Bootstrap control files do not match the attested immutable release",
     );
     expect(helper).toContain("bootstrapControlFiles");
-    expect(helper).toContain(
-      'const githubCliCandidates = ["/usr/local/bin/gh", "/usr/bin/gh"]',
-    );
+    expect(helper).toContain('"deploy/scripts/github-cli.mjs"');
+    expect(helper).toContain("await resolveGitHubCli(githubEnvironment)");
     expect(helper).toContain(
       '"stop",\n      "latex-renderer-update-manager.service"',
     );
@@ -346,7 +345,7 @@ describe("release-based application updates", () => {
       );
       expect(source).toContain("attestationBundle");
       expect(source).toContain("githubCliEnvironment(");
-      expect(read("deploy/scripts/github-cli-environment.mjs")).toContain(
+      expect(read("deploy/scripts/github-cli.mjs")).toContain(
         'GH_PROMPT_DISABLED: "1"',
       );
       expect(source).not.toContain("GH_TOKEN");

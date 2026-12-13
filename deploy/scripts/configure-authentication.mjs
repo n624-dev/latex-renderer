@@ -250,6 +250,12 @@ export function createAuthenticationChangeHost(setupOperation = true) {
   if (!Number.isSafeInteger(gid) || gid < 0)
     throw new Error("Renderer group is unavailable");
   const store = authenticationStore(gid);
+  // Boot invokes this module by its selected release path.
+  const release = resolve(import.meta.dirname, "../..");
+  const source = release.startsWith("/opt/latex-renderer/releases/")
+    ? release
+    : "/opt/latex-renderer/current";
+  const services = { source, run: systemctl };
   const host = {
     prepareBackupSchedule: (contents) =>
       prepareBackupSchedule(contents, systemctl),
@@ -257,14 +263,14 @@ export function createAuthenticationChangeHost(setupOperation = true) {
       if (!beforeStart && units.includes("latex-renderer-worker.service"))
         prepareRendererOutputIfChanged(parseEnv(contents));
       if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
-        prepareIdleActivation("/opt/latex-renderer/current", {
+        prepareIdleActivation(source, {
           run: systemctl,
           values: runtimeEnvironment(contents),
           units,
           beforeStart,
         });
       else if (units.includes("latex-renderer-web.service"))
-        prepareHttpActivation("/opt/latex-renderer/current");
+        prepareHttpActivation(source);
     },
     activateEngine: (units, contents) => {
       if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
@@ -273,18 +279,19 @@ export function createAuthenticationChangeHost(setupOperation = true) {
     finishServices: (units, contents) => {
       if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
         finishIdleActivation(units, {
+          source,
           run: systemctl,
           values: runtimeEnvironment(contents),
         });
     },
     queueRecoveryActivation: () =>
-      queueSetupRecoveryActivation("authentication"),
+      queueSetupRecoveryActivation("authentication", execFileSync, source),
     operational: (unit) =>
       httpServiceStatus(unit, { run: systemctl }).operational,
     verifyActivation: (units, contents) => {
       if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
         verifyIdleActivation({
-          run: systemctl,
+          ...services,
           values: runtimeEnvironment(contents),
         });
     },
@@ -341,8 +348,8 @@ export function createAuthenticationChangeHost(setupOperation = true) {
     run: (action, unit) => {
       failurePhase = action === "stop" ? "service-stop" : "service-start";
       if (action === "start" && httpSocketUnit(unit))
-        controlService("enable", unit, { run: systemctl });
-      controlService(action, unit, { run: systemctl });
+        controlService("enable", unit, services);
+      controlService(action, unit, services);
     },
     health: (contents) => {
       failurePhase = "readiness";

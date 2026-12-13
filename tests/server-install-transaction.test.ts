@@ -12,7 +12,7 @@ import {
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { once } from "node:events";
@@ -43,6 +43,7 @@ import {
   serverSetupDeploymentReviewEnvironment,
   type ServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
+import { runSetupRecoveryCommand, setupRuntimeEnvironment } from "../deploy/scripts/setup-runtime-recovery.mjs";
 import { createSetupOwner } from "../deploy/scripts/server-setup-owner.mjs";
 import { readSetupRuntimeOverrides } from "../deploy/scripts/server-setup-state.mjs";
 import {
@@ -321,11 +322,18 @@ async function initialRuntimePreflightFixture() {
     gid: 1981,
     bootRecovery: false,
     childEnvironment: {},
+    setupRuntimeEnvironment,
     importServerSetupReview,
     runtimeEnvironment,
-    command: (path: string, [script, option, image]: [string, string?, string?]) => {
+    command: (
+      path: string,
+      [script, option, image]: [string, string?, string?],
+      _timeout: number,
+      env: NodeJS.ProcessEnv,
+    ) => {
       if (path === "/usr/bin/ss" || script.endsWith("/wait-rootless-docker.sh")) return "";
       if (image !== undefined) {
+        expect(env.IMAGE_MANAGER_REPO_ROOT).toBe("/fixture-release");
         if (option === "--check-initial-image") return inspectImage(image);
         if (option === "--confirm-initial-image") return confirmImage(image);
         if (option === "--prepare-initial-runtime") return prepareImage(image);
@@ -455,7 +463,7 @@ esac
 scripts=$(dirname "$0")
 fixture_root="$scripts/../../.."
 IMAGE_MANAGER_STATE_ROOT="$fixture_root/image-manager"
-IMAGE_MANAGER_REPO_ROOT="$fixture_root/release"
+[ "$IMAGE_MANAGER_REPO_ROOT" = "$(cd "$scripts/../.." && pwd)" ]
 RENDERER_ENV_FILE="$fixture_root/environment"
 RENDERER_ENVIRONMENT_ROOT="$fixture_root/inventory"
 TMPDIR="$fixture_root/restore-tmp"
@@ -502,7 +510,8 @@ console.log(RENDERER_IMAGE);
       };
     })()`,
   ).runInNewContext({
-    execFileSync,
+    runSetupRecoveryCommand,
+    setupRuntimeEnvironment,
     kind: "initial",
     managers: [],
     prepareHttpActivation: vi.fn(),

@@ -54,6 +54,25 @@ export function setupRuntimeRecoveryArgs(release, workerUid, mode, action, image
   ];
 }
 
+export function setupRuntimeEnvironment(release) {
+  return {
+    IMAGE_MANAGER_REPO_ROOT: release,
+    LATEX_RENDERER_RESTORE_LOCK_HELD: "1",
+  };
+}
+
+export function runSetupRecoveryCommand(command, args, options) {
+  const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
+  if (guarded) {
+    if (command === "/usr/local/bin/node") return guarded(args, options);
+    if (command === "/bin/sh" ||
+        (command === "/usr/bin/systemd-run" && args.includes("/usr/local/bin/node")))
+      return guarded(args, options, command);
+    return guarded.execSystem(command, args, options);
+  }
+  return execFileSync(command, args, { ...options, shell: false });
+}
+
 /**
  * @param {string} mode
  * @param {string} action
@@ -64,7 +83,7 @@ export function setupRuntimeRecoveryArgs(release, workerUid, mode, action, image
  * }} [dependencies]
  */
 export async function recoverSetupRuntime(mode, action, image, {
-  exec = execFileSync, withEngine = withScopedContainerEngine,
+  exec = runSetupRecoveryCommand, withEngine = withScopedContainerEngine,
 } = {}) {
   validateRecoveryRequest(mode, action, image);
   // The parent validates the journal's runtime mode. Before renderer.env
@@ -73,20 +92,22 @@ export async function recoverSetupRuntime(mode, action, image, {
     RENDERER_RUNTIME_MODE: mode,
     ...(mode === "compact" ? { HTTP_IDLE_ENABLED: "true", WORKER_IDLE_ENABLED: "true" } : {}),
   };
+  // The parent launches this wrapper from the already selected release.
+  const release = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
   const run = (command, args) => exec(command, args, {
     shell: false,
     stdio: ["ignore", "inherit", "inherit"],
     env: {
       PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8", NODE_USE_SYSTEM_CA: "1",
-      LATEX_RENDERER_RESTORE_LOCK_HELD: "1", ...values,
+      ...setupRuntimeEnvironment(release), ...values,
     },
   });
   await withEngine(() => {
-    run("/bin/sh", [fileURLToPath(new URL("./wait-rootless-docker.sh", import.meta.url))]);
+    run("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`]);
     if (action === "replace")
-      run("/usr/local/bin/node", [fileURLToPath(new URL("./image-manager.mjs", import.meta.url)), "--prepare-initial-runtime", image]);
+      run("/usr/local/bin/node", [`${release}/deploy/scripts/image-manager.mjs`, "--prepare-initial-runtime", image]);
     else
-      run("/bin/sh", [fileURLToPath(new URL("./restore-managed-runtime.sh", import.meta.url)),
+      run("/bin/sh", [`${release}/deploy/scripts/restore-managed-runtime.sh`,
         ...(action === "restore" ? ["--cold"] : ["--confirm-initial-image", image])]);
   }, values);
 }

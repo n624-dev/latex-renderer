@@ -53,7 +53,7 @@ import {
   prepareReleaseExtraction,
 } from "./release-extraction.mjs";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
-import { githubCliEnvironment } from "./github-cli-environment.mjs";
+import { githubCliEnvironment, resolveGitHubCli } from "./github-cli.mjs";
 import { buildFileDigest, buildTreeDigest } from "./release-build-digest.mjs";
 import {
   collectBuildWorkspaces,
@@ -138,13 +138,12 @@ const maxOutputBytes = positiveInteger(
   64 * 1024,
   64 * 1024 * 1024,
 );
-const githubCliCandidates = ["/usr/local/bin/gh", "/usr/bin/gh"];
 const helperSource = fileURLToPath(import.meta.url);
 const helperRoot = resolve(dirname(helperSource), "../..");
 const bootstrapControlFiles = [
   "deploy/scripts/update-manager-helper.mjs",
   "deploy/scripts/github-json.mjs",
-  "deploy/scripts/github-cli-environment.mjs",
+  "deploy/scripts/github-cli.mjs",
   "deploy/scripts/application-database-file.mjs",
   "deploy/scripts/server-install-store.mjs",
   "deploy/scripts/server-install-transaction.mjs",
@@ -302,96 +301,24 @@ function runCapture(command, args, options = {}) {
   });
 }
 
-// Each directory from the path's parent to / must be root-owned and not
-// writable by group or others, so no other user can replace what it names.
-async function assertSealedDirectories(path, stat = lstat) {
-  for (let directory = dirname(path); ; directory = dirname(directory)) {
-    const info = await stat(directory);
-    if (!info.isDirectory() || info.uid !== 0 || (info.mode & 0o022) !== 0)
-      return false;
-    if (directory === "/") return true;
-  }
-}
-
-// Returns the sealed executable to run for a candidate, or null when the
-// candidate is absent. A root-owned symlink is accepted when its target and
-// every directory above the target are sealed. The caller runs the resolved
-// target, so the link cannot be swapped after this check.
-export async function sealedGitHubCliPath(
-  candidate,
-  { stat = lstat, resolvePath = realpath } = {},
-) {
-  let info;
-  try {
-    info = await stat(candidate);
-  } catch (error) {
-    if (error?.code === "ENOENT") return null;
-    throw error;
-  }
-  let target = candidate;
-  let linked = false;
-  if (info.isSymbolicLink()) {
-    if (info.uid !== 0)
-      throw new Error(
-        `GitHub CLI path is not a sealed root-owned file: ${candidate}`,
-      );
-    target = await resolvePath(candidate);
-    info = await stat(target);
-    linked = true;
-  }
-  if (
-    !info.isFile() ||
-    info.uid !== 0 ||
-    (info.mode & 0o022) !== 0 ||
-    (linked && !(await assertSealedDirectories(target, stat)))
-  ) {
-    throw new Error(
-      `GitHub CLI path is not a sealed root-owned file: ${candidate}`,
-    );
-  }
-  return target;
-}
-
-async function resolveGitHubCli(githubEnvironment) {
-  for (const path of githubCliCandidates) {
-    const candidate = await sealedGitHubCliPath(path);
-    if (candidate === null) continue;
-    let version;
-    try {
-      const output = await runCapture(candidate, ["--version"], {
-        env: githubEnvironment,
-      });
-      version = /^gh version v?(\d+\.\d+\.\d+)\b/m.exec(output)?.[1];
-      if (!version || compareVersions(version, "2.98.0") < 0) continue;
-      await runCapture(candidate, ["attestation", "verify", "--help"], {
-        env: githubEnvironment,
-      });
-    } catch {
-      continue;
-    }
-    return candidate;
-  }
-  throw new Error(
-    "GitHub CLI 2.98.0 or newer is required at /usr/local/bin/gh or /usr/bin/gh",
-  );
-}
-
 async function runLogged(command, args, options = {}) {
   const {
     mutationLockFd = helperMutationLock?.fd,
+    executableFd,
     quiet = false,
     ...spawnOptions
   } = options;
   if (!quiet) await writeOutput(`$ ${command} ${args.join(" ")}\n`);
-  const child = spawn(command, args, {
-    ...spawnOptions,
-    stdio: [
-      "ignore",
-      "pipe",
-      "pipe",
-      ...(mutationLockFd === undefined ? [] : [mutationLockFd]),
-    ],
-  });
+  const stdio = [
+    "ignore",
+    "pipe",
+    "pipe",
+    ...(mutationLockFd === undefined ? [] : [mutationLockFd]),
+  ];
+  const executable =
+    executableFd === undefined ? command : `/proc/self/fd/${stdio.length}`;
+  if (executableFd !== undefined) stdio.push(executableFd);
+  const child = spawn(executable, args, { ...spawnOptions, stdio });
   const consume = async (stream) => {
     for await (const chunk of stream)
       if (!quiet) await writeOutput(String(chunk));
@@ -643,20 +570,26 @@ async function verifyAndExtractTrustedBundle(
     "Verifying the Sigstore release attestation in the root helper.\n",
   );
   const githubEnvironment = await githubCliEnvironment(rootStage);
-  const githubCli = await resolveGitHubCli(githubEnvironment);
   const attestationBundle = await publicAttestationBundle(release, rootStage);
-  await runLogged(
-    githubCli,
-    releaseAttestationArgs({
-      artifact: trustedBundle,
-      bundle: attestationBundle,
-      tag: release.tag,
-      commit: release.commit,
-    }),
-    {
-      env: githubEnvironment,
-    },
-  );
+  const githubCli = await resolveGitHubCli(githubEnvironment);
+  try {
+    await runLogged(
+      githubCli.path,
+      releaseAttestationArgs({
+        artifact: trustedBundle,
+        bundle: attestationBundle,
+        tag: release.tag,
+        commit: release.commit,
+      }),
+      {
+        env: githubEnvironment,
+        cwd: githubEnvironment.HOME,
+        executableFd: githubCli.fd,
+      },
+    );
+  } finally {
+    await githubCli.close();
+  }
   const topLevel = `latex-renderer-server-${release.version}`;
   await validateReleaseArchive({
     bundle: trustedBundle,

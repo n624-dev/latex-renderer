@@ -55,7 +55,7 @@ fi
 
 # In a rootless user namespace, container ID 0 maps to the daemon user and
 # subordinate mappings begin at container ID 1. The renderer runs as 10000,
-# so its host mapping is base + 10000 - 1 (not base + 10000).
+# so its host mapping is base + 10000 - 1.
 mapped_uid=$((subuid_base + container_uid - 1))
 mapped_gid=$((subgid_base + container_gid - 1))
 cleanup_gid=$(getent group "$cleanup_group" | cut -d: -f3)

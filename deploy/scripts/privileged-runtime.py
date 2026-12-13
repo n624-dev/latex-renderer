@@ -1,0 +1,1192 @@
+#!/usr/bin/python3 -IBS
+"""Resolve sealed host tools before starting the privileged runtime."""
+import sys
+
+if not (sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site):
+    sys.exit("Start with /usr/bin/python3 -I -B -S")
+
+from contextlib import contextmanager
+import base64
+import errno
+import fcntl
+import hashlib
+import json
+import os
+import re
+import stat
+from typing import NamedTuple
+
+APP = "/opt/latex-renderer"
+SERVER = "/usr/lib/n624-latex/server"
+LOCAL_BIN = "/usr/local/bin"
+GH = LOCAL_BIN + "/gh"
+LIBEXEC = "/usr/local/libexec"
+BOOTSTRAP_V1 = {
+    "updater-bootstrap.mjs": "ec59e9d2ead82c24b2ee1cbad27eb205c1824f87c5689764c19ae51f3d43b561",
+    "updater-entry.mjs": "330b972ad055a815f0c7c2972f09aa853e604dafe176dbcdf35943eead841ac0",
+    "updater-slots.mjs": "402ebdba9d848bf80ef461ef4c1a8fd8a055cb2248a54ac19c28ded4ca81fd8e",
+    "published-release.mjs": "8c9d729f8ebc09cc520fa856a5185594bfbc717966cdc1fa7af39643dda771c8",
+    "release-attestation.mjs": "b7acdd46acb37e89147776000801ea709410585e37d0e733b8c3c40f05a85131",
+    "release-version.mjs": "d7a4ef1be08e3b6eadaabd007731b7d560f9bc6e110e82151542a6591f512eb6",
+    "release-archive.mjs": "3a764abbbea928ed7a598154602d06dc2cc5797dacfc6d2c07bb3018d58bd298",
+}
+SYSTEM_PATH = "/usr/bin:/usr/sbin:/bin:/sbin"
+REPAIR = (
+    "Use root-owned, sealed host directories and verified Node.js, Corepack "
+    "and GitHub CLI packages before retrying."
+)
+VERSION_PART = r"(?:0|[1-9][0-9]*)"
+VERSION = rf"{VERSION_PART}\.{VERSION_PART}\.{VERSION_PART}"
+NODE_VERSION = rf"(?:24|26)\.{VERSION_PART}\.{VERSION_PART}"
+GENERATION = re.compile(rf"node-{NODE_VERSION}-corepack-({VERSION})")
+DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+
+
+def components(path):
+    if path == "/":
+        return []
+    if not path.startswith("/"):
+        raise ValueError("Expected an absolute host path")
+    parts = path[1:].split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError("Expected a canonical host path")
+    if parts[0] in ("proc", "sys", "dev"):
+        raise ValueError("Expected a host filesystem path")
+    return parts
+
+
+def assert_sealed(info, path, kind):
+    # The Linux access ACL mask is reflected in the group mode bits.
+    if info.st_uid != 0 or info.st_mode & 0o022 or not kind(info.st_mode):
+        raise ValueError(f"Expected a sealed root-owned host path: {path}")
+
+
+def identity(info):
+    return info.st_dev, info.st_ino
+
+
+def checked_open(parent, name, path, kind, info):
+    assert_sealed(info, path, kind)
+    flags = DIRECTORY_FLAGS if kind is stat.S_ISDIR else FILE_FLAGS
+    fd = os.open(name, flags, dir_fd=parent)
+    try:
+        opened = os.fstat(fd)
+        assert_sealed(opened, path, kind)
+        if identity(info) != identity(opened):
+            raise ValueError(f"Host path changed during validation: {path}")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+@contextmanager
+def open_sealed(path, kind=stat.S_ISREG, *, links=None, executable=False, selections=None):
+    """Yield a checked absolute path and its close-on-exec descriptor."""
+    remaining = dict(links or {})
+    parts = components(path)
+    fd = os.open("/", DIRECTORY_FLAGS)
+    try:
+        assert_sealed(os.fstat(fd), "/", stat.S_ISDIR)
+        path = "/"
+        while parts:
+            name, *parts = parts
+            path = os.path.join(path, name)
+            if path in remaining:
+                resolve = remaining.pop(path)
+                if selections is not None and path in selections:
+                    target = selections[path]
+                else:
+                    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    if not stat.S_ISLNK(info.st_mode) or info.st_uid != 0:
+                        raise ValueError(f"Expected a root-owned host link: {path}")
+                    target = resolve(os.readlink(name, dir_fd=fd))
+                    if identity(info) != identity(os.stat(name, dir_fd=fd, follow_symlinks=False)):
+                        raise ValueError(f"Host link changed during validation: {path}")
+                    if selections is not None:
+                        selections[path] = target
+                parts = components(target) + parts
+                root = os.open("/", DIRECTORY_FLAGS)
+                os.close(fd)
+                fd = root
+                path = "/"
+                assert_sealed(os.fstat(fd), path, stat.S_ISDIR)
+                continue
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            child = checked_open(fd, name, path, stat.S_ISDIR if parts else kind, info)
+            os.close(fd)
+            fd = child
+        assert_sealed(os.fstat(fd), path, kind)
+        if executable and not os.fstat(fd).st_mode & 0o111:
+            raise ValueError(f"Host tool is not executable: {path}")
+        yield path, fd
+    finally:
+        os.close(fd)
+
+
+def exact_link(alias, path, *, via=None):
+    targets = {path}
+    if via is not None:
+        targets.add(via)
+    targets.update(os.path.relpath(target, os.path.dirname(alias)) for target in tuple(targets))
+
+    def resolve(target):
+        if target not in targets:
+            raise ValueError(f"Unsupported host link: {alias}")
+        return path
+
+    return resolve
+
+
+def release_links(app=APP):
+    def resolve(target):
+        relative = target.removeprefix(app + "/")
+        if not re.fullmatch(r"releases/[A-Za-z0-9][A-Za-z0-9._-]*", relative):
+            raise ValueError("Expected a direct release generation")
+        return app + "/" + relative
+
+    return {app + "/current": resolve}
+
+
+def has_entry(fd, name):
+    try:
+        os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def managed_runtime(*, confirmed=False, app=APP, selections=None):
+    root = app + "/host-runtime"
+    selector = root + ("/confirmed" if confirmed else "/active")
+
+    def resolve(target):
+        if target == ".":
+            return root
+        if not GENERATION.fullmatch(target):
+            raise ValueError("Expected a recognized host runtime generation")
+        return root + "/" + target
+
+    # Only a genuinely absent pair denotes the original, direct-link layout.
+    # In particular a dangling selector must never trigger this fallback.
+    with open_sealed(root, stat.S_ISDIR) as (_, fd):
+        if not has_entry(fd, os.path.basename(selector)):
+            if has_entry(fd, "active" if confirmed else "confirmed"):
+                raise ValueError("Missing managed runtime selector")
+            node = root + "/bin/node"
+            alias = LOCAL_BIN + "/node"
+            with open_sealed(alias, links={alias: exact_link(alias, node)}, executable=True):
+                return node, root + "/corepack", None
+
+    with open_sealed(selector, stat.S_ISDIR, links={selector: resolve}, selections=selections) as (path, _):
+        version = None if path == root else GENERATION.fullmatch(os.path.basename(path))[1]
+        return path + "/bin/node", path + "/corepack", version
+
+
+def initial_corepack_version(root):
+    # Older installations retained only the sealed package itself. Never use
+    # the currently installed APT client as the identity of a server copy.
+    with open_sealed(root, stat.S_ISDIR) as (_, fd):
+        name = "node-runtime.json" if has_entry(fd, "node-runtime.json") else "corepack/package.json"
+    with open_sealed(root + "/" + name) as (_, fd):
+        with os.fdopen(fd, encoding="utf-8", closefd=False) as source:
+            metadata = json.load(source)
+    if isinstance(metadata, dict) and name == "node-runtime.json":
+        metadata = metadata.get("corepack")
+    if not isinstance(metadata, dict):
+        raise ValueError("Expected the installed host runtime metadata")
+    return metadata.get("version")
+
+
+def sha256(fd):
+    with os.fdopen(fd, "rb", closefd=False) as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def sealed_tree(fd, path, *, links=None):
+    """Yield sealed directories and files while their descriptors are open."""
+    directory = os.fstat(fd)
+    yield path, fd, directory
+    with os.scandir(fd) as entries:
+        for entry in entries:
+            info = os.stat(entry.name, dir_fd=fd, follow_symlinks=False)
+            child_path = os.path.join(path, entry.name)
+            if links is not None and stat.S_ISLNK(info.st_mode):
+                if info.st_uid:
+                    raise ValueError("Expected a root-owned release dependency link")
+                links[child_path] = os.readlink(entry.name, dir_fd=fd)
+                yield child_path, None, info
+                continue
+            kind = stat.S_ISDIR if stat.S_ISDIR(info.st_mode) else stat.S_ISREG
+            child = checked_open(fd, entry.name, child_path, kind, info)
+            try:
+                if kind is stat.S_ISDIR:
+                    yield from sealed_tree(child, child_path, links=links)
+                else:
+                    yield child_path, child, os.fstat(child)
+            finally:
+                os.close(child)
+    if file_version(os.fstat(fd)) != file_version(directory):
+        raise ValueError(f"Directory changed during validation: {path}")
+
+
+def walk_code(fd, root, release):
+    if not release:
+        yield from sealed_tree(fd, root)
+        return
+
+    # Release assembly allows pnpm dependency links. Never traverse a link
+    # during the walk. Require its target to be an independently sealed entry.
+    links, entries = {}, set()
+    for path, child, info in sealed_tree(fd, root, links=links):
+        if child is not None:
+            entries.add(path)
+        yield path, child, info
+    for path, target in links.items():
+        relative = path[len(root) + 1:]
+        if (not re.match(r"(?:(?:apps|packages)/[^/]+/)?node_modules/", relative)
+                or os.path.isabs(target)):
+            raise ValueError("Invalid release dependency link")
+        resolved = os.path.dirname(path)
+        for part in target.split("/"):
+            if part == "..":
+                resolved = os.path.dirname(resolved)
+            elif part not in ("", "."):
+                resolved = os.path.join(resolved, part)
+            if resolved not in entries:
+                raise ValueError("Invalid release dependency link")
+
+
+def file_version(info):
+    return identity(info), info.st_size, info.st_ctime_ns
+
+
+class CheckedTree(NamedTuple):
+    root: str | None
+    versions: dict
+    digests: dict
+    release: bool = False
+
+    def revalidate(self):
+        if self.root is not None:
+            with open_sealed(self.root, stat.S_ISDIR) as (_, fd):
+                entries = walk_code(fd, self.root, self.release)
+                current = {path: file_version(info) for path, _, info in entries}
+                if self.versions != current:
+                    raise ValueError(f"Code tree changed during validation: {self.root}")
+
+        # A previously visited subdirectory may have changed while the walk
+        # was elsewhere. Compare against the identities captured at hashing.
+        for path in self.digests:
+            with open_sealed(path) as (_, fd):
+                if file_version(os.fstat(fd)) != self.versions[path]:
+                    raise ValueError(f"Verified module changed during validation: {path}")
+
+
+class CorepackPackage(NamedTuple):
+    entry: str
+    tree: CheckedTree
+
+
+def select_corepack(root, expected_version, *, compatibility=None, expected_files=None, active=None):
+    """Bind the declared entry and registered hashes to the selected package."""
+    if not isinstance(expected_version, str) or not re.fullmatch(VERSION, expected_version):
+        raise ValueError("Expected a registered Corepack package version")
+    files = None if expected_files is None else dict(expected_files)
+    versions = {}
+    digests = {}
+    metadata = None
+    with open_sealed(root, stat.S_ISDIR) as (_, fd):
+        for path, child, info in sealed_tree(fd, root):
+            versions[path] = file_version(info)
+            if stat.S_ISDIR(info.st_mode):
+                continue
+            relative = path[len(root) + 1:]
+            if relative == "package.json":
+                with os.fdopen(child, "rb", closefd=False) as source:
+                    raw = source.read()
+                metadata = json.loads(raw.decode("utf-8"))
+                digest = hashlib.sha256(raw).hexdigest()
+            else:
+                digest = sha256(child)
+            digests[path] = digest
+            if files is not None and files.pop(relative, None) != digest:
+                raise ValueError("Corepack file does not match the registered package")
+        if files:
+            raise ValueError("Corepack package is missing registered files")
+        if (
+            not isinstance(metadata, dict)
+            or metadata.get("name") != "corepack"
+            or metadata.get("version") != expected_version
+        ):
+            raise ValueError("Corepack package identity does not match the host runtime")
+        bins = metadata.get("bin")
+        entry = bins.get("corepack") if isinstance(bins, dict) else None
+        if not isinstance(entry, str):
+            raise ValueError("Expected the Corepack package entry")
+        entry = entry.removeprefix("./")
+        path = root + "/" + entry
+        components(path)
+        links = {}
+        if compatibility is not None and compatibility != path:
+            via = active + "/corepack/" + entry if active else None
+            links[compatibility] = exact_link(compatibility, path, via=via)
+        with open_sealed(compatibility or path, links=links) as (_, entry_fd):
+            if file_version(os.fstat(entry_fd)) != versions.get(path):
+                raise ValueError("Corepack entry does not match the selected package")
+        return CorepackPackage(path, CheckedTree(root, versions, digests))
+
+
+def clean_environment():
+    return {"PATH": SYSTEM_PATH, "LANG": "C.UTF-8"}
+
+
+def service_environment():
+    return clean_environment() | {"NODE_USE_SYSTEM_CA": "1"}
+
+
+def controller_environment():
+    credentials = "/run/credentials/latex-renderer-update-manager.service"
+    token = credentials + "/update-manager-token"
+    if (os.environ.get("CREDENTIALS_DIRECTORY", credentials) != credentials
+            or os.environ.get("UPDATE_MANAGER_TOKEN_FILE") != token):
+        raise ValueError("Expected the Update Manager service credential")
+    user = os.environ.get("UPDATE_DEPLOY_USER", "")
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user) or user in ("root", "latex-renderer-update"):
+        raise ValueError("Expected a separate UPDATE_DEPLOY_USER")
+    # update-manager.mjs also checks the account UID before pending activation.
+    state = "/var/lib/latex-renderer/update-manager"
+    environment = service_environment() | {
+        "UPDATE_MANAGER_TOKEN_FILE": token, "UPDATE_DEPLOY_USER": user,
+        "UPDATE_MANAGER_SOCKET": "/run/latex-renderer/update-manager.sock",
+        "UPDATE_MANAGER_STATE_ROOT": state, "HOME": state + "/gh-home",
+        "GH_CONFIG_DIR": state + "/gh-config", "GH_PROMPT_DISABLED": "1",
+        "XDG_CACHE_HOME": state + "/gh-cache",
+    }
+    # The helper reloads the private settings. A partial configuration must
+    # still require signing even if the settings disappear before apply.
+    if "MCPB_SIGNING_CERT_FILE" in os.environ or "MCPB_SIGNING_KEY_FILE" in os.environ:
+        environment["UPDATE_REQUIRE_MCPB_SIGNER"] = "1"
+        # v1.7.4 only tests for presence. Never forward either private path.
+        environment["MCPB_SIGNING_CERT_FILE"] = ""
+    # Retain the controller's compact-mode and resource settings. Its normal
+    # startup validators enforce the bounds and cross-field constraints.
+    for key, pattern in {
+        "RENDERER_RUNTIME_MODE": "classic|compact",
+        "HTTP_IDLE_ENABLED": "true|false",
+        "WORKER_IDLE_ENABLED": "true|false",
+        "ALLOW_ROOTFUL_DOCKER": "true|false",
+        **{name: r"[0-9]{1,10}" for name in (
+            "MANAGER_IDLE_TIMEOUT_SECONDS", "UPDATE_MAX_BUNDLE_BYTES", "UPDATE_MAX_ARCHIVE_ENTRIES",
+            "UPDATE_MAX_EXPANDED_BYTES", "UPDATE_MAX_EXPANDED_FILE_BYTES", "UPDATE_MAX_OPERATION_LOG_BYTES",
+            "UPDATE_LOG_RETENTION_DAYS", "UPDATE_LOG_TOTAL_MAX_BYTES",
+        )},
+    }.items():
+        if key in os.environ:
+            if not re.fullmatch(pattern, os.environ[key]):
+                raise ValueError(f"Invalid controller setting: {key}")
+            environment[key] = os.environ[key]
+    return environment
+
+
+# A pathname check alone cannot cover Node's later imports. Before loading
+# the main module, close the manifest descriptor and snapshot verified sources
+# for both require() and import().
+# Only the controller may proceed into a separately verified Updater slot.
+SNAPSHOT_LOADER = """
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { Socket } from 'node:net';
+import { once } from 'node:events';
+import { buffer } from 'node:stream/consumers';
+import { isBuiltin, registerHooks } from 'node:module';
+import { pathToFileURL } from 'node:url';
+const sources = new Map();
+async function readManifest() {
+  if (recovery && import.meta.url.endsWith('#runuser')) {
+    closeSync(4);
+    const socket = new Socket({fd: 3, readable: true, writable: false});
+    const closed = once(socket, 'close');
+    try { return await buffer(socket); }
+    finally {
+      socket.destroy();
+      await closed;
+    }
+  }
+  if (recovery && ['#recovery', '#probe'].includes(new URL(import.meta.url).hash)) return buffer(process.stdin);
+  try {
+    return readFileSync(manifestFd);
+  } finally {
+    closeSync(manifestFd);
+  }
+}
+const manifest = await readManifest();
+function verifiedSource([path, hash, device, inode], opened) {
+  const fd = opened ?? openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = fstatSync(fd, {bigint: true});
+    if (!info.isFile() || info.dev !== BigInt(device) || info.ino !== BigInt(inode))
+      throw new Error('Verified module identity changed before startup: ' + path);
+    const source = readFileSync(fd);
+    if (createHash('sha256').update(source).digest('hex') !== hash)
+      throw new Error('Verified module changed before startup: ' + path);
+    return source;
+  } finally {
+    if (opened === undefined) closeSync(fd);
+  }
+}
+const entries = new Map();
+for (const record of JSON.parse(manifest)) {
+  const path = record[0];
+  const source = verifiedSource(record);
+  if (recovery) entries.set(path, record);
+  if (recovery ? /[.](?:mjs|cjs|js|json)$/.test(path) : !path.endsWith('.sh'))
+    sources.set(pathToFileURL(path).href, source);
+}
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier.startsWith('/') || specifier.startsWith('./') ||
+        specifier.startsWith('../') || specifier.startsWith('file:')) {
+      const url = new URL(specifier, context.parentURL ?? 'file:///').href;
+      if (sources.has(url)) return {url, shortCircuit: true};
+    }
+    return next(specifier, context);
+  },
+  load(url, context, next) {
+    if (sources.has(url)) {
+      let format = 'commonjs';
+      if (url.endsWith('.mjs')) format = 'module';
+      if (url.endsWith('.json')) format = 'json';
+      if (url.endsWith('.js')) {
+        let dir = new URL('.', url);
+        while (dir.pathname !== '/') {
+          const metadata = sources.get(new URL('package.json', dir).href);
+          if (metadata) {
+            if (JSON.parse(metadata).type === 'module') format = 'module';
+            break;
+          }
+          dir = new URL('..', dir);
+        }
+      }
+      return {source: sources.get(url), format, shortCircuit: true};
+    }
+    if (isBuiltin(url) || (slots && url.startsWith(slots)))
+      return next(url, context);
+    throw new Error('Module outside verified package: ' + url);
+  }
+});
+"""
+
+
+# Keep the Corepack and controller preloads independent of the recovery protocol.
+RECOVERY_DISPATCH = r"""
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
+if (recovery) {
+  const { ChildProcess, execFileSync, spawn, spawnSync } = childProcess;
+  const originalSpawn = ChildProcess.prototype.spawn;
+  const execve = process.execve;
+  const preload = '--import=' + import.meta.url.split('#')[0];
+  const clean = ['/usr/bin/env', '-i', 'PATH=/usr/bin:/usr/sbin:/bin:/sbin', 'LANG=C.UTF-8'];
+  // Match complete argument lists. Variable operands must never be options,
+  // even when a tool accepts flags after its command or positional arguments.
+  const number = /^\d+$/, absolute = /^\/.+$/, account = /^[^-\s/][^\s/]*$/;
+  const output = /^(?:\.|\/.+)$/, loop = /^\/dev\/loop\d+$/;
+  const quotaMount = /^\/.*$/;
+  const quota = ['-P', number, '0', number, '0', number, quotaMount];
+  const acl = ['--set', /^u::rwx,u:\d+:rwx,u:\d+:rwx,g::---,m::rwx,o::---$/, output];
+  const systems = {
+    '/usr/bin/mount': [
+      ['--bind', '--no-canonicalize', absolute, absolute],
+      ['-t', 'ext4', '-o', 'loop,prjquota,nodev,nosuid,noexec', absolute, absolute],
+    ],
+    '/usr/bin/id': [['-u'], ['-u', account], ['-g', account], ['-G', 'latex-render-worker'],
+                    ['-u', '--', account], ['-g', '--', account]],
+    '/usr/bin/getent': [['group', 'latex-renderer'], ['--', 'passwd', account]],
+    '/usr/bin/ss': [['-H', '-ltne'], ['-H', '-ltn']],
+    '/usr/bin/age-keygen': [[], ['-y']],
+    '/usr/bin/curl': [
+      ['--disable', '--silent', '--show-error', '--fail', '--noproxy', '*',
+       '--unix-socket', /^\/run\/user\/\d+\/docker\.sock$/,
+       /^http:\/\/localhost\/v1\.48\/images\/sha256%3A[a-f0-9]{64}\/json\?manifests=true$/],
+      ['--disable', '--proto', '=http,https', '--proto-redir', '=http,https', '--globoff',
+       '--fail', '--location', '--retry', '3', '--retry-delay', '1', '--connect-timeout', '10',
+       '--max-time', number, '--silent', '--show-error', '--output', absolute, '--',
+       /^https?:\/\/.+\/tlpkg\/texlive\.tlpdb\.xz$/],
+    ],
+    '/usr/bin/xz': [['-dc', '--', absolute]],
+    '/usr/bin/head': [['-c', number, '--', absolute]],
+    '/usr/bin/chmod': [['-R', 'a+rX', absolute]],
+    '/usr/bin/apt-get': [['update'], ['install', '-y', '--no-install-recommends', 'e2fsprogs', 'quota']],
+    '/usr/bin/dpkg-query': [['-W', '-f=${db:Status-Status}', 'n624-latex']],
+    '/usr/bin/fallocate': [['-l', number, absolute]],
+    '/usr/sbin/losetup': [['--find'], ['--set-capacity', loop], ['--list', '--noheadings', '--output', 'BACK-FILE', loop]],
+    '/usr/sbin/mkfs.ext4': [['-q', '-F', '-b', number, '-m', '0', '-N', number, '-O', 'project,quota',
+                            '-E', 'quotatype=prjquota,nodiscard', absolute]],
+    '/usr/sbin/resize2fs': [[loop]],
+    '/usr/sbin/setquota': [quota, ['-F', 'xfs', ...quota]],
+    '/usr/sbin/quotaon': [['-p', '-P', quotaMount]],
+    '/usr/sbin/repquota': [['-P', '-n', '-v', '-O', 'csv', quotaMount]],
+    '/usr/bin/chattr': [['-p', number, '+P', output]],
+    '/usr/bin/lsattr': [['-p', '-d', '.'], ['-pd', '--', absolute]],
+    '/usr/sbin/zfs': [['get', '-Hp', '-o', 'value', /^(?:quota|refquota|project(?:obj)?quota@\d+)$/,
+                       /^[A-Za-z0-9][A-Za-z0-9_.:/%-]*$/]],
+    '/usr/bin/findmnt': [
+      ['--mountpoint', absolute, '--noheadings', '--output', 'SOURCE'],
+      ['--json', '--target', absolute, '--output', 'TARGET,FSTYPE,OPTIONS'],
+      ['-n', '-o', 'UUID', '--target', absolute],
+    ],
+    '/usr/bin/btrfs': [['inspect-internal', 'rootid', absolute]],
+    '/usr/bin/setfacl': [acl, ['-d', ...acl]],
+  };
+  function checkForms(args, forms) {
+    if (!forms.some(form => form.length === args.length && form.every((expected, i) =>
+        typeof expected === 'string' ? args[i] === expected : expected.test(args[i])))) deny();
+  }
+  const descriptors = new Map();
+  const shells = new Map();
+  function identity(info) { return String(info.dev) + ':' + info.ino; }
+  function selectedNode() {
+    const fd = openSync('/proc/self/exe', constants.O_RDONLY);
+    try {
+      if (identity(statSync(nodePath, {bigint: true})) !== nodeIdentity ||
+          identity(fstatSync(fd, {bigint: true})) !== nodeIdentity)
+        throw new Error('Selected Node generation changed');
+      return nodePath;
+    } finally { closeSync(fd); }
+  }
+  const probing = import.meta.url.endsWith('#probe');
+  // Version probes execute on the separately validated staging FD.
+  if (!probing) selectedNode();
+  function check(path, fd) {
+    if (!entries.has(path)) throw new Error('Unverified recovery entry: ' + path);
+    const source = verifiedSource(entries.get(path), fd);
+    if (fd !== undefined && path.startsWith(release + '/deploy/lan-https/bin/') &&
+        /^lan-https-linux-(amd64|arm64)$/.test(path.slice((release + '/deploy/lan-https/bin/').length)))
+      descriptors.set(fd, identity(fstatSync(fd, {bigint: true})));
+    return source;
+  }
+  function deny() { throw new Error('Denied recovery executable or arguments'); }
+  function safeEnvironment(environment) {
+    const env = {...(environment ?? process.env)};
+    for (const key of Object.keys(env))
+      if (/^(NODE_|LD_|MALLOC_|GCONV_PATH$)/.test(key) && key !== 'NODE_USE_SYSTEM_CA') delete env[key];
+    return env;
+  }
+  // Verified callers supply argv. Check path operands, assignment values and
+  // mount fields, preserving both the logical name and the kernel's symlink
+  // resolution (notably for /proc/.../exe and symlink/../ paths).
+  const dockerShells = new Set(['sh', 'bash', 'env', 'dash']);
+  function checkPath(value, cwd, docker, executable = false) {
+    const path = value.startsWith('/') ? value : (cwd ?? process.cwd()) + '/' + value;
+    function inspect(name) {
+      if (/^(?:\/opt\/latex-renderer|\/usr\/local\/bin\/node|\/proc\/[^/]+\/exe)(?:\/|$)/.test(name) ||
+          name === nodePath || (!executable && name === '/bin/sh') ||
+          (docker && dockerShells.has(basename(name)))) deny();
+    }
+    inspect(resolve(path));
+    try { inspect(realpathSync.native(path)); }
+    catch (error) {
+      if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
+    }
+  }
+  function checkArgs(args, cwd, docker = false) {
+    function operand(value) {
+      if (docker && dockerShells.has(value)) deny();
+      if (!value.includes('/') && value !== '.' && value !== '..') return;
+      checkPath(value, cwd, docker);
+      // A short option can consume the rest of its token, including a
+      // relative path. Also handle an absolute path after grouped flags.
+      if (/^-[a-zA-Z]/.test(value)) checkPath(value.slice(2), cwd, docker);
+      if (/^-[a-zA-Z]{2,}\//.test(value)) checkPath(value.slice(value.indexOf('/')), cwd, docker);
+    }
+    for (const arg of args) {
+      if (typeof arg !== 'string') deny();
+      // Keep absolute paths with separators intact too. An assignment
+      // such as HOME=/var/... is not a path relative to the policy cwd.
+      if (arg.startsWith('/') && /[=:,]/.test(arg)) operand(arg);
+      for (const field of arg.split(/[=:,]/)) {
+        operand(field);
+        if (/\s/.test(field)) for (const part of field.split(/\s+/)) operand(part);
+      }
+    }
+  }
+  function checkSystemctl([verb, ...args]) {
+    if (verb === 'daemon-reload' && !args.length) return;
+    if (verb === 'start' && args.length === 1 && /^user@[1-9][0-9]*\.service$/.test(args[0])) return;
+    if (verb === 'show' && args.length === 3 && ['--property=LoadState', '--property=ActiveState'].includes(args[0]) &&
+        args[1] === '--value' && args[2] === 'cloudflared.service') return;
+    const flags = {
+      show: [
+        '--no-pager', '--value', '--property=Id', '--property=MainPID', '--property=ControlGroup',
+        '--property=LoadState', '--property=ActiveState', '--property=Before', '--property=Requires',
+        '--property=LoadState,ActiveState,SubState,Result,UnitFileState,MainPID',
+        '--property=Id,LoadState,ActiveState,SubState,Result,UnitFileState',
+        '--property=Id,LoadState,ActiveState,SubState,Result,MainPID',
+      ],
+      'is-active': ['--quiet'], 'is-enabled': ['--quiet'],
+      enable: ['--now'], disable: ['--now'], start: ['--no-block'], stop: [], restart: [], 'try-restart': [],
+    };
+    if (!Object.hasOwn(flags, verb)) deny();
+    let units = 0;
+    for (const arg of args) {
+      if (flags[verb].includes(arg)) continue;
+      if (!/^latex-renderer-[a-z0-9-]+\.(?:service|socket|timer)$/.test(arg)) deny();
+      units++;
+    }
+    if (!units) deny();
+  }
+  // Image Manager, engine checks and document-requirements-inventory.mjs.
+  // Include the container command in each run form so find's -o and -exec
+  // cannot be used as Docker options or with another entrypoint.
+  const imageRef = /^[a-z0-9][a-zA-Z0-9_.:/@-]*$/;
+  const scan = ['run', '--rm', '--pull=never', '--network', 'none', '--read-only',
+                '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=64m', '--entrypoint'];
+  const tex = [...scan, 'find', imageRef, '/opt/texlive/2026/texmf-dist/tex', '-type', 'f'];
+  const fontFormat = /^(?:%\{family\}|font\\t%\{family\}\\t%\{style\}\\t%\{charset\})\\n$/;
+  const dockerForms = [
+    ['info'], ['info', '--format', '{{json .SecurityOptions}}'],
+    ['ps', '-a', '--format', '{{.Names}}'],
+    ['pull', imageRef],
+    ['image', 'inspect', imageRef],
+    ['image', 'inspect', '--format', '{{.Id}}', imageRef],
+    ['image', 'inspect', imageRef, '--format', '{{.Id}}'],
+    ['image', 'inspect', imageRef, '--format', '{{json .}}'],
+    ['image', 'ls', '--all', '--no-trunc', '--quiet'],
+    ['image', 'rm', '--force', imageRef],
+    ['image', 'save', '--', imageRef],
+    ['builder', 'prune', '--force', '--filter', 'until=168h'],
+    ['builder', 'prune', '--all', '--force', '--keep-storage', number],
+    ['build', '--metadata-file', absolute, '--no-cache', '--pull', '--file', absolute,
+     '--build-arg', /^TEXLIVE_REPOSITORY=https?:\/\/.+$/, '--build-arg', /^TEXLIVE_INSTALLER_SHA512=[a-f0-9]{128}$/,
+     '--build-arg', 'TEXLIVE_PROFILE_KIND=language-neutral-maximal', '--tag', imageRef, absolute],
+    [...scan, 'tlmgr', imageRef, 'info', '--only-installed', '--data', 'name'],
+    [...scan, 'fc-list', imageRef, '--format', fontFormat],
+    [...scan, 'find', imageRef, '/opt/texlive/2026/texmf-dist/fonts', '-type', 'f',
+     '(', '-name', '*.otf', '-o', '-name', '*.ttf', ')', '-exec', 'fc-scan', '--format', fontFormat, '{}', '+'],
+    [...tex, '(', '-name', '*.sty', '-o', '-name', '*.cls', '-o', '-name', '*.tex',
+     '-o', '-name', '*.lua', '-o', '-name', '*.bst', ')', '-printf', '%f\\n'],
+    [...tex, '-name', '*.sty', '-printf', 'package\\t%f\\n'],
+    [...tex, '-name', '*.cls', '-printf', 'class\\t%f\\n'],
+  ];
+  function checkDocker(args, cwd) {
+    checkArgs(args, cwd, true);
+    const index = args[0] === '--host' && /^unix:\/\/\/run\/user\/[1-9][0-9]*\/docker\.sock$/.test(args[1]) ? 2 : 0;
+    checkForms(args.slice(index), dockerForms);
+  }
+  function workerTarget(args) {
+    if (args[0] !== '-u' || args[1] !== 'latex-render-worker' || args[2] !== '--') deny();
+    let index = 3;
+    if (args[index] === '/usr/bin/env') {
+      index++;
+      if (args[index] === '-i') index++;
+      while (/^(?:HOME|PATH|XDG_(?:RUNTIME_DIR|CONFIG_HOME|DATA_HOME|CACHE_HOME)|DBUS_SESSION_BUS_ADDRESS|DOCKER_(?:HOST|CONFIG)|BUILDX_CONFIG)=/.test(args[index])) index++;
+    }
+    return args.slice(index);
+  }
+  // Match the two production builders in full, including option boundaries.
+  function sameArgs(args, expected) {
+    return args.length === expected.length && args.every((arg, i) => arg === expected[i]);
+  }
+  function checkIngress(args) {
+    const unit = args[4], path = args.at(-1);
+    if (path === '/etc/latex-renderer/ingress-nginx.conf'
+        ? !/^--unit=latex-renderer-ingress-(config|baseline)-check$/.test(unit)
+        : !/^\/run\/latex-renderer-ingress-check-[a-zA-Z0-9]{6}\/nginx[.]conf$/.test(path) ||
+          !/^--unit=latex-renderer-ingress-(staged|rollback)-check$/.test(unit)) deny();
+    if (!sameArgs(args, [
+      '--quiet', '--wait', '--pipe', '--collect', unit,
+      ...[
+        'Type=exec', 'User=latex-renderer', 'Group=latex-renderer',
+        'CapabilityBoundingSet=CAP_NET_BIND_SERVICE', 'AmbientCapabilities=CAP_NET_BIND_SERVICE',
+        'NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=yes', 'PrivateTmp=yes',
+        'PrivateDevices=yes', 'RestrictSUIDSGID=yes', 'ProtectKernelTunables=yes',
+        'ProtectKernelModules=yes', 'ProtectControlGroups=yes', 'LockPersonality=yes',
+        'RuntimeMaxSec=30s', 'TimeoutStartSec=30s', 'TimeoutStopSec=5s', 'UMask=0027',
+        'ReadWritePaths=/var/lib/latex-renderer/ingress /run/latex-renderer-ingress',
+      ].map(value => '--property=' + value),
+      '/usr/sbin/nginx', '-t', '-c', path,
+    ])) deny();
+  }
+  function checkSetup(args) {
+    const uid = /^--property=Requires=user@([1-9][0-9]*)\.service$/.exec(args[6])?.[1];
+    const index = args.indexOf('/usr/local/bin/node');
+    const [entry, mode, action, image] = args.slice(index + 1);
+    if (!uid || Number(uid) >= 2 ** 32 - 1 || !['classic', 'compact'].includes(mode) ||
+        !['restore', 'confirm', 'replace'].includes(action) ||
+        (action !== 'restore' && !/^sha256:[a-f0-9]{64}$/.test(image))) deny();
+    if (!sameArgs(args, [
+      '--pipe', '--wait', '--collect', '--quiet', '--service-type=exec',
+      ...[
+        'PartOf=latex-renderer-authentication-recovery.service', 'Requires=user@' + uid + '.service',
+        'Wants=network-online.target', 'After=user@' + uid + '.service network-online.target',
+        'Group=latex-renderer', 'NoNewPrivileges=no', 'ProtectHome=tmpfs',
+        'BindReadOnlyPaths=/run/user/' + uid, 'PrivateTmp=yes', 'PrivateDevices=yes',
+        'ProtectSystem=strict', 'ProtectKernelTunables=yes', 'ProtectKernelModules=yes',
+        'ProtectControlGroups=yes', 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6',
+        'ReadWritePaths=/etc/latex-renderer /run/latex-renderer /var/lib/latex-renderer /var/lib/latex-renderer-image-manager',
+        'UMask=0077', 'JobTimeoutSec=1min', 'RuntimeMaxSec=' + (action === 'replace' ? '65min' : '5min'),
+      ].map(value => '--property=' + value),
+      '--setenv=NODE_USE_SYSTEM_CA=1', '/usr/local/bin/node',
+      release + '/deploy/scripts/setup-runtime-recovery.mjs', mode, action,
+      ...(action === 'restore' ? [] : [image]),
+    ])) deny();
+    checkArgs(args.slice(0, index));
+    check(entry);
+    return index;
+  }
+  function checkExec(file, args, options = {}, replace = false) {
+    if (probing || options.shell || options.argv0 || typeof file !== 'string') deny();
+    const match = /^\/proc\/self\/fd\/(\d+)$/.exec(file);
+    if (!match) checkPath(file, options.cwd, false, true);
+    if (file === '/bin/sh') {
+      const [flag, source, script, ...rest] = args;
+      if (flag !== '-c' || !shells.has(script) || shells.get(script) !== source) deny();
+      checkArgs(rest, options.cwd);
+      selectedNode();
+      return;
+    }
+    if (file === '/usr/bin/python3') {
+      if (args.slice(0, 4).join(' ') !== '-I -B -S -c' ||
+          args[4] !== check(release + '/deploy/scripts/renderer-project-quota.py').toString()) deny();
+      return checkArgs(args.slice(5), options.cwd);
+    }
+    if (file === '/usr/bin/docker') return checkDocker(args, options.cwd);
+    checkArgs(args, options.cwd);
+    if (match) {
+      // spawn remaps the parent's verified descriptor to a child stdio slot.
+      const fd = replace ? Number(match[1]) : options.stdio?.[Number(match[1])];
+      if (!descriptors.has(fd) || descriptors.get(fd) !== identity(fstatSync(fd, {bigint: true}))) deny();
+      descriptors.delete(fd);
+      return;
+    }
+    if (file === '/usr/bin/systemctl') return checkSystemctl(args);
+    if (Object.hasOwn(systems, file)) return checkForms(args, systems[file]);
+    if (file === '/usr/bin/flock' &&
+        /^(?:(?:--shared|--exclusive) --nonblock --conflict-exit-code 75|--exclusive --timeout 10) 3$/.test(args.join(' ')))
+      return;
+    if (file === '/usr/sbin/runuser') {
+      const [command, ...dockerArgs] = workerTarget(args);
+      if (command === '/usr/bin/docker') return checkDocker(dockerArgs, options.cwd);
+    }
+    if (file === '/usr/bin/systemd-run') return checkIngress(args);
+    deny();
+  }
+
+  // All asynchronous APIs, including execFile and fork, converge here.
+  // The runuser dispatcher consumes its one internal launch synchronously.
+  let internalArgs;
+  ChildProcess.prototype.spawn = function(options) {
+    const [argv0, ...args] = options.args;
+    if (internalArgs && options.file === '/usr/sbin/runuser' && sameArgs(args, internalArgs)) {
+      internalArgs = undefined;
+    } else {
+      if (argv0 !== options.file) deny();
+      checkExec(options.file, args, options);
+    }
+    // Node has already serialized the environment by this boundary.
+    const env = safeEnvironment(options.env);
+    const envPairs = Object.entries(env).filter(([, value]) => value !== undefined)
+      .map(([key, value]) => key + '=' + value);
+    return originalSpawn.call(this, {...options, env, envPairs});
+  };
+  for (const [name, original] of Object.entries({execFileSync, spawnSync})) {
+    childProcess[name] = (file, args, options) => {
+      if (!Array.isArray(args)) { options = args; args = []; }
+      checkExec(file, args, options);
+      return original(file, args, {...options, env: safeEnvironment(options?.env)});
+    };
+  }
+  childProcess.execSync = deny;
+  process.execve = (file, args, env) => {
+    if (args[0] !== file) deny();
+    checkExec(file, args.slice(1), {}, true);
+    return execve(file, args, safeEnvironment(env));
+  };
+  syncBuiltinESMExports();
+
+  function rejectIncludes(source) {
+    // Keep comments and check both physical and joined lines since # can also be part of a word.
+    const sourcing = /(?:(?:^|[;|&(){`#])\s*|\b(?:then|do|else|if|elif|while|until|time|exec|command|builtin)\s+|!\s+)(?:\.|source)(?=[\s;|&()<>`]|$)/m;
+    for (const text of [source, source.replace(/\\\n/g, '')]) {
+      if (sourcing.test(text.replace(/['"\\]/g, '')))
+        throw new Error('Unsupported recovery shell include');
+    }
+  }
+  function runRecovery(args, options, command = '/proc/self/exe') {
+    if (!release || options.shell || options.argv0) deny();
+    const {stdio, ...rest} = options;
+    const outputs = Array.isArray(stdio) ? stdio.slice(1) : [stdio, stdio];
+    const env = safeEnvironment(options.env);
+    const node = selectedNode();
+    let argv;
+    if (command === '/bin/sh') {
+      const [script, ...flags] = args;
+      if (!['wait-rootless-docker.sh', 'configure-renderer-storage-acl.sh', 'restore-managed-runtime.sh']
+          .some(name => script === release + '/deploy/scripts/' + name)) deny();
+      const source = check(script).toString();
+      rejectIncludes(source);
+      if (!script.endsWith('/restore-managed-runtime.sh'))
+        return execFileSync(command, ['-c', source, script, ...flags], {...options, env});
+      argv = ['-c', source, preload + '#recovery', node, ...flags];
+      if (flags[0] === '--check-initial-image')
+        return execFileSync(command, argv, {...options, env});
+      check(release + '/deploy/scripts/image-manager.mjs');
+    } else if (command === '/usr/bin/systemd-run') {
+      const index = checkSetup(args);
+      argv = args.toSpliced(index, 1, ...clean, 'NODE_USE_SYSTEM_CA=1', node, preload + '#recovery');
+    } else {
+      if (command !== '/proc/self/exe' || !args[0]?.startsWith(release + '/deploy/') ||
+          !args[0].endsWith('.mjs')) deny();
+      check(args[0]);
+      argv = [preload + '#recovery', ...args];
+    }
+    return execFileSync(command, argv, {
+      ...rest, env, input: manifest, stdio: ['pipe', ...outputs],
+    });
+  }
+  runRecovery.queueFinish = (source) => {
+    if (!release || source !== release) deny();
+    return execFileSync('/usr/bin/systemd-run', [
+      '--unit=latex-renderer-authentication-recovery-finish', '--no-block', '--collect',
+      '--property=After=latex-renderer-authentication-recovery.service',
+      '--property=Requires=latex-renderer-authentication-recovery.service',
+      '--setenv=NODE_USE_SYSTEM_CA=1', '--setenv=LATEX_RENDERER_RECOVERY_RELEASE=' + release,
+      '/usr/bin/false',
+    ], {timeout: 10000, stdio: 'ignore', env: safeEnvironment()});
+  };
+  runRecovery.openGitHubCli = async () => {
+    const {openGitHubCli} = await import(pathToFileURL(release + '/deploy/scripts/github-cli.mjs'));
+    const gh = await openGitHubCli('/usr/local/bin/gh');
+    descriptors.set(gh.fd, identity(fstatSync(gh.fd, {bigint: true})));
+    return gh;
+  };
+  // Only the five Image Manager scripts can produce an approved sh -c tuple.
+  runRecovery.shellArgs = ([script, ...flags]) => {
+    const directory = release + '/deploy/scripts/';
+    let source = check(script).toString();
+    if (!['build-language-runtime.sh', 'generate-texlive-profile.sh', 'resolve-texlive-snapshot.sh',
+          'smoke-test-renderer-basic.sh', 'smoke-test-renderer-engines.sh']
+        .some(name => script === directory + name)) deny();
+    if (script === directory + 'resolve-texlive-snapshot.sh') {
+      if (process.env.TEXLIVE_CI_MIRROR_HOST) throw new Error('CI snapshot resolution is unavailable during recovery');
+      // Drop the CI-only pathname exec even if a later caller changes the environment.
+      source = source.replace(/^if \[ -n "\$\{TEXLIVE_CI_MIRROR_HOST:-\}" \]; then\n[^\n]+\n  exec node [^\n]+\nfi$/m, '');
+      if (source.includes('TEXLIVE_CI_MIRROR_HOST')) deny();
+    }
+    if (script.startsWith(directory + 'smoke-test-')) {
+      const parts = source.split('. "$repo_root/deploy/scripts/smoke-container.sh"');
+      if (parts.length !== 2) throw new Error('Unsupported smoke container include');
+      source = 'node() { "' + selectedNode() + '" "$@"; }\n' +
+        parts.join(check(directory + 'smoke-container.sh').toString());
+    }
+    rejectIncludes(source);
+    shells.set(script, source);
+    return ['-c', source, script, ...flags];
+  };
+  // Keep invitations and passwords on stdin, separate from the manifest.
+  runRecovery.spawnAsUser = (args, options) => {
+    if (!release || options.shell || options.argv0) deny();
+    const [flag, user, separator, launcher, entry, ...flags] = args;
+    if (user === 'latex-render-worker') {
+      checkArgs(args);
+      const target = workerTarget(args);
+      if (target.length !== 4 || target[0] !== '/usr/bin/systemctl' || target[1] !== '--user' ||
+          !['start', 'enable', 'disable'].includes(target[2]) || target[3] !== 'docker.service') deny();
+      return execFileSync('/usr/sbin/runuser', args, {...options, cwd: '/', env: safeEnvironment(options.env)});
+    }
+    if (flag !== '-u' || user !== 'latex-renderer' || separator !== '--' ||
+        launcher !== '/usr/local/bin/node' ||
+        ![release + '/deploy/lan-https/cli.mjs', release + '/deploy/scripts/server-setup-owner.mjs'].includes(entry))
+      throw new Error('Invalid recovery child');
+    check(entry);
+    const lan = entry.endsWith('/deploy/lan-https/cli.mjs');
+    const records = [...entries.values()].filter(([path]) => path.startsWith(release + '/') && (
+      !lan || path.startsWith(release + '/deploy/lan-https/') ||
+      path === release + '/deploy/scripts/is-main-module.mjs' ||
+      path.startsWith(release + '/packages/server-setup-core/src/')
+    ));
+    const fd = openSync('/proc/self/exe', constants.O_RDONLY);
+    try {
+      internalArgs = [flag, user, separator, ...clean, '/proc/self/fd/4', preload + '#runuser', entry, ...flags];
+      const child = spawn('/usr/sbin/runuser', internalArgs,
+        {...options, cwd: '/', env: safeEnvironment(options.env), stdio: [...options.stdio, 'pipe', fd]});
+      child.stdio[3]?.on('error', () => child.kill('SIGKILL')).end(JSON.stringify(records));
+      return child;
+    } finally {
+      internalArgs = undefined;
+      closeSync(fd);
+    }
+  };
+  runRecovery.source = check;
+  runRecovery.execSystem = childProcess.execFileSync;
+  runRecovery.spawnSystem = spawn;
+  // Refresh must still test the candidate after assertTrustedTree, before
+  // publishing it. Bind its Node FD and snapshot its Corepack package. This
+  // child may only print the version, never dispatch further commands.
+  if (refreshRoot) runRecovery.probeVersion = (node, args) => {
+    const root = node.slice(0, -'/bin/node'.length);
+    const corepack = root + '/corepack/dist/corepack.js';
+    if (!root.startsWith(refreshRoot) || node !== root + '/bin/node' ||
+        !/^(?:\.runtime-stage-[A-Za-z0-9]{6}|node-[0-9.]+-corepack-[0-9.]+)$/.test(root.slice(refreshRoot.length)) ||
+        !(args.length === 1 || (args.length === 2 && args[0] === corepack)) || args.at(-1) !== '--version') deny();
+    const records = [];
+    if (args.length === 2) {
+      const directory = root + '/corepack/';
+      for (const name of readdirSync(directory, {recursive: true})) {
+        if (!/[.](?:mjs|cjs|js|json)$/.test(name)) continue;
+        const path = directory + name;
+        const info = statSync(path, {bigint: true});
+        const digest = createHash('sha256').update(readFileSync(path)).digest('hex');
+        records.push([path, digest, String(info.dev), String(info.ino)]);
+      }
+      if (!records.some(([path]) => path === corepack)) deny();
+    }
+    const fd = openSync(node, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = fstatSync(fd);
+      if (!info.isFile() || info.uid !== 0 || info.mode & 0o022) deny();
+      return spawnSync('/proc/self/fd/3', records.length ? [preload + '#probe', ...args] : args, {
+        cwd: '/', env: {PATH: '/usr/bin:/bin', LANG: 'C.UTF-8'},
+        timeout: 10000, maxBuffer: 65536, encoding: 'utf8',
+        input: JSON.stringify(records), stdio: ['pipe', 'pipe', 'pipe', fd],
+      });
+    } finally { closeSync(fd); }
+  };
+  if (!probing) globalThis[Symbol.for('latex-renderer.runRecovery')] = runRecovery;
+}
+"""
+
+
+@contextmanager
+def snapshot_option(trees, controller, *, guarded_node=None):
+    manifest = []
+    for tree in trees:
+        for path, digest in tree.digests.items():
+            # Release archives and build artifacts are checked by revalidate,
+            # but must neither consume Node heap nor be importable as code.
+            if tree.release and not path.startswith(tree.root + "/renderer/") and not path.endswith((
+                ".mjs", ".cjs", ".js", ".json", ".sh", "/deploy/scripts/renderer-project-quota.py",
+                "/deploy/lan-https/bin/lan-https-linux-amd64", "/deploy/lan-https/bin/lan-https-linux-arm64",
+            )):
+                continue
+            device, inode = tree.versions[path][0]
+            manifest.append([path, digest, str(device), str(inode)])
+    if not manifest:
+        if trees:
+            raise ValueError("Empty verified module manifest")
+        yield []
+        return
+    slots = "file://" + APP + "/updater/slots/" if controller else None
+    recovery = guarded_node is not None
+    # Keep argv independent of the number of dependencies. Pass only a sealed
+    # anonymous file across exec, after checking systemd's descriptor range.
+    fd = os.memfd_create("verified-modules", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", closefd=False) as output:
+            json.dump(manifest, output, separators=(",", ":"))
+        os.lseek(fd, 0, os.SEEK_SET)
+        fcntl.fcntl(fd, fcntl.F_ADD_SEALS,
+                    fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+        source = (f"const manifestFd = {fd}, slots = {json.dumps(slots)}, "
+                  f"recovery = {json.dumps(recovery)};\n" + SNAPSHOT_LOADER)
+        if recovery:
+            node, node_fd, entry = guarded_node
+            refresh = APP + "/host-runtime/" if entry.endswith("/refresh-host-runtime.mjs") else None
+            device, inode = identity(os.fstat(node_fd))
+            release = next((tree.root for tree in trees if tree.release), "")
+            source += (f"const nodePath = {json.dumps(node)}, nodeIdentity = '{device}:{inode}', "
+                       f"release = {json.dumps(release)}, refreshRoot = {json.dumps(refresh)};\n" + RECOVERY_DISPATCH)
+        os.set_inheritable(fd, True)
+        yield ["--import=data:text/javascript;base64," + base64.b64encode(source.encode()).decode()]
+    finally:
+        os.close(fd)
+
+
+def prepare_exec(environment, preserve_fds):
+    environment = dict(environment)
+    listen = {name: os.environ.get(name) for name in (
+        "LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES", "LISTEN_PIDFDID",
+    )}
+    for name in listen:
+        environment.pop(name, None)
+    activation = ()
+    if listen["LISTEN_PID"] == str(os.getpid()):
+        count = listen["LISTEN_FDS"]
+        if count is None or not re.fullmatch(r"[0-9]+", count):
+            raise ValueError("Invalid systemd descriptor count")
+        activation = range(3, 3 + int(count))
+        environment.update((name, value) for name, value in listen.items() if value is not None)
+
+    descriptors = {int(name) for name in os.listdir("/proc/self/fd")}
+    keep = set(preserve_fds)
+    if activation and activation.stop - 3 > len(descriptors):
+        raise ValueError("Missing systemd activation descriptors")
+    keep.update(activation)
+    for fd in keep:
+        if fd < 3 or not os.get_inheritable(fd):
+            raise ValueError("Expected an inherited service descriptor")
+    for fd in descriptors - keep - {0, 1, 2}:
+        try:
+            os.set_inheritable(fd, False)
+        except OSError as error:
+            if error.errno != errno.EBADF:
+                raise
+    return environment
+
+
+def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_fds=(),
+              expected_sha256=None, trees=(), controller=False, recovery=False):
+    """Start Node with the checked script and working directory."""
+    if any(not re.fullmatch(r"--max-old-space-size=[1-9][0-9]*", flag) for flag in flags):
+        raise ValueError("Unsupported privileged Node option")
+    policy = {"links": release_links() if links is None else links, "selections": {}}
+    with open_sealed(cwd, stat.S_ISDIR, **policy) as (directory, directory_fd):
+        script = os.path.join(directory, script)
+        with (
+            open_sealed(node, executable=True, **policy) as (executable, node_fd),
+            open_sealed(script, **policy) as (entry, entry_fd),
+        ):
+            if expected_sha256 is not None and sha256(node_fd) != expected_sha256:
+                raise ValueError("Node.js does not match the registered package")
+            os.fchdir(directory_fd)
+            environment = controller_environment() if controller else service_environment()
+            environment = prepare_exec(environment, preserve_fds)
+            guarded_node = (executable, node_fd, entry) if recovery else None
+            with snapshot_option(trees, controller, guarded_node=guarded_node) as preload:
+                for tree in trees:
+                    tree.revalidate()
+                with open_sealed(entry) as (_, checked):
+                    version = file_version(os.fstat(checked))
+                    if (file_version(os.fstat(entry_fd)) != version
+                            or any(tree.versions[entry] != version for tree in trees if entry in tree.versions)):
+                        raise ValueError("Privileged script changed during validation")
+                os.execve(node_fd, [executable, *flags, *preload, entry, *args], environment)
+
+
+def check_registered_corepack(record, *, local_bin=LOCAL_BIN):
+    """Check Corepack using a sealed host registration."""
+    with open_sealed(record) as (_, fd):
+        with os.fdopen(fd, encoding="utf-8", closefd=False) as source:
+            registration = json.load(source)
+    if not isinstance(registration, dict):
+        raise ValueError("Expected a host runtime registration")
+    node, package = registration.get("node"), registration.get("corepack")
+    for tool in (node, package):
+        if not isinstance(tool, dict) or not all(
+            isinstance(tool.get(key), str) and tool[key] for key in ("source", "path", "version")
+        ):
+            raise ValueError("Expected a registered package identity")
+    if not re.fullmatch(NODE_VERSION, node["version"]) or not isinstance(node.get("sha256"), str):
+        raise ValueError("Expected a registered Node.js 24 or 26 package")
+    if not isinstance(package.get("files"), dict):
+        raise ValueError("Expected the registered Corepack file hashes")
+    selected = select_corepack(package["path"], package["version"],
+                               compatibility=local_bin + "/corepack", expected_files=package["files"])
+    alias = local_bin + "/node"
+    links = {} if alias == node["path"] else {alias: exact_link(alias, node["path"])}
+    _run_node(alias, selected.entry, ("--version",), links=links,
+              expected_sha256=node["sha256"], trees=(selected.tree,))
+
+
+def check_managed_corepack():
+    selections = {}
+    node, root, version = managed_runtime(app=APP, selections=selections)
+    if version is None:
+        version = initial_corepack_version(os.path.dirname(root))
+    active = APP + "/host-runtime/active" if selections else None
+    selected = select_corepack(root, version, compatibility=LOCAL_BIN + "/corepack", active=active)
+    alias = LOCAL_BIN + "/node"
+    links = {alias: exact_link(alias, node, via=active and active + "/bin/node")}
+    _run_node(alias, selected.entry, ("--version",), links=links, trees=(selected.tree,))
+
+
+def check_code_tree(directory, hashes=None, *, release=False):
+    expected = dict(hashes or {})
+    versions, digests = {}, {}
+    with open_sealed(directory, stat.S_ISDIR) as (_, fd):
+        for path, child, info in walk_code(fd, directory, release):
+            versions[path] = file_version(info)
+            name = path[len(directory) + 1:]
+            if hashes is None:
+                if stat.S_ISREG(info.st_mode):
+                    digests[path] = sha256(child)
+            elif name in expected or name == "mutation-lock.mjs":
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError("Expected a regular bootstrap module")
+                digests[path] = sha256(child)
+                if name in expected and expected.pop(name) != digests[path]:
+                    raise ValueError("Expected the installed bootstrap-v1 modules")
+    if expected:
+        raise ValueError("Missing installed bootstrap-v1 modules")
+    return CheckedTree(directory, versions, digests, release)
+
+
+def controller_modules():
+    versions, digests = {}, {}
+    for name in ("controller", "transport"):
+        path = LIBEXEC + "/latex-renderer-updater-" + name + ".mjs"
+        with open_sealed(path) as (_, fd):
+            versions[path] = file_version(os.fstat(fd))
+            digests[path] = sha256(fd)
+    return CheckedTree(None, versions, digests)
+
+
+def main(args):
+    """Dispatch fixed host operations with their supported arguments."""
+    match args:
+        case ["corepack-check"]:
+            check_managed_corepack()
+        case ["runtime-refresh"] | ["runtime-refresh", "--recover"]:
+            node, _, _ = managed_runtime(confirmed=True, app=APP)
+            with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
+                scripts = check_code_tree(release + "/deploy/scripts")
+                _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release, trees=(scripts,),
+                          recovery=True)
+        case ["updater-status"] | ["updater-controller"]:
+            node, _, _ = managed_runtime(app=APP)
+            bootstrap = APP + "/updater/bootstrap-v1"
+            verified = check_code_tree(bootstrap, BOOTSTRAP_V1)
+            # Both installed entries select the slot through UpdaterSlots.verify().
+            if args[0] == "updater-status":
+                _run_node(node, "updater-bootstrap.mjs", ("status",), cwd=bootstrap, trees=(verified,))
+            else:
+                _run_node(node, "latex-renderer-updater-controller.mjs", cwd=LIBEXEC,
+                          trees=(verified, controller_modules()), controller=True)
+        case ["host-boot", action] if action in ("provision", "auth", "finish"):
+            node, _, _ = managed_runtime(confirmed=True, app=APP)
+            policy = APP + "/updater/host-mutation-v1"
+            boot = check_code_tree(policy)
+            if action == "provision":
+                _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=(boot,), recovery=True)
+            else:
+                selected = APP + "/current"
+                if action == "finish":
+                    selected = os.environ.get("LATEX_RENDERER_RECOVERY_RELEASE", "")
+                    if not re.fullmatch(re.escape(APP) + r"/releases/[A-Za-z0-9][A-Za-z0-9._-]*", selected):
+                        raise ValueError("Expected the queued release for boot recovery")
+                with open_sealed(selected, stat.S_ISDIR, links=release_links(APP)) as (release, _):
+                    recovery = check_code_tree(release, release=True)
+                    trees = (boot, recovery)
+                    # Compact activation's transport check imports the installed slots module.
+                    if release + "/deploy/scripts/updater-socket-v1.mjs" in recovery.digests:
+                        trees += (check_code_tree(APP + "/updater/bootstrap-v1", BOOTSTRAP_V1),)
+                    _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy, trees=trees,
+                              recovery=True)
+        case ["server-help"]:
+            server = check_code_tree(SERVER)
+            node = os.path.dirname(SERVER) + "/runtime/bin/node"
+            _run_node(node, "deploy/scripts/n624-latex-server.mjs", ("setup", "--help"),
+                      cwd=SERVER, trees=(server,))
+        case _:
+            raise ValueError("Expected a supported host runtime operation and arguments")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (OSError, ValueError) as error:
+        sys.exit(f"{error}. {REPAIR}")

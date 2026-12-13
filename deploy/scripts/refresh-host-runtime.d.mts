@@ -4,3 +4,9 @@ export function tryAcquireHostRuntimeActivation(
   root: string,
   databasePath: string | null,
 ): Promise<InheritedMutationLock | undefined>;
+
+export function waitForUpdateManagerSocket(options?: {
+  systemctl?: (command: string, args: string[]) => void;
+  inspect?: (path: string) => Promise<{ isSocket(): boolean } | undefined>;
+  sleep?: (milliseconds: number) => Promise<void>;
+}): Promise<void>;

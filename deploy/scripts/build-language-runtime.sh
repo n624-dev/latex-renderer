@@ -116,7 +116,7 @@ ARG TEXLIVE_REPOSITORY
 ARG TEXLIVE_LANGUAGES
 ARG TEXLIVE_FORMAT_JOBS=1
 # Only the installer helper affects the expensive language layer. Renderer
-# source and its ARG enter scope afterwards; build args in RUN's environment
+# files and their ARG enter scope afterwards. Build args in RUN's environment
 # otherwise invalidate this layer even when the command does not use them.
 COPY runtime/install-language-packages.sh /opt/renderer/install-language-packages.sh
 RUN set -eu; \

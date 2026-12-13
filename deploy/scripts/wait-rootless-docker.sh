@@ -17,7 +17,7 @@ docker_host="unix://$runtime_dir/docker.sock"
 
 attempt=1
 while [ "$attempt" -le "$max_attempts" ]; do
-  if [ -S "$runtime_dir/docker.sock" ] && runuser -u "$worker_user" -- env \
+  if [ -S "$runtime_dir/docker.sock" ] && /usr/sbin/runuser -u "$worker_user" -- env \
       HOME="$worker_home" \
       XDG_RUNTIME_DIR="$runtime_dir" \
       DOCKER_HOST="$docker_host" \

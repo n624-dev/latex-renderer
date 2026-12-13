@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { controlService, httpServiceStatus } from "./http-services.mjs";
 import { withContainerEngine } from "./on-demand-engine.mjs";
-import { collectDocumentRequirementsInventory } from "./document-requirements-inventory.mjs";
+import { collectDocumentRequirementsInventory, recoveryInventory, recoveryDistributions } from "./document-requirements-inventory.mjs";
 import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
 import {
   activationJournalRecord, readManagerRecord, restoreActivationJournalRecord, serializeManagerRecord,
@@ -9,6 +9,7 @@ import {
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
 import { baseDigestIdentities, baseRepository, periodPinStore, registryClient } from "./ghcr-base-publication.mjs";
 import { readLocalBaseMetadata, resolveBaseIdentity } from "./base-native-identity.mjs";
+import { deploymentScript, loadRestoreSettings, shellArgs, stageRenderer } from "./image-manager-recovery.mjs";
 import { runCapture } from "./command-output.mjs";
 import { currentPeriodTags } from "./ghcr-period-tags.mjs";
 import {
@@ -36,7 +37,7 @@ import {
   restoreLegacyImageUpdatePolicy,
 } from "./image-update-policy.mjs";
 import { syncDirectory, writeAtomic } from "./durable-storage.mjs";
-import { githubCliEnvironment } from "./github-cli-environment.mjs";
+import { githubCliEnvironment } from "./github-cli.mjs";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -44,7 +45,6 @@ import { constants as fsConstants } from "node:fs";
 import {
   chmod,
   chown,
-  cp,
   link,
   lstat,
   mkdir,
@@ -59,7 +59,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath, URL } from "node:url";
+import { URL } from "node:url";
 import { parseEnv } from "node:util";
 import {
   rendererRuntimeFingerprint,
@@ -79,6 +79,10 @@ import {
   boundedIntegerEnvironment,
   validPortEnvironment,
 } from "./environment.mjs";
+
+const guardedRecovery = Boolean(globalThis[Symbol.for("latex-renderer.runRecovery")]);
+if (guardedRecovery && ["--restore-runtime", "--confirm-initial-runtime"].includes(process.argv[2]))
+  await loadRestoreSettings();
 
 const host = process.env.IMAGE_MANAGER_HOST ?? "127.0.0.1";
 const idleConfiguration = managerIdleConfiguration();
@@ -356,10 +360,6 @@ function requireAbsolutePath(path) {
   return path;
 }
 
-function deploymentScript(name) {
-  return fileURLToPath(new URL(`./${name}`, import.meta.url));
-}
-
 function requireImageReference(reference) {
   // One anchored allowlist test guards the returned value. A value starting
   // with "sha256:" must be a complete image ID, never a repository name.
@@ -568,7 +568,7 @@ function fetchWithTimeout(url, init = {}) {
 
 async function runLogged(op, command, args, options = {}) {
   await appendLog(op, `$ ${command} ${args.join(" ")}\n`);
-  const child = spawn(command, args, {
+  const child = spawn(command, command === "/bin/sh" ? shellArgs(args) : args, {
     env: options.env ?? { ...process.env, PATH: "/usr/local/bin:/usr/bin:/bin" },
     shell: false,
     stdio: ["ignore", "pipe", "pipe"],
@@ -1065,7 +1065,7 @@ async function resolveSnapshot(requested, op) {
     requireSnapshotRepository(process.env.TEXLIVE_ARCHIVE_ROOT);
   const output = await runCapture(
     "/bin/sh",
-    [deploymentScript("resolve-texlive-snapshot.sh"), requested],
+    shellArgs([deploymentScript("resolve-texlive-snapshot.sh"), requested]),
     { env: { ...process.env, PATH: "/usr/local/bin:/usr/bin:/bin" } },
   );
   if (op) await appendLog(op, output);
@@ -1164,7 +1164,7 @@ async function rebuildDatedBase(op, date) {
   const work = await mkdtemp(join(stateRoot, `base-${date}-`));
   const context = join(work, "renderer");
   try {
-    await cp(join(repoRoot, "renderer"), context, { recursive: true });
+    await stageRenderer(repoRoot, context, true);
     await runLogged(op, "/bin/sh", [
       deploymentScript("generate-texlive-profile.sh"),
       snapshot.repository,
@@ -1201,6 +1201,9 @@ async function rebuildDatedBase(op, date) {
 }
 
 async function installedLanguageCollections(ref) {
+  if (guardedRecovery)
+    return (await recoveryDistributions(requireImageReference(ref), dockerCapture))
+      .filter((name) => name.startsWith("collection-lang")).sort();
   const installed = await dockerCapture([
     "run",
     "--rm",
@@ -1346,6 +1349,10 @@ async function buildRuntime(op, base, languages, expected, requireBuildProof) {
   const tag = `latex-renderer:${expected.tag}`;
   return withPrivilegedDocker(async (trustedEnv) => {
     const metadataFile = join(trustedEnv.DOCKER_CONFIG, "build-metadata.json");
+    if (globalThis[Symbol.for("latex-renderer.runRecovery")]) {
+      trustedEnv.RENDERER_RUNTIME_SOURCE = join(trustedEnv.DOCKER_CONFIG, "renderer");
+      await stageRenderer(repoRoot, trustedEnv.RENDERER_RUNTIME_SOURCE, false);
+    }
     const buildRef = requireBuildProof ? await verifyFixBase(op, base, trustedEnv) : base.buildRef;
     const originalBase = await inspectRuntimeImage(base.imageId, trustedEnv);
     await configureDockerBuildProxies(trustedEnv.DOCKER_CONFIG);
@@ -1505,7 +1512,7 @@ async function validateRuntime(op, runtimeRef) {
   };
 }
 
-async function collectInventory(runtimeRef, engineCapabilities = null) {
+async function legacyInventory(runtimeRef) {
   const packages = await dockerCapture([
     "run",
     "--rm",
@@ -1530,6 +1537,13 @@ async function collectInventory(runtimeRef, engineCapabilities = null) {
     "-c",
     "{ fc-list --format '%{family}\\n'; find /opt/texlive/2026/texmf-dist/fonts -type f \\( -name '*.otf' -o -name '*.ttf' \\) -print0 | xargs -0 -r fc-scan --format '%{family}\\n'; } | tr ',' '\\n' | sed '/^[[:space:]]*$/d' | LC_ALL=C sort -fu",
   ]);
+  return { packages, fonts };
+}
+
+async function collectInventory(runtimeRef, engineCapabilities = null) {
+  const { packages, fonts } = guardedRecovery
+    ? await recoveryInventory(requireImageReference(runtimeRef), dockerCapture)
+    : await legacyInventory(runtimeRef);
   if (!packages.trim() || !fonts.trim())
     throw new Error("Renderer environment inventory generation failed");
   const documentRequirements = await collectDocumentRequirementsInventory(

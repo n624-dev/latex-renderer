@@ -1,0 +1,99 @@
+{
+  "deploy/lan-https/cli.mjs": [
+    ["execve", "binary", "args"],
+    ["execve", "file", "[file, ...args.slice(1)]"]
+  ],
+  "deploy/lan-https/client-state.mjs": [
+    ["spawnSync", "\"/usr/bin/flock\"", "[\"--exclusive\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\"]"]
+  ],
+  "deploy/lan-https/signer-process.mjs": [
+    ["spawn", "binary", "[ \"signer\", \"--bundle\", bundleFile, \"--socket\", socketPath, \"--domain\", domain, ]"]
+  ],
+  "deploy/scripts/application-database-file.mjs": [
+    ["execFileSync", "\"/usr/bin/id\"", "[option, \"latex-renderer\"]"]
+  ],
+  "deploy/scripts/command-output.mjs": [
+    ["spawn", "gh ? \"/proc/self/fd/3\" : command", "args"]
+  ],
+  "deploy/scripts/configure-authentication.mjs": [
+    ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
+    ["execFileSync", "\"/usr/bin/getent\"", "[\"group\", \"latex-renderer\"]"]
+  ],
+  "deploy/scripts/ghcr-base-publication.mjs": [
+    ["execFileSync", "program", "args"]
+  ],
+  "deploy/scripts/github-cli.mjs": [
+    ["spawn", "\"/proc/self/fd/3\"", "args"]
+  ],
+  "deploy/scripts/host-mutation-boot.mjs": [
+    ["execFileSync", "\"/usr/bin/mount\"", "[\"--bind\", \"--no-canonicalize\", source, target]"],
+    ["execFileSync", "process.execPath", "args"],
+    ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", \"latex-renderer-update\"]"]
+  ],
+  "deploy/scripts/host-runtime-generation.mjs": [
+    ["spawnSync", "node", "args"]
+  ],
+  "deploy/scripts/http-idle-server.mjs": [
+    ["execFileSync", "\"/usr/bin/systemd-notify\"", "[\"--ready\"]"]
+  ],
+  "deploy/scripts/http-services.mjs": [
+    ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
+    ["execFileSync", "\"/usr/local/bin/node\"", "args"]
+  ],
+  "deploy/scripts/image-manager.mjs": [
+    ["spawn", "command", "command === \"/bin/sh\" ? shellArgs(args) : args"]
+  ],
+  "deploy/scripts/mutation-lock.mjs": [
+    ["execFileSync", "\"/usr/bin/getent\"", "[\"group\", \"latex-renderer\"]"],
+    ["spawn", "\"/usr/bin/flock\"", "[ \"--exclusive\", \"--nonblock\", \"--no-fork\", \"--conflict-exit-code\", \"75\", lockPath, \"/bin/sh\", \"-c\", `printf '${READY}'; exec /usr/bin/cat >/dev/null`, ]"],
+    ["spawn", "\"/usr/bin/flock\"", "[ shared ? \"--shared\" : \"--exclusive\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\", ]"]
+  ],
+  "deploy/scripts/on-demand-engine.mjs": [
+    ["spawn", "\"/usr/bin/flock\"", "[ exclusive ? \"--exclusive\" : \"--shared\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\", ]"],
+    ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", \"latex-render-worker\"]"],
+    ["execFileSync", "\"/usr/bin/systemctl\"", "[\"start\", `user@${uid}.service`]"],
+    ["execFileSync", "command", "args"]
+  ],
+  "deploy/scripts/prepare-renderer-output.mjs": [
+    ["execFileSync", "command", "args"],
+    ["execFileSync", "\"/usr/bin/flock\"", "[\"--exclusive\", \"--timeout\", \"10\", \"3\"]"]
+  ],
+  "deploy/scripts/refresh-host-runtime.mjs": [
+    ["execFileSync", "executable", "args"]
+  ],
+  "deploy/scripts/runtime-image-identity.mjs": [
+    ["execFileSync", "\"docker\"", "[\"image\", \"inspect\", baseRef, \"--format\", \"{{.Id}}\"]"],
+    ["execFileSync", "\"docker\"", "[\"image\", \"inspect\", baseRef, \"--format\", '{{index .Config.Labels \"jp.n624.latex-renderer.texlive.repository\"}}']"]
+  ],
+  "deploy/scripts/scoped-renderer-storage.mjs": [
+    ["execFileSync", "file", "args"]
+  ],
+  "deploy/scripts/server-ingress.mjs": [
+    ["execFileSync", "\"/usr/bin/getent\"", "[\"group\", \"latex-renderer\"]"]
+  ],
+  "deploy/scripts/server-setup-child.mjs": [
+    ["spawn", "command", "args"]
+  ],
+  "deploy/scripts/server-setup-initial-host.mjs": [
+    ["execFileSync", "reference", "execFileSync"]
+  ],
+  "deploy/scripts/server-setup-prepare.mjs": [
+    ["execFileSync", "path", "args"]
+  ],
+  "deploy/scripts/setup-recovery-activation.mjs": [
+    ["execFileSync", "\"/usr/bin/systemd-run\"", "[ \"--unit=latex-renderer-authentication-recovery-finish\", \"--no-block\", \"--collect\", \"--property=After=latex-renderer-authentication-recovery.service\", \"--property=Requires=latex-renderer-authentication-recovery.service\", \"--setenv=NODE_USE_SYSTEM_CA=1\", `--setenv=LATEX_RENDERER_RECOVERY_RELEASE=${source}`, \"/usr/local/bin/node\", `${source}/deploy/scripts/${command[0]}`, command[1], ]"]
+  ],
+  "deploy/scripts/setup-runtime-recovery.mjs": [
+    ["execFileSync", "command", "args"]
+  ],
+  "deploy/scripts/updater-transport.mjs": [
+    ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
+    ["execFileSync", "\"/usr/bin/systemctl\"", "[ \"show\", \"latex-renderer-update-manager.service\", \"--property=MainPID\", \"--value\", ]"]
+  ],
+  "deploy/scripts/validate-production-profile.mjs": [
+    ["execFileSync", "\"getent\"", "[\"group\", name]"]
+  ],
+  "deploy/scripts/worker-health.mjs": [
+    ["execFileSync", "\"/usr/bin/systemctl\"", "args"]
+  ]
+}

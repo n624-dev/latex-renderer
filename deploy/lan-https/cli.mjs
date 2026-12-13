@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { X509Certificate } from "node:crypto";
-import { lstatSync } from "node:fs";
+import { closeSync, constants, lstatSync, openSync } from "node:fs";
 import { lanHttpsBinary } from "./binary.mjs";
 export { lanHttpsBinary } from "./binary.mjs";
 import { isMainModule } from "../scripts/is-main-module.mjs";
@@ -261,11 +261,17 @@ export async function runLanHttpsCli(argv = process.argv.slice(2)) {
           ? { SSL_CERT_DIR: process.env.SSL_CERT_DIR }
           : {}),
       };
-      process.execve(
-        binary,
-        [binary, action, "--config", values.config],
-        environment,
-      );
+      const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
+      const args = [binary, action, "--config", values.config];
+      if (!guarded) return process.execve(binary, args, environment);
+      const fd = openSync(binary, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        guarded.source(binary, fd);
+        const file = `/proc/self/fd/${fd}`;
+        process.execve(file, [file, ...args.slice(1)], environment);
+      } finally {
+        closeSync(fd);
+      }
     }
   }
   throw new Error("Unsupported LAN HTTPS command");

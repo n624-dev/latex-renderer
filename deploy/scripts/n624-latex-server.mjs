@@ -257,6 +257,17 @@ async function ensureLocalRuntime() {
         await cp(join(library, file), join(stage, "payload"), {
           recursive: true,
         });
+        if (file === "corepack") {
+          // Publish the matching receipt before the package. A retry retains
+          // both together, even if the APT client has since been upgraded.
+          const metadata = await controlled(join(bootstrapRoot, "node-runtime.json"));
+          const receipt = JSON.parse(await readFile(metadata, "utf8"));
+          const manifest = await controlled(join(stage, "payload/package.json"));
+          const copied = JSON.parse(await readFile(manifest, "utf8"));
+          if (copied.name !== "corepack" || copied.version !== receipt.corepack.version)
+            throw new Error("The copied Corepack package differs from the APT runtime");
+          await writeState(join(target, "node-runtime.json"), receipt);
+        }
         await rename(join(stage, "payload"), join(target, file));
       } finally {
         await rm(stage, { recursive: true, force: true });

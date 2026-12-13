@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { githubCliEnvironment } from "../deploy/scripts/github-cli-environment.mjs";
+import { githubCliEnvironment } from "../deploy/scripts/github-cli.mjs";
 const roots: string[] = [];
 afterEach(async () => {
   for (const root of roots.splice(0))
@@ -28,7 +28,7 @@ describe.skipIf(process.platform === "win32")(
       await mkdir(source);
       await mkdir(state, { mode: 0o700 });
       await writeFile(join(source, "package.json"), "{}\n");
-      const fake = join(root, "gh");
+      const fake = join(root, "gh.cjs");
       await writeFile(
         fake,
         `#!${process.execPath}\nconst fs=require('node:fs'),p=require('node:path');const s=process.env.XDG_STATE_HOME??p.join(process.env.HOME??'.','.local/state');fs.mkdirSync(p.join(s,'gh'),{recursive:true});fs.writeFileSync(p.join(s,'gh/device-id'),require('node:crypto').randomUUID());console.log('gh version 2.98.0');\n`,

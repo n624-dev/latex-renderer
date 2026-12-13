@@ -37,6 +37,7 @@ const privilegedController = controller.slice(
 );
 
 function fixture({
+  controllerEnvironment = {},
   preparationFails = false,
   stagingCopyFails = false,
   deploymentFails = false,
@@ -138,7 +139,7 @@ function fixture({
       managerState,
       join,
       resolve,
-      process: { env: {} },
+      process: { env: controllerEnvironment },
       privilegedHelper: "/helper",
       spawn: () => ({
         stdin: {
@@ -177,6 +178,19 @@ function fixture({
     before,
   };
 }
+
+it.each([
+  [{ UPDATE_REQUIRE_MCPB_SIGNER: "1" }, true],
+  [{ MCPB_SIGNING_KEY_FILE: "/private/key" }, true],
+  [{ MCPB_SIGNING_CERT_FILE: "/private/cert" }, true],
+  [{}, false],
+] as const)("passes the signing requirement to the helper for %j", async (controllerEnvironment, required) => {
+  const f = fixture({ controllerEnvironment });
+  await f.deploy();
+  expect(f.readRequest).toHaveReturnedWith(expect.objectContaining({
+    requiresMcpbSigner: required,
+  }));
+});
 
 it("reports a build failure before deployment without requesting rollback", async () => {
   const f = fixture({ preparationFails: true });

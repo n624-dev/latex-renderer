@@ -80,7 +80,7 @@ import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { prepareBackupSchedule } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
 import { withScopedContainerEngine } from "./on-demand-engine.mjs";
-import { setupRuntimeRecoveryArgs } from "./setup-runtime-recovery.mjs";
+import { runSetupRecoveryCommand, setupRuntimeEnvironment, setupRuntimeRecoveryArgs } from "./setup-runtime-recovery.mjs";
 import { runtimeEnvironment, runtimeMode } from "./runtime-mode.mjs";
 import {
   prepareApplicationDatabase,
@@ -338,7 +338,7 @@ export function serverSetupEnvironmentFile(
   return result;
 }
 function command(path, args, timeout = 60_000, env = childEnvironment) {
-  return execFileSync(path, args, {
+  return runSetupRecoveryCommand(path, args, {
     encoding: "utf8",
     timeout,
     maxBuffer: 64 * 1024,
@@ -404,9 +404,10 @@ export async function prepareServerSetupDirectory(path, gid, mode, uid = 0) {
       "Prepare application directory ownership and permissions first",
     );
 }
-export async function controlledServerSetupRelease() {
-  const release = await realpath("/opt/latex-renderer/current");
-  if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9._-]+$/.test(release))
+export const supportsRecoveryRoot = true;
+export async function controlledServerSetupRelease(recoveryRoot) {
+  const release = recoveryRoot ?? (await realpath("/opt/latex-renderer/current"));
+  if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(release))
     throw new Error("Verified prepared release required");
   for (const suffix of [
     "deploy/scripts/server-setup-owner.mjs",
@@ -797,7 +798,7 @@ function preflightInitialRuntime(release, image, confirm = false) {
       image,
     ],
     5 * 60_000,
-    { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" },
+    { ...childEnvironment, ...setupRuntimeEnvironment(release) },
   );
 }
 /** Fresh application setup on prepared infrastructure. No OS installer, user
@@ -805,7 +806,7 @@ function preflightInitialRuntime(release, image, confirm = false) {
  */
 export async function createInitialServerSetupHost(
   kind = "initial",
-  { readOnly = false, bootRecovery = false } = {},
+  { readOnly = false, bootRecovery = false, recoveryRoot } = {},
 ) {
   if (!["initial", "ingress", "auto"].includes(kind))
     throw new Error("Invalid setup scope");
@@ -819,7 +820,8 @@ export async function createInitialServerSetupHost(
   const rendererUid = account("latex-renderer");
   account("latex-renderer-update");
   account("latex-renderer-backup");
-  const release = await controlledServerSetupRelease();
+  const release = await controlledServerSetupRelease(recoveryRoot);
+  const services = { source: release, run: systemctl };
   const recoverRuntime = (values, action, image) => command(
     "/usr/bin/systemd-run",
     setupRuntimeRecoveryArgs(release, workerUid, runtimeMode(values), action, image),
@@ -1223,7 +1225,7 @@ export async function createInitialServerSetupHost(
       // A crash here keeps a committed journal and retries enable, not owner DB.
       if (kind === "initial")
         for (const unit of units)
-          controlService("enable", unit, { run: systemctl });
+          controlService("enable", unit, services);
       const current = importServerSetupReview(
         await store.read(store.slot("environment")),
       );
@@ -1237,11 +1239,11 @@ export async function createInitialServerSetupHost(
               ? "enable"
               : "disable",
             unit,
-            { run: systemctl },
+            services,
           );
     },
     prepareServices: async (files, units, beforeStart) => {
-      const source = "/opt/latex-renderer/current";
+      const source = release;
       const values = runtimeEnvironment(files.environment);
       if (!beforeStart && kind === "ingress" && units?.includes("latex-renderer-worker.service"))
         prepareRendererOutputIfChanged(parseEnv(files.environment));
@@ -1268,7 +1270,7 @@ export async function createInitialServerSetupHost(
             "/bin/sh",
             [`${release}/deploy/scripts/restore-managed-runtime.sh`, "--cold"],
             5 * 60_000,
-            { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" },
+            { ...childEnvironment, ...setupRuntimeEnvironment(release) },
           ), values);
           await verifyInitialRuntime(files.environment);
         }
@@ -1285,7 +1287,7 @@ export async function createInitialServerSetupHost(
           "/bin/sh",
           [`${release}/deploy/scripts/restore-managed-runtime.sh`, "--cold"],
           5 * 60_000,
-          { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" },
+          { ...childEnvironment, ...setupRuntimeEnvironment(release) },
         );
         await verifyInitialRuntime(files.environment);
       }
@@ -1293,11 +1295,12 @@ export async function createInitialServerSetupHost(
     finishServices: (files, units) => {
       if (kind === "ingress" && managers.some((unit) => units?.includes(unit)))
         finishIdleActivation(units.filter(httpSocketUnit), {
+          source: release,
           run: systemctl,
           values: runtimeEnvironment(files.environment),
         });
     },
-    queueRecoveryActivation: () => queueSetupRecoveryActivation("ingress"),
+    queueRecoveryActivation: () => queueSetupRecoveryActivation("ingress", execFileSync, release),
     operational: (unit) =>
       httpSocketUnit(unit)
         ? httpServiceStatus(unit, { run: systemctl }).operational
@@ -1310,7 +1313,7 @@ export async function createInitialServerSetupHost(
     verifyActivation: (files, units) => {
       if (managers.some((unit) => units.includes(unit)))
         verifyIdleActivation({
-          run: systemctl,
+          ...services,
           values: runtimeEnvironment(files.environment),
         });
     },
@@ -1346,19 +1349,19 @@ export async function createInitialServerSetupHost(
               auxiliary,
             ).trim() === "loaded"
           )
-            controlService("stop", auxiliary, { run: systemctl });
+            controlService("stop", auxiliary, services);
         }
-      return controlService("stop", unit, { run: systemctl });
+      return controlService("stop", unit, services);
     },
     start: async (unit) => {
       await activateInitialRecoveryGuard();
-      const result = controlService("start", unit, { run: systemctl });
+      const result = controlService("start", unit, services);
       if (unit === ingressUnit) {
         const bytes = await store.read(store.slot("environment"));
         const current = importServerSetupReview(bytes);
         if (current.deployment.ingress.tlsProvider === "automatic")
           for (const auxiliary of [lanUnit, lanTimer])
-            controlService("start", auxiliary, { run: systemctl });
+            controlService("start", auxiliary, services);
       }
       return result;
     },
@@ -1525,7 +1528,7 @@ export async function createInitialServerSetupHost(
             `${release}/deploy/scripts/image-manager.mjs`,
             "--prepare-initial-runtime",
             runtime.rendererImage,
-          ], 60 * 60_000, { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" });
+          ], 60 * 60_000, { ...childEnvironment, ...setupRuntimeEnvironment(release) });
         }, values);
       const image = output.trim();
       if (!/^sha256:[a-f0-9]{64}$/.test(image))
