@@ -964,7 +964,7 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
         for group, expected in (("function runRecovery(", dispatch), ("runRecovery.shellArgs =", manager)):
             body = runtime.RECOVERY_DISPATCH.split(group)[1].split(".some(name =>")[0]
             self.assertEqual(set(re.findall(r"'([\w-]+\.sh)'", body)), expected)
-        sourcing = re.compile(r"(?:(?:^|[;|&(){`#])\s*|\b(?:then|do|else)\s+)(?:\.|source)(?=[\s;|&()<>`]|$)", re.M)
+        sourcing = re.compile(r"(?:(?:^|[;|&(){`#])\s*|\b(?:then|do|else|if|elif|while|until|time|exec|command|builtin)\s+|!\s+)(?:\.|source)(?=[\s;|&()<>`]|$)", re.M)
 
         def sources_file(source):
             return any(sourcing.search(re.sub(r"""['"\\]""", "", text))
@@ -973,7 +973,8 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
         self.assertTrue(sources_file('# comment \\\n"." /dev/null'))
         self.assertTrue(sources_file("echo x\\\n#; . /dev/null"))
         self.assertTrue(sources_file("so\\\nurce /dev/null"))
-        for prefix in ("", "true;", "true&&", "true|", "(", "{ ", "then ", "do\t", "else ", "# ", "# comment; "):
+        for prefix in ("", "true;", "true&&", "true|", "(", "{ ", "then ", "do\t", "else ", "# ", "# comment; ",
+                       "if ", "elif ", "while ", "until ", "! ", "time ", "exec ", "command ", "builtin "):
             for keyword in (".", "source", "'.'", '"."', r"\.", "'source'", '"source"', r"\source", 'so"ur"ce'):
                 self.assertTrue(sources_file(prefix + keyword + "\tfile"), prefix + keyword)
         # F6: these two data inputs remain path reads, not executable inputs.

@@ -810,7 +810,7 @@ if (recovery) {
 
   function rejectIncludes(source) {
     // Keep comments and check both physical and joined lines since # can also be part of a word.
-    const sourcing = /(?:(?:^|[;|&(){`#])\s*|\b(?:then|do|else)\s+)(?:\.|source)(?=[\s;|&()<>`]|$)/m;
+    const sourcing = /(?:(?:^|[;|&(){`#])\s*|\b(?:then|do|else|if|elif|while|until|time|exec|command|builtin)\s+|!\s+)(?:\.|source)(?=[\s;|&()<>`]|$)/m;
     for (const text of [source, source.replace(/\\\n/g, '')]) {
       if (sourcing.test(text.replace(/['"\\]/g, '')))
         throw new Error('Unsupported recovery shell include');
