@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Configuration appliquée. Vérifiez la connexion du propriétaire et un rendu représentatif.",
   "applyStopsTheFixedServiceSet": "L’application arrête les services prédéfinis, vérifie les identifiants et le propriétaire existants et assure la reprise en cas d’échec. Aucun identifiant n’est collecté ici.",
   "applyTheseSettings": "Appliquer ces paramètres",
+  "applyInputRejected": "Aucun paramètre n’a été appliqué. Vérifiez les informations saisies pour l’administrateur et les identifiants, relancez la vérification, puis appliquez les paramètres.",
   "applyUnconfirmed": "Le résultat n’a pas pu être confirmé. Utilisez le bouton de récupération ci-dessous avant de soumettre à nouveau.",
   "applying": "Application en cours… Il peut être nécessaire d’attendre l’arrêt du processus de traitement.",
   "artifactDirectoryCount": "Nombre de dossiers de sortie",

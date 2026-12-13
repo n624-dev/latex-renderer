@@ -28,6 +28,7 @@ import {
   type ValidatedArtifact,
 } from "./artifact-validator.js";
 import { RendererCleanupDeferred } from "./docker.js";
+import { listSourceDirectories } from "./renderer-output.js";
 import { generateMetadata } from "./metadata.js";
 import { classifyRenderResult } from "./render-result.js";
 import { runRendererStage } from "./renderer-stage.js";
@@ -116,6 +117,13 @@ export async function processStagedJob(
     const prepared = await prepareSourceInput(db, config, job, source, input);
     const rendererInput = prepared.input;
     releaseInput = prepared.release;
+    // The renderer mirrors the Source directories beneath its output root.
+    // List them from the validated tree so output accounting can tell them
+    // apart from directories the build creates.
+    const renderConfig: WorkerConfig = {
+      ...config,
+      outputSourceDirectories: await listSourceDirectories(rendererInput),
+    };
     let checkpoint = db.outputStages.checkpoint(job.id);
     if (
       db.worker.transitionOwned(
@@ -155,7 +163,7 @@ export async function processStagedJob(
       const renderBegan = performance.now();
       const execution = await runRendererStage(
         db,
-        config,
+        renderConfig,
         job,
         rendererInput,
         staging,
@@ -179,7 +187,7 @@ export async function processStagedJob(
         execution.timedOut,
         execution.stderr,
       );
-      await inspectOutputTree(config, staging);
+      await inspectOutputTree(renderConfig, staging);
       await generateMetadata(
         staging,
         result.status === "timeout" && execution.exitCode === 0
@@ -251,7 +259,7 @@ export async function processStagedJob(
         return;
       }
       const artifacts = (
-        await validateArtifacts(config, staging, true, false)
+        await validateArtifacts(renderConfig, staging, true, false)
       ).filter((a) => !a.path.startsWith("svg/"));
       const pdf = artifacts.find((a) => a.path === "result.pdf");
       if (!pdf) throw new Error("Validated PDF is missing");
@@ -422,7 +430,7 @@ export async function processStagedJob(
       const renderBegan = performance.now();
       const execution = await runRendererStage(
         db,
-        config,
+        renderConfig,
         job,
         rendererInput,
         staging,
@@ -450,7 +458,7 @@ export async function processStagedJob(
           errorCode: "SVG_MEMORY_LIMIT",
           errorMessage: "The SVG stage exceeded its container memory limit",
         };
-      await inspectOutputTree(config, staging);
+      await inspectOutputTree(renderConfig, staging);
       await generateMetadata(
         staging,
         result.status === "timeout" && exitCode === 0 ? 124 : exitCode,
@@ -548,7 +556,7 @@ export async function processStagedJob(
         await rename(join(staging, name), join(staging, "svg", name));
     }
     const artifacts = await validateArtifacts(
-      config,
+      renderConfig,
       result.status === "succeeded" ? staging : diagnostics,
       false,
       result.status === "succeeded",

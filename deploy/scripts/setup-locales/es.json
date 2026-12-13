@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Aplicado. Compruebe el acceso del propietario y un renderizado representativo.",
   "applyStopsTheFixedServiceSet": "Al aplicar, se detienen los servicios predefinidos, se validan las credenciales y el propietario existentes y se recuperan los fallos. Aquí no se recopilan credenciales.",
   "applyTheseSettings": "Aplicar esta configuración",
+  "applyInputRejected": "No se aplicó ningún ajuste. Compruebe los datos del administrador y las credenciales, vuelva a revisar los cambios y aplique la configuración de nuevo.",
   "applyUnconfirmed": "No se pudo confirmar el resultado. Comprueba el estado con el botón de recuperación antes de volver a enviar.",
   "applying": "Aplicando… Es posible que tengas que esperar a que se detenga el proceso de trabajo.",
   "artifactDirectoryCount": "Número de carpetas de salida",

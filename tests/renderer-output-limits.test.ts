@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { chmod, mkdtemp, mkdir, readFile, readdir, rm, truncate, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import filesystem from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -19,6 +19,7 @@ import {
   observeRendererTelemetry,
 } from "../apps/renderer-worker/src/metadata.js";
 import {
+  listSourceDirectories,
   receiveRendererOutput,
   rendererOutputCommand,
   rendererOutputMountFailure,
@@ -196,6 +197,75 @@ describe("renderer output resource limits", () => {
       open.mockRestore();
       syncBuiltinESMExports();
     }
+  });
+
+  it.each([
+    ["without a previews directory", false],
+    ["with a previews directory", true],
+  ])("keeps mirrored Source directories %s outside the output directory limit", async (_name, sourcePreviews) => {
+    const root = await temporaryRoot(), source = join(root, "input"), output = join(root, "output");
+    const sourceDirectories = [
+      "chapters", "chapters/第 1 章", "figures", "figures/raw", "styles",
+      ...(sourcePreviews ? ["previews"] : []),
+    ];
+    for (const directory of sourceDirectories) await mkdir(join(source, directory), { recursive: true });
+    await writeFile(join(source, "main.tex"), "fixture");
+    await symlink(join(source, "figures"), join(source, "linked"));
+    await mkdir(join(output, "previews"), { recursive: true });
+    const script = await readFile(new URL("../renderer/compile.sh", import.meta.url), "utf8");
+    const prepare = script.slice(
+      script.indexOf("prepare_output_dirs() {"),
+      script.indexOf("prepare_output_dirs /work/output"),
+    ).replaceAll("/work/input", source);
+    execFileSync("sh", ["-euc", `${prepare}\nprepare_output_dirs "$1"`, "test", output]);
+
+    const mirrored = await listSourceDirectories(source);
+    expect([...mirrored].sort()).toEqual([...sourceDirectories].sort());
+    expect((await readdir(output, { recursive: true })).sort()).toEqual(
+      [...new Set([...sourceDirectories, "previews"])].sort(),
+    );
+
+    const limit = 3;
+    const limits: WorkerConfig = {
+      ...config(root), maxOutputDirectoryCount: limit, outputSourceDirectories: mirrored,
+    };
+    const received = async (name: string) => {
+      const staging = join(root, name);
+      await mkdir(staging);
+      const exporter = spawn("/usr/bin/perl", ["deploy/scripts/renderer-output.pl", output, "tmpfs"], { stdio: ["ignore", "pipe", "inherit"] });
+      const exited = new Promise((resolve, reject) => {
+        exporter.once("error", reject).once("close", resolve);
+      });
+      try {
+        return await receiveRendererOutput(exporter.stdout, staging, limits);
+      } finally {
+        await exited;
+      }
+    };
+    // The build may add up to the configured number of its own directories.
+    const created = ["svg", "svg/objects", "chapters/generated", "extra"].slice(0, sourcePreviews ? limit : limit - 1);
+    for (const [index, directory] of created.entries()) {
+      await mkdir(join(output, directory));
+      await expect(inspectOutputTree(limits, output)).resolves.toMatchObject({
+        directoryCount: sourceDirectories.length + (sourcePreviews ? 0 : 1) + index + 1,
+      });
+    }
+    await expect(inspectOutputTree({ ...limits, outputMonitored: true }, output)).resolves.toBeDefined();
+    await expect(received("at-limit")).resolves.toBe(true);
+    expect((await readdir(join(root, "at-limit"), { recursive: true })).sort()).toEqual(
+      (await readdir(output, { recursive: true })).sort(),
+    );
+
+    await mkdir(join(output, "figures/raw/over-limit"));
+    await expect(inspectOutputTree(limits, output)).rejects.toMatchObject({ code: "OUTPUT_DIRECTORY_LIMIT" });
+    await expect(inspectOutputTree({ ...limits, outputMonitored: true }, output)).rejects.toMatchObject({ code: "OUTPUT_DIRECTORY_LIMIT" });
+    await expect(received("over-limit")).rejects.toMatchObject({ code: "OUTPUT_DIRECTORY_LIMIT" });
+    await rm(join(output, "figures/raw/over-limit"), { recursive: true });
+
+    // Without the Source listing every output directory counts as before.
+    await expect(
+      inspectOutputTree({ ...config(root), maxOutputDirectoryCount: limit }, output),
+    ).rejects.toMatchObject({ code: "OUTPUT_DIRECTORY_LIMIT" });
   });
 
   it("counts unknown renderer files toward the total byte limit", async () => {

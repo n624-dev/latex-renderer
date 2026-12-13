@@ -31,6 +31,7 @@ import {
   spawnRenderer,
 } from "./docker.js";
 import { generateMetadata, observeRendererTelemetry } from "./metadata.js";
+import { listSourceDirectories } from "./renderer-output.js";
 import { classifyRenderResult } from "./render-result.js";
 import { resolveRenderDate } from "./render-date.js";
 import { processStagedJob } from "./staged-job-processor.js";
@@ -155,6 +156,13 @@ export async function processJob(
       );
       rendererInput = prepared.input;
       releaseInput = prepared.release;
+      // The renderer mirrors the Source directories beneath its output root.
+      // List them from the validated tree so output accounting can tell them
+      // apart from directories the build creates.
+      const renderConfig: WorkerConfig = {
+        ...config,
+        outputSourceDirectories: await listSourceDirectories(rendererInput),
+      };
       const startedAt = nowIso();
       const sourcePrepareMs = Math.round(performance.now() - prepareBegan);
       if (
@@ -183,8 +191,8 @@ export async function processJob(
       const appliedReproducibility = resolveRenderDate(database, job);
       const spawned = spawnRenderer(
         appliedReproducibility
-          ? { ...config, reproducibilityEpoch: appliedReproducibility.epochSeconds }
-          : config,
+          ? { ...renderConfig, reproducibilityEpoch: appliedReproducibility.epochSeconds }
+          : renderConfig,
         job.id,
         job.lease_generation,
         rendererInput,
@@ -230,9 +238,9 @@ export async function processJob(
               nowIso(),
             );
           if (!rendererClosed()) spawned.verifyOutput?.();
-          if (config.outputMonitored) await inspectOutputTree(config, staging);
+          if (config.outputMonitored) await inspectOutputTree(renderConfig, staging);
           if (spawned.monitoredDirectory)
-            await inspectLiveScopedOutput(config, spawned.monitoredDirectory, () => spawned.process.exitCode !== null || spawned.process.signalCode !== null);
+            await inspectLiveScopedOutput(renderConfig, spawned.monitoredDirectory, () => spawned.process.exitCode !== null || spawned.process.signalCode !== null);
           await monitorJob(database, config, job, spawned.containerName);
         })()
           .catch(async (error: unknown) => {
@@ -339,19 +347,35 @@ export async function processJob(
         code: result.errorCode,
         elapsedMs: Math.max(0, Date.now() - Date.parse(startedAt)),
       });
-      await inspectOutputTree(config, staging);
+      await inspectOutputTree(renderConfig, staging);
+      // A renderer that exits abnormally may stop before it publishes its
+      // log. Keep the classified failure and publish a host-written
+      // diagnostic instead of treating the missing log as a separate fault.
+      // An existing log keeps its own messages, and a successful render
+      // still has to provide its log itself.
+      const compileLogMissing =
+        result.status !== "succeeded" &&
+        (await lstat(join(staging, "compile.log")).then(
+          () => false,
+          (error: unknown) => {
+            if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT")
+              return true;
+            throw error;
+          },
+        ));
       await generateMetadata(
         staging,
         result.status === "timeout" && exitCode === 0 ? 124 : exitCode,
         config.maxLogBytes,
         job.entrypoint,
         result.status === "timeout" ||
-          result.errorCode === "RENDERER_MEMORY_LIMIT"
+          result.errorCode === "RENDERER_MEMORY_LIMIT" ||
+          compileLogMissing
           ? (result.errorMessage ?? undefined)
           : undefined,
       );
       const artifacts = await validateArtifacts(
-        config,
+        renderConfig,
         staging,
         result.status === "succeeded",
         result.status === "succeeded" && outputs.includes("svg"),

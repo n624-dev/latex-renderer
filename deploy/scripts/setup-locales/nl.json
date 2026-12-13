@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Toegepast. Controleer de aanmelding van de eigenaar en een representatieve rendertaak.",
   "applyStopsTheFixedServiceSet": "Toepassen stopt de vastgelegde groep diensten, controleert bestaande aanmeldgegevens en eigenaar en herstelt bij fouten. Hier worden geen aanmeldgegevens verzameld.",
   "applyTheseSettings": "Deze instellingen toepassen",
+  "applyInputRejected": "Er zijn geen instellingen toegepast. Controleer de gegevens van de beheerder en de inloggegevens, voer de controle opnieuw uit en pas de instellingen daarna toe.",
   "applyUnconfirmed": "Het resultaat kon niet worden bevestigd. Controleer eerst de status met de herstelknop hieronder.",
   "applying": "Bezig met toepassen… Mogelijk moet het werkproces eerst stoppen.",
   "artifactDirectoryCount": "Aantal resultaatmappen",

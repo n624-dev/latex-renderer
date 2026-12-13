@@ -233,6 +233,13 @@ function installSetup() {
   };
   const errorMessage = (error: unknown) =>
     error instanceof Error ? error.message : String(error);
+  // The setup server answers 400 with this code when it checks the submitted
+  // inputs before it starts to apply. It changes nothing and keeps the review.
+  const inputRejectedBeforeApply = (error: unknown) =>
+    error instanceof Error &&
+    "status" in error &&
+    error.status === 400 &&
+    error.message === "INVALID_INITIAL_CREDENTIALS";
   const post = async <Path extends keyof SetupApi>(
     path: Path,
     body: SetupApi[Path][0],
@@ -252,14 +259,17 @@ function installSetup() {
     });
     const value: unknown = await response.json();
     if (!response.ok)
-      throw new Error(
-        value &&
-          typeof value === "object" &&
-          "code" in value &&
-          typeof value.code === "string" &&
-          value.code
-          ? value.code
-          : "REQUEST_FAILED",
+      throw Object.assign(
+        new Error(
+          value &&
+            typeof value === "object" &&
+            "code" in value &&
+            typeof value.code === "string" &&
+            value.code
+            ? value.code
+            : "REQUEST_FAILED",
+        ),
+        { status: response.status },
       );
     // Successful JSON comes from the same-origin setup server.
     return value as SetupApi[Path][1];
@@ -1110,14 +1120,29 @@ function installSetup() {
       status(errorMessage(error));
       return;
     }
+    const reviewedConfirmation = confirmation;
     confirmation = null;
     el("fields").disabled = el("apply").disabled = el("close").disabled = true;
     status(t("applying"));
+    let keepInputs = false;
     try {
       await post("/api/apply", body);
       status(t("applied"));
       await showInitialCompletion();
     } catch (error) {
+      if (inputRejectedBeforeApply(error)) {
+        // Nothing was applied and the review is still valid: leave the
+        // entered values in place so they can be corrected. Editing an input
+        // asks for a new review as usual.
+        keepInputs = true;
+        confirmation = reviewedConfirmation;
+        status(t("applyInputRejected"));
+        el("fields").disabled =
+          el("apply").disabled =
+          el("close").disabled =
+            false;
+        return;
+      }
       const message = errorMessage(error);
       const needsReview = [
         "SETTINGS_CHANGED",
@@ -1144,14 +1169,15 @@ function installSetup() {
             false;
       } else el("recover").hidden = false;
     } finally {
-      for (const id of [
-        "owner-password",
-        "owner-confirm",
-        "oidc-secret",
-        "tls-key",
-        "lan-invitation",
-      ] as const)
-        el(id).value = "";
+      if (!keepInputs)
+        for (const id of [
+          "owner-password",
+          "owner-confirm",
+          "oidc-secret",
+          "tls-key",
+          "lan-invitation",
+        ] as const)
+          el(id).value = "";
     }
   });
   onClick("recover", async () => {

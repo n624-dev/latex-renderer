@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, open, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { AppError } from "@latex-renderer/shared";
@@ -154,6 +154,27 @@ export function assertRendererOutputDisk(
   return { filesystem: outputDisk.filesystem ?? "ext4", byteLimitEffective, fileCountLimitEffective };
 }
 
+/** Lists every directory beneath a validated Source root as a "/"-separated
+ * relative path. compile.sh mirrors exactly this set beneath the output root;
+ * like that step, the listing does not follow symbolic links. */
+export async function listSourceDirectories(
+  root: string,
+): Promise<ReadonlySet<string>> {
+  const found = new Set<string>(),
+    pending = [""];
+  while (pending.length > 0) {
+    const parent = pending.pop() as string;
+    const entries = await readdir(join(root, parent), { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const path = parent === "" ? entry.name : `${parent}/${entry.name}`;
+      found.add(path);
+      pending.push(path);
+    }
+  }
+  return found;
+}
+
 export const rendererOutputTerminator = "\0".repeat(headerBytes);
 export function rendererOutputCleanupCommand() {
   return ["-e", exporter, outputPath, "reset"];
@@ -194,6 +215,7 @@ async function extractRendererOutput(
 ) {
   const directories = new Set([""]);
   let files = 0,
+    createdDirectories = 0,
     totalBytes = 0;
   for (let header = firstHeader; ; header = await input.take(headerBytes)) {
     const kind = header[0];
@@ -221,7 +243,12 @@ async function extractRendererOutput(
     const path = join(staging, name);
     if (kind === 1) {
       if (size !== 0 || directories.has(name)) throw invalidOutput();
-      if (directories.size > config.maxOutputDirectoryCount)
+      // Mirrored Source directories are bounded by the validated Source;
+      // only directories the build added count toward the output limit.
+      if (
+        config.outputSourceDirectories?.has(name) !== true &&
+        ++createdDirectories > config.maxOutputDirectoryCount
+      )
         throw new AppError(
           "OUTPUT_DIRECTORY_LIMIT",
           "Renderer emitted too many output directories",

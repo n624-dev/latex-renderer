@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Impostazioni applicate. Verifica l’accesso del proprietario e un rendering rappresentativo.",
   "applyStopsTheFixedServiceSet": "L’applicazione arresta i servizi predefiniti, verifica le credenziali e il proprietario esistenti e gestisce il ripristino dopo errori. Qui non vengono raccolte credenziali.",
   "applyTheseSettings": "Applica queste impostazioni",
+  "applyInputRejected": "Nessuna impostazione applicata. Controlla i dati dell’amministratore e le credenziali, ripeti la verifica e applica di nuovo le impostazioni.",
   "applyUnconfirmed": "Impossibile confermare il risultato. Controlla lo stato tramite il pulsante di ripristino prima di inviare di nuovo.",
   "applying": "Applicazione in corso… Potrebbe essere necessario attendere l’arresto del processo di lavoro.",
   "artifactDirectoryCount": "Numero di cartelle di output",

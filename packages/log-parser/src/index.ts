@@ -18,6 +18,7 @@ export function parseCompileLog(
   let continuationPrefix: string | undefined;
   let activeTexPass: TexPass | undefined;
   let lastTexPass: TexPass | undefined;
+  const fileErrorMessages = new Set<string>();
   const bound = (
     item: { message: string; messageTruncated?: boolean | undefined },
     message: string,
@@ -79,6 +80,7 @@ export function parseCompileLog(
     }
     const fileError = parseFileError(line);
     if (fileError !== null) {
+      fileErrorMessages.add(fileError.message.slice(0, 2000));
       if (errors.length >= 200) {
         coverage.errorsOmitted++;
       } else {
@@ -86,6 +88,27 @@ export function parseCompileLog(
         if (activeTexPass) fileError.texPass = activeTexPass;
         bound(fileError, fileError.message);
         errors.push(fileError);
+      }
+      continue;
+    }
+    // TeX reports an error raised outside a file context as "! message"
+    // even with -file-line-error. Keep it unless a file:line error has
+    // already reported the same message.
+    const unprefixedError = parseUnprefixedError(line);
+    if (unprefixedError !== null) {
+      if (fileErrorMessages.has(unprefixedError.slice(0, 2000))) continue;
+      if (errors.length >= 200) {
+        coverage.errorsOmitted++;
+      } else {
+        const item: StructuredErrors["errors"][number] = {
+          file: projectPath(entrypoint),
+          line: null,
+          logLine,
+          message: "",
+        };
+        if (activeTexPass) item.texPass = activeTexPass;
+        bound(item, unprefixedError);
+        errors.push(item);
       }
       continue;
     }
@@ -183,6 +206,16 @@ function parseFileError(
     line: lineNumber,
     message,
   };
+}
+
+function parseUnprefixedError(line: string): string | null {
+  if (!line.startsWith("! ")) return null;
+  const message = line.slice(2).trim();
+  if (message.length === 0) return null;
+  // The engine's closing summary restates that the run failed; the exit code
+  // already records that, and the summary names no cause of its own.
+  if (message.startsWith("==> Fatal error occurred")) return null;
+  return message;
 }
 
 export function parseRecorder(recorder: string): {

@@ -50,6 +50,7 @@
   "appliedVerifyOwnerLoginAndA": "適用しました。所有者でのログインと代表的な文書のレンダリングを確認してください。",
   "applyStopsTheFixedServiceSet": "適用すると所定のサービスを停止し、既存の認証情報と所有者を検証し、失敗時には復旧します。ここでは認証情報を収集しません。",
   "applyTheseSettings": "この内容で適用する",
+  "applyInputRejected": "設定は適用されていません。管理者と認証情報の入力内容を修正し、変更内容を確認してからもう一度適用してください。",
   "applyUnconfirmed": "適用を確認できませんでした。下の復旧ボタンで状態を確認してください。変更をそのまま再送しないでください。",
   "applying": "適用中… workerの終了を待つ場合があります。",
   "artifactDirectoryCount": "成果物のフォルダー数",
