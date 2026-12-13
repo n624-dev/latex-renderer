@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { expect, it } from "vitest";
 import {
+  sealHostToolDirectories,
   withoutUserEnvironmentDefaults,
   userEnvironmentKeys,
 } from "../deploy/ci/host-user-environment.mjs";
@@ -102,4 +106,23 @@ it("uses the same rootless setup for new deployment and frozen-baseline provisio
     provision.indexOf('resolve(source, "deploy/scripts/install-host.sh")'),
   );
   expect(prepare).not.toContain("/etc/environment");
+});
+
+it("removes group and other write access from host tool directories", async () => {
+  const root = await mkdtemp(join(tmpdir(), "host-tools-"));
+  try {
+    const directory = join(root, "bin");
+    await mkdir(directory);
+    await chmod(directory, 0o2777);
+    await sealHostToolDirectories([directory], {
+      uid: process.getuid?.() ?? 0,
+      gid: process.getgid?.() ?? 0,
+    });
+    expect((await stat(directory)).mode & 0o7777).toBe(0o2755);
+    await expect(
+      sealHostToolDirectories([join(root, "missing")]),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

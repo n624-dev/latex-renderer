@@ -1,3 +1,5 @@
+import { chmod, chown, lstat } from "node:fs/promises";
+
 // These values are per-user, not machine-wide defaults. Hosted images can put
 // runner paths in /etc/environment, which PAM reapplies after sudo/runuser.
 export const userEnvironmentKeys = Object.freeze([
@@ -18,4 +20,21 @@ export function withoutUserEnvironmentDefaults(text) {
       return !userEnvironmentKeys.includes(key);
     })
     .join("");
+}
+
+// Supported hosts keep the host tool directories root-owned and not writable
+// by group or others. Hosted runner images do not, so fixture hosts match a
+// supported host before setup checks them.
+export const hostToolDirectories = Object.freeze(["/usr/local", "/usr/local/bin"]);
+
+export async function sealHostToolDirectories(
+  directories = hostToolDirectories,
+  owner = { uid: 0, gid: 0 },
+) {
+  for (const directory of directories) {
+    const info = await lstat(directory);
+    if (!info.isDirectory()) throw new Error(`Expected a directory: ${directory}`);
+    await chown(directory, owner.uid, owner.gid);
+    await chmod(directory, info.mode & 0o7755);
+  }
 }
