@@ -223,6 +223,7 @@ async function pendingTree(root) {
   )
     throw new Error("Unsafe release source root");
   await noMounts(root);
+  const inside = (path) => path === root || path.startsWith(root + sep);
   let entries = 0;
   async function walk(path, depth) {
     if (++entries > 200_000 || depth > 128)
@@ -230,9 +231,13 @@ async function pendingTree(root) {
     const s = await lstat(path);
     if (s.dev !== base.dev) throw new Error("Cross-device release payload");
     if (s.isSymbolicLink()) {
-      const destination = resolve(dirname(path), await readlink(path));
-      if (destination !== root && !destination.startsWith(root + sep))
-        throw new Error("External release symlink");
+      if (!inside(resolve(dirname(path), await readlink(path)))) {
+        // A path that leaves the stage by name can still come back through a
+        // linked directory, which the completed-copy check accepted.
+        const target = await realpath(path).catch(() => null);
+        if (target === null || !inside(target))
+          throw new Error("External release symlink");
+      }
     } else if (s.isDirectory()) {
       for (const name of await readdir(path))
         await walk(join(path, name), depth + 1);
@@ -369,7 +374,8 @@ export async function verifyPublishedRelease(target, releaseId) {
   const { gid } = await directory(target, uid);
   const receipt = await readPublicationReceipt(target, releaseId, uid);
   if (
-    (await tree(target, { verifyOwnership: true, uid, gid })) !== receipt.treeHash
+    (await tree(target, { verifyOwnership: true, uid, gid })) !==
+    receipt.treeHash
   )
     throw new Error(
       "Published release contents differ from the recorded build",
@@ -488,7 +494,7 @@ async function publishLocked({
     const stage = join(releasesRoot, journal.stage);
     if (await exists(stage)) {
       await directory(stage, uid);
-      await pendingTree(stage); // Validate even excluded leftovers before deletion.
+      await pendingTree(stage); // Validate the leftover stage before deletion.
       await rm(stage, { recursive: true });
       await syncDirectory(releasesRoot);
     }

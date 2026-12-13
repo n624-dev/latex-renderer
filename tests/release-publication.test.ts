@@ -663,16 +663,32 @@ describe.skipIf(process.platform !== "linux")(
         (await readdir(f.journalRoot)).filter((x) => x.endsWith(".json")),
       ).toEqual([]);
     });
+    it("recovers an interrupted copy whose link leaves the stage by name but resolves inside it", async () => {
+      const f = await fixture();
+      await expect(
+        publishRelease({ ...f, copy: interruptedLinkCopy }),
+      ).rejects.toThrow("interrupted");
+      const stage = join(
+        f.releasesRoot,
+        defined((await pending(f.releasesRoot))[0]),
+      );
+      await mkdir(join(stage, "a", "b"), { recursive: true });
+      await writeFile(join(stage, "c"), "c");
+      await symlink("a/b", join(stage, "d"));
+      await symlink("d/../../c", join(stage, "e"));
+      expect(await publishRelease({ ...f, copy })).toEqual({
+        releaseId: f.releaseId,
+        reused: false,
+      });
+      expect(await pending(f.releasesRoot)).toEqual([]);
+    });
     it("keeps an interrupted stage whose unresolved link names a destination outside it", async () => {
       const f = await fixture();
       await expect(
         publishRelease({ ...f, copy: interruptedLinkCopy }),
       ).rejects.toThrow("interrupted");
       const stage = defined((await pending(f.releasesRoot))[0]);
-      await symlink(
-        "../../absent",
-        join(f.releasesRoot, stage, "outside"),
-      );
+      await symlink("../../absent", join(f.releasesRoot, stage, "outside"));
       await expect(publishRelease({ ...f, copy })).rejects.toThrow(
         "External release symlink",
       );
