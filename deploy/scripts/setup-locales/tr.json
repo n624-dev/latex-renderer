@@ -49,7 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Uygulandı. Sahibin oturum açabildiğini ve tipik bir belgenin işlenebildiğini doğrulayın.",
   "applyStopsTheFixedServiceSet": "Uygulama, önceden belirlenen hizmetleri durdurur, mevcut kimlik bilgileri ve sahibi doğrular, hata durumunda kurtarma yapar. Burada kimlik bilgisi toplanmaz.",
   "applyTheseSettings": "Bu ayarları uygula",
-  "applyInputRejected": "Hiçbir ayar uygulanmadı. Yönetici bilgilerini ve kimlik bilgilerini kontrol edin, değişiklikleri yeniden inceleyin ve ardından ayarları uygulayın.",
+  "applyInputRejected": "Hiçbir ayar uygulanmadı. Sahibin bilgilerini ve kimlik bilgilerini kontrol edin, değişiklikleri yeniden inceleyin ve ardından ayarları uygulayın.",
   "applyUnconfirmed": "Sonuç doğrulanamadı. Yeniden göndermeden önce aşağıdaki kurtarma düğmesiyle durumu kontrol edin.",
   "applying": "Uygulanıyor… İşleyicinin durması beklenebilir.",
   "artifactDirectoryCount": "Çıktı dizini sayısı",

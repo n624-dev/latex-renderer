@@ -173,8 +173,16 @@ it.each([
       expect(get("owner-password").value).toBe("fixture-password");
       expect(get("oidc-secret").value).toBe("fixture-oidc-secret");
       expect(get("tls-key").value).toBe("fixture-private-key");
-      // The corrected inputs can be applied without another review.
+      // Correcting an input asks for a new review; the corrected inputs can
+      // be applied once they have been reviewed again.
       get("owner-name").value = "Corrected owner";
+      await dispatch("settings", "input");
+      expect(get("confirmation").hidden).toBe(true);
+      await dispatch("apply", "click");
+      expect(submitted).toBe(1);
+      await dispatch("settings", "submit");
+      expect(get("confirmation").hidden).toBe(false);
+      expect(get("status").textContent).toBe(setupTexts("ja").reviewed);
       await dispatch("apply", "click");
       expect(submitted).toBe(2);
       expect(applied).toBe(1);

@@ -19,6 +19,8 @@ export function parseCompileLog(
   let activeTexPass: TexPass | undefined;
   let lastTexPass: TexPass | undefined;
   const fileErrorMessages = new Set<string>();
+  // Trailing whitespace does not distinguish two reports of the same error.
+  const errorKey = (message: string) => message.trimEnd().slice(0, 2000);
   const bound = (
     item: { message: string; messageTruncated?: boolean | undefined },
     message: string,
@@ -80,7 +82,7 @@ export function parseCompileLog(
     }
     const fileError = parseFileError(line);
     if (fileError !== null) {
-      fileErrorMessages.add(fileError.message.slice(0, 2000));
+      fileErrorMessages.add(errorKey(fileError.message));
       if (errors.length >= 200) {
         coverage.errorsOmitted++;
       } else {
@@ -96,7 +98,7 @@ export function parseCompileLog(
     // already reported the same message.
     const unprefixedError = parseUnprefixedError(line);
     if (unprefixedError !== null) {
-      if (fileErrorMessages.has(unprefixedError.slice(0, 2000))) continue;
+      if (fileErrorMessages.has(errorKey(unprefixedError))) continue;
       if (errors.length >= 200) {
         coverage.errorsOmitted++;
       } else {

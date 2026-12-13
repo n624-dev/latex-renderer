@@ -180,6 +180,35 @@ describe("compile log parser", () => {
     expect(result.coverage).toMatchObject({ errorsOmitted: 0 });
   });
 
+  it("ignores trailing whitespace when matching an unprefixed error to a file-line error", () => {
+    const result = parseCompileLog(
+      [
+        "/work/input/main.tex:5: Undefined control sequence. \t",
+        "/work/input/main.tex:5: Emergency stop.",
+        "! Undefined control sequence.",
+        "! Emergency stop.  ",
+        "! Missing $ inserted.  ",
+      ].join("\n"),
+      12,
+    );
+    expect(result.errors).toEqual([
+      {
+        file: "main.tex",
+        line: 5,
+        logLine: 1,
+        message: "Undefined control sequence. \t",
+      },
+      { file: "main.tex", line: 5, logLine: 2, message: "Emergency stop." },
+      {
+        file: "main.tex",
+        line: null,
+        logLine: 5,
+        message: "Missing $ inserted.",
+      },
+    ]);
+    expect(result.coverage).toMatchObject({ errorsOmitted: 0 });
+  });
+
   it("prefers an unprefixed TeX error over the fallback messages", () => {
     expect(
       parseCompileLog(

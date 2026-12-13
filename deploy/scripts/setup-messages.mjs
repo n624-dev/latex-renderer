@@ -270,7 +270,7 @@ const english = {
     "Apply stops the fixed service set, validates existing credentials/owner and recovers failures. No credentials are collected here.",
   applyTheseSettings: "Apply these settings",
   applyInputRejected:
-    "No settings were applied. Check the administrator and credential inputs, then review and apply again.",
+    "No settings were applied. Check the Owner and credential inputs, then review and apply again.",
   applyUnconfirmed:
     "The result could not be confirmed. Check with the recovery button below before submitting again.",
   applying: "Applying… The worker may need time to stop.",
