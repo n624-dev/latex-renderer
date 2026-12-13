@@ -1,53 +1,95 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
+import { applyPreparationExitCode } from "../deploy/scripts/privileged-process-output.mjs";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
 describe("application updater privilege boundary", () => {
-  it.each(["legacy", "old-protocol", "stale", "valid"] as const)(
+  it.each([
+    "legacy",
+    "old-protocol",
+    "stale",
+    "stale-rollback",
+    "valid",
+  ] as const)(
     "executes the real helper dispatch without an unlocked mutation: %s",
     async (scenario) => {
       const script = read("deploy/scripts/update-manager-helper.mjs");
       const dispatch = script
         .slice(script.lastIndexOf("if (isMainModule(import.meta.url)) {"))
         .replace("if (isMainModule(import.meta.url)) {", "{");
+      const preparationError = script.slice(
+        script.indexOf("class ApplyPreparationError"),
+        script.indexOf("async function prepareApplicationUpdate"),
+      );
       const events: string[] = [];
+      const helperProcess = { exitCode: 0, stderr: { write: () => true } };
       const current = "v1.0.0-aaaaaaaaaaaa";
+      const stale = scenario === "stale" || scenario === "stale-rollback";
       const request = {
-        verb: scenario === "legacy" ? "apply" : "apply-locked",
+        verb:
+          scenario === "legacy"
+            ? "apply"
+            : scenario === "stale-rollback"
+              ? "rollback-locked"
+              : "apply-locked",
         lockProtocol: scenario === "old-protocol" ? 1 : 2,
-        expectedReleaseId:
-          scenario === "stale" ? "v1.0.0-bbbbbbbbbbbb" : current,
+        expectedReleaseId: stale ? "v1.0.0-bbbbbbbbbbbb" : current,
         version: "1.1.0",
         stage: "fixture",
       };
-      const run = runInNewContext(`(async()=>{${dispatch}})()`, {
-        readRequest: () => Promise.resolve(request),
-        helperMutationLock: null,
-        acquireInheritedMutationLock: () => {
-          events.push("locked");
-          return Promise.resolve({
-            fd: 3,
-            release: () => {
-              events.push("released");
-              return Promise.resolve();
-            },
-          });
+      const run = runInNewContext(
+        `(async()=>{${preparationError}\n${dispatch}})()`,
+        {
+          applyPreparationExitCode,
+          process: helperProcess,
+          redact: (text: string) => text,
+          readRequest: () => Promise.resolve(request),
+          helperMutationLock: null,
+          acquireInheritedMutationLock: () => {
+            events.push("locked");
+            return Promise.resolve({
+              fd: 3,
+              release: () => {
+                events.push("released");
+                return Promise.resolve();
+              },
+            });
+          },
+          installedRelease: () => Promise.resolve({ releaseId: current }),
+          validReleaseId: (v: string) => v,
+          validReleaseVersion: (v: string) => v,
+          apply: () => {
+            events.push("apply");
+            return Promise.resolve();
+          },
+          rollback: () => {
+            events.push("rollback");
+            return Promise.resolve();
+          },
         },
-        installedRelease: () => Promise.resolve({ releaseId: current }),
-        validReleaseId: (v: string) => v,
-        validReleaseVersion: (v: string) => v,
-        apply: () => {
-          events.push("apply");
-          return Promise.resolve();
-        },
-      }) as Promise<void>;
+      ) as Promise<void>;
       if (scenario === "valid") {
         await run;
         expect(events).toEqual(["locked", "apply", "released"]);
+        expect(helperProcess.exitCode).toBe(0);
+      } else if (scenario === "legacy" || scenario === "stale-rollback") {
+        // Only a refused apply is reported as a preparation failure.
+        await expect(run).rejects.toThrow(
+          scenario === "legacy"
+            ? "Legacy unlocked helper request refused"
+            : "Installed release changed",
+        );
+        expect(helperProcess.exitCode).toBe(0);
+        expect(events).toEqual(
+          scenario === "legacy" ? [] : ["locked", "released"],
+        );
       } else {
-        await expect(run).rejects.toThrow();
+        // A locked apply refused before any host change ends as a preparation
+        // failure rather than a failed deployment.
+        await run;
+        expect(helperProcess.exitCode).toBe(applyPreparationExitCode);
         expect(events).toEqual(
           scenario === "stale" ? ["locked", "released"] : [],
         );

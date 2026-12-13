@@ -936,10 +936,17 @@ async function prepareApplicationUpdate(request, rootStage) {
 async function apply(request) {
   let deploymentStarted = false;
   try {
+    if (typeof request.version !== "string")
+      throw new Error("Apply version is required");
+    const update = {
+      version: validReleaseVersion(request.version.replace(/^v/, "")),
+      stage: request.stage,
+      requiresMcpbSigner: request.requiresMcpbSigner,
+    };
     const rootStage = await createRootStage("privileged-");
     try {
       const { assembly, release, manifest } = await prepareApplicationUpdate(
-        request,
+        update,
         rootStage,
       );
       const releaseId = await deploySealedAssembly(
@@ -1265,23 +1272,30 @@ if (
     throw new Error(
       "Legacy unlocked helper request refused; restart the matching controller before retrying",
     );
-  if (["apply-locked", "rollback-locked"].includes(request.verb)) {
-    if (request.lockProtocol !== 2)
-      throw new Error(
-        "Update helper requires lock protocol 2; restart the matching controller before retrying",
-      );
-    helperMutationLock = await acquireInheritedMutationLock();
-    if (
-      (await installedRelease()).releaseId !==
-      validReleaseId(request.expectedReleaseId)
-    ) {
-      await helperMutationLock.release();
-      throw new Error(
-        "Installed release changed before helper acquired the mutation lock; retry from current state",
-      );
-    }
-  }
   try {
+    if (["apply-locked", "rollback-locked"].includes(request.verb)) {
+      try {
+        if (request.lockProtocol !== 2)
+          throw new Error(
+            "Update helper requires lock protocol 2; restart the matching controller before retrying",
+          );
+        helperMutationLock = await acquireInheritedMutationLock();
+        if (
+          (await installedRelease()).releaseId !==
+          validReleaseId(request.expectedReleaseId)
+        )
+          throw new Error(
+            "Installed release changed before helper acquired the mutation lock; retry from current state",
+          );
+      } catch (error) {
+        // The host is unchanged while a locked request is still being
+        // checked. Report a refused apply as a preparation failure, so the
+        // controller leaves the running release in place.
+        if (request.verb === "apply-locked")
+          throw new ApplyPreparationError(error);
+        throw error;
+      }
+    }
     switch (request.verb) {
       case "bootstrap":
         if (typeof request.version !== "string")
@@ -1291,13 +1305,7 @@ if (
         });
         break;
       case "apply-locked":
-        if (typeof request.version !== "string")
-          throw new Error("Apply version is required");
-        await apply({
-          version: validReleaseVersion(request.version.replace(/^v/, "")),
-          stage: request.stage,
-          requiresMcpbSigner: request.requiresMcpbSigner,
-        });
+        await apply(request);
         break;
       case "rollback-locked":
         await rollback(request);
