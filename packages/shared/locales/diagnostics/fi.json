@@ -142,6 +142,7 @@
   "Only an owner can change roles": "Roolien muuttaminen: vain omistaja voi tehdä tämän.",
   "Only an owner can create another owner": "Toisen omistajan luominen: vain omistaja voi tehdä tämän.",
   "Only an owner can disable an owner": "Omistajan poistaminen käytöstä: vain omistaja voi tehdä tämän.",
+  "Only an owner can enable an owner": "Omistajan ottaminen käyttöön: vain omistaja voi tehdä tämän.",
   "Only an owner can issue admin keys": "Hallinta-avainten myöntäminen: vain omistaja voi tehdä tämän.",
   "Only an owner can relax resource limits": "Resurssirajojen lieventäminen: vain omistaja voi tehdä tämän.",
   "Only an owner can reset passwords": "Salasanojen nollaus: vain omistaja voi tehdä tämän.",

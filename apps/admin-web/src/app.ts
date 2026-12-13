@@ -142,7 +142,9 @@ export function createWebApp(
   });
   app.get(
     "/assets/fonts/:name",
-    async (c) => (await webFontAsset(c.req.param("name"))) ?? c.notFound(),
+    async (c) =>
+      (await webFontAsset(c.req.param("name"), c.req.method === "HEAD")) ??
+      c.notFound(),
   );
   app.get("/assets/site.js", (c) => {
     c.header("Content-Type", "text/javascript; charset=utf-8");

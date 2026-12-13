@@ -30,7 +30,13 @@ import type { AdminDependencies, AppActor } from "../types.js";
 
 const PREVIEW_NAME = /^page-[0-9]{1,3}\.png$/;
 
-/** Caller must first apply admin scope or same-user Job authorization. */
+/**
+ * Caller must first apply admin scope or same-user Job authorization.
+ *
+ * In every response below, a metadata-only (HEAD) request receives the GET
+ * status and headers with an empty body. It holds no download lease and opens
+ * no file.
+ */
 export async function adminPreviewResponse(
   deps: AdminDependencies,
   actor: AppActor,
@@ -38,6 +44,7 @@ export async function adminPreviewResponse(
   name: string,
   signal: AbortSignal,
   expectedSha256?: string,
+  metadataOnly = false,
 ): Promise<Response> {
   if (
     !/^job_[a-f0-9]{32}$/.test(jobId) ||
@@ -46,9 +53,16 @@ export async function adminPreviewResponse(
   )
     throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
   if (expectedSha256 !== undefined)
-    return adminArtifactResponse(deps, actor, jobId, name, true, false, {
-      expectedSha256,
-    });
+    return adminArtifactResponse(
+      deps,
+      actor,
+      jobId,
+      name,
+      true,
+      false,
+      { expectedSha256 },
+      metadataOnly,
+    );
   const row = await waitForPreview(
     deps.database,
     jobId,
@@ -63,6 +77,8 @@ export async function adminPreviewResponse(
     row.relative_path.slice("previews/".length),
     true,
     true,
+    undefined,
+    metadataOnly,
   );
 }
 
@@ -70,6 +86,7 @@ export function adminArtifactsArchiveResponse(
   deps: AdminDependencies,
   actor: AppActor,
   jobId: string,
+  metadataOnly = false,
 ): Response {
   if (!/^job_[a-f0-9]{32}$/.test(jobId))
     throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
@@ -107,7 +124,9 @@ export function adminArtifactsArchiveResponse(
       assertStoredArtifactPath(row.relative_path);
       artifactStoragePath(deps.storageRoot, row);
     }
-    const leases = rows.map((row) => leaseArtifact(deps, row));
+    const leases = metadataOnly
+      ? []
+      : rows.map((row) => leaseArtifact(deps, row));
     deps.database.audit({
       actorType: actor.type,
       actorId: actor.id,
@@ -118,13 +137,17 @@ export function adminArtifactsArchiveResponse(
       metadata: {
         count: rows.length,
         size: rows.reduce((total, row) => total + row.size, 0),
+        ...(metadataOnly ? { method: "HEAD" } : {}),
       },
     });
     return { rows, leases };
   });
+  const filename = `${jobId}-artifacts.zip`;
+  if (metadataOnly)
+    return new Response(null, { headers: archiveHeaders(filename) });
   return artifactArchiveResponse(
     deps,
-    `${jobId}-artifacts.zip`,
+    filename,
     leased.leases,
     (archive) => {
       for (const row of leased.rows) {
@@ -291,19 +314,20 @@ function artifactArchiveResponse(
     },
     { highWaterMark: 0 },
   );
-  return new Response(responseBody, {
-    headers: {
-      "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="${filename}"`,
-      "Cache-Control":
-        "private, no-store, no-cache, max-age=0, must-revalidate",
-      "Cloudflare-CDN-Cache-Control": "no-store",
-      "CDN-Cache-Control": "no-store",
-      Pragma: "no-cache",
-      Expires: "0",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  return new Response(responseBody, { headers: archiveHeaders(filename) });
+}
+
+function archiveHeaders(filename: string): Record<string, string> {
+  return {
+    "Content-Type": "application/zip",
+    "Content-Disposition": `attachment; filename="${filename}"`,
+    "Cache-Control": "private, no-store, no-cache, max-age=0, must-revalidate",
+    "Cloudflare-CDN-Cache-Control": "no-store",
+    "CDN-Cache-Control": "no-store",
+    Pragma: "no-cache",
+    Expires: "0",
+    "X-Content-Type-Options": "nosniff",
+  };
 }
 
 export function adminArtifactResponse(
@@ -318,6 +342,7 @@ export function adminArtifactResponse(
     ifRange?: string | undefined;
     expectedSha256?: string | undefined;
   },
+  metadataOnly = false,
 ): Response {
   if (!/^job_[a-f0-9]{32}$/.test(jobId))
     throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
@@ -372,7 +397,7 @@ export function adminArtifactResponse(
         ? pdfByteRange(request?.range, row.size)
         : undefined;
     if (range === "unsatisfied") return { row, etag, range } as const;
-    const leaseId = leaseArtifact(deps, row);
+    const leaseId = metadataOnly ? undefined : leaseArtifact(deps, row);
     deps.database.audit({
       actorType: actor.type,
       actorId: actor.id,
@@ -380,7 +405,12 @@ export function adminArtifactResponse(
       targetType: "job",
       targetId: jobId,
       result: "success",
-      metadata: { relativePath, size: row.size, sha256: row.sha256 },
+      metadata: {
+        relativePath,
+        size: row.size,
+        sha256: row.sha256,
+        ...(metadataOnly ? { method: "HEAD" } : {}),
+      },
     });
     return { row, path, leaseId, etag, range } as const;
   });
@@ -404,14 +434,22 @@ export function adminArtifactResponse(
       },
     });
   const { range } = leased;
-  const input = createReadStream(leased.path, range);
-  bindArtifactDownloadLeases(deps.database.artifacts, [leased.leaseId], input);
+  let body: ReadableStream | null = null;
+  if (leased.leaseId !== undefined) {
+    const input = createReadStream(leased.path, range);
+    bindArtifactDownloadLeases(
+      deps.database.artifacts,
+      [leased.leaseId],
+      input,
+    );
+    body = Readable.toWeb(input) as ReadableStream;
+  }
   const digest = Buffer.from(leased.row.sha256, "hex").toString("base64"),
     disposition =
       inline && ["pdf", "preview"].includes(leased.row.type)
         ? "inline"
         : "attachment";
-  return new Response(Readable.toWeb(input) as ReadableStream, {
+  return new Response(body, {
     status: range ? 206 : 200,
     headers: {
       ...cache,

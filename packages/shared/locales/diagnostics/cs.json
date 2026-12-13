@@ -142,6 +142,7 @@
   "Only an owner can change roles": "Změna rolí: tuto operaci může provést pouze vlastník.",
   "Only an owner can create another owner": "Vytvoření dalšího vlastníka: tuto operaci může provést pouze vlastník.",
   "Only an owner can disable an owner": "Zakázání vlastníka: tuto operaci může provést pouze vlastník.",
+  "Only an owner can enable an owner": "Povolení vlastníka: tuto operaci může provést pouze vlastník.",
   "Only an owner can issue admin keys": "Vydávání klíčů pro správu: tuto operaci může provést pouze vlastník.",
   "Only an owner can relax resource limits": "Zmírnění limitů prostředků: tuto operaci může provést pouze vlastník.",
   "Only an owner can reset passwords": "Resetování hesel: tuto operaci může provést pouze vlastník.",

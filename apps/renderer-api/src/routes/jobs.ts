@@ -33,6 +33,7 @@ export function createJobsRouter(deps: RendererApiDependencies): Hono {
       deps,
       id,
       c.req.param("*") || c.req.path.split("/artifacts/").at(-1) || "",
+      c.req.method === "HEAD",
     );
   });
   r.get("/:jobId/previews/:page", async (c) => {
@@ -48,7 +49,12 @@ export function createJobsRouter(deps: RendererApiDependencies): Hono {
       { retentionHours: deps.artifactRetentionHours },
       { signal: c.req.raw.signal },
     );
-    return artifactResponse(deps, id, row.relative_path);
+    return artifactResponse(
+      deps,
+      id,
+      row.relative_path,
+      c.req.method === "HEAD",
+    );
   });
   r.post("/:jobId/cancel", async (c) => {
     const id = validatedJobId(c.req.param("jobId")),

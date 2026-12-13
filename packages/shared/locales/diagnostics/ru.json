@@ -142,6 +142,7 @@
   "Only an owner can change roles": "Изменение ролей: действие доступно только владельцу.",
   "Only an owner can create another owner": "Создание другого владельца: действие доступно только владельцу.",
   "Only an owner can disable an owner": "Отключение владельца: действие доступно только владельцу.",
+  "Only an owner can enable an owner": "Включение владельца: действие доступно только владельцу.",
   "Only an owner can issue admin keys": "Выпуск административных ключей: действие доступно только владельцу.",
   "Only an owner can relax resource limits": "Смягчение ограничений ресурсов: действие доступно только владельцу.",
   "Only an owner can reset passwords": "Сброс паролей: действие доступно только владельцу.",

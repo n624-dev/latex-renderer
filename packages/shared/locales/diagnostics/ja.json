@@ -142,6 +142,7 @@
   "Only an owner can change roles": "ロールの変更：所有者のみ実行できます。",
   "Only an owner can create another owner": "別の所有者の作成：所有者のみ実行できます。",
   "Only an owner can disable an owner": "所有者の無効化：所有者のみ実行できます。",
+  "Only an owner can enable an owner": "所有者の有効化：所有者のみ実行できます。",
   "Only an owner can issue admin keys": "管理用キーの発行：所有者のみ実行できます。",
   "Only an owner can relax resource limits": "リソース上限の緩和：所有者のみ実行できます。",
   "Only an owner can reset passwords": "パスワードの再設定：所有者のみ実行できます。",

@@ -280,15 +280,21 @@ export class UsersService {
     const status = action === "disable" ? "disabled" : "active";
     return this.deps.database.transaction(() => {
       const target = this.get(id);
-      if (target.role === "owner" && action === "disable") {
+      if (target.role === "owner") {
+        // Either status transition of an owner account requires an owner.
         if (actor.role !== "owner") {
           throw new AppError(
             "OWNER_REQUIRED",
-            "Only an owner can disable an owner",
+            action === "disable"
+              ? "Only an owner can disable an owner"
+              : "Only an owner can enable an owner",
             403,
           );
         }
-        if (this.deps.database.users.countActiveOwners() <= 1) {
+        if (
+          action === "disable" &&
+          this.deps.database.users.countActiveOwners() <= 1
+        ) {
           throw new AppError(
             "LAST_OWNER",
             "The final active owner cannot be disabled",

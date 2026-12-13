@@ -250,6 +250,8 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   });
   r.get("/projects/:id/revisions/:revisionId/source.zip", (c) => {
     const owner = actor(c.req.header("Authorization"), "render:project:read");
+    if (c.req.raw.method === "HEAD")
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
     if (deps.storageRoot === undefined)
       throw new AppError(
         "AUTHORING_UNAVAILABLE",

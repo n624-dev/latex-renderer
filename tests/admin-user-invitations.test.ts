@@ -139,6 +139,97 @@ describe("administrator user provisioning", () => {
     await expectError(response, 409, "LAST_OWNER");
   });
 
+  it.each([
+    ["enable", "disabled", "active"],
+    ["disable", "active", "disabled"],
+  ] as const)(
+    "requires an owner to %s an owner account",
+    async (action, before, after) => {
+      const { app, database } = adminApp();
+      seedUser(database, {
+        id: "other_owner",
+        subject: null,
+        email: "other-owner@example.test",
+        role: "owner",
+        status: before,
+      });
+      const change = (subject: string) =>
+        app.request(`/admin/api/v1/users/other_owner/${action}`, {
+          method: "POST",
+          headers: mutationHeaders(subject),
+          body: "{}",
+        });
+      const audits = () =>
+        database.raw
+          .prepare(
+            "SELECT actor_id,action,result FROM audit_logs WHERE target_id='other_owner' AND action IN ('user.enabled','user.disabled')",
+          )
+          .all();
+      const securityVersion = database.users.get("other_owner")?.security_version;
+
+      await expectError(await change("subject-admin"), 403, "OWNER_REQUIRED");
+      expect(database.users.get("other_owner")).toMatchObject({
+        role: "owner",
+        status: before,
+        security_version: securityVersion,
+      });
+      expect(audits()).toEqual([]);
+
+      const allowed = await change("subject-owner");
+      expect(allowed.status).toBe(200);
+      await expect(allowed.json()).resolves.toEqual({
+        id: "other_owner",
+        status: after,
+      });
+      expect(database.users.get("other_owner")).toMatchObject({
+        role: "owner",
+        status: after,
+      });
+      expect(audits()).toEqual([
+        { actor_id: "user_owner", action: `user.${action}d`, result: "success" },
+      ]);
+    },
+  );
+
+  it.each(["admin", "user"] as const)(
+    "lets an administrator enable and disable a %s account",
+    async (role) => {
+      const { app, database } = adminApp();
+      seedUser(database, {
+        id: "managed_account",
+        subject: null,
+        email: "managed@example.test",
+        role,
+        status: "disabled",
+      });
+      for (const [action, status] of [
+        ["enable", "active"],
+        ["disable", "disabled"],
+      ] as const) {
+        const response = await app.request(
+          `/admin/api/v1/users/managed_account/${action}`,
+          {
+            method: "POST",
+            headers: mutationHeaders("subject-admin"),
+            body: "{}",
+          },
+        );
+        expect(response.status).toBe(200);
+        expect(database.users.get("managed_account")?.status).toBe(status);
+      }
+      expect(
+        database.raw
+          .prepare(
+            "SELECT actor_id,action FROM audit_logs WHERE target_id='managed_account' ORDER BY rowid",
+          )
+          .all(),
+      ).toEqual([
+        { actor_id: "user_admin", action: "user.enabled" },
+        { actor_id: "user_admin", action: "user.disabled" },
+      ]);
+    },
+  );
+
   it("uses explicit provider-neutral authentication input in the Web UI", () => {
     expect(adminScript).toContain("外部認証の利用者識別子（subject）");
     expect(adminScript).toContain("ログイン名");

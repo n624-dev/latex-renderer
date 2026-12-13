@@ -142,6 +142,7 @@
   "Only an owner can change roles": "Ändra roller: bara ägare kan utföra åtgärden.",
   "Only an owner can create another owner": "Skapa en annan ägare: bara ägare kan utföra åtgärden.",
   "Only an owner can disable an owner": "Inaktivera en ägare: bara ägare kan utföra åtgärden.",
+  "Only an owner can enable an owner": "Aktivera en ägare: bara ägare kan utföra åtgärden.",
   "Only an owner can issue admin keys": "Utfärda administratörsnycklar: bara ägare kan utföra åtgärden.",
   "Only an owner can relax resource limits": "Lätta på resursgränser: bara ägare kan utföra åtgärden.",
   "Only an owner can reset passwords": "Återställa lösenord: bara ägare kan utföra åtgärden.",

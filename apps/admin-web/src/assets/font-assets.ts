@@ -38,8 +38,10 @@ export function isVersionedWebFont(path: string): boolean {
   );
 }
 
+/** A metadata-only (HEAD) request receives the headers without a body. */
 export async function webFontAsset(
   name: string,
+  metadataOnly = false,
 ): Promise<Response | undefined> {
   if (!names.has(name)) return;
   const source = new URL(name, directory);
@@ -55,7 +57,11 @@ export async function webFontAsset(
       ? "text/css; charset=utf-8"
       : "text/plain; charset=utf-8";
   return new Response(
-    Readable.toWeb(createReadStream(source)) as ReadableStream<Uint8Array>,
+    metadataOnly
+      ? null
+      : (Readable.toWeb(
+          createReadStream(source),
+        ) as ReadableStream<Uint8Array>),
     {
       headers: {
         "Content-Type": contentType,

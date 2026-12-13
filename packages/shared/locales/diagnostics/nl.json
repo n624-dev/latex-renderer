@@ -142,6 +142,7 @@
   "Only an owner can change roles": "Rollen wijzigen: alleen een eigenaar mag dit doen.",
   "Only an owner can create another owner": "Nog een eigenaar aanmaken: alleen een eigenaar mag dit doen.",
   "Only an owner can disable an owner": "Een eigenaar uitschakelen: alleen een eigenaar mag dit doen.",
+  "Only an owner can enable an owner": "Een eigenaar inschakelen: alleen een eigenaar mag dit doen.",
   "Only an owner can issue admin keys": "Beheersleutels uitgeven: alleen een eigenaar mag dit doen.",
   "Only an owner can relax resource limits": "Resourcelimieten versoepelen: alleen een eigenaar mag dit doen.",
   "Only an owner can reset passwords": "Wachtwoorden opnieuw instellen: alleen een eigenaar mag dit doen.",

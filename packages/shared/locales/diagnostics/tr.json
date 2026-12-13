@@ -142,6 +142,7 @@
   "Only an owner can change roles": "Rolleri değiştirme: bu işlemi yalnızca bir sahip yapabilir.",
   "Only an owner can create another owner": "Başka bir sahip oluşturma: bu işlemi yalnızca bir sahip yapabilir.",
   "Only an owner can disable an owner": "Bir sahibi devre dışı bırakma: bu işlemi yalnızca bir sahip yapabilir.",
+  "Only an owner can enable an owner": "Bir sahibi etkinleştirme: bu işlemi yalnızca bir sahip yapabilir.",
   "Only an owner can issue admin keys": "Yönetim anahtarı verme: bu işlemi yalnızca bir sahip yapabilir.",
   "Only an owner can relax resource limits": "Kaynak sınırlarını gevşetme: bu işlemi yalnızca bir sahip yapabilir.",
   "Only an owner can reset passwords": "Parolaları sıfırlama: bu işlemi yalnızca bir sahip yapabilir.",

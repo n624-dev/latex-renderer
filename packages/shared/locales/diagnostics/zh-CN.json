@@ -142,6 +142,7 @@
   "Only an owner can change roles": "更改角色：仅所有者可以执行。",
   "Only an owner can create another owner": "创建另一位所有者：仅所有者可以执行。",
   "Only an owner can disable an owner": "禁用所有者：仅所有者可以执行。",
+  "Only an owner can enable an owner": "启用所有者：仅所有者可以执行。",
   "Only an owner can issue admin keys": "签发管理密钥：仅所有者可以执行。",
   "Only an owner can relax resource limits": "放宽资源限制：仅所有者可以执行。",
   "Only an owner can reset passwords": "重置密码：仅所有者可以执行。",

@@ -114,6 +114,7 @@ paths:
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "200": { description: "Enabled", content: { application/json: { schema: { type: object, required: [id, status], properties: { id: { type: string }, status: { const: active } } } } } }
+        "403": { $ref: "#/components/responses/Error", description: "Insufficient privileges. Enabling an owner requires the owner role" }
         default: { $ref: "#/components/responses/Error" }
   /users/{id}/disable:
     post:
@@ -122,6 +123,7 @@ paths:
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "200": { description: "Disabled", content: { application/json: { schema: { type: object, required: [id, status], properties: { id: { type: string }, status: { const: disabled } } } } } }
+        "403": { $ref: "#/components/responses/Error", description: "Insufficient privileges. Disabling an owner requires the owner role" }
         "409": { $ref: "#/components/responses/Error", description: "The final active owner cannot be disabled" }
         default: { $ref: "#/components/responses/Error" }
   /users/{id}/identities/{identityId}/unlink:

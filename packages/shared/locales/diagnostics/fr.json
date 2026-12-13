@@ -142,6 +142,7 @@
   "Only an owner can change roles": "Modification des rôles : cette opération est réservée aux propriétaires.",
   "Only an owner can create another owner": "Création d’un autre propriétaire : cette opération est réservée aux propriétaires.",
   "Only an owner can disable an owner": "Désactivation d’un propriétaire : cette opération est réservée aux propriétaires.",
+  "Only an owner can enable an owner": "Activation d’un propriétaire : cette opération est réservée aux propriétaires.",
   "Only an owner can issue admin keys": "Émission de clés d’administration : cette opération est réservée aux propriétaires.",
   "Only an owner can relax resource limits": "Assouplissement des limites de ressources : cette opération est réservée aux propriétaires.",
   "Only an owner can reset passwords": "Réinitialisation des mots de passe : cette opération est réservée aux propriétaires.",

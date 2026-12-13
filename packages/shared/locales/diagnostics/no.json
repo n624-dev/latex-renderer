@@ -142,6 +142,7 @@
   "Only an owner can change roles": "Endre roller: bare en eier kan utføre handlingen.",
   "Only an owner can create another owner": "Opprette en annen eier: bare en eier kan utføre handlingen.",
   "Only an owner can disable an owner": "Deaktivere en eier: bare en eier kan utføre handlingen.",
+  "Only an owner can enable an owner": "Aktivere en eier: bare en eier kan utføre handlingen.",
   "Only an owner can issue admin keys": "Utstedelse av administratornøkler: bare en eier kan utføre handlingen.",
   "Only an owner can relax resource limits": "Lemping av ressursgrenser: bare en eier kan utføre handlingen.",
   "Only an owner can reset passwords": "Tilbakestille passord: bare en eier kan utføre handlingen.",

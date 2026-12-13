@@ -5,15 +5,21 @@ import { Readable } from "node:stream";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import type { RendererApiDependencies } from "../types.js";
 
+/**
+ * A metadata-only (HEAD) request receives the GET status and headers with an
+ * empty body. It holds no download lease and opens no file.
+ */
 export function artifactResponse(
   deps: RendererApiDependencies,
   jobId: string,
   name: string,
+  metadataOnly = false,
 ): Response {
   const leased = deps.database.transaction(() => {
     const row = deps.database.artifacts.getDownloadable(jobId, name, { retentionHours: deps.artifactRetentionHours });
     if (row === undefined)
       throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
+    if (metadataOnly) return { row, leaseId: undefined };
     const leaseId = newId("download");
     deps.database.artifacts.createLease({
       id: leaseId,
@@ -31,7 +37,7 @@ export function artifactResponse(
     normalized.includes(`${sep}..${sep}`) ||
     normalized !== name
   ) {
-    deps.database.artifacts.deleteLease(leaseId);
+    if (leaseId !== undefined) deps.database.artifacts.deleteLease(leaseId);
     throw new AppError(
       "ARTIFACT_PATH_INVALID",
       "Stored artifact path is invalid",
@@ -41,13 +47,17 @@ export function artifactResponse(
   try {
     storagePath = artifactStoragePath(deps.storageRoot, row);
   } catch (error) {
-    deps.database.artifacts.deleteLease(leaseId);
+    if (leaseId !== undefined) deps.database.artifacts.deleteLease(leaseId);
     throw error;
   }
-  const input = createReadStream(storagePath);
-  bindArtifactDownloadLeases(deps.database.artifacts, [leaseId], input);
   const digestBase64 = Buffer.from(row.sha256, "hex").toString("base64");
-  return new Response(Readable.toWeb(input) as ReadableStream, {
+  let body: ReadableStream | null = null;
+  if (leaseId !== undefined) {
+    const input = createReadStream(storagePath);
+    bindArtifactDownloadLeases(deps.database.artifacts, [leaseId], input);
+    body = Readable.toWeb(input) as ReadableStream;
+  }
+  return new Response(body, {
     headers: {
       "Content-Type": contentType(row.type),
       "Content-Length": String(row.size),

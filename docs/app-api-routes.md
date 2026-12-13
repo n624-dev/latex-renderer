@@ -74,6 +74,9 @@ GET /app/api/v1/sources/:id/file
 GET /app/api/v1/sources/downloads/:sourceId/:kind
 ```
 
+The saved Source ZIP (`source.zip`) accepts GET only. A HEAD request returns
+HTTP 405 with `Allow: GET`.
+
 The revision bundle accepts GET and requires `pdfSha256`. A HEAD request
 returns HTTP 405 with `Allow: GET`. Pass `manifestSha256` and/or
 `reportSha256` from the downloads descriptor to require matching evidence

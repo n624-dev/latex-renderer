@@ -239,7 +239,12 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     const actor = await requireAppActor(deps, c),
       id = parse(jobId, c.req.param("id"));
     assertOwnedJob(deps, actor, id);
-    return adminArtifactsArchiveResponse(deps, actor, id);
+    return adminArtifactsArchiveResponse(
+      deps,
+      actor,
+      id,
+      c.req.method === "HEAD",
+    );
   });
   router.post("/jobs/:id/access-ticket", async (c) => {
     const actor = await requireAppActor(deps, c),
@@ -262,6 +267,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         ifRange: c.req.header("If-Range"),
         expectedSha256: parse(artifactSha256, c.req.query("sha256")),
       },
+      c.req.method === "HEAD",
     );
   });
   router.get("/jobs/:id/previews/:name", async (c) => {
@@ -275,6 +281,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       c.req.param("name"),
       c.req.raw.signal,
       parse(artifactSha256, c.req.query("sha256")),
+      c.req.method === "HEAD",
     );
   });
   router.post("/jobs/:id/cancel", async (c) => {
@@ -520,16 +527,19 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       signal: c.req.raw.signal,
     });
   });
-  router.get("/projects/:id/revisions/:revisionId/source.zip", async (c) =>
-    downloadProjectSource(
+  router.get("/projects/:id/revisions/:revisionId/source.zip", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    if (c.req.raw.method === "HEAD")
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    return downloadProjectSource(
       deps.database,
       deps.storageRoot,
-      await requireAppActor(deps, c),
+      actor,
       parse(projectId, c.req.param("id")),
       parse(projectRevisionIdSchema, c.req.param("revisionId")),
       c.req.raw.signal,
-    ),
-  );
+    );
+  });
   router.get(
     "/projects/:id/revisions/:revisionId/jobs/:jobId/bundle.zip",
     async (c) => {

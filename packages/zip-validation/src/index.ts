@@ -183,7 +183,6 @@ export async function validateAndExtract(
           "ZIP parent escapes extraction root",
           422,
         );
-      const input = await openEntry(zip, entry);
       let fileBytes = 0;
       const meter = new Transform({
         transform(chunk: Buffer, _encoding, callback) {
@@ -199,17 +198,11 @@ export async function validateAndExtract(
           } else callback(null, chunk);
         },
       });
-      const handle = await open(
-        target,
-        constants.O_CREAT |
-          constants.O_EXCL |
-          constants.O_WRONLY |
-          constants.O_NOFOLLOW,
-        0o644,
-      );
-      await handle.chmod(0o644);
-      const output = handle.createWriteStream({ autoClose: true });
-      await pipeline(input, meter, output);
+      await writeEntry(zip, entry, target, {
+        mode: 0o644,
+        exactMode: true,
+        through: meter,
+      });
       if (fileBytes !== entry.uncompressedSize)
         throw new AppError(
           "ZIP_SIZE_MISMATCH",
@@ -422,20 +415,7 @@ export async function extractValidatedSourceFiles(
       const [first, ...aliases] = targets;
       if (first === undefined) throw new Error("Draft file has no output path");
       await mkdir(dirname(first), { recursive: true, mode: 0o770 });
-      const input = await openEntry(zip, entry);
-      try {
-        const output = await open(
-          first,
-          constants.O_WRONLY |
-            constants.O_CREAT |
-            constants.O_EXCL |
-            constants.O_NOFOLLOW,
-          0o660,
-        );
-        await pipeline(input, output.createWriteStream());
-      } finally {
-        input.destroy();
-      }
+      await writeEntry(zip, entry, first, { mode: 0o660 });
       if ((await lstat(first)).size !== entry.uncompressedSize)
         throw new AppError(
           "ZIP_SIZE_MISMATCH",
@@ -754,14 +734,59 @@ function nextEntry(zip: ZipFile): Promise<Entry | null> {
   });
 }
 
+/**
+ * Open an entry stream that owns its own failures from the moment it exists.
+ * A failure reported before a consumer is attached destroys the stream with
+ * that error, so the consumer that attaches later rejects with it.
+ */
 function openEntry(zip: ZipFile, entry: Entry): Promise<Readable> {
   return new Promise((resolvePromise, reject) => {
     zip.openReadStream(entry, (error, stream) => {
-      if (error !== null)
+      if (error !== null) {
         reject(
           new AppError("INVALID_ZIP_ENTRY", "ZIP entry cannot be read", 422),
         );
-      else resolvePromise(stream);
+        return;
+      }
+      stream.on("error", (failure: Error) => {
+        if (!stream.destroyed) stream.destroy(failure);
+      });
+      resolvePromise(stream);
     });
   });
+}
+
+/**
+ * Copy one entry into a newly created file. The output is prepared first and
+ * the entry stream is piped as soon as it is opened; a failure at any step
+ * closes both ends and rejects the extraction.
+ */
+async function writeEntry(
+  zip: ZipFile,
+  entry: Entry,
+  target: string,
+  options: { mode: number; exactMode?: boolean; through?: Transform },
+): Promise<void> {
+  const handle = await open(
+    target,
+    constants.O_CREAT |
+      constants.O_EXCL |
+      constants.O_WRONLY |
+      constants.O_NOFOLLOW,
+    options.mode,
+  );
+  let input: Readable;
+  try {
+    if (options.exactMode === true) await handle.chmod(options.mode);
+    input = await openEntry(zip, entry);
+  } catch (error) {
+    await handle.close().catch(() => undefined);
+    throw error;
+  }
+  const output = handle.createWriteStream({ autoClose: true });
+  await pipeline(
+    options.through === undefined
+      ? [input, output]
+      : [input, options.through, output],
+  );
 }

@@ -145,7 +145,12 @@ export function createJobsRouter(deps: AdminDependencies): Hono {
   });
   r.get("/:id/archive", async (c) => {
     const actor = await requireActor(deps, c, "admin:jobs:read");
-    return adminArtifactsArchiveResponse(deps, actor, c.req.param("id"));
+    return adminArtifactsArchiveResponse(
+      deps,
+      actor,
+      c.req.param("id"),
+      c.req.method === "HEAD",
+    );
   });
   r.get("/:id/artifacts/*", async (c) => {
     const actor = await requireActor(deps, c, "admin:jobs:read");
@@ -156,6 +161,8 @@ export function createJobsRouter(deps: AdminDependencies): Hono {
       c.req.param("*") || c.req.path.split("/artifacts/").at(-1) || "",
       false,
       c.req.query("disposition") === "inline",
+      undefined,
+      c.req.method === "HEAD",
     );
   });
   r.get("/:id/previews/:name", async (c) => {
@@ -166,6 +173,8 @@ export function createJobsRouter(deps: AdminDependencies): Hono {
       c.req.param("id"),
       c.req.param("name"),
       c.req.raw.signal,
+      undefined,
+      c.req.method === "HEAD",
     );
   });
   r.post("/:id/cancel", async (c) => {

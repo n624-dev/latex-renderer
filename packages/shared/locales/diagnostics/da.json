@@ -142,6 +142,7 @@
   "Only an owner can change roles": "Ændre roller: kun en ejer kan udføre handlingen.",
   "Only an owner can create another owner": "Oprette en anden ejer: kun en ejer kan udføre handlingen.",
   "Only an owner can disable an owner": "Deaktivere en ejer: kun en ejer kan udføre handlingen.",
+  "Only an owner can enable an owner": "Aktivere en ejer: kun en ejer kan udføre handlingen.",
   "Only an owner can issue admin keys": "Udstedelse af administratornøgler: kun en ejer kan udføre handlingen.",
   "Only an owner can relax resource limits": "Lempelse af ressourcegrænser: kun en ejer kan udføre handlingen.",
   "Only an owner can reset passwords": "Nulstille adgangskoder: kun en ejer kan udføre handlingen.",
