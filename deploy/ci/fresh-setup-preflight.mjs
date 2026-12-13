@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { configureDockerRepository } from "./docker-repository.mjs";
 import { verifySetupBootRecovery } from "./setup-boot-recovery.mjs";
 import {
+  sealHostToolDirectories,
   withoutUserEnvironmentDefaults,
   userEnvironmentKeys,
 } from "./host-user-environment.mjs";
@@ -90,6 +91,7 @@ await writeFile(
   withoutUserEnvironmentDefaults(await readFile("/etc/environment", "utf8")),
 );
 for (const key of userEnvironmentKeys) delete process.env[key];
+await sealHostToolDirectories();
 execFileSync("/bin/sh", [join(source, "deploy/scripts/install-host.sh")], {
   stdio: "inherit",
   timeout: 600000,

@@ -5,6 +5,7 @@ import { configureDockerRepository } from "./docker-repository.mjs";
 import { nativeBaseDigest } from "../scripts/ghcr-base-publication.mjs";
 import { prepareUpdateHostDisk } from "./update-host-disk.mjs";
 import {
+  sealHostToolDirectories,
   userEnvironmentKeys,
   withoutUserEnvironmentDefaults,
 } from "./host-user-environment.mjs";
@@ -83,6 +84,7 @@ for (const format of ["list", "sources"]) {
     if (error.code !== "ENOENT") throw error;
   }
 }
+await sealHostToolDirectories();
 run("/bin/sh", [resolve(source, "deploy/scripts/install-host.sh")]);
 run("/usr/local/bin/node", [
   resolve(source, "deploy/ci/check-database-access.mjs"),
