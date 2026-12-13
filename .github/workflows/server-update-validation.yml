@@ -327,7 +327,7 @@ jobs:
         run: |
           sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" SOURCE_COMMIT="$SOURCE_COMMIT" RUNNER_TEMP="$RUNNER_TEMP" \
-            CI_COMPACT_MEASURE_IDLE=1 /usr/bin/python3 -B deploy/ci/compact-idle-benchmark.py
+            CI_COMPACT_MEASURE_IDLE=1 /usr/bin/python3 -I -B -S deploy/ci/compact-idle-benchmark.py
       - name: Keep bounded, sanitized measurement evidence
         if: always() && matrix.baseline == 'installed'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

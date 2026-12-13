@@ -11,8 +11,11 @@ if [ ! -x /usr/local/bin/corepack ] || ! /usr/local/bin/corepack --version >/dev
   exit 69
 fi
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y acl ca-certificates curl age apparmor apparmor-utils jq openssl psmisc rsync sqlite3 uidmap dbus-user-session slirp4netns fuse-overlayfs sudo util-linux xz-utils libarchive-tools unzip
-sh "$source_root/deploy/scripts/install-github-cli.sh"
+DEBIAN_FRONTEND=noninteractive apt-get install -y acl python3 ca-certificates curl age apparmor apparmor-utils jq openssl psmisc rsync sqlite3 uidmap dbus-user-session slirp4netns fuse-overlayfs sudo util-linux xz-utils libarchive-tools unzip
+install -d -o root -g root -m 0755 /usr/local/libexec
+install -o root -g root -m 0755 "$source_root/deploy/scripts/privileged-runtime.py" \
+  "$source_root/deploy/scripts/install-github-cli.py" /usr/local/libexec/
+/usr/bin/python3 -I -B -S /usr/local/libexec/install-github-cli.py
 getent group latex-renderer >/dev/null || groupadd --system latex-renderer
 id latex-renderer >/dev/null 2>&1 || useradd --system --gid latex-renderer --home-dir /var/lib/latex-renderer --shell /usr/sbin/nologin latex-renderer
 id latex-renderer-web >/dev/null 2>&1 || useradd --system --gid latex-renderer --home-dir /nonexistent --shell /usr/sbin/nologin latex-renderer-web
@@ -37,7 +40,6 @@ install -d -o latex-renderer-backup -g latex-renderer -m 0750 /var/lib/latex-ren
 chmod 00750 /var/lib/latex-renderer/backups /var/lib/latex-renderer/audit
 install -d -o root -g root -m 0755 /opt/latex-renderer/releases
 install -d -o root -g cloudflared -m 0750 /etc/cloudflared
-install -d -o root -g root -m 0755 /usr/local/libexec
 install -o root -g root -m 0755 "$source_root/deploy/scripts/update-manager-helper-launcher.sh" /usr/local/libexec/latex-renderer-update-helper
 install -o root -g root -m 0440 "$source_root/deploy/sudoers.d/latex-renderer-update" /etc/sudoers.d/latex-renderer-update
 visudo -cf /etc/sudoers.d/latex-renderer-update >/dev/null

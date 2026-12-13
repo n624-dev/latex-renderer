@@ -77,6 +77,6 @@ until guest true 2>/dev/null; do
 done
 
 guest tee /usr/local/lib/stage0-host-state.py < "$fixture_dir/guest_state.py" >/dev/null
-guest python3 /usr/local/lib/stage0-host-state.py install
+guest /usr/bin/python3 -I -B -S /usr/local/lib/stage0-host-state.py install
 guest systemctl enable --now stage0-record.service
 check_reboot 'Debian 13 VM on x86_64 (kernel boot IDs)'

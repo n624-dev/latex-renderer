@@ -57,6 +57,7 @@ it.each([policy.buildReceiptTransitionVersion, transition, following])(
         ...currentFiles,
         "deploy/scripts/updater-slots.mjs",
         "deploy/scripts/build-server-release-assets.sh",
+        "deploy/package-updater.mjs",
         "deploy/updater-files.json",
         "deploy/release-policy.json",
       ]);
@@ -153,7 +154,14 @@ it.each([policy.buildReceiptTransitionVersion, transition, following])(
         version,
         commit: git("rev-parse", "HEAD").toString().trim(),
       });
-      expect(Object.keys(envelope.files)).toEqual(currentFiles);
+      const python = ["deploy/scripts/privileged-runtime.py", "deploy/scripts/install-github-cli.py"];
+      expect(currentFiles).toEqual(expect.arrayContaining(python));
+      for (const path of python) expect(content(path)).toEqual(await readFile(path));
+      expect(Object.keys(envelope.files)).toEqual([
+        ...currentFiles.filter((path) => !python.includes(path)),
+        "deploy/scripts/host-tools.mjs",
+      ]);
+      expect(JSON.parse(content("deploy/updater-files.json").toString())).toEqual(Object.keys(envelope.files));
       for (const [path, file] of Object.entries(envelope.files)) {
         const bytes = content(path);
         expect(bytes.length).toBe(file.bytes);

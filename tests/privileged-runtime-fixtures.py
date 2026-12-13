@@ -92,14 +92,18 @@ class Runtime(FilesystemTest):
         return self.enterContext(patch.object(self.host, "execve"))
 
     def run_snapshot(self, argv, env, *, before=None):
-        # Run at the exec boundary, while the manifest is still open.
-        fd, inheritable = self.host.set_inheritable.call_args.args
-        self.assertTrue(inheritable)
-        self.assertTrue(fcntl.fcntl(fd, fcntl.F_GET_SEALS) & fcntl.F_SEAL_WRITE)
-        os.lseek(fd, 0, os.SEEK_SET)
+        passed = ()
+        if "LATEX_RENDERER_MANIFEST_0" in env:
+            self.assertFalse(any(call.args[1] for call in self.host.set_inheritable.call_args_list))
+        else:
+            fd, inheritable = self.host.set_inheritable.call_args.args
+            self.assertTrue(inheritable)
+            self.assertTrue(fcntl.fcntl(fd, fcntl.F_GET_SEALS) & fcntl.F_SEAL_WRITE)
+            os.lseek(fd, 0, os.SEEK_SET)
+            passed = (fd,)
         node = getattr(self, "selected", os.environ["FIXTURE_NODE"])
         flags = ["--import=" + before.as_uri()] if before else []
-        return subprocess.run([node, *flags, *argv[1:]], env=env, pass_fds=(fd,),
+        return subprocess.run([node, *flags, *argv[1:]], env=env, pass_fds=passed,
                               capture_output=True, text=True, timeout=10)
 
     def test_dispatch_requires_declared_operations_and_arguments(self):
@@ -120,6 +124,18 @@ class Runtime(FilesystemTest):
             with self.subTest(args=args), self.assertRaisesRegex(ValueError, "supported host runtime"):
                 runtime.main(args)
         launch.assert_not_called()
+
+    def test_independent_node_requires_a_regular_sealed_tool_and_no_managed_layout(self):
+        node = self.write("local/node", mode=0o755)
+        self.assertEqual(runtime.boot_node(), str(node))
+        runtime.main(["runtime-refresh", "--recover"])
+        node.chmod(0o775)
+        with self.assertRaises(ValueError):
+            runtime.boot_node()
+        node.chmod(0o755)
+        (self.root / "host-runtime").mkdir()
+        with self.assertRaises((ValueError, OSError)):
+            runtime.boot_node()
 
     def test_dispatch_uses_selected_release_and_installed_entries(self):
         launch = self.capture_launch()
@@ -743,28 +759,39 @@ info = os.stat('{self.root}')
 print(json.dumps(dict(device=str(info.st_dev), inode=str(info.st_ino), project='12',
                       enforced=True, hardBytes=456, hardInodes=12)))
 """)
-        self.write(scripts / "github-cli.mjs", """
-import { open } from 'node:fs/promises';
+        self.write(scripts / "release-version.mjs", (SCRIPTS / "release-version.mjs").read_text())
+        self.write("gh", """#!/bin/sh
+case "$*" in
+  --version) echo 'gh version 2.98.0' ;;
+  'attestation verify --help') exit 0 ;;
+  'attestation verify fixture') printf verified ;;
+  *) exit 1 ;;
+esac
+""", 0o755)
+        cli = (SCRIPTS / "github-cli.mjs").read_text()
+        self.write(scripts / "github-cli.mjs", cli.replace("openCandidate = openGitHubCli",
+                                                          "openCandidate = fixture") + f"""
 export let closed = false;
-export async function openGitHubCli(command) {
-  if (command !== '/usr/local/bin/gh' || closed) throw new Error('unverified');
-  const handle = await open('/usr/bin/printf', 'r');
-  return { fd: handle.fd, close() { closed = true; return handle.close(); } };
-}
+async function fixture(path) {{
+  if (path !== '/usr/bin/gh' || closed) throw new Error('Expected system verifier');
+  const handle = await open('{self.root}/gh', 'r');
+  return {{path, fd: handle.fd, close() {{ closed = true; return handle.close(); }} }};
+}}
 """)
         boot.write_text(f"""
 import assert from 'node:assert/strict';
 import {{writeFileSync}} from 'node:fs';
 import {{readProjectHardLimits}} from '{scripts}/scoped-renderer-storage.mjs';
-import {{runCapture}} from '{scripts}/command-output.mjs';
+import {{runGitHubCli}} from '{scripts}/command-output.mjs';
 import {{closed}} from '{scripts}/github-cli.mjs';
 const limits = () => readProjectHardLimits('{self.root}', 12);
 assert.deepEqual(limits(), {{bytes:456n, files:12n}});
 writeFileSync('{quota}', 'raise RuntimeError()');
 assert.throws(limits, error => error.cause.message.includes('changed before startup'));
-assert.equal(await runCapture('/usr/local/bin/gh', ['%s', 'verified']), 'verified');
+const options = {{env: {{HOME:'{self.root}', PATH:'/usr/bin:/bin'}}}};
+assert.equal(await runGitHubCli(['attestation', 'verify', 'fixture'], options), 'verified');
 assert(closed);
-await assert.rejects(runCapture('/usr/local/bin/gh', []), /unverified/);
+await assert.rejects(runGitHubCli([], options), /verified package/);
 """)
 
         def check_snapshot(_, argv, env):
@@ -865,7 +892,22 @@ console.log(output.toString().trim());
         runtime.main(["host-boot", "auth"])
         (self.root / "host-runtime/confirmed").symlink_to(".")
         runtime.main(["host-boot", "auth"])
-        self.assertEqual(launch.call_count, 2)
+        local = self.root / "local/node"
+        local.unlink()
+        self.selected.rename(local)
+        (self.root / "host-runtime").rename(self.root / "removed")
+        manager = scripts / "image-manager.mjs"
+        manager.write_text(manager.read_text().replace(str(self.selected), str(local)) + """
+import { statSync } from 'node:fs';
+assert.equal(process.argv0, '/proc/self/fd/3');
+// Node can reuse the closed descriptor during startup.
+const fd = statSync('/proc/self/fd/3', {throwIfNoEntry: false});
+const exe = statSync('/proc/self/exe');
+assert.ok(!fd || fd.dev !== exe.dev || fd.ino !== exe.ino);
+""")
+        self.selected = local
+        runtime.main(["host-boot", "auth"])
+        self.assertEqual(launch.call_count, 3)
 
     def test_unguarded_restore_passes_renderer_env_to_snapshot_resolver(self):
         renderer = self.write("renderer.env", "HTTPS_PROXY=http://proxy.test:8080\n")
@@ -1819,6 +1861,36 @@ console.log(require('./file-699.cjs'));
                 with self.assertRaises(ValueError):
                     runtime.prepare_exec({}, ())
 
+    def test_boot_exec_preserves_activation_and_closes_guard_descriptors(self):
+        boot, _, _ = self.boot_fixture()
+        boot.write_text("""
+import assert from 'node:assert/strict';
+import { fstatSync } from 'node:fs';
+assert.equal(typeof globalThis[Symbol.for('latex-renderer.runRecovery')], 'function');
+assert.equal(process.argv[2], 'provision');
+assert.equal(process.env.NODE_OPTIONS, undefined);
+assert(!Object.keys(process.env).some(key => key.startsWith('LATEX_RENDERER_MANIFEST_')));
+assert.equal(process.env.LISTEN_PID, String(process.pid));
+assert.equal(process.env.LISTEN_FDS, '2');
+assert.equal(process.env.LISTEN_FDNAMES, 'fixture:peer');
+assert.equal(process.env.LISTEN_PIDFDID, '1234');
+console.log(JSON.stringify([process.pid, fstatSync(3).ino, fstatSync(4).ino]));
+""")
+        # Exercise multiple manifest parts with independently hashed entries.
+        for i in range(1600):
+            self.write(boot.parent / f"module-{i}.mjs", str(i))
+        left, right = socket.socketpair()
+        with left, right:
+            with subprocess.Popen(
+                ["/usr/bin/python3", "-I", "-B", "-S", __file__, "exec-boot", str(self.root),
+                 str(left.fileno()), str(right.fileno())],
+                stdout=subprocess.PIPE, pass_fds=(left.fileno(), right.fileno()),
+            ) as child:
+                stdout, _ = child.communicate(timeout=10)
+                self.assertEqual(child.returncode, 0)
+                self.assertEqual(json.loads(stdout), [child.pid, os.fstat(left.fileno()).st_ino,
+                                                      os.fstat(right.fileno()).st_ino])
+
     def test_exec_keeps_pid_socket_and_the_selected_script_and_cwd(self):
         script = self.write("releases/first/tool.mjs", """
 import { fstatSync, readdirSync, readlinkSync } from 'node:fs';
@@ -1853,6 +1925,30 @@ console.log(JSON.stringify({
                     "inherited": str(os.fstat(extra.fileno()).st_ino),
                     "socket": str(os.fstat(activation.fileno()).st_ino), "extra": "EBADF", "options": None,
                 })
+
+
+def exec_boot(root, activation, peer):
+    runtime.APP = root
+    runtime.os = HostFixture(root)
+    os.dup2(int(activation), 3, inheritable=True)
+    os.dup2(int(peer), 4, inheritable=True)
+    os.environ.update(LISTEN_PID=str(os.getpid()), LISTEN_FDS="2", LISTEN_FDNAMES="fixture:peer",
+                      LISTEN_PIDFDID="1234", NODE_OPTIONS="--trace-warnings")
+
+    def start(node, argv, environment):
+        assert "LATEX_RENDERER_MANIFEST_1" in environment
+        for name in os.listdir("/proc/self/fd"):
+            fd = int(name)
+            if fd > 4:
+                try:
+                    assert not os.get_inheritable(fd)
+                except OSError as error:
+                    if error.errno != errno.EBADF:
+                        raise
+        os.execve(node, argv, environment)
+
+    runtime.os.execve = start
+    runtime.main(["host-boot", "provision"])
 
 
 def exec_node(root, activation, peer, extra):
@@ -2294,7 +2390,9 @@ install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["exec-node"]:
+    if sys.argv[1:2] == ["exec-boot"]:
+        exec_boot(*sys.argv[2:])
+    elif sys.argv[1:2] == ["exec-node"]:
         exec_node(*sys.argv[2:])
     else:
         unittest.main()

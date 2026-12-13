@@ -199,8 +199,14 @@ it("serves only the pinned release metadata, artifact bytes, and Sigstore bundle
   const args = [...fixture.releaseArgs];
   args[2] = `${stage}/${fixture.name}`;
   args[4] = `${stage}/release-attestations.jsonl`;
-  expect(validationVerifierArgs("/usr/local/bin/gh", args, fixture)).toBe(args);
-  const adapted = validationVerifierArgs("/usr/local/bin/gh", args, validation);
+  expect(validationVerifierArgs("/proc/self/fd/3", args, fixture)).toBe(args);
+  const adapted = validationVerifierArgs("/proc/self/fd/3", args, validation);
+  expect(validationVerifierArgs("/proc/self/fd/4", args, validation)).toEqual(adapted);
+  for (const other of ["/proc/self/fd/5", "/usr/local/bin/gh", "/usr/bin/gh"])
+    expect(validationVerifierArgs(other, args, validation)).toBe(args);
+  const predecessor = { ...validation, legacyVerifier: true };
+  expect(validationVerifierArgs("/usr/local/bin/gh", args, predecessor)).toEqual(adapted);
+  expect(validationVerifierArgs("/proc/self/fd/3", args, predecessor)).toBe(args);
   expect(adapted).toContain("refs/heads/update-test");
   expect(adapted).toContain(
     "n624-dev/latex-renderer/.github/workflows/server-update-validation.yml",
@@ -211,7 +217,7 @@ it("serves only the pinned release metadata, artifact bytes, and Sigstore bundle
     value === release.commit ? "0".repeat(40) : value,
   );
   expect(
-    validationVerifierArgs("/usr/local/bin/gh", otherCommit, validation),
+    validationVerifierArgs("/proc/self/fd/3", otherCommit, validation),
   ).toBe(otherCommit);
 });
 

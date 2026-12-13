@@ -3,6 +3,7 @@ import {
   mkdir,
   mkdtemp,
   open,
+  readFile,
   rename,
   rm,
   symlink,
@@ -300,3 +301,21 @@ esac
     });
   },
 );
+
+it("uses a checked descriptor for each modern GitHub CLI consumer", async () => {
+  const read = (name: string) => readFile(`deploy/scripts/${name}.mjs`, "utf8");
+  for (const name of ["update-manager", "update-manager-helper"]) {
+    const code = await read(name);
+    expect(code).toContain("await resolveGitHubCli(");
+    expect(code).toContain("executableFd: githubCli.fd");
+    expect(code).toContain("await githubCli.close()");
+    expect(code).toContain("/proc/self/fd/");
+    expect(code).not.toContain(local);
+  }
+  const manager = await read("image-manager");
+  expect(manager).toContain("runGitHubCli(args,");
+  expect(manager).not.toContain(local);
+  const setup = await read("server-setup-prepare");
+  expect(setup).toContain("await resolveGitHubCli(");
+  expect(setup).not.toContain(local);
+});

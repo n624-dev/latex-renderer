@@ -107,6 +107,8 @@ esac
     ...modules,
     "host-mutation-boot.mjs",
     "host-mutation-policy.mjs",
+    "privileged-runtime.py",
+    "install-github-cli.py",
     "install-updater-bootstrap.mjs",
     "legacy-mutation-holder.mjs",
   ]) {
@@ -116,6 +118,7 @@ esac
       contents = contents
         .replaceAll("/opt/latex-renderer/updater", root)
         .replaceAll("/opt/latex-renderer/current", join(root, "current"))
+        .replaceAll("/usr/local/libexec", join(root, "libexec"))
         .replaceAll("/etc/systemd/system", join(root, "units"))
         .replaceAll("/etc/tmpfiles.d", join(root, "tmpfiles.d"))
         .replaceAll("/etc/latex-renderer", join(root, "etc"))
@@ -226,6 +229,13 @@ if (action === "direct") {
       join(root, "candidate/deploy/scripts/host-mutation-policy.mjs")
     );
     await installHostMutationPolicy(join(root, "candidate"), direct ? { direct } : { fd: 3 });
+    for (const name of ["privileged-runtime.py", "install-github-cli.py"]) {
+      const path = join(root, "libexec", name);
+      const info = await lstat(path);
+      assert.equal(info.mode & 0o7777, 0o755);
+      assert.equal(info.uid, 0);
+      assert.deepEqual(await readFile(path), await readFile(join("deploy/scripts", name)));
+    }
     assert.equal(await readFile(marker, "utf8"), "1\n");
     await verifyHostMutationLayout(paths);
     assert(sameInode(await lstat(protectedPath, { bigint: true }), holder));
@@ -590,7 +600,7 @@ if (action === "direct") {
   await lstat(journal);
   await stageHostMutationBoot(async (name, contents) => {
     if (name.startsWith(`${service}.service.d/`)) {
-      assert.match(contents, /^ExecStart=.+host-mutation-boot\.sh finish$/m);
+      assert.match(contents, /^ExecStart=.+privileged-runtime\.py host-boot finish$/m);
       assert(!queued.some((arg) => arg.startsWith("--setenv=LATEX_RENDERER_RECOVERY_RELEASE=")));
       await assert.rejects(selectedBootRelease("finish"), /missing selected release/);
       await lstat(journal);

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
-import { mkdir, lstat, open, realpath } from "node:fs/promises";
+import { mkdir, lstat, mkdtemp, open, realpath, rm } from "node:fs/promises";
+import { githubCliEnvironment, resolveGitHubCli } from "./github-cli.mjs";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import { controlledServerSetupRelease } from "./server-setup-initial-host.mjs";
 import {
@@ -217,7 +218,6 @@ export async function prepareServerApplication() {
     "/usr/bin/bsdtar",
     "/usr/bin/unzip",
     "/usr/local/bin/corepack",
-    "/usr/local/bin/gh",
     "/usr/bin/ss",
   ])
     if (
@@ -227,7 +227,13 @@ export async function prepareServerApplication() {
       throw new Error("Prepared OS tooling required");
   if (!["24", "26"].includes(process.versions.node.split(".")[0]))
     throw new Error("Prepared Node 26 LTS (or supported Node 24 LTS) required");
-  run("/usr/local/bin/gh", ["attestation", "verify", "--help"]);
+  const state = await mkdtemp("/run/latex-renderer-gh-");
+  try {
+    const gh = await resolveGitHubCli(await githubCliEnvironment(state));
+    await gh.close();
+  } finally {
+    await rm(state, { recursive: true, force: true });
+  }
   const socket = await lstat(`/run/user/${worker}/docker.sock`);
   if (!socket.isSocket() || socket.uid !== worker)
     throw new Error("Prepared rootless Docker required");
@@ -345,15 +351,15 @@ export async function prepareServerApplication() {
         );
       entries.push([slot, contents, before]);
     }
-    for (const [slot, contents, before] of entries)
-      if (before === null) await store.write(slot, contents);
-    // Apply only this application's declared directories, never global clean.
-    run("/usr/bin/systemd-tmpfiles", ["--create", files.tmpfiles.path]);
     // Source metadata and frozen-bootstrap equality are checked by the
     // existing independent Updater installer. No tool download/OS preparation.
     run("/usr/local/bin/node", [
       `${release}/deploy/scripts/install-updater.mjs`,
     ]);
+    for (const [slot, contents, before] of entries)
+      if (before === null) await store.write(slot, contents);
+    // Apply only this application's declared directories, never global clean.
+    run("/usr/bin/systemd-tmpfiles", ["--create", files.tmpfiles.path]);
     const helper = {
       path: "/usr/local/libexec/latex-renderer-update-helper",
       gid: 0,

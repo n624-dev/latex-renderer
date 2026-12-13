@@ -500,7 +500,7 @@ it("restores predecessor ingress, systemd configuration and active units, client
   const mutationUnit = "latex-renderer-host-mutation.service";
   await expect(
     readFile(join(runtimeSystemdPath, mutationUnit), "utf8"),
-  ).resolves.toMatch(/^ExecStart=.*host-mutation-boot\.sh provision$/m);
+  ).resolves.toMatch(/^ExecStart=.*privileged-runtime\.py host-boot provision$/m);
   await expect(
     readFile(
       join(runtimeSystemdPath, `${recoveryUnit}.d/30-host-mutation.conf`),

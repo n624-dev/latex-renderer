@@ -9,7 +9,7 @@ import {
   realpath,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   acquireMutationLockOnHandle,
   applicationRuntimeGroup,
@@ -44,14 +44,8 @@ const noFollow = constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const source = dirname(fileURLToPath(import.meta.url));
 const updater = "latex-renderer-update";
 const unit = "latex-renderer-host-mutation.service";
-const bootstrapEntry = `/bin/sh ${policyRoot}/host-mutation-boot.sh`;
-const bootLauncher = `#!/bin/sh
-set -eu
-node=/usr/local/bin/node
-confirmed=/opt/latex-renderer/host-runtime/confirmed
-if [ -L "$confirmed" ]; then node="$confirmed/bin/node"; fi
-exec "$node" ${policyRoot}/host-mutation-boot.mjs "$@"
-`;
+const guard = "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py";
+const unsetEnvironment = "UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT LD_BIND_NOW LD_BIND_NOT LD_DYNAMIC_WEAK LD_HWCAP_MASK LD_ORIGIN_PATH LD_PROFILE LD_SHOW_AUXV LD_TRACE_LOADED_OBJECTS LD_USE_LOAD_BIAS GLIBC_TUNABLES GCONV_PATH MALLOC_CHECK_ MALLOC_PERTURB_ MALLOC_TRACE MALLOC_ARENA_MAX MALLOC_ARENA_TEST MALLOC_MMAP_MAX_ MALLOC_MMAP_THRESHOLD_ MALLOC_TOP_PAD_ MALLOC_TRIM_THRESHOLD_ BASH_ENV ENV PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONUSERBASE PYTHONINSPECT PYTHONWARNINGS PYTHONBREAKPOINT PYTHONPLATLIBDIR PYTHONPYCACHEPREFIX NODE_OPTIONS NODE_PATH";
 const systemctl = (...args) =>
   execFileSync("/usr/bin/systemctl", args, {
     encoding: "utf8",
@@ -157,34 +151,29 @@ RequiresMountsFor=/opt/latex-renderer/updater
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=${bootstrapEntry} provision
+${unsetEnvironment}
+ExecStart=${guard} host-boot provision
 `,
   );
-  for (const name of [
-    ...socketServices,
-    "host-runtime-recovery",
-    "host-runtime-refresh",
-  ]) {
-    const service = socketServices.includes(name)
-      ? "[Service]\nRuntimeDirectory=\n"
-      : "";
-    const recovery =
-      name === "authentication-recovery"
-        ? `ExecStart=\nExecStart=${bootstrapEntry} auth\n`
-        : "";
-
-    // Host Runtime recovery already orders itself before Authentication and
-    // Updater recovery, so they share the provider without a dependency cycle.
+  const overrides = new Map([
+    ["authentication-recovery", "host-boot auth"],
+    ["host-runtime-recovery", "runtime-refresh --recover"],
+    ["host-runtime-refresh", "runtime-refresh"],
+  ]);
+  const start = (action) =>
+    `${unsetEnvironment}\nExecStart=\nExecStart=${guard} ${action}\n`;
+  for (const name of new Set([...socketServices, ...overrides.keys()])) {
+    const runtime = socketServices.includes(name) ? "RuntimeDirectory=\n" : "";
+    const action = overrides.get(name);
     await write(
       `latex-renderer-${name}.service.d/30-host-mutation.conf`,
-      `[Unit]\nRequires=${unit}\nAfter=${unit}\n${service}${recovery}`,
+      `[Unit]\nRequires=${unit}\nAfter=${unit}\n[Service]\n${runtime}${action ? start(action) : ""}`,
     );
   }
-  // ExecStart replaces the queued argv. The unit's LATEX_RENDERER_RECOVERY_RELEASE
-  // survives the override and is required by finish, even for predecessor queues.
+  // Preserve LATEX_RENDERER_RECOVERY_RELEASE from the queued unit.
   await write(
     "latex-renderer-authentication-recovery-finish.service.d/30-host-mutation.conf",
-    `[Service]\nExecStart=\nExecStart=${bootstrapEntry} finish\n`,
+    `[Service]\n${start("host-boot finish")}`,
   );
 }
 
@@ -316,6 +305,7 @@ export async function installHostMutationPolicy(
       release,
       slots,
       async () => {
+        await installHostTools(slots, release);
         await prepareHostMutationPolicy(slots, {
           activation,
           direct,
@@ -334,6 +324,27 @@ export async function installHostMutationPolicy(
   });
 }
 
+async function installHostTools(slots, release) {
+  const directory = "/usr/local/libexec";
+  await policyDirectory(directory);
+  const scripts = join(release, "deploy/scripts");
+  const checked = async (name) => {
+    const path = join(scripts, name);
+    const info = await lstat(path);
+    if (!info.isFile() || info.uid !== 0 || info.mode & 0o022 || (await realpath(path)) !== path)
+      throw new Error("Expected sealed host tool source");
+    return path;
+  };
+  // A standalone Updater carries the same tools in its verified v1 module.
+  const bundled = dirname(release) === join(slots.root, "slots")
+    ? (await import(pathToFileURL(await checked("host-tools.mjs")))).default
+    : null;
+  for (const name of ["privileged-runtime.py", "install-github-cli.py"]) {
+    const bytes = bundled ? bundled[name] : await readFile(await checked(name));
+    await slots.atomic(join(directory, name), bytes, 0o755);
+  }
+}
+
 async function prepareHostMutationPolicy(
   slots,
   { activation, direct, fd, gid, updaterUid },
@@ -345,7 +356,10 @@ async function prepareHostMutationPolicy(
       throw new Error("Unsealed host mutation boot source");
     await slots.atomic(join(policyRoot, name), await readFile(input));
   }
-  await slots.atomic(join(policyRoot, "host-mutation-boot.sh"), bootLauncher);
+  // Keep earlier unit definitions on the same entry until daemon-reload.
+  const legacy = join(policyRoot, "host-mutation-boot.sh");
+  if (await optionalStat(legacy))
+    await slots.atomic(legacy, `#!/bin/sh\nexec ${guard} host-boot "$@"\n`, 0o755);
   await stageHostMutationBoot(async (name, contents) => {
     const path = join("/etc/systemd/system", name);
     await policyDirectory(dirname(path));

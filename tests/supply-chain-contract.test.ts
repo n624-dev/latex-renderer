@@ -389,7 +389,8 @@ describe("public supply-chain controls", () => {
     );
     expect(release).toContain("--deny-self-hosted-runners");
     const updater = read("deploy/scripts/update-manager.mjs");
-    expect(updater).toContain('const githubCli = "/usr/local/bin/gh"');
+    expect(updater).toContain("await resolveGitHubCli(env)");
+    expect(updater).toContain("executableFd: githubCli.fd");
     expect(updater).toContain("releaseAttestationArgs({");
     expect(updater).toContain("commit: release.commit");
     expect(read("deploy/scripts/release-attestation.mjs")).toContain(
@@ -398,8 +399,8 @@ describe("public supply-chain controls", () => {
     expect(release).toContain(
       '[[ "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" ]]',
     );
-    const installer = read("deploy/scripts/install-github-cli.sh");
-    expect(installer).toContain("required_version=2.98.0");
+    const installer = read("deploy/scripts/install-github-cli.py");
+    expect(installer).toContain('VERSION = "2.98.0"');
     expect(installer).toContain(
       "3b8ac6b30336802fc1a858d7c084e11cdf24ac1a761ca90b68022d7d729208de",
     );

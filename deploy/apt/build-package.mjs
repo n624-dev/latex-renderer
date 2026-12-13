@@ -140,7 +140,8 @@ try {
     "release-attestation.mjs",
     "release-version.mjs",
     "release-archive.mjs",
-    "install-github-cli.sh",
+    "privileged-runtime.py",
+    "install-github-cli.py",
     "mutation-lock.mjs",
     "inherited-mutation-lock.mjs",
   ]) {
@@ -149,7 +150,7 @@ try {
     await cp(join(repository, "deploy/scripts", name), path);
     // The root-only bootstrap rejects writable package code. Do not inherit
     // group write permissions from shared development checkouts.
-    await chmod(path, 0o644);
+    await chmod(path, name.endsWith(".py") ? 0o755 : 0o644);
   }
   const setupCore = "packages/server-setup-core/src";
   await mkdir(join(server, setupCore), { recursive: true });
@@ -191,7 +192,7 @@ try {
       "Section: tex",
       "Priority: optional",
       `Installed-Size: ${installedSize}`,
-      "Depends: ca-certificates, curl, libc6 (>= 2.28), libatomic1, libgcc-s1, libstdc++6",
+      "Depends: ca-certificates, curl, python3 (>= 3.11), libc6 (>= 2.28), libatomic1, libgcc-s1, libstdc++6",
       "Homepage: https://github.com/n624-dev/latex-renderer",
       "Description: LaTeX Renderer client and server setup launcher",
       " Compile documents remotely and configure a local LaTeX Renderer server.",

@@ -304,7 +304,7 @@ export async function verifyCompactApplicationIdle() {
   try {
     const modeTransition = JSON.parse(run(
       "/usr/bin/python3",
-      ["-B", "/opt/latex-renderer/current/deploy/ci/compact-job-lifecycle.py", "--mode-transition"],
+      ["-I", "-B", "-S", "/opt/latex-renderer/current/deploy/ci/compact-job-lifecycle.py", "--mode-transition"],
       20 * 60_000,
     ));
     assert.equal(modeTransition.listenersResumed, true);
@@ -415,7 +415,7 @@ export async function verifyCompactApplicationIdle() {
     );
     const jobLifecycle = JSON.parse(run(
       "/usr/bin/python3",
-      ["-B", "/opt/latex-renderer/current/deploy/ci/compact-job-lifecycle.py"],
+      ["-I", "-B", "-S", "/opt/latex-renderer/current/deploy/ci/compact-job-lifecycle.py"],
       15 * 60_000,
     ));
     assert.equal(jobLifecycle.idleBoundaryVerified, true);

@@ -32,7 +32,12 @@ if [ ! -x /usr/bin/bsdtar ]; then
   echo "libarchive-tools is required; install it before preparing the host" >&2
   exit 69
 fi
-sh "$source_root/deploy/scripts/install-github-cli.sh" 8<&- 9<&-
+# A rollback keeps the active Updater's installed host tools.
+installer="$source_root/deploy/scripts/install-github-cli.py"
+if [ "${LATEX_RENDERER_APPLICATION_ROLLBACK:-}" = 1 ]; then
+  installer=/usr/local/libexec/install-github-cli.py
+fi
+/usr/bin/python3 -I -B -S "$installer" 8<&- 9<&-
 id latex-renderer-update >/dev/null 2>&1 || useradd --system --gid latex-renderer \
   --home-dir /var/lib/latex-renderer/update-manager --shell /usr/sbin/nologin \
   latex-renderer-update

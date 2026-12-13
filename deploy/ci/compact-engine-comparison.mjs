@@ -195,7 +195,7 @@ try {
   );
   const identityPath = resolve(process.env.RUNNER_TEMP, `compact-image-identity-${process.pid}.json`);
   const inspectArchive = spawn("/usr/bin/python3", [
-    "-B", "/opt/latex-renderer/current/deploy/ci/image_archive_identity.py",
+    "-I", "-B", "-S", "/opt/latex-renderer/current/deploy/ci/image_archive_identity.py",
     identityPath, image, process.arch === "x64" ? "amd64" : "arm64", "linux",
   ], { stdio: ["pipe", "pipe", "pipe"] });
   let identityDiagnostic = "";

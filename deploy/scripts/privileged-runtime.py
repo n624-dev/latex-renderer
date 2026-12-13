@@ -14,6 +14,7 @@ import json
 import os
 import re
 import stat
+import zlib
 from typing import NamedTuple
 
 APP = "/opt/latex-renderer"
@@ -182,6 +183,16 @@ def managed_runtime(*, confirmed=False, app=APP, selections=None):
     with open_sealed(selector, stat.S_ISDIR, links={selector: resolve}, selections=selections) as (path, _):
         version = None if path == root else GENERATION.fullmatch(os.path.basename(path))[1]
         return path + "/bin/node", path + "/corepack", version
+
+
+def boot_node():
+    # Hosts with an independently installed regular Node binary have no
+    # managed runtime directory. A managed installation requires its selector.
+    with open_sealed(APP, stat.S_ISDIR) as (_, fd):
+        if not has_entry(fd, "host-runtime"):
+            with open_sealed(LOCAL_BIN + "/node", executable=True) as (node, _):
+                return node
+    return managed_runtime(confirmed=True, app=APP)[0]
 
 
 def initial_corepack_version(root):
@@ -390,9 +401,8 @@ def controller_environment():
     return environment
 
 
-# A pathname check alone cannot cover Node's later imports. Before loading
-# the main module, close the manifest descriptor and snapshot verified sources
-# for both require() and import().
+# Consume the manifest before loading the main module and snapshot verified
+# sources for both require() and import().
 # Only the controller may proceed into a separately verified Updater slot.
 SNAPSHOT_LOADER = """
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
@@ -414,7 +424,20 @@ async function readManifest() {
       await closed;
     }
   }
-  if (recovery && ['#recovery', '#probe'].includes(new URL(import.meta.url).hash)) return buffer(process.stdin);
+  if (recovery && ['#recovery', '#probe'].includes(new URL(import.meta.url).hash)) {
+    if (process.argv0 === '/proc/self/fd/3') closeSync(3);
+    return buffer(process.stdin);
+  }
+  if (recovery) {
+    const parts = [];
+    for (let i = 0; i < manifestParts; i++) {
+      const key = 'LATEX_RENDERER_MANIFEST_' + i;
+      parts.push(process.env[key]);
+      delete process.env[key];
+    }
+    const {inflateSync} = await import('node:zlib');
+    return inflateSync(Buffer.from(parts.join(''), 'base64'));
+  }
   try {
     return readFileSync(manifestFd);
   } finally {
@@ -573,7 +596,7 @@ if (recovery) {
   function safeEnvironment(environment) {
     const env = {...(environment ?? process.env)};
     for (const key of Object.keys(env))
-      if (/^(NODE_|LD_|MALLOC_|GCONV_PATH$)/.test(key) && key !== 'NODE_USE_SYSTEM_CA') delete env[key];
+      if (/^(NODE_|LD_|MALLOC_|PYTHON|BASH_ENV$|ENV$|GLIBC_TUNABLES$|GCONV_PATH$)/.test(key) && key !== 'NODE_USE_SYSTEM_CA') delete env[key];
     return env;
   }
   // Verified callers supply argv. Check path operands, assignment values and
@@ -831,6 +854,16 @@ if (recovery) {
       rejectIncludes(source);
       if (!script.endsWith('/restore-managed-runtime.sh'))
         return execFileSync(command, ['-c', source, script, ...flags], {...options, env});
+      if (independentNode) {
+        const fd = openSync('/proc/self/exe', constants.O_RDONLY);
+        try {
+          const onlyCheck = flags[0] === '--check-initial-image';
+          if (!onlyCheck) check(release + '/deploy/scripts/image-manager.mjs');
+          return execFileSync(command, ['-c', source, preload + '#recovery', '/proc/self/fd/3', ...flags], {
+            ...rest, env, input: onlyCheck ? undefined : manifest, stdio: ['pipe', ...outputs, fd],
+          });
+        } finally { closeSync(fd); }
+      }
       argv = ['-c', source, preload + '#recovery', node, ...flags];
       if (flags[0] === '--check-initial-image')
         return execFileSync(command, argv, {...options, env});
@@ -858,11 +891,19 @@ if (recovery) {
       '/usr/bin/false',
     ], {timeout: 10000, stdio: 'ignore', env: safeEnvironment()});
   };
-  runRecovery.openGitHubCli = async () => {
-    const {openGitHubCli} = await import(pathToFileURL(release + '/deploy/scripts/github-cli.mjs'));
-    const gh = await openGitHubCli('/usr/local/bin/gh');
-    descriptors.set(gh.fd, identity(fstatSync(gh.fd, {bigint: true})));
-    return gh;
+  runRecovery.openGitHubCli = async (environment) => {
+    const {resolveGitHubCli, captureGitHubCli} = await import(pathToFileURL(release + '/deploy/scripts/github-cli.mjs'));
+    // Each probe and the final verifier use a separate one-shot approval.
+    const approve = ({fd}) => descriptors.set(fd, identity(fstatSync(fd, {bigint: true})));
+    const gh = await resolveGitHubCli(environment, {
+      async capture(candidate, args, env) {
+        approve(candidate);
+        try { return await captureGitHubCli(candidate, args, env); }
+        finally { descriptors.delete(candidate.fd); }
+      },
+    });
+    approve(gh);
+    return {...gh, close() { descriptors.delete(gh.fd); return gh.close(); }};
   };
   // Only the five Image Manager scripts can produce an approved sh -c tuple.
   runRecovery.shellArgs = ([script, ...flags]) => {
@@ -962,7 +1003,7 @@ if (recovery) {
 
 
 @contextmanager
-def snapshot_option(trees, controller, *, guarded_node=None):
+def snapshot_option(trees, controller, *, guarded_node=None, environment=None):
     manifest = []
     for tree in trees:
         for path, digest in tree.digests.items():
@@ -982,6 +1023,25 @@ def snapshot_option(trees, controller, *, guarded_node=None):
         return
     slots = "file://" + APP + "/updater/slots/" if controller else None
     recovery = guarded_node is not None
+    if recovery:
+        # Keep service descriptors unchanged. Split the compressed manifest
+        # below Linux's per-string limit and consume it before loading code.
+        data = json.dumps(manifest, separators=(",", ":")).encode()
+        encoded = base64.b64encode(zlib.compress(data)).decode()
+        parts = [encoded[i:i + 98304] for i in range(0, len(encoded), 98304)]
+        for index, part in enumerate(parts):
+            environment[f"LATEX_RENDERER_MANIFEST_{index}"] = part
+        source = f"const manifestParts = {len(parts)}, slots = null, recovery = true;\n" + SNAPSHOT_LOADER
+        node, node_fd, entry = guarded_node
+        refresh = APP + "/host-runtime/" if entry.endswith("/refresh-host-runtime.mjs") else None
+        device, inode = identity(os.fstat(node_fd))
+        release = next((tree.root for tree in trees if tree.release), "")
+        independent = node == LOCAL_BIN + "/node"
+        source += (f"const independentNode = {json.dumps(independent)}, "
+                   f"nodePath = {json.dumps(node)}, nodeIdentity = '{device}:{inode}', "
+                   f"release = {json.dumps(release)}, refreshRoot = {json.dumps(refresh)};\n" + RECOVERY_DISPATCH)
+        yield ["--import=data:text/javascript;base64," + base64.b64encode(source.encode()).decode()]
+        return
     # Keep argv independent of the number of dependencies. Pass only a sealed
     # anonymous file across exec, after checking systemd's descriptor range.
     fd = os.memfd_create("verified-modules", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
@@ -993,13 +1053,6 @@ def snapshot_option(trees, controller, *, guarded_node=None):
                     fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
         source = (f"const manifestFd = {fd}, slots = {json.dumps(slots)}, "
                   f"recovery = {json.dumps(recovery)};\n" + SNAPSHOT_LOADER)
-        if recovery:
-            node, node_fd, entry = guarded_node
-            refresh = APP + "/host-runtime/" if entry.endswith("/refresh-host-runtime.mjs") else None
-            device, inode = identity(os.fstat(node_fd))
-            release = next((tree.root for tree in trees if tree.release), "")
-            source += (f"const nodePath = {json.dumps(node)}, nodeIdentity = '{device}:{inode}', "
-                       f"release = {json.dumps(release)}, refreshRoot = {json.dumps(refresh)};\n" + RECOVERY_DISPATCH)
         os.set_inheritable(fd, True)
         yield ["--import=data:text/javascript;base64," + base64.b64encode(source.encode()).decode()]
     finally:
@@ -1056,7 +1109,7 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
             environment = controller_environment() if controller else service_environment()
             environment = prepare_exec(environment, preserve_fds)
             guarded_node = (executable, node_fd, entry) if recovery else None
-            with snapshot_option(trees, controller, guarded_node=guarded_node) as preload:
+            with snapshot_option(trees, controller, guarded_node=guarded_node, environment=environment) as preload:
                 for tree in trees:
                     tree.revalidate()
                 with open_sealed(entry) as (_, checked):
@@ -1141,6 +1194,9 @@ def main(args):
         case ["corepack-check"]:
             check_managed_corepack()
         case ["runtime-refresh"] | ["runtime-refresh", "--recover"]:
+            with open_sealed(APP, stat.S_ISDIR) as (_, fd):
+                if not has_entry(fd, "host-runtime"):
+                    return
             node, _, _ = managed_runtime(confirmed=True, app=APP)
             with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
                 scripts = check_code_tree(release + "/deploy/scripts")
@@ -1157,7 +1213,7 @@ def main(args):
                 _run_node(node, "latex-renderer-updater-controller.mjs", cwd=LIBEXEC,
                           trees=(verified, controller_modules()), controller=True)
         case ["host-boot", action] if action in ("provision", "auth", "finish"):
-            node, _, _ = managed_runtime(confirmed=True, app=APP)
+            node = boot_node()
             policy = APP + "/updater/host-mutation-v1"
             boot = check_code_tree(policy)
             if action == "provision":

@@ -1,7 +1,5 @@
+import { stageUpdaterSource } from "./fixtures/packaged-updater.js";
 import {
-  chmod,
-  copyFile,
-  mkdir,
   mkdtemp,
   readFile,
   rm,
@@ -26,20 +24,7 @@ async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "installed-updater-envelope-"));
   roots.push(root);
   const source = join(root, "source");
-  await mkdir(join(source, "deploy/scripts"), { recursive: true });
-  const files = JSON.parse(
-    await readFile("deploy/updater-files.json", "utf8"),
-  ) as string[];
-  for (const directory of [
-    source,
-    join(source, "deploy"),
-    join(source, "deploy/scripts"),
-  ])
-    await chmod(directory, 0o755);
-  for (const file of [...files, "deploy/updater-files.json"]) {
-    await copyFile(file, join(source, file));
-    await chmod(join(source, file), 0o644);
-  }
+  await stageUpdaterSource(source);
   const envelope = await updaterEnvelope(source, manifest);
   return { root, source, envelope };
 }
@@ -59,6 +44,12 @@ it("selects and installs the complete modern controller on a staged first instal
   await slots.nominate(id);
   expect((await slots.state()).current).toBe(id);
   const installed = await slots.verify(id);
+  const file = "deploy/scripts/host-tools.mjs";
+  expect(Object.keys(installed.envelope.files)).toHaveLength(64);
+  const contents = await readFile(join(installed.root, file), "utf8");
+  const tools = JSON.parse(contents.slice("export default ".length, -2)) as Record<string, string>;
+  for (const name of ["privileged-runtime.py", "install-github-cli.py"])
+    expect(tools[name]).toBe(await readFile(join(source, "deploy/scripts", name), "utf8"));
   expect(
     await readFile(join(installed.root, "deploy/scripts/github-json.mjs")),
   ).toEqual(await readFile(join(source, "deploy/scripts/github-json.mjs")));

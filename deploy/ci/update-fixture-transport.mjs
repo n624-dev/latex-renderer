@@ -34,14 +34,19 @@ export function fixtureFetch(fixture, artifact, upstream) {
 /**
  * @param {string} command
  * @param {string[] | undefined} args
- * @param {{ releaseArgs: string[], validationArgs: string[] | null, name: string }} fixture
+ * @param {{ releaseArgs: string[], validationArgs: string[] | null, name: string, legacyVerifier?: boolean }} fixture
  * @returns {string[] | undefined}
  */
 export function validationVerifierArgs(command, args, fixture) {
   const { releaseArgs, validationArgs, name } = fixture;
+  // Published predecessors use fixed package paths. Modern helpers may
+  // carry the mutation lock in slot 3 and the verifier in slot 4.
+  const verifier = fixture.legacyVerifier
+    ? /^\/usr\/(?:local\/)?bin\/gh$/
+    : /^\/proc\/self\/fd\/[34]$/;
   if (
     !validationArgs ||
-    !["/usr/local/bin/gh", "/usr/bin/gh"].includes(command) ||
+    !verifier.test(command) ||
     args?.length !== releaseArgs.length ||
     basename(args[2]) !== name ||
     !/^\/(?:var\/lib\/latex-renderer\/update-manager\/staging|opt\/latex-renderer\/update-staging)\/[A-Za-z0-9.-]+$/.test(

@@ -396,6 +396,20 @@ tested bootstrap/OS migration. Installation accepts exact matches and explicitly
 modules, identified by their content hashes. The normal application update
 installs those migrations before switching the independent controller slot.
 
+Verify the selected tools before starting the service. Boot and runtime refresh
+require isolated system Python 3.11 or newer and a root-owned Node executable.
+The release builder packages the two Python sources listed in
+`deploy/updater-files.json` together as `host-tools.mjs` for the 64-entry
+bootstrap-v1 envelope. Worker ID preparation uses the application release copy.
+The host installer publishes the original Python files as root-owned executables
+in `/usr/local/libexec` before installing the service definitions. The APT copy
+stays under `/usr/lib/n624-latex` until explicit server setup. Published
+Updater versions through v1.7.4 still require the shell installer in the release.
+
+The host must preserve the recovery manifest socket on descriptor 3 and the
+selected Node executable on descriptor 4 through `runuser -u`. The systemd
+container lane checks both after switching to the application account.
+
 Protocol 1 also fixes the controller/helper entry filenames, authenticated
 /v1/state health endpoint, and the bounded controller state.json recovery file.
 Keep compatibility with the old application's management API during migration.

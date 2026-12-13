@@ -370,9 +370,10 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
     }
     await writeState(journal, { version, user: identity.deployUser });
     work = await mkdtemp(join(staging, "n624-initial-"));
-    prepareRun("/bin/sh", [
+    prepareRun("/usr/bin/python3", [
+      "-I", "-B", "-S",
       await controlled(
-        join(bootstrapRoot, "deploy/scripts/install-github-cli.sh"),
+        join(bootstrapRoot, "deploy/scripts/install-github-cli.py"),
       ),
     ]);
     const release = await downloadSetupRelease(version, work, quiet);

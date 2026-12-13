@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import filePromises from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
@@ -22,6 +22,16 @@ const systemNow = Date.now;
 Date.now = () => existsSync(clock) ? Number(readFileSync(clock, "utf8")) : systemNow();
 process.geteuid = () => 0;
 process.setgid = () => {};
+
+registerHooks({
+  load(url, context, next) {
+    const loaded = next(url, context);
+    if (!url.endsWith("/deploy/scripts/github-cli.mjs")) return loaded;
+    const source = String(loaded.source).replace("openCandidate = openGitHubCli",
+      'openCandidate = async path => ({path, fd: 12345, close() {}})');
+    return { ...loaded, source };
+  },
+});
 
 function inspect(args) {
   const ref = args[2];
@@ -161,7 +171,9 @@ function execute(command, args, options) {
     }
     return "LoadState=not-found\nActiveState=inactive\n";
   }
-  if (command === "/usr/local/bin/gh") {
+  if (command === "/proc/self/fd/3" && options.stdio[3] === 12345) {
+    if (args[0] === "--version") return "gh version 2.98.0";
+    if (args.join(" ") === "attestation verify --help") return "";
     if (args[0] !== "attestation" || args[1] !== "verify" || !args.includes("--source-digest"))
       throw new Error("Expected signed checkpoint attestation verification");
     return "";

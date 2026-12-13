@@ -112,7 +112,7 @@ export async function pinnedReleaseFixture({
   };
 }
 
-async function withReleaseFixture(release, run, historicalHop, apply) {
+async function withReleaseFixture(release, run, historicalHop, legacyVerifier, apply) {
   const root = await mkdtemp(join(staging, "ci-release-fixture-"));
   // systemd-run gives the fixed helper's transient service a run- prefix.
   // Its prefix drop-in passes the same sealed transport as the controller.
@@ -134,7 +134,7 @@ async function withReleaseFixture(release, run, historicalHop, apply) {
       preload,
     );
     await chmod(preload, 0o444);
-    await writeFile(join(root, "release.json"), JSON.stringify(fixture), {
+    await writeFile(join(root, "release.json"), JSON.stringify({ ...fixture, legacyVerifier }), {
       mode: 0o444,
       flag: "wx",
     });
@@ -548,8 +548,9 @@ export async function applyWithInstalledController({
   historicalHop = false,
   legacy = false,
 }) {
-  const { state: before } = await verifySelectedUpdater(slots, from);
-  await withReleaseFixture(release, run, historicalHop, async (fixture) => {
+  const { state: before, updater } = await verifySelectedUpdater(slots, from);
+  const legacyVerifier = !Object.hasOwn(updater.envelope.files, "deploy/scripts/host-tools.mjs");
+  await withReleaseFixture(release, run, historicalHop, legacyVerifier, async (fixture) => {
     const call = await installedController();
     verifyControllerIdentity(
       await waitForInstalledController(call),

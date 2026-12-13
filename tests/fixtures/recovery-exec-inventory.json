@@ -13,7 +13,7 @@
     ["execFileSync", "\"/usr/bin/id\"", "[option, \"latex-renderer\"]"]
   ],
   "deploy/scripts/command-output.mjs": [
-    ["spawn", "gh ? \"/proc/self/fd/3\" : command", "args"]
+    ["spawn", "executableFd === undefined ? command : \"/proc/self/fd/3\"", "args"]
   ],
   "deploy/scripts/configure-authentication.mjs": [
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],

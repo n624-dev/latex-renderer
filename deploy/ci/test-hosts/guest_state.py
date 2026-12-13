@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -IBS
 import argparse
 from pathlib import Path
 import uuid
@@ -25,7 +25,8 @@ def install(root):
         (systemd / f"stage0-{unit}.service").write_text(
             f"[Unit]\nDescription={description}\n{dependencies}\n"
             "[Service]\nType=oneshot\nRemainAfterExit=yes\n"
-            f"ExecStart=/usr/bin/python3 {FIXTURE} {unit}\n{install_section}",
+            "UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT LD_BIND_NOW LD_BIND_NOT LD_DYNAMIC_WEAK LD_HWCAP_MASK LD_ORIGIN_PATH LD_PROFILE LD_SHOW_AUXV LD_TRACE_LOADED_OBJECTS LD_USE_LOAD_BIAS GLIBC_TUNABLES GCONV_PATH MALLOC_CHECK_ MALLOC_PERTURB_ MALLOC_TRACE MALLOC_ARENA_MAX MALLOC_ARENA_TEST MALLOC_MMAP_MAX_ MALLOC_MMAP_THRESHOLD_ MALLOC_TOP_PAD_ MALLOC_TRIM_THRESHOLD_ BASH_ENV ENV PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONUSERBASE PYTHONINSPECT PYTHONWARNINGS PYTHONBREAKPOINT PYTHONPLATLIBDIR PYTHONPYCACHEPREFIX NODE_OPTIONS NODE_PATH\n"
+            f"ExecStart=/usr/bin/python3 -I -B -S {FIXTURE} {unit}\n{install_section}",
             encoding="utf-8",
         )
 

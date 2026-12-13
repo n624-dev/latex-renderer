@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -IBS
 import argparse
 import fcntl
 import os

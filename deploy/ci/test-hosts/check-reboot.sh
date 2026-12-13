@@ -17,7 +17,7 @@ wait_for_boot() {
 
 check_reboot() {
     local label=$1 before after marker
-    local fixture=(python3 /usr/local/lib/stage0-host-state.py)
+    local fixture=(/usr/bin/python3 -I -B -S /usr/local/lib/stage0-host-state.py)
     before=$(wait_for_boot)
     marker=$(guest "${fixture[@]}" seed)
     guest "${fixture[@]}" verify-first "$marker"
