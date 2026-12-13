@@ -70,7 +70,7 @@ export function runSetupRecoveryCommand(command, args, options) {
       return guarded(args, options, command);
     return guarded.execSystem(command, args, options);
   }
-  return execFileSync(command, args, options);
+  return execFileSync(command, args, { ...options, shell: false });
 }
 
 /**
