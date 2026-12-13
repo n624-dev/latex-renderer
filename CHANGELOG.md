@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 1.7.5 - 2026-12-13
+
+- On Gateway routes still sent to the Renderer by retained v1.7.2 Standalone proxies, the Renderer returns `408` if reading the JSON body from the proxy takes more than five seconds. With Nginx request buffering enabled, the Renderer deadline starts after Nginx has buffered the body and forwarded the request headers.
+- Limit the Homebrew package to Apple Silicon Macs. Intel Macs can use the downloadable client installer.
+- Include recorded Job input metadata and retained Draft reply usage in storage reports and quota errors.
+- Stop printing `empty-import-meta` warnings while host updates build the client and MCP Bundle. The client builds now embed the authoring guide and setup script without `import.meta`, and fail if it reappears.
+- Recover publication stages left by an interrupted release copy. A copy that stopped before a link's destination existed no longer blocks retries, other releases or periodic cleanup.
+- Keep the running release when an application update is refused before it changes the host. The Updater records a failed operation instead of rolling back, and a later attempt can complete the update.
+- Show TeX errors that have no file and line prefix, such as `! Undefined control sequence.` raised outside a file, in structured errors.
+- Count only directories the build creates toward the output directory limit. Directories that mirror the Source tree no longer cause `OUTPUT_DIRECTORY_LIMIT`.
+- Keep the classified failure of a render that stopped without writing its compile log, and publish its error message as the diagnostic.
+- When the server rejects the initial Owner or credential input before applying, the setup page states that no settings were applied, keeps the inputs editable and asks for a new review.
+- Require `/usr/local` and `/usr/local/bin` on the host to be owned by root and not writable by group or others, as on a default Ubuntu or Debian installation.
+- Fix security issues GHSA-xpq3-jpjx-8qpc, GHSA-g632-qgcg-jx8w and GHSA-gfmh-j2fw-6x5v.
+
 ## 1.7.5-rc.1 - 2026-12-13
 
 - On Gateway routes still sent to the Renderer by retained v1.7.2 Standalone proxies, the Renderer returns `408` if reading the JSON body from the proxy takes more than five seconds. With Nginx request buffering enabled, the Renderer deadline starts after Nginx has buffered the body and forwarded the request headers.
