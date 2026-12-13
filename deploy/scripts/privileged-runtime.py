@@ -491,14 +491,60 @@ if (recovery) {
   const execve = process.execve;
   const preload = '--import=' + import.meta.url.split('#')[0];
   const clean = ['/usr/bin/env', '-i', 'PATH=/usr/bin:/usr/sbin:/bin:/sbin', 'LANG=C.UTF-8'];
-  const systems = new Set([
-    '/usr/bin/mount', '/usr/bin/id', '/usr/bin/getent', '/usr/bin/ss', '/usr/bin/age-keygen',
-    '/usr/bin/curl', '/usr/bin/xz', '/usr/bin/head', '/usr/bin/chmod',
-    '/usr/bin/apt-get', '/usr/bin/dpkg-query', '/usr/bin/fallocate', '/usr/sbin/losetup',
-    '/usr/sbin/mkfs.ext4', '/usr/sbin/resize2fs', '/usr/sbin/setquota', '/usr/sbin/quotaon',
-    '/usr/sbin/repquota', '/usr/bin/chattr', '/usr/bin/lsattr', '/usr/sbin/zfs',
-    '/usr/bin/findmnt', '/usr/bin/btrfs', '/usr/bin/setfacl',
-  ]);
+  // Match complete argument lists. Variable operands must never be options,
+  // even when a tool accepts flags after its command or positional arguments.
+  const number = /^\d+$/, absolute = /^\/.+$/, account = /^[^-\s/][^\s/]*$/;
+  const output = /^(?:\.|\/.+)$/, loop = /^\/dev\/loop\d+$/;
+  const quota = ['-P', number, '0', number, '0', number, absolute];
+  const acl = ['--set', /^u::rwx,u:\d+:rwx,u:\d+:rwx,g::---,m::rwx,o::---$/, output];
+  const systems = {
+    '/usr/bin/mount': [
+      ['--bind', '--no-canonicalize', absolute, absolute],
+      ['-t', 'ext4', '-o', 'loop,prjquota,nodev,nosuid,noexec', absolute, absolute],
+    ],
+    '/usr/bin/id': [['-u'], ['-u', account], ['-g', account], ['-G', 'latex-render-worker'],
+                    ['-u', '--', account], ['-g', '--', account]],
+    '/usr/bin/getent': [['group', 'latex-renderer'], ['--', 'passwd', account]],
+    '/usr/bin/ss': [['-H', '-ltne'], ['-H', '-ltn']],
+    '/usr/bin/age-keygen': [[], ['-y']],
+    '/usr/bin/curl': [
+      ['--disable', '--silent', '--show-error', '--fail', '--noproxy', '*',
+       '--unix-socket', /^\/run\/user\/\d+\/docker\.sock$/,
+       /^http:\/\/localhost\/v1\.48\/images\/sha256%3A[a-f0-9]{64}\/json\?manifests=true$/],
+      ['--disable', '--proto', '=http,https', '--proto-redir', '=http,https', '--globoff',
+       '--fail', '--location', '--retry', '3', '--retry-delay', '1', '--connect-timeout', '10',
+       '--max-time', number, '--silent', '--show-error', '--output', absolute, '--',
+       /^https?:\/\/.+\/tlpkg\/texlive\.tlpdb\.xz$/],
+    ],
+    '/usr/bin/xz': [['-dc', '--', absolute]],
+    '/usr/bin/head': [['-c', number, '--', absolute]],
+    '/usr/bin/chmod': [['-R', 'a+rX', absolute]],
+    '/usr/bin/apt-get': [['update'], ['install', '-y', '--no-install-recommends', 'e2fsprogs', 'quota']],
+    '/usr/bin/dpkg-query': [['-W', '-f=${db:Status-Status}', 'n624-latex']],
+    '/usr/bin/fallocate': [['-l', number, absolute]],
+    '/usr/sbin/losetup': [['--find'], ['--set-capacity', loop], ['--list', '--noheadings', '--output', 'BACK-FILE', loop]],
+    '/usr/sbin/mkfs.ext4': [['-q', '-F', '-b', number, '-m', '0', '-N', number, '-O', 'project,quota',
+                            '-E', 'quotatype=prjquota,nodiscard', absolute]],
+    '/usr/sbin/resize2fs': [[loop]],
+    '/usr/sbin/setquota': [quota, ['-F', 'xfs', ...quota]],
+    '/usr/sbin/quotaon': [['-p', '-P', absolute]],
+    '/usr/sbin/repquota': [['-P', '-n', '-v', '-O', 'csv', absolute]],
+    '/usr/bin/chattr': [['-p', number, '+P', output]],
+    '/usr/bin/lsattr': [['-p', '-d', '.'], ['-pd', '--', absolute]],
+    '/usr/sbin/zfs': [['get', '-Hp', '-o', 'value', /^(?:quota|refquota|project(?:obj)?quota@\d+)$/,
+                       /^[A-Za-z0-9][A-Za-z0-9_.:/%-]*$/]],
+    '/usr/bin/findmnt': [
+      ['--mountpoint', absolute, '--noheadings', '--output', 'SOURCE'],
+      ['--json', '--target', absolute, '--output', 'TARGET,FSTYPE,OPTIONS'],
+      ['-n', '-o', 'UUID', '--target', absolute],
+    ],
+    '/usr/bin/btrfs': [['inspect-internal', 'rootid', absolute]],
+    '/usr/bin/setfacl': [acl, ['-d', ...acl]],
+  };
+  function checkForms(args, forms) {
+    if (!forms.some(form => form.length === args.length && form.every((expected, i) =>
+        typeof expected === 'string' ? args[i] === expected : expected.test(args[i])))) deny();
+  }
   const descriptors = new Map();
   const shells = new Map();
   function identity(info) { return String(info.dev) + ':' + info.ino; }
@@ -547,14 +593,23 @@ if (recovery) {
     }
   }
   function checkArgs(args, cwd, docker = false) {
+    function operand(value) {
+      if (docker && dockerShells.has(value)) deny();
+      if (!value.includes('/') && value !== '.' && value !== '..') return;
+      checkPath(value, cwd, docker);
+      // A short option can consume the rest of its token, including a
+      // relative path. Also handle an absolute path after grouped flags.
+      if (/^-[a-zA-Z]/.test(value)) checkPath(value.slice(2), cwd, docker);
+      if (/^-[a-zA-Z]{2,}\//.test(value)) checkPath(value.slice(value.indexOf('/')), cwd, docker);
+    }
     for (const arg of args) {
       if (typeof arg !== 'string') deny();
+      // Keep absolute paths with separators intact too. An assignment
+      // such as HOME=/var/... is not a path relative to the policy cwd.
+      if (arg.startsWith('/') && /[=:,]/.test(arg)) operand(arg);
       for (const field of arg.split(/[=:,]/)) {
-        if (field.includes('/') && /\s/.test(field)) checkPath(field, cwd, docker);
-        for (const part of field.split(/\s+/)) {
-          if (docker && dockerShells.has(part)) deny();
-          if (part.includes('/') || part === '..' || field === '.') checkPath(part, cwd, docker);
-        }
+        operand(field);
+        if (/\s/.test(field)) for (const part of field.split(/\s+/)) operand(part);
       }
     }
   }
@@ -583,14 +638,43 @@ if (recovery) {
     }
     if (!units) deny();
   }
+  // Image Manager, engine checks and document-requirements-inventory.mjs.
+  // Include the container command in each run form so find's -o and -exec
+  // cannot be used as Docker options or with another entrypoint.
+  const imageRef = /^[a-z0-9][a-zA-Z0-9_.:/@-]*$/;
+  const scan = ['run', '--rm', '--pull=never', '--network', 'none', '--read-only',
+                '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=64m', '--entrypoint'];
+  const tex = [...scan, 'find', imageRef, '/opt/texlive/2026/texmf-dist/tex', '-type', 'f'];
+  const fontFormat = /^(?:%\{family\}|font\\t%\{family\}\\t%\{style\}\\t%\{charset\})\\n$/;
+  const dockerForms = [
+    ['info'], ['info', '--format', '{{json .SecurityOptions}}'],
+    ['ps', '-a', '--format', '{{.Names}}'],
+    ['pull', imageRef],
+    ['image', 'inspect', imageRef],
+    ['image', 'inspect', '--format', '{{.Id}}', imageRef],
+    ['image', 'inspect', imageRef, '--format', '{{.Id}}'],
+    ['image', 'inspect', imageRef, '--format', '{{json .}}'],
+    ['image', 'ls', '--all', '--no-trunc', '--quiet'],
+    ['image', 'rm', '--force', imageRef],
+    ['image', 'save', '--', imageRef],
+    ['builder', 'prune', '--force', '--filter', 'until=168h'],
+    ['builder', 'prune', '--all', '--force', '--keep-storage', number],
+    ['build', '--metadata-file', absolute, '--no-cache', '--pull', '--file', absolute,
+     '--build-arg', /^TEXLIVE_REPOSITORY=https?:\/\/.+$/, '--build-arg', /^TEXLIVE_INSTALLER_SHA512=[a-f0-9]{128}$/,
+     '--build-arg', 'TEXLIVE_PROFILE_KIND=language-neutral-maximal', '--tag', imageRef, absolute],
+    [...scan, 'tlmgr', imageRef, 'info', '--only-installed', '--data', 'name'],
+    [...scan, 'fc-list', imageRef, '--format', fontFormat],
+    [...scan, 'find', imageRef, '/opt/texlive/2026/texmf-dist/fonts', '-type', 'f',
+     '(', '-name', '*.otf', '-o', '-name', '*.ttf', ')', '-exec', 'fc-scan', '--format', fontFormat, '{}', '+'],
+    [...tex, '(', '-name', '*.sty', '-o', '-name', '*.cls', '-o', '-name', '*.tex',
+     '-o', '-name', '*.lua', '-o', '-name', '*.bst', ')', '-printf', '%f\\n'],
+    [...tex, '-name', '*.sty', '-printf', 'package\\t%f\\n'],
+    [...tex, '-name', '*.cls', '-printf', 'class\\t%f\\n'],
+  ];
   function checkDocker(args, cwd) {
     checkArgs(args, cwd, true);
     const index = args[0] === '--host' && /^unix:\/\/\/run\/user\/[1-9][0-9]*\/docker\.sock$/.test(args[1]) ? 2 : 0;
-    const [command, operation] = args.slice(index);
-    if (['info', 'ps', 'pull', 'build', 'run'].includes(command) ||
-        (command === 'image' && ['inspect', 'ls', 'rm', 'save'].includes(operation)) ||
-        (command === 'builder' && operation === 'prune')) return;
-    deny();
+    checkForms(args.slice(index), dockerForms);
   }
   function workerTarget(args) {
     if (args[0] !== '-u' || args[1] !== 'latex-render-worker' || args[2] !== '--') deny();
@@ -679,7 +763,7 @@ if (recovery) {
       return;
     }
     if (file === '/usr/bin/systemctl') return checkSystemctl(args);
-    if (systems.has(file)) return;
+    if (Object.hasOwn(systems, file)) return checkForms(args, systems[file]);
     if (file === '/usr/bin/flock' &&
         /^(?:(?:--shared|--exclusive) --nonblock --conflict-exit-code 75|--exclusive --timeout 10) 3$/.test(args.join(' ')))
       return;
@@ -724,7 +808,7 @@ if (recovery) {
   syncBuiltinESMExports();
 
   function rejectIncludes(source) {
-    const code = source.replace(/\\\n/g, '').replace(/^[ \t]*#.*$/gm, '');
+    const code = source.replace(/\\\n/g, '').replace(/^[ \t]*#.*$/gm, '').replace(/['"\\]/g, '');
     if (/(?:^|[\s;|&()`])(?:\.|source)(?=[\s;|&()<>`]|$)/m.test(code))
       throw new Error('Unsupported recovery shell include');
   }

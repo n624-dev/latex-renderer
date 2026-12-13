@@ -933,10 +933,21 @@ const { spawn: start } = cp;
 const { execFile: launch } = require("node:child_process");
 const sync = cp.spawnSync;
 shell("command"); start("file", ["a"]); launch(binary, flags); sync(other, ["b"]);
+let x, y, fork, tools;
+x = cp.exec; x("assigned");
+tools = { run: cp.spawn }; tools.run(file, options);
+tools.launch = cp.execFile; tools["launch"](path, args);
+({ execSync: y, fork, spawnSync: tools.sync } = cp);
+y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
+({ launch: x } = tools); x(path, args);
+[x] = [cp.spawn]; x("array", flags);
 """)
         self.assertEqual(list(inventory([sample]).values()), [[
             ["exec", '"command"'], ["spawn", '"file"', '["a"]'], ["execFile", "binary", "flags"],
             ["spawnSync", "other", '["b"]'],
+            ["exec", '"assigned"'], ["spawn", "file", "options"], ["execFile", "path", "args"],
+            ["execSync", '"destructured"'], ["fork", "modulePath", "argv"], ["spawnSync", "other", "flags"],
+            ["execFile", "path", "args"], ["spawn", '"array"', "flags"],
         ]])
         # Dynamic arguments remain expressions. Review their producers when
         # changing a helper. Static analysis cannot prove all runtime values.
@@ -953,9 +964,14 @@ shell("command"); start("file", ["a"]); launch(binary, flags); sync(other, ["b"]
             body = runtime.RECOVERY_DISPATCH.split(group)[1].split(".some(name =>")[0]
             self.assertEqual(set(re.findall(r"'([\w-]+\.sh)'", body)), expected)
         sourcing = r"(?:^|[\s;|&()`])(?:\.|source)(?=[\s;|&()<>`]|$)"
+
+        def shell_code(source):
+            code = re.sub(r"(?m)^[ \t]*#.*$", "", source.replace("\\\n", ""))
+            return re.sub(r"""['"\\]""", "", code)
+
         for prefix in ("", "true;", "true&&", "true|"):
-            for keyword in (".", "source"):
-                self.assertRegex(prefix + keyword + "\tfile", sourcing)
+            for keyword in (".", "source", "'.'", '"."', r"\.", "'source'", '"source"', r"\source", 'so"ur"ce'):
+                self.assertRegex(shell_code(prefix + keyword + "\tfile"), sourcing)
         # F6: these two data inputs remain path reads, not executable inputs.
         data = set()
         for name in dispatch | manager | {"smoke-container.sh"}:
@@ -970,7 +986,7 @@ shell("command"); start("file", ["a"]); launch(binary, flags); sync(other, ["b"]
                 self.assertEqual(source.count(include), 1)
                 source = source.replace(include, "")
                 data.update(re.findall(r'\$repo_root/([^"]+)', source))
-            self.assertNotRegex(re.sub(r"(?m)^[ \t]*#.*$", "", source.replace("\\\n", "")), sourcing, name)
+            self.assertNotRegex(shell_code(source), sourcing, name)
             for line in source.splitlines():
                 line = line.strip()
                 if line.startswith("#"):
@@ -1036,9 +1052,14 @@ shell("command"); start("file", ["a"]); launch(binary, flags); sync(other, ["b"]
                      "runtime-mode", "environment"):
             self.write(scripts / (name + ".mjs"), (SCRIPTS / (name + ".mjs")).read_text())
         self.write(scripts / "build-language-runtime.sh", "printf checked")
-        self.write(scripts / "generate-texlive-profile.sh", "true;.\t/missing")
-        self.write(scripts / "resolve-texlive-snapshot.sh", "true&&source\t/missing")
-        self.write(scripts / "wait-rootless-docker.sh", "true|.\t/missing")
+        self.write(scripts / "generate-texlive-profile.sh", "true;'.'\t/missing")
+        self.write(scripts / "resolve-texlive-snapshot.sh", "true&&'source'\t/missing")
+        self.write(scripts / "wait-rootless-docker.sh", 'true|"."\t/missing')
+        self.write(scripts / "configure-renderer-storage-acl.sh", r"\. /missing")
+        self.write(scripts / "smoke-container.sh", "true")
+        for suffix, keyword in (("basic", "."), ("engines", "source")):
+            self.write(scripts / f"smoke-test-renderer-{suffix}.sh",
+                       '. "$repo_root/deploy/scripts/smoke-container.sh"\ntrue;' + keyword + "\t/missing")
         self.write(scripts / "other.sh", "exit 0")
         (self.root / "node-link").symlink_to("/proc/self/exe")
         self.write(scripts / "document-requirements-inventory.mjs",
@@ -1071,7 +1092,9 @@ for (const name of ['execFileSync', 'spawnSync']) {
   const run = cp[name];
   cp[name] = (file, args, options) => {
     if (options.env?.KEEP || process.env.KEEP) checkEnvironment(options.env);
-    if (['/usr/sbin/runuser', '/usr/bin/systemd-run', '/usr/bin/systemctl', '/usr/bin/docker'].includes(file))
+    if (['/usr/sbin/runuser', '/usr/bin/systemd-run', '/usr/bin/systemctl', '/usr/bin/docker',
+         '/usr/bin/apt-get', '/usr/bin/curl', '/usr/bin/mount', '/usr/bin/dpkg-query',
+         '/usr/bin/findmnt', '/usr/bin/xz', '/usr/sbin/zfs', '/usr/bin/setfacl'].includes(file))
       return 'accepted';
     return run(file, args, options);
   };
@@ -1096,6 +1119,8 @@ const guarded = globalThis[Symbol.for('latex-renderer.runRecovery')];
 const denied = fn => assert.throws(fn, /Denied recovery/);
 import {{serverSetupIngressCheckArgs}} from '{scripts}/nginx.mjs';
 const nginx = serverSetupIngressCheckArgs('/etc/latex-renderer/ingress-nginx.conf');
+const policyCwd = {{cwd: '/opt/latex-renderer/updater/host-mutation-v1'}};
+assert.equal(execFileSync('/usr/bin/systemd-run', nginx, policyCwd), 'accepted');
 assert.equal(runSetupRecoveryCommand('/usr/bin/systemd-run', nginx, {{}}), 'accepted');
 denied(() => execFileSync('/usr/bin/systemd-run', nginx.toSpliced(-4, 0, '--property=ExecStart=/usr/bin/id')));
 denied(() => execFileSync('/usr/bin/systemd-run', nginx.with(-4, '/usr/bin/id')));
@@ -1125,10 +1150,52 @@ for (const args of [['edit', unit], ['start', 'sshd.service'], ['start', 'cloudf
     ['start', '--root=/var', unit], ['restart', unit, 'other.service'], ['show', '*'], ['start']])
   denied(() => execFileSync('/usr/bin/systemctl', args));
 const worker = ['-u', 'latex-render-worker', '--', '/usr/bin/env', '-i', 'HOME=/var/lib/latex-render-worker'];
+const catalog = ['--disable', '--proto', '=http,https', '--proto-redir', '=http,https', '--globoff',
+  '--fail', '--location', '--retry', '3', '--retry-delay', '1', '--connect-timeout', '10',
+  '--max-time', '30', '--silent', '--show-error', '--output', '/work/tlpdb.xz', '--',
+  'https://example.org/tlpkg/texlive.tlpdb.xz'];
+for (const [file, ...args] of [
+    ['/usr/bin/apt-get', 'update'],
+    ['/usr/bin/apt-get', 'install', '-y', '--no-install-recommends', 'e2fsprogs', 'quota'],
+    ['/usr/bin/curl', ...catalog],
+    ['/usr/bin/curl', '--disable', '--silent', '--show-error', '--fail', '--noproxy', '*', '--unix-socket',
+     '/run/user/1000/docker.sock', 'http://localhost/v1.48/images/sha256%3A' + 'a'.repeat(64) + '/json?manifests=true'],
+    ['/usr/bin/mount', '--bind', '--no-canonicalize', '/run/lock-a', '/run/lock-b'],
+    ['/usr/bin/dpkg-query', '-W', '-f=${{db:Status-Status}}', 'n624-latex'],
+    ['/usr/bin/findmnt', '--mountpoint', '/data', '--noheadings', '--output', 'SOURCE'],
+    ['/usr/bin/xz', '-dc', '--', '/work/tlpdb.xz'],
+    ['/usr/sbin/zfs', 'get', '-Hp', '-o', 'value', 'quota', 'pool/storage'],
+    ['/usr/bin/setfacl', '-d', '--set', 'u::rwx,u:1000:rwx,u:101000:rwx,g::---,m::rwx,o::---', '.'],
+]) {{
+  assert.equal(execFileSync(file, args), 'accepted');
+  denied(() => execFileSync(file, [...args, '--config=/etc/other']));
+}}
+for (const option of ['-o', '-oDir=/etc', '--option', '--option=Dir=/etc', '-c', '-c/etc/other', '--config-file'])
+  denied(() => execFileSync('/usr/bin/apt-get', ['update', option, '/etc/other']));
+for (const option of ['-K', '--config', '--config=/etc/other', '-o/opt/latex-renderer/current/example'])
+  denied(() => execFileSync('/usr/bin/curl', [option, ...catalog]));
+denied(() => execFileSync('/usr/bin/curl', catalog.with(-3, '/opt/x/../latex-renderer/current')));
+denied(() => execFileSync('/usr/bin/dpkg-query', ['-W', '--admindir=/etc', 'n624-latex']));
+denied(() => execFileSync('/usr/bin/mount', ['-T', '/etc/other', '/data']));
+denied(() => execFileSync('/usr/bin/findmnt', ['--tab-file', '/etc/other']));
 assert.equal(execFileSync('/usr/sbin/runuser', [...worker, '/usr/bin/docker', 'info']), 'accepted');
+assert.equal(execFileSync('/usr/sbin/runuser', [...worker, '/usr/bin/docker', 'info'], policyCwd), 'accepted');
 const docker = '/usr/bin/docker';
 for (const call of [args => execFileSync(docker, args), args => execFileSync('/usr/sbin/runuser', [...worker, docker, ...args])]) {{
   assert.equal(call(['--host', 'unix:///run/user/1000/docker.sock', 'image', 'inspect', 'sha256:abc']), 'accepted');
+  assert.equal(call(['info', '--format', '{{{{json .SecurityOptions}}}}']), 'accepted');
+  assert.equal(call(['ps', '-a', '--format', '{{{{.Names}}}}']), 'accepted');
+  assert.equal(call(['image', 'save', '--', 'sha256:abc']), 'accepted');
+  const build = ['build', '--metadata-file', '/work/metadata.json', '--no-cache', '--pull',
+    '--file', '/work/Dockerfile.base', '--build-arg', 'TEXLIVE_REPOSITORY=https://example.org',
+    '--build-arg', 'TEXLIVE_INSTALLER_SHA512=' + 'a'.repeat(128), '--build-arg',
+    'TEXLIVE_PROFILE_KIND=language-neutral-maximal', '--tag', 'renderer:base', '/work'];
+  assert.equal(call(build), 'accepted');
+  denied(() => call(build.with(2, '--config=/etc/other')));
+  denied(() => call(['pull', '--config=/etc/other']));
+  denied(() => call(['info', '--context', 'other']));
+  denied(() => call(['image', 'inspect', 'image', '--host=tcp://example.org']));
+  denied(() => call(['run', '-v/data:/data', 'image']));
   for (const args of [['exec', 'id'], ['plugin', 'ls'], ['image', 'load'], ['run', '--entrypoint', '/bin/sh', 'image'],
                       ['run', '--entrypoint', '/bin/sh', 'image', '/bin/sh'], ['run', 'image', '--entrypoint=bash'],
                       ['run', '--entrypoint', 'find', 'image', 'sh'], ['run', 'image', 'env'], ['run', 'image', '/bin/./bash']])
@@ -1137,6 +1204,9 @@ for (const call of [args => execFileSync(docker, args), args => execFileSync('/u
                       '/usr/local/./bin/node', '/proc//self/./exe', '{self.root}/node-link']) {{
     denied(() => call(['run', '-v', path + ':/data']));
     denied(() => call(['run', '-v', '/data:' + path]));
+    denied(() => call(['run', '-v' + path + ':/data:ro']));
+    denied(() => call(['run', '--mount', 'type=bind,source=' + path + ',target=/data']));
+    denied(() => call(build.with(-1, path)));
     denied(() => call(['build', '--opt=src=' + path]));
   }}
 }}
@@ -1199,12 +1269,21 @@ for (const options of [{{env: dirty}}, undefined]) {{
 assert.equal(dirty.NODE_PATH, '/private');
 assert.equal(process.env.NODE_PATH, '/private');
 for (const key of Object.keys(dirty)) delete process.env[key];
-assert.throws(() => guarded(['{scripts}/wait-rootless-docker.sh'], {{}}, '/bin/sh'), /shell include/);
+for (const name of ['wait-rootless-docker', 'configure-renderer-storage-acl'])
+  assert.throws(() => guarded(['{scripts}/' + name + '.sh'], {{}}, '/bin/sh'), /shell include/);
 denied(() => guarded(['{scripts}/other.sh'], {{}}, '/bin/sh'));
-for (const name of ['resolve-texlive-snapshot', 'generate-texlive-profile'])
+for (const name of ['resolve-texlive-snapshot', 'generate-texlive-profile',
+                    'smoke-test-renderer-basic', 'smoke-test-renderer-engines'])
   assert.throws(() => guarded.shellArgs(['{scripts}/' + name + '.sh']), /shell include/);
 const args = guarded.shellArgs(['{scripts}/build-language-runtime.sh']);
 assert.equal(execFileSync('/bin/sh', args).toString(), 'checked');
+// Exercise path scanning independently of the system tool option allowlists.
+for (const path of ['/opt//latex-renderer/current', '/opt/x/../latex-renderer/updater',
+                    '/usr/local/./bin/node', '/proc//self/./exe', '{self.root}/node-link']) {{
+  for (const field of ['-v' + path + ':/data:ro', '-o' + path, '-C' + path, '--opt=' + path,
+                       'key=' + path, '/data:' + path, '--mount=type=bind,source=' + path + ',dst=/data'])
+    denied(() => execFileSync('/bin/sh', [...args, 'safe', field]));
+}}
 denied(() => execFileSync('/bin/sh', ['-c', 'echo unchecked', args[2]]));
 guarded(['{scripts}/restore-managed-runtime.sh', '--check-initial-image'], {{
   env: {{EXPECTED:process.execPath}},

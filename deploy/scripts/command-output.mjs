@@ -23,8 +23,8 @@ export async function runCapture(command, args, options = {}) {
       shell: false,
       stdio: ["ignore", "pipe", "pipe", ...(gh ? [gh.fd] : [])],
     });
-    let stdout = "";
-    let stderr = "";
+    const stdout = [];
+    const stderr = [];
     let capturedBytes = 0;
     let captureError = null;
     const timer = timeoutMs && globalThis.setTimeout(() => {
@@ -34,20 +34,20 @@ export async function runCapture(command, args, options = {}) {
       child.kill("SIGKILL");
     }, timeoutMs);
     const capture = (target, chunk) => {
-      if (captureError) return target;
+      if (captureError) return;
       capturedBytes += chunk.length;
       if (capturedBytes > maxOutputBytes) {
         captureError = new Error(
           `${command} output exceeds the configured capture limit`,
         );
         child.kill("SIGKILL");
-        return target;
+        return;
       }
-      return target + String(chunk);
+      target.push(chunk);
     };
     child.stdout.on("data", (chunk) => {
       if (!onStdout) {
-        stdout = capture(stdout, chunk);
+        capture(stdout, chunk);
       } else if (!captureError) {
         try {
           onStdout(chunk);
@@ -58,7 +58,7 @@ export async function runCapture(command, args, options = {}) {
       }
     });
     child.stderr.on("data", (chunk) => {
-      stderr = capture(stderr, chunk);
+      capture(stderr, chunk);
     });
     child.on("error", (error) => {
       globalThis.clearTimeout(timer);
@@ -67,8 +67,8 @@ export async function runCapture(command, args, options = {}) {
     child.on("close", (code) => {
       globalThis.clearTimeout(timer);
       if (captureError) return reject(captureError);
-      if (code === 0) resolve(stdout);
-      else reject(new Error(`${command} exited ${code}: ${stderr.trim()}`));
+      if (code === 0) resolve(Buffer.concat(stdout).toString("utf8"));
+      else reject(new Error(`${command} exited ${code}: ${Buffer.concat(stderr).toString("utf8").trim()}`));
     });
   }).finally(() => gh?.close());
 }
