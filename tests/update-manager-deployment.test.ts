@@ -35,15 +35,51 @@ const privilegedController = controller.slice(
   controller.indexOf("async function runPrivileged"),
   controller.indexOf("function operationView"),
 );
+const operationController = [
+  controller.slice(
+    controller.indexOf("function operationView"),
+    controller.indexOf("function persistenceError"),
+  ),
+  controller.slice(
+    controller.indexOf("async function startOperation"),
+    controller.indexOf("function httpError"),
+  ),
+].join("\n");
+
+// Each helper step up to the staging copy runs before the host is changed.
+const preparationFailures = [
+  ["lock-protocol", "Update helper requires lock protocol 2"],
+  ["lock", "Host mutation lock is busy"],
+  ["installed-release", "Installed release changed before helper acquired"],
+  ["expected-release", "Invalid release identifier"],
+  ["version", "Apply version is required"],
+  ["root-stage", "ENOSPC creating root stage"],
+  ["source", "Release verification failed"],
+  ["update-path", "Update path is not supported"],
+  ["build", "Build failed"],
+  ["sealed-assembly", "Assembly is not sealed"],
+  ["trusted-build", "Assembly lacks a build receipt"],
+  ["deployment-identity", "Deployment account is unavailable"],
+  ["staging-copy", "ENOSPC copying deployment tree"],
+] as const;
+type FailurePoint =
+  | (typeof preparationFailures)[number][0]
+  | "backup-restart"
+  | "deployment";
 
 function fixture({
   controllerEnvironment = {},
-  preparationFails = false,
-  stagingCopyFails = false,
-  deploymentFails = false,
+  failAt = undefined as FailurePoint | undefined,
+  failTimes = Infinity,
   previousHasReceipt = true,
   rollbackCompatible = true,
 } = {}) {
+  let remainingFailures = failTimes;
+  const fails = (point: FailurePoint) =>
+    failAt === point && remainingFailures-- > 0;
+  const failIf = (point: FailurePoint, message: string) => {
+    if (fails(point)) throw new Error(message);
+  };
   const releaseRoot = "/releases";
   const before = { version: "1.7.3", releaseId: "v1.7.3-aaaaaaaaaaaa" };
   const release = { version: "1.7.4" };
@@ -59,20 +95,47 @@ function fixture({
     stage: "/staging/v1.7.4-abc123",
     source: "/source",
   };
-  const managerState = { current: {}, update: vi.fn() };
+  type StateChange =
+    | Record<string, unknown>
+    | ((state: { policy: { mode: string } }) => Promise<Record<string, unknown>>);
+  const managerState = {
+    current: {} as Record<string, unknown>,
+    update: vi.fn(async (change: StateChange) => {
+      Object.assign(
+        managerState.current,
+        typeof change === "function"
+          ? await change({ policy: { mode: "notify" } })
+          : change,
+      );
+    }),
+  };
   const operation = { mutationLock: { release: vi.fn() } };
+  const helperLock = { release: vi.fn() };
+  const journal = new Map<string, string>();
+  let background: Promise<void> = Promise.resolve();
   let installed = before;
-  type HelperRequest = { verb: string; expectedReleaseId: string };
+  type HelperRequest = {
+    verb: string;
+    expectedReleaseId: string;
+    lockProtocol?: number;
+    version?: string | undefined;
+  };
   let request: HelperRequest;
-  const readRequest = vi.fn(() => request);
+  const readRequest = vi.fn((): HelperRequest => {
+    if (fails("lock-protocol")) return { ...request, lockProtocol: 1 };
+    if (fails("version")) return { ...request, version: undefined };
+    return request;
+  });
   const deployFromAssembly = vi.fn(() => {
     installed = after;
-    if (deploymentFails) throw new Error("Deployment check failed");
+    failIf("deployment", "Deployment check failed");
     return after.releaseId;
   });
   const runLogged = vi.fn((command: string) => {
-    if (stagingCopyFails && command === "rsync")
+    if (command === "rsync" && fails("staging-copy"))
       throw Object.assign(new Error("ENOSPC copying deployment tree"), { code: "ENOSPC" });
+    if (command === "systemctl")
+      failIf("backup-restart", "Backup service did not restart");
   });
   const rollback = vi.fn(() => {
     installed = before;
@@ -98,26 +161,59 @@ function fixture({
           rollback,
           deployFromAssembly,
           runLogged,
+          scheduleManagerRestart: () => {},
           mkdir: () => {},
           chmod: () => {},
           sealControlTree: () => {},
-          assertSealedControlTree: () => {},
-          assertTrustedBuild: () => {},
+          assertSealedControlTree: () => {
+            failIf("sealed-assembly", "Assembly is not sealed");
+          },
+          assertTrustedBuild: () => {
+            failIf("trusted-build", "Assembly lacks a build receipt");
+          },
           isMainModule: () => true,
-          acquireInheritedMutationLock: () => operation.mutationLock,
-          validReleaseId: (id: string) => id,
-          installedRelease: () => installed,
+          acquireInheritedMutationLock: () => {
+            if (fails("lock"))
+              throw Object.assign(new Error("Host mutation lock is busy"), {
+                code: "MUTATION_LOCK_BUSY",
+              });
+            return helperLock;
+          },
+          validReleaseId: (id: string) => {
+            failIf("expected-release", "Invalid release identifier");
+            return id;
+          },
+          // Another change may replace the release between the controller's
+          // request and the helper's check under the lock.
+          installedRelease: () =>
+            fails("installed-release")
+              ? { version: before.version, releaseId: "v1.7.3-cccccccccccc" }
+              : installed,
           compareVersions: compareReleaseVersions,
           validReleaseVersion,
           readFile: () => JSON.stringify({ version: before.version }),
           join,
           helperRoot: "/updater",
-          createRootStage: () => "/root-stage",
-          prepareTrustedSource: () => prepared,
-          assertApplicationUpdatePath: () => {},
-          deploymentIdentity: () => ({ uid: "101", gid: "102" }),
+          createRootStage: () => {
+            failIf("root-stage", "ENOSPC creating root stage");
+            return "/root-stage";
+          },
+          prepareTrustedSource: () => {
+            failIf("source", "Release verification failed");
+            return prepared;
+          },
+          assertApplicationUpdatePath: () => {
+            failIf("update-path", "Update path is not supported");
+          },
+          deploymentIdentity: ({ required = false } = {}) => {
+            // The build asks for a required account first; the staging copy
+            // reads the same account again after the build.
+            if (!required)
+              failIf("deployment-identity", "Deployment account is unavailable");
+            return { uid: "101", gid: "102" };
+          },
           buildBootstrapRelease: () => {
-            if (preparationFails) throw new Error("Build failed");
+            failIf("build", "Build failed");
             return "/assembly";
           },
           writeOutput: () => {},
@@ -130,13 +226,34 @@ function fixture({
       return { code: 1, stderr: String(error) };
     }
   };
-  const { deployPrepared, rollbackRelease } = runInNewContext(
-    `${privilegedController}\n${applyController}\n({ deployPrepared, rollbackRelease })`,
+  const { deployPrepared, rollbackRelease, startOperation } = runInNewContext(
+    `let activeOperation = null, recoveringOperation = null, lastOperationCompleted = 0;
+${privilegedController}\n${applyController}\n${operationController}
+({ deployPrepared, rollbackRelease, startOperation })`,
     {
       applyPreparationExitCode,
       waitPrivilegedProcess,
       releaseRoot,
       managerState,
+      operationsRoot: "/operations",
+      requireWritableState: () => {},
+      acquireMutationLock: () => ({ release: () => Promise.resolve() }),
+      cleanupOperationLogs: () => Promise.resolve(),
+      markOperationUnconfirmed: (_operation: object, error: unknown) => {
+        throw error;
+      },
+      UpdateManagerWriteError: class extends Error {},
+      // Keep the operation journal as the bytes the controller would write.
+      writeAtomic: (path: string, value: object) => {
+        journal.set(path, JSON.stringify(value));
+        return Promise.resolve();
+      },
+      activity: {
+        track: (task: () => Promise<void>) => () => {
+          background = task();
+        },
+      },
+      rm: () => Promise.resolve(),
       join,
       resolve,
       process: { env: controllerEnvironment },
@@ -152,8 +269,7 @@ function fixture({
       installedRelease: () => installed,
       stagingRoot: "/staging",
       readExpectedUpdater: () => ({}),
-      saveOperation: () => {},
-      appendLog: () => {},
+      appendLog: () => Promise.resolve(),
       redact: (text: string) => text,
       assertRollbackPublication: () => {
         if (!previousHasReceipt) throw new Error("Missing build receipt");
@@ -166,9 +282,27 @@ function fixture({
       prepared: object,
     ) => Promise<object>;
     rollbackRelease: (operation: object) => Promise<void>;
+    startOperation: (
+      type: string,
+      requestedVersion: string,
+      task: (operation: object) => Promise<object>,
+    ) => Promise<{ id: string }>;
   };
   return {
     deploy: () => deployPrepared(operation, release, prepared),
+    // Runs the update as a recorded operation and returns its journal entry.
+    operate: async () => {
+      const { id } = await startOperation(
+        "apply",
+        release.version,
+        (started) => deployPrepared(started, release, prepared),
+      );
+      await background;
+      return JSON.parse(
+        journal.get(join("/operations", `${id}.json`)) ?? "null",
+      ) as { status: string; error: string | null; finishedAt?: string };
+    },
+    installed: () => installed,
     rollbackRelease: () => rollbackRelease(operation),
     managerState,
     deployFromAssembly,
@@ -193,7 +327,7 @@ it.each([
 });
 
 it("reports a build failure before deployment without requesting rollback", async () => {
-  const f = fixture({ preparationFails: true });
+  const f = fixture({ failAt: "build" });
   const result = f.deploy();
   await expect(result).rejects.toMatchObject({
     code: "UPDATE_PREPARATION_FAILED",
@@ -205,7 +339,7 @@ it("reports a build failure before deployment without requesting rollback", asyn
 });
 
 it("reports a failed staging copy before deployment without recovery guidance", async () => {
-  const f = fixture({ stagingCopyFails: true, rollbackCompatible: false });
+  const f = fixture({ failAt: "staging-copy", rollbackCompatible: false });
   const result = f.deploy();
   await expect(result).rejects.toMatchObject({ code: "UPDATE_PREPARATION_FAILED" });
   await expect(result).rejects.toThrow(/Application update preparation failed: .*ENOSPC copying deployment tree/);
@@ -248,12 +382,88 @@ it("routes rollback to full recovery when saved state names a publication withou
 it.each([true, false])(
   "only requests rollback after deployment failure when the previous publication qualifies (receipt %s)",
   async (previousHasReceipt) => {
-    const f = fixture({ deploymentFails: true, previousHasReceipt });
+    const f = fixture({ failAt: "deployment", previousHasReceipt });
     await expect(f.deploy()).rejects.toThrow(
       previousHasReceipt
         ? "previous release was restored"
         : "Use the full recovery procedure",
     );
     expect(f.rollback).toHaveBeenCalledTimes(previousHasReceipt ? 1 : 0);
+  },
+);
+
+it.each(preparationFailures)(
+  "leaves the running release in place when the helper stops at %s before changing the host",
+  async (failAt, detail) => {
+    const f = fixture({ failAt });
+    const result = f.deploy();
+    await expect(result).rejects.toMatchObject({
+      code: "UPDATE_PREPARATION_FAILED",
+    });
+    await expect(result).rejects.toThrow(
+      new RegExp(
+        `exited with code ${applyPreparationExitCode}: Application update preparation failed: .*${detail}`,
+      ),
+    );
+    await expect(result).rejects.not.toThrow(/restored|recovery procedure/);
+    // The apply request is the only helper request: no rollback follows it.
+    expect(f.readRequest).toHaveBeenCalledTimes(1);
+    expect(f.rollback).not.toHaveBeenCalled();
+    expect(f.deployFromAssembly).not.toHaveBeenCalled();
+    expect(f.runLogged).not.toHaveBeenCalledWith("systemctl", expect.anything());
+    expect(f.managerState.update).not.toHaveBeenCalled();
+    expect(f.installed()).toEqual(f.before);
+  },
+);
+
+it.each(["lock", "installed-release"] as const)(
+  "records an apply refused at %s as a failed preparation that a later attempt completes",
+  async (failAt) => {
+    const f = fixture({ failAt, failTimes: 1 });
+    const refused = await f.operate();
+    expect(refused).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining(
+        `exited with code ${applyPreparationExitCode}: Application update preparation failed: `,
+      ) as string,
+    });
+    expect(refused.error).not.toMatch(/restored|recovery procedure/);
+    expect(f.rollback).not.toHaveBeenCalled();
+    expect(f.deployFromAssembly).not.toHaveBeenCalled();
+    expect(f.managerState.current).toMatchObject({ lastError: refused.error });
+    expect(f.managerState.current).not.toHaveProperty("previousReleaseId");
+    expect(f.installed()).toEqual(f.before);
+
+    expect(await f.operate()).toMatchObject({ status: "succeeded", error: null });
+    expect(f.deployFromAssembly).toHaveBeenCalledTimes(1);
+    expect(f.rollback).not.toHaveBeenCalled();
+    expect(f.managerState.current).toMatchObject({
+      previousReleaseId: f.before.releaseId,
+      lastError: null,
+    });
+  },
+);
+
+it.each(["backup-restart", "deployment"] as const)(
+  "still requests rollback when the helper fails at %s after host changes began",
+  async (failAt) => {
+    const f = fixture({ failAt });
+    const failed = await f.operate();
+    expect(failed).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining(
+        "Deployment failed and the previous release was restored",
+      ) as string,
+    });
+    expect(f.readRequest).toHaveBeenCalledTimes(2);
+    expect(f.readRequest).toHaveLastReturnedWith(
+      expect.objectContaining({
+        verb: "rollback-locked",
+        releaseId: f.before.releaseId,
+      }),
+    );
+    expect(f.rollback).toHaveBeenCalledTimes(1);
+    expect(f.installed()).toEqual(f.before);
+    expect(f.managerState.current).not.toHaveProperty("previousReleaseId");
   },
 );

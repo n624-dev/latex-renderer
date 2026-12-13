@@ -98,7 +98,6 @@ async function tree(
     gid,
     sync = false,
     verifyOwnership = false,
-    includeExcluded = false,
     sourceExclusions = false,
     controlOnly = false,
     canonicalDriver = null,
@@ -133,8 +132,8 @@ async function tree(
         const rel = relative ? `${relative}/${name}` : name;
         if (
           (!controlOnly || !derived(rel)) &&
-          (includeExcluded ||
-            (rel !== marker && (!sourceExclusions || !excluded(rel))))
+          rel !== marker &&
+          (!sourceExclusions || !excluded(rel))
         )
           await walk(join(path, name), rel);
       }
@@ -209,6 +208,37 @@ async function tree(
   } finally {
     await pending?.discard();
   }
+}
+
+// An unfinished stage is only ever deleted, never published or resumed, and an
+// interrupted copy can leave a link before the entry it names. Check link
+// destinations by name, without resolving them, so such a stage can still be
+// removed. Completed copies and publications keep the full check in tree().
+async function pendingTree(root) {
+  const base = await lstat(root);
+  if (
+    !base.isDirectory() ||
+    base.isSymbolicLink() ||
+    (await realpath(root)) !== root
+  )
+    throw new Error("Unsafe release source root");
+  await noMounts(root);
+  let entries = 0;
+  async function walk(path, depth) {
+    if (++entries > 200_000 || depth > 128)
+      throw new Error("Release publication tree limit exceeded");
+    const s = await lstat(path);
+    if (s.dev !== base.dev) throw new Error("Cross-device release payload");
+    if (s.isSymbolicLink()) {
+      const destination = resolve(dirname(path), await readlink(path));
+      if (destination !== root && !destination.startsWith(root + sep))
+        throw new Error("External release symlink");
+    } else if (s.isDirectory()) {
+      for (const name of await readdir(path))
+        await walk(join(path, name), depth + 1);
+    } else if (!s.isFile()) throw new Error("Special release payload entry");
+  }
+  await walk(root, 0);
 }
 
 async function privateJson(path, uid) {
@@ -458,7 +488,7 @@ async function publishLocked({
     const stage = join(releasesRoot, journal.stage);
     if (await exists(stage)) {
       await directory(stage, uid);
-      await tree(stage, { includeExcluded: true }); // Validate even excluded leftovers before deletion.
+      await pendingTree(stage); // Validate even excluded leftovers before deletion.
       await rm(stage, { recursive: true });
       await syncDirectory(releasesRoot);
     }
@@ -644,7 +674,7 @@ async function collectPending({
     const stage = join(releasesRoot, value.stage);
     if (await exists(stage)) {
       await directory(stage, uid);
-      await tree(stage, { includeExcluded: true });
+      await pendingTree(stage);
     }
     journals.push({ name, ...value, createdAt, stagePath: stage });
   }
