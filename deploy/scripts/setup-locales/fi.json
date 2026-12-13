@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Asetukset otettiin käyttöön. Tarkista omistajan kirjautuminen ja tyypillisen asiakirjan renderöinti.",
   "applyStopsTheFixedServiceSet": "Käyttöönotto pysäyttää ennalta määrätyt palvelut, tarkistaa olemassa olevat tunnistetiedot ja omistajan sekä palauttaa tilanteen virheissä. Tässä ei kerätä tunnistetietoja.",
   "applyTheseSettings": "Ota nämä asetukset käyttöön",
+  "applyInputRejected": "Asetuksia ei otettu käyttöön. Tarkista omistajan tiedot ja tunnistetiedot, aloita tarkistus uudelleen ja ota asetukset sitten käyttöön.",
   "applyUnconfirmed": "Tulosta ei voitu vahvistaa. Tarkista tila alla olevalla palautuspainikkeella ennen uutta lähetystä.",
   "applying": "Otetaan käyttöön… Työprosessin pysähtymistä saatetaan joutua odottamaan.",
   "artifactDirectoryCount": "Tuloshakemistojen määrä",

@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Tatt i bruk. Kontroller eierens innlogging og en representativ gjengivelse.",
   "applyStopsTheFixedServiceSet": "Ved bruk stoppes de fastsatte tjenestene, eksisterende påloggingsopplysninger og eier kontrolleres, og feil gjenopprettes. Ingen påloggingsopplysninger samles inn her.",
   "applyTheseSettings": "Bruk disse innstillingene",
+  "applyInputRejected": "Ingen innstillinger ble tatt i bruk. Kontroller opplysningene om eieren og påloggingsinformasjonen, gjennomgå endringene på nytt, og bruk deretter innstillingene.",
   "applyUnconfirmed": "Resultatet kunne ikke bekreftes. Kontroller statusen med gjenopprettingsknappen før du sender på nytt.",
   "applying": "Tar i bruk… Arbeidsprosessen må kanskje stoppe først.",
   "artifactDirectoryCount": "Antall utdatamapper",

@@ -39,6 +39,10 @@ export interface WorkerConfig extends ResourceLimits {
   maxOutputBytes: number;
   maxOutputFileCount: number;
   maxOutputDirectoryCount: number;
+  /** Worker-listed directories of this Job's validated Source, relative to
+   * its root. The renderer mirrors them beneath the output root before TeX
+   * runs, so they do not count toward maxOutputDirectoryCount. */
+  outputSourceDirectories?: ReadonlySet<string>;
   outputDisk?: { blocks: number; inodes: number; pool?: string; filesystem?: "ext4" | "xfs"; inode?: string | undefined; project?: number | undefined; scoped?: ScopedStorage };
   outputMonitored?: true;
   outputTmpfs?: true;

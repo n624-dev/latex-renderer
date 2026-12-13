@@ -18,6 +18,9 @@ export function parseCompileLog(
   let continuationPrefix: string | undefined;
   let activeTexPass: TexPass | undefined;
   let lastTexPass: TexPass | undefined;
+  const fileErrorMessages = new Set<string>();
+  // Trailing whitespace does not distinguish two reports of the same error.
+  const errorKey = (message: string) => message.trimEnd().slice(0, 2000);
   const bound = (
     item: { message: string; messageTruncated?: boolean | undefined },
     message: string,
@@ -79,6 +82,7 @@ export function parseCompileLog(
     }
     const fileError = parseFileError(line);
     if (fileError !== null) {
+      fileErrorMessages.add(errorKey(fileError.message));
       if (errors.length >= 200) {
         coverage.errorsOmitted++;
       } else {
@@ -86,6 +90,27 @@ export function parseCompileLog(
         if (activeTexPass) fileError.texPass = activeTexPass;
         bound(fileError, fileError.message);
         errors.push(fileError);
+      }
+      continue;
+    }
+    // TeX reports an error raised outside a file context as "! message"
+    // even with -file-line-error. Keep it unless a file:line error has
+    // already reported the same message.
+    const unprefixedError = parseUnprefixedError(line);
+    if (unprefixedError !== null) {
+      if (fileErrorMessages.has(errorKey(unprefixedError))) continue;
+      if (errors.length >= 200) {
+        coverage.errorsOmitted++;
+      } else {
+        const item: StructuredErrors["errors"][number] = {
+          file: projectPath(entrypoint),
+          line: null,
+          logLine,
+          message: "",
+        };
+        if (activeTexPass) item.texPass = activeTexPass;
+        bound(item, unprefixedError);
+        errors.push(item);
       }
       continue;
     }
@@ -183,6 +208,16 @@ function parseFileError(
     line: lineNumber,
     message,
   };
+}
+
+function parseUnprefixedError(line: string): string | null {
+  if (!line.startsWith("! ")) return null;
+  const message = line.slice(2).trim();
+  if (message.length === 0) return null;
+  // The engine's closing summary restates that the run failed; the exit code
+  // already records that, and the summary names no cause of its own.
+  if (message.startsWith("==> Fatal error occurred")) return null;
+  return message;
 }
 
 export function parseRecorder(recorder: string): {

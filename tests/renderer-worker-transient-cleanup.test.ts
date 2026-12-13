@@ -8,7 +8,7 @@ import { processPdfInspection } from "../apps/renderer-worker/src/pdf-inspection
 import { defined } from "./helpers/assert-defined.js";
 import yazl from "yazl";
 import { pipeline } from "node:stream/promises";
-import { createWriteStream, writeFileSync } from "node:fs";
+import { createWriteStream, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +37,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 const temporaryRoots: string[] = [];
+const fixturePng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=",
+  "base64",
+);
 
 // Cleanup/fencing tests still pass a real validated ZIP boundary. Synthetic
 // placeholder sizes/hashes must not bypass the Worker's archive verification.
@@ -643,6 +647,284 @@ describe("renderer transient workspace cleanup", () => {
     ).toBe(0);
     expect(database.jobs.get(jobId)?.output_size).toBe(bytes);
   });
+  it("keeps the renderer failure classification when an abnormal exit left no compile log", async () => {
+    const { database, config, root, jobId } = await fixture("validating");
+    await writeSourceArchive(root, jobId, ["main.tex"]);
+    vi.spyOn(docker, "spawnRenderer").mockImplementation(() => ({
+      containerName: "fixture",
+      process: spawn(
+        process.execPath,
+        [
+          "-e",
+          "process.stderr.write('renderer: stopped before publishing its log'); process.exit(70)",
+        ],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      ),
+    }));
+    await processJob(
+      database,
+      config,
+      await verifiedWorkerJob(database, root, jobId),
+    );
+    const message =
+      "Renderer exited with 70: renderer: stopped before publishing its log";
+    expect(database.jobs.get(jobId)).toMatchObject({
+      status: "failed",
+      exit_code: 70,
+      error_code: "LATEX_COMPILE_FAILED",
+      error_message: message,
+    });
+    const published = join(root, "jobs", jobId, "outputs", "1");
+    expect(await fs.readFile(join(published, "compile.log"), "utf8")).toBe(
+      `${message}\n`,
+    );
+    expect(
+      JSON.parse(await fs.readFile(join(published, "errors.json"), "utf8")),
+    ).toMatchObject({
+      success: false,
+      exitCode: 70,
+      errors: [{ file: "main.tex", line: null, message }],
+    });
+    for (const path of ["compile.log", "errors.json"])
+      expect(database.artifacts.getDownloadable(jobId, path)).toBeDefined();
+  });
+  it("keeps an existing compile log as the diagnostic of an ordinary compile failure", async () => {
+    const { database, config, root, jobId } = await fixture("validating");
+    await writeSourceArchive(root, jobId, ["main.tex"]);
+    vi.spyOn(docker, "spawnRenderer").mockImplementation(
+      (_config, _id, _generation, _extracted, staging) => {
+        writeFileSync(join(staging, "compile.log"), "No structured error\n");
+        return {
+          containerName: "fixture",
+          process: spawn(
+            process.execPath,
+            ["-e", "process.stderr.write('host detail'); process.exit(12)"],
+            { stdio: ["ignore", "pipe", "pipe"] },
+          ),
+        };
+      },
+    );
+    await processJob(
+      database,
+      config,
+      await verifiedWorkerJob(database, root, jobId),
+    );
+    expect(database.jobs.get(jobId)).toMatchObject({
+      status: "failed",
+      error_code: "LATEX_COMPILE_FAILED",
+    });
+    const published = join(root, "jobs", jobId, "outputs", "1");
+    expect(await fs.readFile(join(published, "compile.log"), "utf8")).toBe(
+      "No structured error\n",
+    );
+    expect(
+      JSON.parse(await fs.readFile(join(published, "errors.json"), "utf8")),
+    ).toMatchObject({
+      errors: [
+        {
+          file: "main.tex",
+          line: null,
+          message: "Compilation failed with exit code 12",
+        },
+      ],
+    });
+  });
+  it("still requires a successful render to provide its own compile log", async () => {
+    const { database, config, root, jobId } = await fixture("validating");
+    await writeSourceArchive(root, jobId, ["main.tex"]);
+    vi.spyOn(docker, "spawnRenderer").mockImplementation(
+      (_config, _id, _generation, _extracted, staging) => {
+        writeFileSync(join(staging, "result.pdf"), "%PDF-1.7\n%%EOF\n");
+        return {
+          containerName: "fixture",
+          process: spawn(process.execPath, ["-e", ""], {
+            stdio: ["ignore", "pipe", "pipe"],
+          }),
+        };
+      },
+    );
+    await expect(
+      processJob(
+        database,
+        config,
+        await verifiedWorkerJob(database, root, jobId),
+      ),
+    ).rejects.toMatchObject({ code: "DIAGNOSTICS_MISSING" });
+  });
+  it.each([
+    ["at", 0, "succeeded"],
+    ["above", 1, "rejected"],
+  ] as const)(
+    "does not count mirrored Source directories for a build %s the output directory limit",
+    async (_name, excess, outcome) => {
+      const { database, config, root, jobId } = await fixture("validating");
+      config.maxOutputDirectoryCount = 2;
+      const sourceDirectories = ["chapters", "chapters/one", "figures", "styles"];
+      await writeSourceArchive(root, jobId, [
+        "main.tex",
+        ...sourceDirectories.map((directory) => `${directory}/file.tex`),
+      ]);
+      const renderer = vi.spyOn(docker, "spawnRenderer").mockImplementation(
+        (_config, _id, _generation, extracted, staging) => {
+          // Like the renderer, mirror the Source directories before the build.
+          for (const entry of readdirSync(extracted, {
+            recursive: true,
+            withFileTypes: true,
+          }))
+            if (entry.isDirectory())
+              mkdirSync(
+                join(staging, entry.parentPath.slice(extracted.length), entry.name),
+                { recursive: true },
+              );
+          for (const created of ["previews", "svg", "extra"].slice(0, 2 + excess))
+            mkdirSync(join(staging, created));
+          writeFileSync(join(staging, "result.pdf"), "%PDF-1.7\n%%EOF\n");
+          writeFileSync(
+            join(staging, "compile.log"),
+            "Output written on result.pdf\n",
+          );
+          return {
+            containerName: "fixture",
+            process: spawn(process.execPath, ["-e", ""], {
+              stdio: ["ignore", "pipe", "pipe"],
+            }),
+          };
+        },
+      );
+      const processing = processJob(
+        database,
+        config,
+        await verifiedWorkerJob(database, root, jobId),
+      );
+      if (outcome === "rejected") {
+        await expect(processing).rejects.toMatchObject({
+          code: "OUTPUT_DIRECTORY_LIMIT",
+        });
+      } else {
+        await processing;
+        expect(database.jobs.get(jobId)).toMatchObject({ status: "succeeded" });
+      }
+      expect(
+        [...(renderer.mock.calls[0]?.[0].outputSourceDirectories ?? [])].sort(),
+      ).toEqual(sourceDirectories);
+    },
+  );
+  it.each([
+    ["at", 0, "succeeded"],
+    ["above", 1, "rejected"],
+  ] as const)(
+    "does not count mirrored Source directories in a staged render %s the output directory limit",
+    async (_name, excess, outcome) => {
+      const { database, config, root, jobId } = await fixture("validating");
+      config.maxOutputDirectoryCount = 2;
+      const outputs = '["pdf","svg"]';
+      database.raw
+        .prepare("UPDATE jobs SET outputs_json=? WHERE id=?")
+        .run(outputs, jobId);
+      const sourceDirectories = ["chapters", "chapters/one", "figures", "styles"];
+      await writeSourceArchive(root, jobId, [
+        "main.tex",
+        ...sourceDirectories.map((directory) => `${directory}/file.tex`),
+      ]);
+      const renderer = vi.spyOn(docker, "spawnRenderer").mockImplementation(
+        (_config, _id, _generation, extracted, staging, _entrypoint, _outputs, stage) => {
+          // Like the renderer, mirror the Source directories before each stage.
+          for (const entry of readdirSync(extracted, {
+            recursive: true,
+            withFileTypes: true,
+          }))
+            if (entry.isDirectory())
+              mkdirSync(
+                join(staging, entry.parentPath.slice(extracted.length), entry.name),
+                { recursive: true },
+              );
+          if (stage?.mode === "svg") {
+            // The stage itself creates exactly the permitted two directories.
+            mkdirSync(join(staging, "svg/objects"), { recursive: true });
+            writeFileSync(
+              join(staging, "svg/manifest.json"),
+              JSON.stringify({
+                schemaVersion: 2,
+                coordinateSystem: {
+                  unit: "pdf-point",
+                  origin: "top-left",
+                  xAxis: "right",
+                  yAxis: "down",
+                },
+                objects: [
+                  {
+                    id: 1,
+                    kind: "math",
+                    sourceFile: "main.tex",
+                    sourceLine: 1,
+                    artifact: "svg/objects/math-000001.svg",
+                    placementStatus: "unknown",
+                    width: 10,
+                    height: 10,
+                  },
+                ],
+              }),
+            );
+            writeFileSync(
+              join(staging, "svg/objects/math-000001.svg"),
+              '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0L1 1"/></svg>',
+            );
+            writeFileSync(join(staging, "compile.log"), "SVG stage fixture\n");
+          } else {
+            for (const created of ["previews", "auxiliary", "extra"].slice(
+              0,
+              2 + excess,
+            ))
+              mkdirSync(join(staging, created));
+            writeFileSync(join(staging, "previews/page-1.png"), fixturePng);
+            writeFileSync(join(staging, "result.pdf"), "%PDF-1.7\n%%EOF\n");
+            writeFileSync(join(staging, "result.synctex.gz"), "fixture source map");
+            writeFileSync(
+              join(staging, "compile.log"),
+              "Output written on result.pdf\n",
+            );
+          }
+          return {
+            containerName: "fixture",
+            process: spawn(process.execPath, ["-e", ""], {
+              stdio: ["ignore", "pipe", "pipe"],
+            }),
+          };
+        },
+      );
+      const processing = processJob(database, config, {
+        ...(await verifiedWorkerJob(database, root, jobId)),
+        outputs_json: outputs,
+      });
+      if (outcome === "rejected") {
+        await expect(processing).rejects.toMatchObject({
+          code: "OUTPUT_DIRECTORY_LIMIT",
+        });
+        expect(renderer).toHaveBeenCalledOnce();
+      } else {
+        await processing;
+        expect(database.jobs.get(jobId)).toMatchObject({
+          status: "succeeded",
+          error_code: null,
+        });
+        expect(database.outputStages.checkpoint(jobId)).toMatchObject({
+          pdf_status: "succeeded",
+          svg_status: "succeeded",
+          svg_error_code: null,
+        });
+        for (const path of ["result.pdf", "svg/manifest.json"])
+          expect(database.artifacts.getDownloadable(jobId, path)).toBeDefined();
+        expect(renderer.mock.calls.map((call) => call[7]?.mode)).toEqual([
+          "pdf",
+          "svg",
+        ]);
+      }
+      for (const call of renderer.mock.calls)
+        expect([...(call[0].outputSourceDirectories ?? [])].sort()).toEqual(
+          sourceDirectories,
+        );
+    },
+  );
   it("removes extracted work and staging when ZIP validation fails", async () => {
     const { database, config, root, jobId } = await fixture("validating");
     const input = join(root, "jobs", jobId, "input");
@@ -865,6 +1147,23 @@ describe("renderer transient workspace cleanup", () => {
     },
   );
 });
+
+async function writeSourceArchive(
+  root: string,
+  jobId: string,
+  files: readonly string[],
+) {
+  const input = join(root, "jobs", jobId, "input");
+  await mkdir(input, { recursive: true });
+  const archive = new yazl.ZipFile();
+  const writing = pipeline(
+    archive.outputStream,
+    createWriteStream(join(input, "source.zip")),
+  );
+  for (const file of files) archive.addBuffer(Buffer.from("test"), file);
+  archive.end();
+  await writing;
+}
 
 async function fixture(
   status: "validating" | "canceled" | "queued",

@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Angewendet. Prüfen Sie die Eigentümeranmeldung und einen repräsentativen Renderauftrag.",
   "applyStopsTheFixedServiceSet": "Beim Anwenden werden die festgelegten Dienste gestoppt, vorhandene Anmeldedaten und Eigentümer geprüft und Fehler behoben. Hier werden keine Anmeldedaten erfasst.",
   "applyTheseSettings": "Diese Einstellungen anwenden",
+  "applyInputRejected": "Es wurden keine Einstellungen angewendet. Prüfen Sie die Angaben zu Eigentümer und Zugangsdaten, starten Sie die Prüfung erneut und wenden Sie die Einstellungen dann an.",
   "applyUnconfirmed": "Das Ergebnis konnte nicht bestätigt werden. Prüfen Sie vor erneutem Absenden den Status über die Wiederherstellungsschaltfläche.",
   "applying": "Einstellungen werden angewendet… Der Worker muss möglicherweise erst beenden.",
   "artifactDirectoryCount": "Anzahl der Ergebnisverzeichnisse",

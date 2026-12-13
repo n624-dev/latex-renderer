@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Tillämpat. Kontrollera ägarens inloggning och en representativ rendering.",
   "applyStopsTheFixedServiceSet": "När du tillämpar stoppas den förutbestämda tjänstegruppen, befintliga autentiseringsuppgifter och ägaren verifieras och fel återställs. Här samlas inga autentiseringsuppgifter in.",
   "applyTheseSettings": "Tillämpa dessa inställningar",
+  "applyInputRejected": "Inga inställningar tillämpades. Kontrollera uppgifterna om ägaren och inloggningsuppgifterna, granska igen och tillämpa sedan inställningarna.",
   "applyUnconfirmed": "Resultatet kunde inte bekräftas. Kontrollera status med återställningsknappen innan du skickar igen.",
   "applying": "Tillämpar… Arbetsprocessen kan behöva stanna först.",
   "artifactDirectoryCount": "Antal utdatamappar",

@@ -475,7 +475,10 @@ async function scanOutputTree(
   root: string,
   limits?: Pick<
     WorkerConfig,
-    "maxOutputBytes" | "maxOutputFileCount" | "maxOutputDirectoryCount"
+    | "maxOutputBytes"
+    | "maxOutputFileCount"
+    | "maxOutputDirectoryCount"
+    | "outputSourceDirectories"
   >,
   pinDirectories = false,
 ): Promise<
@@ -490,7 +493,8 @@ async function scanOutputTree(
     pending = [root];
   let totalBytes = 0,
     fileCount = 0,
-    directoryCount = 0;
+    directoryCount = 0,
+    createdDirectories = 0;
   while (pending.length > 0) {
     const directory = pending.pop() as string;
     let handle;
@@ -512,9 +516,13 @@ async function scanOutputTree(
         }
         if (info.isDirectory()) {
           directoryCount += 1;
+          // Mirrored Source directories are bounded by the validated Source;
+          // only directories the build added count toward the output limit.
           if (
             limits !== undefined &&
-            directoryCount > limits.maxOutputDirectoryCount
+            limits.outputSourceDirectories?.has(relative(root, file)) !==
+              true &&
+            ++createdDirectories > limits.maxOutputDirectoryCount
           )
             throw new AppError(
               "OUTPUT_DIRECTORY_LIMIT",

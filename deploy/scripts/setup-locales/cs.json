@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Použito. Ověřte přihlášení vlastníka a vykreslení typického dokumentu.",
   "applyStopsTheFixedServiceSet": "Při použití se zastaví určené služby, ověří stávající přihlašovací údaje a vlastník a v případě selhání proběhne obnova. Zde se údaje neshromažďují.",
   "applyTheseSettings": "Použít toto nastavení",
+  "applyInputRejected": "Nebylo použito žádné nastavení. Zkontrolujte údaje vlastníka a přihlašovací údaje, spusťte kontrolu znovu a poté nastavení použijte.",
   "applyUnconfirmed": "Výsledek se nepodařilo potvrdit. Před dalším odesláním zkontrolujte stav tlačítkem pro obnovení.",
   "applying": "Používání nastavení… Může být nutné vyčkat na zastavení pracovního procesu.",
   "artifactDirectoryCount": "Počet výstupních složek",

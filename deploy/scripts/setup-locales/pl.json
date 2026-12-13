@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Zastosowano. Sprawdź logowanie właściciela i renderowanie reprezentatywnego dokumentu.",
   "applyStopsTheFixedServiceSet": "Zastosowanie zatrzyma ustalony zestaw usług, sprawdzi istniejące poświadczenia i właściciela oraz wykona odzyskiwanie po błędzie. Tutaj poświadczenia nie są zbierane.",
   "applyTheseSettings": "Zastosuj te ustawienia",
+  "applyInputRejected": "Nie zastosowano żadnych ustawień. Sprawdź dane właściciela i dane uwierzytelniające, ponownie przejrzyj zmiany, a następnie zastosuj ustawienia.",
   "applyUnconfirmed": "Nie udało się potwierdzić wyniku. Sprawdź stan przyciskiem odzyskiwania, zanim ponowisz wysyłanie.",
   "applying": "Stosowanie… Może być konieczne oczekiwanie na zakończenie procesu roboczego.",
   "artifactDirectoryCount": "Liczba katalogów wynikowych",

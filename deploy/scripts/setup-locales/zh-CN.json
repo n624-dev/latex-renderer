@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "已应用。请验证所有者登录及一项有代表性的渲染任务。",
   "applyStopsTheFixedServiceSet": "应用会停止预定的一组服务，验证现有凭据和所有者，并在失败时恢复。此处不收集凭据。",
   "applyTheseSettings": "应用这些设置",
+  "applyInputRejected": "未应用任何设置。请检查所有者及凭据的输入内容，重新审核更改后再应用。",
   "applyUnconfirmed": "无法确认应用结果。请先通过下方恢复按钮检查，再重新提交。",
   "applying": "正在应用…可能需要等待 Worker 停止。",
   "artifactDirectoryCount": "输出目录数",

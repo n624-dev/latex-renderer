@@ -5,6 +5,7 @@ import {
   setupHtml,
   setupScript,
 } from "../deploy/scripts/server-setup-assets.mjs";
+import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
 
 const setupMessages =
   /id="setup-messages">(.*?)<\/script>/.exec(setupHtml)?.[1] ?? "";
@@ -36,7 +37,14 @@ function element() {
   };
 }
 
-it.each(["mismatch", "connection-lost", "reply-lost", "success"])(
+it.each([
+  "mismatch",
+  "server-rejected",
+  "apply-failed",
+  "connection-lost",
+  "reply-lost",
+  "success",
+])(
   "distinguishes setup input failure from submitted apply uncertainty (%s)",
   async (scenario) => {
     const imported = importServerSetupReview(
@@ -87,6 +95,19 @@ it.each(["mismatch", "connection-lost", "reply-lost", "success"])(
       fetch: (path: string) => {
         if (path === "/api/apply") {
           submitted++;
+          // The setup server checks the submitted inputs before it applies.
+          const rejected = scenario === "server-rejected" && submitted === 1;
+          if (rejected || scenario === "apply-failed")
+            return Promise.resolve({
+              ok: false,
+              status: 400,
+              json: () =>
+                Promise.resolve({
+                  code: rejected
+                    ? "INVALID_INITIAL_CREDENTIALS"
+                    : "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
+                }),
+            });
           if (scenario !== "connection-lost") applied++;
           if (scenario === "connection-lost" || scenario === "reply-lost")
             return Promise.reject(new Error("Fixture transport interruption"));
@@ -136,8 +157,39 @@ it.each(["mismatch", "connection-lost", "reply-lost", "success"])(
       await new Promise<void>((resolve) => setImmediate(resolve));
     };
     await dispatch("settings", "submit");
+    get("recover").hidden = true;
     await dispatch("apply", "click");
-    if (scenario === "mismatch") {
+    if (scenario === "server-rejected") {
+      expect(submitted).toBe(1);
+      expect(applied).toBe(0);
+      expect(get("status").textContent).toBe(
+        setupTexts("ja").applyInputRejected,
+      );
+      expect(get("recover").hidden).toBe(true);
+      expect(get("fields").disabled).toBe(false);
+      expect(get("apply").disabled).toBe(false);
+      expect(get("close").disabled).toBe(false);
+      expect(get("confirmation").hidden).toBe(false);
+      expect(get("owner-password").value).toBe("fixture-password");
+      expect(get("oidc-secret").value).toBe("fixture-oidc-secret");
+      expect(get("tls-key").value).toBe("fixture-private-key");
+      // Correcting an input asks for a new review; the corrected inputs can
+      // be applied once they have been reviewed again.
+      get("owner-name").value = "Corrected owner";
+      await dispatch("settings", "input");
+      expect(get("confirmation").hidden).toBe(true);
+      await dispatch("apply", "click");
+      expect(submitted).toBe(1);
+      await dispatch("settings", "submit");
+      expect(get("confirmation").hidden).toBe(false);
+      expect(get("status").textContent).toBe(setupTexts("ja").reviewed);
+      await dispatch("apply", "click");
+      expect(submitted).toBe(2);
+      expect(applied).toBe(1);
+      expect(get("status").textContent).toContain("適用完了");
+      expect(get("owner-password").value).toBe("");
+      expect(get("tls-key").value).toBe("");
+    } else if (scenario === "mismatch") {
       expect(submitted).toBe(0);
       expect(get("status").textContent).toContain(
         "パスワードの確認が一致しません",
@@ -154,7 +206,9 @@ it.each(["mismatch", "connection-lost", "reply-lost", "success"])(
       expect(get("status").textContent).toContain("適用完了");
     } else {
       expect(submitted).toBe(1);
-      expect(applied).toBe(scenario === "connection-lost" ? 0 : 1);
+      expect(applied).toBe(
+        scenario === "connection-lost" || scenario === "apply-failed" ? 0 : 1,
+      );
       expect(get("owner-password").value).toBe("");
       expect(get("tls-key").value).toBe("");
       if (scenario === "success")

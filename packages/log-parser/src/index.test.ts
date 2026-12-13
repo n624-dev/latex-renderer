@@ -113,6 +113,161 @@ describe("compile log parser", () => {
     ]);
   });
 
+  it("keeps TeX errors that have no file and line prefix", () => {
+    const result = parseCompileLog(
+      [
+        "! I can't find file `main.tex'.",
+        "<*> /work/input/main.tex",
+        "! Emergency stop.",
+        "!  ==> Fatal error occurred, no output PDF file produced!",
+      ].join("\n"),
+      12,
+      "docs/thesis.tex",
+    );
+    expect(result.errors).toEqual([
+      {
+        file: "docs/thesis.tex",
+        line: null,
+        logLine: 1,
+        message: "I can't find file `main.tex'.",
+      },
+      {
+        file: "docs/thesis.tex",
+        line: null,
+        logLine: 3,
+        message: "Emergency stop.",
+      },
+    ]);
+    expect(result.coverage).toMatchObject({ errorsOmitted: 0 });
+  });
+
+  it("does not repeat an unprefixed error that a file-line error already reported", () => {
+    const result = parseCompileLog(
+      [
+        "Run number 1 of rule 'pdflatex'",
+        "/work/input/main.tex:5: Undefined control sequence.",
+        "/work/input/main.tex:5: Emergency stop.",
+        "! Emergency stop.",
+        "! Undefined control sequence.",
+        "! TeX capacity exceeded, sorry [input stack size=10000].",
+        "!  ==> Fatal error occurred, no output PDF file produced!",
+      ].join("\n"),
+      12,
+    );
+    expect(result.errors).toEqual([
+      {
+        file: "main.tex",
+        line: 5,
+        logLine: 2,
+        message: "Undefined control sequence.",
+        texPass: { number: 1, isFinal: true },
+      },
+      {
+        file: "main.tex",
+        line: 5,
+        logLine: 3,
+        message: "Emergency stop.",
+        texPass: { number: 1, isFinal: true },
+      },
+      {
+        file: "main.tex",
+        line: null,
+        logLine: 6,
+        message: "TeX capacity exceeded, sorry [input stack size=10000].",
+        texPass: { number: 1, isFinal: true },
+      },
+    ]);
+    expect(result.coverage).toMatchObject({ errorsOmitted: 0 });
+  });
+
+  it("ignores trailing whitespace when matching an unprefixed error to a file-line error", () => {
+    const result = parseCompileLog(
+      [
+        "/work/input/main.tex:5: Undefined control sequence. \t",
+        "/work/input/main.tex:5: Emergency stop.",
+        "! Undefined control sequence.",
+        "! Emergency stop.  ",
+        "! Missing $ inserted.  ",
+      ].join("\n"),
+      12,
+    );
+    expect(result.errors).toEqual([
+      {
+        file: "main.tex",
+        line: 5,
+        logLine: 1,
+        message: "Undefined control sequence. \t",
+      },
+      { file: "main.tex", line: 5, logLine: 2, message: "Emergency stop." },
+      {
+        file: "main.tex",
+        line: null,
+        logLine: 5,
+        message: "Missing $ inserted.",
+      },
+    ]);
+    expect(result.coverage).toMatchObject({ errorsOmitted: 0 });
+  });
+
+  it("prefers an unprefixed TeX error over the fallback messages", () => {
+    expect(
+      parseCompileLog(
+        "! Emergency stop.\n",
+        12,
+        "main.tex",
+        "The renderer exited abnormally",
+      ).errors,
+    ).toEqual([
+      { file: "main.tex", line: null, logLine: 1, message: "Emergency stop." },
+    ]);
+    for (const log of [
+      "!  ==> Fatal error occurred, no output PDF file produced!",
+      "! ",
+      "!important is not a TeX error",
+    ]) {
+      expect(parseCompileLog(log, 12).errors).toEqual([
+        {
+          file: "main.tex",
+          line: null,
+          message: "Compilation failed with exit code 12",
+        },
+      ]);
+    }
+  });
+
+  it("counts unprefixed errors against the shared error limit", () => {
+    const result = parseCompileLog(
+      [
+        ...Array.from(
+          { length: 199 },
+          (_, index) => `main.tex:${index + 1}: error`,
+        ),
+        "! first unprefixed error",
+        "! second unprefixed error",
+        "! error",
+        `! ${"x".repeat(2100)}`,
+      ].join("\n"),
+      1,
+    );
+    expect(result.errors).toHaveLength(200);
+    expect(result.errors.at(-1)).toEqual({
+      file: "main.tex",
+      line: null,
+      logLine: 200,
+      message: "first unprefixed error",
+    });
+    expect(result.coverage).toMatchObject({
+      errorsOmitted: 2,
+      messagesTruncated: 0,
+    });
+    const truncated = parseCompileLog(`! ${"x".repeat(2100)}`, 1);
+    expect(truncated.errors[0]).toMatchObject({
+      message: "x".repeat(2000),
+      messageTruncated: true,
+    });
+    expect(truncated.coverage).toMatchObject({ messagesTruncated: 1 });
+  });
+
   it("caps errors and warnings independently", () => {
     const log = [
       ...Array.from(

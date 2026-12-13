@@ -49,6 +49,7 @@
   "appliedVerifyOwnerLoginAndA": "Anvendt. Kontrollér ejerens login og en repræsentativ gengivelse.",
   "applyStopsTheFixedServiceSet": "Ved anvendelse stoppes de fastlagte tjenester, eksisterende legitimationsoplysninger og ejer valideres, og fejl genoprettes. Her indsamles ingen legitimationsoplysninger.",
   "applyTheseSettings": "Anvend disse indstillinger",
+  "applyInputRejected": "Ingen indstillinger blev anvendt. Kontrollér oplysningerne om ejeren og legitimationsoplysningerne, gennemgå ændringerne igen, og anvend derefter indstillingerne.",
   "applyUnconfirmed": "Resultatet kunne ikke bekræftes. Kontrollér status med gendannelsesknappen, før du indsender igen.",
   "applying": "Anvender… Arbejdsprocessen skal muligvis stoppe først.",
   "artifactDirectoryCount": "Antal outputmapper",
