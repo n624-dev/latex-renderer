@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { isMainModule } from "./is-main-module.mjs";
 import { withScopedContainerEngine } from "./on-demand-engine.mjs";
@@ -94,7 +93,7 @@ export async function recoverSetupRuntime(mode, action, image, {
     ...(mode === "compact" ? { HTTP_IDLE_ENABLED: "true", WORKER_IDLE_ENABLED: "true" } : {}),
   };
   // The parent launches this wrapper from the already selected release.
-  const release = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+  const release = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
   const run = (command, args) => exec(command, args, {
     shell: false,
     stdio: ["ignore", "inherit", "inherit"],
