@@ -149,7 +149,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     const owner = actor(c.req.header("Authorization"), "render:create"),
       input = parse(
         projectNameRequestSchema,
-        await c.req.json<unknown>(),
+        await c.req.json(),
       );
     return c.json(projects.create(owner, input.displayName), 201);
   });
@@ -170,7 +170,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       id = parse(projectId, c.req.param("id")),
       input = parse(
         projectNameRequestSchema,
-        await c.req.json<unknown>(),
+        await c.req.json(),
       );
     projects.rename(owner, id, input.displayName);
     return c.json({ id, displayName: input.displayName });
@@ -186,7 +186,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   )));
   r.patch("/projects/:id/final-version", async (c) => c.json(await projects.updateFinalVersion(
     actor(c.req.header("Authorization"), "render:project:state:write"), parse(projectId, c.req.param("id")),
-    parse(projectFinalVersionUpdateSchema, await c.req.json<unknown>().catch(() => undefined)),
+    parse(projectFinalVersionUpdateSchema, await c.req.json().catch(() => undefined)),
     deps.storageRoot, deps.artifactRetentionHours,
   )));
   r.get("/projects/:id/revisions/:revisionId/jobs", (c) =>
@@ -272,7 +272,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       id = parse(projectId, c.req.param("id")),
       input = parse(
         attachProjectRevisionRequestSchema,
-        await c.req.json<unknown>(),
+        await c.req.json(),
       ),
       revision = projects.attachRevision(owner, {
         projectId: id,
@@ -360,7 +360,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         400,
       );
     const parsed = createSourceTicketRequestSchema(maxUploadBytes).safeParse(
-      await c.req.json<unknown>(),
+      await c.req.json(),
     );
     if (!parsed.success)
       throw new AppError(
@@ -388,7 +388,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         400,
       );
     const parsed = createRenderTicketRequestSchema(maxUploadBytes).safeParse(
-      await c.req.json<unknown>(),
+      await c.req.json(),
     );
     if (!parsed.success)
       throw new AppError("INVALID_REQUEST", "Ticket request is invalid", 400);

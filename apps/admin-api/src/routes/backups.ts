@@ -98,19 +98,14 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
   }
   router.get("/retention", async (c) => {
     await requireOwnerActor(deps, c, "admin:system:read");
-    const query = Object.entries(c.req.queries());
+    // Only parameters present in the request have values.
+    const query = Object.entries(c.req.queries()).flatMap(([key, values]) =>
+      values ? [[key, values.length === 1 ? values[0] : values] as const] : [],
+    );
     const proposedPolicy =
       query.length === 0
         ? undefined
-        : parse(
-            proposal,
-            Object.fromEntries(
-              query.map(([key, values]) => [
-                key,
-                values.length === 1 ? values[0] : values,
-              ]),
-            ),
-          );
+        : parse(proposal, Object.fromEntries(query));
     return c.json(
       await requestRetention(deps.minFreeStorageBytes, proposedPolicy),
     );

@@ -768,7 +768,7 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 }
 
 async function json(context: Context): Promise<Record<string, unknown>> {
-  const input: unknown = await context.req.json<unknown>().catch(() => null);
+  const input: unknown = await context.req.json().catch(() => null);
   return parse(z.record(z.string(), z.unknown()), input);
 }
 
