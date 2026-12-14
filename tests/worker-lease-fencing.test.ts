@@ -61,6 +61,153 @@ describe("Worker lease fencing", () => {
       updated_at: now,
     });
   });
+  it("finalizes a queued Job and its output stages when it is canceled while waiting for host resources", () => {
+    const { database, jobId } = setup(),
+      waitingSince = "2026-08-31T00:00:10.000Z",
+      canceledAt = "2026-08-31T00:01:00.000Z";
+    // A requeued Job keeps the stage checkpoint of its earlier attempt.
+    database.raw
+      .prepare(
+        `INSERT INTO job_output_stages(job_id,source_sha256,source_id,entrypoint,project_revision_id,renderer_image)
+         SELECT id,source_sha256,source_id,entrypoint,project_revision_id,'renderer:test' FROM jobs WHERE id=?`,
+      )
+      .run(jobId);
+    database.worker.setAdmissionReason(true, waitingSince, jobId, "memory low");
+    expect(database.jobs.get(jobId)).toMatchObject({
+      status: "queued",
+      error_code: "HOST_RESOURCE_WAIT",
+      completed_at: null,
+    });
+
+    expect(database.jobs.cancel(jobId, canceledAt)).toBe(1);
+    expect(database.jobs.get(jobId)).toMatchObject({
+      status: "canceled",
+      cancel_requested_at: canceledAt,
+      completed_at: canceledAt,
+      updated_at: canceledAt,
+      error_code: null,
+      error_message: null,
+    });
+    expect(database.outputStages.publicState(jobId)).toMatchObject({
+      pdf: {
+        status: "canceled",
+        completedAt: canceledAt,
+        errorCode: null,
+        errorMessage: null,
+      },
+      svg: {
+        status: "skipped",
+        completedAt: canceledAt,
+        errorCode: null,
+        errorMessage: null,
+      },
+    });
+    // The terminal record is not rewritten by a repeated request.
+    expect(database.jobs.cancel(jobId, "2026-08-31T00:02:00.000Z")).toBe(0);
+    expect(database.jobs.get(jobId)?.completed_at).toBe(canceledAt);
+  });
+  it.each(["reserved", "uploading", "validating"] as const)(
+    "records completion when a %s Job is canceled before it runs",
+    (status) => {
+      const { database, jobId } = setup(),
+        canceledAt = "2026-08-31T00:01:00.000Z";
+      database.raw
+        .prepare("UPDATE jobs SET status=? WHERE id=?")
+        .run(status, jobId);
+      expect(database.jobs.cancel(jobId, canceledAt)).toBe(1);
+      expect(database.jobs.get(jobId)).toMatchObject({
+        status: "canceled",
+        completed_at: canceledAt,
+        error_code: null,
+      });
+    },
+  );
+  it("keeps one completion time for a leased validating Job across cancellation and Worker cleanup", () => {
+    const { database, jobId } = setup(),
+      claimedAt = "2026-08-31T00:00:00.000Z",
+      canceledAt = "2026-08-31T00:01:00.000Z",
+      releasedAt = "2026-08-31T00:01:05.000Z";
+    const claimed = database.worker.claimNext(
+      "worker",
+      claimedAt,
+      "2026-08-31T00:05:00.000Z",
+    );
+    expect(claimed?.id).toBe(jobId);
+    expect(database.worker.runtimeState(jobId)).toMatchObject({
+      status: "validating",
+      lease_owner: "worker",
+      lease_generation: 1,
+    });
+    database.raw
+      .prepare(
+        `INSERT INTO job_output_stages(job_id,source_sha256,source_id,entrypoint,project_revision_id,renderer_image)
+         SELECT id,source_sha256,source_id,entrypoint,project_revision_id,'renderer:test' FROM jobs WHERE id=?`,
+      )
+      .run(jobId);
+
+    expect(database.jobs.cancel(jobId, canceledAt)).toBe(1);
+    expect(database.worker.ownedActiveJobIds("worker")).toEqual([jobId]);
+    expect(database.worker.markCanceled(jobId, "worker", 1, releasedAt)).toBe(1);
+    expect(database.jobs.get(jobId)).toMatchObject({
+      status: "canceled",
+      completed_at: canceledAt,
+      updated_at: releasedAt,
+      lease_owner: null,
+    });
+    expect(database.outputStages.publicState(jobId)).toMatchObject({
+      pdf: { status: "canceled", completedAt: canceledAt },
+      svg: { status: "skipped", completedAt: canceledAt },
+    });
+  });
+  it("defers completion of a running Job to its Worker and keeps its diagnostics", () => {
+    const { database, jobId } = setup(),
+      startedAt = "2026-08-31T00:00:00.000Z",
+      canceledAt = "2026-08-31T00:01:00.000Z",
+      stoppedAt = "2026-08-31T00:01:05.000Z";
+    database.worker.claimNext("worker", startedAt, "2026-08-31T00:05:00.000Z");
+    expect(
+      database.worker.transitionOwned(
+        jobId,
+        "worker",
+        1,
+        ["validating"],
+        "running",
+        startedAt,
+      ),
+    ).toBe(1);
+    database.raw
+      .prepare(
+        `INSERT INTO job_output_stages(job_id,source_sha256,source_id,entrypoint,project_revision_id,renderer_image,pdf_status)
+         SELECT id,source_sha256,source_id,entrypoint,project_revision_id,'renderer:test','running' FROM jobs WHERE id=?`,
+      )
+      .run(jobId);
+    database.raw
+      .prepare("UPDATE jobs SET error_code='PROGRESS_NOTE',error_message='kept' WHERE id=?")
+      .run(jobId);
+
+    expect(database.jobs.cancel(jobId, canceledAt)).toBe(1);
+    expect(database.jobs.get(jobId)).toMatchObject({
+      status: "running",
+      cancel_requested_at: canceledAt,
+      completed_at: null,
+      error_code: "PROGRESS_NOTE",
+      error_message: "kept",
+    });
+    expect(database.outputStages.publicState(jobId)).toMatchObject({
+      pdf: { status: "running", completedAt: null },
+      svg: { status: "queued", completedAt: null },
+    });
+
+    expect(database.worker.markCanceled(jobId, "worker", 1, stoppedAt)).toBe(1);
+    expect(database.jobs.get(jobId)).toMatchObject({
+      status: "canceled",
+      completed_at: stoppedAt,
+    });
+    expect(database.outputStages.publicState(jobId)).toMatchObject({
+      pdf: { status: "canceled", completedAt: stoppedAt },
+      svg: { status: "skipped", completedAt: stoppedAt },
+    });
+  });
   it("recovers an expired canceled lease without requeueing it or releasing a replacement owner's lease", () => {
     const { database, jobId } = setup();
     const now = "2026-08-31T00:00:00.000Z";

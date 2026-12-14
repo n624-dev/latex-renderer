@@ -1074,12 +1074,17 @@ function parseJobAdmission<T>(value: unknown, schema: z.ZodType<T>): T {
 
 async function responseJson(response: Response): Promise<unknown> {
   const value: unknown = await (response.json() as Promise<unknown>).catch(
-    () => ({
-      error: {
-        code: "INVALID_RESPONSE",
-        message: "Server returned invalid JSON",
-      },
-    }),
+    (error: unknown) => {
+      // Only a body that is not JSON is an invalid response. A connection
+      // that fails while the body is read stays a transport failure.
+      if (!(error instanceof SyntaxError)) throw error;
+      return {
+        error: {
+          code: "INVALID_RESPONSE",
+          message: "Server returned invalid JSON",
+        },
+      };
+    },
   );
   if (!response.ok) throwFromValue(response.status, value);
   return value;

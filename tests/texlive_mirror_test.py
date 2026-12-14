@@ -736,6 +736,100 @@ class MirrorTest(unittest.TestCase):
         self.assertTrue((self.root / "snapshots" / middle).exists())
         self.assertTrue((self.root / "snapshots" / latest).exists())
 
+    def patch_clock(self, start):
+        """Replace the module clock with one that advances on every read."""
+        current = [start]
+
+        def read():
+            current[0] += dt.timedelta(seconds=1)
+            return current[0]
+
+        def advance(**delta):
+            current[0] += dt.timedelta(**delta)
+
+        patcher = mock.patch.object(mirror, "utcnow", side_effect=read)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return read, advance
+
+    def test_collection_reads_clock_for_reservation_created_while_draining(self):
+        old, _ = self.publish(1, hours_ago=2)
+        middle, _ = self.publish(2, hours_ago=1)
+        latest, _ = self.publish(3)
+        config = dataclasses.replace(self.config, gc_start=1, gc_target=0)
+        read, advance = self.patch_clock(
+            dt.datetime(2026, 9, 7, tzinfo=dt.timezone.utc)
+        )
+        actual_drain = mirror.drain_trash
+        reserved = []
+
+        def drain(config):
+            count = actual_drain(config)
+            if count and not reserved:
+                advance(minutes=10)
+                reserved.append(
+                    mirror.reserve(
+                        config, middle, None, "10:1:build:amd64", "amd64", read()
+                    )
+                )
+            return count
+
+        with mock.patch.object(mirror, "drain_trash", side_effect=drain):
+            result = mirror.gc(config)
+        self.assertEqual(len(reserved), 1)
+        self.assertEqual(result["deletedSnapshots"], [old])
+        self.assertTrue((self.root / "snapshots" / middle).exists())
+        self.assertTrue((self.root / "snapshots" / latest).exists())
+
+    def test_reserve_reads_clock_after_waiting_for_management_lock(self):
+        sid, _ = self.publish(1)
+        read, _advance = self.patch_clock(
+            dt.datetime(2026, 9, 7, tzinfo=dt.timezone.utc)
+        )
+        actual_locked = mirror.locked
+        earlier = []
+
+        @contextlib.contextmanager
+        def contended(path, *args, **kwargs):
+            if path.name == "management.lock" and not earlier:
+                # Another caller is granted the lock first and stamps its
+                # reservation after this caller started.
+                earlier.append(None)
+                earlier[0] = mirror.reserve(
+                    self.config, sid, None, "10:1:build:amd64", "amd64", read()
+                )
+            with actual_locked(path, *args, **kwargs):
+                yield
+
+        with (
+            mock.patch.object(mirror, "locked", side_effect=contended),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+            contextlib.redirect_stderr(io.StringIO()) as errors,
+        ):
+            code = mirror.main(
+                [
+                    "--config",
+                    str(self.config_path),
+                    "reserve",
+                    "--snapshot",
+                    sid,
+                    "--owner",
+                    "11:1:build:amd64",
+                    "--architecture",
+                    "amd64",
+                ]
+            )
+        self.assertEqual((code, errors.getvalue()), (0, ""))
+        lease = json.loads(output.getvalue())
+        self.assertGreaterEqual(
+            mirror.parse_time(lease["createdAt"]),
+            mirror.parse_time(earlier[0]["createdAt"]),
+        )
+        self.assertEqual(
+            {value["owner"] for value in mirror.status(self.config)["reservations"]},
+            {"10:1:build:amd64", "11:1:build:amd64"},
+        )
+
     def fake_metadata(self, _config, _date, tlnet):
         payload_checksum = hashlib.sha512(b"payload").hexdigest()
         text = (
@@ -895,6 +989,88 @@ class MirrorTest(unittest.TestCase):
         alias.symlink_to(outside)
         with self.assertRaises(mirror.StateError):
             mirror.validate_snapshot_payload(snapshot, manifest)
+
+    def test_sync_collection_accepts_reservation_created_after_sync_start(self):
+        old, _ = self.publish(1, hours_ago=1)
+        start = dt.datetime(2026, 9, 7, tzinfo=dt.timezone.utc)
+        read, advance = self.patch_clock(start)
+        reserved = []
+
+        def download(_url, target, expected_size=None):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"payload")
+            advance(minutes=30)
+            reserved.append(
+                mirror.reserve(
+                    self.config, old, None, "10:1:build:amd64", "amd64", read()
+                )
+            )
+
+        with (
+            mock.patch.object(mirror, "verified_metadata", side_effect=self.fake_metadata),
+            mock.patch.object(mirror, "curl_download", side_effect=download),
+        ):
+            result = mirror.sync(self.config, "2026-09-07")
+        self.assertEqual(result["status"], "published")
+        self.assertEqual(len(reserved), 1)
+        created = mirror.parse_time(reserved[0]["createdAt"])
+        self.assertGreater(created, start + dt.timedelta(minutes=30))
+        # Operation accounting keeps the synchronization start time.
+        record = mirror.load_state(self.config)["snapshots"][result["snapshotId"]]
+        published = mirror.parse_time(record["publishedAt"])
+        self.assertLess(published, start + dt.timedelta(minutes=1))
+        self.assertEqual(record["lastVerifiedAt"], record["publishedAt"])
+        self.assertTrue((self.root / "snapshots" / old).is_dir())
+        self.assertEqual(
+            [value["token"] for value in mirror.status(self.config)["reservations"]],
+            [reserved[0]["token"]],
+        )
+
+    def test_unchanged_sync_collection_accepts_later_reservation(self):
+        def download(_url, target, expected_size=None):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"payload")
+
+        start = dt.datetime(2026, 9, 7, tzinfo=dt.timezone.utc)
+        actual_validate = mirror.validate_snapshot_payload
+        reserved = []
+
+        with (
+            mock.patch.object(mirror, "verified_metadata", side_effect=self.fake_metadata),
+            mock.patch.object(mirror, "curl_download", side_effect=download),
+        ):
+            first = mirror.sync(self.config, "2026-09-07", start)
+            read, advance = self.patch_clock(start + dt.timedelta(days=1))
+
+            def validate(snapshot, manifest):
+                actual_validate(snapshot, manifest)
+                advance(minutes=30)
+                reserved.append(
+                    mirror.reserve(
+                        self.config,
+                        first["snapshotId"],
+                        None,
+                        "10:1:build:amd64",
+                        "amd64",
+                        read(),
+                    )
+                )
+
+            with mock.patch.object(
+                mirror, "validate_snapshot_payload", side_effect=validate
+            ):
+                second = mirror.sync(self.config, "2026-09-08")
+        self.assertEqual(second["status"], "unchanged")
+        self.assertEqual(len(reserved), 1)
+        record = mirror.load_state(self.config)["snapshots"][first["snapshotId"]]
+        self.assertLess(
+            mirror.parse_time(record["lastVerifiedAt"]),
+            mirror.parse_time(reserved[0]["createdAt"]),
+        )
+        self.assertEqual(
+            [value["token"] for value in mirror.status(self.config)["reservations"]],
+            [reserved[0]["token"]],
+        )
 
     def test_identical_daily_sync_reserves_requested_verified_date(self):
         def download(_url, target, expected_size=None):
