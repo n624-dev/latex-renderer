@@ -23,6 +23,8 @@ import { AdminApiKeysService } from "../apps/admin-api/src/services/api-keys.js"
 import { recordFailure } from "../apps/renderer-worker/src/failure.js";
 import { processJob } from "../apps/renderer-worker/src/job-processor.js";
 import type { WorkerConfig } from "../apps/renderer-worker/src/config.js";
+import { rendererOutputSettings } from "../deploy/scripts/renderer-output-settings.mjs";
+import { rendererStageOutputEntries } from "../apps/renderer-worker/src/renderer-output.js";
 import { directorySize } from "../apps/renderer-worker/src/artifact-validator.js";
 import type { PdfSyncQuery } from "../packages/contracts/src/index.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
@@ -925,6 +927,105 @@ describe("renderer transient workspace cleanup", () => {
         );
     },
   );
+  describe.each([
+    ["an unstaged", '["pdf"]'],
+    ["a staged", '["pdf","svg"]'],
+  ] as const)("Source directories mirrored into the output of %s render", (_path, outputs) => {
+    // Twelve files and two directories leave fourteen entries for one stage.
+    // A PDF stage always creates ten of its own, so four remain.
+    const files = 12,
+      directories = 2,
+      entries = files + directories,
+      remaining =
+        entries - rendererStageOutputEntries("main.tex", "lualatex").length;
+    async function render(sourceDirectoryCount: number, backend: "tmpfs" | "project-quota") {
+      const { database, config, root, jobId } = await fixture("validating");
+      config.maxOutputFileCount = files;
+      config.maxOutputDirectoryCount = directories;
+      if (backend === "project-quota") {
+        const { outputDisk } = rendererOutputSettings({
+          RENDERER_OUTPUT_MODE: backend,
+          MAX_OUTPUT_BYTES: String(config.maxOutputBytes),
+          MAX_OUTPUT_FILE_COUNT: String(files),
+          MAX_OUTPUT_DIRECTORY_COUNT: String(directories),
+        });
+        config.outputDisk = { ...defined(outputDisk), filesystem: "ext4", pool: join(root, "pool"), project: 1 };
+      }
+      database.raw
+        .prepare("UPDATE jobs SET outputs_json=? WHERE id=?")
+        .run(outputs, jobId);
+      await writeSourceArchive(root, jobId, [
+        "main.tex",
+        ...Array.from(
+          { length: sourceDirectoryCount },
+          (_, index) => `chapter-${index + 1}/file.tex`,
+        ),
+      ]);
+      const renderer = mirroringRenderer();
+      const processing = processJob(database, config, {
+        ...(await verifiedWorkerJob(database, root, jobId)),
+        outputs_json: outputs,
+      });
+      return { database, jobId, renderer, processing };
+    }
+    const stageModes = outputs === '["pdf"]' ? [undefined] : ["pdf", "svg"];
+
+    it.each([
+      ["just below", remaining - 1],
+      ["at", remaining],
+      ["above", remaining + 1],
+      ["above all", entries + 1],
+    ] as const)(
+      "raises the tmpfs inode limit by the mirrored directories for a Source with a directory count %s the entries left to the build (%i)",
+      async (_name, sourceDirectoryCount) => {
+        const { database, jobId, renderer, processing } = await render(sourceDirectoryCount, "tmpfs");
+        // The simulated stage fits, so the build kept its whole allowance.
+        await processing;
+        expect(database.jobs.get(jobId)).toMatchObject({ status: "succeeded", error_code: null });
+        expect(renderer.mock.calls.map((call) => call[7]?.mode)).toEqual(stageModes);
+        // The root, the entries the build may create, and the mirrored directories.
+        const inodes = 1 + entries + sourceDirectoryCount;
+        for (const [stageConfig, id, generation, input, staging, entrypoint, stageOutputs, stage, engine] of renderer.mock.calls) {
+          const args = docker.rendererRunArguments(
+            stageConfig, id, input, entrypoint, stageOutputs, generation, stage, engine, staging,
+          );
+          expect(args.filter((arg) => arg.startsWith("/work/output:"))).toEqual([
+            expect.stringMatching(new RegExp(`,nr_inodes=${inodes}$`)),
+          ]);
+          // The mount check inside the container expects the same limit.
+          expect(args[args.lastIndexOf("renderer") + 2]).toBe(String(inodes));
+        }
+      },
+    );
+    it.each([
+      ["just below", remaining - 1, "succeeded"],
+      ["at", remaining, "succeeded"],
+      ["above", remaining + 1, "rejected"],
+      ["above all", entries + 1, "rejected"],
+    ] as const)(
+      "on a project quota, a Source with a directory count %s the entries left to the build (%i) is %s",
+      async (_name, sourceDirectoryCount, outcome) => {
+        const { database, jobId, renderer, processing } = await render(sourceDirectoryCount, "project-quota");
+        if (outcome === "rejected") {
+          await expect(processing).rejects.toMatchObject({
+            code: "SOURCE_DIRECTORY_LIMIT",
+            status: 422,
+          });
+          // The Job is refused before any stage starts.
+          expect(renderer).not.toHaveBeenCalled();
+          expect(database.jobs.get(jobId)).toMatchObject({ status: "validating" });
+        } else {
+          // The simulated stage held every entry a PDF stage creates within
+          // the quota, which is not changed for the Job.
+          await processing;
+          expect(database.jobs.get(jobId)).toMatchObject({ status: "succeeded", error_code: null });
+          expect(renderer.mock.calls.map((call) => call[7]?.mode)).toEqual(stageModes);
+          for (const call of renderer.mock.calls)
+            expect(call[0].outputDisk?.inodes).toBe(entries + 2);
+        }
+      },
+    );
+  });
   it("removes extracted work and staging when ZIP validation fails", async () => {
     const { database, config, root, jobId } = await fixture("validating");
     const input = join(root, "jobs", jobId, "input");
@@ -1147,6 +1248,87 @@ describe("renderer transient workspace cleanup", () => {
     },
   );
 });
+
+// Like the renderer, mirror the Source directories and create what the
+// requested stage always creates. Like the output filesystem, refuse a stage
+// that holds more entries than its inode limit allows.
+function mirroringRenderer() {
+  return vi.spyOn(docker, "spawnRenderer").mockImplementation(
+    (config, id, generation, extracted, staging, entrypoint = "main.tex", outputs, stage, engine) => {
+      for (const entry of readdirSync(extracted, {
+        recursive: true,
+        withFileTypes: true,
+      }))
+        if (entry.isDirectory())
+          mkdirSync(
+            join(staging, entry.parentPath.slice(extracted.length), entry.name),
+            { recursive: true },
+          );
+      if (stage?.mode === "svg") {
+        mkdirSync(join(staging, "svg/objects"), { recursive: true });
+        writeFileSync(
+          join(staging, "svg/manifest.json"),
+          JSON.stringify({
+            schemaVersion: 2,
+            coordinateSystem: {
+              unit: "pdf-point",
+              origin: "top-left",
+              xAxis: "right",
+              yAxis: "down",
+            },
+            objects: [
+              {
+                id: 1,
+                kind: "math",
+                sourceFile: "main.tex",
+                sourceLine: 1,
+                artifact: "svg/objects/math-000001.svg",
+                placementStatus: "unknown",
+                width: 10,
+                height: 10,
+              },
+            ],
+          }),
+        );
+        writeFileSync(
+          join(staging, "svg/objects/math-000001.svg"),
+          '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0L1 1"/></svg>',
+        );
+        writeFileSync(join(staging, "compile.log"), "SVG stage fixture\n");
+      } else {
+        const contents: Record<string, string | Buffer> = {
+          "previews/page-1.png": fixturePng,
+          ".preview-info.json": '{"schemaVersion":1,"pages":1,"dpi":150}\n',
+          "compile.log": "Output written on result.pdf\n",
+          "result.pdf": "%PDF-1.7\n%%EOF\n",
+          "result.synctex.gz": "fixture source map",
+        };
+        for (const entry of rendererStageOutputEntries(
+          entrypoint,
+          engine ?? "lualatex",
+        ))
+          if (entry === "previews") mkdirSync(join(staging, entry));
+          else writeFileSync(join(staging, entry), contents[entry] ?? "");
+      }
+      const mount = docker
+        .rendererRunArguments(config, id, extracted, entrypoint, outputs, generation, stage, engine, staging)
+        .find((argument) => argument.startsWith("/work/output:"));
+      // A quota also holds the pool root and the stage directory; a tmpfs
+      // holds its own root.
+      const limit = config.outputDisk
+        ? config.outputDisk.inodes - 2
+        : Number(defined(/,nr_inodes=(\d+)$/.exec(defined(mount)))[1]) - 1;
+      if (readdirSync(staging, { recursive: true }).length > limit)
+        throw new Error("Output inode limit reached");
+      return {
+        containerName: "fixture",
+        process: spawn(process.execPath, ["-e", ""], {
+          stdio: ["ignore", "pipe", "pipe"],
+        }),
+      };
+    },
+  );
+}
 
 async function writeSourceArchive(
   root: string,

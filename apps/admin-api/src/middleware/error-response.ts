@@ -1,3 +1,4 @@
+import { OidcProviderError } from "@latex-renderer/auth";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { publicPreviewErrorDetails, safeError } from "@latex-renderer/shared";
 import {
@@ -13,6 +14,15 @@ export function handleAdminError(error: Error, c: Context): Response {
   const extended = c.req.header("Prefer") === storageDiagnosticsPreference;
   if (safe.status === 503 && safe.code.startsWith("PREVIEW_"))
     c.header("Retry-After", "2");
+  // Fixed categories only: no provider URL, response content or credential.
+  if (error instanceof OidcProviderError)
+    console.error(
+      JSON.stringify({
+        event: "admin_api.oidc_provider_failure",
+        stage: error.stage,
+        kind: error.kind,
+      }),
+    );
   console.error(
     JSON.stringify({
       event: "admin_api.error",

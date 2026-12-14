@@ -135,6 +135,8 @@
   "OAuth login is temporarily unavailable": "OAuth ile oturum açma: geçici olarak kullanılamıyor.",
   "OAuth resource is invalid": "Geçersiz değer: OAuth kaynağı",
   "OIDC authorization code": "OIDC: yetkilendirme kodu",
+  "OIDC login is temporarily unavailable; sign in again later": "OIDC oturum açma geçici olarak kullanılamıyor. Daha sonra yeniden oturum açın",
+  "OIDC login is unavailable; its configuration needs review": "OIDC oturum açma kullanılamıyor. Yapılandırmasının gözden geçirilmesi gerekiyor",
   "OIDC login state is invalid or expired": "OIDC oturum açma durumu: geçersiz veya süresi dolmuş",
   "OIDC login was not completed": "OIDC oturum açma tamamlanmadı",
   "OIDC state is invalid": "Geçersiz değer: OIDC state",

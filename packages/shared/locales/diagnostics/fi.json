@@ -135,6 +135,8 @@
   "OAuth login is temporarily unavailable": "OAuth-kirjautuminen: tilapäisesti poissa käytöstä.",
   "OAuth resource is invalid": "Virheellinen arvo: OAuth-resurssi",
   "OIDC authorization code": "OIDC: valtuutuskoodi",
+  "OIDC login is temporarily unavailable; sign in again later": "OIDC-kirjautuminen on tilapäisesti poissa käytöstä. Kirjaudu myöhemmin uudelleen",
+  "OIDC login is unavailable; its configuration needs review": "OIDC-kirjautuminen ei ole käytettävissä. Sen määritykset on tarkistettava",
   "OIDC login state is invalid or expired": "OIDC-kirjautumisen tila: virheellinen tai vanhentunut",
   "OIDC login was not completed": "OIDC-kirjautumista ei suoritettu loppuun",
   "OIDC state is invalid": "Virheellinen arvo: OIDC:n state-arvo",

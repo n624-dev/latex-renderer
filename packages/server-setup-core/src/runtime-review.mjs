@@ -33,6 +33,7 @@ import {
   validateServerSetupDeploymentReview,
   serverSetupDeploymentReviewEnvironment,
 } from "./deployment-review.mjs";
+import { requireSerializableOidcDisplayName } from "./authentication-review.mjs";
 
 // Existing API/worker defaults, in bytes (not a disk quota). Runtime parity is
 // exercised against the actual worker/shared loaders, not a second fixture.
@@ -251,6 +252,8 @@ function normalizeServerSetupReview(input, installedOperator) {
 export function validateServerSetupReview(input, { previous } = {}) {
   const review = normalizeServerSetupReview(input, previous?.operator ?? {});
   validateSourceTreeBudgets({ ...previous?.operator, ...review.operator });
+  // A review that will be written must serialize the same for every reader.
+  requireSerializableOidcDisplayName(review.deployment.authentication);
   return review;
 }
 

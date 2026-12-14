@@ -99,6 +99,9 @@ export async function discoverServerOidcProvider(issuer, options = {}) {
     ? globalThis.AbortSignal.any([timeout, options.signal])
     : timeout;
   let reader;
+  // The step reached when discovery fails. It tells a provider that could not
+  // answer from an answer that needs a configuration change.
+  let kind = "transport";
   try {
     signal.throwIfAborted();
     const response = await withAbort(
@@ -111,8 +114,10 @@ export async function discoverServerOidcProvider(issuer, options = {}) {
     );
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
+      kind = statusKind(response.status);
       throw new Error(ERROR);
     }
+    kind = "body";
     if (!response.body) throw new Error(ERROR);
     reader = response.body.getReader();
     const declared = response.headers.get("content-length");
@@ -137,10 +142,28 @@ export async function discoverServerOidcProvider(issuer, options = {}) {
       offset += chunk.byteLength;
     }
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return validateServerOidcMetadata(issuer, JSON.parse(text));
-  } catch {
+    const metadata = JSON.parse(text);
+    // Anything but a JSON object is a malformed answer, like an unreadable one.
+    if (
+      metadata !== null &&
+      typeof metadata === "object" &&
+      !Array.isArray(metadata)
+    )
+      kind = "misconfigured";
+    return validateServerOidcMetadata(issuer, metadata);
+  } catch (error) {
     // No provider error, response body, credentials or supplied URL in logs.
-    throw new Error(ERROR);
+    // Only the fixed category of the failure is kept for the caller.
+    const waiting = kind === "transport" || kind === "body";
+    const timedOut = timeout.aborted || error?.name === "TimeoutError";
+    throw Object.assign(new Error(ERROR), {
+      kind:
+        waiting && timedOut
+          ? "timeout"
+          : kind === "transport" && serverOidcRedirectRefused(error)
+            ? "status_other"
+            : kind,
+    });
   } finally {
     if (reader) {
       // Do not await a misbehaving injected transport's cancellation forever.
@@ -148,6 +171,25 @@ export async function discoverServerOidcProvider(issuer, options = {}) {
       reader.releaseLock();
     }
   }
+}
+
+// fetch reports a redirect that it was told not to follow as a TypeError whose
+// cause names the redirect. A redirecting endpoint is an answer that only a
+// configuration change corrects, like any other unexpected status. The wording
+// belongs to the fetch implementation, so a refusal that is not recognized
+// stays a transport failure.
+export function serverOidcRedirectRefused(error) {
+  return (
+    error?.name === "TypeError" &&
+    error.cause?.message === "unexpected redirect"
+  );
+}
+
+function statusKind(status) {
+  if (status >= 500) return "status_5xx";
+  if (status === 408) return "status_408";
+  if (status === 429) return "status_429";
+  return "status_other";
 }
 
 function httpsUrl(value, label) {

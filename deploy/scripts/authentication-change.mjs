@@ -223,7 +223,9 @@ export function authenticationChangeReview(contents, input) {
     // The repository's strict unquoted EnvironmentFile format is not a shell.
     // Reject systemd quoting/escape syntax rather than display one value and
     // start services with another. Spaces in a plain display label are allowed.
-    if (/["'\\]/.test(value))
+    // The shared serializer has already checked the display label, where a
+    // quote after the first character is text for every reader.
+    if (key !== "OIDC_DISPLAY_NAME" && /["'\\]/.test(value))
       throw new Error(
         "Authentication review contains unsupported EnvironmentFile quoting",
       );

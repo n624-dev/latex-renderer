@@ -136,8 +136,26 @@ export function validateServerSetupAuthenticationReview(input) {
   );
 }
 
+// renderer.env stores one unquoted KEY=value line per setting, and its
+// readers must all see the same label. systemd and Node's parseEnv read a
+// quote that starts the value as quoting; systemd reads a backslash as an
+// escape, and one at the end joins the following line; parseEnv ends the
+// value at "#". A quote after the first character is text for every reader.
+// The code lets a setup session name the setting that has to change.
+export function requireSerializableOidcDisplayName(review) {
+  const displayName = review.authentication.oidc?.displayName;
+  if (displayName !== undefined && /^["'`]|[\\#]/.test(displayName))
+    throw Object.assign(
+      new Error(
+        "OIDC display name must not start with a quote or contain a backslash or #",
+      ),
+      { code: "OIDC_DISPLAY_NAME_CHANGE_REQUIRED" },
+    );
+}
+
 export function serverSetupAuthenticationReviewEnvironment(input) {
   const review = validateServerSetupAuthenticationReview(input);
+  requireSerializableOidcDisplayName(review);
   const auth = review.authentication;
   let authentication;
   if (auth.backend === "cloudflare-access") {

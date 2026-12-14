@@ -31,7 +31,10 @@ import {
   spawnRenderer,
 } from "./docker.js";
 import { generateMetadata, observeRendererTelemetry } from "./metadata.js";
-import { listSourceDirectories } from "./renderer-output.js";
+import {
+  assertSourceDirectoriesFitOutput,
+  listSourceDirectories,
+} from "./renderer-output.js";
 import { classifyRenderResult } from "./render-result.js";
 import { resolveRenderDate } from "./render-date.js";
 import { processStagedJob } from "./staged-job-processor.js";
@@ -163,6 +166,11 @@ export async function processJob(
         ...config,
         outputSourceDirectories: await listSourceDirectories(rendererInput),
       };
+      assertSourceDirectoriesFitOutput(
+        renderConfig,
+        job.entrypoint,
+        job.engine,
+      );
       const startedAt = nowIso();
       const sourcePrepareMs = Math.round(performance.now() - prepareBegan);
       if (

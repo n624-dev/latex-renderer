@@ -17,9 +17,19 @@ OIDC_DISPLAY_NAME=School Account
 
 At least one native method is required. Both flags must be explicit booleans;
 `AUTH_MODE` and new keys cannot coexist. The display label is presentation text
-only. Password-only, OIDC-only and both work with standalone or Cloudflare
+only. It is written as one unquoted `renderer.env` line, so setup rejects a
+label that starts with a quote (`"`, `'` or `` ` ``) or contains a backslash or
+`#`. A quote after the first character is accepted.
+Password-only, OIDC-only and both work with standalone or Cloudflare
 hosting. Access still requires Cloudflare hosting and both verified audiences.
 Cloudflare hosting is not itself an authentication backend.
+
+When upgrading, an installed label that setup now rejects keeps working for
+sign-in, and setup can still read it. Setup refuses to preview or apply a
+review that keeps that label, and asks for the OIDC display name to be
+changed. Change `authentication.oidc.displayName` in the Authentication
+category. The label change and other settings can be applied in the same
+review.
 
 With both methods enabled, first owner bootstrap uses Password. Provision OIDC
 later with explicit issuer/subject on that same owner. Matching email never links

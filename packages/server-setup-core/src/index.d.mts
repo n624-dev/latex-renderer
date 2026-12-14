@@ -392,10 +392,23 @@ export function validateServerOidcMetadata(
   issuer: string,
   input: unknown,
 ): Readonly<ServerOidcMetadata>;
+/** Why discovery failed: the `kind` of the error that
+ * `discoverServerOidcProvider` rejects with. It carries no provider detail. */
+export type ServerOidcDiscoveryFailureKind =
+  | "transport"
+  | "timeout"
+  | "status_5xx"
+  | "status_408"
+  | "status_429"
+  | "status_other"
+  | "body"
+  | "misconfigured";
 export function discoverServerOidcProvider(
   issuer: string,
   options?: ServerOidcDiscoveryOptions,
 ): Promise<Readonly<ServerOidcMetadata>>;
+/** Whether a failed fetch refused a redirect it was told not to follow. */
+export function serverOidcRedirectRefused(error: unknown): boolean;
 export interface ServerSetupReadiness {
   readonly format: 1;
   readonly review: ServerSetupDeploymentReview | ServerSetupReview;

@@ -135,6 +135,8 @@
   "OAuth login is temporarily unavailable": "Přihlášení OAuth: dočasně nedostupné.",
   "OAuth resource is invalid": "Neplatná hodnota: prostředek OAuth",
   "OIDC authorization code": "OIDC: autorizační kód",
+  "OIDC login is temporarily unavailable; sign in again later": "Přihlášení OIDC je dočasně nedostupné. Přihlaste se později znovu",
+  "OIDC login is unavailable; its configuration needs review": "Přihlášení OIDC není dostupné. Je třeba zkontrolovat jeho nastavení",
   "OIDC login state is invalid or expired": "stav přihlášení OIDC: neplatné nebo vypršelo",
   "OIDC login was not completed": "Přihlášení OIDC nebylo dokončeno",
   "OIDC state is invalid": "Neplatná hodnota: state OIDC",

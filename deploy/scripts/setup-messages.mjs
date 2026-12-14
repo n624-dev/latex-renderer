@@ -76,6 +76,8 @@ const english = {
     "Stage an OIDC client secret for the selected issuer and client ID before applying.",
   OIDC_SECRET_PATH_MIGRATION_REQUIRED:
     "Migrate OIDC_CLIENT_SECRET_FILE to the managed secret slot before applying.",
+  OIDC_DISPLAY_NAME_CHANGE_REQUIRED:
+    "Change the OIDC display name. It must not start with a quote (\", ' or `) or contain a backslash (\\) or #.",
   OWNER_PREPARATION_COMMITTED:
     "Owner preparation committed. The settings switch could not be confirmed. Review the host state before retrying.",
   OWNER_PREPARATION_INDETERMINATE:

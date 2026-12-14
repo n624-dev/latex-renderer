@@ -13,6 +13,8 @@ import { runServerSetupCui } from "../deploy/scripts/server-setup-cui.mjs";
 import { createExistingSetupWizardHost } from "../deploy/scripts/server-setup-operations.mjs";
 import { startServerSetupWeb } from "../deploy/scripts/server-setup-web.mjs";
 import { authenticationEnvironmentHash } from "../deploy/scripts/authentication-change.mjs";
+import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
+import { displayLocales } from "@latex-renderer/shared/locale";
 
 const env = [
   "DEPLOYMENT_MODE=standalone",
@@ -189,6 +191,66 @@ describe("common server setup session", () => {
         operator: { jobHistoryRetentionDays: 36502 },
       }),
     ).rejects.toThrow("INVALID_REVIEW");
+  });
+
+  it("asks for the OIDC display name to be changed when an installed label that setup no longer writes blocks a review", async () => {
+    const f = fixture();
+    const installed = importServerSetupReview(
+      env.replace(
+        "AUTH_MODE=password",
+        [
+          "AUTH_BACKEND=native",
+          "AUTH_PASSWORD_ENABLED=true",
+          "AUTH_OIDC_ENABLED=true",
+          "OIDC_ISSUER=https://identity.example.test/tenant",
+          "OIDC_CLIENT_ID=fixture-client",
+          "OIDC_DISPLAY_NAME=School #1",
+        ].join("\n"),
+      ),
+    );
+    f.current.mockReturnValue(installed);
+    const session = createServerSetupSession(f.host);
+    const code = "OIDC_DISPLAY_NAME_CHANGE_REQUIRED";
+    // A change to another setting and a review of the installed settings as
+    // they are both keep the label.
+    await expect(
+      session.preview(
+        { "operator.artifactRetentionHours": 48 },
+        { patch: true },
+      ),
+    ).rejects.toMatchObject({ code, message: code });
+    await expect(session.preview(installed)).rejects.toMatchObject({ code });
+    expect(f.preview).not.toHaveBeenCalled();
+    // Any other refused value keeps the general message.
+    await expect(
+      session.preview({ "operator.artifactRetentionHours": "48" }, { patch: true }),
+    ).rejects.toMatchObject({ code: "INVALID_REVIEW" });
+
+    // One review may change the label together with the other setting.
+    const reviewed = await session.preview(
+      {
+        "authentication.oidc.displayName": "School 1",
+        "operator.artifactRetentionHours": 48,
+      },
+      { patch: true },
+    );
+    expect(reviewed.confirmation).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(reviewed.review.operator).toMatchObject({
+      artifactRetentionHours: 48,
+    });
+
+    // Every setup language names the setting and what the label may not hold.
+    const explanations = displayLocales.map(
+      (locale) => setupTexts(locale)[code] as string,
+    );
+    expect(new Set(explanations).size).toBe(displayLocales.length);
+    for (const [index, explanation] of explanations.entries()) {
+      expect(explanation, displayLocales[index]).toContain("OIDC");
+      expect(explanation, displayLocales[index]).toContain("#");
+      expect(explanation).not.toBe(
+        setupTexts(displayLocales[index] ?? "en").INVALID_REVIEW,
+      );
+    }
   });
 
   it("does not invoke object getters or leak host errors", async () => {

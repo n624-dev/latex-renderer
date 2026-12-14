@@ -19,10 +19,13 @@ import {
   observeRendererTelemetry,
 } from "../apps/renderer-worker/src/metadata.js";
 import {
+  assertSourceDirectoriesFitOutput,
   listSourceDirectories,
   receiveRendererOutput,
   rendererOutputCommand,
+  rendererOutputMount,
   rendererOutputMountFailure,
+  rendererStageOutputEntries,
 } from "../apps/renderer-worker/src/renderer-output.js";
 
 const roots: string[] = [];
@@ -48,6 +51,81 @@ describe("renderer output resource limits", () => {
     expect(disk).toContain("12");
     expect(disk).toContain("ef53");
     expect(args({ ...base, outputMonitored: true })).toContain("type=bind,src=/fixture/staging,dst=/work/output");
+  });
+  it("sizes the tmpfs inode limit for the mirrored Source directories and keeps a fixed disk limit (argument fixture)", () => {
+    const sourceDirectories = new Set(["chapters", "chapters/one", "figures", "styles"]);
+    const base = { ...config("/fixture"), maxOutputBytes: 65_536, maxOutputFileCount: 7, maxOutputDirectoryCount: 3 };
+    const mirrored: WorkerConfig = { ...base, outputSourceDirectories: sourceDirectories };
+    expect(rendererOutputMount(base)).toMatch(/,size=65536,nr_inodes=11$/);
+    expect(rendererOutputMount(mirrored)).toMatch(/,size=65536,nr_inodes=15$/);
+    // The mount check inside the container expects the limit of the mount.
+    expect(rendererOutputCommand(base, ["true"])[4]).toBe("11");
+    expect(rendererOutputCommand(mirrored, ["true"])[4]).toBe("15");
+    expect(rendererOutputCommand({ ...mirrored, outputDisk: { blocks: 16, inodes: 12, filesystem: "ext4" } }, ["true"])[4]).toBe("12");
+  });
+  it.each([
+    ["an ext4 volume or project quota", { filesystem: "ext4" }],
+    ["an XFS project quota", { filesystem: "xfs" }],
+  ] as const)("refuses a Source whose mirrored directories would not leave %s room for the entries every PDF stage creates", (_name, disk) => {
+    const reserved = rendererStageOutputEntries("main.tex", "lualatex").length;
+    // Twenty-six inodes hold the pool root, the stage directory and 24 entries.
+    const fixed = (count: number, files = 20): WorkerConfig => ({
+      ...config("/fixture"), maxOutputFileCount: files, maxOutputDirectoryCount: 4,
+      outputDisk: { blocks: 16, inodes: files + 4 + 2, ...disk },
+      outputSourceDirectories: new Set(Array.from({ length: count }, (_, index) => `directory-${index}`)),
+    });
+    const fits = 24 - reserved;
+    expect(() => { assertSourceDirectoriesFitOutput(fixed(fits), "main.tex", "lualatex"); }).not.toThrow();
+    for (const count of [fits + 1, 24, 25])
+      expect(() => { assertSourceDirectoriesFitOutput(fixed(count), "main.tex", "lualatex"); }).toThrow(
+        expect.objectContaining({ code: "SOURCE_DIRECTORY_LIMIT", status: 422 }),
+      );
+    const unlisted = fixed(25);
+    delete unlisted.outputSourceDirectories;
+    expect(() => { assertSourceDirectoriesFitOutput(unlisted, "main.tex", "lualatex"); }).not.toThrow();
+    // Limits too small for any stage are not a property of the Source.
+    expect(() => { assertSourceDirectoriesFitOutput(fixed(0, 1), "main.tex", "lualatex"); }).not.toThrow();
+  });
+  it("reserves the stage entries by the entrypoint's own file name", () => {
+    expect(rendererStageOutputEntries("docs/Thesis.TeX", "lualatex")).toEqual([
+      "previews", "previews/page-1.png", ".preview-info.json", "compile.log", "result.pdf", "result.synctex.gz",
+      "Thesis.log", "Thesis.aux", "Thesis.fls", "Thesis.fdb_latexmk",
+    ]);
+  });
+  it.each([
+    ["lualatex", undefined],
+    ["pdflatex", undefined],
+    ["xelatex", "main.xdv"],
+    ["uplatex", "main.dvi"],
+    ["platex", "main.dvi"],
+  ] as const)("reserves the intermediate file that %s keeps beside the PDF", (engine, intermediate) => {
+    const common = rendererStageOutputEntries("main.tex", "lualatex");
+    expect(rendererStageOutputEntries("main.tex", engine)).toEqual(intermediate ? [...common, intermediate] : common);
+    // Twenty-six inodes hold the pool root, the stage directory and 24 entries.
+    const fixed = (count: number): WorkerConfig => ({
+      ...config("/fixture"), maxOutputFileCount: 20, maxOutputDirectoryCount: 4,
+      outputDisk: { blocks: 16, inodes: 26, filesystem: "ext4" },
+      outputSourceDirectories: new Set(Array.from({ length: count }, (_, index) => `directory-${index}`)),
+    });
+    const fits = 24 - common.length - (intermediate ? 1 : 0);
+    expect(() => { assertSourceDirectoriesFitOutput(fixed(fits), "main.tex", engine); }).not.toThrow();
+    expect(() => { assertSourceDirectoriesFitOutput(fixed(fits + 1), "main.tex", engine); }).toThrow(
+      expect.objectContaining({ code: "SOURCE_DIRECTORY_LIMIT", status: 422 }),
+    );
+  });
+  it("does not apply the fixed-limit Source directory check to tmpfs, monitored or scoped output", () => {
+    const outputSourceDirectories = new Set(Array.from({ length: 11 }, (_, index) => `directory-${index}`));
+    const base: WorkerConfig = { ...config("/fixture"), maxOutputFileCount: 7, maxOutputDirectoryCount: 3, outputSourceDirectories };
+    const scoped = {
+      filesystem: "zfs", magic: "2fc12fc1", device: "1", inode: "2", workspaceInode: "3", directoryConfirmed: false,
+      operatorStorage: false, filesystemId: { location: "/", source: "fixture" }, quota: { kind: "none" },
+    } as const;
+    for (const backend of [
+      base,
+      { ...base, outputMonitored: true },
+      { ...base, outputDisk: { blocks: 16, inodes: 12, scoped } },
+    ] satisfies WorkerConfig[])
+      expect(() => { assertSourceDirectoriesFitOutput(backend, "main.tex", "lualatex"); }).not.toThrow();
   });
   it.each([
     ["tmpfs", null, false],
