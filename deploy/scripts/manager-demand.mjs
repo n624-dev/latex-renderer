@@ -8,6 +8,11 @@ import { maxAdvisoryBytes } from "./security-advisories.mjs";
 // and platform bindings derived from pre-v2 catalogs.
 const maxManagerRecordBytes = 16 * maxAdvisoryBytes;
 const runtimeSlots = ["current", "previous", "pendingInitialRuntime"];
+// The log cleanup unit and the tmpfiles age rule both keep an operation record
+// for at least 30 days after its last write. The record is first written when
+// its identity is issued, so retention can only have removed a record whose
+// identity is older than that.
+const operationRecordRetentionMs = 30 * 24 * 60 * 60 * 1000;
 
 export function activationJournalRecord({ previousState, nextState, ...journal }) {
   const evidence = new Map();
@@ -117,9 +122,23 @@ export async function imageManagerNeedsRecovery(
     !/^imgop_[0-9]{13}_[a-z0-9]{1,16}$/.test(state.lastOperationId)
   )
     throw new Error("Invalid image operation identity");
-  const operation = await readManagerRecord(
-    join(root, "operations", `${state.lastOperationId}.json`),
-  );
+  let operation;
+  try {
+    operation = await readManagerRecord(
+      join(root, "operations", `${state.lastOperationId}.json`),
+    );
+  } catch (error) {
+    // After a long idle period the state still names the last operation, but
+    // retention has removed its record. The manager has nothing to recover
+    // for it. A record that is missing before retention applies is reported.
+    const issuedAt = Number(state.lastOperationId.slice(6, 19));
+    if (
+      error.code !== "ENOENT" ||
+      Date.now() - issuedAt <= operationRecordRetentionMs
+    )
+      throw error;
+    return false;
+  }
   if (
     operation.id !== state.lastOperationId ||
     !["running", "succeeded", "failed"].includes(operation.status)

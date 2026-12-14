@@ -128,11 +128,45 @@ export async function pollUntilTerminal(
   }
 }
 
+// GATEWAY_ERROR and GATEWAY_TIMEOUT are the structured failures a gateway
+// returns when it cannot reach, or times out waiting for, its upstream.
+const transientStatusCodes = new Set([
+  "HTTP_ERROR",
+  "INVALID_RESPONSE",
+  "GATEWAY_ERROR",
+  "GATEWAY_TIMEOUT",
+]);
+// Connection-level causes reported by a failed fetch. Any other exception
+// from the transport is unexpected and must propagate.
+const transientNetworkCauses = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EAI_AGAIN",
+  "ENETDOWN",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+]);
+
 function isTransientStatusError(error: unknown): boolean {
+  if (error instanceof AppError)
+    return (
+      transientStatusCodes.has(error.code) &&
+      [502, 503, 504].includes(error.status)
+    );
+  if (!(error instanceof TypeError)) return false;
+  const cause: unknown = error.cause;
   return (
-    error instanceof AppError &&
-    (error.code === "HTTP_ERROR" || error.code === "INVALID_RESPONSE") &&
-    [502, 503, 504].includes(error.status)
+    typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    typeof cause.code === "string" &&
+    transientNetworkCauses.has(cause.code)
   );
 }
 

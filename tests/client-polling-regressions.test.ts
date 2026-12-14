@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, it, vi } from "vitest";
 import { AppError } from "@latex-renderer/shared";
 import type { JobResponse } from "@latex-renderer/contracts";
+import { RendererClient } from "../packages/api-client/src/index.js";
 import { acceptedJobRecovery, readAcceptedJob, type ClientTransport } from "../packages/client-core/src/index.js";
 import { pollUntilTerminal } from "../packages/client-core/src/polling.js";
+import { errorResponse } from "../packages/gateway-core/src/index.js";
 
 const ticket = () => ({ jobId: "job_test", jobTicket: "old", expiresAt: new Date(Date.now() + 1_800_000).toISOString() });
 const completed = { id: "job_test", status: "succeeded" } as JobResponse;
@@ -60,6 +64,74 @@ describe("polling deadlines and ticket renewal", () => {
     await assert.rejects(pollUntilTerminal(transport(() => {
       requests++; return Promise.reject(failure);
     }), ticket(), { sleep: () => { throw new Error("No backoff expected"); } }), error => error === failure);
+    assert.equal(requests, 1);
+  });
+
+  it.each([["GATEWAY_ERROR", 502], ["GATEWAY_TIMEOUT", 504]] as const)("retries structured %s / %s on status reads without renewing a ticket", async (code, status) => {
+    let requests = 0, renewals = 0;
+    const delays: number[] = [];
+    const result = await pollUntilTerminal(transport(() => {
+      if (++requests <= 2) return Promise.reject(new AppError(code, "Gateway request failed", status));
+      return Promise.resolve(completed);
+    }, () => { renewals++; throw new Error("Renewal must not run"); }), ticket(), {
+      sleep: milliseconds => { delays.push(milliseconds); return Promise.resolve(); },
+    });
+    assert.equal(result.job.status, "succeeded");
+    assert.equal(requests, 3);
+    assert.equal(renewals, 0);
+    assert.deepEqual(delays, [1000, 2000]);
+  });
+
+  it.each([
+    ["ECONNRESET"], ["ECONNREFUSED"], ["ETIMEDOUT"], ["EAI_AGAIN"],
+    ["UND_ERR_SOCKET"], ["UND_ERR_CONNECT_TIMEOUT"], ["UND_ERR_HEADERS_TIMEOUT"],
+  ])("retries a failed fetch caused by %s", async code => {
+    let requests = 0;
+    const delays: number[] = [];
+    const result = await pollUntilTerminal(transport(() => {
+      if (++requests <= 2) return Promise.reject(networkFailure(code));
+      return Promise.resolve(completed);
+    }), ticket(), { sleep: milliseconds => { delays.push(milliseconds); return Promise.resolve(); } });
+    assert.equal(result.job.status, "succeeded");
+    assert.equal(requests, 3);
+    assert.deepEqual(delays, [1000, 2000]);
+  });
+
+  it.each([
+    ["a gateway timeout", () => new AppError("GATEWAY_TIMEOUT", "Gateway request timed out", 504)],
+    ["a failed fetch", () => networkFailure("ECONNRESET")],
+  ] as const)("keeps the retry budget for %s and then reports the original failure", async (_name, create) => {
+    let requests = 0;
+    const delays: number[] = [], failure = create();
+    await assert.rejects(pollUntilTerminal(transport(() => {
+      requests++; return Promise.reject(failure);
+    }), ticket(), { sleep: milliseconds => { delays.push(milliseconds); return Promise.resolve(); } }), error => error === failure);
+    assert.equal(requests, 6);
+    assert.deepEqual(delays, [1000, 2000, 4000, 8000, 8000]);
+  });
+
+  it.each([
+    ["a failed fetch without a cause", () => new TypeError("fetch failed")],
+    ["an unrecognized cause", () => networkFailure("CERT_HAS_EXPIRED")],
+    ["an unresolvable host", () => networkFailure("ENOTFOUND")],
+    ["a non-fetch exception with a network code", () => Object.assign(new Error("custom transport bug"), { cause: { code: "ECONNRESET" } })],
+    ["a gateway code on a client error status", () => new AppError("GATEWAY_ERROR", "Gateway request failed", 400)],
+    ["another structured upstream failure", () => new AppError("UPSTREAM_RESPONSE_INVALID", "Private upstream returned an invalid response", 502)],
+  ] as const)("does not retry %s", async (_name, create) => {
+    let requests = 0;
+    const failure = create();
+    await assert.rejects(pollUntilTerminal(transport(() => {
+      requests++; return Promise.reject(failure);
+    }), ticket(), { sleep: () => { throw new Error("No backoff expected"); } }), error => error === failure);
+    assert.equal(requests, 1);
+  });
+
+  it("stops retrying a gateway failure when the caller cancels during backoff", async () => {
+    let requests = 0;
+    const caller = new AbortController(), reason = new Error("caller canceled");
+    await assert.rejects(pollUntilTerminal(transport(() => {
+      requests++; return Promise.reject(new AppError("GATEWAY_ERROR", "Gateway request failed", 502));
+    }), ticket(), { signal: caller.signal, sleep: () => { caller.abort(reason); return Promise.resolve(); } }), error => error === reason);
     assert.equal(requests, 1);
   });
 
@@ -198,5 +270,105 @@ describe("polling deadlines and ticket renewal", () => {
       return completed;
     }), ticket(), { pollTimeoutMs: 2_147_483_648 });
     assert.equal(result.job.status, "succeeded");
+  });
+});
+
+function networkFailure(code: string) {
+  return new TypeError("fetch failed", { cause: Object.assign(new Error("connection failed"), { code }) });
+}
+
+describe("status polling through the real client", () => {
+  const jobId = `job_${"b".repeat(32)}`;
+  const job = {
+    id: jobId, status: "succeeded", sourceSize: 1, sourceSha256: "a".repeat(64),
+    createdAt: "2026-09-07T00:00:00.000Z", updatedAt: "2026-09-07T00:00:00.000Z",
+    errorCode: null, errorMessage: null,
+  };
+  const accepted = () => ({ ...ticket(), jobId });
+  const noBackoff = { sleep: () => Promise.resolve() };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["GATEWAY_ERROR", "Gateway request failed", 502],
+    ["GATEWAY_TIMEOUT", "Gateway request timed out", 504],
+  ] as const)("retries a status read answered with the gateway's %s response", async (code, message, status) => {
+    let requests = 0;
+    vi.stubGlobal("fetch", () => Promise.resolve(++requests <= 2
+      ? errorResponse(code, message, status)
+      : Response.json(job)));
+    const client = new RendererClient("https://renderer.example.test", "fixture");
+    const result = await pollUntilTerminal(client, accepted(), noBackoff);
+    assert.equal(result.job.status, "succeeded");
+    assert.equal(requests, 3);
+  });
+
+  it("reports the gateway's response once the retry budget is spent", async () => {
+    let requests = 0;
+    vi.stubGlobal("fetch", () => {
+      requests++;
+      return Promise.resolve(errorResponse("GATEWAY_TIMEOUT", "Gateway request timed out", 504));
+    });
+    const client = new RendererClient("https://renderer.example.test", "fixture");
+    await assert.rejects(pollUntilTerminal(client, accepted(), noBackoff), {
+      code: "GATEWAY_TIMEOUT", message: "Gateway request timed out", status: 504,
+    });
+    assert.equal(requests, 6);
+  });
+
+  it("retries status reads whose connection is reset while the body is read", async () => {
+    let requests = 0, brokenBodies = 0;
+    const reset = () => new TypeError("terminated", { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) });
+    vi.stubGlobal("fetch", () => {
+      if (++requests > 2) return Promise.resolve(Response.json(job));
+      // The headers arrive, then the connection fails partway through the body.
+      const partial = new TextEncoder().encode(JSON.stringify(job).slice(0, 10));
+      let sent = false;
+      return Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (!sent) { sent = true; controller.enqueue(partial); return; }
+          brokenBodies++;
+          controller.error(reset());
+        },
+      }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    });
+    const client = new RendererClient("https://renderer.example.test", "fixture");
+    const result = await pollUntilTerminal(client, accepted(), noBackoff);
+    assert.equal(result.job.status, "succeeded");
+    assert.equal(requests, 3);
+    assert.equal(brokenBodies, 2);
+  });
+
+  it("still reports a body that is not JSON as an invalid response", async () => {
+    let requests = 0;
+    vi.stubGlobal("fetch", () => Promise.resolve(++requests <= 2
+      ? new Response("<html>Bad Gateway</html>", { status: 502 })
+      : Response.json(job)));
+    const client = new RendererClient("https://renderer.example.test", "fixture");
+    await assert.rejects(client.job(jobId, "ticket"), { code: "INVALID_RESPONSE", status: 502 });
+    const result = await pollUntilTerminal(client, accepted(), noBackoff);
+    assert.equal(result.job.status, "succeeded");
+    assert.equal(requests, 3);
+  });
+
+  it("retries status reads whose connection is closed before a response", async () => {
+    let connections = 0;
+    const server = createServer((request, response) => {
+      // Close the first connection, reset the second, then answer.
+      connections++;
+      if (connections === 1) request.socket.destroy();
+      else if (connections === 2) request.socket.resetAndDestroy();
+      else response.setHeader("Content-Type", "application/json").end(JSON.stringify(job));
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const client = new RendererClient(`http://127.0.0.1:${port}`, "fixture");
+      const result = await pollUntilTerminal(client, accepted(), noBackoff);
+      assert.equal(result.job.status, "succeeded");
+      assert.equal(connections, 3);
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
   });
 });

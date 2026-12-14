@@ -767,7 +767,7 @@ def reserve(
     canonical_date: str | None,
     owner: str,
     architecture: str,
-    now: dt.datetime,
+    now: dt.datetime | None = None,
 ) -> dict[str, Any]:
     if snapshot_id is None and canonical_date is None:
         raise ConfigError("snapshot or canonical date is required")
@@ -778,6 +778,9 @@ def reserve(
     if not OWNER_RE.fullmatch(owner):
         raise ConfigError("owner contains unsupported characters")
     with locked(config.root / "state" / "locks" / "management.lock"):
+        # Another holder of this lock may have stamped a reservation while
+        # this call waited. Read the clock only once the lock is held.
+        now = now or utcnow()
         state = load_state(config)
         if canonical_date is not None and snapshot_id is None:
             matches = [
@@ -1537,7 +1540,6 @@ def sync_is_running(config: Config) -> bool:
 def gc(
     config: Config, now: dt.datetime | None = None, reserve_bytes: int = 0
 ) -> dict[str, Any]:
-    now = now or utcnow()
     ensure_layout(config)
     # Serialize trash walkers, not reservations. A sync may hold sync.lock
     # before entering here; the reverse sync-lock probe is always nonblocking.
@@ -1546,11 +1548,15 @@ def gc(
 
 
 def _gc_locked(
-    config: Config, now: dt.datetime, reserve_bytes: int
+    config: Config, fixed_now: dt.datetime | None, reserve_bytes: int
 ) -> dict[str, Any]:
     before = filesystem_metrics(config.root)
     moved: list[str] = []
     with locked(config.root / "state" / "locks" / "management.lock"):
+        # Reservations are stamped under this lock. Unless the caller fixed
+        # the time, read the clock each time the lock is taken so state that
+        # was written while waiting or draining is never ahead of it.
+        now = fixed_now or utcnow()
         state = load_state(config, create=True)
         reconcile_state(config, state)
         latest = state.get("latest")
@@ -1591,6 +1597,7 @@ def _gc_locked(
         with locked(config.root / "state" / "locks" / "management.lock"):
             # Reservations and internal protections may change while deletion
             # runs. Reload and decide atomically with every rename.
+            now = fixed_now or utcnow()
             state = load_state(config)
             reconcile_state(config, state)
             candidates = delete_candidates(config, state, now, False)
@@ -1848,12 +1855,16 @@ def _sync_attempt(
 ) -> dict[str, Any]:
     if not config.sync_enabled:
         raise ConfigError("sync is disabled in configuration")
+    # The start time is for operation accounting only. Reservations can be
+    # created while this attempt runs, so each collection pass reads the clock
+    # itself unless the caller fixed the time.
+    fixed_now = now
     now = now or utcnow()
     ensure_layout(config)
     storage_guard_ready(config)
     sync_lock = config.root / "state" / "locks" / "sync.lock"
     with locked(sync_lock, nonblocking=True):
-        gc(config, now, config.metadata_headroom)
+        gc(config, fixed_now, config.metadata_headroom)
         metrics = filesystem_metrics(config.root)
         metadata_peak = metrics["managedBytes"] + config.metadata_headroom
         if not capacity_allows(config, metrics, metadata_peak, 16):
@@ -1993,7 +2004,7 @@ def _sync_attempt(
                     save_state(config, state)
                     publish_latest_metadata(config, state)
                 safe_rmtree(staging, config.root.stat().st_dev)
-                gc(config, now)
+                gc(config, fixed_now)
                 return {
                     "status": "unchanged",
                     "snapshotId": snapshot_id,
@@ -2008,7 +2019,7 @@ def _sync_attempt(
                 config.temp_multiplier_milli,
             )
             if not capacity_allows(config, metrics, peak, len(files) + len(aliases)):
-                gc(config, now, peak - metrics["managedBytes"])
+                gc(config, fixed_now, peak - metrics["managedBytes"])
                 metrics = filesystem_metrics(config.root)
                 with locked(config.root / "state" / "locks" / "management.lock"):
                     state = load_state(config)
@@ -2134,7 +2145,7 @@ def _sync_attempt(
                 )
                 save_state(config, state)
                 publish_latest_metadata(config, state)
-            collected = gc(config, now)
+            collected = gc(config, fixed_now)
             return {
                 "status": "published",
                 "snapshotId": snapshot_id,
@@ -2222,7 +2233,6 @@ def main(argv: list[str] | None = None) -> int:
                 args.canonical_date,
                 args.owner,
                 args.architecture,
-                utcnow(),
             )
         elif args.command == "release":
             result = {"released": release(config, args.token, args.owner)}

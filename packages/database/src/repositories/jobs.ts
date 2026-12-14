@@ -571,15 +571,22 @@ export class JobsRepository {
   }
 
   cancel(id: string, timestamp: string): number {
+    // Work that has not started ends here, so record its completion and drop
+    // the queue wait reason. Running work is finalized by its Worker.
+    const immediate = "status IN ('reserved','uploading','queued','validating')";
+    const waiting = `${immediate} AND error_code='HOST_RESOURCE_WAIT'`;
     return Number(
       this.db
         .prepare(
           `UPDATE jobs SET cancel_requested_at=?,updated_at=?,
-      render_status=CASE WHEN status IN ('reserved','uploading','queued','validating') THEN 'canceled' ELSE render_status END,
-      status=CASE WHEN status IN ('reserved','uploading','queued','validating') THEN 'canceled' ELSE status END
+      completed_at=CASE WHEN ${immediate} THEN ? ELSE completed_at END,
+      error_code=CASE WHEN ${waiting} THEN NULL ELSE error_code END,
+      error_message=CASE WHEN ${waiting} THEN NULL ELSE error_message END,
+      render_status=CASE WHEN ${immediate} THEN 'canceled' ELSE render_status END,
+      status=CASE WHEN ${immediate} THEN 'canceled' ELSE status END
       WHERE id=? AND status IN (${ACTIVE})`,
         )
-        .run(timestamp, timestamp, id).changes,
+        .run(timestamp, timestamp, timestamp, id).changes,
     );
   }
 

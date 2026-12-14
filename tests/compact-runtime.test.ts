@@ -1,10 +1,14 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   writeFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -234,6 +238,137 @@ it("uses durable operation state for watchdog wakeups and fails closed on corrup
   );
   await expect(imageManagerNeedsRecovery(path)).rejects.toThrow("identity");
 });
+
+const dayMs = 24 * 60 * 60 * 1000;
+function idleManager(issuedAt: number) {
+  const path = root();
+  mkdirSync(join(path, "operations"));
+  const id = `imgop_${String(Math.trunc(issuedAt)).padStart(13, "0")}_abc12345`;
+  writeFileSync(
+    join(path, "state.json"),
+    JSON.stringify({ version: 1, desired: {}, lastOperationId: id }),
+    { mode: 0o640 },
+  );
+  return { path, id, record: join(path, "operations", `${id}.json`) };
+}
+function watchdog(stateRoot: string) {
+  return spawnSync(
+    process.execPath,
+    ["deploy/scripts/watch-image-manager-operation.mjs"],
+    {
+      env: {
+        PATH: process.env.PATH,
+        ...compact,
+        IMAGE_MANAGER_STATE_ROOT: stateRoot,
+        IMAGE_MANAGER_TOKEN_FILE: join(stateRoot, "unused-token"),
+      },
+      encoding: "utf8",
+      timeout: 20_000,
+    },
+  );
+}
+
+it("treats an operation record removed by retention as idle and keeps reporting other faults", async () => {
+  const expired = idleManager(Date.now() - 30 * dayMs - 60_000);
+  expect(await imageManagerNeedsRecovery(expired.path)).toBe(false);
+  const idle = watchdog(expired.path);
+  expect(idle.status, idle.stderr).toBe(0);
+  expect(idle.stdout).toContain("image_operation_watchdog.idle");
+
+  // A record that still exists is always read and validated.
+  writeFileSync(
+    expired.record,
+    JSON.stringify({ id: expired.id, status: "running" }),
+    { mode: 0o640 },
+  );
+  expect(await imageManagerNeedsRecovery(expired.path)).toBe(true);
+  writeFileSync(expired.record, "broken");
+  await expect(imageManagerNeedsRecovery(expired.path)).rejects.toThrow();
+  writeFileSync(expired.record, JSON.stringify({ id: "imgop_other", status: "failed" }));
+  await expect(imageManagerNeedsRecovery(expired.path)).rejects.toThrow(
+    "Corrupt image operation record",
+  );
+  rmSync(expired.record);
+
+  // An unresolved activation journal is reported with or without the record.
+  const journal = join(expired.path, "activation-journal.json");
+  writeFileSync(
+    journal,
+    JSON.stringify({ version: 2, oldEnv: "", newImageId: "sha256:0" }),
+    { mode: 0o640 },
+  );
+  expect(await imageManagerNeedsRecovery(expired.path)).toBe(true);
+  writeFileSync(journal, JSON.stringify({ version: 2 }));
+  await expect(imageManagerNeedsRecovery(expired.path)).rejects.toThrow(
+    "Corrupt image activation journal",
+  );
+
+  // Retention cannot have removed a record this recent, so its absence is reported.
+  const recent = idleManager(Date.now() - 30 * dayMs + 60_000);
+  await expect(imageManagerNeedsRecovery(recent.path)).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  const failed = watchdog(recent.path);
+  expect(failed.status).not.toBe(0);
+  expect(failed.stdout).not.toContain("image_operation_watchdog.idle");
+});
+
+it.skipIf(process.platform === "win32")(
+  "keeps an idle manager quiet once the cleanup unit, or a removal at the tmpfiles retention age, takes its last operation record",
+  async () => {
+    const installed = "/var/lib/latex-renderer-image-manager";
+    const unit = readFileSync(
+      "deploy/systemd/latex-renderer-image-log-cleanup.service",
+      "utf8",
+    );
+    const command = /^ExecStart=\/bin\/sh -c '([^']+)'$/m.exec(unit)?.[1];
+    if (!command) throw new Error("Missing cleanup command");
+    const rule = new RegExp(`^e ${installed}/operations - - - (\\d+)d$`, "m").exec(
+      readFileSync("deploy/tmpfiles.d/latex-renderer-image-manager.conf", "utf8"),
+    );
+    // Neither policy may remove a record sooner than the demand check assumes.
+    expect(command).toContain(`find ${installed}/operations -xdev -type f -mtime +30 -delete`);
+    expect(rule?.[1]).toBe("30");
+
+    const finished = (issuedAt: number) => {
+      const manager = idleManager(issuedAt);
+      writeFileSync(
+        manager.record,
+        JSON.stringify({ id: manager.id, status: "succeeded" }),
+        { mode: 0o640 },
+      );
+      utimesSync(manager.record, issuedAt / 1000, issuedAt / 1000);
+      return manager;
+    };
+    const cleanup = (path: string) =>
+      spawnSync("/bin/sh", ["-c", command.replaceAll(installed, path)], {
+        encoding: "utf8",
+      });
+
+    // The daily cleanup unit removes the record once it is past retention.
+    const old = finished(Date.now() - 32 * dayMs);
+    expect(await imageManagerNeedsRecovery(old.path)).toBe(false);
+    const removed = cleanup(old.path);
+    expect(removed.status, removed.stderr).toBe(0);
+    expect(existsSync(old.record)).toBe(false);
+    expect(await imageManagerNeedsRecovery(old.path)).toBe(false);
+    const idle = watchdog(old.path);
+    expect(idle.status, idle.stderr).toBe(0);
+    expect(idle.stdout).toContain("image_operation_watchdog.idle");
+
+    // It keeps a record that is still inside retention.
+    const kept = finished(Date.now() - 29 * dayMs);
+    expect(cleanup(kept.path).status).toBe(0);
+    expect(existsSync(kept.record)).toBe(true);
+    expect(await imageManagerNeedsRecovery(kept.path)).toBe(false);
+
+    // The tmpfiles rule is not run here. Its removal is simulated at the
+    // age the rule configures.
+    const aged = finished(Date.now() - Number(rule?.[1]) * dayMs - 60_000);
+    rmSync(aged.record);
+    expect(await imageManagerNeedsRecovery(aged.path)).toBe(false);
+  },
+);
 
 it("keeps independent legacy Updater rollback usable and queues activation after the stop hook", async () => {
   const path = root();

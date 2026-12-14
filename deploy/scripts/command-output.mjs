@@ -17,21 +17,71 @@ export async function runCapture(command, args, options = {}) {
   const gh = command === "/usr/local/bin/gh" && guarded
     ? await guarded.openGitHubCli()
     : undefined;
+  let onAbort;
   return new Promise((resolve, reject) => {
     const child = spawn(gh ? "/proc/self/fd/3" : command, args, {
       cwd, env, uid, gid, signal,
       shell: false,
+      // The command leads its own process group, so a wrapper and the
+      // processes it starts can be ended together.
+      detached: true,
       stdio: ["ignore", "pipe", "pipe", ...(gh ? [gh.fd] : [])],
     });
     const stdout = [];
     const stderr = [];
     let capturedBytes = 0;
     let captureError = null;
+    let groupOutlivedCommand = false;
+    child.on("exit", () => {
+      // The command was reaped just now, so its ID still names its own group.
+      if (!child.pid) return;
+      try {
+        process.kill(-child.pid, 0);
+        groupOutlivedCommand = true;
+      } catch (error) {
+        groupOutlivedCommand = error?.code !== "ESRCH";
+      }
+    });
+    const terminate = () => {
+      // The group ID stays reserved while the command is unreaped or a member
+      // remains. After the command exits, signal the group only if it still
+      // had members then and some process still holds a captured pipe, so a
+      // wrapper that already exited does not leave its children behind.
+      // Remaining window: if those members all end while a process outside
+      // the group keeps a pipe open, the ID can be reassigned before this runs.
+      const unreaped = child.exitCode === null && child.signalCode === null;
+      const pipesOpen = [child.stdout, child.stderr].some(
+        (stream) => !stream.destroyed && !stream.readableEnded,
+      );
+      if (child.pid && (unreaped || (groupOutlivedCommand && pipesOpen))) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch (error) {
+          // No member is left when the group is already gone.
+          if (error?.code !== "ESRCH") child.kill("SIGKILL");
+        }
+      }
+      // A process outside the group can still hold the captured pipes open.
+      // Stop reading so that completion waits only for the command itself.
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    onAbort = () => {
+      // While the command runs, the runtime reports the abort itself. After
+      // it has exited, only this ends a capture waiting on inherited pipes.
+      captureError ??= Object.assign(
+        new Error("The operation was aborted", { cause: signal.reason }),
+        { name: "AbortError", code: "ABORT_ERR" },
+      );
+      terminate();
+    };
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
     const timer = timeoutMs && globalThis.setTimeout(() => {
       captureError ??= Object.assign(new Error(`${command} timed out after ${timeoutMs} ms`), {
         code: "COMMAND_TIMEOUT",
       });
-      child.kill("SIGKILL");
+      terminate();
     }, timeoutMs);
     const capture = (target, chunk) => {
       if (captureError) return;
@@ -40,7 +90,7 @@ export async function runCapture(command, args, options = {}) {
         captureError = new Error(
           `${command} output exceeds the configured capture limit`,
         );
-        child.kill("SIGKILL");
+        terminate();
         return;
       }
       target.push(chunk);
@@ -53,7 +103,7 @@ export async function runCapture(command, args, options = {}) {
           onStdout(chunk);
         } catch (error) {
           captureError = error;
-          child.kill("SIGKILL");
+          terminate();
         }
       }
     });
@@ -70,5 +120,8 @@ export async function runCapture(command, args, options = {}) {
       if (code === 0) resolve(Buffer.concat(stdout).toString("utf8"));
       else reject(new Error(`${command} exited ${code}: ${Buffer.concat(stderr).toString("utf8").trim()}`));
     });
-  }).finally(() => gh?.close());
+  }).finally(() => {
+    signal?.removeEventListener("abort", onAbort);
+    return gh?.close();
+  });
 }
