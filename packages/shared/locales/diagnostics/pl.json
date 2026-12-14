@@ -135,6 +135,8 @@
   "OAuth login is temporarily unavailable": "Logowanie OAuth: tymczasowo niedostępne.",
   "OAuth resource is invalid": "Nieprawidłowa wartość: zasób OAuth",
   "OIDC authorization code": "OIDC: kod autoryzacji",
+  "OIDC login is temporarily unavailable; sign in again later": "Logowanie OIDC jest tymczasowo niedostępne. Zaloguj się ponownie później",
+  "OIDC login is unavailable; its configuration needs review": "Logowanie OIDC jest niedostępne. Należy sprawdzić jego konfigurację",
   "OIDC login state is invalid or expired": "stan logowania OIDC: nieprawidłowe lub wygasłe",
   "OIDC login was not completed": "Logowanie OIDC nie zostało ukończone",
   "OIDC state is invalid": "Nieprawidłowa wartość: state OIDC",

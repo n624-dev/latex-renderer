@@ -10,6 +10,8 @@ import { safeLoginReturnTo as safeReturnTo } from "@latex-renderer/shared/login-
 import {
   discoverServerOidcProvider,
   serverOidcDiscoveryUrl,
+  serverOidcRedirectRefused,
+  type ServerOidcDiscoveryFailureKind,
   type ServerOidcMetadata,
 } from "@latex-renderer/server-setup-core";
 import type { ExternalIdentity } from "./access.js";
@@ -165,29 +167,46 @@ export class OidcClient {
       client_id: this.clientId,
       code_verifier: flow.verifier,
     });
-    const tokenResponse = await this.fetchImpl(metadata.token_endpoint, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
-      headers: {
-        Accept: "application/json",
-        Authorization: `Basic ${Buffer.from(
-          `${formComponent(this.clientId)}:${formComponent(this.clientSecret)}`,
-        ).toString("base64")}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body,
-    });
-    if (!tokenResponse.ok)
-      throw new AppError(
-        "OIDC_TOKEN_EXCHANGE_FAILED",
-        "OIDC login could not be completed",
-        401,
+    // A provider that cannot be reached, times out or answers with a
+    // temporary error has not judged the login. Only its explicit refusal of
+    // the exchange is reported as a rejected login.
+    let tokenResponse: Response;
+    try {
+      tokenResponse = await this.fetchImpl(metadata.token_endpoint, {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          Accept: "application/json",
+          Authorization: `Basic ${Buffer.from(
+            `${formComponent(this.clientId)}:${formComponent(this.clientSecret)}`,
+          ).toString("base64")}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body,
+      });
+    } catch (error) {
+      throw new OidcProviderError("token", requestFailureKind(error));
+    }
+    if (!tokenResponse.ok) {
+      const temporary = temporaryStatusKind(tokenResponse.status);
+      throw temporary
+        ? new OidcProviderError("token", temporary)
+        : new AppError(
+            "OIDC_TOKEN_EXCHANGE_FAILED",
+            "OIDC login could not be completed",
+            401,
+          );
+    }
+    let tokens: Record<string, unknown>;
+    try {
+      tokens = parseJsonObject(
+        await readLimitedResponse(tokenResponse, MAXIMUM_TOKEN_BYTES),
+        "OIDC token response",
       );
-    const tokens = parseJsonObject(
-      await readLimitedResponse(tokenResponse, MAXIMUM_TOKEN_BYTES),
-      "OIDC token response",
-    );
+    } catch (error) {
+      throw new OidcProviderError("token", bodyFailureKind(error));
+    }
     if (typeof tokens.id_token !== "string")
       throw new AppError(
         "OIDC_ID_TOKEN_MISSING",
@@ -207,7 +226,9 @@ export class OidcClient {
         clockTolerance: 5,
         maxTokenAge: "10m",
       }));
-    } catch {
+    } catch (error) {
+      // The key set request reports a provider failure itself.
+      if (error instanceof OidcProviderError) throw error;
       throw new AppError(
         "OIDC_ID_TOKEN_INVALID",
         "OIDC ID token is invalid",
@@ -272,12 +293,16 @@ export class OidcClient {
   }
 
   private async loadMetadata(): Promise<OidcMetadata> {
-    return discoverServerOidcProvider(
-      this.issuer,
-      // Preserve the existing fetch injection/global transport used by token
-      // and JWKS requests; setup does not replace an installation's transport.
-      { fetchImpl: this.fetchImpl },
-    );
+    try {
+      return await discoverServerOidcProvider(
+        this.issuer,
+        // Preserve the existing fetch injection/global transport used by token
+        // and JWKS requests; setup does not replace an installation's transport.
+        { fetchImpl: this.fetchImpl },
+      );
+    } catch (error) {
+      throw new OidcProviderError("discovery", discoveryFailureKind(error));
+    }
   }
 
   private pruneFlows(): void {
@@ -327,13 +352,37 @@ export class OidcClient {
       const signal = init?.signal
         ? AbortSignal.any([init.signal, timeout])
         : timeout;
-      const response = await this.fetchImpl(input, {
-        ...init,
-        redirect: "error",
-        signal,
-      });
-      if (!response.ok) return response;
-      const body = await readLimitedResponse(response, MAXIMUM_JWKS_BYTES);
+      // Without the provider's keys the ID token cannot be judged, so none of
+      // these failures is reported as an invalid token.
+      let response: Response;
+      try {
+        response = await this.fetchImpl(input, {
+          ...init,
+          redirect: "error",
+          signal,
+        });
+      } catch (error) {
+        throw new OidcProviderError("jwks", requestFailureKind(error));
+      }
+      if (response.status !== 200)
+        throw new OidcProviderError(
+          "jwks",
+          temporaryStatusKind(response.status) ??
+            // Another success status carries no complete key set.
+            (response.ok ? "body" : "status_other"),
+        );
+      let body: string;
+      let keys: unknown;
+      try {
+        body = await readLimitedResponse(response, MAXIMUM_JWKS_BYTES);
+        keys = parseJsonObject(body, "OIDC key set").keys;
+      } catch (error) {
+        throw new OidcProviderError("jwks", bodyFailureKind(error));
+      }
+      // A JSON object that is not a key set is a complete answer, so only a
+      // configuration change corrects it, like discovery metadata.
+      if (!isKeyList(keys))
+        throw new OidcProviderError("jwks", "misconfigured");
       return new Response(body, {
         status: response.status,
         statusText: response.statusText,
@@ -344,6 +393,82 @@ export class OidcClient {
 }
 
 export { safeReturnTo };
+
+export type OidcProviderFailureStage = "discovery" | "token" | "jwks";
+export type OidcProviderFailureKind = ServerOidcDiscoveryFailureKind;
+
+const PROVIDER_FAILURE_KINDS: readonly string[] = [
+  "transport",
+  "timeout",
+  "status_5xx",
+  "status_408",
+  "status_429",
+  "status_other",
+  "body",
+  "misconfigured",
+] satisfies OidcProviderFailureKind[];
+
+/** A login that the provider prevented before it judged the user. A provider
+ * that could not answer is reported as temporarily unavailable; an answer
+ * that only a configuration change can correct is reported separately. The
+ * stage and kind are fixed categories for the server log. They hold no URL,
+ * response content or credential and are not part of the HTTP response. */
+export class OidcProviderError extends AppError {
+  constructor(
+    readonly stage: OidcProviderFailureStage,
+    readonly kind: OidcProviderFailureKind,
+  ) {
+    const permanent = kind === "misconfigured" || kind === "status_other";
+    // A failed attempt has used up its login state, so the user signs in again.
+    super(
+      permanent ? "OIDC_PROVIDER_MISCONFIGURED" : "OIDC_PROVIDER_UNAVAILABLE",
+      permanent
+        ? "OIDC login is unavailable; its configuration needs review"
+        : "OIDC login is temporarily unavailable; sign in again later",
+      permanent ? 500 : 503,
+    );
+  }
+}
+
+function temporaryStatusKind(
+  status: number,
+): OidcProviderFailureKind | undefined {
+  if (status >= 500) return "status_5xx";
+  if (status === 408) return "status_408";
+  if (status === 429) return "status_429";
+  return undefined;
+}
+
+function timedOut(error: unknown): boolean {
+  return error instanceof Error && error.name === "TimeoutError";
+}
+
+function requestFailureKind(error: unknown): OidcProviderFailureKind {
+  if (timedOut(error)) return "timeout";
+  // A redirecting endpoint needs a configuration change, like another status.
+  return serverOidcRedirectRefused(error) ? "status_other" : "transport";
+}
+
+function bodyFailureKind(error: unknown): OidcProviderFailureKind {
+  return timedOut(error) ? "timeout" : "body";
+}
+
+function discoveryFailureKind(error: unknown): OidcProviderFailureKind {
+  const kind: unknown =
+    error instanceof Error && "kind" in error ? error.kind : undefined;
+  return typeof kind === "string" && PROVIDER_FAILURE_KINDS.includes(kind)
+    ? (kind as OidcProviderFailureKind)
+    : "misconfigured";
+}
+
+function isKeyList(keys: unknown): boolean {
+  return (
+    Array.isArray(keys) &&
+    keys.every(
+      (key) => key !== null && typeof key === "object" && !Array.isArray(key),
+    )
+  );
+}
 
 function hasControlCharacters(value: string): boolean {
   for (const character of value) {

@@ -135,6 +135,8 @@
   "OAuth login is temporarily unavailable": "Вход через OAuth: временно недоступно.",
   "OAuth resource is invalid": "Недопустимое значение: ресурс OAuth",
   "OIDC authorization code": "OIDC: код авторизации",
+  "OIDC login is temporarily unavailable; sign in again later": "Вход через OIDC временно недоступен. Войдите снова позже",
+  "OIDC login is unavailable; its configuration needs review": "Вход через OIDC недоступен. Необходимо проверить его настройки",
   "OIDC login state is invalid or expired": "состояние входа OIDC: недействительно или истекло",
   "OIDC login was not completed": "Вход через OIDC не завершён",
   "OIDC state is invalid": "Недопустимое значение: state OIDC",

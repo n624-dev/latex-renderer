@@ -135,6 +135,8 @@
   "OAuth login is temporarily unavailable": "OAuth 登录：暂时不可用。",
   "OAuth resource is invalid": "无效值：OAuth 资源",
   "OIDC authorization code": "OIDC：授权码",
+  "OIDC login is temporarily unavailable; sign in again later": "OIDC 登录暂时不可用，请稍后重新登录",
+  "OIDC login is unavailable; its configuration needs review": "OIDC 登录不可用，需要检查其配置",
   "OIDC login state is invalid or expired": "OIDC 登录状态无效或已过期",
   "OIDC login was not completed": "OIDC 登录未完成",
   "OIDC state is invalid": "无效值：OIDC state",

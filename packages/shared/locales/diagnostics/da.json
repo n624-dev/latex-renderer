@@ -135,6 +135,8 @@
   "OAuth login is temporarily unavailable": "OAuth-login: midlertidigt utilgængeligt.",
   "OAuth resource is invalid": "Ugyldig værdi: OAuth-ressource",
   "OIDC authorization code": "OIDC: godkendelseskode",
+  "OIDC login is temporarily unavailable; sign in again later": "OIDC-login er midlertidigt utilgængeligt. Log ind igen senere",
+  "OIDC login is unavailable; its configuration needs review": "OIDC-login er utilgængeligt. Konfigurationen skal kontrolleres",
   "OIDC login state is invalid or expired": "OIDC-logintilstand: ugyldigt eller udløbet",
   "OIDC login was not completed": "OIDC-login blev ikke fuldført",
   "OIDC state is invalid": "Ugyldig værdi: OIDC-state",

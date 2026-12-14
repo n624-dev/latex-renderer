@@ -22,6 +22,7 @@ import {
   serverSetupEnvironmentFile,
 } from "../deploy/scripts/server-setup-initial-host.mjs";
 import { installationSetupUnits } from "../deploy/scripts/server-setup-units.mjs";
+import { systemdEnvironment } from "./helpers/systemd-environment.js";
 
 const before = [
   "# operator annotation",
@@ -47,6 +48,17 @@ const before = [
   "OIDC_CLIENT_SECRET_FILE=/private/fixture-secret",
   "",
 ].join("\n");
+const oidcEnvironment = before.replace(
+  "AUTH_MODE=password",
+  [
+    "AUTH_BACKEND=native",
+    "AUTH_PASSWORD_ENABLED=true",
+    "AUTH_OIDC_ENABLED=true",
+    "OIDC_ISSUER=https://identity.example.test/tenant",
+    "OIDC_CLIENT_ID=fixture-client",
+    "OIDC_DISPLAY_NAME=School Account",
+  ].join("\n"),
+);
 describe("private HTTPS setup EnvironmentFile merge", () => {
   it("preserves unrelated settings, comments, secret references and rotated identities without changing public parser scope", () => {
     const review = importServerSetupReview(before),
@@ -141,6 +153,118 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
       .toBe(olderPendingEnvironment);
     expect(serverSetupEnvironmentFile("ingress", after, review, 1001))
       .toContain("IMAGE_MANAGER_INITIAL_NORMAL_AUTO_UPDATE_MODE=weekly\n");
+  });
+  it.each([
+    "学校アカウント – Compte de l’école",
+    "Bob's SSO",
+    'My "School" Account',
+  ])("writes the OIDC label %j so that the systemd EnvironmentFile model, Node's parseEnv and the setup parser read the same renderer.env", (label) => {
+    const review = patchServerSetupReview(
+      importServerSetupReview(oidcEnvironment),
+      { "authentication.oidc.displayName": label },
+      "existing",
+    );
+    const after = serverSetupEnvironmentFile("initial", "", review, 1001);
+    expect(after).toContain(`OIDC_DISPLAY_NAME=${label}\n`);
+    expect(
+      importServerSetupReview(after).deployment.authentication.authentication,
+    ).toMatchObject({ oidc: { displayName: label } });
+    // The line-based setup parser, Node and the systemd EnvironmentFile model
+    // agree on every assignment.
+    const lines = after.split("\n").filter(Boolean);
+    const assignments = Object.fromEntries(
+      lines.map((line) => [
+        line.slice(0, line.indexOf("=")),
+        line.slice(line.indexOf("=") + 1),
+      ]),
+    );
+    expect(parseEnv(after)).toEqual(assignments);
+    expect(systemdEnvironment(after)).toEqual(assignments);
+    expect(lines[lines.indexOf(`OIDC_DISPLAY_NAME=${label}`) + 1]).toMatch(
+      /^[A-Z][A-Z0-9_]*=/,
+    );
+  });
+  it.each([
+    ['"School"', "starts with a quote"],
+    ["`School", "starts with a quote"],
+    ["Example\\", "contains a backslash"],
+    ["School #1", "contains #"],
+    ["School#1", "contains #"],
+  ])(
+    "rejects the OIDC label %j, which %s, during review and before writing renderer.env",
+    (label) => {
+      const refusal =
+        "OIDC display name must not start with a quote or contain a backslash or #";
+      const installed = importServerSetupReview(oidcEnvironment);
+      for (const scope of ["initial", "existing"] as const)
+        expect(() =>
+          patchServerSetupReview(
+            installed,
+            { "authentication.oidc.displayName": label },
+            scope,
+          ),
+        ).toThrow(refusal);
+      const candidate = structuredClone(installed) as unknown as {
+        deployment: {
+          authentication: { authentication: { oidc: { displayName: string } } };
+        };
+      };
+      candidate.deployment.authentication.authentication.oidc.displayName =
+        label;
+      expect(() =>
+        serverSetupEnvironmentFile(
+          "initial",
+          "",
+          candidate as unknown as typeof installed,
+          1001,
+        ),
+      ).toThrow(refusal);
+      // A file that already holds this spelling can still be read for review.
+      expect(
+        importServerSetupReview(
+          oidcEnvironment.replace("School Account", label),
+        ).deployment.authentication.authentication,
+      ).toMatchObject({ oidc: { displayName: label } });
+    },
+  );
+  it("keeps other settings blocked while an installed OIDC label is one setup no longer writes, until a review changes the label", () => {
+    const refusal =
+      "OIDC display name must not start with a quote or contain a backslash or #";
+    const installed = importServerSetupReview(
+      oidcEnvironment.replace("School Account", "School #1"),
+    );
+    expect(() =>
+      patchServerSetupReview(
+        installed,
+        { "operator.artifactRetentionHours": 48 },
+        "existing",
+      ),
+    ).toThrow(refusal);
+    // The same review may change the label and the other setting.
+    const together = patchServerSetupReview(
+      installed,
+      {
+        "authentication.oidc.displayName": "School 1",
+        "operator.artifactRetentionHours": 48,
+      },
+      "existing",
+    );
+    expect(together.operator).toMatchObject({ artifactRetentionHours: 48 });
+    expect(
+      together.deployment.authentication.authentication,
+    ).toMatchObject({ oidc: { displayName: "School 1" } });
+    const relabelled = patchServerSetupReview(
+      installed,
+      { "authentication.oidc.displayName": "School 1" },
+      "existing",
+    );
+    expect(
+      patchServerSetupReview(
+        relabelled,
+        { "operator.artifactRetentionHours": 48 },
+        "existing",
+      ).operator,
+    ).toMatchObject({ artifactRetentionHours: 48 });
   });
   it.each([
     before + "ARTIFACT_RETENTION_HOURS=1\n",

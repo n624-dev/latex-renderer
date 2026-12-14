@@ -135,6 +135,8 @@
   "OAuth login is temporarily unavailable": "OAuthログイン：一時的に利用できません。",
   "OAuth resource is invalid": "不正な値：OAuthリソース",
   "OIDC authorization code": "OIDC：認可コード",
+  "OIDC login is temporarily unavailable; sign in again later": "OIDCログインは一時的に利用できません。後でもう一度ログインしてください",
+  "OIDC login is unavailable; its configuration needs review": "OIDCログインは利用できません。設定の確認が必要です",
   "OIDC login state is invalid or expired": "OIDCログインのstateが無効か期限切れです",
   "OIDC login was not completed": "OIDCログインが完了していません",
   "OIDC state is invalid": "不正な値：OIDC state",

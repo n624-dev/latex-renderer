@@ -135,6 +135,8 @@
   "OAuth login is temporarily unavailable": "OAuth 로그인: 일시적으로 사용할 수 없습니다.",
   "OAuth resource is invalid": "잘못된 값: OAuth 리소스",
   "OIDC authorization code": "OIDC: 인가 코드",
+  "OIDC login is temporarily unavailable; sign in again later": "OIDC 로그인을 일시적으로 사용할 수 없습니다. 나중에 다시 로그인하세요",
+  "OIDC login is unavailable; its configuration needs review": "OIDC 로그인을 사용할 수 없습니다. 설정을 확인해야 합니다",
   "OIDC login state is invalid or expired": "OIDC 로그인 상태: 잘못되었거나 만료됨",
   "OIDC login was not completed": "OIDC 로그인이 완료되지 않았습니다",
   "OIDC state is invalid": "잘못된 값: OIDC state",

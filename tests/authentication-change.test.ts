@@ -325,6 +325,28 @@ describe("reviewed authentication transaction", () => {
       expect(() => authenticationChangeReview(contents, review)).toThrow(
         /deployment or origin/,
       );
+    const labelled = (displayName: string) => ({
+      ...review,
+      authentication: {
+        ...review.authentication,
+        oidc: {
+          issuer: "https://id.example.test/tenant",
+          clientId: "fixture-client",
+          displayName,
+        },
+      },
+    });
+    for (const displayName of ['"School"', "Example\\", "School #1"])
+      expect(() =>
+        authenticationChangeReview(before, labelled(displayName)),
+      ).toThrow(
+        "OIDC display name must not start with a quote or contain a backslash or #",
+      );
+    // A quote after the first character is text for every reader.
+    for (const displayName of ['My "School"', "Bob's SSO"])
+      expect(
+        authenticationChangeReview(before, labelled(displayName)).after,
+      ).toContain(`OIDC_DISPLAY_NAME=${displayName}\n`);
     expect(() =>
       authenticationChangeReview(before, {
         ...review,
@@ -332,8 +354,7 @@ describe("reviewed authentication transaction", () => {
           ...review.authentication,
           oidc: {
             issuer: "https://id.example.test/tenant",
-            clientId: "fixture-client",
-            displayName: 'My "School"',
+            clientId: 'fixture"client',
           },
         },
       }),

@@ -109,9 +109,10 @@ describe("browser authentication audit remediations", () => {
       publicOrigin: "https://latex.example.com",
       fetchImpl,
     });
-    await expect(client.begin("/app/", "192.0.2.30")).rejects.toThrow(
-      "OIDC discovery failed;",
-    );
+    await expect(client.begin("/app/", "192.0.2.30")).rejects.toMatchObject({
+      code: "OIDC_PROVIDER_UNAVAILABLE",
+      status: 503,
+    });
     available = true;
     const started = await client.begin("/app/", "192.0.2.31");
     expect(started.authorizationUrl).toContain("/authorize?");

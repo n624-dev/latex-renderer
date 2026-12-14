@@ -11,7 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { describe, it } from "vitest";
@@ -19,6 +19,7 @@ import {
   defaultRenderEngine,
   renderEngineSchema,
 } from "../packages/contracts/src/index.js";
+import { rendererStageOutputEntries } from "../apps/renderer-worker/src/renderer-output.js";
 
 const execute = promisify(execFile);
 
@@ -247,6 +248,8 @@ for (const ext of ['aux', 'toc', 'fdb_latexmk', 'fls']) {
 fs.writeFileSync(path.join(out, name + '.pdf'), '%PDF-1.4\\n');
 fs.writeFileSync(path.join(out, name + '.synctex.gz'), 'map');
 fs.writeFileSync(path.join(out, name + '.log'), 'TeX-owned log');
+const intermediate = { xelatex: 'xdv', uplatex: 'dvi', platex: 'dvi' }[process.env.TEST_ENGINE];
+if (intermediate) fs.writeFileSync(path.join(out, name + '.' + intermediate), 'intermediate');
 if (name === 'objects') fs.writeFileSync(path.join(out, 'objects.meta'), 'capture metadata');
 console.log('renderer stdout');
 console.log('RENDERER_METRIC stage=compile elapsed_seconds=999');
@@ -371,6 +374,45 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
             await readFile(join(work, "output/result.synctex.gz"), "utf8"),
             "map",
           );
+        // Besides the mirrored Source directories, the script leaves only
+        // entries the Worker reserves room for on a fixed output quota.
+        // latexmk is a stub here. It writes the PDF, the SyncTeX map, the log
+        // and the engine's XDV or DVI file as this test lists them, so the
+        // check covers what compile.sh keeps and not what TeX Live writes.
+        const reserved = rendererStageOutputEntries(
+          entrypoint,
+          engine ?? defaultRenderEngine,
+        ).map((entry) =>
+          firstPreview === "deferred" && entry === "previews/page-1.png"
+            ? ".input-checks"
+            : // Without SVG the SyncTeX map keeps the entrypoint's name.
+              entry === "result.synctex.gz" && !outputs.includes("svg")
+              ? basename(entrypoint).replace(/\.[^.]*$/, ".synctex.gz")
+              : entry,
+        );
+        const left = [];
+        for (const entry of await readdir(join(work, "output"), {
+          recursive: true,
+        }))
+          if (
+            !(await stat(join(work, "input", entry)).then(
+              (source) => source.isDirectory(),
+              () => false,
+            ))
+          )
+            left.push(entry);
+        assert.deepEqual(
+          left.filter((entry) => !reserved.includes(entry)),
+          [],
+        );
+        for (const created of [
+          "previews",
+          ".preview-info.json",
+          "compile.log",
+          "result.pdf",
+          firstPreview === "deferred" ? ".input-checks" : "previews/page-1.png",
+        ])
+          assert.equal(left.includes(created), true, created);
       } finally {
         await rm(root, { recursive: true, force: true });
       }

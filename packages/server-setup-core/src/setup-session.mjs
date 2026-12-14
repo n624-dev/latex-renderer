@@ -124,8 +124,15 @@ export function createServerSetupSession(host, options = {}) {
               previous = installed ?? readServerSetupReview(await host.current());
             candidate = validateServerSetupReview(input, { previous });
           }
-        } catch {
-          throw new ServerSetupSessionError("INVALID_REVIEW");
+        } catch (error) {
+          // An OIDC display name that setup does not write, such as one
+          // installed by an earlier release, blocks every review until it is
+          // changed. Its own code tells the operator which setting that is.
+          throw new ServerSetupSessionError(
+            error?.code === "OIDC_DISPLAY_NAME_CHANGE_REQUIRED"
+              ? error.code
+              : "INVALID_REVIEW",
+          );
         }
         let hostInput = options.preparation;
         if (scope === "ingress-prepared-host") {

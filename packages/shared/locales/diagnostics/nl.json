@@ -135,6 +135,8 @@
   "OAuth login is temporarily unavailable": "OAuth-aanmelding: tijdelijk niet beschikbaar.",
   "OAuth resource is invalid": "Ongeldige waarde: OAuth-resource",
   "OIDC authorization code": "OIDC: autorisatiecode",
+  "OIDC login is temporarily unavailable; sign in again later": "De OIDC-aanmelding is tijdelijk niet beschikbaar. Meld u later opnieuw aan",
+  "OIDC login is unavailable; its configuration needs review": "De OIDC-aanmelding is niet beschikbaar. De instellingen moeten worden gecontroleerd",
   "OIDC login state is invalid or expired": "OIDC-aanmeldstatus: ongeldig of verlopen",
   "OIDC login was not completed": "De OIDC-aanmelding is niet voltooid",
   "OIDC state is invalid": "Ongeldige waarde: OIDC-state",

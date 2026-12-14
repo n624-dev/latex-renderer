@@ -92,7 +92,11 @@ describe("strict browser authentication", () => {
         (Array.isArray(methods) && methods.includes("client_secret_basic"))
       )
         await expect(oidc.begin()).resolves.toHaveProperty("authorizationUrl");
-      else await expect(oidc.begin()).rejects.toThrow("client_secret_basic");
+      else
+        await expect(oidc.begin()).rejects.toMatchObject({
+          code: "OIDC_PROVIDER_MISCONFIGURED",
+          status: 500,
+        });
     },
   );
   it.each(["reset", "credential-only", "disable"] as const)(

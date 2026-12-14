@@ -28,7 +28,10 @@ import {
   type ValidatedArtifact,
 } from "./artifact-validator.js";
 import { RendererCleanupDeferred } from "./docker.js";
-import { listSourceDirectories } from "./renderer-output.js";
+import {
+  assertSourceDirectoriesFitOutput,
+  listSourceDirectories,
+} from "./renderer-output.js";
 import { generateMetadata } from "./metadata.js";
 import { classifyRenderResult } from "./render-result.js";
 import { runRendererStage } from "./renderer-stage.js";
@@ -124,6 +127,11 @@ export async function processStagedJob(
       ...config,
       outputSourceDirectories: await listSourceDirectories(rendererInput),
     };
+    assertSourceDirectoriesFitOutput(
+      renderConfig,
+      job.entrypoint,
+      job.engine,
+    );
     let checkpoint = db.outputStages.checkpoint(job.id);
     if (
       db.worker.transitionOwned(

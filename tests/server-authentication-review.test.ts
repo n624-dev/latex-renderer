@@ -3,6 +3,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
 import { describe, expect, it, vi } from "vitest";
 import {
   importServerSetupAuthenticationReview as importReview,
@@ -18,6 +19,7 @@ import {
 import { createBrowserAuthenticationFromEnvironment } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
 import * as deployment from "../deploy/scripts/validate-production-profile.mjs";
+import { systemdEnvironment } from "./helpers/systemd-environment.js";
 
 function environment(
   deploymentMode = "standalone",
@@ -272,6 +274,80 @@ describe("shared format-2 authentication review", () => {
     values.set("AUTH_PASSWORD_ENABLED", "false");
     expect(environmentMap(review).get("AUTH_PASSWORD_ENABLED")).toBe("true");
   });
+
+  it.each([
+    "School Account",
+    "学校アカウント",
+    "Compte de l’école",
+    "Universität Zürich – SSO",
+    "Школа №1 (вход)",
+    "Bob's SSO",
+    'My "School" Account',
+    'a"b"c',
+    "Students' `Campus` login",
+    "Rock 'n' Roll",
+  ])(
+    "writes the provider label %j as text that the systemd EnvironmentFile model, Node's parseEnv and the setup parser read identically",
+    (label) => {
+      const review = importReview(
+        environment().replace("School Account", label),
+      );
+      expect(validate(JSON.parse(JSON.stringify(review)))).toEqual(review);
+      const values = environmentMap(review);
+      expect(values.get("OIDC_DISPLAY_NAME")).toBe(label);
+      // The label is followed by another assignment in the written file.
+      const contents = `${serialize(values)}\nNEXT_SETTING=kept\n`;
+      expect(contents).toContain(`OIDC_DISPLAY_NAME=${label}\nNEXT_SETTING=kept\n`);
+      expect(importReview(serialize(values))).toEqual(review);
+      for (const read of [parseEnv, systemdEnvironment])
+        expect(read(contents)).toMatchObject({
+          OIDC_DISPLAY_NAME: label,
+          NEXT_SETTING: "kept",
+        });
+    },
+  );
+
+  it.each([
+    ['"School"', "a leading double quote opens a quoted value"],
+    ["'School'", "a leading apostrophe opens a quoted value"],
+    ['"School', "a leading double quote opens a quoted value"],
+    ["`School` SSO", "a leading backtick opens a quoted value for Node's parseEnv"],
+    ["Example\\", "a trailing backslash joins the following line for the systemd EnvironmentFile model"],
+    ["Example\\\\", "a backslash is an escape for the systemd EnvironmentFile model"],
+    ["Exa\\mple", "a backslash is an escape for the systemd EnvironmentFile model"],
+    ["School #1", "# ends the value for Node's parseEnv"],
+    ["School#1", "# ends the value for Node's parseEnv"],
+    ["#1 School", "# ends the value for Node's parseEnv"],
+  ])(
+    "refuses to write the provider label %j: %s",
+    (label) => {
+      // An installed file with this spelling can still be read for review.
+      const installed = importReview(
+        environment().replace("School Account", label),
+      );
+      expect(installed.authentication).toMatchObject({
+        oidc: { displayName: label },
+      });
+      expect(validate(JSON.parse(JSON.stringify(installed)))).toEqual(
+        installed,
+      );
+      expect(() => environmentMap(installed)).toThrow(
+        "OIDC display name must not start with a quote or contain a backslash or #",
+      );
+      // Written as it is, the readers would not agree on this file.
+      const contents = `OIDC_DISPLAY_NAME=${label}\nNEXT_SETTING=kept\n`;
+      const expected = { OIDC_DISPLAY_NAME: label, NEXT_SETTING: "kept" };
+      expect(
+        [parseEnv, systemdEnvironment].every((read) => {
+          const { OIDC_DISPLAY_NAME, NEXT_SETTING } = read(contents);
+          return (
+            OIDC_DISPLAY_NAME === expected.OIDC_DISPLAY_NAME &&
+            NEXT_SETTING === expected.NEXT_SETTING
+          );
+        }),
+      ).toBe(false);
+    },
+  );
 
   it.each([
     [

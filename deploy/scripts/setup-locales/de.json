@@ -216,6 +216,7 @@
   "ACTIVE_OIDC_PROVIDER": "Deaktivieren Sie den aktiven OIDC-Anbieter, bevor Sie ein Secret für einen anderen Aussteller oder Client hinterlegen.",
   "OIDC_SECRET_REQUIRED": "Hinterlegen Sie vor dem Anwenden ein OIDC-Client-Secret für den ausgewählten Aussteller und die Client-ID.",
   "OIDC_SECRET_PATH_MIGRATION_REQUIRED": "Migrieren Sie OIDC_CLIENT_SECRET_FILE vor dem Anwenden zum verwalteten Speicherort.",
+  "OIDC_DISPLAY_NAME_CHANGE_REQUIRED": "Ändern Sie den OIDC-Anzeigenamen. Er darf nicht mit einem Anführungszeichen (\", ' oder `) beginnen und weder einen umgekehrten Schrägstrich (\\) noch # enthalten.",
   "OWNER_PREPARATION_COMMITTED": "Die Vorbereitung des Owner-Kontos wurde gespeichert. Die Umstellung der Einstellungen konnte nicht bestätigt werden. Prüfen Sie vor einem erneuten Versuch den Zustand des Hosts.",
   "OWNER_PREPARATION_INDETERMINATE": "Die Vorbereitung des Eigentümerkontos konnte nicht überprüft werden. Prüfen Sie vor einem erneuten Versuch die Anmeldedaten und den Hostzustand.",
   "credentialChanges": "Änderungen an Zugangsdaten",

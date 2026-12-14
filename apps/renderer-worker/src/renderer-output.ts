@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, open, readdir, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Readable } from "node:stream";
 import { AppError } from "@latex-renderer/shared";
+import type { WorkerJobRow } from "@latex-renderer/database";
 import type { WorkerConfig } from "./config.js";
 import {
   rendererOutputBlockSize,
@@ -81,10 +82,22 @@ const renderScoped = `
   exit "$status"
 `;
 
+// The tmpfs holds its root, the files and directories the build may create,
+// and the Source directories the renderer mirrors before the build. The mount
+// is private to one stage, so its inode limit follows this Job's Source.
+function tmpfsOutputInodes(config: WorkerConfig): number {
+  return (
+    config.maxOutputFileCount +
+    config.maxOutputDirectoryCount +
+    1 +
+    (config.outputSourceDirectories?.size ?? 0)
+  );
+}
+
 export function rendererOutputMount(config: WorkerConfig): string {
   const { maxOutputBytes, maxOutputFileCount, maxOutputDirectoryCount } =
     config;
-  const inodes = maxOutputFileCount + maxOutputDirectoryCount + 1;
+  const inodes = tmpfsOutputInodes(config);
   if (
     !Number.isSafeInteger(maxOutputBytes) ||
     maxOutputBytes < 1 ||
@@ -126,10 +139,7 @@ export function rendererOutputCommand(
         ? config.maxOutputBytes
         : outputDisk.blocks * rendererOutputBlockSize,
     ),
-    String(
-      outputDisk?.inodes ??
-        config.maxOutputFileCount + config.maxOutputDirectoryCount + 1,
-    ),
+    String(outputDisk?.inodes ?? tmpfsOutputInodes(config)),
     exporter,
     reset ? "reset" : outputDisk === undefined ? "tmpfs" : "disk",
     outputDisk === undefined ? "1021994" : outputDisk.filesystem === "xfs" ? "58465342" : "ef53",
@@ -152,6 +162,67 @@ export function assertRendererOutputDisk(
       "Renderer output volume is not mounted with the configured hard quotas",
     );
   return { filesystem: outputDisk.filesystem ?? "ext4", byteLimitEffective, fileCountLimitEffective };
+}
+
+/** The entries a PDF stage always leaves beneath its output root besides the
+ * mirrored Source directories. renderer/compile.sh creates the previews
+ * directory, the first preview page (or the input check receipt in its
+ * place), the preview description and compile.log. It runs latexmk with the
+ * recorder and SyncTeX enabled, so the engine writes its log, auxiliary and
+ * recorder files, latexmk its database, and the stage keeps the PDF and its
+ * SyncTeX map (under the entrypoint's name unless SVG is requested). An
+ * engine that reaches the PDF through an intermediate file leaves that file
+ * too: XDV for xelatex, DVI for uplatex and platex. */
+export function rendererStageOutputEntries(
+  entrypoint: string,
+  engine: WorkerJobRow["engine"],
+): string[] {
+  const name = basename(entrypoint).replace(/\.[^.]*$/, "");
+  const intermediate =
+    engine === "xelatex"
+      ? ["xdv"]
+      : engine === "uplatex" || engine === "platex"
+        ? ["dvi"]
+        : [];
+  return [
+    "previews",
+    "previews/page-1.png",
+    ".preview-info.json",
+    "compile.log",
+    "result.pdf",
+    "result.synctex.gz",
+    ...["log", "aux", "fls", "fdb_latexmk", ...intermediate].map(
+      (extension) => `${name}.${extension}`,
+    ),
+  ];
+}
+
+/** The inode limit of an ext4 volume or project quota is set when the host is
+ * prepared, so it cannot follow a Job's Source. Besides the pool root and the
+ * stage directory it holds the entries of one stage. Reject a Job before a
+ * stage starts when its mirrored Source directories would not leave room for
+ * the entries every PDF stage creates. */
+export function assertSourceDirectoriesFitOutput(
+  config: WorkerConfig,
+  entrypoint: string,
+  engine: WorkerJobRow["engine"],
+): void {
+  const { outputDisk, outputSourceDirectories } = config;
+  // Scoped storage is limited by its shared allocation, not by this count.
+  if (config.outputMonitored || outputDisk === undefined || outputDisk.scoped)
+    return;
+  const mirrored = outputSourceDirectories?.size ?? 0;
+  // Limits too small for any stage are not a property of the Source.
+  if (
+    mirrored > 0 &&
+    mirrored + rendererStageOutputEntries(entrypoint, engine).length >
+      outputDisk.inodes - 2
+  )
+    throw new AppError(
+      "SOURCE_DIRECTORY_LIMIT",
+      "Source has too many directories for the renderer output limits",
+      422,
+    );
 }
 
 /** Lists every directory beneath a validated Source root as a "/"-separated
