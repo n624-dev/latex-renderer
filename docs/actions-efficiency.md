@@ -12,12 +12,6 @@ second Web build, second client package generation, or second Gateway dry-run.
 Developer-facing `pnpm check`, `pnpm build`, `pnpm test:browser`, and standalone
 public Web build/deploy remain self-contained; only CI opts into output reuse.
 
-The `mcpb-gate` required check reports on every pull request and merge queue
-group. An Ubuntu job checks the event diff for MCPB paths. The gate accepts a
-skipped macOS and Windows clean-install matrix only when the path check
-explicitly determines that the matrix is unnecessary. Every push to `main`
-runs both platforms.
-
 The Release and branch update/recovery validation jobs now apply the same rule:
 `pnpm check` performs a fresh recursive build (including client and signed MCPB
 assets), followed by `pnpm verify:mcpb` on those exact files before assembling
@@ -42,6 +36,56 @@ is a daily/manual safety net rather than a workflow after every CI completion.
 This does not change registry retention, mirror snapshots, publication policy,
 or production configuration. No GitHub cache, cross-job build artifact, or
 persistent VPS cache is introduced.
+
+### Local equivalent and CI-only checks
+
+The job keeps the `validate` required-check name. For a local run of the same
+path, install with `pnpm install --frozen-lockfile`, build once with
+`pnpm check`, then run `pnpm test:browser:built` and `pnpm verify:mcpb`.
+`test:browser:built` requires fresh workspace output from the same checkout.
+`test:browser` rebuilds the Web package and the setup page bundle first; on a
+fresh clone it needs the workspace packages built once, for example by
+`pnpm check`. Neither `pnpm build` nor `pnpm build:client` is needed after
+`pnpm check`. CI installs the pinned Chromium build without an Actions cache.
+
+These three commands reproduce the main checks of the `validate` job, not all of
+normal CI. The job also runs:
+
+- the pull-request-commit and squash-diff secret scans on pull requests, and
+  the repository-history scan, which is skipped in merge queue runs;
+- the LAN TLS bridge Go tests with the race detector. That step also sets
+  `CI_LAN_HTTPS_NATIVE=1`, so the job's `pnpm test` runs the native process
+  test (`tests/lan-https-process.test.ts`). A local `pnpm check` skips that
+  test unless the variable is set;
+- validation of the shipped Caddy configuration with legacy and current
+  releases (`deploy/ci/check-caddy-versions.sh`);
+- a bounded Source and artifact I/O comparison
+  (`deploy/ci/renderer-io-benchmark.mjs`);
+- the isolated registry metadata check (`deploy/ci/check-base-index.mjs`);
+- the packaged client deployment check (`pnpm test:client:deployment`);
+- the Debian package schema and dry setup plan check
+  (`deploy/ci/check-apt-package.sh`).
+
+Separate jobs run the browser suite in WebKit with touch enabled
+(`webkit-touch`) and repeat the native tests, client checks and Debian package
+check on ARM64 (`native-arm64`). The MCPB gate, the `security` workflow and
+path-filtered workflows run separately.
+
+### MCPB gate
+
+The `mcpb-gate` required check reports on every pull request and merge queue
+group. An Ubuntu job checks the event diff for MCPB paths. The gate accepts a
+skipped macOS and Windows clean-install matrix only when the path check
+explicitly determines that the matrix is unnecessary. Every push to `main`
+runs both platforms.
+
+The MCPB paths are listed in the `path-check` job of
+`.github/workflows/mcpb.yml`. They cover the local MCP server, the shared client
+packages, the client launchers and MCPB packaging, their tests, `package.json`,
+`pnpm-lock.yaml` and the workflow itself. On each platform the matrix builds the
+shared client libraries, runs the client integrity and launcher tests, then
+packs, signs and verifies the MCPB (`pnpm build:mcpb && pnpm verify:mcpb`) and
+exercises a clean local server install (`pnpm test:mcpb:clean`).
 
 ## Measurement
 

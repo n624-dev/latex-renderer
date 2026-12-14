@@ -158,7 +158,8 @@ check the reserved backend port before activating this topology.
 
 The ordinary Linux amd64 and native arm64 CI jobs run Go tests with the race
 detector. Go dependency caching is disabled. The module has no external Go
-packages. This is not yet a shipped binary or an activated setup provider.
+packages. Release bundles include the built bridge, but it is not yet an
+activated setup provider.
 
 ## Remaining integration and acceptance
 
@@ -190,6 +191,27 @@ run the component tests serially and use the scoped typed lint configuration:
 NODE_OPTIONS=--max-old-space-size=384 pnpm exec vitest run tests/lan-https-*.test.ts --maxWorkers=1 --no-file-parallelism
 NODE_OPTIONS=--max-old-space-size=384 pnpm exec eslint --config deploy/ci/lint-lan-https.config.mjs deploy/lan-https packages/server-setup-core/src/lan-https.mjs 'tests/lan-https-*.test.ts' tests/fixtures/lan-https.ts
 ```
+
+The ordinary unit suite uses temporary state and a test CA, and needs no Go
+compiler. Native integration also requires Go 1.27.3, the version in
+`deploy/lan-https/bridge/go.mod` and the version CI installs. The native
+process test runs only on Linux, and only when it is enabled explicitly:
+
+```sh
+go -C deploy/lan-https/bridge test -race ./...
+go -C deploy/lan-https/bridge vet ./...
+CI_LAN_HTTPS_NATIVE=1 pnpm exec vitest run tests/lan-https-process.test.ts
+```
+
+Setting `LAN_HTTPS_GO` to a Go executable selects that compiler and also
+enables the native process test. CI runs the Go tests as
+`go test -race -count=1 -timeout 2m ./...` with `GOTOOLCHAIN=local`, so the
+installed compiler is used and no other toolchain is downloaded.
+
+Release packaging builds both native architectures from the exact archived
+source and includes their SHA256/ELF identity in the attested bundle. No compiler
+is downloaded on an installed host. Tests must never use real EAB credentials,
+modify public DNS, register public CA accounts or issue real certificates.
 
 References: [ACME external account binding](https://www.rfc-editor.org/rfc/rfc8555.html#section-7.3.4),
 [ZeroSSL ACME](https://zerossl.com/documentation/acme),
