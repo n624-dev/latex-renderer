@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 1.7.6 - 2026-12-14
+
+- Report OIDC provider outages (unreachable provider, timeouts, `5xx`, `408`, `429` and unreadable answers during discovery, token exchange or signing-key retrieval) as `503 OIDC_PROVIDER_UNAVAILABLE`, and provider misconfiguration as `500 OIDC_PROVIDER_MISCONFIGURED`, instead of a generic error or a login rejection. Each provider failure is logged with a fixed stage and category.
+- Refuse OIDC display names that start with a quote or contain a backslash or `#`, because `renderer.env` readers interpret them differently. Quotes inside a name remain valid. An installed name that is now refused keeps working for sign-in; setup asks for it to be changed before applying other settings, and both can be applied in the same review.
+- Size the tmpfs output inode limit for the Source directories mirrored into the output. On fixed-limit output storage, refuse a Source whose directories leave no room for the files every PDF stage creates with `SOURCE_DIRECTORY_LIMIT`, before rendering starts.
+- Keep TeX Live mirror reservations made while a mirror synchronization is collecting snapshots, instead of failing the collection.
+- Stop the compact-mode watchdog from failing every run after retention removed the record of the Image Manager's last operation.
+- End commands captured by host scripts together with the child processes they started when a timeout, output limit or cancellation applies, so a remaining child can no longer hold the capture open.
+- Retry render status checks after a dropped connection or a recognised gateway error, within the existing retry budget.
+- Record a completion time and clear the host-resource wait message when a Job is canceled before it runs, and keep one completion time for its output stages.
+- Update production dependencies, including Hono 5. The MCP server SDK now ships `@opentelemetry/api`, which stays inactive because instrumentation is not enabled.
+- Rewrite the contributor guide and add a feature proposal issue form.
+- Status pages share one status check at a time and bound how long it can take. Admin status endpoints read service state without blocking.
+- The web app and the remote MCP consent page restrict `base-uri` and `form-action` in their Content-Security-Policy. A remote MCP client whose `https` redirect URI forwards the browser on to an `http` address can no longer complete consent in Chromium-based browsers; register the final redirect URI instead.
+- An API key can issue or rotate admin keys only with admin scopes it holds itself. Render keys are unchanged.
+- Disconnecting an HTTPS public MCP gateway connection during a token refresh still revokes its downstream access, using the renewed credentials.
+- Fix security issues GHSA-v784-7h95-5xr8, GHSA-f59x-fqf4-x3vj, GHSA-mgqr-f62h-75q9 and GHSA-5v93-rwxj-9jrc.
+
 ## 1.7.6-rc.1 - 2026-12-14
 
 - Report OIDC provider outages (unreachable provider, timeouts, `5xx`, `408`, `429` and unreadable answers during discovery, token exchange or signing-key retrieval) as `503 OIDC_PROVIDER_UNAVAILABLE`, and provider misconfiguration as `500 OIDC_PROVIDER_MISCONFIGURED`, instead of a generic error or a login rejection. Each provider failure is logged with a fixed stage and category.
