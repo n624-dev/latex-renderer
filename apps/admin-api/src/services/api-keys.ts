@@ -28,6 +28,7 @@ export class AdminApiKeysService {
     if (kind === "admin" && actor.role !== "owner") {
       throw new AppError("OWNER_REQUIRED", "Only an owner can issue admin keys", 403);
     }
+    if (kind === "admin") requireHeldScopes(actor, input.scopes);
     const generated = this.deps.apiKeys.create(kind);
     const timestamp = nowIso();
     this.deps.database.transaction(() => {
@@ -106,6 +107,7 @@ export class AdminApiKeysService {
     if (kind === "admin" && actor.role !== "owner") {
       throw new AppError("OWNER_REQUIRED", "Only an owner can rotate admin keys", 403);
     }
+    if (kind === "admin") requireHeldScopes(actor, scopes);
 
     const generated = this.deps.apiKeys.create(kind);
     this.deps.database.transaction(() => {
@@ -150,6 +152,17 @@ export class AdminApiKeysService {
     });
     return { id: generated.id, prefix: generated.prefix, apiKey: generated.token, replaces: id };
   }
+}
+
+// Admin scopes issued through an API key are limited to that key's scopes, by
+// the same rule that authorizes its own requests. Browser sessions are
+// bounded by role, and render keys by the key-management scope alone.
+function requireHeldScopes(actor: AdminActor, scopes: readonly string[]): void {
+  if (actor.type !== "admin_key") return;
+  const held = actor.scopes ?? [];
+  if (held.includes("admin:*") || scopes.every((scope) => held.includes(scope)))
+    return;
+  throw new AppError("INSUFFICIENT_SCOPE", "API key lacks the required scope", 403);
 }
 
 function keyKind(scopes:readonly string[]):"render"|"admin"{

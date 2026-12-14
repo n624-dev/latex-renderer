@@ -15,6 +15,7 @@ import { RendererHttpsOAuth } from "../apps/public-mcp-gateway/src/renderer-http
 import {
   rendererRelayDownloadPath,
   rendererRelayDownloadRequestSchema,
+  rendererRelayRevokePath,
   type RendererRelayDownloadTarget,
 } from "../packages/contracts/src/renderer-relay.js";
 
@@ -119,6 +120,7 @@ function dispatchFixture(
         signal,
         operation: { method: "tools/call", name, arguments: {} },
       }),
+    revoke: () => dispatcher.revoke(authorization.id, connection.resource),
     downloads,
     issueDownload: () => {
       const url = downloads.link(authorization, downloadTarget);
@@ -379,6 +381,75 @@ describe("downstream HTTPS OAuth", () => {
       fixture.store.httpsCredentials(fixture.authorization.id, originalExpiry),
     ).toBeUndefined();
   });
+
+  it("delivers a pending revocation when local access ends during the token refresh", async () => {
+    const refresh = deferred<typeof approved>();
+    const request = vi
+      .fn<HttpsJsonClient>()
+      .mockReturnValueOnce(refresh.promise)
+      .mockResolvedValueOnce({ revoked: true });
+    using fixture = dispatchFixture(request, () => originalExpiry);
+    const revoked = fixture.revoke();
+    expect(request.mock.calls[0]?.[0].url.href).toBe(connection.tokenEndpoint);
+    expect(
+      fixture.store.disconnect(fixture.authorization.id, originalExpiry, false),
+    ).toBe(true);
+    refresh.resolve(approved);
+    await expect(revoked).resolves.toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]?.[0].url.href).toBe(
+      `${origin}${rendererRelayRevokePath}`,
+    );
+    expect(request.mock.calls[1]?.[0].bearer).toBe(approved.access_token);
+    // The renewed credentials are not stored for the ended connection.
+    expect(
+      fixture.store.httpsCredentials(fixture.authorization.id, originalExpiry),
+    ).toBeUndefined();
+    expect(
+      fixture.store.authorization(fixture.authorization.id)?.revokedAt,
+    ).toBe(originalExpiry);
+    await expect(fixture.call()).rejects.toMatchObject({
+      code: "reauthentication_required",
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { cause: "expiry", now: originalExpiry, rejected: false },
+    { cause: "a rejected token", now: 1000, rejected: true },
+  ])(
+    "sends a revocation with the result of a refresh already in flight after $cause",
+    async ({ now, rejected }) => {
+      const refresh = deferred<typeof approved>();
+      const request = vi.fn<HttpsJsonClient>();
+      if (rejected) request.mockRejectedValueOnce(new HttpsResponseError(401));
+      request
+        .mockReturnValueOnce(refresh.promise)
+        .mockResolvedValueOnce({ revoked: true });
+      using fixture = dispatchFixture(request, () => now);
+      const call = fixture.call();
+      const settled = call.catch((error: unknown) => error);
+      await vi.waitFor(() =>
+        expect(request.mock.lastCall?.[0].url.href).toBe(
+          connection.tokenEndpoint,
+        ),
+      );
+      const revoked = fixture.revoke();
+      expect(fixture.store.disconnect(fixture.authorization.id, now, true)).toBe(
+        true,
+      );
+      refresh.resolve(approved);
+      // The operation waiting for the same refresh is not served.
+      expect(await settled).toMatchObject({ code: "connection_revoked" });
+      await expect(revoked).resolves.toBeUndefined();
+      expect(request.mock.lastCall?.[0].url.href).toBe(
+        `${origin}${rendererRelayRevokePath}`,
+      );
+      expect(request.mock.lastCall?.[0].bearer).toBe(approved.access_token);
+      expect(request).toHaveBeenCalledTimes(rejected ? 3 : 2);
+      expect(fixture.store.authorization(fixture.authorization.id)).toBeUndefined();
+    },
+  );
 
   it("requires reauthentication if the renewed token also returns 401", async () => {
     const request = vi

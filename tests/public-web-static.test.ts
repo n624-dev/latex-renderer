@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { displayLocales } from "../packages/shared/src/locale.js";
 import { publicWebFontFiles } from "../apps/admin-web/src/assets/font-assets.js";
+import { createWebApp } from "../apps/admin-web/src/app.js";
 import { createPublicStaticAssets } from "../apps/admin-web/src/static-site.js";
+import { publicStaticNginx } from "../packages/server-setup-core/src/public-static-nginx.mjs";
 
 const bytes = new TextEncoder().encode("test");
 const distribution = {
@@ -113,6 +115,48 @@ describe("public web static build", () => {
     expect(assets.has("admin/index.html")).toBe(false);
     expect(assets.has("status/index.html")).toBe(false);
     expect(assets.has("admin/openapi/admin.openapi.yaml")).toBe(false);
+  });
+
+  it("sends the same content security policy however the site is served", async () => {
+    const headerFile = createPublicStaticAssets(distribution).find(
+      (asset) => asset.path === "_headers",
+    )?.content;
+    const staticPolicy = /^ {2}Content-Security-Policy: (.+)$/m.exec(
+      String(headerFile),
+    )?.[1];
+    if (!staticPolicy) throw new Error("Missing static policy");
+    const directives = (policy: string) =>
+      Object.fromEntries(
+        policy.split("; ").map((directive) => {
+          const [name = "", ...sources] = directive.split(" ");
+          return [name, [...new Set(sources)].sort()] as const;
+        }),
+      );
+    expect(directives(staticPolicy)).toMatchObject({
+      "base-uri": ["'self'"],
+      "form-action": ["'self'"],
+    });
+    expect(publicStaticNginx).toContain(
+      `add_header Content-Security-Policy "${staticPolicy}" always;`,
+    );
+
+    const app = createWebApp(distribution);
+    for (const path of ["/", "/docs/", "/status/", "/app/", "/admin/"]) {
+      const response = await app.request(path);
+      expect(response.status).toBe(200);
+      expect(
+        directives(response.headers.get("content-security-policy") ?? ""),
+      ).toMatchObject(directives(staticPolicy));
+    }
+    const editor = await app.request(
+      `/app/projects/project_${"a".repeat(32)}/edit/`,
+    );
+    expect(
+      directives(editor.headers.get("content-security-policy") ?? ""),
+    ).toMatchObject({
+      ...directives(staticPolicy),
+      "style-src": [expect.stringMatching(/^'nonce-/), "'self'"],
+    });
   });
 
   it("defines explicit cache and security headers", () => {

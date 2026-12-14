@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   existsSync,
   readFileSync,
@@ -126,24 +126,28 @@ export function httpServiceStatus(
     ),
   };
 }
-export function httpServicesSnapshot() {
-  const units = ["api", "internal-api", "admin-api", "remote-mcp", "web"].map(
-    (name) => `latex-renderer-${name}.service`,
-  );
-  if (process.platform !== "linux" || !existsSync("/run/systemd/system"))
-    return { managed: false, services: [] };
+const snapshotUnits = [
+  "api",
+  "internal-api",
+  "admin-api",
+  "remote-mcp",
+  "web",
+].map((name) => `latex-renderer-${name}.service`);
+// One read-only systemctl invocation per snapshot, rather than spawning
+// children for each backend and alias on every status-page request.
+const snapshotQuery = [
+  "show",
+  "--no-pager",
+  "--property=Id,LoadState,ActiveState,SubState,Result,UnitFileState",
+  ...HTTP_SERVICE_UNITS,
+  ...HTTP_SERVICE_UNITS.map(httpSocketUnit),
+];
+const supervised = () =>
+  process.platform === "linux" && existsSync("/run/systemd/system");
+function snapshotFrom(read) {
   try {
-    // One read-only systemctl invocation per snapshot, rather than spawning
-    // children for each backend and alias on every status-page request.
-    const output = systemctl(
-      "show",
-      "--no-pager",
-      "--property=Id,LoadState,ActiveState,SubState,Result,UnitFileState",
-      ...HTTP_SERVICE_UNITS,
-      ...HTTP_SERVICE_UNITS.map(httpSocketUnit),
-    );
     const records = new Map(
-      output
+      read()
         .trim()
         .split(/\n\s*\n/)
         .map((block) => {
@@ -156,12 +160,14 @@ export function httpServicesSnapshot() {
       if (!value) throw new Error("Incomplete HTTP service status");
       return value;
     };
-    const services = units.map((unit) => httpServiceStatus(unit, { run }));
+    const services = snapshotUnits.map((unit) =>
+      httpServiceStatus(unit, { run }),
+    );
     return { managed: services.some((value) => value.managed), services };
   } catch {
     return {
       managed: true,
-      services: units.map((service) => ({
+      services: snapshotUnits.map((service) => ({
         service,
         state: "unavailable",
         operational: false,
@@ -170,6 +176,28 @@ export function httpServicesSnapshot() {
       })),
     };
   }
+}
+export function httpServicesSnapshot() {
+  if (!supervised()) return { managed: false, services: [] };
+  return snapshotFrom(() => systemctl(...snapshotQuery));
+}
+// The same snapshot for long-running servers: the event loop keeps serving
+// other requests while systemctl runs.
+export async function readHttpServicesSnapshot() {
+  if (!supervised()) return { managed: false, services: [] };
+  const read = await new Promise((resolve) => {
+    execFile(
+      "/usr/bin/systemctl",
+      snapshotQuery,
+      { encoding: "utf8", timeout: 5000 },
+      (error, stdout) =>
+        resolve(() => {
+          if (error) throw error;
+          return stdout;
+        }),
+    );
+  });
+  return snapshotFrom(read);
 }
 function environment(path) {
   try {

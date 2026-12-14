@@ -17,18 +17,22 @@ export interface AppActor {
   id: string;
   role: "owner" | "admin" | "user";
   userId: string;
+  // Scopes of the authenticating API key; browser sessions have none.
+  scopes?: readonly string[];
 }
 
 export interface AdminActor extends AppActor {
   role: "owner" | "admin";
 }
 
+export interface HttpServices {
+  managed: boolean;
+  services: { service: string; state: string; operational: boolean }[];
+}
+
 export interface AdminDependencies extends RenderStorageLimits {
-  workerStatus?: () => WorkerHealth;
-  httpServices?: () => {
-    managed: boolean;
-    services: { service: string; state: string; operational: boolean }[];
-  };
+  workerStatus?: () => WorkerHealth | Promise<WorkerHealth>;
+  httpServices?: () => HttpServices | Promise<HttpServices>;
   database: RendererDatabase;
   apiKeys: ApiKeyService;
   browserAuth: BrowserAuthenticationService;

@@ -1,5 +1,12 @@
-import { chmodSync, mkdtempSync, rmSync, symlinkSync, linkSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  linkSync,
+} from "node:fs";
+import { ChildProcess, execFile, execFileSync } from "node:child_process";
 import http, {
   type ClientRequest,
   type IncomingMessage,
@@ -15,6 +22,7 @@ import {
   type WorkerHealth,
   writeWorkerHealth,
 } from "../deploy/scripts/worker-health.mjs";
+import { readHttpServicesSnapshot } from "../deploy/scripts/http-services.mjs";
 import { createStatusProbe } from "../apps/admin-web/src/status-probe.js";
 import type { ClientDistribution } from "../apps/admin-web/src/client-distribution.js";
 
@@ -32,6 +40,19 @@ vi.mock("node:http", async (importOriginal) => ({
   request: requestPassiveHealth,
 }));
 vi.mock(import("node:child_process"), { spy: true });
+
+// Answers the next asynchronous unit query with fixed systemctl output.
+function answerUnitQuery(output: string) {
+  vi.mocked(execFile).mockImplementationOnce((...args: unknown[]) => {
+    const done = args.at(-1) as (
+      error: Error | null,
+      stdout: string,
+      stderr: string,
+    ) => void;
+    queueMicrotask(() => done(null, output, ""));
+    return new ChildProcess();
+  });
+}
 
 it.skipIf(process.platform === "win32")(
   "keeps passive worker health bounded, fresh and bound to the running PID",
@@ -129,7 +150,8 @@ it.skipIf(process.platform === "win32").each([
         }),
       );
     });
-    vi.mocked(execFileSync).mockImplementationOnce(() =>
+    vi.mocked(execFileSync).mockClear();
+    answerUnitQuery(
       localFailed
         ? `Id=latex-renderer-worker.service
 LoadState=loaded
@@ -149,10 +171,123 @@ Id=latex-renderer-worker.socket`
         state: worker,
         ...(reason && { reason }),
       });
+      // The unit query runs as an asynchronous child process.
+      expect(execFileSync).not.toHaveBeenCalled();
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(directory, { recursive: true, force: true });
     }
+  },
+);
+
+it.skipIf(process.platform === "win32").each([
+  { reply: "larger than the size limit" },
+  { reply: "cut short" },
+] as const)(
+  "falls back to local Worker health when the passive reply is $reply",
+  async ({ reply }) => {
+    const directory = mkdtempSync(join(tmpdir(), "passive-health-"));
+    const socketPath = join(directory, "status.sock");
+    const server = http.createServer((_request, response) => {
+      response.writeHead(200);
+      if (reply === "cut short") {
+        response.write('{"rendering":');
+        setImmediate(() => response.socket?.destroy());
+      } else response.end(JSON.stringify({ padding: "x".repeat(70_000) }));
+    });
+    answerUnitQuery("");
+    requestPassiveHealth.mockImplementationOnce((options, callback) =>
+      http.request({ ...options, socketPath }, callback),
+    );
+    try {
+      await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+      expect(await readPassiveWorkerHealth()).toEqual({
+        operational: false,
+        state: "unavailable",
+      });
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+  5_000,
+);
+
+it.skipIf(process.platform === "win32")(
+  "falls back to local Worker health when the passive reply is not complete within four seconds",
+  async () => {
+    const directory = mkdtempSync(join(tmpdir(), "passive-health-"));
+    const socketPath = join(directory, "status.sock");
+    let drip: ReturnType<typeof setInterval> | undefined;
+    let started = () => {};
+    const dripping = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const server = http.createServer((_request, response) => {
+      response.writeHead(200);
+      // Each byte arrives well inside the idle timeout.
+      drip = setInterval(() => response.write(" "), 20);
+      started();
+    });
+    answerUnitQuery("");
+    requestPassiveHealth.mockImplementationOnce((options, callback) =>
+      http.request({ ...options, socketPath }, callback),
+    );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+      let settled = false;
+      const health = readPassiveWorkerHealth().then((value) => {
+        settled = true;
+        return value;
+      });
+      await dripping;
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await health).toEqual({
+        operational: false,
+        state: "unavailable",
+      });
+    } finally {
+      vi.useRealTimers();
+      clearInterval(drip);
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+  5_000,
+);
+
+it.skipIf(process.platform !== "linux" || !existsSync("/run/systemd/system"))(
+  "reads the HTTP service snapshot with an asynchronous unit query",
+  async () => {
+    const names = [
+      "api",
+      "web",
+      "admin-web",
+      "admin-api",
+      "internal-api",
+      "remote-mcp",
+      "standalone-gateway",
+    ];
+    vi.mocked(execFileSync).mockClear();
+    answerUnitQuery(
+      names
+        .flatMap((name) => [
+          `Id=latex-renderer-${name}.service\nLoadState=loaded\nActiveState=inactive\nResult=success`,
+          `Id=latex-renderer-${name}.socket\nLoadState=loaded\nActiveState=active\nSubState=listening`,
+        ])
+        .join("\n\n"),
+    );
+    const snapshot = await readHttpServicesSnapshot();
+    expect(snapshot.managed).toBe(true);
+    expect(snapshot.services.map((entry) => entry.state)).toEqual(
+      Array.from({ length: 5 }, () => "idle"),
+    );
+    expect(execFileSync).not.toHaveBeenCalled();
   },
 );
 

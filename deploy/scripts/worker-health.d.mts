@@ -27,3 +27,8 @@ export function readWorkerHealth(options?: {
   databasePath?: string | undefined;
   run?: (...args: string[]) => string;
 }): WorkerHealth;
+export function readWorkerHealthAsync(options?: {
+  path?: string;
+  now?: number;
+  databasePath?: string | undefined;
+}): Promise<WorkerHealth>;

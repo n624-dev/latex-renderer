@@ -7,6 +7,8 @@ import { createBrowserConsent } from "../apps/public-mcp-gateway/src/browser-con
 import type { NewAuthorization } from "../apps/public-mcp-gateway/src/connections.js";
 import { GatewayAgentPairing } from "../apps/public-mcp-gateway/src/agent-pairing.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
+import { createHttpsDispatch } from "../apps/public-mcp-gateway/src/https-dispatch.js";
+import type { HttpsJsonClient } from "../apps/public-mcp-gateway/src/https-json.js";
 import {
   dcrClientRetentionMs,
   expiredConnectionRetentionMs,
@@ -112,6 +114,93 @@ describe("public MCP connection storage", () => {
       transportId: transport.id,
     });
     expect(reconnected.id).not.toBe(approved.id);
+  });
+
+  it("revokes downstream access when a disconnect overlaps a token refresh", async () => {
+    const { store, input } = fixture();
+    const key = Buffer.alloc(32, 6);
+    const keys = new HttpsCredentialKeys("test", new Map([["test", key]]));
+    const now = 50;
+    const authorization = store.createAuthorization(input, 0, (id) =>
+      keys.seal(id, {
+        clientId: "mcp_client_local",
+        accessToken: "expired-access",
+        refreshToken: "fixture-refresh",
+        scopes: ["mcp:read"],
+        expiresAt: now,
+      }),
+    );
+    let finishRefresh: (reply: object) => void = () => {};
+    const request = vi
+      .fn<HttpsJsonClient>()
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishRefresh = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({ revoked: true });
+    const https = createHttpsDispatch({
+      store,
+      keys,
+      request,
+      maxResponseBytes: 8192,
+      timeoutMs: 1000,
+      clock: () => now,
+    });
+    const origin = "https://gateway.example.com";
+    const references = new RelayReferences(key);
+    const { handle } = createBrowserConsent({
+      tokens: new GatewayOAuthTokens(origin, store.oauth, key, 300_000, () => now),
+      store,
+      references,
+      revokeHttps: (id, mcpUrl) => https.revoke(id, mcpUrl),
+      pairing: new GatewayAgentPairing(store.agentPairing, key, {
+        perTransport: 2,
+        perInstance: 2,
+        total: 5,
+      }),
+      keys,
+      capacity: 5,
+      timeoutMs: 1000,
+      maxMetadataBytes: 8192,
+      agentOnline: () => false,
+      deliverAgentRevocations: () => Promise.resolve(),
+    });
+    const response = handle(
+      new Request(`${origin}/oauth/connection`, {
+        method: "POST",
+        headers: {
+          Origin: origin,
+          Cookie: `relay_manage_${authorization.id}=${references.seal(authorization, "manage-connection", authorization.id)}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ id: authorization.id, action: "disconnect" }),
+      }),
+    );
+    // Local access ends at once, while the refresh is still in flight.
+    await vi.waitFor(() =>
+      expect(store.authorization(authorization.id)?.revokedAt).toBe(now),
+    );
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]?.[0].url.href).toBe(
+      "https://a.example.com/oauth/token",
+    );
+    finishRefresh({
+      token_type: "Bearer",
+      access_token: "renewed-access",
+      refresh_token: "renewed-refresh",
+      scope: "mcp:read",
+      expires_in: 600,
+    });
+    const page = await (await response)?.text();
+    expect(page).toContain("Disconnected");
+    expect(page).not.toContain("Disconnected at the gateway");
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]?.[0].url.href).toBe(
+      "https://a.example.com/mcp/relay/revoke",
+    );
+    expect(request.mock.calls[1]?.[0].bearer).toBe("renewed-access");
+    expect(store.httpsCredentials(authorization.id, now)).toBeUndefined();
   });
 
   it("manages expired connections only with their own proof during the retention window", async () => {

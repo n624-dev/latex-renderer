@@ -73,64 +73,76 @@ export function createHttpsDispatch(options: {
   const clock = options.clock ?? Date.now;
   const monotonicClock = options.monotonicClock ?? (() => performance.now());
   type CredentialSnapshot = { credentials: HttpsCredentials; generation: number };
-  const refreshes = new Map<string, Promise<CredentialSnapshot>>();
+  // The store declines renewed credentials once the connection has ended.
+  // They never serve operations, and are kept in memory only so that a
+  // pending revocation can still be delivered to the Renderer.
+  type RefreshOutcome = CredentialSnapshot & { stored: boolean };
+  const refreshes = new Map<string, Promise<RefreshOutcome>>();
 
   async function credentialsFor(
     id: string,
     connection: RendererHttpsConnection,
     localGrantId?: string,
     rejectedAccessToken?: string,
+    revoking = false,
   ): Promise<CredentialSnapshot> {
     const stored = options.store.httpsCredentials(id, clock(), localGrantId);
     if (!stored) throw new DispatchFailure("reauthentication_required");
     const credentials = options.keys.open(id, stored.envelope);
+    const refreshKey = `${id}:${stored.generation}`;
+    let refreshed = refreshes.get(refreshKey);
+    // A revocation follows a refresh already in flight, so that it is sent
+    // with the tokens the Renderer currently accepts.
     if (
       credentials.expiresAt > clock() &&
-      credentials.accessToken !== rejectedAccessToken
+      credentials.accessToken !== rejectedAccessToken &&
+      !(revoking && refreshed)
     )
       return { credentials, generation: stored.generation };
-    const refreshKey = `${id}:${stored.generation}`;
-    const previous = refreshes.get(refreshKey);
-    if (previous) return previous;
-    const refreshed = (async () => {
-      try {
-        if (credentials.refreshToken === null)
-          throw new DispatchFailure("reauthentication_required");
-        const client = new RendererHttpsOAuth(
-          connection,
-          options.maxResponseBytes,
-          request,
-          clock,
-        );
-        const renewed = await client.refresh(
-          credentials,
-          AbortSignal.timeout(options.timeoutMs),
-        );
-        if (
-          !options.store.replaceHttpsCredentials(
-            id,
-            options.keys.seal(id, renewed),
-            stored.generation,
-            clock(),
-          )
-        )
-          throw new DispatchFailure("connection_revoked");
-        return { credentials: renewed, generation: stored.generation + 1 };
-      } catch (error) {
-        if (
-          (error instanceof HttpsResponseError &&
-            error.oauthError !== undefined) ||
-          (error instanceof DispatchFailure &&
-            error.code === "reauthentication_required")
-        ) {
-          options.store.requireReauthentication(id, stored.generation);
-          throw new DispatchFailure("reauthentication_required");
+    if (!refreshed) {
+      refreshed = (async () => {
+        try {
+          if (credentials.refreshToken === null)
+            throw new DispatchFailure("reauthentication_required");
+          const client = new RendererHttpsOAuth(
+            connection,
+            options.maxResponseBytes,
+            request,
+            clock,
+          );
+          const renewed = await client.refresh(
+            credentials,
+            AbortSignal.timeout(options.timeoutMs),
+          );
+          return {
+            credentials: renewed,
+            generation: stored.generation + 1,
+            stored: options.store.replaceHttpsCredentials(
+              id,
+              options.keys.seal(id, renewed),
+              stored.generation,
+              clock(),
+            ),
+          };
+        } catch (error) {
+          if (
+            (error instanceof HttpsResponseError &&
+              error.oauthError !== undefined) ||
+            (error instanceof DispatchFailure &&
+              error.code === "reauthentication_required")
+          ) {
+            options.store.requireReauthentication(id, stored.generation);
+            throw new DispatchFailure("reauthentication_required");
+          }
+          throw error;
         }
-        throw error;
-      }
-    })().finally(() => refreshes.delete(refreshKey));
-    refreshes.set(refreshKey, refreshed);
-    return refreshed;
+      })().finally(() => refreshes.delete(refreshKey));
+      refreshes.set(refreshKey, refreshed);
+    }
+    const outcome = await refreshed;
+    if (!outcome.stored && !revoking)
+      throw new DispatchFailure("connection_revoked");
+    return outcome;
   }
 
   async function retryReadAfterUnauthorized(
@@ -308,9 +320,17 @@ export function createHttpsDispatch(options: {
         return retryReadAfterUnauthorized(authorizationId, connection, input.grant, credentials.accessToken, call, true, requestSignal);
       }
     },
+    // Reads the stored credentials before its first await. A caller that ends
+    // local access right after starting this call does not interrupt delivery.
     async revoke(authorizationId: string, mcpUrl: string) {
       const connection = connectionFor(mcpUrl);
-      const { credentials } = await credentialsFor(authorizationId, connection);
+      const { credentials } = await credentialsFor(
+        authorizationId,
+        connection,
+        undefined,
+        undefined,
+        true,
+      );
       await request({
         url: new URL(rendererRelayRevokePath, connection.issuer),
         trustedOrigin: connection.issuer,

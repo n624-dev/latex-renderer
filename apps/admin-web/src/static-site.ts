@@ -3,6 +3,7 @@ import { readBrowserAsset } from "./browser-assets.js";
 import { styles } from "./assets/styles.js";
 import { publicWebFontFiles } from "./assets/font-assets.js";
 import type { ClientDistribution } from "./client-distribution.js";
+import { staticContentSecurityPolicy } from "./content-security-policy.js";
 import {
   localizedDocumentation,
   publicDocumentationPages,
@@ -19,7 +20,7 @@ export interface StaticAsset {
 function headers(archiveName: string, mcpbName?: string): string {
   return `/*
   Cache-Control: public, max-age=0, must-revalidate, no-transform
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy: ${staticContentSecurityPolicy}
   Permissions-Policy: camera=(), geolocation=(), microphone=()
   Referrer-Policy: no-referrer
   X-LaTeX-Renderer-Serving: workers-static

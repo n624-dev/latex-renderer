@@ -539,6 +539,35 @@ describe("admin API cleanup", () => {
     },
   );
 
+  it("awaits asynchronous Worker and HTTP service readers in admin status and rendering health", async () => {
+    const services = {
+      managed: true,
+      services: [
+        {
+          service: "latex-renderer-api.service",
+          state: "idle",
+          operational: true,
+        },
+      ],
+    };
+    const { app } = adminApp(
+      undefined,
+      () => Promise.resolve({ operational: true, state: "idle" }),
+      () => Promise.resolve(services),
+    );
+    const status = await app.request("/admin/api/v1/system/status", {
+      headers: { "Cf-Access-Jwt-Assertion": "test" },
+    });
+    expect(status.status).toBe(200);
+    expect(await status.json()).toMatchObject({
+      rendering: { operational: true, state: "idle" },
+      httpServices: services,
+    });
+    const health = await app.request("/health/rendering");
+    expect(health.status).toBe(200);
+    await expect(health.json()).resolves.toEqual({ operational: true });
+  });
+
   it("reports live per-kind queue depth and wait in Worker and Admin status", async () => {
     const directory = mkdtempSync(join(tmpdir(), "worker-queues-"));
     const healthFile = join(directory, "state.json");
@@ -810,6 +839,118 @@ describe("public and administrative Web", () => {
     ]);
   });
 
+  it("serves concurrent and repeated status requests from one shared probe", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response(null))),
+    );
+    const unmanaged = { managed: false, services: [] };
+    let finish = () => {};
+    const services = vi.fn(
+      () =>
+        new Promise<typeof unmanaged>((resolve) => {
+          finish = () => resolve(unmanaged);
+        }),
+    );
+    const app = createWebApp(
+      distribution,
+      createStatusProbe(
+        {
+          clientDistRoot: "/unused",
+          publicOrigin: "https://latex.example.com",
+          port: 3101,
+          renderingHealthUrl: "http://127.0.0.1:3102/health/rendering",
+          statusProbeTimeoutMs: 100,
+        },
+        distribution,
+        { services },
+      ),
+    );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const concurrent = ["/status/", "/status/"].map(async (path) =>
+        app.request(path),
+      );
+      await Promise.resolve();
+      finish();
+      for (const response of await Promise.all(concurrent))
+        expect(response.status).toBe(200);
+      expect((await app.request("/status/")).status).toBe(200);
+      expect(services).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(Date.now() + 4_999);
+      await app.request("/status/");
+      expect(services).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(Date.now() + 1);
+      const refreshed = app.request("/status/");
+      await Promise.resolve();
+      finish();
+      expect((await refreshed).status).toBe(200);
+      expect(services).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports a status probe that does not settle as unavailable and probes again later", async () => {
+    const services = vi.fn(() => new Promise<never>(() => {}));
+    const app = createWebApp(
+      distribution,
+      createStatusProbe(
+        {
+          clientDistRoot: "/unused",
+          publicOrigin: "https://latex.example.com",
+          port: 3101,
+          renderingHealthUrl: "http://127.0.0.1:3102/health/rendering",
+          statusProbeTimeoutMs: 100,
+        },
+        distribution,
+        { services },
+      ),
+    );
+    const deadlineMs = 12_100;
+    const unavailable = async () =>
+      (
+        await createWebApp(distribution, () =>
+          Promise.resolve({
+            api: false,
+            rendering: false,
+            downloads: false,
+            checkedAt: new Date().toISOString(),
+          }),
+        ).request("/status/")
+      ).text();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const first = ["/status/", "/status/"].map(async (path) =>
+        app.request(path),
+      );
+      await vi.advanceTimersByTimeAsync(deadlineMs);
+      const expected = await unavailable();
+      for (const response of await Promise.all(first)) {
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe(expected);
+      }
+      expect(await (await app.request("/status/")).text()).toBe(expected);
+      expect(services).toHaveBeenCalledTimes(1);
+
+      // After the reuse period a new probe starts.
+      vi.setSystemTime(Date.now() + 5_000);
+      const second = Promise.resolve(app.request("/status/"));
+      expect(services).toHaveBeenCalledTimes(2);
+      // An entry still in flight past the deadline no longer holds later
+      // requests, even before its own deadline timer has run.
+      vi.setSystemTime(Date.now() + deadlineMs);
+      const third = Promise.resolve(app.request("/status/"));
+      expect(services).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(deadlineMs);
+      expect((await second).status).toBe(200);
+      expect(await (await third).text()).toBe(await unavailable());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows user-focused public content and expanded API documentation", async () => {
     const app = createWebApp(distribution);
     const headers = { "Accept-Language": "ja" };
@@ -939,6 +1080,7 @@ describe("public and administrative Web", () => {
 function adminApp(
   storageRoot = "/nonexistent",
   workerStatus?: AdminDependencies["workerStatus"],
+  httpServices?: AdminDependencies["httpServices"],
 ) {
   const database = new RendererDatabase(":memory:");
   databases.push(database);
@@ -991,6 +1133,7 @@ function adminApp(
   const app = createAdminApp({
     database,
     ...(workerStatus && { workerStatus }),
+    ...(httpServices && { httpServices }),
     apiKeys,
     renderTickets: { tickets, rendererPublicUrl: "https://latex.example.com" },
     browserAuth: legacyTestBrowserAuth(database, access),

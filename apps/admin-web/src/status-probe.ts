@@ -1,6 +1,6 @@
 import {
-  httpServicesSnapshot,
-  type HttpServiceState,
+  readHttpServicesSnapshot,
+  type HttpServicesSnapshot,
 } from "../../../deploy/scripts/http-services.mjs";
 import {
   readPassiveWorkerHealth,
@@ -19,16 +19,64 @@ export interface StatusSnapshot {
 }
 export type StatusProbe = () => Promise<StatusSnapshot>;
 interface ProbeDependencies {
-  services?: () => { managed: boolean; services: HttpServiceState[] };
+  services?: () => HttpServicesSnapshot | Promise<HttpServicesSnapshot>;
   worker?: () => WorkerHealth | Promise<WorkerHealth>;
+}
+// Every visitor sees the same snapshot for this long after a probe settles.
+const statusSnapshotTtlMs = 5_000;
+// The unit query (5 s) and the passive worker read (3 s + 4 s) carry their own
+// limits; HTTP health checks add the configured probe timeout.
+const statusProbeFixedLimitsMs = 12_000;
+// Concurrent requests share the probe in flight instead of starting their own.
+// A probe that has not settled within deadlineMs is reported as unavailable,
+// and a later request starts a new one.
+function shareStatusProbe(probe: StatusProbe, deadlineMs: number): StatusProbe {
+  let latest: Promise<StatusSnapshot> | undefined,
+    startedAt = 0,
+    settledAt: number | undefined;
+  return () => {
+    const now = Date.now(),
+      age = now - (settledAt ?? startedAt),
+      limit =
+        settledAt === undefined ? deadlineMs : statusSnapshotTtlMs;
+    if (latest && age >= 0 && age < limit) return latest;
+    const current = withDeadline(probe(), deadlineMs);
+    const settle = () => {
+      if (latest === current) settledAt = Date.now();
+    };
+    latest = current;
+    startedAt = now;
+    settledAt = undefined;
+    current.then(settle, settle);
+    return current;
+  };
+}
+function withDeadline(
+  snapshot: Promise<StatusSnapshot>,
+  deadlineMs: number,
+): Promise<StatusSnapshot> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      resolve({
+        api: false,
+        rendering: false,
+        downloads: false,
+        checkedAt: new Date().toISOString(),
+      });
+    }, deadlineMs);
+    timer.unref();
+    snapshot.then(resolve, reject).finally(() => {
+      clearTimeout(timer);
+    });
+  });
 }
 export function createStatusProbe(
   config: WebConfig,
   distribution: ClientDistribution,
   dependencies: ProbeDependencies = {},
 ): StatusProbe {
-  return async () => {
-    const snapshot = (dependencies.services ?? httpServicesSnapshot)();
+  return shareStatusProbe(async () => {
+    const snapshot = await (dependencies.services ?? readHttpServicesSnapshot)();
     const downloads =
       distribution.archive.byteLength > 0 &&
       distribution.manifest.byteLength > 0 &&
@@ -69,7 +117,7 @@ export function createStatusProbe(
       healthy(config.renderingHealthUrl, config.statusProbeTimeoutMs),
     ]);
     return { api, rendering, downloads, checkedAt: new Date().toISOString() };
-  };
+  }, statusProbeFixedLimitsMs + config.statusProbeTimeoutMs);
 }
 async function healthy(url: string, timeoutMs: number): Promise<boolean> {
   try {

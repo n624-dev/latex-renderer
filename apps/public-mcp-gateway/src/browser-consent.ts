@@ -607,6 +607,8 @@ export function createBrowserConsent(options: {
     if (action === "forget" && active)
       return page("disconnectFirst", "", 409);
     const transport = options.store.transport(authorization.transportId);
+    // Start downstream revocation first: it takes the credentials it needs
+    // before local access ends, and its delivery continues afterwards.
     const notify =
       transport?.endpoint.kind === "https" && active
         ? options.revokeHttps(authorization.id, transport.endpoint.mcpUrl)

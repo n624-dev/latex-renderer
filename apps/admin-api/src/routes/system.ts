@@ -39,7 +39,7 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
   r.get("/status", async (c) => {
     await requireActor(deps, c, "admin:system:read");
     return c.json({
-      ...service.status(),
+      ...(await service.status()),
       reverseProxyWarning: await service.reverseProxyStatus(),
     });
   });

@@ -34,6 +34,7 @@ export async function requireActor(
       id: key.apiKeyId,
       role: owner.role,
       userId: key.userId,
+      scopes: key.scopes,
     };
   }
 

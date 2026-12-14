@@ -1312,6 +1312,91 @@ describe("Remote MCP HTTP server", () => {
       `${ORIGIN}/app/jobs/${id}/`,
     );
   });
+  it.skipIf(process.platform !== "linux").each([
+    ["http://127.0.0.1:49152/callback", " http://127.0.0.1:49152"],
+    ["http://localhost:8123/callback", " http://localhost:8123"],
+    ["http://[::1]:49152/callback", " http:"],
+    ["https://client.example/callback", ""],
+  ])(
+    "sends a consent page policy that permits the redirect to %s",
+    async (redirectUri, loopbackSource) => {
+      const fixture = await createFixture(undefined, true),
+        registered = await fixture.app.request("/oauth/register", {
+          method: "POST",
+          headers: {
+            Host: "latex.example.com",
+            Origin: "https://client.example",
+            "X-Latex-Renderer-Client-IP": "192.0.2.12",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            client_name: "Consent policy fixture",
+            redirect_uris: [redirectUri],
+            token_endpoint_auth_method: "none",
+          }),
+        }),
+        client = (await registered.json()) as { client_id: string },
+        query = new URLSearchParams({
+          response_type: "code",
+          client_id: client.client_id,
+          redirect_uri: redirectUri,
+          scope: "mcp:read",
+          resource: RESOURCE,
+          code_challenge: createHash("sha256")
+            .update("v".repeat(64))
+            .digest("base64url"),
+          code_challenge_method: "S256",
+          state: "opaque-state",
+        }),
+        consent = await fixture.app.request(`/oauth/authorize?${query}`, {
+          headers: {
+            Host: "latex.example.com",
+            "Cf-Access-Jwt-Assertion": "access-jwt",
+          },
+        });
+      expect(registered.status).toBe(201);
+      expect(consent.status).toBe(200);
+      expect(consent.headers.get("Content-Security-Policy")).toBe(
+        `default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'self' https:${loopbackSource}; frame-ancestors 'none'`,
+      );
+      // The page loads only its same-origin stylesheet and posts to itself.
+      const html = await consent.text();
+      expect(html).toContain('<link rel="stylesheet" href="/assets/styles.css">');
+      expect(html).toContain('method="post" action="/oauth/authorize"');
+      expect(html).not.toMatch(/<script|<style|<img|<base|style="/);
+
+      const setCookie = consent.headers.get("Set-Cookie") as string,
+        csrf = /oauth_csrf_([A-Za-z0-9_-]{32})=/.exec(setCookie)?.[1] as string,
+        browserSession = /test_browser_session=([^;]+)/.exec(
+          setCookie,
+        )?.[1] as string;
+      for (const decision of ["deny", "approve"]) {
+        const form = new URLSearchParams(query);
+        form.set("csrf", csrf);
+        form.set("decision", decision);
+        const decided = await fixture.app.request("/oauth/authorize", {
+          method: "POST",
+          headers: {
+            Host: "latex.example.com",
+            Cookie: `test_browser_session=${browserSession}; oauth_csrf_${csrf}=${csrf}`,
+            Origin: ORIGIN,
+            "Cf-Access-Jwt-Assertion": "access-jwt",
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: form.toString(),
+        });
+        expect(decided.status).toBe(303);
+        // The redirect after submission is covered by a form-action source.
+        const target = new URL(decided.headers.get("Location") as string);
+        expect(target.href.startsWith(redirectUri)).toBe(true);
+        expect(
+          target.protocol === "https:" ||
+            loopbackSource === " http:" ||
+            loopbackSource === ` ${target.origin}`,
+        ).toBe(true);
+      }
+    },
+  );
   it
     .skipIf(process.platform !== "linux")
     .each([

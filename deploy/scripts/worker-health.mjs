@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { workerHasDemand } from "./worker-demand.mjs";
 import { request } from "node:http";
@@ -21,6 +21,13 @@ import { request } from "node:http";
 const workerModes = new Set(["running", "paused", "draining"]);
 const workerService = "latex-renderer-worker.service";
 const workerSocket = "latex-renderer-worker.socket";
+const workerUnitQuery = [
+  "show",
+  "--no-pager",
+  "--property=Id,LoadState,ActiveState,SubState,Result,MainPID",
+  workerService,
+  workerSocket,
+];
 
 export function isWorkerHeartbeatFresh(at, now = Date.now()) {
   if (typeof at !== "string") return false;
@@ -77,15 +84,44 @@ export function readWorkerOutputState(path = "/run/latex-renderer-worker-health/
   }
 }
 
+// readWorkerHealth for long-running servers: the event loop keeps serving
+// other requests while systemctl runs.
+export async function readWorkerHealthAsync(options = {}) {
+  const run = await new Promise((resolve) => {
+    execFile(
+      "/usr/bin/systemctl",
+      workerUnitQuery,
+      { encoding: "utf8", timeout: 3000, maxBuffer: 16_384 },
+      (error, stdout) =>
+        resolve(() => {
+          if (error) throw error;
+          return stdout;
+        }),
+    );
+  });
+  return readWorkerHealth({ ...options, run });
+}
+
 export async function readPassiveWorkerHealth() {
-  const current = readWorkerHealth();
+  const current = await readWorkerHealthAsync();
   if (
     current.state !== "unavailable" ||
     current.reason === "output_unavailable"
   )
     return current;
   return new Promise((resolve) => {
-    const fallback = () => resolve(current);
+    const settle = (health) => {
+      globalThis.clearTimeout(limit);
+      resolve(health);
+    };
+    const fallback = () => settle(current);
+    // The idle timeout below restarts with every byte received, so the whole
+    // exchange also has one fixed limit.
+    const limit = globalThis.setTimeout(() => {
+      call.destroy();
+      fallback();
+    }, 4000);
+    limit.unref();
     const call = request(
       {
         socketPath: "/run/latex-renderer-status/status.sock",
@@ -99,6 +135,9 @@ export async function readPassiveWorkerHealth() {
           if (text.length > 4096) response.destroy();
         });
         response.once("error", fallback);
+        // A response that is cut short or exceeds the size limit closes
+        // without "end"; resolving twice is harmless after a complete reply.
+        response.once("close", fallback);
         response.once("end", () => {
           try {
             const value = JSON.parse(text);
@@ -128,7 +167,7 @@ export async function readPassiveWorkerHealth() {
                 : current.reason;
               if (reason !== undefined) health.reason = reason;
             }
-            resolve(health);
+            settle(health);
           } catch {
             fallback();
           }
@@ -184,13 +223,7 @@ export function readWorkerHealth({
 } = {}) {
   const unavailable = { operational: false, state: "unavailable" };
   try {
-    const output = run(
-      "show",
-      "--no-pager",
-      "--property=Id,LoadState,ActiveState,SubState,Result,MainPID",
-      workerService,
-      workerSocket,
-    );
+    const output = run(...workerUnitQuery);
     const units = new Map(
       output
         .trim()

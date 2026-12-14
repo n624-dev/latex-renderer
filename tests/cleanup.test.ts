@@ -1809,13 +1809,13 @@ describe("scheduled cleanup", () => {
           writeEnabled: true,
           artifactRetentionHours: 46,
         } as never);
-        expect(service.status().cleanupBacklog).toEqual({
+        expect((await service.status()).cleanupBacklog).toEqual({
           count: 3,
           oldestPendingSeconds: 7200,
         });
 
         setRetry.run(atHours(-3), retry);
-        expect(service.status().cleanupBacklog).toEqual({
+        expect((await service.status()).cleanupBacklog).toEqual({
           count: 4,
           oldestPendingSeconds: 10800,
         });

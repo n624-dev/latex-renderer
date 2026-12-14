@@ -73,8 +73,8 @@ export class AdminSystemService {
         : () => Promise.resolve(null);
   }
 
-  status() {
-    const rendering = this.renderingHealth();
+  async status() {
+    const rendering = await this.renderingHealth();
     const heartbeat = this.deps.database.settings.value<{ at?: string; stopping?: boolean; output?: RendererOutputState } | null>("worker_heartbeat", null);
     const output = isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true
       ? heartbeat?.output : undefined;
@@ -94,7 +94,7 @@ export class AdminSystemService {
       cleanupBacklog: this.deps.database.cleanupBacklog(
         this.deps.artifactRetentionHours,
       ),
-      httpServices: this.deps.httpServices?.() ?? {
+      httpServices: (await this.deps.httpServices?.()) ?? {
         managed: false,
         services: [],
       },
@@ -124,7 +124,7 @@ export class AdminSystemService {
       minRevocationSeconds: ticketRevocationMinimumSeconds,
     };
   }
-  renderingHealth() {
+  async renderingHealth() {
     const heartbeat = this.deps.database.settings.value<{
         workerId: string;
         at: string;
@@ -137,7 +137,7 @@ export class AdminSystemService {
       ),
       fresh =
         isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true;
-    const status = this.deps.workerStatus?.();
+    const status = await this.deps.workerStatus?.();
     const outputUnavailable =
       !status &&
       mode === "running" &&

@@ -7,13 +7,13 @@ import { createControls } from "../apps/admin-web/src/browser/admin/controls.js"
 import { createDashboard } from "../apps/admin-web/src/browser/admin/dashboard.js";
 import { createSystem } from "../apps/admin-web/src/browser/admin/system.js";
 
-it("includes the tmpfs caution in the Admin output status", () => {
+it("includes the tmpfs caution in the Admin output status", async () => {
   const database = new RendererDatabase(":memory:");
   vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
   try {
     database.migrate();
     const service = new AdminSystemService({ database, writeEnabled: true } as never);
-    const { output } = service.status().rendering;
+    const { output } = (await service.status()).rendering;
     expect(output).toMatchObject({
       backend: "tmpfs", effectiveMode: "tmpfs", enforced: false,
       lastVerification: { result: "pending" },
@@ -25,7 +25,7 @@ it("includes the tmpfs caution in the Admin output status", () => {
   }
 });
 
-it("only shows full protection for a fresh verification from a running Worker", () => {
+it("only shows full protection for a fresh verification from a running Worker", async () => {
   const database = new RendererDatabase(":memory:");
   vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
   try {
@@ -43,7 +43,9 @@ it("only shows full protection for a fresh verification from a running Worker", 
           lastVerification: { source: "worker", result: "verified", at },
         },
       }, "test", at);
-      expect(service.status().rendering.output.protection).toBe(protection);
+      expect((await service.status()).rendering.output.protection).toBe(
+        protection,
+      );
     }
   } finally {
     vi.unstubAllEnvs();
@@ -51,7 +53,7 @@ it("only shows full protection for a fresh verification from a running Worker", 
   }
 });
 
-it("reports unavailable output from a fresh database heartbeat", () => {
+it("reports unavailable output from a fresh database heartbeat", async () => {
   const database = new RendererDatabase(":memory:");
   try {
     database.migrate();
@@ -60,7 +62,7 @@ it("reports unavailable output from a fresh database heartbeat", () => {
       workerId: "test", at, output: { backend: "unavailable" },
     }, "test", at);
     const service = new AdminSystemService({ database, writeEnabled: true } as never);
-    expect(service.renderingHealth()).toMatchObject({
+    expect(await service.renderingHealth()).toMatchObject({
       operational: false, state: "unavailable", reason: "output_unavailable", fresh: true,
     });
   } finally {
@@ -70,7 +72,7 @@ it("reports unavailable output from a fresh database heartbeat", () => {
 
 it(
   "reports a future database heartbeat as unavailable without a host status reader",
-  () => {
+  async () => {
     const database = new RendererDatabase(":memory:");
     try {
       database.migrate();
@@ -85,7 +87,7 @@ it(
         database,
         writeEnabled: true,
       } as never);
-      expect(service.status().rendering).toMatchObject({
+      expect((await service.status()).rendering).toMatchObject({
         operational: false,
         state: "unavailable",
         fresh: false,
@@ -103,7 +105,7 @@ it.each([
   { offset: 60_000, fresh: false, state: "unavailable" },
 ])(
   "reports a database heartbeat $offset ms ahead as $state without a host status reader",
-  ({ offset, fresh, state }) => {
+  async ({ offset, fresh, state }) => {
     const database = new RendererDatabase(":memory:");
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
     try {
@@ -119,7 +121,7 @@ it.each([
         database,
         writeEnabled: true,
       } as never);
-      expect(service.status().rendering).toMatchObject({
+      expect((await service.status()).rendering).toMatchObject({
         operational: fresh,
         state,
         fresh,
@@ -227,8 +229,8 @@ describe("admin system status and dashboard contract", () => {
                 }),
         } as never);
         const status = JSON.parse(
-          JSON.stringify(service.status()),
-        ) as ReturnType<AdminSystemService["status"]>;
+          JSON.stringify(await service.status()),
+        ) as Awaited<ReturnType<AdminSystemService["status"]>>;
         expect(status.maintenance).toBe(maintenance ?? "normal");
         expect(status.worker).toBe(worker ?? "running");
         expect(status.worker).toBe(status.rendering.mode);

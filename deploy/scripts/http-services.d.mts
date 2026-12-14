@@ -8,10 +8,12 @@ export interface HttpServiceState {
   active: boolean;
   managed: boolean;
 }
-export function httpServicesSnapshot(): {
+export interface HttpServicesSnapshot {
   managed: boolean;
   services: HttpServiceState[];
-};
+}
+export function httpServicesSnapshot(): HttpServicesSnapshot;
+export function readHttpServicesSnapshot(): Promise<HttpServicesSnapshot>;
 export function httpServiceStatus(
   unit: string,
   options?: { run?: (...args: string[]) => string; aliases?: boolean },

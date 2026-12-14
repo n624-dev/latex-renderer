@@ -355,6 +355,10 @@ export function createRemoteMcpApp(
       saved: accountLocale ?? parseCookie(c.req.header("Cookie"), "latex_renderer_locale"),
       preferred: preferredDisplayLanguages(c.req.header("Accept-Language")),
     });
+    c.header(
+      "Content-Security-Policy",
+      consentContentSecurityPolicy(request.redirectUri),
+    );
     return c.html(consentPage(request, request.clientName, csrf, language));
   });
 
@@ -761,6 +765,26 @@ async function establishOrRedirect(
       },
     });
   }
+}
+
+// The consent form posts to this origin and is then redirected to the
+// client's callback. Browsers that apply form-action to redirects check every
+// hop, and a callback may redirect onwards to another HTTPS origin (the public
+// MCP gateway returns to its own client this way), so HTTPS targets are
+// allowed by scheme. A loopback callback adds only its own origin.
+function consentContentSecurityPolicy(redirectUri: string): string {
+  const redirect = new URL(redirectUri);
+  const formAction = ["'self'", "https:"];
+  if (redirect.protocol === "http:")
+    // A host source cannot name an IPv6 literal.
+    formAction.push(redirect.hostname === "[::1]" ? "http:" : redirect.origin);
+  return [
+    "default-src 'none'",
+    "style-src 'self'",
+    "base-uri 'none'",
+    `form-action ${formAction.join(" ")}`,
+    "frame-ancestors 'none'",
+  ].join("; ");
 }
 
 function consentPage(

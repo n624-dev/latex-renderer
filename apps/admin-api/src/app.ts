@@ -31,8 +31,8 @@ export function createAdminApp(deps: AdminDependencies): Hono {
   app.route(LEGACY_ADMIN_PREFIX, createAdminV1Router(deps));
   app.route("/app/api/v1", createAppV1Router(deps));
   app.get("/health", (c) => c.json({ status: "ok" }));
-  app.get("/health/rendering", (c) => {
-    const health = new AdminSystemService(deps).renderingHealth();
+  app.get("/health/rendering", async (c) => {
+    const health = await new AdminSystemService(deps).renderingHealth();
     const publicHealth = { operational: health.operational };
     return health.operational
       ? c.json(publicHealth)

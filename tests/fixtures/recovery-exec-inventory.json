@@ -38,6 +38,7 @@
   ],
   "deploy/scripts/http-services.mjs": [
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
+    ["execFile", "\"/usr/bin/systemctl\"", "snapshotQuery"],
     ["execFileSync", "\"/usr/local/bin/node\"", "args"]
   ],
   "deploy/scripts/image-manager.mjs": [
@@ -94,6 +95,7 @@
     ["execFileSync", "\"getent\"", "[\"group\", name]"]
   ],
   "deploy/scripts/worker-health.mjs": [
+    ["execFile", "\"/usr/bin/systemctl\"", "workerUnitQuery"],
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"]
   ]
 }

@@ -18,6 +18,7 @@ import { readBrowserAsset } from "./browser-assets.js";
 import { adminBrowserPages, adminPageRoutes, appBrowserPages } from "./browser-pages.js";
 import { styles } from "./assets/styles.js";
 import { isVersionedWebFont, webFontAsset } from "./assets/font-assets.js";
+import { sharedContentSecurityPolicy } from "./content-security-policy.js";
 import { createEditorAssets } from "./editor-assets.js";
 import { favicon } from "./favicon.js";
 import type { StatusProbe } from "./status-probe.js";
@@ -114,8 +115,7 @@ export function createWebApp(
     "*",
     secureHeaders({
       contentSecurityPolicy: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
+        ...sharedContentSecurityPolicy,
         styleSrc: [
           "'self'",
           (c) => {
@@ -124,10 +124,6 @@ export function createWebApp(
           },
         ],
         workerSrc: ["'self'"],
-        connectSrc: ["'self'"],
-        imgSrc: ["'self'", "data:", "blob:"],
-        objectSrc: ["'none'"],
-        frameAncestors: ["'none'"],
       },
     }),
   );

@@ -618,3 +618,126 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   await check("POST", "/updates/apply", 202, { reason: "test" });
   await check("POST", "/updates/rollback", 202, { reason: "test" });
 });
+
+it("limits issued and rotated admin API key scopes to the calling key's scopes", async () => {
+  const database = new RendererDatabase(":memory:");
+  onTestFinished(() => database.close());
+  database.migrate();
+  const now = new Date().toISOString();
+  const apiKeys = new ApiKeyService(
+    database,
+    new Map([["test", Buffer.alloc(32, 1)]]),
+    "test",
+  );
+  database.users.insertInvitation({
+    id: "user_owner",
+    displayName: "owner",
+    role: "owner",
+    createdBy: "fixture",
+    timestamp: now,
+  });
+  database.serviceAccounts.insert({
+    id: "sa_owner",
+    ownerUserId: "user_owner",
+    name: "owner",
+    clientType: "generic",
+    timestamp: now,
+  });
+  function key(scopes: string[]) {
+    const credential = apiKeys.create("admin");
+    database.apiKeys.insert({
+      ...credential,
+      serviceAccountId: "sa_owner",
+      name: "fixture",
+      scopes,
+      createdAt: now,
+      createdBy: "fixture",
+    });
+    return credential.token;
+  }
+  const publicOrigin = "https://example.test";
+  const app = createAdminApp({
+    database,
+    apiKeys,
+    browserAuth: new BrowserAuthenticationService({
+      database,
+      mode: "cloudflare-access",
+      publicOrigin,
+      access: new AccessJwtVerifier("https://team.example.test", "test"),
+    }),
+    deploymentMode: "standalone",
+    publicOrigin,
+    allowedOrigins: new Set(),
+    writeEnabled: true,
+    storageRoot: process.cwd(),
+    rendererVersion: "fixture",
+    maxOutputBytes: 1024,
+    maxQueueLength: 20,
+    maxUserStorageBytes: 1024,
+    minFreeStorageBytes: 1,
+    activeTicketKid: "test",
+    verificationTicketKids: [],
+  });
+  const post = (path: string, token: string, body?: object) =>
+    app.request(`/admin/api/v1${path}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body && { "Content-Type": "application/json" }),
+      },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+  const issue = "POST /service-accounts/{id}/api-keys";
+  const issuePath = "/service-accounts/sa_owner/api-keys";
+  const rotate = "POST /api-keys/{id}/rotate";
+  const all = key(["admin:*"]);
+  const scoped = key(["admin:api-keys:write", "admin:jobs:read"]);
+
+  for (const scopes of [["admin:*"], ["admin:jobs:read", "admin:users:write"]])
+    await expect(
+      conform(
+        issue,
+        await post(issuePath, scoped, { name: "outside", scopes }),
+        403,
+      ),
+    ).resolves.toMatchObject({ error: { code: "INSUFFICIENT_SCOPE" } });
+  expect(database.apiKeys.listPage({}).items).toHaveLength(2);
+
+  const held = (await conform(
+    issue,
+    await post(issuePath, scoped, {
+      name: "held",
+      scopes: ["admin:jobs:read"],
+    }),
+    201,
+  )) as { id: string };
+  await conform(rotate, await post(`/api-keys/${held.id}/rotate`, scoped), 201);
+
+  // Render keys need only the key-management scope.
+  const render = (await conform(
+    issue,
+    await post(issuePath, scoped, {
+      name: "render",
+      scopes: ["render:create", "render:read:own"],
+    }),
+    201,
+  )) as { id: string };
+  await conform(
+    rotate,
+    await post(`/api-keys/${render.id}/rotate`, scoped),
+    201,
+  );
+
+  for (const scopes of [["admin:users:write"], ["admin:*"]]) {
+    const wider = (await conform(
+      issue,
+      await post(issuePath, all, { name: "wider", scopes }),
+      201,
+    )) as { id: string };
+    await expect(
+      conform(rotate, await post(`/api-keys/${wider.id}/rotate`, scoped), 403),
+    ).resolves.toMatchObject({ error: { code: "INSUFFICIENT_SCOPE" } });
+    expect(database.apiKeys.get(wider.id)?.revoked_at).toBeNull();
+    await conform(rotate, await post(`/api-keys/${wider.id}/rotate`, all), 201);
+  }
+});
