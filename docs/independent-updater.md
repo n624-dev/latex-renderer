@@ -683,6 +683,17 @@ permission. Passing this workflow does not replace the release-only E2E: the
 final tagged, signed bytes still pass that gate before Draft creation, followed
 by separate designated-host validation after publication.
 
+### Node.js 24 compatibility phase
+
+CI targets Node.js 26 LTS. The update and recovery E2E jobs of
+`server-release.yml` and `server-update-validation.yml` additionally install
+Node.js 24.15.0, solely to reproduce historical controllers, which required an
+exact Node 24 runtime. The disposable host starts on Node 24. The E2E migrates
+the controller first, then switches the disposable host to Node 26, restarts
+the services and repeats the candidate health and render smoke. The switch runs
+after all historical rollback and recovery checks. This compatibility phase
+does not downgrade the release runtime policy.
+
 ### Initial database permissions
 
 SQLite's default creation mode does not grant shared-group write even with

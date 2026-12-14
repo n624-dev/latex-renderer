@@ -1,0 +1,30 @@
+name: Feature proposal
+description: Propose a new capability or a change in behavior
+title: "feature: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Do not report vulnerabilities or include credentials, private documents, or production data here. Use the private reporting link in SECURITY.md.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what prevents it today? Use synthetic examples only.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: input
+    id: area
+    attributes:
+      label: Affected area
+      description: For example Web, CLI, MCP, API, rendering, deployment, or documentation. Do not include hostnames or account IDs.
