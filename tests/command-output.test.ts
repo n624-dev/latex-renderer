@@ -107,7 +107,8 @@ it.skipIf(process.platform !== "linux")(
     const path = pidFile();
     const capture = runCapture(
       "/bin/sh",
-      ["-c", '/usr/bin/yes & echo "$!" > "$1"; wait', "sh", path],
+      // The child writes nothing until its pid is recorded, so the limit cannot end the wrapper first.
+      ["-c", '{ until [ -s "$1" ]; do /bin/sleep 0.01; done; exec /usr/bin/yes; } & echo "$!" > "$1"; wait', "sh", path],
       { maxOutputBytes: 64 * 1024 },
     );
     await expect(settled(capture)).rejects.toThrow("configured capture limit");
