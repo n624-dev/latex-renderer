@@ -86,9 +86,10 @@ describe("admin system setting units", () => {
       }
       expect(html).toContain("32 MiB");
       expect(html).not.toContain("33554432");
-      expect(edit("draft_preview_max_retained_bytes_per_project")).toContain(
-        `${Math.floor(Number.MAX_SAFE_INTEGER / mib)} MiB`,
-      );
+      // An open-ended maximum is shown as a lower bound only.
+      const preview = edit("draft_preview_max_retained_bytes_per_project");
+      expect(preview).toContain("≥ 0 MiB");
+      expect(preview).not.toContain(`${Math.floor(Number.MAX_SAFE_INTEGER / mib)} MiB`);
     } finally {
       database.close();
     }

@@ -52,6 +52,8 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
 
   const startReview = () => {
     const { path, unsaved } = options.buffer();
+    // Hiding a focused button drops focus out of the modal; restore it.
+    const fromReload = reload.ownerDocument.activeElement === reload;
     options.pathLabel.textContent = path;
     options.serverText.textContent = options.localText.textContent = "";
     diff.hidden = apply.hidden = saveMissingCopy.hidden = openLatest.hidden = true;
@@ -87,11 +89,13 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
       reviewed = { path, version: latest.version, content: unsaved };
       diff.hidden = apply.hidden = false;
       apply.disabled = false;
+      if (fromReload) apply.focus();
     })().catch((error: unknown) => {
       if (!signal.aborted) {
         options.showError(error, status);
         // A failed read can be repeated without closing the dialog.
         reload.hidden = false;
+        if (fromReload) reload.focus();
       }
     });
   };
@@ -128,6 +132,7 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
         reviewed = undefined;
         apply.hidden = true;
         reload.hidden = false;
+        reload.focus();
         options.describe(status, "conflictChangedAgain");
         return;
       }

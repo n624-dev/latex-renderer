@@ -272,7 +272,7 @@ export function createSystem(view: AdminView) {
         "runtime setting",
       );
       const range = config.appliesToNewJobs
-        ? `${config.format(config.minimum)} – ${config.format(config.max * config.scale)}${config.minimum === 0 ? ` · 0 = ${t("disabled")}` : ""}`
+        ? `${config.maximum === Number.MAX_SAFE_INTEGER ? `≥ ${config.format(config.minimum)}` : `${config.format(config.minimum)} – ${config.format(config.max * config.scale)}`}${config.minimum === 0 ? ` · 0 = ${t("disabled")}` : ""}`
         : t("ownerRequiredToIncreaseLimit", { min: config.min, max: config.max, unit: config.unit });
       const title = t("editSetting", { setting: config.label });
       const field = `<label>${label("newValue")}${config.unit ? " (" + esc(config.unit) + ")" : ""}

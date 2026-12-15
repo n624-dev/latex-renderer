@@ -68,6 +68,10 @@ describe("administrator external identity lifecycle", () => {
     ["a date with separators", "Requested on 2026-12-13"],
     ["a Japanese ticket number", "チケット番号：123456"],
     ["an extension", "Confirmed by phone, ext. 1234567"],
+    ["a plural ticket label", "Tickets 123456"],
+    ["a reception number", "受付番号 123456"],
+    ["an incident abbreviation", "INC 1234567"],
+    ["a numbered request", "Request #482913"],
   ])("keeps %s in the audit reason unchanged", async (_name, reason) => {
     const { app, database } = adminApp({
       owner: { subject: "subject-owner", email: "owner@example.test" },
@@ -95,6 +99,12 @@ describe("administrator external identity lifecycle", () => {
     ["a full-width code", "コード　６５４３２１", "コード　[REDACTED_OTP]"],
     ["an unlabelled code", "User read out 87654321", "User read out [REDACTED_OTP]"],
     ["an unlabelled compact date", "20261213", "[REDACTED_OTP]"],
+    [
+      "a code after an ordinary request word",
+      "Password reset request 482913",
+      "Password reset request [REDACTED_OTP]",
+    ],
+    ["a code after an ordinary order word", "MFA order 654321", "MFA order [REDACTED_OTP]"],
     [
       "a code after a ticket number",
       "Ticket 123456 then 654321",

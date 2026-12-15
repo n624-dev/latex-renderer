@@ -9,9 +9,18 @@ interface Draft {
 }
 
 class FakeElement extends EventTarget {
+  static active: FakeElement | null = null;
   hidden = false;
   disabled = false;
   textContent: string | null = "";
+  readonly ownerDocument = {
+    get activeElement() {
+      return FakeElement.active;
+    },
+  };
+  focus() {
+    FakeElement.active = this;
+  }
   click() {
     this.dispatchEvent(new Event("click"));
   }
@@ -124,6 +133,8 @@ describe("draft conflict dialog Apply", () => {
     expect(f.dialog.open).toBe(true);
     expect(f.apply.hidden).toBe(true);
     expect(f.reload.hidden).toBe(false);
+    // Focus moves from the hidden Apply button to Reload.
+    expect(FakeElement.active).toBe(f.reload);
     // The stale comparison cannot be applied.
     f.apply.click();
     await settle();
@@ -137,6 +148,7 @@ describe("draft conflict dialog Apply", () => {
     expect(f.reload.hidden).toBe(true);
     expect(f.apply.hidden).toBe(false);
     expect(f.apply.disabled).toBe(false);
+    expect(FakeElement.active).toBe(f.apply);
     f.apply.click();
     await settle();
     expect(f.writes).toEqual([3, 4]);

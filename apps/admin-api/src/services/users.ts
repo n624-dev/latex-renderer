@@ -18,9 +18,14 @@ const AUDIT_SECRET_PATTERNS: ReadonlyArray<[RegExp, string]> = [
 // number cannot be told apart from a one-time code.
 const ONE_TIME_CODE_SHAPE = /(?<![A-Za-z0-9_\p{Nd}])\p{Nd}{6,8}(?![A-Za-z0-9_\p{Nd}])/gu;
 const NON_SECRET_REFERENCE_LABEL = new RegExp(
-  "(?:(?<![\\p{L}\\p{N}_])(?:ticket|issue|case|incident|request|order|invoice|ref|reference|ext|extension|date)|" +
-    "チケット|問い合わせ|問合せ|案件|内線|日付)\\.?" +
-    "(?:\\s*(?:no\\.?|number|id|番号))?\\s*[:：#＃]?\\s*$",
+  "(?:(?<![\\p{L}\\p{N}_])(?:" +
+    // Words that also appear in ordinary sentences ("reset request") count
+    // only with an explicit number marker.
+    "(?:request|order|case)\\.?\\s*(?:no\\.?|number|id|#|＃|番号)|" +
+    "(?:tickets?|issues?|incidents?|inc|invoices?|ref|reference|ext|extension|date)\\.?" +
+    "(?:\\s*(?:no\\.?|number|id|番号))?)|" +
+    "(?:チケット|問い合わせ|問合せ|案件|内線|日付|受付)(?:\\s*番号)?)" +
+    "\\s*[:：#＃]?\\s*$",
   "iu",
 );
 
