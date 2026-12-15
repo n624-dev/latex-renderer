@@ -1,9 +1,16 @@
 import type { PdfSyncQuery } from "@latex-renderer/contracts";
-import { lstat, readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 
 /** The most recorded spellings of one Source file that are queried. */
 export const maxSyncInputSpellings = 4;
+/** Bytes of SyncTeX output read; later output is dropped as truncated. */
+export const maxSyncResultBytes = 32_768;
+// The inspection container stops after 50 s. The lookup takes at most 5 s
+// and the source_to_pdf queries share 36 s, at most 10 s each plus a 1 s
+// kill grace, so every query finishes within 5 + 4 * (9 + 1) = 45 s.
+const syncQuerySeconds = 36;
 
 // Prints, in map order, each distinct original spelling of the SyncTeX input
 // records whose canonical Source path equals SYNC_PATH. The path comes from
@@ -36,15 +43,33 @@ case "$1" in
   source_to_pdf)
     # The CLI can fall back to a basename. First require the selected exact
     # relative path in the map, so a similarly named file cannot stand in.
-    # One file can be recorded under several equivalent spellings; query each.
+    # One file can be recorded under several equivalent spellings; query
+    # each within a shared time budget. A failed query's output is dropped
+    # without discarding the others; the lookup fails only when all fail.
     recorded=$(timeout -k 1 4 gzip -cd /work/pdf/result.synctex.gz |
       head -c 4194304 |
       SYNC_PATH="$3" awk '${syncInputLookupProgram}')
-    printf '%s\n' "$recorded" | while IFS= read -r input; do
-      if [ -n "$input" ]; then
-        timeout -k 2 10 synctex view -i "$2:0:$input" -o /work/pdf/result.pdf
-      fi
-    done
+    count=0
+    while IFS= read -r input; do
+      if [ -n "$input" ]; then count=$((count + 1)); fi
+    done <<SPELLINGS
+$recorded
+SPELLINGS
+    if [ "$count" -gt 0 ]; then
+      seconds=$((${syncQuerySeconds} / count))
+      if [ "$seconds" -gt 10 ]; then seconds=10; fi
+      succeeded=0
+      while IFS= read -r input; do
+        if [ -n "$input" ] &&
+          answer=$(timeout -k 1 "$seconds" synctex view -i "$2:0:$input" -o /work/pdf/result.pdf); then
+          printf '%s\n' "$answer"
+          succeeded=$((succeeded + 1))
+        fi
+      done <<SPELLINGS
+$recorded
+SPELLINGS
+      if [ "$succeeded" -eq 0 ]; then exit 70; fi
+    fi
     ;;
   *) exit 64 ;;
 esac > /work/output/source-map-result
@@ -66,15 +91,31 @@ export async function readSyncResult(
 ) {
   const path = join(directory, "source-map-result");
   const stat = await lstat(path);
-  if (!stat.isFile() || stat.nlink !== 1 || stat.size > 32_768)
+  if (!stat.isFile() || stat.nlink !== 1)
     throw new Error("Invalid SyncTeX response");
-  return parseSyncResult(await readFile(path, "utf8"), query, allowedPaths);
+  // Several spellings can each print a block. Read a bounded prefix and keep
+  // its complete blocks rather than rejecting the whole answer.
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const buffer = Buffer.alloc(maxSyncResultBytes + 1);
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+    const clipped = bytesRead > maxSyncResultBytes;
+    return parseSyncResult(
+      buffer.subarray(0, Math.min(bytesRead, maxSyncResultBytes)).toString("utf8"),
+      query,
+      allowedPaths,
+      clipped,
+    );
+  } finally {
+    await file.close();
+  }
 }
 
 export function parseSyncResult(
   text: string,
   query: PdfSyncQuery,
   allowedPaths: ReadonlySet<string>,
+  clipped = false,
 ) {
   // Each queried spelling prints its own block; merge them in order.
   const rows = Array.from(
@@ -142,7 +183,7 @@ export function parseSyncResult(
     coordinateSystem: "unrotated_page_points_top_left" as const,
     sources: sources.slice(0, 16),
     locations: locations.slice(0, 16),
-    truncated: seen.size > 16,
+    truncated: clipped || seen.size > 16,
   };
 }
 

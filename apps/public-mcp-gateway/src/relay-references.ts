@@ -12,8 +12,9 @@ const encodedReference = /^lrref_[A-Za-z0-9_-]+$/;
 // all continuation cursors.
 const cursorMapProperty = /^nextCursors$/;
 const resourceProperty = /resourceUri$/i;
-const localId =
-  /^(?:job|project|revision|source|pdfupload|probe|inspection|artifact)_[a-f0-9]{32}$/;
+// Every Renderer database ID is newId(prefix): a lowercase prefix and 32 hex
+// digits. A field named `id` seals any such value, whatever the entity.
+const localId = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_[a-f0-9]{32}$/;
 const entityIds = {
   job: /^job_[a-f0-9]{32}$/,
   project: /^project_[a-f0-9]{32}$/,
@@ -21,7 +22,7 @@ const entityIds = {
   source: /^source_[a-f0-9]{32}$/,
   upload: /^(?:source|pdfupload)_[a-f0-9]{32}$/,
   probe: /^probe_[a-f0-9]{32}$/,
-  inspection: /^inspection_[a-f0-9]{32}$/,
+  inspection: /^inspect_[a-f0-9]{32}$/,
   artifact: /^artifact_[a-f0-9]{32}$/,
   any: localId,
 } as const;
@@ -35,10 +36,17 @@ export type RelayReferenceField =
     }
   | { kind: "cursor" | "source-ref" };
 // Entity names alone (`job`, `source`, ...) name nested objects or literal
-// values such as a navigation item's `source`. A camel-case entity word
-// followed by Id, Ids or Ref holds an ID of that entity.
-const entityIdProperty =
-  /(?:^(job|project|revision|source|upload|probe|inspection|artifact)|(Job|Project|Revision|Source|Upload|Probe|Inspection|Artifact))(?:Ids?|Ref)$/;
+// values such as a navigation item's `source`. An entity name followed by Id,
+// Ids or Ref holds an ID of that entity: the established names in any letter
+// case, and other names when a camel-case entity word ends them.
+const entityWord = "job|project|revision|source|upload|probe|inspection|artifact";
+const listedEntityProperty = new RegExp(
+  `^(?:${entityWord}|projectRevision|baseRevision|parentRevision|adoptedRevision|expectedRevision|latestRevision|draftOriginRevision|originRevision|originalSource|previousJob)(?:Ids?|Ref)$`,
+  "i",
+);
+const listedEntity = new RegExp(`(${entityWord})(?:Ids?|Ref)$`, "i");
+const camelEntityProperty =
+  /[a-z0-9](Job|Project|Revision|Source|Upload|Probe|Inspection|Artifact)(?:Ids?|Ref)$/;
 const namedEntityProperties: Readonly<
   Record<string, { entity: RelayEntity; matchingOnly: boolean }>
 > = {
@@ -58,15 +66,19 @@ export function relayReferenceField(
   key: string,
 ): RelayReferenceField | undefined {
   if (/cursor$/i.test(key)) return { kind: "cursor" };
-  if (key === "sourceRef") return { kind: "source-ref" };
+  if (/^sourceRef$/i.test(key)) return { kind: "source-ref" };
+  // Only `sourceRef` names a Source reference. Another name ending in
+  // SourceRef is left unclassified, so the catalog guard reports it.
+  if (/sourceRef$/i.test(key)) return undefined;
   const named = Object.hasOwn(namedEntityProperties, key)
     ? namedEntityProperties[key]
     : undefined;
   if (named) return { kind: "object", ...named };
-  const match = entityIdProperty.exec(key);
-  const entity = (match?.[1] ?? match?.[2])?.toLowerCase() as
-    | RelayEntity
-    | undefined;
+  const entity = (
+    listedEntityProperty.test(key)
+      ? listedEntity.exec(key)?.[1]
+      : camelEntityProperty.exec(key)?.[1]
+  )?.toLowerCase() as RelayEntity | undefined;
   return entity && { kind: "object", entity, matchingOnly: false };
 }
 

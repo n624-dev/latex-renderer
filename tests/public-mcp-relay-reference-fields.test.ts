@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import {
@@ -23,16 +26,44 @@ const plainValues = new Set([
 ]);
 const idLikeName = /(?:Id|Ids|Ref|Of)$|^id$|^removed$|cursor$/i;
 const idPattern = /^\^(source_ref|[a-z]+)_\[a-f0-9\]\{32\}\$$/;
-const entityPrefixes = [
-  "job",
-  "project",
-  "revision",
-  "source",
-  "pdfupload",
-  "probe",
-  "inspection",
-  "artifact",
-];
+const repository = fileURLToPath(new URL("..", import.meta.url));
+// Every ID prefix the server code creates, read from its source.
+const databasePrefixes = [
+  ...new Set(
+    ["apps", "packages"].flatMap((group) =>
+      readdirSync(join(repository, group)).flatMap((workspace) => {
+        const source = join(repository, group, workspace, "src");
+        let files: string[];
+        try {
+          files = readdirSync(source, { recursive: true, encoding: "utf8" });
+        } catch {
+          return [];
+        }
+        return files
+          .filter((file) => /\.ts$/.test(file) && !file.endsWith(".d.ts"))
+          .flatMap((file) =>
+            Array.from(
+              readFileSync(join(source, file), "utf8").matchAll(
+                /newId\("([a-z_]+)"\)|`([a-z_]+)_\$\{randomBytes\(16\)\.toString\("hex"\)\}`/g,
+              ),
+              (match) => match[1] ?? match[2] ?? "",
+            ),
+          );
+      }),
+    ),
+  ),
+].sort();
+const entityPrefix: Record<string, readonly string[]> = {
+  job: ["job"],
+  project: ["project"],
+  revision: ["revision"],
+  source: ["source"],
+  upload: ["source", "pdfupload"],
+  probe: ["probe"],
+  inspection: ["inspect"],
+  artifact: ["artifact"],
+};
+const sampleId = (prefix: string) => `${prefix}_${"a".repeat(32)}`;
 
 function isRecord(value: unknown): value is JsonSchema {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -124,18 +155,27 @@ describe("public MCP relay reference fields", () => {
       const reference = relayReferenceField(field);
       const id = pattern === undefined ? undefined : idPattern.exec(pattern)?.[1];
       if (id !== undefined) {
-        const sample = `${id}_${"a".repeat(32)}`;
+        const sample = sampleId(id);
         if (!reference) offenders.push(`${location}: ${field} holds ${id} IDs`);
         else if (!relayReferenceValueMatches(reference, sample))
           offenders.push(`${location}: ${field} does not accept ${id} IDs`);
         else if (reference.kind === "object" && reference.entity !== "any")
-          for (const other of entityPrefixes)
+          for (const other of databasePrefixes)
             if (
               other !== id &&
-              relayReferenceValueMatches(reference, `${other}_${"a".repeat(32)}`) &&
-              !(reference.entity === "upload" && ["source", "pdfupload"].includes(other))
+              relayReferenceValueMatches(reference, sampleId(other)) &&
+              !entityPrefix[reference.entity]?.includes(other)
             )
               offenders.push(`${location}: ${field} also accepts ${other} IDs`);
+      } else if (reference?.kind === "object") {
+        // A plain string field must still seal every ID it can carry.
+        const prefixes =
+          reference.entity === "any"
+            ? databasePrefixes
+            : (entityPrefix[reference.entity] ?? []);
+        for (const prefix of prefixes)
+          if (!relayReferenceValueMatches(reference, sampleId(prefix)))
+            offenders.push(`${location}: ${field} would relay ${prefix} IDs raw`);
       } else if (
         reference === undefined &&
         idLikeName.test(field) &&
@@ -157,8 +197,32 @@ describe("public MCP relay reference fields", () => {
     expect([...new Set(cursorMaps)]).toEqual(["nextCursors"]);
   });
 
+  it("reads the server's ID prefixes from source", () => {
+    expect(databasePrefixes).toEqual(
+      expect.arrayContaining([
+        "job",
+        "project",
+        "revision",
+        "source",
+        "pdfupload",
+        "probe",
+        "inspect",
+        "artifact",
+        "review",
+        "change",
+      ]),
+    );
+    for (const prefix of databasePrefixes)
+      expect(prefix, prefix).toMatch(/^[a-z][a-z_]*$/);
+  });
+
   it.each([
     ["jobId", "job"],
+    ["JobId", "job"],
+    ["jobid", "job"],
+    ["ProjectRevisionID", "revision"],
+    ["previousJobIds", "job"],
+    ["inspectionId", "inspection"],
     ["retryOf", "job"],
     ["retryOfJobId", "job"],
     ["projectId", "project"],
@@ -183,8 +247,39 @@ describe("public MCP relay reference fields", () => {
     expect(relayReferenceField(field)).toEqual({ kind: "cursor" });
   });
 
+  it("seals only an exact sourceRef as a Source reference", () => {
+    for (const field of ["sourceRef", "SourceRef", "sourceref"])
+      expect(relayReferenceField(field), field).toEqual({ kind: "source-ref" });
+    for (const field of ["previewSourceRef", "originalSourceRef", "sourceRefId"])
+      expect(relayReferenceField(field), field).toBeUndefined();
+    const reference = relayReferenceField("sourceRef");
+    if (!reference) throw new Error("Missing sourceRef field");
+    expect(relayReferenceValueMatches(reference, sampleId("source_ref"))).toBe(true);
+    expect(relayReferenceValueMatches(reference, sampleId("source"))).toBe(false);
+  });
+
+  it("seals review, change and inspection IDs in id fields", () => {
+    const id = relayReferenceField("id");
+    if (!id) throw new Error("Missing id field");
+    for (const prefix of ["review", "change", "inspect", "source_ref", "job"])
+      expect(relayReferenceValueMatches(id, sampleId(prefix)), prefix).toBe(true);
+    for (const literal of ["tagged-ja-v1", "a".repeat(32), "review-1"])
+      expect(relayReferenceValueMatches(id, literal), literal).toBe(false);
+    const inspection = relayReferenceField("inspectionId");
+    if (!inspection) throw new Error("Missing inspection field");
+    expect(relayReferenceValueMatches(inspection, sampleId("inspect"))).toBe(true);
+  });
+
   it("keeps entity names and literals outside reference handling", () => {
-    for (const field of ["source", "job", "project", "revision", "packageId"])
+    for (const field of [
+      "source",
+      "job",
+      "project",
+      "revision",
+      "packageId",
+      "resourceId",
+      "subjobId",
+    ])
       expect(relayReferenceField(field), field).toBeUndefined();
     const revision = relayReferenceField("revisionId");
     if (!revision) throw new Error("Missing revision field");

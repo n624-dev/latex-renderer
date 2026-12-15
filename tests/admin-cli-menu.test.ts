@@ -565,3 +565,35 @@ it("runs the system configuration overview from the menu", async () => {
     vi.unstubAllEnvs();
   }
 });
+
+it("asks for every parent option but lets one with a default stay blank", async () => {
+  const program = new Command();
+  const leafRun = vi.fn();
+  const group = program
+    .command("group")
+    .option("--format <format>", "Output format", "text")
+    .option("--limit <count>")
+    .option("--verbose")
+    .action(vi.fn());
+  group.command("leaf").action(leafRun);
+  // Blank default, blank required value (asked again), limit, verbose flag.
+  const io = terminal(["1", "1", "", "", "5", "y", "y"]);
+
+  const invocation = await chooseAdminInvocation(program, io, false);
+  expect(io.ask.mock.calls.map(([prompt]) => prompt)).toEqual([
+    "> ",
+    "> ",
+    "--format <format> (Output format) (optional): ",
+    "--limit <count>: ",
+    "--limit <count>: ",
+    "--verbose? [y/N] ",
+    "Run this operation? [y/N] ",
+  ]);
+  expect(io.write).toHaveBeenCalledWith("Enter a value.\n");
+  expect(invocation?.args).toEqual(["group", "--limit=5", "--verbose", "leaf"]);
+  if (invocation === undefined)
+    throw new Error("Expected a selected operation");
+  await program.parseAsync(invocation.args, { from: "user" });
+  expect(leafRun).toHaveBeenCalledOnce();
+  expect(group.opts()).toEqual({ format: "text", limit: "5", verbose: true });
+});

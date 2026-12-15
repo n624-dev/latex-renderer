@@ -219,8 +219,9 @@ export async function chooseAdminInvocation(
   // Options registered on a selected subcommand's parent groups (not the
   // program itself) apply to it as well. Each is placed right after the name
   // of the command that defines it, where Commander parses it. A subcommand
-  // reads them as its own settings, so they are always asked for and a value
-  // is required.
+  // reads them as its own settings, so they are always asked for rather than
+  // behind the optional-fields question: a flag as a yes/no question, and a
+  // value that is required unless the option has a default.
   const chain: Command[] = [];
   for (
     let command: Command | null = selected;
@@ -238,10 +239,14 @@ export async function chooseAdminInvocation(
       .filter((option) => !option.hidden && option.long !== "--yes")
       .map((option) => ({ command, option })),
   );
-  const required = (command: Command, option: (typeof options)[number]["option"]) =>
+  type MenuOption = (typeof options)[number]["option"];
+  const alwaysAsked = (command: Command, option: MenuOption) =>
     option.mandatory || command !== selected;
+  const valueRequired = (command: Command, option: MenuOption) =>
+    option.mandatory ||
+    (command !== selected && option.defaultValue === undefined);
   const optional = options.filter(
-    ({ command, option }) => !required(command, option),
+    ({ command, option }) => !alwaysAsked(command, option),
   );
   const includeOptional =
     optional.length > 0 && (await confirm(message.advanced));
@@ -251,8 +256,11 @@ export async function chooseAdminInvocation(
   };
   for (const { command, option } of options) {
     const flag = option.long ?? option.short;
-    const mandatory = required(command, option);
-    if (flag === undefined || (!mandatory && !includeOptional)) continue;
+    if (
+      flag === undefined ||
+      (!alwaysAsked(command, option) && !includeOptional)
+    )
+      continue;
     if (
       flag === "--engine" &&
       path[0] === "sources" &&
@@ -275,7 +283,12 @@ export async function chooseAdminInvocation(
       push(command, flag);
       continue;
     }
-    const values = await field(label, mandatory, option.variadic, choices);
+    const values = await field(
+      label,
+      valueRequired(command, option),
+      option.variadic,
+      choices,
+    );
     const [value] = values;
     if (value === undefined) continue;
     if (option.variadic) {

@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1843,10 +1843,11 @@ describe("public gateway wire", () => {
   });
 
   it("seals every Project, Source, cleanup and storage ID and cursor it relays", async () => {
-    await using fixture = await rendererFixture();
-    const { gateway, direct, database } = fixture;
-    const rawId =
-      /\b(?:job|project|revision|source|pdfupload|probe|inspection|artifact|draft)_[a-f0-9]{32}\b/;
+    // The copied Job history counts against the storage quota.
+    await using fixture = await rendererFixture(undefined, undefined, 1024 ** 4);
+    const { gateway, direct, database, storage } = fixture;
+    // Any newId(prefix) value, including review_ and change_ IDs.
+    const rawId = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)*_[a-f0-9]{32}\b/;
     const directCursors = new Set<string>();
     const collectCursors = (value: unknown, key = ""): void => {
       if (Array.isArray(value)) value.forEach((item) => collectCursors(item, key));
@@ -2038,6 +2039,70 @@ describe("public gateway wire", () => {
       "get_project_revision_cleanup_status",
       { projectId, planHash },
       { projectId: gateway.open(projectId), planHash },
+    );
+
+    // Review and document-state records carry their own ID prefixes.
+    const timestamp = new Date().toISOString();
+    database.raw
+      .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+      .run(timestamp, firstJob);
+    await mkdir(join(storage, "jobs", firstJob, "output"), { recursive: true });
+    await writeFile(join(storage, "jobs", firstJob, "output", "result.pdf"), pdf);
+    database.artifacts.insert({
+      id: `artifact_${firstJob.slice(4)}`,
+      job_id: firstJob,
+      type: "pdf",
+      relative_path: "result.pdf",
+      size: pdf.length,
+      sha256: target.sha256,
+      created_at: timestamp,
+    });
+    const jobReference = gateway.seal(firstJob);
+    const recorded = await call("record_project_pdf_review", {
+      projectId,
+      revisionId: latestRevision,
+      jobId: jobReference,
+      pdfSha256: target.sha256,
+      conditionsVersion: null,
+      guideVersion: null,
+      checks: [{ type: "visual", status: "passed" }],
+    });
+    const reviewId = reference(field(recorded, "review", "id"));
+    expect(gateway.open(reviewId)).toMatch(/^review_[a-f0-9]{32}$/);
+    const reviews = await call(
+      "list_project_pdf_reviews",
+      { projectId },
+      opened({ projectId }),
+    );
+    expect(gateway.open(reference(field(reviews, "items", 0, "id")))).toBe(
+      gateway.open(reviewId),
+    );
+    const fileUpdate = await call("update_project_file", {
+      projectId,
+      revisionId: latestRevision,
+      file: { path: "main.tex", text: "\\documentclass{article}\\begin{document}x" },
+    });
+    const changedRevision = reference(field(fileUpdate, "revision", "id"));
+    const state = await call(
+      "get_project_document_state",
+      {
+        projectId,
+        history: { revisionId: changedRevision, includeDirectEdits: true },
+      },
+      {
+        projectId: gateway.open(projectId),
+        history: {
+          revisionId: gateway.open(changedRevision),
+          includeDirectEdits: true,
+        },
+      },
+    );
+    const change = field(state, "revisionChanges", "items", 0);
+    expect(gateway.open(reference(field(change, "id")))).toMatch(
+      /^change_[a-f0-9]{32}$/,
+    );
+    expect(gateway.open(reference(field(change, "parentRevisionId")))).toBe(
+      gateway.open(latestRevision),
     );
 
     expect(directCursors.size).toBeGreaterThanOrEqual(3);

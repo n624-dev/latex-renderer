@@ -7,7 +7,9 @@ import { describe, expect, it } from "vitest";
 import {
   canonicalSyncInputPath,
   maxSyncInputSpellings,
+  maxSyncResultBytes,
   parseSyncResult,
+  readSyncResult,
   syncArguments,
   syncInputLookupProgram,
   syncProgram,
@@ -216,73 +218,162 @@ SyncTeX result end
     ]);
   });
 
-  it("queries every recorded spelling and merges their locations", async () => {
+  const query = {
+    direction: "source_to_pdf",
+    path: "chapter.tex",
+    line: 10,
+  } as const;
+
+  // Runs the real program with fake timeout and synctex commands. The fake
+  // synctex reports page N for the Nth recorded spelling and fails for the
+  // spellings listed in `failing`.
+  async function runSyncLookup(recorded: string[], failing: number[] = []) {
     const root = await mkdtemp(join(tmpdir(), "pdf-sync-"));
-    try {
-      const work = join(root, "work");
-      const bin = join(root, "bin");
-      await Promise.all(
-        ["input", "pdf", "output"].map((name) =>
-          mkdir(join(work, name), { recursive: true }),
-        ),
-      );
-      await mkdir(bin);
-      const recorded = [
-        `${work}/input/./chapter.tex`,
-        "./parts/chapter.tex",
-        "./chapter.tex",
-      ];
-      await writeFile(
-        join(work, "pdf/result.synctex.gz"),
-        gzipSync(
-          recorded.map((input, index) => `Input:${index + 1}:${input}\n`).join(""),
-        ),
-      );
-      // The fake CLI reports one location per queried spelling.
-      await writeFile(
-        join(bin, "synctex"),
-        `#!/bin/sh
-printf '%s\\n' "$3" >> "${root}/queries"
-case "$3" in
-  *"/input/./chapter.tex") page=1 ;;
-  "10:0:./chapter.tex") page=2 ;;
-  *) page=99 ;;
-esac
-printf 'SyncTeX result begin\\nOutput:result.pdf\\nPage:%s\\nx:10\\ny:20\\nSyncTeX result end\\n' "$page"
+    const work = join(root, "work");
+    const bin = join(root, "bin");
+    await Promise.all(
+      ["input", "pdf", "output"].map((name) =>
+        mkdir(join(work, name), { recursive: true }),
+      ),
+    );
+    await mkdir(bin);
+    const spellings = recorded.map((input) => input.replace("{work}", work));
+    await writeFile(
+      join(work, "pdf/result.synctex.gz"),
+      gzipSync(
+        spellings.map((input, index) => `Input:${index + 1}:${input}\n`).join(""),
+      ),
+    );
+    await writeFile(
+      join(bin, "timeout"),
+      `#!/bin/sh
+printf '%s\\n' "$3" >> "${root}/timeouts"
+shift 3
+exec "$@"
 `,
-      );
-      await chmod(join(bin, "synctex"), 0o755);
-      const query = {
-        direction: "source_to_pdf",
-        path: "chapter.tex",
-        line: 10,
-      } as const;
-      const run = spawnSync(
-        "/bin/sh",
-        ["-ec", syncProgram.replaceAll("/work/", `${work}/`), "pdf-inspector", ...syncArguments(query)],
-        {
-          env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}` },
-          encoding: "utf8",
+    );
+    await writeFile(
+      join(bin, "synctex"),
+      `#!/bin/sh
+input=\${3#10:0:}
+printf '%s\\n' "$input" >> "${root}/queries"
+page=0
+${spellings
+  .map(
+    (input, index) =>
+      `[ "$input" = '${input}' ] && page=${index + 1}`,
+  )
+  .join("\n")}
+printf 'SyncTeX result begin\\nOutput:result.pdf\\nPage:%s\\nx:10\\ny:20\\nSyncTeX result end\\n' "$page"
+case " ${failing.join(" ")} " in *" $page "*) exit 1 ;; esac
+exit 0
+`,
+    );
+    await chmod(join(bin, "timeout"), 0o755);
+    await chmod(join(bin, "synctex"), 0o755);
+    const run = spawnSync(
+      "/bin/sh",
+      [
+        "-ec",
+        syncProgram.replaceAll("/work/", `${work}/`),
+        "pdf-inspector",
+        ...syncArguments(query),
+      ],
+      {
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
         },
+        encoding: "utf8",
+      },
+    );
+    const read = (name: string) =>
+      readFile(join(root, name), "utf8").then(
+        (text) => text.split("\n").filter(Boolean),
+        () => [],
       );
-      expect(run.status, run.stderr).toBe(0);
-      expect((await readFile(join(root, "queries"), "utf8")).split("\n")).toEqual([
-        `10:0:${work}/input/./chapter.tex`,
-        "10:0:./chapter.tex",
-        "",
-      ]);
-      expect(
-        parseSyncResult(
+    try {
+      return {
+        status: run.status,
+        stderr: run.stderr,
+        work,
+        queries: await read("queries"),
+        timeouts: (await read("timeouts")).map(Number),
+        result: parseSyncResult(
           await readFile(join(work, "output/source-map-result"), "utf8"),
           query,
           new Set(),
         ),
-      ).toMatchObject({
-        state: "candidate",
-        locations: [
-          { page: 1, x: 10, y: 20 },
-          { page: 2, x: 10, y: 20 },
-        ],
+      };
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it("queries every recorded spelling and merges their locations", async () => {
+    const run = await runSyncLookup([
+      "{work}/input/./chapter.tex",
+      "./parts/chapter.tex",
+      "./chapter.tex",
+    ]);
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.queries).toEqual([`${run.work}/input/./chapter.tex`, "./chapter.tex"]);
+    expect(run.result).toMatchObject({
+      state: "candidate",
+      locations: [
+        { page: 1, x: 10, y: 20 },
+        { page: 3, x: 10, y: 20 },
+      ],
+    });
+  });
+
+  it("keeps the other spellings when one query fails and fails only when all do", async () => {
+    const spellings = ["./chapter.tex", "chapter.tex", "{work}/input/chapter.tex"];
+    const partial = await runSyncLookup(spellings, [1]);
+    expect(partial.status, partial.stderr).toBe(0);
+    expect(partial.queries).toHaveLength(3);
+    expect(partial.result.locations.map(({ page }) => page)).toEqual([2, 3]);
+
+    const failed = await runSyncLookup(spellings, [1, 2, 3]);
+    expect(failed.status).toBe(70);
+    expect(failed.queries).toHaveLength(3);
+  });
+
+  it("keeps every query of the most spellings within the inspection time limit", async () => {
+    const run = await runSyncLookup([
+      "chapter.tex",
+      "./chapter.tex",
+      "{work}/input/chapter.tex",
+      "{work}/input/./chapter.tex",
+      ".//chapter.tex",
+    ]);
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.queries).toHaveLength(maxSyncInputSpellings);
+    // Each limit runs with a one-second kill grace.
+    const worst = run.timeouts.reduce((sum, seconds) => sum + seconds + 1, 0);
+    expect(run.timeouts).toHaveLength(maxSyncInputSpellings + 1);
+    expect(worst).toBeLessThanOrEqual(45);
+
+    const single = await runSyncLookup(["chapter.tex"]);
+    expect(single.timeouts).toEqual([4, 10]);
+  });
+
+  it("reads a bounded prefix of a long merged answer and marks it truncated", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pdf-sync-"));
+    try {
+      const block = (page: number) =>
+        `SyncTeX result begin\nOutput:result.pdf\nPage:${page}\nx:1\ny:2\n${"Context:x\n".repeat(900)}SyncTeX result end\n`;
+      const text = [1, 2, 3, 4].map(block).join("");
+      expect(Buffer.byteLength(text)).toBeGreaterThan(maxSyncResultBytes);
+      await writeFile(join(root, "source-map-result"), text);
+      const result = await readSyncResult(root, query, new Set());
+      expect(result.truncated).toBe(true);
+      expect(result.locations.map(({ page }) => page)).toEqual([1, 2, 3]);
+
+      await writeFile(join(root, "source-map-result"), block(1));
+      expect(await readSyncResult(root, query, new Set())).toMatchObject({
+        truncated: false,
+        locations: [{ page: 1 }],
       });
     } finally {
       await rm(root, { recursive: true, force: true });
