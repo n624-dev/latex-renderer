@@ -24,7 +24,7 @@
 | サービスアカウント名・種類を編集                   |  ○   |      ○       |    ○    | `service-accounts update`。                                                                                                                                                                 |
 | サービスアカウントを無効化・再有効化               |  ○   |      ○       |    ○    | `service-accounts disable`、`service-accounts enable`。                                                                                                                                     |
 | サービスアカウントの無効化と全キーの失効を一括実行 |  ○   |      ○       |    ○    | `service-accounts delete`。                                                                                                                                                                 |
-| APIキー一覧・ページ送り                            |  ○   |      ○       |    ○    | `api-keys list`。                                                                                                                                                                           |
+| APIキー一覧・ページ送り                            |  ○   |      ○       |    ○    | `api-keys list`。`--service-account-id` でサービスアカウントのキーに絞り込む。Webはサービスアカウントの詳細と削除確認で全キーを表示・集計。 |
 | APIキーの登録情報・スコープを確認                  |  ○   |      ○       |    ○    | `api-keys get`。                                                                                                                                                                            |
 | APIキーの発行・スコープ選択                        |  ○   |      ○       |    ○    | `api-keys create`。APIキーで認証した場合、発行できる管理スコープは呼び出し元キーが持つ管理スコープの範囲内。 |
 | APIキーをローテーション                            |  ○   |      ○       |    ○    | `api-keys rotate`。APIキーで認証した場合、管理スコープのキーは呼び出し元キーが持つ管理スコープの範囲内のものに限る。 |

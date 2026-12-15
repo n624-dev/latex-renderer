@@ -32,7 +32,12 @@ async function startRenderPage(config: RenderConfig): Promise<void> {
     throw new Error(config.messages.couldNotSignIn);
   installRenderWorkflow(
     session.csrfToken,
-    (key) => config.messages[key],
+    (key, values = {}) =>
+      config.messages[key].replaceAll(
+        /\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
+        (match, name: string) =>
+          Object.hasOwn(values, name) ? String(values[name]) : match,
+      ),
     uploadMessages(config.upload, document.documentElement.lang || "en"),
   );
 }

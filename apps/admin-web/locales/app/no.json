@@ -185,5 +185,9 @@
   "whenSelectingMultipleFilesSelectOnly": "Velg bare TeX-filer når du velger flere filer.",
   "whichDocumentDoYouWantTo": "Hvilket dokument vil du konvertere til PDF?",
   "zipArchiveSizeLimit": "ZIP-filen må være {limit} eller mindre.",
-  "zoom": "Zoom"
+  "zoom": "Zoom",
+  "unexpectedServerEndpoint": "Serveren returnerte en adresse som ikke samsvarer med det offentlige gjengiver-API-et.",
+  "downloadedFileDoesNotMatch": "Den nedlastede filen samsvarer ikke med størrelsen eller SHA-256 som serveren oppga.",
+  "sessionNotConfirmedAfterSignIn": "Kunne ikke bekrefte økten etter ny innlogging.",
+  "theServerReturnedAnInvalidResponse": "Serveren returnerte et ugyldig svar."
 }

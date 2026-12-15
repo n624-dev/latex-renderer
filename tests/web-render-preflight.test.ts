@@ -13,6 +13,7 @@ import {
   parseJobArtifact,
   parseJobStatus,
   parseRenderTicket,
+  RenderDiagnostic,
   readSourceLimits,
   runBoundedBatch,
   sha256Hex,
@@ -324,7 +325,7 @@ describe("Web render ZIP preflight", () => {
         jobId,
         false,
       ),
-    ).toThrow(/成果物情報/);
+    ).toThrow(RenderDiagnostic);
   });
 
   it("detects a root main.tex and counts files", async () => {
@@ -696,14 +697,19 @@ describe("Web render ZIP preflight", () => {
   });
 
   it("rejects a ticket that would send the upload token off-origin", () => {
-    expect(() =>
+    let caught: unknown;
+    try {
       parseRenderTicket(
         ticketValue(
           "https://attacker.example/api/v1/jobs/job_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/source",
         ),
         "https://latex.example.com",
-      ),
-    ).toThrow("ZIP送信先が公開Renderer APIと一致しません");
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(RenderDiagnostic);
+    expect(caught).toMatchObject({ code: "UNEXPECTED_ENDPOINT" });
   });
 
   it("uses the admin session for ticket creation and uploads with a short ticket", async () => {

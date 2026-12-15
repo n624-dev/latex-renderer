@@ -193,7 +193,7 @@ export class SourcesRepository {
     } = {},
   ): Page<SourceListRow> {
     const limit = options.limit ?? 50,
-      cursor = decodePageCursor(options.cursor, ["createdAt", "id"]),
+      cursor = decodePageCursor(options.cursor, ["createdAt", "id"], "admin-sources"),
       query = options.query?.trim().toLowerCase(),
       conditions = ["s.status!='deleted'", "s.purpose='user'"],
       params: Array<string | number> = [];
@@ -257,7 +257,7 @@ export class SourcesRepository {
       hasMore,
       nextCursor:
         hasMore && last !== undefined
-          ? encodePageCursor({ createdAt: last.created_at, id: last.id })
+          ? encodePageCursor({ createdAt: last.created_at, id: last.id }, "admin-sources")
           : null,
       total,
     };

@@ -11,6 +11,7 @@ import {
   fetchRenderCapabilities,
   populateRenderEngines,
 } from "../../assets/render-script.js";
+import { adminJobStatusMessages } from "../../assets/admin-render-messages.js";
 import type { Page } from "./list-responses.js";
 import type { AdminInput, AdminView } from "./view.js";
 import { formText, requireElement, required } from "./view.js";
@@ -89,16 +90,9 @@ export function jobDocument(job: Pick<JobRow, "entrypoint" | "engine">): string 
 }
 
 export function adminJobLabel(adminMessage: AdminInput["adminMessage"], status: string): string {
-  const labels: Readonly<Record<string, string>> = {
-    reserved: adminMessage("reserved"), uploading: adminMessage("uploading"),
-    queued: adminMessage("queued"), validating: adminMessage("validating"),
-    running: adminMessage("processing"), succeeded: adminMessage("succeeded"),
-    failed: adminMessage("failed"), timeout: adminMessage("timedOut"),
-    canceled: adminMessage("canceled"), rejected: adminMessage("rejected2"),
-    expired: adminMessage("expired"), deleting: adminMessage("deleting"),
-    deleted: adminMessage("deleted"),
-  };
-  return labels[status] || status;
+  return Object.hasOwn(adminJobStatusMessages, status)
+    ? adminMessage(adminJobStatusMessages[status as keyof typeof adminJobStatusMessages])
+    : status;
 }
 
 export function createJobs({
@@ -201,7 +195,7 @@ function bindSvgRetryMutations() {
   bindAction('[data-j-svg-retry]',b=>confirmDialog({title:adminMessage("retrySvgOnly"),description:b.dataset.jSvgRetry,summary:("<p>"+esc(adminMessage("onlySvgIsProcessedAgainThe"))+"</p>"),submitLabel:adminMessage("retrySvgOnly"),reload:false,onSubmit:()=>request('/jobs/'+encodeURIComponent(required(b.dataset.jSvgRetry, 'SVG retry job ID'))+'/retry-svg',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:'{}'}),afterSuccess:()=>location.assign('/admin/jobs/?job='+encodeURIComponent(required(b.dataset.jSvgRetry, 'SVG retry job ID')))}));
   bindAction('[data-j-svg-log]',async b=>{const job=await request('/jobs/'+encodeURIComponent(required(b.dataset.jSvgLog, 'SVG log job ID'))) as Pick<JobDetail, 'artifacts'>,log=job.artifacts.find(a=>a.relative_path==='svg/compile.log');if(!log)throw new Error(adminMessage("svgLogUnavailable"));saveBytes(await fetchArtifact(log),'svg-compile.log',log.content_type)});
 }
-function jobActionButtons(job: JobRow){return svgStageActions(job)+(jobActive.has(job.status)?'<button class="secondary" data-j-cancel="'+esc(job.id)+("\">"+esc(adminMessage("canceled"))+"</button>"):'')+(jobTerminal.has(job.status)&&job.source_id?'<button class="secondary" data-j-retry="'+esc(job.id)+("\">"+esc(adminMessage("retryWithTheSameInput"))+"</button>"):'')+(jobTerminal.has(job.status)?'<button class="danger" data-j-delete="'+esc(job.id)+("\">"+esc(adminMessage("delete"))+"</button>"):'')}
+function jobActionButtons(job: JobRow){return svgStageActions(job)+(jobActive.has(job.status)?'<button class="secondary" data-j-cancel="'+esc(job.id)+("\">"+esc(adminMessage("cancelJob"))+"</button>"):'')+(jobTerminal.has(job.status)&&job.source_id?'<button class="secondary" data-j-retry="'+esc(job.id)+("\">"+esc(adminMessage("retryWithTheSameInput"))+"</button>"):'')+(jobTerminal.has(job.status)?'<button class="danger" data-j-delete="'+esc(job.id)+("\">"+esc(adminMessage("delete"))+"</button>"):'')}
 function bindJobMutations(){bindSvgRetryMutations();bindAction('[data-j-cancel]',b=>confirmDialog({title:adminMessage("cancelJob"),description:b.dataset.jCancel,summary:("<p>"+esc(adminMessage("requestThatTheRunningOperationStop"))+"</p>"),submitLabel:adminMessage("requestCancellation"),danger:true,successMessage:adminMessage("cancellationRequested"),onSubmit:()=>request('/jobs/'+String(b.dataset.jCancel)+'/cancel',{method:'POST',...jsonBody({})})}));bindAction('[data-j-retry]',b=>confirmDialog({title:adminMessage("retryJob"),description:b.dataset.jRetry,summary:("<p>"+esc(adminMessage("createANewJobWithThe"))+"</p>"),submitLabel:adminMessage("runAgain"),successMessage:adminMessage("newJobCreatedForTheRetry"),reload:false,onSubmit:()=>request('/jobs/'+String(b.dataset.jRetry)+'/retry',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:'{}'}) as Promise<JobRetryResponse | null>,afterSuccess:v=>{if(v?.id)location.assign('/admin/jobs/?job='+encodeURIComponent(v.id))}}));bindAction('[data-j-delete]',b=>confirmDialog({title:adminMessage("deleteJob"),description:b.dataset.jDelete,summary:("<div class=\"notice warning\">"+esc(adminMessage("markTheInputAndArtifactsFor"))+"</div>"),submitLabel:adminMessage("delete"),danger:true,successMessage:adminMessage("deletionRequested"),onSubmit:()=>request('/jobs/'+String(b.dataset.jDelete),{method:'DELETE'})}))}
 async function watchAdminJob(id: string,initial: JobDetail,generation: number){const stamp=(j: JobDetail)=>JSON.stringify([j.status,j.stages?.pdf.status,j.stages?.svg.status,j.artifacts.length,j.previews.length]);let status=stamp(initial),failures=0;for(;;){await new Promise(resolve=>setTimeout(resolve,1500));if(generation!==adminJobWatchGeneration)return;try{const current=await request('/jobs/'+encodeURIComponent(id)) as JobDetail;if(generation!==adminJobWatchGeneration)return;failures=0;if(stamp(current)!==status){status=stamp(current);await jobDetail(id,current)}else{const badge=document.querySelector('.job-status-badge');if(badge)badge.textContent=jobLabel(current.status)}if(!jobActive.has(current.status))return}catch{failures++;if(failures>=8){err.textContent=adminMessage("jobStatusCouldNotRefreshAutomatically");return}}}}
 async function jobs(){
@@ -212,7 +206,7 @@ async function jobs(){
   const d=await request('/jobs'+(api.size?'?'+api.toString():'')) as Page<JobRow>;
   out.innerHTML=section(adminMessage("jobs"),("<form id=\"job-filter\" class=\"filter-bar\"><label>"+esc(adminMessage("status"))+"<select name=\"status\"><option value=\"\">"+esc(adminMessage("all"))+"</option>")+['reserved','uploading','queued','validating','running','succeeded','failed','timeout','canceled','rejected','expired'].map(v=>'<option value="'+v+'"'+(status===v?' selected':'')+'>'+esc(jobLabel(v))+'</option>').join('')+("</select></label><label>"+esc(adminMessage("search"))+"<input name=\"query\" type=\"search\" value=\"")+esc(query)+(("\" placeholder=\""+esc(adminMessage("jobIdInputIdDocumentName"))+"\"></label><button type=\"submit\">")+esc(adminMessage("filter"))+"</button><a class=\"button secondary\" href=\"/admin/jobs/\">"+esc(adminMessage("clear2"))+"</a><a class=\"button\" href=\"/admin/render/\">"+esc(adminMessage("newJob"))+"</a></form>")+table(d.items,[['ID','id'],[adminMessage("input"),x=>x.source_id||'—'],[adminMessage("document"),jobDocument],[adminMessage("status"),x=>jobLabel(x.status)],[adminMessage("inputSize"),x=>bytes(x.source_size)],[adminMessage("created"),x=>fmt(x.created_at)]],x=>'<a class="button secondary" href="/admin/jobs/?job='+encodeURIComponent(x.id)+("\">"+esc(adminMessage("result"))+"</a>")+jobActionButtons(x))+nextPage(d.nextCursor));
   const form=requireElement<HTMLFormElement>(document,'#job-filter');
-  form.onsubmit=e=>{e.preventDefault();const f=new FormData(form),next=new URLSearchParams();for(const key of ['status','query']){const v=formText(f,key,'').trim();if(v)next.set(key,v)}location.assign('/admin/jobs/'+(next.size?'?'+next.toString():''))};
+  form.onsubmit=e=>{e.preventDefault();const f=new FormData(form),next=new URLSearchParams();if(sourceId)next.set('sourceId',sourceId);for(const key of ['status','query']){const v=formText(f,key,'').trim();if(v)next.set(key,v)}location.assign('/admin/jobs/'+(next.size?'?'+next.toString():''))};
   bindJobMutations();
 }
 

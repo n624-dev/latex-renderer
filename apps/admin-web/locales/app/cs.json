@@ -185,5 +185,9 @@
   "whenSelectingMultipleFilesSelectOnly": "Při výběru více položek vyberte pouze soubory TeX.",
   "whichDocumentDoYouWantTo": "Který dokument chcete převést do PDF?",
   "zipArchiveSizeLimit": "Archiv ZIP smí mít nejvýše {limit}.",
-  "zoom": "Přiblížení"
+  "zoom": "Přiblížení",
+  "unexpectedServerEndpoint": "Server vrátil adresu, která neodpovídá veřejnému API rendereru.",
+  "downloadedFileDoesNotMatch": "Stažený soubor neodpovídá velikosti nebo SHA-256 nahlášeným serverem.",
+  "sessionNotConfirmedAfterSignIn": "Po opětovném přihlášení se nepodařilo potvrdit relaci.",
+  "theServerReturnedAnInvalidResponse": "Server vrátil neplatnou odpověď."
 }

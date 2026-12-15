@@ -5,6 +5,13 @@ export interface Page<Item> {
   nextCursor?: string | null;
 }
 
+export interface LinkedIdentity {
+  id: string;
+  provider: string;
+  issuer: string;
+  subject: string;
+}
+
 export interface UserRow {
   id: string;
   email: string | null;
@@ -12,7 +19,7 @@ export interface UserRow {
   role: Role;
   status: AccountStatus;
   last_login_at: string | null;
-  identities?: { id: string; provider: string }[] | null;
+  identities?: LinkedIdentity[] | null;
   credential: { login_name: string } | null;
 }
 

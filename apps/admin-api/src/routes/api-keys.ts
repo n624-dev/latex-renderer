@@ -15,6 +15,7 @@ export function createApiKeysRouter(deps: AdminDependencies): Hono {
         cursor: c.req.query("cursor"),
         limit: pageSize(c.req.query("pageSize")),
         query: c.req.query("query"),
+        serviceAccountId: c.req.query("serviceAccountId"),
       }),
     );
   });

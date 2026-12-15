@@ -266,7 +266,9 @@ async function exerciseUpdateReconnect(
       if (path === "/auth/session")
         return Promise.resolve(Response.json({ csrfToken: "fixture" }));
       if (path === "/admin/api/v1/me")
-        return Promise.resolve(Response.json({ role: "owner" }));
+        return Promise.resolve(
+          Response.json({ role: "owner", userId: "user_owner" }),
+        );
       if (path === "/admin/api/v1/updates/state")
         return Promise.resolve(
           Response.json(

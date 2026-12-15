@@ -15,6 +15,7 @@ import {
   adminPage,
   adminRenderPage,
 } from "../../apps/admin-web/src/templates-admin.js";
+import { adminLabels } from "../../apps/admin-web/src/admin-messages.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import type { DisplayLocale } from "../../packages/shared/src/locale.js";
@@ -530,7 +531,7 @@ it.each(
           .poll(() => f.page.locator("#render-status").textContent())
           .toBe("すべての処理が終了しました。");
         expect(await f.page.locator("#render-items").innerText()).toContain(
-          "キャンセル済み",
+          adminLabels("ja")("canceled"),
         );
       }
       expect(uploads).toBe(0);
@@ -657,7 +658,7 @@ it("resumes an existing Job after reauthentication without creating another Job"
     .poll(() => f.page.locator("#render-status").textContent())
     .toBe("Jobの終了状態を確認しました。");
   expect(await f.page.locator("#render-items").innerText()).toContain(
-    "変換成功",
+    adminLabels("ja")("succeeded"),
   );
   expect(reservations).toBe(1);
   expect(renewals).toBe(5);
@@ -1075,5 +1076,28 @@ it.each([
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
+  },
+);
+
+it.each(["en", "ja"] as const)(
+  "localizes render target loading failures and HTTP errors in %s",
+  async (locale) => {
+    const { page, errors } = await fixture(async (route) => {
+      if (!route.request().url().endsWith("/render-targets")) return false;
+      await route.fulfill({
+        status: 503,
+        contentType: "text/plain",
+        body: "unavailable",
+      });
+      return true;
+    }, { locale });
+    const t = adminLabels(locale);
+    await expect
+      .poll(() => page.locator("#render-target option").first().textContent())
+      .toBe(t("couldNotLoadRenderTargets"));
+    expect(await page.locator("#render-error").textContent()).toBe(
+      t("theServerReturnedHttpStatus").replace("{status}", "503"),
+    );
+    expect(errors).toEqual([]);
   },
 );

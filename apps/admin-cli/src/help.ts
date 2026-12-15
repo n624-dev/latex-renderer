@@ -24,7 +24,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "service-accounts update": ["Update a service account", "service-accounts update <account-id> --name Example --yes"],
   "service-accounts delete": ["Disable an account and revoke its keys", "service-accounts delete <account-id> --yes"],
   "api-keys": ["Manage API keys", "api-keys list"],
-  "api-keys list": ["List API key metadata", "api-keys list --page-size 20"],
+  "api-keys list": ["List API key metadata", "api-keys list --service-account-id <account-id> --page-size 20"],
   "api-keys get": ["Read API key metadata", "api-keys get <key-id>"],
   "api-keys create": ["Issue an API key with explicit scopes", "api-keys create --service-account <account-id> --name Example --scope render:create"],
   "api-keys revoke": ["Revoke an API key", "api-keys revoke <key-id> --yes"],

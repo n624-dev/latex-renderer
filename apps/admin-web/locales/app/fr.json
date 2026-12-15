@@ -185,5 +185,9 @@
   "whenSelectingMultipleFilesSelectOnly": "Lors d'une sélection multiple, choisissez uniquement des fichiers TeX.",
   "whichDocumentDoYouWantTo": "Quel document souhaitez-vous convertir en PDF ?",
   "zipArchiveSizeLimit": "L'archive ZIP ne doit pas dépasser {limit}.",
-  "zoom": "Zoom"
+  "zoom": "Zoom",
+  "unexpectedServerEndpoint": "Le serveur a renvoyé une adresse qui ne correspond pas à l’API publique du moteur de rendu.",
+  "downloadedFileDoesNotMatch": "Le fichier téléchargé ne correspond pas à la taille ou au SHA-256 indiqués par le serveur.",
+  "sessionNotConfirmedAfterSignIn": "Impossible de confirmer la session après la reconnexion.",
+  "theServerReturnedAnInvalidResponse": "Le serveur a renvoyé une réponse invalide."
 }

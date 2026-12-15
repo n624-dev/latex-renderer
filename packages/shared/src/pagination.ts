@@ -11,25 +11,35 @@ export type PageCursor<Key extends string = string> = Readonly<
   Record<Key, string>
 >;
 
-export function encodePageCursor(value: PageCursor): string {
+/**
+ * A list name stored in the cursor binds it to the list that issued it, so a
+ * cursor from one list is rejected by another list with the same sort keys.
+ */
+const reservedCursorKeys: ReadonlySet<string> = new Set(["v", "list"]);
+
+export function encodePageCursor(value: PageCursor, list?: string): string {
   if (
     Object.keys(value).length === 0 ||
     Object.keys(value).some(
       (key) =>
         !/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(key) ||
+        reservedCursorKeys.has(key) ||
         typeof value[key] !== "string" ||
         value[key].length > 256,
-    )
+    ) ||
+    (list !== undefined && !/^[a-z][a-z0-9-]{0,31}$/.test(list))
   )
     throw new AppError("INVALID_CURSOR", "Cursor values are invalid", 500);
-  return Buffer.from(JSON.stringify({ v: 1, ...value }), "utf8").toString(
-    "base64url",
-  );
+  return Buffer.from(
+    JSON.stringify({ v: 1, ...(list === undefined ? {} : { list }), ...value }),
+    "utf8",
+  ).toString("base64url");
 }
 
 export function decodePageCursor<const Key extends string>(
   value: string | undefined,
   keys: readonly Key[],
+  list?: string,
 ): PageCursor<Key> | undefined {
   if (value === undefined || value === "") return undefined;
   if (value.length > 1024 || !/^[A-Za-z0-9_-]+$/.test(value))
@@ -50,7 +60,11 @@ export function decodePageCursor<const Key extends string>(
   const object = parsed as Record<string, unknown>;
   const expected: ReadonlySet<string> = new Set(keys);
   if (
-    Object.keys(object).some((key) => key !== "v" && !expected.has(key)) ||
+    Object.keys(object).some(
+      (key) =>
+        key !== "v" && !(key === "list" && list !== undefined) && !expected.has(key),
+    ) ||
+    object.list !== list ||
     keys.some((key) => typeof object[key] !== "string")
   )
     throw new AppError("INVALID_CURSOR", "Cursor is invalid", 400);

@@ -52,10 +52,11 @@ export class ApiKeysRepository {
       cursor?: string | undefined;
       limit?: number | undefined;
       query?: string | undefined;
+      serviceAccountId?: string | undefined;
     } = {},
   ): Page<ApiKeyRow> {
     const limit = options.limit ?? 50,
-      cursor = decodePageCursor(options.cursor, ["createdAt", "id"]),
+      cursor = decodePageCursor(options.cursor, ["createdAt", "id"], "admin-api-keys"),
       conditions: string[] = [userServiceAccountSql("service_account_id"), external],
       params: Array<string | number> = [],
       query = options.query?.trim().toLowerCase();
@@ -64,6 +65,10 @@ export class ApiKeysRepository {
         "(instr(lower(id),?)>0 OR instr(lower(name),?)>0 OR instr(lower(prefix),?)>0 OR instr(lower(service_account_id),?)>0)",
       );
       params.push(query, query, query, query);
+    }
+    if (options.serviceAccountId !== undefined && options.serviceAccountId !== "") {
+      conditions.push("service_account_id=?");
+      params.push(options.serviceAccountId);
     }
     if (cursor !== undefined) {
       conditions.push("(created_at < ? OR (created_at = ? AND id < ?))");
@@ -99,7 +104,10 @@ export class ApiKeysRepository {
       hasMore,
       nextCursor:
         hasMore && last !== undefined
-          ? encodePageCursor({ createdAt: last.created_at, id: last.id })
+          ? encodePageCursor(
+              { createdAt: last.created_at, id: last.id },
+              "admin-api-keys",
+            )
           : null,
       total,
     };

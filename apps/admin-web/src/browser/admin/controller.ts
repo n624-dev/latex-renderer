@@ -190,9 +190,14 @@ export function installAdmin(
       csrfToken = token;
       const person = asRecord(await request("/me"));
       if (generation !== loadGeneration) return;
-      if (person?.role !== "admin" && person?.role !== "owner")
+      if (
+        (person?.role !== "admin" && person?.role !== "owner") ||
+        typeof person.userId !== "string" ||
+        !person.userId
+      )
         throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
       me.role = person.role;
+      me.userId = person.userId;
       me.displayName =
         typeof person.displayName === "string" ? person.displayName : "";
       me.displayLocale =
