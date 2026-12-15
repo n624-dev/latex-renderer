@@ -139,6 +139,91 @@ export class AppError extends Error {
   }
 }
 
+/** Stable code for a request that failed at the connection level. */
+export const RENDERER_CONNECTION_FAILED = "RENDERER_CONNECTION_FAILED";
+
+// Connection-level causes reported by a failed fetch or a body read that
+// ended early. Any other transport exception is unexpected and propagates.
+const connectionFailureCauses: ReadonlySet<string> = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EAI_AGAIN",
+  "ENETDOWN",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+]);
+
+/**
+ * Return the connection-level cause code of a failed fetch, or undefined for
+ * any other error. Aborts, timeouts requested by the caller and unexpected
+ * exceptions are never classified as connection failures.
+ */
+export function connectionFailureCause(error: unknown): string | undefined {
+  if (!(error instanceof TypeError)) return undefined;
+  const cause: unknown = error.cause;
+  if (
+    typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    typeof cause.code === "string" &&
+    connectionFailureCauses.has(cause.code)
+  )
+    return cause.code;
+  return undefined;
+}
+
+/**
+ * Convert an identifiable connection failure into a stable AppError that
+ * keeps the original exception as its cause. Other errors are returned as is.
+ */
+export function normalizeConnectionFailure(error: unknown): unknown {
+  const cause = connectionFailureCause(error);
+  if (cause === undefined) return error;
+  const normalized = new AppError(
+    RENDERER_CONNECTION_FAILED,
+    `Connection to the renderer server failed (${cause}). Check the server URL and network, then retry.`,
+    503,
+  );
+  Object.defineProperty(normalized, "cause", {
+    value: error,
+    configurable: true,
+    writable: true,
+  });
+  return normalized;
+}
+
+/** True when the error is a normalized or raw connection-level failure. */
+export function isConnectionFailure(error: unknown): boolean {
+  return error instanceof AppError
+    ? error.code === RENDERER_CONNECTION_FAILED
+    : connectionFailureCause(error) !== undefined;
+}
+
+const retryAfterProperty = Symbol.for("latex-renderer.retryAfter");
+
+/** Keep a response Retry-After value without adding it to public details. */
+export function withRetryAfter<T>(error: T, value: string | null): T {
+  if (value !== null && typeof error === "object" && error !== null)
+    Object.defineProperty(error, retryAfterProperty, {
+      value,
+      configurable: true,
+    });
+  return error;
+}
+
+/** Read the Retry-After value kept by withRetryAfter. */
+export function retryAfterOf(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const value: unknown = (error as Record<symbol, unknown>)[retryAfterProperty];
+  return typeof value === "string" ? value : undefined;
+}
+
 /** Bound the wait even when the underlying operation ignores the signal. */
 export async function abortable<T>(
   signal: AbortSignal | undefined,

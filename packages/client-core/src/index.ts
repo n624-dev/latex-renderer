@@ -45,6 +45,7 @@ import {
   abortable,
   AppError,
   DEFAULT_RESOURCE_LIMITS,
+  isConnectionFailure,
   type ResourceLimits,
 } from "@latex-renderer/shared";
 import {
@@ -59,7 +60,11 @@ import {
 import ignore, { type Ignore } from "ignore";
 import { shouldExcludeProjectPath } from "./project-files.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
-import { pollUntilTerminal } from "./polling.js";
+import {
+  pollUntilTerminal,
+  readStatusWithRetry,
+  waitFor,
+} from "./polling.js";
 import {
   maximumClientOperationTimeoutMs,
   validateClientOperationTimeout,
@@ -426,8 +431,7 @@ export async function compileProjectPdf(
   } catch (error) {
     if (jobId === undefined) throw error;
     const cause =
-      renderAbortReason(options.signal) ??
-      (error instanceof AppError ? error : undefined);
+      renderAbortReason(options.signal) ?? serverReportedError(error);
     throw new AppError(
       cause?.code ?? "PDF_PUBLICATION_FAILED",
       cause?.message ??
@@ -519,14 +523,22 @@ export async function readAcceptedJob(
     projectId: string;
     revisionId: string;
   },
+  retry: { sleep?: (milliseconds: number) => Promise<void> } = {},
 ): Promise<JobResponse> {
   try {
-    return await abortable(signal, () =>
-      client.job(ticket.jobId, ticket.jobTicket, { signal }),
+    // The Job is already accepted; only the read-only status request is
+    // repeated, with the same bounded retry as status polling.
+    return await readStatusWithRetry(
+      () => client.job(ticket.jobId, ticket.jobTicket, { signal }),
+      {
+        signal,
+        assertDeadline: () => signal?.throwIfAborted(),
+        wait: (milliseconds) => waitFor(milliseconds, signal, retry.sleep),
+      },
     );
   } catch (error) {
     const reason = renderAbortReason(signal);
-    const cause = reason ?? (error instanceof AppError ? error : undefined);
+    const cause = reason ?? serverReportedError(error);
     throw new AppError(
       cause?.code ?? "RENDER_STATUS_UNAVAILABLE",
       reason?.message ??
@@ -739,8 +751,7 @@ async function completeAcceptedRender(
     return { job, outputDirectory, artifacts };
   } catch (error) {
     const cause =
-      renderAbortReason(options.signal) ??
-      (error instanceof AppError ? error : undefined);
+      renderAbortReason(options.signal) ?? serverReportedError(error);
     throw new AppError(
       cause?.code ?? "RENDER_INTERRUPTED",
       cause?.message ??
@@ -1046,6 +1057,16 @@ async function startSourceJob(
   );
 }
 
+/**
+ * An AppError that carries the server's answer. A connection failure has no
+ * server answer, so callers keep their own uncertain-outcome diagnostic.
+ */
+function serverReportedError(error: unknown): AppError | undefined {
+  return error instanceof AppError && !isConnectionFailure(error)
+    ? error
+    : undefined;
+}
+
 async function submitRenderAdmission<T>(
   recovery: { idempotencyKey: string } & (
     | { sourceId: string }
@@ -1065,9 +1086,7 @@ async function submitRenderAdmission<T>(
   try {
     return await abortable(signal, submit);
   } catch (error) {
-    const cause =
-      renderAbortReason(signal) ??
-      (error instanceof AppError ? error : undefined);
+    const cause = renderAbortReason(signal) ?? serverReportedError(error);
     if (
       !signal?.aborted &&
       cause &&

@@ -188,9 +188,21 @@ describe("local MCP render replay", () => {
         return response;
       });
       try {
+        const jobs = f.database.raw.prepare("SELECT id, reserved_output_bytes FROM jobs");
+        if (failure === "failed first status read") {
+          // The read-only status request is retried, so one lost reply is
+          // recovered without a replay.
+          const recovered = await submit();
+          const only = jobs.all();
+          expect(only).toHaveLength(1);
+          expect(dropStatus).toBe(false);
+          expect(recovered).toMatchObject({
+            structuredContent: { success: true, result: { job: { id: String(only[0]?.id) } } },
+          });
+          return;
+        }
         const result = await submit() as { structuredContent: { error: { idempotencyKey: string } } };
         const key = result.structuredContent.error.idempotencyKey;
-        const jobs = f.database.raw.prepare("SELECT id, reserved_output_bytes FROM jobs");
         const accepted = jobs.get();
         const jobId = String(accepted?.id);
         expect(jobId).toMatch(/^job_[a-f0-9]{32}$/);
@@ -202,15 +214,13 @@ describe("local MCP render replay", () => {
               idempotencyKey: key,
               projectId: project.id,
               revisionId: revision.id,
-              ...(failure === "malformed admission ID"
-                ? { code: "INVALID_RESPONSE", admissionUncertain: true }
-                : { code: "RENDER_STATUS_UNAVAILABLE", jobId, lastStatus: null }),
+              code: "INVALID_RESPONSE",
+              admissionUncertain: true,
             },
           },
           content: [{ type: "text", text: expect.stringContaining(`idempotencyKey ${key}`) as unknown }],
         });
-        if (failure === "malformed admission ID")
-          expect(result).not.toHaveProperty("structuredContent.error.jobId");
+        expect(result).not.toHaveProperty("structuredContent.error.jobId");
         expect(JSON.stringify(result)).not.toMatch(/unusable|jobTicket/);
         expect(await request("tools/call", {
           name: "get_render_status", arguments: { jobId },
@@ -321,24 +331,28 @@ describe("local MCP render replay", () => {
           ? `${jobPath}/artifacts/result.pdf`
           : jobPath;
         const lostRead = await submit(idempotencyKey);
-        expect(lostRead).toMatchObject({
-          isError: true,
-          structuredContent: {
-            error: {
-              jobId,
-              lastStatus: name === "render_project" ? "succeeded" : null,
-            },
-          },
-          content: [{
-            type: "text",
-            text: expect.stringContaining(
-              `get_render_status with jobId ${jobId}`,
-            ) as unknown,
-          }],
-        });
-        expect(lostRead).not.toMatchObject({
-          structuredContent: { error: { admissionUncertain: true } },
-        });
+        expect(lostReadPath).toBeUndefined();
+        if (name === "render_project") {
+          // Artifact downloads are never retried, so the replay details remain.
+          expect(lostRead).toMatchObject({
+            isError: true,
+            structuredContent: { error: { jobId, lastStatus: "succeeded" } },
+            content: [{
+              type: "text",
+              text: expect.stringContaining(
+                `get_render_status with jobId ${jobId}`,
+              ) as unknown,
+            }],
+          });
+          expect(lostRead).not.toMatchObject({
+            structuredContent: { error: { admissionUncertain: true } },
+          });
+        } else {
+          // A lost status reply is recovered by retrying the read-only request.
+          expect(lostRead).toMatchObject({
+            structuredContent: { success: true, result: { job: { id: jobId } } },
+          });
+        }
         expect(JSON.stringify(lostRead)).not.toMatch(/jobTicket|\/api\/v1\/jobs/);
         const status = await request("tools/call", {
           name: "get_render_status",

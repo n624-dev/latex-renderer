@@ -431,7 +431,7 @@ describe("CLI structured output", () => {
       expect(JSON.parse(result.stdout)).toMatchObject({
         success: false,
         command: "render",
-        error: { code: "INTERNAL_ERROR", message: "fetch failed (ECONNREFUSED)" },
+        error: { code: "RENDERER_CONNECTION_FAILED", message: expect.stringContaining("(ECONNREFUSED)") as unknown },
       });
     } finally {
       if (listener.listening)

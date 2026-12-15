@@ -53,7 +53,9 @@ import {
   AppError,
   PUBLIC_API_PREFIX,
   credentialUrl,
+  normalizeConnectionFailure,
   trustedCredentialUrl,
+  withRetryAfter,
   type ResourceLimits,
 } from "@latex-renderer/shared";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
@@ -84,7 +86,7 @@ export class RendererClient {
     idempotencyKey: string,
     engine?: RenderEngine,
   ): Promise<TicketResponse> {
-    const response = await fetch(
+    const response = await transportFetch(
       new URL(`${PUBLIC_API_PREFIX}/render-tickets`, this.#baseUrl),
       {
         method: "POST",
@@ -103,7 +105,7 @@ export class RendererClient {
     idempotencyKey: string,
     options?: RendererRequestOptions,
   ): Promise<SourceRenderResponse & { job?: unknown }> {
-    const response = await fetch(
+    const response = await transportFetch(
       new URL(`${PUBLIC_API_PREFIX}/render-tickets`, this.#baseUrl),
       {
         method: "POST",
@@ -149,7 +151,7 @@ export class RendererClient {
     zipPath: string,
     size: number,
   ): Promise<void> {
-    const response = await fetch(this.credentialTarget(ticket.uploadUrl), {
+    const response = await transportFetch(this.credentialTarget(ticket.uploadUrl), {
       method: "PUT",
       headers: {
         Authorization: `Bearer ${ticket.uploadTicket}`,
@@ -165,7 +167,7 @@ export class RendererClient {
   async sourceLimits(
     options?: RendererRequestOptions,
   ): Promise<ResourceLimits | undefined> {
-    const response = await fetch(
+    const response = await transportFetch(
       new URL(`${PUBLIC_API_PREFIX}/source-tickets`, this.#baseUrl),
       {
         headers: noStoreRequestHeaders(this.headers()),
@@ -195,7 +197,7 @@ export class RendererClient {
   ): Promise<SourceTicketResponse> {
     const signal = options?.signal;
     return abortable(signal, async () => {
-      const response = await fetch(
+      const response = await transportFetch(
         new URL(`${PUBLIC_API_PREFIX}/source-tickets`, this.#baseUrl),
         {
           method: "POST",
@@ -231,7 +233,7 @@ export class RendererClient {
     const source = createReadStream(zipPath, signal ? { signal } : undefined);
     try {
       await abortable(signal, async () => {
-        const response = await fetch(url, {
+        const response = await transportFetch(url, {
           method: "PUT",
           headers: {
             Authorization: `Bearer ${ticket.uploadTicket}`,
@@ -263,7 +265,7 @@ export class RendererClient {
     engine?: RenderEngine,
     options?: RendererRequestOptions,
   ): Promise<SourceRenderResponse> {
-    const response = await fetch(
+    const response = await transportFetch(
       new URL(`${PUBLIC_API_PREFIX}/render-tickets`, this.#baseUrl),
       {
         method: "POST",
@@ -297,7 +299,7 @@ export class RendererClient {
       url.searchParams.set("cursor", options.cursor);
     if (options.pageSize !== undefined)
       url.searchParams.set("pageSize", String(options.pageSize));
-    const response = await fetch(url, {
+    const response = await transportFetch(url, {
       headers: noStoreRequestHeaders(this.headers()),
       cache: "no-store",
       redirect: "error",
@@ -319,7 +321,7 @@ export class RendererClient {
       url.searchParams.set("cursor", options.cursor);
     if (options.pageSize !== undefined)
       url.searchParams.set("pageSize", String(options.pageSize));
-    const response = await fetch(url, {
+    const response = await transportFetch(url, {
       headers: noStoreRequestHeaders(this.headers()),
       cache: "no-store",
       redirect: "error",
@@ -328,7 +330,7 @@ export class RendererClient {
   }
   async projectFinalVersion(projectId: string, update?: ProjectFinalVersionUpdate) {
     const url = new URL(`${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(projectId)}/final-version`, this.#baseUrl);
-    const response = await fetch(url, {
+    const response = await transportFetch(url, {
       ...(update === undefined ? { headers: noStoreRequestHeaders(this.headers()) } : {
         method: "PATCH", headers: this.headers({ "Content-Type": "application/json" }),
         body: JSON.stringify(update),
@@ -353,7 +355,7 @@ export class RendererClient {
       url.searchParams.set("cursor", options.cursor);
     if (options.pageSize !== undefined)
       url.searchParams.set("pageSize", String(options.pageSize));
-    const response = await fetch(url, {
+    const response = await transportFetch(url, {
       headers: noStoreRequestHeaders(this.headers()),
       cache: "no-store",
       redirect: "error",
@@ -458,7 +460,7 @@ export class RendererClient {
             field: "pageInfo",
           }
         : undefined;
-    const request = (prefer?: string) => fetch(url, {
+    const request = (prefer?: string) => transportFetch(url, {
       method: route.method,
       headers: noStoreRequestHeaders(
         this.headers({
@@ -503,7 +505,7 @@ export class RendererClient {
     options: RendererRequestOptions = {},
   ): Promise<{ size: number; sha256: string }> {
     const path = `${PUBLIC_API_PREFIX}/projects/${projectIdSchema.parse(projectId)}/revisions/${projectRevisionIdSchema.parse(revisionId)}/source.zip`;
-    const response = await fetch(new URL(path, this.#baseUrl), {
+    const response = await transportFetch(new URL(path, this.#baseUrl), {
       headers: noStoreRequestHeaders(this.headers()),
       cache: "no-store",
       redirect: "error",
@@ -550,7 +552,7 @@ export class RendererClient {
     if (path !== undefined) url.searchParams.set("path", path);
     const mimeType: "application/zip" | "application/octet-stream" =
       path === undefined ? "application/zip" : "application/octet-stream";
-    const response = await fetch(url, {
+    const response = await transportFetch(url, {
       headers: noStoreRequestHeaders(this.headers()),
       cache: "no-store",
       redirect: "error",
@@ -610,7 +612,7 @@ export class RendererClient {
       this.#baseUrl,
     );
     url.search = query.toString();
-    const response = await fetch(url, {
+    const response = await transportFetch(url, {
       headers: noStoreRequestHeaders(this.headers()),
       cache: "no-store",
       redirect: "error",
@@ -619,7 +621,7 @@ export class RendererClient {
     return await authoringResponse(response);
   }
   async createProject(displayName: string): Promise<{ id: string }> {
-    const response = await fetch(
+    const response = await transportFetch(
       new URL(`${PUBLIC_API_PREFIX}/projects`, this.#baseUrl),
       {
         method: "POST",
@@ -636,7 +638,7 @@ export class RendererClient {
     id: string,
     displayName: string,
   ): Promise<{ id: string; displayName: string }> {
-    const response = await fetch(
+    const response = await transportFetch(
       new URL(
         `${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(id)}`,
         this.#baseUrl,
@@ -653,7 +655,7 @@ export class RendererClient {
       .parse(await responseJson(response));
   }
   async deleteProject(id: string): Promise<void> {
-    const response = await fetch(
+    const response = await transportFetch(
       new URL(
         `${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(id)}`,
         this.#baseUrl,
@@ -678,7 +680,7 @@ export class RendererClient {
     },
     options?: RendererRequestOptions,
   ): Promise<AttachProjectRevisionResponse> {
-    const response = await fetch(
+    const response = await transportFetch(
       new URL(
         `${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(input.projectId)}/revisions`,
         this.#baseUrl,
@@ -709,7 +711,7 @@ export class RendererClient {
     outputs?: readonly RenderOutput[],
     options?: RendererRequestOptions,
   ) {
-    const response = await fetch(
+    const response = await transportFetch(
       new URL(
         `${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(projectId)}/revisions/${encodeURIComponent(revisionId)}/render`,
         this.#baseUrl,
@@ -762,7 +764,7 @@ export class RendererClient {
       base = this.#baseUrl.toString();
       path = `${PUBLIC_API_PREFIX}/jobs/${jobId}`;
     }
-    const response = await fetch(
+    const response = await transportFetch(
       freshUrl(this.credentialTarget(new URL(path, base))),
       {
         headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
@@ -777,7 +779,7 @@ export class RendererClient {
     jobId: string,
     options?: RendererRequestOptions,
   ): Promise<{ jobTicket: string; expiresAt: string }> {
-    const response = await fetch(
+    const response = await transportFetch(
       new URL(`${PUBLIC_API_PREFIX}/job-tickets/${jobId}`, this.#baseUrl),
       {
         method: "POST",
@@ -817,7 +819,7 @@ export class RendererClient {
           base,
         ),
       ),
-      response = await fetch(url, {
+      response = await transportFetch(url, {
         method: action === "cancel" ? "POST" : "DELETE",
         headers: this.headers({ Authorization: `Bearer ${ticket}` }),
         redirect: "error",
@@ -866,7 +868,7 @@ export class RendererClient {
         signal = options.signal
           ? AbortSignal.any([options.signal, timeout])
           : timeout;
-      const response = await fetch(freshUrl(target), {
+      const response = await transportFetch(freshUrl(target), {
         headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
         cache: "no-store",
         redirect: "error",
@@ -923,7 +925,7 @@ export class RendererClient {
         "Artifact size and SHA-256 are required",
         502,
       );
-    const response = await fetch(freshUrl(target), {
+    const response = await transportFetch(freshUrl(target), {
       headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
       cache: "no-store",
       redirect: "error",
@@ -1072,12 +1074,29 @@ function parseJobAdmission<T>(value: unknown, schema: z.ZodType<T>): T {
   );
 }
 
+/**
+ * Call the global fetch at request time. A connection-level failure becomes a
+ * stable RENDERER_CONNECTION_FAILED error that keeps the original as its
+ * cause. Aborts, timeouts and unexpected exceptions propagate unchanged.
+ */
+async function transportFetch(
+  input: string | URL | Request,
+  init?: RequestInit,
+): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (error) {
+    throw normalizeConnectionFailure(error);
+  }
+}
+
 async function responseJson(response: Response): Promise<unknown> {
   const value: unknown = await (response.json() as Promise<unknown>).catch(
     (error: unknown) => {
       // Only a body that is not JSON is an invalid response. A connection
       // that fails while the body is read stays a transport failure.
-      if (!(error instanceof SyntaxError)) throw error;
+      if (!(error instanceof SyntaxError))
+        throw normalizeConnectionFailure(error);
       return {
         error: {
           code: "INVALID_RESPONSE",
@@ -1086,7 +1105,14 @@ async function responseJson(response: Response): Promise<unknown> {
       };
     },
   );
-  if (!response.ok) throwFromValue(response.status, value);
+  if (!response.ok) {
+    try {
+      throwFromValue(response.status, value);
+    } catch (error) {
+      // Status readers may honour the server's requested delay.
+      throw withRetryAfter(error, response.headers.get("Retry-After"));
+    }
+  }
   return value;
 }
 async function authoringResponse(

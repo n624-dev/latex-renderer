@@ -474,7 +474,7 @@ describe.skipIf(realPipelineImage !== undefined)(
             idempotencyKey: key,
             sleep: f.runNext,
           });
-        await expect(retry()).rejects.toThrow("fetch failed");
+        await expect(retry()).rejects.toMatchObject({ code: "RENDERER_CONNECTION_FAILED" });
         const { job: completed } = await retry();
         expect(completed.id).toBe(ticket.jobId);
         expect(completed.status).toBe("succeeded");
