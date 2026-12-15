@@ -67,7 +67,7 @@ export function statusPage(status: StatusSnapshot, locale: DisplayLocale = "ja")
   const troubleshooting = link(docUrl("troubleshooting", locale), t("statusGuide"));
   return shell(
     t("status"),
-    `<div class="page-heading"><h1>${escapeHtml(t("status"))}</h1></div><section data-rendering-status="${status.rendering ? "online" : "offline"}">${item(t("website"), true)}${item("API", status.api, status.apiIdle)}${item(t("renderingService"), status.rendering)}${item(t("downloads"), status.downloads)}<p class="muted">${escapeHtml(t("statusUpdated"))}<time datetime="${escapeHtml(status.checkedAt)}" data-local-time>${escapeHtml(formatStatusTime(status.checkedAt, locale, "UTC"))}</time></p></section><p>${siteText(locale, escapeHtml)("statusTroubleshooting", { troubleshooting })}</p>`,
+    `<div class="page-heading"><h1>${escapeHtml(t("status"))}</h1></div><section data-rendering-status="${status.rendering ? "online" : "offline"}">${item(t("website"), true)}${item("API", status.api, status.apiIdle)}${item(t("renderingService"), status.rendering)}${item(t("downloads"), status.downloads)}<p class="muted">${escapeHtml(t("statusUpdated"))}<time datetime="${escapeHtml(status.checkedAt)}" data-local-time>${escapeHtml(formatStatusTime(status.checkedAt, locale, "UTC") ?? status.checkedAt)}</time></p></section><p>${siteText(locale, escapeHtml)("statusTroubleshooting", { troubleshooting })}</p>`,
     locale,
     { languageUrl: (choice) => `?locale=${choice}` },
   );

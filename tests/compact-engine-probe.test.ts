@@ -86,8 +86,9 @@ it.skipIf(process.platform !== "linux")(
       });
       expect(during).toEqual({ state: "busy" });
       expect(engineCommand).not.toHaveBeenCalled();
-      // After the probe the lease is gone and collection proceeds again.
-      await expect(collect()).rejects.toThrow();
+      // After the probe the lease is gone, so collection takes the engine lock
+      // and goes on to read the queue (absent in this fixture).
+      await expect(collect()).rejects.toThrow("unable to open database file");
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -101,4 +102,7 @@ it("queries leftover job containers in the lifecycle check under the engine leas
   // No Docker client call bypasses the lease.
   expect(source).not.toMatch(/"\/usr\/bin\/docker", "ps"/);
   expect(source).not.toContain("docker.sock");
+  // The helper's own limit covers the longest lease wait and the command.
+  expect(source).toContain("ENGINE_COMMAND_TIMEOUT = 120 + 120 + 30 + 120 + 30");
+  expect(source).toContain("timeout=ENGINE_COMMAND_TIMEOUT)");
 });

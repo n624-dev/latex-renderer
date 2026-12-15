@@ -13,6 +13,7 @@ import {
   httpSocketUnit,
   reconcileHttpServices,
   resumeFailureReason,
+  RESUME_DIAGNOSTIC_BUDGET_MS,
 } from "../deploy/scripts/http-services.mjs";
 
 function fixture(traffic = false) {
@@ -57,7 +58,8 @@ function fixture(traffic = false) {
     interruptPreparation = false,
     gatewayRequiresSocket = true;
   const calls: string[][] = [];
-  const unitMessages: string[] = [];
+  const journalCalls: [string[], number][] = [];
+  const failOn = new Map<string, { operation: string; remaining: number }>();
   const run = (...args: string[]) => {
     expect(locked).toBe(true);
     calls.push(args);
@@ -84,6 +86,13 @@ function fixture(traffic = false) {
       return "";
     }
     if (!state) throw new Error("Unmanaged service operation");
+    const planned = failOn.get(name);
+    if (planned && planned.operation === args[0] && --planned.remaining === 0) {
+      failOn.delete(name);
+      throw Object.assign(new Error(`Command failed: systemctl ${args.join(" ")}`), {
+        stderr: `Job for ${name} failed.\n`,
+      });
+    }
     if (args[0] === "stop") {
       state.active = false;
       if (
@@ -139,10 +148,14 @@ function fixture(traffic = false) {
     calls,
     run,
     acquire,
-    unitMessages,
-    unitMessage: (unit: string) => {
-      unitMessages.push(unit);
-      return "Socket service latex-renderer-api.service already active, refusing.";
+    journalCalls,
+    journal: (args: string[], timeout: number) => {
+      journalCalls.push([args, timeout]);
+      return `Socket service ${args.at(-1)?.slice("UNIT=".length) ?? ""} already active, refusing.\n`;
+    },
+    // Fail the nth call of this operation on this unit.
+    failOn: (operation: string, unit: string, nth = 1) => {
+      failOn.set(unit, { operation, remaining: nth });
     },
     released: () => released,
     fail: () => {
@@ -407,6 +420,21 @@ it.skipIf(process.platform === "win32")(
       expect(failure?.message).toContain(
         "systemd: Socket service latex-renderer-api.service already active, refusing.)",
       );
+      // The service manager's own message is read once, bounded, for this run only.
+      expect(f.journalCalls).toEqual([
+        [
+          [
+            "--no-pager",
+            "--quiet",
+            "--output=cat",
+            "--lines=1",
+            expect.stringMatching(/^--since=@\d+$/),
+            "_PID=1",
+            "UNIT=latex-renderer-api.service",
+          ],
+          5000,
+        ],
+      ]);
       // Only the failed consumer is named; the others resumed.
       expect(failure?.failures).toEqual([
         expect.objectContaining({
@@ -416,8 +444,6 @@ it.skipIf(process.platform === "win32")(
           reason: "fixture start failure",
         }),
       ]);
-      // A classic backend is read from its own unit, an activated one from its socket.
-      expect(f.unitMessages).toEqual(["latex-renderer-api.service"]);
       const events = log.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
       expect(events).toEqual([
         expect.objectContaining({
@@ -452,3 +478,100 @@ it("keeps a resume failure reason to one short line without long opaque values",
   expect(long.endsWith("…")).toBe(true);
   expect(long).not.toMatch(/\n/);
 });
+
+async function resumeFailure(
+  f: ReturnType<typeof fixture>,
+  options: Partial<Parameters<typeof reconcileHttpServices>[0]> = {},
+) {
+  return reconcileHttpServices({ ...f, ...options }).then(
+    () => {
+      throw new Error("reconciliation unexpectedly succeeded");
+    },
+    (error: unknown) =>
+      error as Error & {
+        code?: string;
+        failures?: { service: string; step: string; activation: string; units: string; systemd: string }[];
+      },
+  );
+}
+
+it.skipIf(process.platform === "win32").each([
+  [
+    "a socket-activated backend at its start step",
+    "true",
+    ["start", "latex-renderer-api.socket", 1],
+    { service: "latex-renderer-api.service", step: "start", activation: "socket" },
+    "UNIT=latex-renderer-api.socket",
+  ],
+  [
+    "a classic backend at its enable step",
+    "false",
+    // The boot link and the preparation enable it first; the third resumes it.
+    ["enable", "latex-renderer-api.service", 3],
+    { service: "latex-renderer-api.service", step: "enable", activation: "service" },
+    "UNIT=latex-renderer-api.service",
+  ],
+  [
+    "the standalone gateway",
+    "false",
+    ["start", "latex-renderer-standalone-gateway.service", 1],
+    { service: "latex-renderer-standalone-gateway.service", step: "start", activation: "service" },
+    "UNIT=latex-renderer-standalone-gateway.service",
+  ],
+] as const)("reports %s that could not be resumed", async (_name, idle, [operation, unit, nth], expected, journalUnit) => {
+  const f = fixture();
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    f.failOn(operation, unit, nth);
+    const failure = await resumeFailure(f, { values: { HTTP_IDLE_ENABLED: idle } });
+    expect(failure.code).toBe("HTTP_RESUME_FAILED");
+    expect(failure.failures).toEqual([
+      expect.objectContaining({ ...expected, reason: `Job for ${unit} failed.` }),
+    ]);
+    expect(failure.message).toContain(`${expected.service} (${expected.step}: Job for ${unit} failed.;`);
+    expect(f.journalCalls.map(([args]) => args.at(-1))).toEqual([journalUnit]);
+    expect(log).toHaveBeenCalledOnce();
+  } finally {
+    log.mockRestore();
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(process.platform === "win32")(
+  "stops collecting failure diagnostics once their shared time budget is spent",
+  async () => {
+    const f = fixture();
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      let clock = 1_000_000;
+      f.failOn("start", "latex-renderer-api.service");
+      f.failOn("start", "latex-renderer-standalone-gateway.service");
+      const failure = await resumeFailure(f, {
+        values: { HTTP_IDLE_ENABLED: "false" },
+        now: () => clock,
+        journal: (args: string[], timeout: number) => {
+          f.journalCalls.push([args, timeout]);
+          // The first read uses up the whole budget.
+          clock += RESUME_DIAGNOSTIC_BUDGET_MS;
+          return "first message";
+        },
+      });
+      expect(failure.failures?.map(({ service, units, systemd }) => [service, units, systemd])).toEqual([
+        [
+          "latex-renderer-api.service",
+          expect.stringMatching(/^latex-renderer-api\.service=\S+ latex-renderer-api\.socket=\S+$/),
+          "first message",
+        ],
+        [
+          "latex-renderer-standalone-gateway.service",
+          "latex-renderer-standalone-gateway.service=not collected latex-renderer-standalone-gateway.socket=not collected",
+          "not collected",
+        ],
+      ]);
+      expect(f.journalCalls).toHaveLength(1);
+    } finally {
+      log.mockRestore();
+      rmSync(f.root, { recursive: true, force: true });
+    }
+  },
+);

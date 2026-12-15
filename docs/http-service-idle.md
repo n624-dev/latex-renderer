@@ -76,6 +76,15 @@ When settings reconciliation cannot resume a consumer, it logs
 and listener states, and systemd's latest message about that unit during the
 reconciliation. The final error, code `HTTP_RESUME_FAILED`, names every failed
 unit with the same details. Long opaque values are withheld from these reasons.
+These reads share one 15-second budget, because they run while consumers are
+stopped; a unit reached after the budget is spent reports `not collected`.
+
+In compact mode, every consumer unit depends on the image and update manager
+listeners (`.socket`), not on the manager services. Before, the Admin API unit
+still named the update manager service, so an administration request during a
+settings change could start update management outside its socket, and the change
+then failed when it reopened that listener. An application rollback that keeps
+a legacy Updater controller without a listener keeps the service dependency.
 
 ## Deployment and recovery
 

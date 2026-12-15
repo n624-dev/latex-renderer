@@ -488,29 +488,19 @@ export function prepareHttpActivation(
         "latex-renderer-internal-api.service",
         "latex-renderer-internal-api.socket",
       );
+    // A compact consumer reaches each manager through its listener. Naming
+    // the manager service instead starts it outside that socket, so a later
+    // socket start is refused (for example when a request wakes the admin API
+    // during a settings change, before the update listener is back). A legacy
+    // controller kept by an application rollback has no listener to pull in.
     if (compact && !managerUnits.includes(filename))
-      text = text.replaceAll(
-        "latex-renderer-image-manager.service",
-        "latex-renderer-image-manager.socket",
-      );
+      for (const manager of managerUnits)
+        if (!preserveUpdater || manager !== "latex-renderer-update-manager.service")
+          text = text.replaceAll(manager, httpSocketUnit(manager));
     if (compact && filename === "latex-renderer-worker.service")
-      text = text
-        .replaceAll(
-          "latex-renderer-image-manager.service",
-          "latex-renderer-image-manager.socket",
-        )
-        .replace(/^PartOf=.*\n/gm, "");
+      text = text.replace(/^PartOf=.*\n/gm, "");
     if (compact && filename === "latex-renderer-image-manager.service")
       text = text.replace(/^ExecStartPre=.*\n/gm, "");
-    if (
-      compact &&
-      [
-        "latex-renderer-image-refresh.service",
-        "latex-renderer-update-refresh.service",
-      ].includes(filename)
-    )
-      for (const manager of managerUnits)
-        text = text.replaceAll(manager, httpSocketUnit(manager));
     const temporary = `${path}.http-${process.pid}`;
     writeFileSync(temporary, text, { mode: 0o644, flag: "wx" });
     renameSync(temporary, path);
@@ -674,44 +664,48 @@ export function resumeFailureReason(error) {
 
 // The unit states after a failed resume tell an occupied listener, a backend
 // started outside its socket and a failed start limit apart.
-function resumeFailureStates(service, run) {
+function resumeFailureStates(service, run, collect) {
   return [service, httpSocketUnit(service)]
     .filter(Boolean)
-    .map((unit) => {
-      try {
+    .map((unit) =>
+      collect(() => {
         const value = properties(unit, run);
         return `${unit}=${value.ActiveState ?? "unknown"}/${value.SubState ?? "unknown"}/${value.Result || "none"}`;
-      } catch {
-        return `${unit}=unreadable`;
-      }
-    })
+      }, unit),
+    )
     .join(" ");
 }
+
+const readJournal = (args, timeout) =>
+  execFileSync("/usr/bin/journalctl", args, {
+    encoding: "utf8",
+    timeout,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
 
 // systemd's own latest message about a unit during this reconciliation, for
 // example a listener address that is still in use or a backend that is
 // already running. Only messages from the service manager (PID 1) are read,
 // never backend output.
-function systemdUnitMessage(unit, since) {
-  try {
-    const text = execFileSync(
-      "/usr/bin/journalctl",
-      [
-        "--no-pager",
-        "--quiet",
-        "--output=cat",
-        "--lines=1",
-        `--since=@${since}`,
-        "_PID=1",
-        `UNIT=${unit}`,
-      ],
-      { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] },
-    );
-    return resumeFailureReason(new Error(text.trim() || "none"));
-  } catch {
-    return "unreadable";
-  }
+function systemdUnitMessage(unit, since, journal, timeout) {
+  const text = journal(
+    [
+      "--no-pager",
+      "--quiet",
+      "--output=cat",
+      "--lines=1",
+      `--since=@${since}`,
+      "_PID=1",
+      `UNIT=${unit}`,
+    ],
+    timeout,
+  );
+  return resumeFailureReason(new Error(String(text).trim() || "none"));
 }
+
+// Diagnostics run under the mutation lock while consumers are down, so all
+// of them together share one bounded budget.
+export const RESUME_DIAGNOSTIC_BUDGET_MS = 15_000;
 
 // The standalone reconciliation command owns its own lock. Setup transactions
 // reuse the preparation, engine and activation steps under their existing lock.
@@ -723,7 +717,8 @@ export async function reconcileHttpServices({
   values,
   acquire = acquireMutationLock,
   configureEngine = configureIdleEngine,
-  unitMessage = systemdUnitMessage,
+  journal = readJournal,
+  now = Date.now,
 } = {}) {
   const lock = await acquire();
   try {
@@ -796,7 +791,7 @@ export async function reconcileHttpServices({
     let stopping = false,
       prepared = false;
     // Only systemd messages from this reconciliation explain its failures.
-    const startedAt = Math.floor(Date.now() / 1000);
+    const startedAt = Math.floor(now() / 1000);
     try {
       // Stop listeners first, so quiescing one backend cannot wake another.
       stopping = true;
@@ -822,6 +817,17 @@ export async function reconcileHttpServices({
       prepared = true;
       if (compactCapable) configureEngine(compact);
       const failures = [];
+      let diagnosticDeadline;
+      // Each diagnostic read is skipped once the shared budget is spent.
+      const collect = (read, unit) => {
+        const remaining = diagnosticDeadline - now();
+        if (remaining <= 0) return unit ? `${unit}=not collected` : "not collected";
+        try {
+          return read(Math.min(5000, remaining));
+        } catch {
+          return unit ? `${unit}=unreadable` : "unreadable";
+        }
+      };
       const resume = (service, enabled) => {
         let step = "enable";
         try {
@@ -829,15 +835,20 @@ export async function reconcileHttpServices({
           step = "start";
           controlService("start", service, { run, enabled });
         } catch (error) {
+          diagnosticDeadline ??= now() + RESUME_DIAGNOSTIC_BUDGET_MS;
           const failure = {
             service,
             step,
             activation: enabled ? "socket" : "service",
             reason: resumeFailureReason(error),
-            units: resumeFailureStates(service, run),
-            systemd: unitMessage(
-              enabled ? httpSocketUnit(service) : service,
-              startedAt,
+            units: resumeFailureStates(service, run, collect),
+            systemd: collect((timeout) =>
+              systemdUnitMessage(
+                enabled ? httpSocketUnit(service) : service,
+                startedAt,
+                journal,
+                timeout,
+              ),
             ),
           };
           failures.push(failure);

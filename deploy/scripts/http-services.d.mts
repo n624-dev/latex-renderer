@@ -52,6 +52,7 @@ export function prepareHttpActivation(
     run?: (...args: string[]) => string;
     unitRoot?: string;
     values?: NodeJS.ProcessEnv;
+    preserveUpdater?: boolean;
     validateCompact?: () => unknown;
   },
 ): { enabled: boolean };
@@ -80,9 +81,11 @@ export function reconcileHttpServices(options?: {
   values?: NodeJS.ProcessEnv;
   acquire?: () => Promise<{ release(): Promise<void> }>;
   configureEngine?: (compact: boolean) => void;
-  unitMessage?: (unit: string, since: number) => string;
+  journal?: (args: string[], timeoutMs: number) => string;
+  now?: () => number;
 }): Promise<{ enabled: boolean }>;
 export function resumeFailureReason(error: unknown): string;
+export const RESUME_DIAGNOSTIC_BUDGET_MS: number;
 export function verifyIdleActivation(options?: {
   source?: string;
   run?: (...args: string[]) => string;

@@ -17,8 +17,8 @@ import uuid
 import zipfile
 
 
-def run(args, **kwargs):
-    return subprocess.run(args, check=True, capture_output=True, timeout=180, **kwargs).stdout
+def run(args, timeout=180, **kwargs):
+    return subprocess.run(args, check=True, capture_output=True, timeout=timeout, **kwargs).stdout
 
 
 def guard():
@@ -49,9 +49,14 @@ process.stdout.write(await engine.withScopedContainerEngine(
 """
 
 
+# The lease waits up to 120 s for the collector, starts Docker within 120 s and
+# waits 30 s for it to answer; the Docker command itself is bounded by 120 s.
+ENGINE_COMMAND_TIMEOUT = 120 + 120 + 30 + 120 + 30
+
+
 def engine_command(source, args):
     return run(["/usr/local/bin/node", "--input-type=module", "-e", ENGINE_COMMAND, "engine-command",
-                str(source / "deploy/scripts/on-demand-engine.mjs"), *args])
+                str(source / "deploy/scripts/on-demand-engine.mjs"), *args], timeout=ENGINE_COMMAND_TIMEOUT)
 
 
 class Fixture:
