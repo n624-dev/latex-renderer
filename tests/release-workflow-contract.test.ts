@@ -9,6 +9,18 @@ it("verifies the predecessor tag locally after ARM64 checkout", async () => {
   expect(arm).not.toMatch(/git fetch/);
 });
 
+it("fetches release tags before the daily image workflow runs the source checks", async () => {
+  const workflow = await readFile(
+    ".github/workflows/renderer-image-daily.yml",
+    "utf8",
+  );
+  const validate = workflow
+    .split("  validate-source:\n")[1]
+    ?.split("\n  check-publish-access:")[0];
+  expect(validate).toContain("pnpm check");
+  expect(validate).toContain("fetch-tags: true");
+});
+
 it("keeps the manifest prerequisite in existing drafts and verifies the final stable notes", async () => {
   const workflow = await readFile(
     ".github/workflows/server-release.yml",
