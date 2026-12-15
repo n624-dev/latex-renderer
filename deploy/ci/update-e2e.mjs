@@ -61,6 +61,7 @@ import {
 } from "./retained-ingress-fixture.mjs";
 import {
   applyWithInstalledController,
+  githubRateLimitGate,
   installedController,
   requireAppliedOperation,
   verifyControllerIdentity,
@@ -497,10 +498,15 @@ try {
     });
     try {
       run("/usr/bin/systemctl", ["daemon-reload"]);
+      // Only this hop reaches api.github.com from an installed Updater. Later
+      // hops resolve their pinned release through the sealed fixture transport.
       await requireAppliedOperation({
         call,
         release: historical,
         timeoutMs: 35 * 60_000,
+        rateLimit: githubRateLimitGate(),
+        // Host maintenance timers take the same mutation lock.
+        lockBusyRetryMs: 60_000,
       });
     } finally {
       await rm(caDropIn);

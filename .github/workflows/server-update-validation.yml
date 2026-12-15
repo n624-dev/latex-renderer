@@ -243,7 +243,9 @@ jobs:
         architecture: [amd64]
         include: ${{ fromJSON(inputs.baseline == 'all' && '[{"baseline":"native-arm64","architecture":"arm64"}]' || '[]') }}
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ matrix.baseline == 'installed' && inputs.measure_idle && 240 || 90 }}
+    # The legacy v1.3.3 Updater reads GitHub without a token. Its apply may wait
+    # up to 65 minutes for the runner IP's unauthenticated REST budget to reset.
+    timeout-minutes: ${{ matrix.baseline == 'installed' && inputs.measure_idle && 240 || matrix.baseline == 'legacy' && 155 || 90 }}
     permissions:
       contents: read
       attestations: read

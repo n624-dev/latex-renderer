@@ -362,7 +362,9 @@ jobs:
           - baseline: managed-predecessor
             architecture: amd64
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 90
+    # The legacy v1.3.3 Updater reads GitHub without a token. Its apply may wait
+    # up to 65 minutes for the runner IP's unauthenticated REST budget to reset.
+    timeout-minutes: ${{ matrix.baseline == 'legacy' && 155 || 90 }}
     permissions:
       contents: read
       attestations: read
