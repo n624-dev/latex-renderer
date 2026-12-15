@@ -24,7 +24,7 @@ const plainValues = new Set([
   // The client's own file handle for an attachment.
   "file_id",
 ]);
-const idLikeName = /(?:Id|Ids|Ref|Of)$|^id$|^removed$|cursor$/i;
+const idLikeName = /(?:Id|Ids|Ref|Refs|Of)$|^id$|^removed$|cursor$/i;
 const idPattern = /^\^(source_ref|[a-z]+)_\[a-f0-9\]\{32\}\$$/;
 const repository = fileURLToPath(new URL("..", import.meta.url));
 // Every ID prefix the server code creates, read from its source.
@@ -223,6 +223,9 @@ describe("public MCP relay reference fields", () => {
     ["ProjectRevisionID", "revision"],
     ["previousJobIds", "job"],
     ["inspectionId", "inspection"],
+    ["jobRefs", "job"],
+    ["previousJobRefs", "job"],
+    ["draftRevisionRefs", "revision"],
     ["retryOf", "job"],
     ["retryOfJobId", "job"],
     ["projectId", "project"],
@@ -248,9 +251,14 @@ describe("public MCP relay reference fields", () => {
   });
 
   it("seals only an exact sourceRef as a Source reference", () => {
-    for (const field of ["sourceRef", "SourceRef", "sourceref"])
+    for (const field of ["sourceRef", "SourceRef", "sourceref", "sourceRefs"])
       expect(relayReferenceField(field), field).toEqual({ kind: "source-ref" });
-    for (const field of ["previewSourceRef", "originalSourceRef", "sourceRefId"])
+    for (const field of [
+      "previewSourceRef",
+      "originalSourceRef",
+      "previewSourceRefs",
+      "sourceRefId",
+    ])
       expect(relayReferenceField(field), field).toBeUndefined();
     const reference = relayReferenceField("sourceRef");
     if (!reference) throw new Error("Missing sourceRef field");

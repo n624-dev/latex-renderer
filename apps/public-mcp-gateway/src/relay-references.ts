@@ -36,17 +36,17 @@ export type RelayReferenceField =
     }
   | { kind: "cursor" | "source-ref" };
 // Entity names alone (`job`, `source`, ...) name nested objects or literal
-// values such as a navigation item's `source`. An entity name followed by Id,
-// Ids or Ref holds an ID of that entity: the established names in any letter
-// case, and other names when a camel-case entity word ends them.
+// values such as a navigation item's `source`. An entity name followed by
+// Id, Ids, Ref or Refs holds IDs of that entity: the established names in
+// any letter case, and other names when a camel-case entity word ends them.
 const entityWord = "job|project|revision|source|upload|probe|inspection|artifact";
 const listedEntityProperty = new RegExp(
-  `^(?:${entityWord}|projectRevision|baseRevision|parentRevision|adoptedRevision|expectedRevision|latestRevision|draftOriginRevision|originRevision|originalSource|previousJob)(?:Ids?|Ref)$`,
+  `^(?:${entityWord}|projectRevision|baseRevision|parentRevision|adoptedRevision|expectedRevision|latestRevision|draftOriginRevision|originRevision|originalSource|previousJob)(?:Ids?|Refs?)$`,
   "i",
 );
-const listedEntity = new RegExp(`(${entityWord})(?:Ids?|Ref)$`, "i");
+const listedEntity = new RegExp(`(${entityWord})(?:Ids?|Refs?)$`, "i");
 const camelEntityProperty =
-  /[a-z0-9](Job|Project|Revision|Source|Upload|Probe|Inspection|Artifact)(?:Ids?|Ref)$/;
+  /[a-z0-9](Job|Project|Revision|Source|Upload|Probe|Inspection|Artifact)(?:Ids?|Refs?)$/;
 const namedEntityProperties: Readonly<
   Record<string, { entity: RelayEntity; matchingOnly: boolean }>
 > = {
@@ -66,10 +66,11 @@ export function relayReferenceField(
   key: string,
 ): RelayReferenceField | undefined {
   if (/cursor$/i.test(key)) return { kind: "cursor" };
-  if (/^sourceRef$/i.test(key)) return { kind: "source-ref" };
-  // Only `sourceRef` names a Source reference. Another name ending in
-  // SourceRef is left unclassified, so the catalog guard reports it.
-  if (/sourceRef$/i.test(key)) return undefined;
+  if (/^sourceRefs?$/i.test(key)) return { kind: "source-ref" };
+  // Only `sourceRef` and its list form `sourceRefs` name Source references.
+  // Another name ending in SourceRef(s) is left unclassified, so the catalog
+  // guard reports it.
+  if (/sourceRefs?$/i.test(key)) return undefined;
   const named = Object.hasOwn(namedEntityProperties, key)
     ? namedEntityProperties[key]
     : undefined;

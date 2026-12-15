@@ -7,10 +7,11 @@ import { join } from "node:path";
 export const maxSyncInputSpellings = 4;
 /** Bytes of SyncTeX output read; later output is dropped as truncated. */
 export const maxSyncResultBytes = 32_768;
-// The inspection container stops after 50 s. The lookup takes at most 5 s
-// and the source_to_pdf queries share 36 s, at most 10 s each plus a 1 s
-// kill grace, so every query finishes within 5 + 4 * (9 + 1) = 45 s.
-const syncQuerySeconds = 36;
+// The 50 s inspection timer also covers creating, starting and removing the
+// container. The lookup takes at most 5 s and the source_to_pdf queries
+// share 32 s, at most 10 s each plus a 1 s kill grace, so every query
+// finishes within 5 + 4 * (8 + 1) = 41 s, leaving the rest for the container.
+const syncQuerySeconds = 32;
 
 // Prints, in map order, each distinct original spelling of the SyncTeX input
 // records whose canonical Source path equals SYNC_PATH. The path comes from
@@ -95,10 +96,29 @@ export async function readSyncResult(
     throw new Error("Invalid SyncTeX response");
   // Several spellings can each print a block. Read a bounded prefix and keep
   // its complete blocks rather than rejecting the whole answer.
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  // O_NONBLOCK keeps a replaced FIFO from blocking the open; the opened
+  // handle is then checked again, so only the regular file is read.
+  const file = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
   try {
+    const opened = await file.stat();
+    if (!opened.isFile() || opened.nlink !== 1)
+      throw new Error("Invalid SyncTeX response");
     const buffer = Buffer.alloc(maxSyncResultBytes + 1);
-    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+    let bytesRead = 0;
+    // A read can return fewer bytes than asked; continue to the limit or EOF.
+    while (bytesRead < buffer.length) {
+      const { bytesRead: count } = await file.read(
+        buffer,
+        bytesRead,
+        buffer.length - bytesRead,
+        bytesRead,
+      );
+      if (count === 0) break;
+      bytesRead += count;
+    }
     const clipped = bytesRead > maxSyncResultBytes;
     return parseSyncResult(
       buffer.subarray(0, Math.min(bytesRead, maxSyncResultBytes)).toString("utf8"),

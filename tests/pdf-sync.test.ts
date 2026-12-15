@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  link,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -352,7 +360,10 @@ exit 0
     // Each limit runs with a one-second kill grace.
     const worst = run.timeouts.reduce((sum, seconds) => sum + seconds + 1, 0);
     expect(run.timeouts).toHaveLength(maxSyncInputSpellings + 1);
-    expect(worst).toBeLessThanOrEqual(45);
+    // The rest of the 50 s timer covers creating, starting and removing the
+    // container.
+    expect(worst).toBeLessThanOrEqual(41);
+    expect(run.timeouts).toEqual([4, 8, 8, 8, 8]);
 
     const single = await runSyncLookup(["chapter.tex"]);
     expect(single.timeouts).toEqual([4, 10]);
@@ -375,6 +386,18 @@ exit 0
         truncated: false,
         locations: [{ page: 1 }],
       });
+
+      // Only a single-link regular file is read; a FIFO is refused at once.
+      await link(join(root, "source-map-result"), join(root, "second-link"));
+      await expect(readSyncResult(root, query, new Set())).rejects.toThrow(
+        "Invalid SyncTeX response",
+      );
+      await rm(join(root, "second-link"));
+      await rm(join(root, "source-map-result"));
+      expect(spawnSync("mkfifo", [join(root, "source-map-result")]).status).toBe(0);
+      await expect(readSyncResult(root, query, new Set())).rejects.toThrow(
+        "Invalid SyncTeX response",
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }
