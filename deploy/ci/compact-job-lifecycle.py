@@ -17,8 +17,8 @@ import uuid
 import zipfile
 
 
-def run(args, **kwargs):
-    return subprocess.run(args, check=True, capture_output=True, timeout=180, **kwargs).stdout
+def run(args, timeout=180, **kwargs):
+    return subprocess.run(args, check=True, capture_output=True, timeout=timeout, **kwargs).stdout
 
 
 def guard():
@@ -32,6 +32,31 @@ def guard():
     assert proof["runId"] == os.environ["GITHUB_RUN_ID"]
     assert proof["bootId"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     assert str(Path(__file__).resolve()).startswith(("/home/runner/work/", "/opt/latex-renderer/releases/"))
+
+
+# The engine idle timer stops the dedicated Docker daemon when it holds the
+# engine lock and sees no container. Query Docker the way a Worker render does:
+# under a shared engine lease, after starting the daemon if it is asleep.
+ENGINE_COMMAND = r"""
+import {readFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+const moduleUrl = pathToFileURL(process.argv[2]);
+const engine = await import(moduleUrl.href);
+const {runtimeEnvironment} = await import(new URL('./runtime-mode.mjs', moduleUrl).href);
+const environment = runtimeEnvironment(readFileSync('/etc/latex-renderer/renderer.env', 'utf8'));
+process.stdout.write(await engine.withScopedContainerEngine(
+  () => engine.workerEngineCommand('/usr/bin/docker', process.argv.slice(3)), environment));
+"""
+
+
+# The lease waits up to 120 s for the collector, starts Docker within 120 s and
+# waits 30 s for it to answer; the Docker command itself is bounded by 120 s.
+ENGINE_COMMAND_TIMEOUT = 120 + 120 + 30 + 120 + 30
+
+
+def engine_command(source, args):
+    return run(["/usr/local/bin/node", "--input-type=module", "-e", ENGINE_COMMAND, "engine-command",
+                str(source / "deploy/scripts/on-demand-engine.mjs"), *args], timeout=ENGINE_COMMAND_TIMEOUT)
 
 
 class Fixture:
@@ -337,11 +362,8 @@ with sqlite3.connect('/var/lib/latex-renderer/renderer.sqlite3') as db:
         recovered = fixture.wait(interrupted, timeout=360)
         assert recovered["status"] in ("succeeded", "failed")
         fixture.wait_cleanup(interrupted)
-        worker_uid = int(run(["id", "-u", "latex-render-worker"]).strip())
-        remaining = run(["/usr/sbin/runuser", "-u", "latex-render-worker", "--", "/usr/bin/env", "-i",
-                         "PATH=/usr/bin:/bin", "HOME=/var/lib/latex-render-worker",
-                         f"DOCKER_HOST=unix:///run/user/{worker_uid}/docker.sock", "/usr/bin/docker", "ps", "-aq",
-                         "--filter", f"label=latex-renderer.job={interrupted['jobId']}"])
+        remaining = engine_command(fixture.source, ["ps", "-aq", "--filter",
+                                                    f"label=latex-renderer.job={interrupted['jobId']}"])
         assert not remaining.strip(), "Interrupted Job retained a container"
         assert fixture.wait(fixture.queue(source))["status"] == "succeeded"
         result["crashRecoveryPassed"] = True

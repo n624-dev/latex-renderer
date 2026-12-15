@@ -39,7 +39,8 @@
   "deploy/scripts/http-services.mjs": [
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
     ["execFile", "\"/usr/bin/systemctl\"", "snapshotQuery"],
-    ["execFileSync", "\"/usr/local/bin/node\"", "args"]
+    ["execFileSync", "\"/usr/local/bin/node\"", "args"],
+    ["execFileSync", "\"/usr/bin/journalctl\"", "args"]
   ],
   "deploy/scripts/image-manager.mjs": [
     ["spawn", "command", "command === \"/bin/sh\" ? shellArgs(args) : args"]

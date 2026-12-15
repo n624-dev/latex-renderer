@@ -2,6 +2,7 @@ import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { docUrl } from "./markdown-docs.js";
 import { siteText } from "./site-messages.js";
 import { escapeHtml, shell } from "./templates-shared.js";
+import { formatStatusTime } from "./status-time.js";
 import type { StatusSnapshot } from "./status-probe.js";
 
 export function homePage(locale: DisplayLocale = "ja"): string {
@@ -66,7 +67,7 @@ export function statusPage(status: StatusSnapshot, locale: DisplayLocale = "ja")
   const troubleshooting = link(docUrl("troubleshooting", locale), t("statusGuide"));
   return shell(
     t("status"),
-    `<div class="page-heading"><h1>${escapeHtml(t("status"))}</h1></div><section data-rendering-status="${status.rendering ? "online" : "offline"}">${item(t("website"), true)}${item("API", status.api, status.apiIdle)}${item(t("renderingService"), status.rendering)}${item(t("downloads"), status.downloads)}<p class="muted">${escapeHtml(t("statusUpdated"))}<time datetime="${escapeHtml(status.checkedAt)}">${escapeHtml(new Date(status.checkedAt).toLocaleString(locale, { timeZone: "Asia/Tokyo" }))}</time></p></section><p>${siteText(locale, escapeHtml)("statusTroubleshooting", { troubleshooting })}</p>`,
+    `<div class="page-heading"><h1>${escapeHtml(t("status"))}</h1></div><section data-rendering-status="${status.rendering ? "online" : "offline"}">${item(t("website"), true)}${item("API", status.api, status.apiIdle)}${item(t("renderingService"), status.rendering)}${item(t("downloads"), status.downloads)}<p class="muted">${escapeHtml(t("statusUpdated"))}<time datetime="${escapeHtml(status.checkedAt)}" data-local-time>${escapeHtml(formatStatusTime(status.checkedAt, locale, "UTC") ?? status.checkedAt)}</time></p></section><p>${siteText(locale, escapeHtml)("statusTroubleshooting", { troubleshooting })}</p>`,
     locale,
     { languageUrl: (choice) => `?locale=${choice}` },
   );

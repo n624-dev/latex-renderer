@@ -3,6 +3,7 @@ import {
   resolveDisplayLocale,
 } from "@latex-renderer/shared/locale";
 import { siteCopy } from "./site-copy.js";
+import { localizeStatusTimes } from "../status-time.js";
 
 type SiteCopy = ReturnType<typeof siteCopy>;
 type Theme = "system" | "light" | "dark";
@@ -319,6 +320,14 @@ if (!navigateToPreferredLocale()) {
           secure;
       });
     }
+    // The server renders check times in UTC; show the reader's own zone.
+    localizeStatusTimes(
+      {
+        querySelectorAll: (selector) =>
+          document.querySelectorAll<HTMLTimeElement>(selector),
+      },
+      document.documentElement.lang || "en",
+    );
     revealFragment();
     window.addEventListener("hashchange", revealFragment);
     const docsMenu = document.querySelector<HTMLDetailsElement>(".docs-menu");

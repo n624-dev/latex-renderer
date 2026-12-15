@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Show the status page check time in UTC with its time zone label, and in the reader's own time zone, also labelled, once the page script runs. It was shown in Japan time without a label.
+- Fix a compact-mode settings change that could fail to resume update management: an administration request during the change could start update management outside its socket, so reopening the socket was refused. Compact consumers now depend on the update manager's socket, as they already did for the image manager.
+- Name each consumer that HTTP settings reconciliation could not resume, with the failed step, a short reason, the unit states and systemd's message, and log `http_service.reconcile_resume_failed` for each one. These diagnostics share one 15-second budget.
+- Hold the shared engine lease in the compact CI acceptance while the sandbox probe and the leftover container check talk to Docker, so the engine idle timer cannot stop Docker under them, and report both failures when restoring the settings also fails.
+
 ## 1.7.7 - 2026-12-15
 
 - Show the self-disable warning when administrators disable their own account, and count every active key of a service account before removing it.

@@ -470,3 +470,53 @@ it("keeps a published helper's live inherited controller until the independent c
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it.each([
+  ["compact", false, "socket", "socket"],
+  ["classic", false, "service", "service"],
+  ["compact", true, "socket", "service"],
+] as const)(
+  "renders the %s admin API unit (legacy Updater kept: %s) with the image manager %s and the update manager %s",
+  (mode, preserveUpdater, image, update) => {
+    const directory = mkdtempSync(join(tmpdir(), "http-manager-dependencies-"));
+    try {
+      const source = join(directory, "source"),
+        units = join(directory, "units");
+      mkdirSync(join(source, "deploy/scripts"), { recursive: true });
+      mkdirSync(join(source, "deploy/systemd"), { recursive: true });
+      mkdirSync(units);
+      for (const marker of ["http-idle-server.mjs", "updater-socket-v1.mjs"])
+        writeFileSync(join(source, "deploy/scripts", marker), "// supported\n");
+      const name = "latex-renderer-admin-api.service";
+      writeFileSync(
+        join(source, "deploy/systemd", name),
+        readFileSync(join("deploy/systemd", name), "utf8"),
+      );
+      writeFileSync(join(units, name), "[Service]\nType=simple\n");
+      prepareHttpActivation(source, {
+        run: (...args: string[]) =>
+          args[0] === "show" ? "LoadState=not-found\nActiveState=inactive\n" : "",
+        unitRoot: units,
+        validateCompact: () => {},
+        preserveUpdater,
+        values: { RENDERER_RUNTIME_MODE: mode, WORKER_IDLE_ENABLED: "true" },
+      });
+      const text = readFileSync(join(units, name), "utf8");
+      const dependencies = text
+        .split("\n")
+        .filter((line) => /^(?:After|Wants)=/.test(line))
+        .join("\n");
+      for (const [manager, kind] of [
+        ["image-manager", image],
+        ["update-manager", update],
+      ] as const) {
+        expect(dependencies).toContain(`latex-renderer-${manager}.${kind}`);
+        expect(dependencies).not.toContain(
+          `latex-renderer-${manager}.${kind === "socket" ? "service" : "socket"}`,
+        );
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
