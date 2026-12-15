@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
+import { adminJobStatusMessages } from "../../apps/admin-web/src/assets/admin-render-messages.js";
 import { adminJobLabel, jobDocument } from "../../apps/admin-web/src/browser/admin/jobs.js";
 import { cadenceLabels } from "../../apps/admin-web/src/browser/admin/tex.js";
 import {
@@ -34,7 +35,10 @@ function feature(name: string): string {
   ].join("\n");
 }
 export const jobViewSource =
-  `${feature("jobs")}\nconst adminJobLabel = ${adminJobLabel.toString()};\nconst jobDocument = ${jobDocument.toString()};`;
+  `${feature("jobs")}\nconst adminJobStatusMessages = ${JSON.stringify(adminJobStatusMessages)};\n` +
+  // The transformed function refers to its import through a module namespace;
+  // point it at the copy defined above.
+  `const adminJobLabel = ${adminJobLabel.toString().replace(/__vite_ssr_import_\d+__\.adminJobStatusMessages/g, "adminJobStatusMessages")};\nconst jobDocument = ${jobDocument.toString()};`;
 export const keyViewSource = feature("keys");
 export const texViewSource =
   `${feature("tex")}\nconst cadenceLabels = ${JSON.stringify(cadenceLabels)};`;
