@@ -8,16 +8,81 @@ import { DispatchFailure } from "./renderer-dispatch.js";
 
 export const maxPublicReferenceLength = 4096;
 const encodedReference = /^lrref_[A-Za-z0-9_-]+$/;
-// Entity names alone (`job`, `source`, ...) name nested objects or literal
-// values such as a navigation item's `source`; only suffixed names hold IDs.
-const idProperty =
-  /^(?:(?:job|source|revision|project|upload|probe|inspection|artifact|projectRevision|baseRevision|parentRevision|adoptedRevision|expectedRevision|latestRevision|draftOriginRevision|originRevision|originalSource|previousJob|retryOf|sourceRef)(?:Ids?|Ref)|retryOf|sourceRef|id|(?:next)?cursor)$/i;
 // Records whose keys are names chosen by the Renderer and whose values are
 // all continuation cursors.
 const cursorMapProperty = /^nextCursors$/;
 const resourceProperty = /resourceUri$/i;
 const localId =
   /^(?:job|project|revision|source|pdfupload|probe|inspection|artifact)_[a-f0-9]{32}$/;
+const entityIds = {
+  job: /^job_[a-f0-9]{32}$/,
+  project: /^project_[a-f0-9]{32}$/,
+  revision: /^revision_[a-f0-9]{32}$/,
+  source: /^source_[a-f0-9]{32}$/,
+  upload: /^(?:source|pdfupload)_[a-f0-9]{32}$/,
+  probe: /^probe_[a-f0-9]{32}$/,
+  inspection: /^inspection_[a-f0-9]{32}$/,
+  artifact: /^artifact_[a-f0-9]{32}$/,
+  any: localId,
+} as const;
+export type RelayEntity = keyof typeof entityIds;
+export type RelayReferenceField =
+  | {
+      kind: "object";
+      entity: RelayEntity;
+      /** Seal only values in the entity's ID form; leave other values. */
+      matchingOnly: boolean;
+    }
+  | { kind: "cursor" | "source-ref" };
+// Entity names alone (`job`, `source`, ...) name nested objects or literal
+// values such as a navigation item's `source`. A camel-case entity word
+// followed by Id, Ids or Ref holds an ID of that entity.
+const entityIdProperty =
+  /(?:^(job|project|revision|source|upload|probe|inspection|artifact)|(Job|Project|Revision|Source|Upload|Probe|Inspection|Artifact))(?:Ids?|Ref)$/;
+const namedEntityProperties: Readonly<
+  Record<string, { entity: RelayEntity; matchingOnly: boolean }>
+> = {
+  id: { entity: "any", matchingOnly: true },
+  retryOf: { entity: "job", matchingOnly: false },
+  revisionOf: { entity: "source", matchingOnly: true },
+  removed: { entity: "revision", matchingOnly: true },
+};
+
+/**
+ * Classifies a property name whose string values the relay replaces with
+ * references bound to the connection. Object references keep one sealing
+ * kind; opening one also checks the ID form of the entity the field names,
+ * so an ID of one entity is refused where another entity is expected.
+ */
+export function relayReferenceField(
+  key: string,
+): RelayReferenceField | undefined {
+  if (/cursor$/i.test(key)) return { kind: "cursor" };
+  if (key === "sourceRef") return { kind: "source-ref" };
+  const named = Object.hasOwn(namedEntityProperties, key)
+    ? namedEntityProperties[key]
+    : undefined;
+  if (named) return { kind: "object", ...named };
+  const match = entityIdProperty.exec(key);
+  const entity = (match?.[1] ?? match?.[2])?.toLowerCase() as
+    | RelayEntity
+    | undefined;
+  return entity && { kind: "object", entity, matchingOnly: false };
+}
+
+/** Whether a value has the ID form the reference field expects. */
+export function relayReferenceValueMatches(
+  field: RelayReferenceField,
+  value: string,
+): boolean {
+  if (field.kind === "object") return entityIds[field.entity].test(value);
+  return field.kind === "cursor" || /^source_ref_[a-f0-9]{32}$/.test(value);
+}
+
+/** Whether a property holds a record of continuation cursors. */
+export function isRelayCursorMap(key: string): boolean {
+  return cursorMapProperty.test(key);
+}
 const resourcePrefix = "latex-renderer://relay/";
 export const relayResourceUriPattern = new RegExp(
   `^${resourcePrefix}${encodedReference.source.slice(1)}`,
@@ -92,8 +157,12 @@ export class RelayReferences {
     input: Record<string, unknown>,
   ): Record<string, unknown> {
     return mapRecord(input, (key, value) => {
-      if (!idProperty.test(key) || typeof value !== "string") return value;
-      return this.open(authorization, referenceKind(key), value);
+      const field = relayReferenceField(key);
+      if (field === undefined || typeof value !== "string") return value;
+      const opened = this.open(authorization, field.kind, value);
+      if (!relayReferenceValueMatches(field, opened))
+        throw new DispatchFailure("invalid_reference");
+      return opened;
     });
   }
 
@@ -113,9 +182,15 @@ export class RelayReferences {
       )
         return resourcePrefix + this.seal(authorization, "resource", value);
       if (key === "downloadUrl" || key === "webResultUrl") return undefined;
-      if (idProperty.test(key) && (key !== "id" || localId.test(value)))
-        return this.seal(authorization, referenceKind(key), value);
-      return value;
+      const field = relayReferenceField(key);
+      if (
+        field === undefined ||
+        (field.kind === "object" &&
+          field.matchingOnly &&
+          !relayReferenceValueMatches(field, value))
+      )
+        return value;
+      return this.seal(authorization, field.kind, value);
     });
     const source = output.result,
       result = transformed.result;
@@ -202,12 +277,6 @@ function context(authorization: ConnectionAuthorization, kind: string): Buffer {
   );
 }
 
-function referenceKind(key: string): string {
-  if (/cursor/i.test(key)) return "cursor";
-  if (key === "sourceRef") return "source-ref";
-  return "object";
-}
-
 function mapRecord(
   value: Record<string, unknown>,
   map: (key: string, value: unknown) => unknown,
@@ -216,7 +285,7 @@ function mapRecord(
     Array.isArray(item)
       ? item.map((value) => visit(key, value))
       : isRecord(item)
-        ? cursorMapProperty.test(key)
+        ? isRelayCursorMap(key)
           ? Object.fromEntries(
               Object.entries(item)
                 .map(([name, cursor]) => [name, map("cursor", cursor)] as const)
@@ -239,7 +308,7 @@ export function publicReferenceJsonSchema(schema: JsonSchema): JsonSchema {
   function visit(value: JsonSchema, field?: string): JsonSchema {
     if (
       field !== undefined &&
-      idProperty.test(field) &&
+      relayReferenceField(field) !== undefined &&
       value.type === "string"
     )
       return {

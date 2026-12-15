@@ -1842,6 +1842,211 @@ describe("public gateway wire", () => {
     }
   });
 
+  it("seals every Project, Source, cleanup and storage ID and cursor it relays", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, direct, database } = fixture;
+    const rawId =
+      /\b(?:job|project|revision|source|pdfupload|probe|inspection|artifact|draft)_[a-f0-9]{32}\b/;
+    const directCursors = new Set<string>();
+    const collectCursors = (value: unknown, key = ""): void => {
+      if (Array.isArray(value)) value.forEach((item) => collectCursors(item, key));
+      else if (isRecord(value))
+        for (const [name, item] of Object.entries(value))
+          collectCursors(item, key === "nextCursors" ? "cursor" : name);
+      else if (typeof value === "string" && /cursor$/i.test(key))
+        directCursors.add(value);
+    };
+    const relayed: string[] = [];
+    let lastDirect: unknown;
+    // Each call is made through the gateway with references and directly with
+    // the opened IDs, so every Renderer cursor can be compared with the relay.
+    const call = async (
+      name: string,
+      args: Record<string, unknown>,
+      opened: Record<string, unknown> = args,
+    ) => {
+      const reply = await gateway.call(name, args);
+      expect(reply.result.isError, `${name}: ${JSON.stringify(reply)}`).toBeFalsy();
+      relayed.push(JSON.stringify(reply.result.structuredContent));
+      if (name.startsWith("get_")) {
+        lastDirect = (await direct(name, opened)).result.structuredContent;
+        expect(field(lastDirect, "success"), name).toBe(true);
+        collectCursors(lastDirect);
+      }
+      return reply.result.structuredContent.result ?? {};
+    };
+    const field = (value: unknown, ...path: (string | number)[]) =>
+      path.reduce<unknown>(
+        (item, key) =>
+          Array.isArray(item) || isRecord(item)
+            ? (item as Record<string | number, unknown>)[key]
+            : undefined,
+        value,
+      );
+    const reference = (value: unknown) => {
+      expect(value).toMatch(/^lrref_/);
+      return value as string;
+    };
+
+    const projectId = reference(
+      field(await call("create_project", { displayName: "Relay fixture" }), "project", "id"),
+    );
+    const created = await call("create_source", {
+      files: [{ path: "main.tex", text: "\\documentclass{article}" }],
+    });
+    const firstSource = reference(field(created, "source", "id"));
+    const edited = await call("update_source_file", {
+      sourceId: firstSource,
+      file: { path: "main.tex", text: "\\documentclass{book}" },
+    });
+    const sourceId = reference(field(edited, "source", "id"));
+    expect(field(edited, "source", "revisionOf")).toMatch(/^lrref_/);
+    expect(gateway.open(field(edited, "source", "revisionOf") as string)).toBe(
+      gateway.open(firstSource),
+    );
+    const third = await call("update_source_file", {
+      sourceId,
+      file: { path: "main.tex", text: "\\documentclass{report}" },
+    });
+    const revisions: string[] = [];
+    for (const [displayName, revisionSource] of [
+      ["First", firstSource],
+      ["Second", sourceId],
+      ["Third", reference(field(third, "source", "id"))],
+    ] as const)
+      revisions.push(
+        reference(
+          field(
+            await call("attach_project_revision", {
+              projectId,
+              sourceId: revisionSource,
+              displayName,
+              originalFilename: "main.tex",
+            }),
+            "revision",
+            "id",
+          ),
+        ),
+      );
+    const [removedRevision, , latestRevision] = revisions as [string, string, string];
+    const rendered = await call("render_project_revision", {
+      projectId,
+      revisionId: latestRevision,
+    });
+    const firstJob = gateway.open(reference(field(rendered, "job", "id")));
+    // Add a retry and enough history to page the latest revision's Jobs.
+    const columns = (
+      database.raw.prepare("PRAGMA table_info(jobs)").all() as { name: string }[]
+    ).map(({ name }) => name);
+    const insert = database.raw.prepare(
+      `INSERT INTO jobs (${columns.join(",")}) SELECT ${columns
+        .map((name) =>
+          name === "id"
+            ? "?"
+            : name === "retry_of_job_id"
+              ? "?"
+              : name === "created_at"
+                ? "?"
+                : name,
+        )
+        .join(",")} FROM jobs WHERE id=?`,
+    );
+    for (let index = 1; index <= 51; index++)
+      insert.run(
+        ...columns.flatMap((name) =>
+          name === "id"
+            ? [`job_${index.toString(16).padStart(32, "0")}`]
+            : name === "retry_of_job_id"
+              ? [firstJob]
+              : name === "created_at"
+                ? [new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString()]
+                : [],
+        ),
+        firstJob,
+      );
+    await call("open_project_draft", { projectId, revisionId: latestRevision });
+
+    const opened = (args: Record<string, string>) =>
+      Object.fromEntries(
+        Object.entries(args).map(([key, value]) => [key, gateway.open(value)]),
+      );
+    const project = await call(
+      "get_project",
+      { projectId, pageSize: 1 },
+      { projectId: gateway.open(projectId), pageSize: 1 },
+    );
+    const directProject = field(lastDirect, "result", "project");
+    const latest = field(project, "project", "latestRevision");
+    expect(field(latest, "jobs", 1, "retryOfJobId")).toMatch(/^lrref_/);
+    const revisionsCursor = reference(field(project, "project", "revisionsNextCursor"));
+    const jobsCursor = reference(field(latest, "jobsNextCursor"));
+    expect(field(project, "project", "revisions", 0, "jobsNextCursor")).toMatch(
+      /^lrref_/,
+    );
+    // Cursors open only as cursors; an ID reference is not a cursor.
+    expect(
+      (await gateway.call("get_project", { projectId, cursor: projectId })).result
+        .structuredContent.error,
+    ).toEqual({ code: "invalid_reference" });
+    const nextProject = await call(
+      "get_project",
+      { projectId, pageSize: 1, cursor: revisionsCursor },
+      {
+        projectId: gateway.open(projectId),
+        pageSize: 1,
+        cursor: field(directProject, "revisionsNextCursor"),
+      },
+    );
+    expect(field(nextProject, "project", "revisions", 0, "id")).toMatch(/^lrref_/);
+    const jobs = await call(
+      "get_project_revision_jobs",
+      { projectId, revisionId: latestRevision, cursor: jobsCursor },
+      {
+        ...opened({ projectId, revisionId: latestRevision }),
+        cursor: field(directProject, "latestRevision", "jobsNextCursor"),
+      },
+    );
+    const retry = field(jobs, "page", "items", 0, "retryOfJobId");
+    expect(retry).toMatch(/^lrref_/);
+    expect(gateway.open(retry as string)).toBe(firstJob);
+    // A revision reference cannot stand in for a Job ID.
+    expect(
+      (await gateway.call("get_render_status", { jobId: latestRevision })).result
+        .structuredContent.error,
+    ).toEqual({ code: "invalid_reference" });
+
+    const usage = await call(
+      "get_project_storage_usage",
+      { projectId },
+      opened({ projectId }),
+    );
+    const attribution = field(usage, "project", "sourceAttribution");
+    expect(JSON.stringify(attribution)).toContain('"draftProjectIds":["lrref_');
+    const selection = { projectId, revisionIds: [removedRevision] };
+    const plan = await call("plan_project_revision_cleanup", selection);
+    const planHash = field(plan, "plan", "planHash") ?? field(plan, "planHash");
+    expect(planHash).toEqual(expect.any(String));
+    const applied = await call("apply_project_revision_cleanup", {
+      ...selection,
+      planHash,
+    });
+    expect(field(applied, "removed")).toEqual([expect.stringMatching(/^lrref_/)]);
+    expect(gateway.open((field(applied, "removed") as string[])[0] ?? "")).toBe(
+      gateway.open(removedRevision),
+    );
+    await call(
+      "get_project_revision_cleanup_status",
+      { projectId, planHash },
+      { projectId: gateway.open(projectId), planHash },
+    );
+
+    expect(directCursors.size).toBeGreaterThanOrEqual(3);
+    for (const reply of relayed) {
+      expect(reply).not.toMatch(rawId);
+      for (const cursor of directCursors) expect(reply).not.toContain(cursor);
+    }
+  });
+
   it("relays every quality report page with usable cursors and literal navigation sources", async () => {
     await using fixture = await rendererFixture();
     const { gateway, direct, database, renders, userId } = fixture;

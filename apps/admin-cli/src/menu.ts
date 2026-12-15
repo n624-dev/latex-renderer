@@ -154,7 +154,12 @@ export async function chooseAdminInvocation(
         );
       }
       // Subcommands keep their numbers; the parent's own operation follows.
-      const runnable = path.length > 0 && hasOwnAction(command);
+      // A parent with positional arguments is only reachable through its
+      // subcommands, because its arguments would precede their names.
+      const runnable =
+        path.length > 0 &&
+        hasOwnAction(command) &&
+        command.registeredArguments.length === 0;
       if (runnable) {
         const description = command.description();
         terminal.write(
@@ -213,7 +218,9 @@ export async function chooseAdminInvocation(
   }
   // Options registered on a selected subcommand's parent groups (not the
   // program itself) apply to it as well. Each is placed right after the name
-  // of the command that defines it, where Commander parses it.
+  // of the command that defines it, where Commander parses it. A subcommand
+  // reads them as its own settings, so they are always asked for and a value
+  // is required.
   const chain: Command[] = [];
   for (
     let command: Command | null = selected;
@@ -231,7 +238,11 @@ export async function chooseAdminInvocation(
       .filter((option) => !option.hidden && option.long !== "--yes")
       .map((option) => ({ command, option })),
   );
-  const optional = options.filter(({ option }) => !option.mandatory);
+  const required = (command: Command, option: (typeof options)[number]["option"]) =>
+    option.mandatory || command !== selected;
+  const optional = options.filter(
+    ({ command, option }) => !required(command, option),
+  );
   const includeOptional =
     optional.length > 0 && (await confirm(message.advanced));
   const push = (command: Command, ...items: string[]) => {
@@ -240,7 +251,8 @@ export async function chooseAdminInvocation(
   };
   for (const { command, option } of options) {
     const flag = option.long ?? option.short;
-    if (flag === undefined || (!option.mandatory && !includeOptional)) continue;
+    const mandatory = required(command, option);
+    if (flag === undefined || (!mandatory && !includeOptional)) continue;
     if (
       flag === "--engine" &&
       path[0] === "sources" &&
@@ -263,7 +275,7 @@ export async function chooseAdminInvocation(
       push(command, flag);
       continue;
     }
-    const values = await field(label, option.mandatory, option.variadic, choices);
+    const values = await field(label, mandatory, option.variadic, choices);
     const [value] = values;
     if (value === undefined) continue;
     if (option.variadic) {
@@ -273,7 +285,16 @@ export async function chooseAdminInvocation(
           "List values must not start with a hyphen",
           400,
         );
-      push(command, flag, ...values);
+      // A list after a parent command's name would also take the next
+      // command name, so a parent receives one value per option occurrence.
+      if (command !== selected)
+        push(
+          command,
+          ...values.map((item) =>
+            option.long === undefined ? `${flag}${item}` : `${flag}=${item}`,
+          ),
+        );
+      else push(command, flag, ...values);
     } else if (option.long !== undefined) {
       push(command, `${flag}=${value}`);
     } else {

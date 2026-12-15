@@ -368,6 +368,39 @@ it("runs backup retention status, preview and confirmed limits from the menu", a
       url: `${origin}/admin/api/v1/backups/retention?maxAgeDays=7&maxGenerations=2&maxTotalBytes=0`,
     });
 
+    // Declining optional fields still asks for the limits the action needs.
+    const declined = await runMenu([
+      openBackup,
+      openRetention,
+      String(retention.commands.indexOf(set) + 1),
+      "n",
+      "8",
+      "3",
+      "1024",
+      "monthly cleanup",
+      "y",
+    ]);
+    expect(declined.args).toEqual([
+      "backup",
+      "retention",
+      "--max-age-days=8",
+      "--max-generations=3",
+      "--max-total-bytes=1024",
+      "set",
+      "--reason=monthly cleanup",
+      "--yes",
+    ]);
+    expect(declined.request).toEqual({
+      method: "POST",
+      url: `${origin}/admin/api/v1/backups/retention`,
+      body: {
+        maxAgeDays: 8,
+        maxGenerations: 3,
+        maxTotalBytes: 1024,
+        reason: "monthly cleanup",
+      },
+    });
+
     const previewToken = "a".repeat(64);
     const confirmed = await runMenu([
       openBackup,
@@ -382,7 +415,7 @@ it("runs backup retention status, preview and confirmed limits from the menu", a
       "y",
     ]);
     expect(confirmed.io.ask).toHaveBeenCalledWith(
-      expect.stringMatching(/^--max-age-days <days> .*\(optional\): $/),
+      expect.stringMatching(/^--max-age-days <days> \([^)]*\): $/),
     );
     expect(confirmed.args).toEqual([
       "backup",
@@ -426,9 +459,10 @@ it("places parent options after their command and keeps leaf-only menus unchange
   const plain = new Command();
   plain.command("group").command("leaf").action(leafRun);
 
-  const io = terminal(["1", "1", "--name", "y", "5", "y"]);
+  const io = terminal(["1", "1", "--name", "", "5", "y"]);
   const invocation = await chooseAdminInvocation(program, io, false);
   expect(io.write).toHaveBeenCalledWith("  2. Run this command  Show the group\n");
+  expect(io.write).toHaveBeenCalledWith("Enter a value.\n");
   expect(invocation?.args).toEqual([
     "group",
     "--limit=5",
@@ -451,4 +485,83 @@ it("places parent options after their command and keeps leaf-only menus unchange
   expect(plainIo.write).not.toHaveBeenCalledWith(
     expect.stringContaining("Run this command"),
   );
+});
+
+it("passes a parent's list option once per value so the subcommand name stays intact", async () => {
+  const program = new Command();
+  const leafRun = vi.fn();
+  const group = program.command("group").option("--tag <tags...>").action(vi.fn());
+  group.command("leaf").action(leafRun);
+  const io = terminal(["1", "1", 'a "b c"', "y"]);
+
+  const invocation = await chooseAdminInvocation(program, io, false);
+  expect(invocation?.args).toEqual(["group", "--tag=a", "--tag=b c", "leaf"]);
+  if (invocation === undefined)
+    throw new Error("Expected a selected operation");
+  await program.parseAsync(invocation.args, { from: "user" });
+  expect(leafRun).toHaveBeenCalledOnce();
+  expect(group.opts()).toEqual({ tag: ["a", "b c"] });
+});
+
+it("offers a parent with positional arguments only through its subcommands", async () => {
+  const program = new Command();
+  const leafRun = vi.fn();
+  const group = program
+    .command("group")
+    .argument("[name]")
+    .action(vi.fn());
+  group.command("leaf").action(leafRun);
+  const io = terminal(["1", "2", "1", "y"]);
+
+  expect(await chooseAdminInvocation(program, io, false)).toEqual({
+    args: ["group", "leaf"],
+  });
+  expect(io.write).not.toHaveBeenCalledWith(
+    expect.stringContaining("Run this command"),
+  );
+});
+
+it("runs the system configuration overview from the menu", async () => {
+  const system = program.commands.find((command) => command.name() === "system");
+  const config = system?.commands.find((command) => command.name() === "config");
+  if (!system || !config) throw new Error("Missing system config command");
+  const origin = "https://menu.example.test";
+  const fetch = vi.fn<typeof globalThis.fetch>(() =>
+    Promise.resolve(Response.json({ items: [] })),
+  );
+  vi.stubEnv("LATEX_RENDER_BASE_URL", origin);
+  vi.stubEnv("LATEX_RENDER_TRUSTED_ADMIN_ORIGINS", origin);
+  vi.stubEnv("LATEX_RENDER_ADMIN_API_KEY", "fixture-key");
+  vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
+  vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
+  vi.stubGlobal("fetch", fetch);
+  const stdout = vi
+    .spyOn(process.stdout, "write")
+    .mockImplementation(() => true);
+  try {
+    const run = String(config.commands.length + 1);
+    const io = terminal([
+      String(program.commands.indexOf(system) + 1),
+      String(system.commands.indexOf(config) + 1),
+      run,
+      "y",
+    ]);
+    const invocation = await chooseAdminInvocation(program, io, false);
+    expect(io.write).toHaveBeenCalledWith(
+      `  ${run}. Run this command  ${config.description()}\n`,
+    );
+    expect(invocation).toEqual({ args: ["system", "config"] });
+    if (invocation === undefined)
+      throw new Error("Expected a selected operation");
+    await program.parseAsync(invocation.args, { from: "user" });
+    const [url, init] = fetch.mock.calls[0] ?? [];
+    expect(url instanceof URL ? url.href : url).toBe(
+      `${origin}/admin/api/v1/system/config`,
+    );
+    expect(init?.method).toBe("GET");
+  } finally {
+    stdout.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });

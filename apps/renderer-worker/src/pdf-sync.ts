@@ -2,20 +2,27 @@ import type { PdfSyncQuery } from "@latex-renderer/contracts";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-// Finds the first SyncTeX input record whose canonical Source path equals the
-// requested relative path and prints that record's original spelling. The
-// canonical form matches canonicalSyncInputPath below.
+/** The most recorded spellings of one Source file that are queried. */
+export const maxSyncInputSpellings = 4;
+
+// Prints, in map order, each distinct original spelling of the SyncTeX input
+// records whose canonical Source path equals SYNC_PATH. The path comes from
+// the environment because awk -v rewrites backslash escapes. The canonical
+// form matches canonicalSyncInputPath below.
 export const syncInputLookupProgram = String.raw`
+BEGIN { path = ENVIRON["SYNC_PATH"]; root = "/work/input/"; count = 0 }
 /^Input:[0-9]+:/ {
   sub(/^Input:[0-9]+:/, "");
   candidate = $0;
-  if (substr(candidate, 1, 12) == "/work/input/") {
-    candidate = substr(candidate, 13);
+  if (substr(candidate, 1, length(root)) == root) {
+    candidate = substr(candidate, length(root) + 1);
     sub(/^\/+/, "", candidate);
   }
   while (candidate ~ /^\.\/+/) sub(/^\.\/+/, "", candidate);
-  if (candidate == path) {
-    print; exit;
+  if (candidate == path && !($0 in seen)) {
+    seen[$0] = 1;
+    print;
+    if (++count == ${maxSyncInputSpellings}) exit;
   }
 }
 `;
@@ -29,12 +36,15 @@ case "$1" in
   source_to_pdf)
     # The CLI can fall back to a basename. First require the selected exact
     # relative path in the map, so a similarly named file cannot stand in.
+    # One file can be recorded under several equivalent spellings; query each.
     recorded=$(timeout -k 1 4 gzip -cd /work/pdf/result.synctex.gz |
       head -c 4194304 |
-      awk -v path="$3" '${syncInputLookupProgram}')
-    if [ -n "$recorded" ]; then
-      timeout -k 2 10 synctex view -i "$2:0:$recorded" -o /work/pdf/result.pdf
-    fi
+      SYNC_PATH="$3" awk '${syncInputLookupProgram}')
+    printf '%s\n' "$recorded" | while IFS= read -r input; do
+      if [ -n "$input" ]; then
+        timeout -k 2 10 synctex view -i "$2:0:$input" -o /work/pdf/result.pdf
+      fi
+    done
     ;;
   *) exit 64 ;;
 esac > /work/output/source-map-result
@@ -66,9 +76,13 @@ export function parseSyncResult(
   query: PdfSyncQuery,
   allowedPaths: ReadonlySet<string>,
 ) {
-  const match =
-    /^SyncTeX result begin\r?\n([\s\S]*?)^SyncTeX result end\r?$/m.exec(text);
-  const rows = match?.[1]?.split(/^Output:[^\n]*\n/m).slice(1) ?? [];
+  // Each queried spelling prints its own block; merge them in order.
+  const rows = Array.from(
+    text.matchAll(
+      /^SyncTeX result begin\r?\n([\s\S]*?)^SyncTeX result end\r?$/gm,
+    ),
+    (match) => match[1]?.split(/^Output:[^\n]*\n/m).slice(1) ?? [],
+  ).flat();
   const sources: Array<{ path: string; line: number; column: number | null }> =
     [];
   const locations: Array<{ page: number; x: number; y: number }> = [];

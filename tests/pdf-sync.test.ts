@@ -1,7 +1,12 @@
 import { spawnSync } from "node:child_process";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
   canonicalSyncInputPath,
+  maxSyncInputSpellings,
   parseSyncResult,
   syncArguments,
   syncInputLookupProgram,
@@ -25,13 +30,18 @@ Column:1
 `;
 }
 
-function lookupRecordedInput(path: string, inputs: string[]) {
-  const result = spawnSync("awk", ["-v", `path=${path}`, syncInputLookupProgram], {
+function lookupRecordedInputs(path: string, inputs: string[]) {
+  const result = spawnSync("awk", [syncInputLookupProgram], {
     input: inputs.map((input, index) => `Input:${index + 1}:${input}\n`).join(""),
+    env: { ...process.env, SYNC_PATH: path },
     encoding: "utf8",
   });
   expect(result.status).toBe(0);
-  return result.stdout.replace(/\n$/, "");
+  return result.stdout.split("\n").filter(Boolean);
+}
+
+function lookupRecordedInput(path: string, inputs: string[]) {
+  return lookupRecordedInputs(path, inputs).join("\n");
 }
 
 describe("canonical SyncTeX lookup", () => {
@@ -174,5 +184,108 @@ SyncTeX result end
         "/work/./input/chapter.tex",
       ]),
     ).toBe("");
+  });
+
+  it("passes the requested path to awk without escape processing", () => {
+    const path = String.raw`dir\name\t.tex`;
+    expect(lookupRecordedInputs(path, [`./${path}`, "dir\\name\t.tex"])).toEqual(
+      [`./${path}`],
+    );
+  });
+
+  it("lists each distinct spelling of the requested file in map order, bounded", () => {
+    const spellings = [
+      "chapter.tex",
+      "./chapter.tex",
+      "/work/input/chapter.tex",
+      "/work/input/./chapter.tex",
+      ".//chapter.tex",
+    ];
+    expect(
+      lookupRecordedInputs("chapter.tex", [
+        "./parts/chapter.tex",
+        spellings[1] ?? "",
+        spellings[0] ?? "",
+        spellings[1] ?? "",
+        ...spellings.slice(2),
+      ]),
+    ).toEqual([
+      spellings[1],
+      spellings[0],
+      ...spellings.slice(2, 2 + maxSyncInputSpellings - 2),
+    ]);
+  });
+
+  it("queries every recorded spelling and merges their locations", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pdf-sync-"));
+    try {
+      const work = join(root, "work");
+      const bin = join(root, "bin");
+      await Promise.all(
+        ["input", "pdf", "output"].map((name) =>
+          mkdir(join(work, name), { recursive: true }),
+        ),
+      );
+      await mkdir(bin);
+      const recorded = [
+        `${work}/input/./chapter.tex`,
+        "./parts/chapter.tex",
+        "./chapter.tex",
+      ];
+      await writeFile(
+        join(work, "pdf/result.synctex.gz"),
+        gzipSync(
+          recorded.map((input, index) => `Input:${index + 1}:${input}\n`).join(""),
+        ),
+      );
+      // The fake CLI reports one location per queried spelling.
+      await writeFile(
+        join(bin, "synctex"),
+        `#!/bin/sh
+printf '%s\\n' "$3" >> "${root}/queries"
+case "$3" in
+  *"/input/./chapter.tex") page=1 ;;
+  "10:0:./chapter.tex") page=2 ;;
+  *) page=99 ;;
+esac
+printf 'SyncTeX result begin\\nOutput:result.pdf\\nPage:%s\\nx:10\\ny:20\\nSyncTeX result end\\n' "$page"
+`,
+      );
+      await chmod(join(bin, "synctex"), 0o755);
+      const query = {
+        direction: "source_to_pdf",
+        path: "chapter.tex",
+        line: 10,
+      } as const;
+      const run = spawnSync(
+        "/bin/sh",
+        ["-ec", syncProgram.replaceAll("/work/", `${work}/`), "pdf-inspector", ...syncArguments(query)],
+        {
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}` },
+          encoding: "utf8",
+        },
+      );
+      expect(run.status, run.stderr).toBe(0);
+      expect((await readFile(join(root, "queries"), "utf8")).split("\n")).toEqual([
+        `10:0:${work}/input/./chapter.tex`,
+        "10:0:./chapter.tex",
+        "",
+      ]);
+      expect(
+        parseSyncResult(
+          await readFile(join(work, "output/source-map-result"), "utf8"),
+          query,
+          new Set(),
+        ),
+      ).toMatchObject({
+        state: "candidate",
+        locations: [
+          { page: 1, x: 10, y: 20 },
+          { page: 2, x: 10, y: 20 },
+        ],
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
