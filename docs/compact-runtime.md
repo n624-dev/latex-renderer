@@ -176,7 +176,10 @@ retry with the original PDF retained, lazy page-two preview, cancellation and
 Worker crash/lease cleanup. Its synthetic SVG-stage fault is scoped to its own
 completed test Job. The engine collector must leave an independent active
 BuildKit build alone. These checks use the existing Runtime without an image
-pull or a persistent cache.
+pull or a persistent cache. The sandbox probe and the check for containers left
+by an interrupted Job hold a shared engine lease for their whole run, start
+Docker when it is asleep and wait for the rootless daemon, as a Worker render
+does, so the real engine idle timer cannot stop Docker under them.
 
 Enable the workflow's `measure_idle` input for the longer comparison. It retains
 the real 900-second deadlines and observes each of always-running, HTTP/Worker

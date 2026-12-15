@@ -9,6 +9,7 @@ import {
   downloadsPage,
   statusPage,
 } from "../apps/admin-web/src/templates-pages.js";
+import { formatStatusTime } from "../apps/admin-web/src/status-time.js";
 import { setupStyle } from "../deploy/scripts/server-setup-assets.mjs";
 
 describe("concise public UI", () => {
@@ -205,6 +206,28 @@ describe("concise public UI", () => {
     expect(html).toContain('href="/ja/docs/troubleshooting/"');
     expect(html).not.toContain("APIキーを確認");
     expect(html).not.toContain('class="eyebrow"');
+  });
+
+  it.each(["ja", "en", "de"] as const)(
+    "labels the %s status check time with its time zone instead of a fixed Japan time",
+    (locale) => {
+      const html = statusPage(
+        { api: true, rendering: true, downloads: true, checkedAt: "2026-10-19T00:00:00.000Z" },
+        locale,
+      );
+      const time = /<time datetime="2026-10-19T00:00:00.000Z" data-local-time>([^<]*)<\/time>/.exec(html)?.[1];
+      expect(time).toBe(formatStatusTime("2026-10-19T00:00:00.000Z", locale, "UTC"));
+      // Midnight UTC is 9:00 in Japan; the page shows the UTC instant and says so.
+      expect(time).toMatch(/UTC/);
+      expect(time).not.toMatch(/\b9:00|09:00/);
+    },
+  );
+
+  it("formats a status time in the reader's zone with its label and keeps an unreadable value", () => {
+    expect(formatStatusTime("2026-10-19T00:00:00.000Z", "en", "America/New_York")).toMatch(/8:00:00\s?PM EDT$/);
+    expect(formatStatusTime("2026-10-19T00:00:00.000Z", "en", "Asia/Tokyo")).toMatch(/9:00:00\s?AM GMT\+9$/);
+    expect(formatStatusTime("not a time", "en")).toBe("not a time");
+    expect(formatStatusTime("2026-10-19T00:00:00.000Z", "en", "Not/AZone")).toMatch(/UTC$/);
   });
 
   it("gives hidden setup controls precedence over grid and checkbox label layouts", () => {

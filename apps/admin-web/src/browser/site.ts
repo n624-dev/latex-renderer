@@ -3,6 +3,7 @@ import {
   resolveDisplayLocale,
 } from "@latex-renderer/shared/locale";
 import { siteCopy } from "./site-copy.js";
+import { formatStatusTime } from "../status-time.js";
 
 type SiteCopy = ReturnType<typeof siteCopy>;
 type Theme = "system" | "light" | "dark";
@@ -300,6 +301,18 @@ function installDocsSearch(text: SiteCopy): void {
   });
 }
 
+// The server renders check times in UTC. Show them in the reader's own time
+// zone, still labelled with that zone.
+function localizeTimes(): void {
+  for (const time of document.querySelectorAll<HTMLTimeElement>(
+    "time[data-local-time][datetime]",
+  ))
+    time.textContent = formatStatusTime(
+      time.dateTime,
+      document.documentElement.lang || "en",
+    );
+}
+
 if (!navigateToPreferredLocale()) {
   const theme = preferredTheme();
   applyTheme(theme);
@@ -319,6 +332,7 @@ if (!navigateToPreferredLocale()) {
           secure;
       });
     }
+    localizeTimes();
     revealFragment();
     window.addEventListener("hashchange", revealFragment);
     const docsMenu = document.querySelector<HTMLDetailsElement>(".docs-menu");

@@ -644,6 +644,75 @@ export function prepareIdleActivation(source, options = {}) {
     finishIdleActivation(options.units ?? [], { ...options, source });
 }
 
+// A short, single-line reason for a unit that could not be resumed. systemctl
+// reports the failed job on stderr; the full unit log stays in the journal.
+// Long opaque values are withheld so a reason never carries a credential.
+export function resumeFailureReason(error) {
+  const stderr = error?.stderr;
+  const detail = (
+    typeof stderr === "string"
+      ? stderr
+      : stderr instanceof Uint8Array
+        ? Buffer.from(stderr).toString("utf8")
+        : ""
+  ).trim();
+  const code =
+    typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(error.code)
+      ? `${error.code}: `
+      : "";
+  const text = (
+    code +
+    (detail ||
+      (error instanceof Error ? error.message : "unknown failure"))
+  )
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/[A-Za-z0-9+/=_]{32,}/g, "[withheld]")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > 240 ? `${text.slice(0, 239)}…` : text;
+}
+
+// The unit states after a failed resume tell an occupied listener, a backend
+// started outside its socket and a failed start limit apart.
+function resumeFailureStates(service, run) {
+  return [service, httpSocketUnit(service)]
+    .filter(Boolean)
+    .map((unit) => {
+      try {
+        const value = properties(unit, run);
+        return `${unit}=${value.ActiveState ?? "unknown"}/${value.SubState ?? "unknown"}/${value.Result || "none"}`;
+      } catch {
+        return `${unit}=unreadable`;
+      }
+    })
+    .join(" ");
+}
+
+// systemd's own latest message about a unit during this reconciliation, for
+// example a listener address that is still in use or a backend that is
+// already running. Only messages from the service manager (PID 1) are read,
+// never backend output.
+function systemdUnitMessage(unit, since) {
+  try {
+    const text = execFileSync(
+      "/usr/bin/journalctl",
+      [
+        "--no-pager",
+        "--quiet",
+        "--output=cat",
+        "--lines=1",
+        `--since=@${since}`,
+        "_PID=1",
+        `UNIT=${unit}`,
+      ],
+      { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] },
+    );
+    return resumeFailureReason(new Error(text.trim() || "none"));
+  } catch {
+    return "unreadable";
+  }
+}
+
 // The standalone reconciliation command owns its own lock. Setup transactions
 // reuse the preparation, engine and activation steps under their existing lock.
 export async function reconcileHttpServices({
@@ -654,6 +723,7 @@ export async function reconcileHttpServices({
   values,
   acquire = acquireMutationLock,
   configureEngine = configureIdleEngine,
+  unitMessage = systemdUnitMessage,
 } = {}) {
   const lock = await acquire();
   try {
@@ -725,6 +795,8 @@ export async function reconcileHttpServices({
       gatewayListener.UnitFileState === "enabled";
     let stopping = false,
       prepared = false;
+    // Only systemd messages from this reconciliation explain its failures.
+    const startedAt = Math.floor(Date.now() / 1000);
     try {
       // Stop listeners first, so quiescing one backend cannot wake another.
       stopping = true;
@@ -750,26 +822,47 @@ export async function reconcileHttpServices({
       prepared = true;
       if (compactCapable) configureEngine(compact);
       const failures = [];
-      for (const { service, enabled } of units) {
+      const resume = (service, enabled) => {
+        let step = "enable";
         try {
           controlService("enable", service, { run, enabled });
+          step = "start";
           controlService("start", service, { run, enabled });
-        } catch {
-          failures.push(service);
+        } catch (error) {
+          const failure = {
+            service,
+            step,
+            activation: enabled ? "socket" : "service",
+            reason: resumeFailureReason(error),
+            units: resumeFailureStates(service, run),
+            systemd: unitMessage(
+              enabled ? httpSocketUnit(service) : service,
+              startedAt,
+            ),
+          };
+          failures.push(failure);
+          console.error(
+            JSON.stringify({
+              event: "http_service.reconcile_resume_failed",
+              ...failure,
+            }),
+          );
         }
-      }
+      };
+      for (const { service, enabled } of units) resume(service, enabled);
       finishIdleActivation([], { source, run, values });
-      if (gatewayConfigured) {
-        try {
-          controlService("enable", gateway, { run, enabled: gatewayEnabled });
-          controlService("start", gateway, { run, enabled: gatewayEnabled });
-        } catch {
-          failures.push(gateway);
-        }
-      }
+      if (gatewayConfigured) resume(gateway, gatewayEnabled);
       if (failures.length)
-        throw new Error(
-          "HTTP settings reconciliation could not resume every consumer",
+        throw Object.assign(
+          new Error(
+            `HTTP settings reconciliation could not resume every consumer: ${failures
+              .map(
+                ({ service, step, reason, units, systemd }) =>
+                  `${service} (${step}: ${reason}; ${units}; systemd: ${systemd})`,
+              )
+              .join("; ")}`,
+          ),
+          { code: "HTTP_RESUME_FAILED", failures },
         );
       return { enabled };
     } catch (error) {

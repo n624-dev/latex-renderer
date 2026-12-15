@@ -8,9 +8,10 @@ import { httpServiceStatus } from "../scripts/http-services.mjs";
 import {
   workerEngineCommand,
   acquireEngineLock,
+  withScopedContainerEngine,
 } from "../scripts/on-demand-engine.mjs";
 import { idleContainerEngine } from "../scripts/idle-container-engine.mjs";
-import { runtimeEnvironment } from "../scripts/runtime-mode.mjs";
+import { runtimeEnvironment, runtimeMode } from "../scripts/runtime-mode.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
 
 const run = (command, args, timeout = 180000) =>
@@ -249,6 +250,29 @@ async function verifyBuildProtection(image, environment) {
   }
 }
 
+// The engine idle timer stops the dedicated Docker daemon whenever it holds
+// the engine lock and sees no container. Run the sandbox probe the way a
+// Worker render runs: hold a shared engine lease for the whole probe, start
+// Docker if it is asleep and wait until the rootless daemon answers.
+export async function probeCompactEngine(
+  image,
+  environment,
+  { command = workerEngineCommand, ...lease } = {},
+) {
+  assert.equal(runtimeMode(environment), "compact", "Engine probe requires compact mode");
+  return withScopedContainerEngine(
+    () =>
+      command("/usr/bin/env", [
+        "COMPACT_PROBE_ENGINE=docker",
+        "/bin/sh",
+        "/opt/latex-renderer/current/experiments/compact-runtime/probe.sh",
+        image,
+      ]),
+    environment,
+    lease,
+  );
+}
+
 export async function verifyCompactApplicationIdle() {
   assert.equal(process.getuid(), 0);
   assert.equal(process.env.GITHUB_ACTIONS, "true");
@@ -276,7 +300,7 @@ export async function verifyCompactApplicationIdle() {
       "",
     ) +
     "\nHTTP_IDLE_ENABLED=true\nHTTP_IDLE_TIMEOUT_SECONDS=30\nWORKER_IDLE_ENABLED=true\nWORKER_IDLE_TIMEOUT_SECONDS=30\nRENDERER_RUNTIME_MODE=compact\nMANAGER_IDLE_TIMEOUT_SECONDS=30\n";
-  let results;
+  let results, failure;
   try {
     const modeTransition = JSON.parse(run(
       "/usr/bin/python3",
@@ -396,12 +420,7 @@ export async function verifyCompactApplicationIdle() {
     ));
     assert.equal(jobLifecycle.idleBoundaryVerified, true);
     const probeStart = performance.now();
-    const probe = workerEngineCommand("/usr/bin/env", [
-      "COMPACT_PROBE_ENGINE=docker",
-      "/bin/sh",
-      "/opt/latex-renderer/current/experiments/compact-runtime/probe.sh",
-      image,
-    ]);
+    const probe = await probeCompactEngine(image, runtimeEnvironment(configured));
     const peak = Number(/container_memory_peak_bytes=(\d+)/.exec(probe)?.[1]);
     assert(Number.isFinite(peak) && peak > 0);
     results = {
@@ -420,10 +439,23 @@ export async function verifyCompactApplicationIdle() {
       jobLifecycle,
       modeTransition,
     };
-  } finally {
+  } catch (error) {
+    failure = { error };
+  }
+  // Restore the original settings whether or not the acceptance passed.
+  try {
     await writeFile(envPath, before);
     await reconcile();
+  } catch (restoreError) {
+    if (!failure) throw restoreError;
+    // Keep the acceptance failure visible when restoring settings fails too.
+    throw new AggregateError(
+      [failure.error, restoreError],
+      "Compact idle acceptance failed and restoring its settings failed",
+      { cause: restoreError },
+    );
   }
+  if (failure) throw failure.error;
   console.log(
     JSON.stringify({
       event: "compact_application_idle.passed",

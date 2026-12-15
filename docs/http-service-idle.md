@@ -70,6 +70,13 @@ Lifecycle logs contain service identity, activation mode, configured timeout,
 and `http_service.idle_exit` or `http_service.idle_cleanup_failed`. They contain
 no authorization headers, cookies, request query strings, or tokens.
 
+When settings reconciliation cannot resume a consumer, it logs
+`http_service.reconcile_resume_failed` for each one, with the unit, the step
+(`enable` or `start`), the activation mode, a short one-line reason, the unit
+and listener states, and systemd's latest message about that unit during the
+reconciliation. The final error, code `HTTP_RESUME_FAILED`, names every failed
+unit with the same details. Long opaque values are withheld from these reasons.
+
 ## Deployment and recovery
 
 Use the standard release updater and recovery commands. HTTP consumers are

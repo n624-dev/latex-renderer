@@ -7,11 +7,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   HTTP_SERVICE_UNITS,
   httpSocketUnit,
   reconcileHttpServices,
+  resumeFailureReason,
 } from "../deploy/scripts/http-services.mjs";
 
 function fixture(traffic = false) {
@@ -56,6 +57,7 @@ function fixture(traffic = false) {
     interruptPreparation = false,
     gatewayRequiresSocket = true;
   const calls: string[][] = [];
+  const unitMessages: string[] = [];
   const run = (...args: string[]) => {
     expect(locked).toBe(true);
     calls.push(args);
@@ -137,6 +139,11 @@ function fixture(traffic = false) {
     calls,
     run,
     acquire,
+    unitMessages,
+    unitMessage: (unit: string) => {
+      unitMessages.push(unit);
+      return "Socket service latex-renderer-api.service already active, refusing.";
+    },
     released: () => released,
     fail: () => {
       failNextStart = true;
@@ -378,3 +385,70 @@ it.skipIf(process.platform === "win32")(
     }
   },
 );
+
+it.skipIf(process.platform === "win32")(
+  "names each consumer that could not be resumed with a short reason and logs it",
+  async () => {
+    const f = fixture();
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      f.fail();
+      const failure = await reconcileHttpServices({
+        ...f,
+        values: { HTTP_IDLE_ENABLED: "false" },
+      }).then(
+        () => undefined,
+        (error: unknown) => error as Error & { code?: string; failures?: unknown[] },
+      );
+      expect(failure?.code).toBe("HTTP_RESUME_FAILED");
+      expect(failure?.message).toContain(
+        "HTTP settings reconciliation could not resume every consumer: latex-renderer-api.service (start: fixture start failure; latex-renderer-api.service=",
+      );
+      expect(failure?.message).toContain(
+        "systemd: Socket service latex-renderer-api.service already active, refusing.)",
+      );
+      // Only the failed consumer is named; the others resumed.
+      expect(failure?.failures).toEqual([
+        expect.objectContaining({
+          service: "latex-renderer-api.service",
+          step: "start",
+          activation: "service",
+          reason: "fixture start failure",
+        }),
+      ]);
+      // A classic backend is read from its own unit, an activated one from its socket.
+      expect(f.unitMessages).toEqual(["latex-renderer-api.service"]);
+      const events = log.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
+      expect(events).toEqual([
+        expect.objectContaining({
+          event: "http_service.reconcile_resume_failed",
+          service: "latex-renderer-api.service",
+          step: "start",
+          reason: "fixture start failure",
+        }),
+      ]);
+    } finally {
+      log.mockRestore();
+      rmSync(f.root, { recursive: true, force: true });
+    }
+  },
+);
+
+it("keeps a resume failure reason to one short line without long opaque values", () => {
+  const failed = Object.assign(new Error("Command failed: /usr/bin/systemctl start x"), {
+    stderr: Buffer.from(
+      `Job for latex-renderer-api.socket failed.\nSee "systemctl status latex-renderer-api.socket" for details.\n token=${"a1B2".repeat(16)}\u0007`,
+    ),
+  });
+  const reason = resumeFailureReason(failed);
+  expect(reason).toBe(
+    'Job for latex-renderer-api.socket failed. See "systemctl status latex-renderer-api.socket" for details. [withheld]',
+  );
+  expect(resumeFailureReason(Object.assign(new Error("spawnSync /usr/bin/systemctl ETIMEDOUT"), { code: "ETIMEDOUT", stderr: "" })))
+    .toBe("ETIMEDOUT: spawnSync /usr/bin/systemctl ETIMEDOUT");
+  expect(resumeFailureReason("not an error")).toBe("unknown failure");
+  const long = resumeFailureReason(new Error("word ".repeat(200)));
+  expect(long.length).toBe(240);
+  expect(long.endsWith("…")).toBe(true);
+  expect(long).not.toMatch(/\n/);
+});

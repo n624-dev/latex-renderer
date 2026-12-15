@@ -80,7 +80,9 @@ export function reconcileHttpServices(options?: {
   values?: NodeJS.ProcessEnv;
   acquire?: () => Promise<{ release(): Promise<void> }>;
   configureEngine?: (compact: boolean) => void;
+  unitMessage?: (unit: string, since: number) => string;
 }): Promise<{ enabled: boolean }>;
+export function resumeFailureReason(error: unknown): string;
 export function verifyIdleActivation(options?: {
   source?: string;
   run?: (...args: string[]) => string;
