@@ -17,9 +17,9 @@
 
 Local MCPとCLIは、Rendererへの接続が失敗した場合（接続拒否、接続のリセット、名前解決の失敗、接続や応答待ちのタイムアウト、ダウンロード中の切断など）に、エラーコード `RENDERER_CONNECTION_FAILED`（HTTP状態503相当）を返します。原因コード（例: `ECONNREFUSED`）は、CLIのJSON出力では `details.cause`、CLIの通常出力では翻訳済みメッセージの後ろの括弧内、Local MCPではメッセージ末尾の `Cause:` に示します。これまでは、Local MCPでは `INTERNAL_ERROR`、CLIでは `INTERNAL_ERROR` と `fetch failed (原因コード)` が返っていました。利用者による中止、時間切れ、その他の想定外の例外は従来どおりです。
 
-Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADMISSION_UNCERTAIN` と `admissionUncertain`、再利用する `idempotencyKey` を返します。受理済みJobの状態を読めなかった場合は、`RENDER_STATUS_UNAVAILABLE` と再実行用の詳細を返します。描画の途中で中断した場合も、従来の中断コードを返します。
+Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADMISSION_UNCERTAIN` と `admissionUncertain`、再利用する `idempotencyKey` を返します。接続失敗が原因の場合は、その原因コードも同じ方法で示します（CLIのJSON出力では `details.cause`）。受理済みJobの状態を読めなかった場合は、`RENDER_STATUS_UNAVAILABLE` と再実行用の詳細を返します。描画の途中で中断した場合も、従来の中断コードを返します。
 
-再試行するのは読み取り専用のJob状態確認だけです。対象は、一時的な接続失敗（名前解決の失敗 `ENOTFOUND`・`EAI_FAIL` は除く）、ゲートウェイの502・503・504、CDNの520〜524、Rendererの保守中応答（503 `MAINTENANCE`）、429のリクエスト制限です。待ち時間は1秒から倍々に延び、最長8秒です。再試行は最大5回で、呼び出し側の期限と中止に従います。受理直後の最初の状態確認は、再試行を含めて約20秒で打ち切ります。`Retry-After`（秒数またはHTTP日付）は最長30秒まで尊重し、残りの期限は超えません。Job作成、アップロード、チケット更新、成果物の検証は再試行しません。
+再試行するのは読み取り専用のJob状態確認だけです。対象は、一時的な接続失敗（名前解決の失敗 `ENOTFOUND`・`EAI_FAIL` は除く）、ゲートウェイの502・503・504、CDNの520〜524、Rendererの保守中応答（503 `MAINTENANCE`）、429のリクエスト制限です。待ち時間は1秒から倍々に延び、最長8秒です。再試行は最大5回で、呼び出し側の期限と中止に従います。受理直後の最初の状態確認は、再試行を含めて約20秒で打ち切ります。打ち切った場合は、最後の失敗の内容にかかわらず `RENDER_STATUS_UNAVAILABLE`（503）と再実行用の詳細を返します。`Retry-After`（秒数またはHTTP日付）は最長30秒まで尊重し、残りの期限は超えません。Job作成、アップロード、チケット更新、成果物の検証は再試行しません。
 
 ## 接続・ガイド・環境
 

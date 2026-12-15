@@ -45,6 +45,7 @@ import {
   abortable,
   AppError,
   DEFAULT_RESOURCE_LIMITS,
+  connectionFailureCode,
   isConnectionFailure,
   type ResourceLimits,
 } from "@latex-renderer/shared";
@@ -564,7 +565,13 @@ export async function readAcceptedJob(
     );
   } catch (error) {
     const reason = renderAbortReason(signal);
-    const cause = reason ?? serverReportedError(error);
+    const server = serverReportedError(error);
+    // Once the budget is spent the outcome does not depend on which attempt
+    // failed last; the last server answer stays available in details.
+    const budgetSpent =
+      reason === undefined &&
+      (budget.signal.aborted || now() - startedAt >= budgetMs);
+    const cause = reason ?? (budgetSpent ? undefined : server);
     throw new AppError(
       cause?.code ?? "RENDER_STATUS_UNAVAILABLE",
       reason?.message ??
@@ -572,6 +579,9 @@ export async function readAcceptedJob(
       cause?.status ?? 503,
       {
         ...cause?.details,
+        ...(budgetSpent && server !== undefined
+          ? { lastErrorCode: server.code, lastErrorStatus: server.status }
+          : {}),
         ...revisionReplay,
         jobId: ticket.jobId,
         lastStatus: null,
@@ -1128,12 +1138,16 @@ async function submitRenderAdmission<T>(
     )
       throw error;
     const accepted = acceptedJobRecovery(error) ?? acceptedJobRecovery(cause);
+    // Keep why the reply was lost when the connection failed.
+    const connectionCause =
+      cause === undefined ? connectionFailureCode(error) : undefined;
     throw new AppError(
       cause?.code ?? "RENDER_ADMISSION_UNCERTAIN",
       cause?.message ?? "The server did not return a Job admission reply.",
       cause?.status ?? 503,
       {
         ...cause?.details,
+        ...(connectionCause === undefined ? {} : { cause: connectionCause }),
         ...accepted,
         admissionUncertain: true,
         ...recovery,

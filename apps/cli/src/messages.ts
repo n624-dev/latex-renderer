@@ -403,7 +403,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     runN624LatexSetupToConfigure:
       "n624-latex setup을 실행하여 렌더러 클라이언트를 설정하세요.",
     rendererConnectionFailed:
-      "렌더링 서버에 연결하지 못했습니다. 서버 URL과 네트워크를 확인한 후 다시 시도하세요.",
+      "렌더러 서버에 연결하지 못했습니다. 서버 URL과 네트워크를 확인한 후 다시 시도하세요.",
     removeTheStoredApiKey: "저장된 API 키 제거",
     installOrUpdateTheManagedCross:
       "관리형 크로스 플랫폼 클라이언트 설치 또는 업데이트",
@@ -905,7 +905,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     runN624LatexSetupToConfigure:
       "Führen Sie n624-latex setup aus, um den Renderer-Client einzurichten.",
     rendererConnectionFailed:
-      "Die Verbindung zum Renderserver ist fehlgeschlagen. Prüfen Sie die Server-URL und das Netzwerk und versuchen Sie es erneut.",
+      "Die Verbindung zum Renderer-Server ist fehlgeschlagen. Prüfen Sie die Server-URL und das Netzwerk und versuchen Sie es erneut.",
     removeTheStoredApiKey: "Gespeicherten API-Schlüssel entfernen",
     installOrUpdateTheManagedCross:
       "Verwalteten plattformübergreifenden Client installieren oder aktualisieren",
@@ -1286,7 +1286,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     runN624LatexSetupToConfigure:
       "İşleme istemcisini yapılandırmak için n624-latex setup komutunu çalıştırın.",
     rendererConnectionFailed:
-      "Oluşturma sunucusuna bağlanılamadı. Sunucu URL'sini ve ağı kontrol edip yeniden deneyin.",
+      "İşleme sunucusuna bağlanılamadı. Sunucu URL'sini ve ağı kontrol edip yeniden deneyin.",
     removeTheStoredApiKey: "Kayıtlı API anahtarını kaldır",
     installOrUpdateTheManagedCross:
       "Yönetilen çok platformlu istemciyi yükle veya güncelle",
@@ -1536,7 +1536,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     runN624LatexSetupToConfigure:
       "Spuštěním n624-latex setup nastavte klienta vykreslování.",
     rendererConnectionFailed:
-      "Připojení k vykreslovacímu serveru se nezdařilo. Zkontrolujte adresu URL serveru a síť a zkuste to znovu.",
+      "Připojení k serveru vykreslování se nezdařilo. Zkontrolujte adresu URL serveru a síť a zkuste to znovu.",
     removeTheStoredApiKey: "Odebrat uložený klíč API",
     installOrUpdateTheManagedCross:
       "Nainstalovat nebo aktualizovat spravovaného multiplatformního klienta",
@@ -2042,7 +2042,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     runN624LatexSetupToConfigure:
       "Kør n624-latex setup for at konfigurere gengivelsesklienten.",
     rendererConnectionFailed:
-      "Forbindelsen til renderingsserveren mislykkedes. Kontrollér serverens URL og netværket, og prøv igen.",
+      "Forbindelsen til gengivelsesserveren mislykkedes. Kontrollér serverens URL og netværket, og prøv igen.",
     removeTheStoredApiKey: "Fjern gemt API-nøgle",
     installOrUpdateTheManagedCross:
       "Installér eller opdatér den administrerede klient til flere platforme",

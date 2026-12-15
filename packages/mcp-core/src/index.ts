@@ -55,7 +55,7 @@ import type { RendererApiAuthoringTool } from "@latex-renderer/contracts/rendere
 import {
   AppError,
   safeError,
-  connectionFailureCode,
+  reportedConnectionCause,
 } from "@latex-renderer/shared";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { z } from "zod";
@@ -815,7 +815,7 @@ export function mcpFailure<T extends McpToolName | RendererApiAuthoringTool | "l
   const quota = quotaDiagnostic(error);
   // MCP errors carry no free-form details, so keep the connection cause code
   // visible in the message.
-  const connectionCause = connectionFailureCode(error);
+  const connectionCause = reportedConnectionCause(error);
   return {
     success: false,
     operation,

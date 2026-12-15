@@ -1150,10 +1150,16 @@ async function authoringResponse(
   }
 }
 async function throwResponse(response: Response): Promise<never> {
-  throwFromValue(
-    response.status,
-    await (response.json() as Promise<unknown>).catch(() => null),
+  const value: unknown = await (response.json() as Promise<unknown>).catch(
+    (error: unknown) => {
+      // A body that is not JSON keeps the status-based error. A connection
+      // lost while reading the body gets the stable connection code.
+      const normalized = normalizeConnectionFailure(error);
+      if (normalized !== error) throw normalized;
+      return null;
+    },
   );
+  throwFromValue(response.status, value);
 }
 function throwFromValue(status: number, value: unknown): never {
   if (typeof value === "object" && value !== null && "error" in value) {

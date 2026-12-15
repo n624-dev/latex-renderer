@@ -220,6 +220,21 @@ export function connectionFailureCode(error: unknown): string | undefined {
   return connectionFailureCause(error);
 }
 
+/**
+ * Connection cause code reported by an error: a connection failure itself, or
+ * another AppError (such as an uncertain admission) that kept the cause in
+ * details.cause.
+ */
+export function reportedConnectionCause(error: unknown): string | undefined {
+  const direct = connectionFailureCode(error);
+  if (direct !== undefined || !(error instanceof AppError)) return direct;
+  const cause = error.details?.cause;
+  return typeof cause === "string" &&
+    (retryableConnectionCauses.has(cause) || permanentConnectionCauses.has(cause))
+    ? cause
+    : undefined;
+}
+
 /** True when the error is a normalized or raw connection-level failure. */
 export function isConnectionFailure(error: unknown): boolean {
   return error instanceof AppError

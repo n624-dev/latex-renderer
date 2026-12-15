@@ -561,6 +561,7 @@ describe("connection failures and extended status retries", () => {
       assert.equal(error.code, "RENDER_ADMISSION_UNCERTAIN");
       assert.equal(error.details?.admissionUncertain, true);
       assert.equal(error.details.idempotencyKey, "fixture-admission-key");
+      assert.equal(error.details.cause, "ECONNRESET");
       return true;
     });
     assert.deepEqual(requests, ["POST /api/v1/render-tickets"]);
@@ -602,8 +603,12 @@ describe("connection failures and extended status retries", () => {
       sleep: delay => { delays.push(delay); time += delay; return Promise.resolve(); },
     }), (error: unknown) => {
       assert.ok(error instanceof AppError);
+      assert.equal(error.code, "RENDER_STATUS_UNAVAILABLE");
+      assert.equal(error.status, 503);
       assert.equal(error.message, `Job ${jobId} was accepted. Check its status before submitting again.`);
-      assert.deepEqual(error.details, { ...replay, jobId, lastStatus: null });
+      assert.deepEqual(error.details, {
+        lastErrorCode: "RATE_LIMITED", lastErrorStatus: 429, ...replay, jobId, lastStatus: null,
+      });
       return true;
     });
     assert.ok(delays.reduce((total, delay) => total + delay, 0) <= 20_000);
@@ -670,6 +675,21 @@ describe("connection failures and extended status retries", () => {
       });
     });
 
+    it("reports a connection lost while reading an error reply with the stable code", async () => {
+      root = await mkdtemp(join(tmpdir(), "connection-download-"));
+      const target = "https://renderer.example.test/api/v1/jobs/job/artifacts/result.pdf";
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+        pull(controller) { controller.error(networkFailure("ECONNRESET")); },
+      }), { status: 500, headers: { "Content-Type": "application/json" } })));
+      await assert.rejects(client().download(target, "ticket", join(root, "result.pdf"), { size: payload.length, sha256 }), {
+        code: "RENDERER_CONNECTION_FAILED", details: { cause: "ECONNRESET" },
+      });
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response("<html>Internal error</html>", { status: 500 })));
+      await assert.rejects(client().download(target, "ticket", join(root, "result.pdf"), { size: payload.length, sha256 }), {
+        code: "HTTP_ERROR", status: 500,
+      });
+    });
+
     it("reports a preview reply that is not JSON as a structured error", async () => {
       vi.stubGlobal("fetch", () => Promise.resolve(new Response("<html>Service Unavailable</html>", { status: 503, headers: { "Content-Type": "text/html" } })));
       await assert.rejects(client().preparePreview(jobId, 1, "ticket"), { code: "INVALID_RESPONSE", status: 503 });
@@ -695,7 +715,7 @@ describe("connection failures and extended status retries", () => {
         assert.ok(error instanceof AppError);
         assert.equal(error.code, "RENDER_ADMISSION_UNCERTAIN");
         assert.deepEqual(error.details, {
-          admissionUncertain: true, idempotencyKey: "fixture-svg-retry-key", retryOfJobId: jobId,
+          cause: "ECONNRESET", admissionUncertain: true, idempotencyKey: "fixture-svg-retry-key", retryOfJobId: jobId,
         });
         return true;
       });

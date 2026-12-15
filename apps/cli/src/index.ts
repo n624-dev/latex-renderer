@@ -38,7 +38,7 @@ import {
   AppError,
   CLIENT_VERSION,
   clientRendererBaseUrl,
-  connectionFailureCode,
+  reportedConnectionCause,
 } from "@latex-renderer/shared";
 import {
   DEFAULT_DISTRIBUTION_URI,
@@ -870,7 +870,7 @@ if (publicCommand && userArgs[0] === "admin") {
         );
         const quota = quotaDiagnostic(error);
         // The cause code stays outside the translated sentence.
-        const connectionCause = connectionFailureCode(error);
+        const connectionCause = reportedConnectionCause(error);
         process.stderr.write(
           `${commandName}: ${error instanceof Error ? humanDiagnostic(error.message) : humanDiagnostic("Unknown error")}${connectionCause === undefined ? "" : ` (${connectionCause})`}\n`,
         );
@@ -979,9 +979,9 @@ function normalizeError(error: unknown) {
       ...renderFailureRecovery(error),
       details:
         quotaDiagnostic(error) ??
-        (connectionFailureCode(error) === undefined
+        (reportedConnectionCause(error) === undefined
           ? undefined
-          : { cause: connectionFailureCode(error) }),
+          : { cause: reportedConnectionCause(error) }),
     };
   if (error instanceof CommanderError)
     return {
