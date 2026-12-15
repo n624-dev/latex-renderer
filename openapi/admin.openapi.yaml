@@ -265,6 +265,7 @@ paths:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/Query"
+        - { in: query, name: serviceAccountId, description: Only keys of this service account, schema: { type: string } }
       responses:
         "200":
           description: "API keys"

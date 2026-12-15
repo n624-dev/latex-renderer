@@ -216,4 +216,8 @@ export const english = {
   whichDocumentDoYouWantTo: "Which document do you want to convert to PDF?",
   zipArchiveSizeLimit: "ZIP archive must be {limit} or smaller.",
   zoom: "Zoom",
+  unexpectedServerEndpoint: "The server returned an address that does not match the public renderer API.",
+  downloadedFileDoesNotMatch: "The downloaded file does not match the size or SHA-256 reported by the server.",
+  sessionNotConfirmedAfterSignIn: "Could not confirm the session after signing in again.",
+  theServerReturnedAnInvalidResponse: "The server returned an invalid response.",
 } as const;

@@ -185,5 +185,9 @@
   "whenSelectingMultipleFilesSelectOnly": "При выборе нескольких файлов выбирайте только файлы TeX.",
   "whichDocumentDoYouWantTo": "Какой документ конвертировать в PDF?",
   "zipArchiveSizeLimit": "Размер ZIP-архива не должен превышать {limit}.",
-  "zoom": "Масштаб"
+  "zoom": "Масштаб",
+  "unexpectedServerEndpoint": "Сервер вернул адрес, который не соответствует публичному API рендерера.",
+  "downloadedFileDoesNotMatch": "Загруженный файл не совпадает с размером или SHA-256, указанными сервером.",
+  "sessionNotConfirmedAfterSignIn": "Не удалось подтвердить сеанс после повторного входа.",
+  "theServerReturnedAnInvalidResponse": "Сервер вернул некорректный ответ."
 }

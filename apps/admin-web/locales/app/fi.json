@@ -185,5 +185,9 @@
   "whenSelectingMultipleFilesSelectOnly": "Valitse useita tiedostoja valittaessa vain TeX-tiedostoja.",
   "whichDocumentDoYouWantTo": "Minkä asiakirjan haluat muuntaa PDF:ksi?",
   "zipArchiveSizeLimit": "ZIP-tiedoston on oltava enintään {limit}.",
-  "zoom": "Zoomaus"
+  "zoom": "Zoomaus",
+  "unexpectedServerEndpoint": "Palvelin palautti osoitteen, joka ei vastaa julkista renderöinti-API:a.",
+  "downloadedFileDoesNotMatch": "Ladattu tiedosto ei vastaa palvelimen ilmoittamaa kokoa tai SHA-256-tiivistettä.",
+  "sessionNotConfirmedAfterSignIn": "Istuntoa ei voitu vahvistaa uudelleenkirjautumisen jälkeen.",
+  "theServerReturnedAnInvalidResponse": "Palvelin palautti virheellisen vastauksen."
 }

@@ -185,5 +185,9 @@
   "whenSelectingMultipleFilesSelectOnly": "Selecteer bij meervoudige selectie alleen TeX-bestanden.",
   "whichDocumentDoYouWantTo": "Welk document wilt u naar PDF converteren?",
   "zipArchiveSizeLimit": "Het ZIP-bestand mag maximaal {limit} zijn.",
-  "zoom": "Zoom"
+  "zoom": "Zoom",
+  "unexpectedServerEndpoint": "De server gaf een adres terug dat niet overeenkomt met de openbare renderer-API.",
+  "downloadedFileDoesNotMatch": "Het gedownloade bestand komt niet overeen met de grootte of SHA-256 die de server heeft opgegeven.",
+  "sessionNotConfirmedAfterSignIn": "De sessie kon na opnieuw aanmelden niet worden bevestigd.",
+  "theServerReturnedAnInvalidResponse": "De server gaf een ongeldig antwoord terug."
 }

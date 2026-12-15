@@ -185,5 +185,9 @@
   "whenSelectingMultipleFilesSelectOnly": "多选时请仅选择 TeX 文件。",
   "whichDocumentDoYouWantTo": "要将哪个文档转换为 PDF？",
   "zipArchiveSizeLimit": "ZIP 文件大小不得超过 {limit}。",
-  "zoom": "缩放"
+  "zoom": "缩放",
+  "unexpectedServerEndpoint": "服务器返回的地址与公开渲染器 API 不一致。",
+  "downloadedFileDoesNotMatch": "下载的文件与服务器报告的大小或 SHA-256 不一致。",
+  "sessionNotConfirmedAfterSignIn": "重新登录后无法确认会话。",
+  "theServerReturnedAnInvalidResponse": "服务器返回了无效响应。"
 }

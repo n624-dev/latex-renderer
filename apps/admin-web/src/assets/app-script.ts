@@ -16,6 +16,7 @@ import {
   parseSourceTicket,
   populateRenderEngines,
   readSourceLimits,
+  RenderDiagnostic,
   resourceWaitLabel,
   runBoundedBatch,
   sha256Hex,
@@ -137,6 +138,17 @@ function friendly(error: unknown): { message: string; detail: string } {
       STORAGE_PRESSURE: appMessage("theServerIsLowOnDisk"),
       JOB_UNAVAILABLE: appMessage("thisConversionResultHasExpiredAnd"),
       JOB_IDENTITY_REVOKED: appMessage("accessToThisConversionResultHas"),
+    },
+    diagnostics: Readonly<Record<RenderDiagnostic["code"], AppMessage>> = {
+      INVALID_RESPONSE: "theServerReturnedAnInvalidResponse",
+      UNEXPECTED_ENDPOINT: "unexpectedServerEndpoint",
+      ARTIFACT_MISMATCH: "downloadedFileDoesNotMatch",
+      SESSION_UNCONFIRMED: "sessionNotConfirmedAfterSignIn",
+    };
+  if (error instanceof RenderDiagnostic)
+    return {
+      message: appMessage(diagnostics[error.code]),
+      detail: `${error.code}: ${error.message}`,
     };
   return {
     message:

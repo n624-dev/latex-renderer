@@ -1,4 +1,7 @@
-import type { AdminRenderMessage } from "./admin-render-messages.js";
+import {
+  adminJobStatusMessages,
+  type AdminRenderMessage,
+} from "./admin-render-messages.js";
 import { UploadDiagnostic, type UploadMessages } from "./upload-messages.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import {
@@ -20,6 +23,25 @@ import {
   sortZipFiles,
   zipPath,
 } from "@latex-renderer/shared/source-zip";
+
+/**
+ * A client-side check failed. `code` selects the localized message; the
+ * English message stays available as a technical detail.
+ */
+export type RenderDiagnosticCode =
+  | "INVALID_RESPONSE"
+  | "UNEXPECTED_ENDPOINT"
+  | "ARTIFACT_MISMATCH"
+  | "SESSION_UNCONFIRMED";
+
+export class RenderDiagnostic extends Error {
+  constructor(
+    readonly code: RenderDiagnosticCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 export function readSourceLimits(value: unknown): Readonly<ResourceLimits> {
   if (typeof value !== "object" || value === null)
@@ -182,7 +204,7 @@ export async function runBoundedBatch<T>(
   operation: (item: T, index: number) => Promise<void>,
 ): Promise<void> {
   if (!Number.isSafeInteger(limit) || limit < 1)
-    throw new Error("並列数が不正です。");
+    throw new RangeError("Concurrency limit must be a positive integer");
   let cursor = 0;
   const worker = async () => {
     for (;;) {
@@ -452,7 +474,7 @@ export function parseRenderTicket(
   expectedOrigin: string,
 ): BrowserRenderTicket {
   if (typeof value !== "object" || value === null)
-    throw new Error("Ticket応答の形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid render ticket response");
   const record = value as Record<string, unknown>;
   const jobId = record.jobId;
   const uploadTicket = record.uploadTicket;
@@ -470,7 +492,7 @@ export function parseRenderTicket(
     typeof expiresAt !== "string" ||
     !Number.isFinite(Date.parse(expiresAt))
   ) {
-    throw new Error("Ticket応答の形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid render ticket response");
   }
   const url = new URL(uploadUrl);
   const expected = new URL(
@@ -485,7 +507,7 @@ export function parseRenderTicket(
     url.search !== "" ||
     url.hash !== ""
   ) {
-    throw new Error("ZIP送信先が公開Renderer APIと一致しません。");
+    throw new RenderDiagnostic("UNEXPECTED_ENDPOINT", "Upload URL does not match the public renderer API");
   }
   return {
     jobId,
@@ -501,7 +523,7 @@ export function parseJobStatus(
   expectedJobId: string,
 ): BrowserJobStatus {
   if (typeof value !== "object" || value === null)
-    throw new Error("ジョブ応答の形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid job response");
   const record = value as Record<string, unknown>;
   const retentionExpiresAt = record.retentionExpiresAt;
   if (
@@ -520,7 +542,7 @@ export function parseJobStatus(
     !Array.isArray(record.artifacts) ||
     !Array.isArray(record.previews)
   ) {
-    throw new Error("ジョブ応答の形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid job response");
   }
   const artifacts = record.artifacts.map((artifact) =>
     parseJobArtifact(artifact, expectedJobId, false),
@@ -535,14 +557,14 @@ export function parseJobStatus(
       record.previewPageCount < 1 ||
       record.previewPageCount > 100)
   )
-    throw new Error("プレビューページ数が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid preview page count");
   let previewRecovery: BrowserJobStatus["previewRecovery"];
   if (record.previewRecovery !== undefined) {
     if (
       typeof record.previewRecovery !== "object" ||
       record.previewRecovery === null
     )
-      throw new Error("プレビュー再試行の形式が不正です。");
+      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid preview recovery");
     const { page, state, errorCode, retryable, retryUrl } =
       record.previewRecovery as Record<string, unknown>;
     const expectedRetryUrl = retryable
@@ -555,7 +577,7 @@ export function parseJobStatus(
       typeof retryable !== "boolean" ||
       retryUrl !== expectedRetryUrl
     )
-      throw new Error("プレビュー再試行の形式が不正です。");
+      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid preview recovery");
     previewRecovery = {
       page,
       state,
@@ -568,12 +590,12 @@ export function parseJobStatus(
   if (record.stages !== undefined) {
     const value = record.stages;
     if (typeof value !== "object" || value === null || Array.isArray(value))
-      throw new Error("出力ステージの形式が不正です。");
+      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid output stages");
     const raw = value as Record<string, unknown>;
     for (const key of ["pdf", "svg"] as const) {
       const entry = raw[key];
       if (typeof entry !== "object" || entry === null || Array.isArray(entry))
-        throw new Error("出力ステージの形式が不正です。");
+        throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid output stages");
       const s = entry as Record<string, unknown>;
       if (
         typeof s.status !== "string" ||
@@ -595,7 +617,7 @@ export function parseJobStatus(
         !(s.errorCode === null || typeof s.errorCode === "string") ||
         !(s.errorMessage === null || typeof s.errorMessage === "string")
       )
-        throw new Error("出力ステージの形式が不正です。");
+        throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid output stages");
     }
     const pdf = raw.pdf as Record<string, unknown>,
       svg = raw.svg as Record<string, unknown>;
@@ -609,7 +631,7 @@ export function parseJobStatus(
       svg.attempt < 1 ||
       svg.attempt > 8
     )
-      throw new Error("出力ステージの形式が不正です。");
+      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid output stages");
     stages = value as NonNullable<BrowserJobStatus["stages"]>;
   }
   return {
@@ -643,7 +665,7 @@ export function parseJobArtifact(
   preview: boolean,
 ): BrowserJobArtifact {
   if (typeof value !== "object" || value === null)
-    throw new Error("成果物情報の形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid artifact metadata");
   const record = value as Record<string, unknown>;
   const relativePath = record.relativePath;
   const type = record.type;
@@ -662,7 +684,7 @@ export function parseJobArtifact(
     !Number.isFinite(Date.parse(record.createdAt)) ||
     typeof downloadUrl !== "string"
   ) {
-    throw new Error("成果物情報の形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid artifact metadata");
   }
   let expectedUrl: string;
   if (preview) {
@@ -670,7 +692,7 @@ export function parseJobArtifact(
       type !== "preview" ||
       !/^previews\/page-[0-9]{1,3}\.png$/.test(relativePath)
     )
-      throw new Error("プレビュー情報の形式が不正です。");
+      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid preview metadata");
     expectedUrl = `/api/v1/jobs/${encodeURIComponent(jobId)}/previews/${encodeURIComponent(relativePath.slice("previews/".length))}`;
   } else {
     const flat =
@@ -688,11 +710,11 @@ export function parseJobArtifact(
         (type === "errors" && relativePath === "svg/errors.json") ||
         (type === "dependencies" && relativePath === "svg/dependencies.json");
     if (!flat && !svgManifest && !svgObject && !svgDiagnostic)
-      throw new Error("成果物情報の形式が不正です。");
+      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid artifact metadata");
     expectedUrl = `/api/v1/jobs/${encodeURIComponent(jobId)}/artifacts/${relativePath.split("/").map(encodeURIComponent).join("/")}`;
   }
   if (downloadUrl !== expectedUrl)
-    throw new Error("成果物URLが対象ジョブと一致しません。");
+    throw new RenderDiagnostic("UNEXPECTED_ENDPOINT", "Artifact URL does not match the job");
   return {
     type,
     relativePath,
@@ -716,7 +738,7 @@ export function storageDiagnosticMessage(
 
 export async function responseError(response: Response): Promise<Error> {
   let code = "HTTP_ERROR";
-  let message = `サーバーがHTTP ${response.status}を返しました。`;
+  let message = `HTTP ${response.status}`;
   try {
     const value = (await response.json()) as unknown;
     if (typeof value === "object" && value !== null && "error" in value) {
@@ -753,7 +775,7 @@ async function responseJson(response: Response): Promise<unknown> {
   try {
     return (await response.json()) as unknown;
   } catch {
-    throw new Error("サーバー応答をJSONとして読み取れません。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Response is not JSON");
   }
 }
 
@@ -764,10 +786,10 @@ function parseAdminRenderTargets(value: unknown): AdminRenderTarget[] {
     !("items" in value) ||
     !Array.isArray((value as { items?: unknown }).items)
   )
-    throw new Error("レンダリング候補の応答形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid render target response");
   return (value as { items: unknown[] }).items.map((item) => {
     if (typeof item !== "object" || item === null)
-      throw new Error("レンダリング候補の応答形式が不正です。");
+      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid render target response");
     const row = item as Record<string, unknown>;
     for (const key of [
       "apiKeyId",
@@ -778,7 +800,7 @@ function parseAdminRenderTargets(value: unknown): AdminRenderTarget[] {
       "userLabel",
     ] as const)
       if (typeof row[key] !== "string" || row[key].length === 0)
-        throw new Error("レンダリング候補の応答形式が不正です。");
+        throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid render target response");
     return row as unknown as AdminRenderTarget;
   });
 }
@@ -842,7 +864,7 @@ export function parseSourceTicket(
   expectedOrigin: string,
 ): BrowserSourceTicket {
   if (typeof value !== "object" || value === null)
-    throw new Error("Source応答の形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid source response");
   const row = value as Record<string, unknown>;
   if (
     typeof row.sourceId !== "string" ||
@@ -851,7 +873,7 @@ export function parseSourceTicket(
     typeof row.expiresAt !== "string" ||
     !Number.isFinite(Date.parse(row.expiresAt))
   )
-    throw new Error("Source応答の形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid source response");
   if (!row.uploadRequired)
     return {
       sourceId: row.sourceId,
@@ -863,7 +885,7 @@ export function parseSourceTicket(
     row.uploadTicket.length < 16 ||
     typeof row.uploadUrl !== "string"
   )
-    throw new Error("Source応答の形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid source response");
   const url = new URL(row.uploadUrl),
     expected = new URL(
       `/api/v1/sources/${encodeURIComponent(row.sourceId)}/content`,
@@ -877,7 +899,7 @@ export function parseSourceTicket(
     url.username !== "" ||
     url.password !== ""
   )
-    throw new Error("ZIP送信先が公開Renderer APIと一致しません。");
+    throw new RenderDiagnostic("UNEXPECTED_ENDPOINT", "Upload URL does not match the public renderer API");
   return {
     sourceId: row.sourceId,
     uploadRequired: true,
@@ -939,7 +961,7 @@ export async function createAdminSourceRef(
     ),
     value = await responseJson(response);
   if (typeof value !== "object" || value === null)
-    throw new Error("Source参照の応答形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid source reference response");
   const row = value as Record<string, unknown>;
   if (
     typeof row.sourceRef !== "string" ||
@@ -947,7 +969,7 @@ export async function createAdminSourceRef(
     typeof row.expiresAt !== "string" ||
     !Number.isFinite(Date.parse(row.expiresAt))
   )
-    throw new Error("Source参照の応答形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid source reference response");
   return { sourceRef: row.sourceRef, expiresAt: row.expiresAt };
 }
 
@@ -958,7 +980,7 @@ export async function uploadSourceZip(
 ): Promise<void> {
   if (!ticket.uploadRequired) return;
   if (ticket.uploadUrl === undefined || ticket.uploadTicket === undefined)
-    throw new Error("Sourceアップロード情報がありません。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Missing source upload ticket");
   const response = await fetcher(ticket.uploadUrl, {
     method: "PUT",
     headers: {
@@ -1003,7 +1025,7 @@ export async function createAdminSourceRenderTicket(
     ),
     value = await responseJson(response);
   if (typeof value !== "object" || value === null)
-    throw new Error("Job応答の形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid job response");
   const row = value as Record<string, unknown>;
   if (
     typeof row.jobId !== "string" ||
@@ -1013,7 +1035,7 @@ export async function createAdminSourceRenderTicket(
     typeof row.expiresAt !== "string" ||
     !Number.isFinite(Date.parse(row.expiresAt))
   )
-    throw new Error("Job応答の形式が不正です。");
+    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid job response");
   return {
     jobId: row.jobId,
     jobTicket: row.jobTicket,
@@ -1094,7 +1116,7 @@ export async function fetchRenderArtifact(
 ): Promise<Blob> {
   const url = new URL(artifact.downloadUrl, origin);
   if (url.origin !== new URL(origin).origin)
-    throw new Error("成果物の取得先が公開Renderer APIと一致しません。");
+    throw new RenderDiagnostic("UNEXPECTED_ENDPOINT", "Artifact origin does not match the public renderer API");
   url.searchParams.set(
     "fresh",
     `${Date.now()}-${globalThis.crypto.randomUUID()}`,
@@ -1113,10 +1135,10 @@ export async function fetchRenderArtifact(
   if (!response.ok) throw await responseError(response);
   const blob = await response.blob();
   if (blob.size !== artifact.size)
-    throw new Error("成果物のサイズがサーバー情報と一致しません。");
+    throw new RenderDiagnostic("ARTIFACT_MISMATCH", "Artifact size does not match");
   const digest = await sha256Hex(new Uint8Array(await blob.arrayBuffer()));
   if (digest !== artifact.sha256)
-    throw new Error("成果物のSHA-256がサーバー情報と一致しません。");
+    throw new RenderDiagnostic("ARTIFACT_MISMATCH", "Artifact SHA-256 does not match");
   return blob;
 }
 
@@ -1176,7 +1198,7 @@ export async function withAdminJobTicket<T>(
           }),
         )) as { csrfToken?: unknown };
         if (typeof session.csrfToken !== "string" || !session.csrfToken)
-          throw new Error("再ログイン後のセッションを確認できませんでした。");
+          throw new RenderDiagnostic("SESSION_UNCONFIRMED", "Session could not be confirmed after signing in again");
         response = await request(session.csrfToken);
       }
       const value = (await responseJson(
@@ -1190,7 +1212,7 @@ export async function withAdminJobTicket<T>(
         !Number.isFinite(Date.parse(value.expiresAt)) ||
         Date.parse(value.expiresAt) <= Date.now()
       )
-        throw new Error("Jobチケット更新の応答が不正です。");
+        throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid job ticket renewal");
       access.jobTicket = value.jobTicket;
       access.expiresAt = value.expiresAt;
     })();
@@ -1213,38 +1235,49 @@ export async function withAdminJobTicket<T>(
   }
 }
 
-function jobStatusLabel(status: string): string {
-  return (
-    (
-      {
-        reserved: "予約済み",
-        uploading: "アップロード中",
-        queued: "待機中",
-        validating: "検証中",
-        running: "変換中",
-        succeeded: "変換成功",
-        failed: "変換失敗",
-        timeout: "タイムアウト",
-        canceled: "キャンセル済み",
-        rejected: "受付拒否",
-        deleting: "削除中",
-        deleted: "削除済み",
-        expired: "保存期限切れ",
-        waiting: "ブラウザ内で待機中",
-        preparing: "Source準備中",
-        "failed-local": "操作・接続エラー",
-        "canceled-local": "キャンセル済み",
-        canceling: "中止を確認中",
-      } as Record<string, string>
-    )[status] ?? status
-  );
-}
+export type AdminRenderText = (
+  key: AdminRenderMessage,
+  values?: Readonly<Record<string, string | number>>,
+) => string;
+
+const localTaskStates: Readonly<Record<string, AdminRenderMessage>> = {
+  waiting: "renderStateWaiting",
+  preparing: "renderStatePreparing",
+  "failed-local": "renderStateFailedLocal",
+  "canceled-local": "canceled",
+  canceling: "renderStateCanceling",
+};
+
+const renderDiagnosticMessages: Readonly<
+  Record<RenderDiagnosticCode, AdminRenderMessage>
+> = {
+  INVALID_RESPONSE: "theServerReturnedAnInvalidResponse",
+  UNEXPECTED_ENDPOINT: "unexpectedServerEndpoint",
+  ARTIFACT_MISMATCH: "downloadedFileDoesNotMatch",
+  SESSION_UNCONFIRMED: "sessionNotConfirmedAfterSignIn",
+};
 
 export function installRenderWorkflow(
   csrfToken: string,
-  message: (key: AdminRenderMessage) => string,
+  message: AdminRenderText,
   upload: UploadMessages,
 ): void {
+  const jobStatusLabel = (status: string): string => {
+    const key =
+      localTaskStates[status] ??
+      (Object.hasOwn(adminJobStatusMessages, status)
+        ? adminJobStatusMessages[status as keyof typeof adminJobStatusMessages]
+        : undefined);
+    return key === undefined ? status : message(key);
+  };
+  const errorText = (caught: unknown): string => {
+    if (caught instanceof RenderDiagnostic)
+      return message(renderDiagnosticMessages[caught.code]);
+    const value = caught as { code?: unknown; status?: unknown } | null;
+    if (value?.code === "HTTP_ERROR" && typeof value.status === "number")
+      return message("theServerReturnedHttpStatus", { status: value.status });
+    return upload.error(caught);
+  };
   const form = document.querySelector<HTMLFormElement>("#render-preflight"),
     input = document.querySelector<HTMLInputElement>("#project-files"),
     directory = document.querySelector<HTMLInputElement>("#project-directory"),
@@ -1386,7 +1419,7 @@ export function installRenderWorkflow(
     operation: (ticket: string, jobId: string) => Promise<T>,
   ) => {
     const jobId = task.jobId;
-    if (!jobId || !task.jobTicket) throw new Error("Jobチケットがありません。");
+    if (!jobId || !task.jobTicket) throw new Error(message("missingJobTicket"));
     return withAdminJobTicket(
       fetcher,
       origin,
@@ -1462,7 +1495,7 @@ export function installRenderWorkflow(
         sharedBlob: Blob | undefined,
         sharedSize = 0;
       const details = document.createElement("div");
-      if (files.length === 0) throw new Error("ファイルを選択してください。");
+      if (files.length === 0) throw new Error(message("selectFilesToConvert"));
       const zips = files.filter((file) =>
           file.name.toLowerCase().endsWith(".zip"),
         ),
@@ -1496,12 +1529,15 @@ export function installRenderWorkflow(
         files.every((file) => !file.webkitRelativePath)
       ) {
         if (files.length > 200)
-          throw new Error("一度に変換できる文書は200件までです。");
+          throw new Error(message("renderDocumentLimit", { limit: 200 }));
         for (const file of tex) {
-          if (file.size <= 0) throw new Error(`${file.name} は空です。`);
+          if (file.size <= 0) throw new Error(message("selectedFileIsEmpty", { name: file.name }));
           const archiveTooLarge = () =>
             new Error(
-              `${file.name} のZIP化後の送信上限は${sourceLimits.maxUploadBytes} Bです。`,
+              message("zippedFileTooLarge", {
+                name: file.name,
+                limit: sourceLimits.maxUploadBytes,
+              }),
             );
           if (file.size > sourceLimits.maxUploadBytes) throw archiveTooLarge();
           const archive = zipSingleTex(
@@ -1552,7 +1588,7 @@ export function installRenderWorkflow(
                 (segment) => !segment || segment === "." || segment === "..",
               )
           )
-            throw new Error(`${file.name} のパスは利用できません。`);
+            throw new Error(message("filePathUnavailable", { name: file.name }));
           return { name, size: file.size, file };
         });
         if (entries.some(({ size }) => size > sourceLimits.maxUploadBytes))
@@ -1585,7 +1621,7 @@ export function installRenderWorkflow(
           fileList = document.createElement("details"),
           fileSummary = document.createElement("summary"),
           list = document.createElement("ul");
-        fileSummary.textContent = `送信ファイル ${entries.length}件`;
+        fileSummary.textContent = message("filesToSend", { count: entries.length });
         list.className = "source-tree";
         for (const file of entries) {
           const item = document.createElement("li"),
@@ -1619,7 +1655,7 @@ export function installRenderWorkflow(
     } catch (caught) {
       if (current === generation) {
         status.textContent = "";
-        error.textContent = upload.error(caught);
+        error.textContent = errorText(caught);
       }
     } finally {
       if (current === generation) {
@@ -1681,7 +1717,7 @@ export function installRenderWorkflow(
             pdf.status === "succeeded" &&
             ["failed", "timeout", "canceled"].includes(svg.status);
         state.textContent =
-          (partial ? "部分成功 — " : "") +
+          (partial ? `${message("partialSuccess")} ` : "") +
           `PDF: ${jobStatusLabel(pdf.status)} / SVG: ${jobStatusLabel(svg.status)}`;
       }
       if (task.job)
@@ -1702,17 +1738,17 @@ export function installRenderWorkflow(
         const button = document.createElement("button");
         button.type = "button";
         button.className = "secondary";
-        button.textContent = "中止";
+        button.textContent = message("cancel");
         button.addEventListener("click", () => void cancelTask(task));
         actions.append(button);
       }
       if (task.job && task.jobTicket) {
         for (const [path, label] of [
           ["result.pdf", "PDF"],
-          ["compile.log", "ログ"],
-          ["errors.json", "エラー"],
-          ["svg/compile.log", "SVGログ"],
-          ["svg/errors.json", "SVGエラー"],
+          ["compile.log", message("compileLog")],
+          ["errors.json", message("errorsAndWarnings")],
+          ["svg/compile.log", message("svgCompileLog")],
+          ["svg/errors.json", message("svgErrorsAndWarnings")],
         ] as const) {
           const artifact = task.job.artifacts.find(
             (item) => item.relativePath === path,
@@ -1761,7 +1797,7 @@ export function installRenderWorkflow(
           const button = document.createElement("button");
           button.type = "button";
           button.className = "secondary";
-          button.textContent = "プレビュー";
+          button.textContent = message("preview");
           button.addEventListener(
             "click",
             () => void download(task, preview, "page-1.png"),
@@ -1774,7 +1810,7 @@ export function installRenderWorkflow(
           const resume = document.createElement("button");
           resume.type = "button";
           resume.className = "secondary";
-          resume.textContent = "監視を再開";
+          resume.textContent = message("resumeMonitoring");
           resume.disabled = running;
           resume.addEventListener("click", () => void resumeMonitoring(task));
           actions.append(resume);
@@ -1824,13 +1860,17 @@ export function installRenderWorkflow(
           ["failed", "timeout", "canceled", "rejected"].includes(task.state),
       );
     if (running) {
-      status.textContent = `${tasks.length}件中 ${completed}件完了（最大3件ずつ処理）`;
+      status.textContent = message("renderProgress", {
+        completed,
+        total: tasks.length,
+        limit: 3,
+      });
     }
   };
   const cancelTask = async (task: Task) => {
     task.canceled = true;
     if (task.jobId && task.jobTicket) {
-      task.message = "中止を要求中";
+      task.message = message("requestingCancellation");
       renderRows();
       try {
         await withTicket(task, (ticket, jobId) =>
@@ -1839,11 +1879,13 @@ export function installRenderWorkflow(
         if (!TERMINAL_JOB_STATUSES.has(task.state)) task.state = "canceling";
       } catch (caught) {
         task.state = "failed-local";
-        task.message = `中止を確認できませんでした: ${caught instanceof Error ? caught.message : String(caught)}`;
+        task.message = message("couldNotConfirmCancellation", {
+          error: errorText(caught),
+        });
       }
     } else {
       task.state = "canceled-local";
-      task.message = "開始前に中止";
+      task.message = message("canceledBeforeStart");
     }
     renderRows();
   };
@@ -1868,7 +1910,7 @@ export function installRenderWorkflow(
       globalThis.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (caught) {
       error.textContent =
-        caught instanceof Error ? caught.message : String(caught);
+        errorText(caught);
     }
   };
   const reserveSource = async (task: Task, apiKeyId: string) => {
@@ -1943,13 +1985,13 @@ export function installRenderWorkflow(
       await poll(task, generation);
     } catch (caught) {
       task.state = "failed-local";
-      task.message = caught instanceof Error ? caught.message : String(caught);
+      task.message = errorText(caught);
     } finally {
       setRunning(false);
       renderRows();
       status.textContent = TERMINAL_JOB_STATUSES.has(task.state)
-        ? "Jobの終了状態を確認しました。"
-        : "Jobの状態を確認できませんでした。ログイン状態と結果詳細を確認してください。";
+        ? message("jobFinalStateConfirmed")
+        : message("couldNotConfirmJobState");
     }
   };
   const runTask = async (
@@ -2002,7 +2044,7 @@ export function installRenderWorkflow(
       await poll(task, current);
     } catch (caught) {
       task.state = "failed-local";
-      task.message = caught instanceof Error ? caught.message : String(caught);
+      task.message = errorText(caught);
       renderRows();
     }
   };
@@ -2022,7 +2064,7 @@ export function installRenderWorkflow(
           for (const item of selected) {
             item.state = "failed-local";
             item.message =
-              caught instanceof Error ? caught.message : String(caught);
+              errorText(caught);
           }
           renderRows();
           return;
@@ -2036,8 +2078,8 @@ export function installRenderWorkflow(
         selected.every((task) => taskFinished(task.state))
           ? selected.every((task) => task.state === "registered")
             ? message("sourceRegistered")
-            : "すべての処理が終了しました。"
-          : "一部の処理結果を確認できませんでした。結果詳細で状態を確認してください。";
+            : message("allProcessingFinished")
+          : message("someResultsUnconfirmed");
     } finally {
       setRunning(false);
       renderRows();
@@ -2066,7 +2108,7 @@ export function installRenderWorkflow(
     if (source === undefined) return;
     issuingReference = true;
     updateStart();
-    sourceRefOutput.textContent = "Sourceを準備しています…";
+    sourceRefOutput.textContent = message("preparingSource");
     error.textContent = "";
     void (async () => {
       try {
@@ -2088,11 +2130,16 @@ export function installRenderWorkflow(
           ticket.sourceId,
           csrfToken,
         );
-        sourceRefOutput.textContent = `${reference.sourceRef}（有効期限: ${new Date(reference.expiresAt).toLocaleString()}）`;
+        sourceRefOutput.textContent = message("sourceReferenceExpires", {
+          reference: reference.sourceRef,
+          expiresAt: new Date(reference.expiresAt).toLocaleString(
+            document.documentElement.lang || undefined,
+          ),
+        });
       } catch (caught) {
         sourceRefOutput.textContent = "";
         error.textContent =
-          caught instanceof Error ? caught.message : String(caught);
+          errorText(caught);
       } finally {
         issuingReference = false;
         updateStart();
@@ -2128,7 +2175,7 @@ export function installRenderWorkflow(
     summary.hidden = true;
     batchSection.hidden = false;
     error.textContent = "";
-    status.textContent = `${tasks.length}件を最大3件ずつ処理します。`;
+    status.textContent = message("processingBatch", { count: tasks.length, limit: 3 });
     renderRows();
     updateStart();
     void runBatch(apiKeyId, current, render);
@@ -2170,7 +2217,7 @@ export function installRenderWorkflow(
         anchor.remove();
         globalThis.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       } catch (caught) {
-        error.textContent = upload.error(caught);
+        error.textContent = errorText(caught);
       } finally {
         renderRows();
       }
@@ -2214,21 +2261,21 @@ export function installRenderWorkflow(
             !JOB_ID_PATTERN.test(value.id) ||
             value.retryOfJobId !== task.jobId
           )
-            throw new Error("再実行Jobの応答が不正です。");
+            throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid retry job response");
           task.jobId = value.id;
           task.state = "queued";
           task.canceled = false;
           delete task.job;
           delete task.retryKey;
           task.expiresAt = new Date(0).toISOString();
-          task.message = `再実行: ${value.id}`;
+          task.message = message("retryJobCreated", { id: value.id });
           created.push(task);
         }
-        status.textContent = `${created.length}件の再実行Jobを作成しました。`;
+        status.textContent = message("retryJobsCreated", { count: created.length });
         renderRows();
       } catch (caught) {
         error.textContent =
-          caught instanceof Error ? caught.message : String(caught);
+          errorText(caught);
         renderRows();
       } finally {
         // Even when a later reservation fails, monitor Jobs already created.
@@ -2238,7 +2285,7 @@ export function installRenderWorkflow(
           } catch (caught) {
             task.state = "failed-local";
             task.message =
-              caught instanceof Error ? caught.message : String(caught);
+              errorText(caught);
           }
         });
         setRunning(false);
@@ -2283,8 +2330,8 @@ export function installRenderWorkflow(
       updateStart();
     })
     .catch((caught: unknown) => {
-      target.replaceChildren(new Option("実行先を読み込めませんでした", ""));
+      target.replaceChildren(new Option(message("couldNotLoadRenderTargets"), ""));
       error.textContent =
-        caught instanceof Error ? caught.message : String(caught);
+        errorText(caught);
     });
 }

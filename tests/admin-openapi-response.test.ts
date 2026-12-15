@@ -262,6 +262,36 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
       conform(`GET ${path}`, await call("GET", path, admin), 403),
     ).resolves.toMatchObject({ error: { code: "INSUFFICIENT_SCOPE" } });
   }
+  // A page cursor is accepted only by the list that issued it.
+  const userPage = (await conform(
+    "GET /users",
+    await call("GET", "/users?pageSize=1", owner),
+    200,
+  )) as { nextCursor: string | null };
+  expect(userPage.nextCursor).toEqual(expect.any(String));
+  const userCursor = encodeURIComponent(userPage.nextCursor ?? "");
+  await expect(
+    conform(
+      "GET /service-accounts",
+      await call("GET", `/service-accounts?cursor=${userCursor}`, owner),
+      400,
+    ),
+  ).resolves.toMatchObject({ error: { code: "INVALID_CURSOR" } });
+  await conform(
+    "GET /users",
+    await call("GET", `/users?pageSize=1&cursor=${userCursor}`, owner),
+    200,
+  );
+  // API keys can be listed for one service account.
+  const accountKeys = (await conform(
+    "GET /api-keys",
+    await call("GET", "/api-keys?serviceAccountId=sa_admin", owner),
+    200,
+  )) as { items: Array<{ service_account_id: string }>; total: number };
+  expect(accountKeys.items.map((item) => item.service_account_id)).toEqual([
+    "sa_admin",
+  ]);
+  expect(accountKeys.total).toBe(1);
   await conform("GET /me", await call("GET", "/me", owner), 200);
 
   const issue = "POST /service-accounts/{id}/api-keys";

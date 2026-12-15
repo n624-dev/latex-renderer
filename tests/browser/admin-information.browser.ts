@@ -15,10 +15,12 @@ import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { adminBrowserPages } from "../../apps/admin-web/src/browser-pages.js";
 import type { BackupRetentionRun } from "../../deploy/scripts/backup-retention.mjs";
+import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import { resolveRuntimeSetting } from "../../packages/server-setup-core/src/runtime-settings.mjs";
 import { rendererOutputStatus } from "../../deploy/scripts/renderer-output-settings.mjs";
 
 const messages = adminLabels("ja");
+const defaultLocale: DisplayLocale = "ja";
 const origin = "https://renderer.invalid";
 const userId = `user_${"a".repeat(32)}`;
 const accountId = `sa_${"a".repeat(32)}`;
@@ -124,6 +126,10 @@ async function fixture(
     pagedAccounts = false,
     denyStorage = false,
     initialError = "",
+    locale = defaultLocale,
+    extraUsers = [] as Array<Record<string, unknown>>,
+    farOwner = false,
+    pagedKeys = false,
   } = {},
 ) {
   if (!browser) throw new Error("Browser not started");
@@ -172,6 +178,18 @@ async function fixture(
     revoked_at: null as string | null,
   };
   const keyRows = [fixtureKey];
+  const keyRequests: string[] = [];
+  // A second page for one service account: another active key and a revoked key.
+  const laterKeys = [
+    { ...fixtureKey, id: "key-second", name: "二つ目のキー", prefix: "lrk_second" },
+    {
+      ...fixtureKey,
+      id: "key-revoked",
+      name: "失効したキー",
+      prefix: "lrk_revoked",
+      revoked_at: "2026-11-01T00:00:00Z",
+    },
+  ];
   const jobState: { current: JobFixture } = { current: job };
   const retention = {
     failPrune: false,
@@ -391,7 +409,7 @@ async function fixture(
     if (url.pathname === "/admin/assets/admin.js") {
       await route.fulfill({
         contentType: "text/javascript",
-        body: localizedAdminScript("ja", adminBrowserPages.find((page) => page === url.searchParams.get("page"))),
+        body: localizedAdminScript(locale, adminBrowserPages.find((page) => page === url.searchParams.get("page"))),
       });
       return;
     }
@@ -410,7 +428,7 @@ async function fixture(
     if (!url.pathname.startsWith("/admin/api/v1")) {
       await route.fulfill({
         contentType: "text/html",
-        body: url.pathname === "/admin/docs/" ? adminDocsPage() : adminPage(kind),
+        body: url.pathname === "/admin/docs/" ? adminDocsPage() : adminPage(kind, locale),
       });
       return;
     }
@@ -490,10 +508,29 @@ async function fixture(
       });
       return;
     }
+    if (path === "/api-keys" && url.searchParams.has("serviceAccountId")) {
+      keyRequests.push(url.search);
+      const owned = keyRows.filter(
+        (key) => key.service_account_id === url.searchParams.get("serviceAccountId"),
+      );
+      const later = pagedKeys && url.searchParams.get("cursor") === "next-key";
+      await route.fulfill({
+        json: {
+          items: later ? laterKeys : owned,
+          nextCursor: pagedKeys && !later ? "next-key" : null,
+        },
+      });
+      return;
+    }
     const values: Record<string, unknown> = {
       "/me": identity,
-      "/users": { items: [user], nextCursor: null },
-      "/service-accounts": { items: [account], nextCursor: "more" },
+      "/users": { items: [user, ...extraUsers], nextCursor: null },
+      [`/users/${userId}`]: user,
+      "/users/user_far": { ...user, id: "user_far", display_name: "次のページの所有者" },
+      "/service-accounts": {
+        items: [farOwner ? { ...account, owner_user_id: "user_far" } : account],
+        nextCursor: "more",
+      },
       [`/service-accounts/${requestedId}`]: laterAccount,
       "/api-keys": { items: keyRows, nextCursor: null },
       "/jobs": { items: [job], nextCursor: null },
@@ -642,6 +679,7 @@ async function fixture(
     jobState,
     identity,
     keyResponse,
+    keyRequests,
     retention,
   };
 }
@@ -2282,3 +2320,169 @@ it.each([
     expect(errors).toEqual([]);
   },
 );
+
+const linkedUser = {
+  ...user,
+  id: `user_${"9".repeat(32)}`,
+  display_name: "連携ユーザー",
+  role: "user",
+  credential: null,
+  identities: [
+    {
+      id: "identity-access",
+      provider: "cloudflare_access",
+      issuer: "https://team.example.test",
+      subject: "access-subject",
+    },
+    {
+      id: "identity-oidc",
+      provider: "oidc",
+      issuer: "https://issuer.example.test",
+      subject: "oidc-subject",
+    },
+  ],
+};
+
+it("warns only when the signed-in administrator disables their own account", async () => {
+  const { page, errors } = await fixture("users", { extraUsers: [linkedUser] });
+  const rows = page.locator("tbody tr");
+  await rows.nth(0).locator(".row-options summary").click();
+  await rows.nth(0).locator("[data-u-status]").click();
+  const dialog = page.locator("dialog");
+  expect(await dialog.locator(".notice.warning").textContent()).toContain(
+    messages("youAreDisablingYourOwnAccount"),
+  );
+  await dialog.locator("[data-dialog-cancel]").click();
+  await rows.nth(1).locator(".row-options summary").click();
+  await rows.nth(1).locator("[data-u-status]").click();
+  expect(await page.locator("dialog").textContent()).not.toContain(
+    messages("youAreDisablingYourOwnAccount"),
+  );
+  expect(errors).toEqual([]);
+});
+
+it("counts every active key of a service account across key pages before removal", async () => {
+  const { page, errors, keyRequests } = await fixture("accounts", {
+    pagedKeys: true,
+  });
+  await page.locator(".row-options summary").click();
+  await page.locator("[data-a-delete]").click();
+  const dialog = page.locator("dialog");
+  await dialog.waitFor();
+  expect(await dialog.locator(".notice.warning").textContent()).toBe(
+    messages("revokeAllServiceAccountKeys").replace("{count}", "2"),
+  );
+  expect(keyRequests).toEqual([
+    "?" + new URLSearchParams({ serviceAccountId: accountId, pageSize: "100" }).toString(),
+    "?" +
+      new URLSearchParams({
+        serviceAccountId: accountId,
+        pageSize: "100",
+        cursor: "next-key",
+      }).toString(),
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it("shows an owner outside the first user page and every key in the account details", async () => {
+  const { page, errors } = await fixture("accounts", {
+    farOwner: true,
+    pagedKeys: true,
+  });
+  expect(await page.locator("tbody tr").first().textContent()).toContain(
+    "次のページの所有者",
+  );
+  await page.locator("[data-a-detail]").click();
+  const summary = page.locator("dialog dl.details");
+  await summary.waitFor();
+  expect(await summary.textContent()).toContain(messages("apiKeys"));
+  expect(await summary.locator(".detail-list li").allTextContents()).toEqual([
+    "検証キー · lrk_example",
+    "二つ目のキー · lrk_second",
+    `失効したキー · lrk_revoked · ${messages("revokedState")}`,
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it("shows linked identities and English labels in the user details", async () => {
+  const { page, errors } = await fixture("users", {
+    locale: "en",
+    extraUsers: [linkedUser],
+  });
+  const english = adminLabels("en");
+  expect(await page.locator("#refresh").textContent()).toBe(english("refresh"));
+  await page.locator(`[data-u-detail="${linkedUser.id}"]`).click();
+  const summary = page.locator("dialog dl.details");
+  await summary.waitFor();
+  expect(await summary.locator("dt").allTextContents()).toEqual([
+    english("identifier"),
+    english("email"),
+    english("displayName"),
+    english("role"),
+    english("status"),
+    english("authentication"),
+    english("linkedExternalIdentities"),
+    english("loginName"),
+    english("lastSignIn"),
+  ]);
+  expect(await summary.locator(".detail-list li").allTextContents()).toEqual([
+    "Cloudflare Access · https://team.example.test · access-subject",
+    "OpenID Connect · https://issuer.example.test · oidc-subject",
+  ]);
+  expect(await page.locator("dialog").textContent()).not.toContain("外部認証");
+  await page.locator("[data-dialog-close]").click();
+  await page.locator(`[data-u-detail="${userId}"]`).click();
+  expect(
+    await page.locator("dialog dl.details dd").nth(6).textContent(),
+  ).toBe(english("none"));
+  expect(errors).toEqual([]);
+});
+
+it("unlinks only the external identity the administrator selects", async () => {
+  const { page, errors, mutations } = await fixture("users", {
+    extraUsers: [linkedUser],
+  });
+  const row = page.locator("tbody tr").nth(1);
+  await row.locator(".row-options summary").click();
+  await row.locator("[data-u-unlink]").click();
+  const dialog = page.locator("dialog");
+  const select = dialog.locator('[name="identityId"]');
+  expect(await select.inputValue()).toBe("");
+  expect(await dialog.locator("[data-unlink-identity]").isHidden()).toBe(true);
+  await select.selectOption("identity-oidc");
+  expect(
+    await dialog.locator("[data-unlink-identity] dd").allTextContents(),
+  ).toEqual(["OpenID Connect", "https://issuer.example.test", "oidc-subject"]);
+  await dialog.locator('[name="reason"]').fill("発行者の移行");
+  await dialog.locator('[name="confirm"]').check();
+  await dialog.locator('button[type="submit"]').click();
+  await expect.poll(() => mutations.length).toBe(1);
+  expect(mutations).toEqual([
+    {
+      path: `/admin/api/v1/users/${linkedUser.id}/identities/identity-oidc/unlink`,
+      csrf: "fixture-csrf",
+      body: JSON.stringify({ reason: "発行者の移行" }),
+    },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it("keeps the source filter when refining jobs and clears every filter explicitly", async () => {
+  const { page, errors } = await fixture("jobs", {
+    locale: "en",
+    query: `?sourceId=${sourceId}&cursor=page-2`,
+  });
+  expect(await page.locator("[data-j-cancel]").textContent()).toBe(
+    adminLabels("en")("cancelJob"),
+  );
+  const form = page.locator("#job-filter");
+  await form.locator('[name="status"]').selectOption("failed");
+  await form.locator('button[type="submit"]').click();
+  await page.waitForURL(
+    `${origin}/admin/jobs/?sourceId=${sourceId}&status=failed`,
+  );
+  await page.locator("#job-filter").waitFor();
+  await page.locator("#job-filter a.secondary").click();
+  await page.waitForURL(`${origin}/admin/jobs/`);
+  expect(errors).toEqual([]);
+});

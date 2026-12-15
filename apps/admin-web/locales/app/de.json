@@ -185,5 +185,9 @@
   "whenSelectingMultipleFilesSelectOnly": "Wählen Sie bei Mehrfachauswahl nur TeX-Dateien aus.",
   "whichDocumentDoYouWantTo": "Welches Dokument möchten Sie in ein PDF umwandeln?",
   "zipArchiveSizeLimit": "Das ZIP-Archiv darf maximal {limit} groß sein.",
-  "zoom": "Zoom"
+  "zoom": "Zoom",
+  "unexpectedServerEndpoint": "Der Server hat eine Adresse zurückgegeben, die nicht zur öffentlichen Renderer-API passt.",
+  "downloadedFileDoesNotMatch": "Die heruntergeladene Datei stimmt nicht mit der vom Server gemeldeten Größe oder SHA-256 überein.",
+  "sessionNotConfirmedAfterSignIn": "Die Sitzung konnte nach der erneuten Anmeldung nicht bestätigt werden.",
+  "theServerReturnedAnInvalidResponse": "Der Server hat eine ungültige Antwort zurückgegeben."
 }

@@ -199,7 +199,10 @@ const cases: Record<string, Case | null> = {
     { id: "account_fixture", disabled: true },
   ),
   "api-keys": null,
-  "api-keys list": api("GET /api-keys"),
+  "api-keys list": api(
+    "GET /api-keys?serviceAccountId=account_fixture",
+    "--service-account-id account_fixture",
+  ),
   "api-keys get": api("GET /api-keys/key_fixture", "key_fixture"),
   "api-keys create": api(
     "POST /service-accounts/account_fixture/api-keys",

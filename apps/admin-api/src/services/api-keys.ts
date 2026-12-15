@@ -9,6 +9,7 @@ export class AdminApiKeysService {
     cursor?: string | undefined;
     limit?: number | undefined;
     query?: string | undefined;
+    serviceAccountId?: string | undefined;
   } = {}) {
     return this.deps.database.apiKeys.listPage(options);
   }

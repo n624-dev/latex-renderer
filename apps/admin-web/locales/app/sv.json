@@ -185,5 +185,9 @@
   "whenSelectingMultipleFilesSelectOnly": "Välj endast TeX-filer när du markerar flera filer.",
   "whichDocumentDoYouWantTo": "Vilket dokument vill du konvertera till PDF?",
   "zipArchiveSizeLimit": "ZIP-filen får vara högst {limit}.",
-  "zoom": "Zoom"
+  "zoom": "Zoom",
+  "unexpectedServerEndpoint": "Servern returnerade en adress som inte stämmer med det offentliga renderar-API:et.",
+  "downloadedFileDoesNotMatch": "Den nedladdade filen stämmer inte med storleken eller SHA-256 som servern angav.",
+  "sessionNotConfirmedAfterSignIn": "Det gick inte att bekräfta sessionen efter ny inloggning.",
+  "theServerReturnedAnInvalidResponse": "Servern returnerade ett ogiltigt svar."
 }

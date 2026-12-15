@@ -216,7 +216,7 @@ export class JobsRepository {
     } = {},
   ): Page<AdminJobListRow> {
     const limit = options.limit ?? 50,
-      cursor = decodePageCursor(options.cursor, ["createdAt", "id"]),
+      cursor = decodePageCursor(options.cursor, ["createdAt", "id"], "admin-jobs"),
       conditions: string[] = [userJobSql()],
       params: Array<string | number> = [],
       query = options.query?.trim().toLowerCase();
@@ -254,7 +254,7 @@ export class JobsRepository {
       hasMore,
       nextCursor:
         hasMore && last !== undefined
-          ? encodePageCursor({ createdAt: last.created_at, id: last.id })
+          ? encodePageCursor({ createdAt: last.created_at, id: last.id }, "admin-jobs")
           : null,
     };
   }

@@ -185,5 +185,9 @@
   "whenSelectingMultipleFilesSelectOnly": "複数選択ではTeXファイルだけを選択してください。",
   "whichDocumentDoYouWantTo": "どの文書をPDFにしますか？",
   "zipArchiveSizeLimit": "ZIPは{limit}以下にしてください。",
-  "zoom": "拡大率"
+  "zoom": "拡大率",
+  "unexpectedServerEndpoint": "サーバーが返した送信先が公開Renderer APIと一致しません。",
+  "downloadedFileDoesNotMatch": "成果物のサイズまたはSHA-256がサーバー情報と一致しません。",
+  "sessionNotConfirmedAfterSignIn": "再ログイン後のセッションを確認できませんでした。",
+  "theServerReturnedAnInvalidResponse": "サーバーから不正な応答が返されました。"
 }

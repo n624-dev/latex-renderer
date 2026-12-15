@@ -41,7 +41,7 @@ export class UsersRepository {
     } = {},
   ): Page<UserRow> {
     const limit = options.limit ?? 50,
-      cursor = decodePageCursor(options.cursor, ["createdAt", "id"]),
+      cursor = decodePageCursor(options.cursor, ["createdAt", "id"], "admin-users"),
       conditions: string[] = [],
       params: Array<string | number> = [],
       query = options.query?.trim().toLowerCase();
@@ -82,7 +82,10 @@ export class UsersRepository {
       hasMore,
       nextCursor:
         hasMore && last !== undefined
-          ? encodePageCursor({ createdAt: last.created_at, id: last.id })
+          ? encodePageCursor(
+              { createdAt: last.created_at, id: last.id },
+              "admin-users",
+            )
           : null,
       total,
     };

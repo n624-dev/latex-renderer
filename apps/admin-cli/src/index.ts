@@ -415,7 +415,7 @@ jobs
     ),
   );
 const keys = program.command("api-keys");
-addReadCommands(keys, "/api-keys");
+addReadCommands(keys, "/api-keys", ["--service-account-id <id>"]);
 keys
   .command("create")
   .requiredOption("--service-account <id>")
