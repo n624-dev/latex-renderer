@@ -1,5 +1,10 @@
 #!/usr/bin/env node
-import { humanText, humanDiagnostic, humanJobStatus } from "./messages.js";
+import {
+  humanText,
+  humanDiagnostic,
+  humanJobStatus,
+  humanResourceWait,
+} from "./messages.js";
 import { connectionMenu } from "./connection-menu.js";
 import { Writable } from "node:stream";
 import { spawnSync } from "node:child_process";
@@ -928,9 +933,11 @@ function humanRenderEvent(event: ClientCoreEvent): void {
     return;
   }
   if (event.type !== "job.status") return;
-  const wait = event.resourceWait
+  // The server text is untrusted. Bound it before it is shown.
+  const resourceWait = event.resourceWait
     ?.replace(/[\p{Cc}\p{Cf}]/gu, " ")
     .slice(0, 300);
+  const wait = resourceWait ? humanResourceWait(resourceWait) : undefined;
   process.stdout.write(
     `\r${`${humanJobStatus(event.status)}${wait ? ` — ${wait}` : ""}`.padEnd(160)}`,
   );

@@ -1034,6 +1034,7 @@ export async function installEditor(
     saveCopy,
     dialog: element("editor-conflict-dialog", HTMLDialogElement),
     apply: element("editor-conflict-apply", HTMLButtonElement),
+    reload: element("editor-conflict-reload", HTMLButtonElement),
     diff: element("editor-conflict-diff"),
     saveMissingCopy: element("editor-conflict-save-copy", HTMLButtonElement),
     openLatest: element("editor-conflict-open-latest", HTMLButtonElement),

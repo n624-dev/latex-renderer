@@ -140,6 +140,7 @@
   "compileLog": "Derleme günlüğü",
   "completedSuccessfully": "Başarıyla tamamlandı",
   "concurrentConversionLimitPerUser": "Kullanıcı başına eşzamanlı dönüştürme sınırı",
+  "concurrentConversionLimitPerServiceAccount": "Hizmet hesabı başına eşzamanlı dönüştürme sınırı",
   "configurationSource": "Ayar kaynağı",
   "confirmRoleChange": "Rol değişikliği: {oldRole} → {newRole}.",
   "confirmUserAction": "Seçili kullanıcı üzerindeki işlem: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "İşleyici durumu değiştirildi.",
   "writes": "Yazma",
   "youAreDisablingYourOwnAccount": "Kendi hesabınızı devre dışı bırakıyorsunuz.",
-  "youWillLoseAccessToThis": "Bu yönetim arayüzüne erişiminizi kaybedeceksiniz."
+  "youWillLoseAccessToThis": "Bu yönetim arayüzüne erişiminizi kaybedeceksiniz.",
+  "resourceWaitGeneric": "Sunucu kaynakları bekleniyor.",
+  "resourceWaitUnrecognized": "Sunucu kaynakları bekleniyor: {details}",
+  "resourceWaitMemoryLow": "Boş bellek yetersiz olduğu için sunucu kaynakları bekleniyor.",
+  "resourceWaitMemoryPressure": "Bellek geri kazanım yükü yüksek olduğu için sunucu kaynakları bekleniyor.",
+  "resourceWaitIoPressure": "Disk G/Ç yükü yüksek olduğu için sunucu kaynakları bekleniyor.",
+  "resourceWaitMetricsUnavailable": "Bellek bilgisi alınamadığı için sunucu kaynakları bekleniyor.",
+  "resourceWaitMemory": "Kullanılabilir bellek: {available} MiB. Başlamak için gereken: {required} MiB.",
+  "resourceWaitMemoryUnknown": "Kullanılabilir bellek: bilinmiyor. Başlamak için gereken: {required} MiB.",
+  "resourceWaitStartsAutomatically": "Kaynaklar uygun olduğunda iş otomatik olarak başlar. Artık gerekmiyorsa iptal edebilirsiniz.",
+  "resourceWaitLong": "İş uzun süredir bekliyor, ancak yalnızca beklemek işin başarısız olmasına yol açmaz. Artık gerekmiyorsa iptal edebilirsiniz."
 }

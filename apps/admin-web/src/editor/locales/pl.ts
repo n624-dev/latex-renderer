@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Zastosuj moje zmiany w tym pliku",
     conflictFileMissing: "Tego pliku nie ma w bieżącym szkicu. Zapisz kopię, aby zachować zmiany.",
     conflictReviewHint: "Sprawdź zmienione wiersze. Zastosowanie zmian zastąpi plik Twoją edytowaną kopią.",
+    conflictChangedAgain: "Szkic zmienił się ponownie, zanim Twoje zmiany zostały zastosowane. Wczytaj porównanie ponownie, aby sprawdzić najnowszą wersję.",
+    reloadComparison: "Wczytaj porównanie ponownie",
     previewReload: "Po aktualizacji serwera podgląd jest wyświetlany w formacie PNG. Zapisz zmiany przed odświeżeniem strony, aby przywrócić podgląd PDF.",
     skipContent: "Przejdź do treści",
     appNavigation: "Nawigacja aplikacji",

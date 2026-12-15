@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Tillämpa mina ändringar på filen",
     conflictFileMissing: "Filen saknas i det aktuella utkastet. Spara en kopia för att behålla dina ändringar.",
     conflictReviewHint: "Granska de ändrade raderna. När du tillämpar ändringarna ersätts filen med din redigerade kopia.",
+    conflictChangedAgain: "Utkastet ändrades igen innan dina ändringar tillämpades. Läs in jämförelsen igen för att granska den senaste versionen.",
+    reloadComparison: "Läs in jämförelsen igen",
     previewReload: "Efter en serveruppdatering visas förhandsvisningen som PNG. Spara ändringarna innan du laddar om sidan för att återställa PDF-förhandsvisningen.",
     skipContent: "Hoppa till innehållet",
     appNavigation: "Appnavigering",

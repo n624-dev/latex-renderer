@@ -140,6 +140,7 @@
   "compileLog": "Журнал компиляции",
   "completedSuccessfully": "Успешно завершено",
   "concurrentConversionLimitPerUser": "Лимит одновременных преобразований на пользователя",
+  "concurrentConversionLimitPerServiceAccount": "Лимит одновременных преобразований на сервисную учётную запись",
   "configurationSource": "Источник настройки",
   "confirmRoleChange": "Роль будет изменена с «{oldRole}» на «{newRole}».",
   "confirmUserAction": "Действие для выбранного пользователя: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "Состояние обработчика изменено.",
   "writes": "Запись",
   "youAreDisablingYourOwnAccount": "Вы отключаете собственную учётную запись.",
-  "youWillLoseAccessToThis": "Вы потеряете доступ к этой панели управления."
+  "youWillLoseAccessToThis": "Вы потеряете доступ к этой панели управления.",
+  "resourceWaitGeneric": "Ожидание ресурсов сервера.",
+  "resourceWaitUnrecognized": "Ожидание ресурсов сервера: {details}",
+  "resourceWaitMemoryLow": "Ожидание ресурсов сервера: недостаточно свободной памяти.",
+  "resourceWaitMemoryPressure": "Ожидание ресурсов сервера: высокая нагрузка из-за освобождения памяти.",
+  "resourceWaitIoPressure": "Ожидание ресурсов сервера: высокая нагрузка на дисковый ввод-вывод.",
+  "resourceWaitMetricsUnavailable": "Ожидание ресурсов сервера: сведения о памяти недоступны.",
+  "resourceWaitMemory": "Доступно памяти: {available} МиБ. Требуется для запуска: {required} МиБ.",
+  "resourceWaitMemoryUnknown": "Доступно памяти: неизвестно. Требуется для запуска: {required} МиБ.",
+  "resourceWaitStartsAutomatically": "Задание запустится автоматически, когда освободятся ресурсы. Если оно больше не нужно, его можно отменить.",
+  "resourceWaitLong": "Задание ожидает уже долго, но само ожидание не приводит к его сбою. Если оно больше не нужно, его можно отменить."
 }

@@ -228,7 +228,7 @@
   "Selected render target is unavailable": "不可用：所选渲染目标",
   "Service account does not exist": "未找到：服务账户",
   "Service account name is already assigned for this user": "此用户的服务账户名称 已被分配。",
-  "Service account pending job limit reached": "服务账号的待处理任务数已达上限。",
+  "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).": "服务账号的待处理任务数已达上限。管理员可以通过运行时设置 max_service_account_active_jobs（默认值 5）更改此上限。",
   "Source archive exceeds the configured upload limit": "源文件归档 超过上限（配置的上传上限）。",
   "Source archive size is invalid": "无效值：输入归档大小",
   "Source cannot be deleted while retained jobs reference it": "保留的作业仍引用此源，无法删除",

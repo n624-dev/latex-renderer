@@ -140,6 +140,7 @@
   "compileLog": "Dziennik kompilacji",
   "completedSuccessfully": "Zakończono pomyślnie",
   "concurrentConversionLimitPerUser": "Limit równoległych konwersji na użytkownika",
+  "concurrentConversionLimitPerServiceAccount": "Limit równoległych konwersji na konto usługi",
   "configurationSource": "Źródło ustawienia",
   "confirmRoleChange": "Rola zmieni się z „{oldRole}” na „{newRole}”.",
   "confirmUserAction": "Działanie na wybranym użytkowniku: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "Zmieniono stan procesu roboczego.",
   "writes": "Zapis",
   "youAreDisablingYourOwnAccount": "Wyłączasz własne konto.",
-  "youWillLoseAccessToThis": "Utracisz dostęp do tego panelu administracyjnego."
+  "youWillLoseAccessToThis": "Utracisz dostęp do tego panelu administracyjnego.",
+  "resourceWaitGeneric": "Oczekiwanie na zasoby serwera.",
+  "resourceWaitUnrecognized": "Oczekiwanie na zasoby serwera: {details}",
+  "resourceWaitMemoryLow": "Oczekiwanie na zasoby serwera, ponieważ brakuje wolnej pamięci.",
+  "resourceWaitMemoryPressure": "Oczekiwanie na zasoby serwera z powodu wysokiego obciążenia odzyskiwaniem pamięci.",
+  "resourceWaitIoPressure": "Oczekiwanie na zasoby serwera z powodu wysokiego obciążenia operacjami we/wy dysku.",
+  "resourceWaitMetricsUnavailable": "Oczekiwanie na zasoby serwera, ponieważ informacje o pamięci są niedostępne.",
+  "resourceWaitMemory": "Dostępna pamięć: {available} MiB. Wymagane do uruchomienia: {required} MiB.",
+  "resourceWaitMemoryUnknown": "Dostępna pamięć: nieznana. Wymagane do uruchomienia: {required} MiB.",
+  "resourceWaitStartsAutomatically": "Zadanie uruchomi się automatycznie, gdy zasoby będą dostępne. Możesz je anulować, jeśli nie jest już potrzebne.",
+  "resourceWaitLong": "Zadanie czeka już długo, ale samo oczekiwanie nie powoduje jego niepowodzenia. Możesz je anulować, jeśli nie jest już potrzebne."
 }

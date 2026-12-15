@@ -228,7 +228,7 @@
   "Selected render target is unavailable": "Indisponível: destino de renderização selecionado",
   "Service account does not exist": "Não foi possível encontrar: conta de serviço",
   "Service account name is already assigned for this user": "nome de conta de serviço deste usuário: já foi atribuído.",
-  "Service account pending job limit reached": "Foi atingido o limite de tarefas pendentes da conta de serviço.",
+  "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).": "Foi atingido o limite de tarefas pendentes da conta de serviço. Os administradores podem alterar o limite com a configuração de execução max_service_account_active_jobs (padrão 5).",
   "Source archive exceeds the configured upload limit": "arquivo compactado do código-fonte: o limite foi ultrapassado (limite de upload configurado).",
   "Source archive size is invalid": "Valor inválido: tamanho do arquivo de entrada",
   "Source cannot be deleted while retained jobs reference it": "A fonte não pode ser excluída enquanto jobs retidos fizerem referência a ela",

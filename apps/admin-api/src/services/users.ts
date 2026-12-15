@@ -8,15 +8,46 @@ const AUDIT_SECRET_PATTERNS: ReadonlyArray<[RegExp, string]> = [
   ],
   [/\b(?:lra|lrk)_[A-Za-z0-9_-]{4,}\b/gi, "[REDACTED_API_TOKEN]"],
   [/\bBearer\s+\S+/gi, "Bearer [REDACTED_TOKEN]"],
-  [/\b\d{6,8}\b/g, "[REDACTED_OTP]"],
 ];
 
-function redactAuditReason(reason: string): string {
-  return AUDIT_SECRET_PATTERNS.reduce(
+// A standalone 6-8 digit run has the shape of a one-time code, including when
+// it follows non-Latin text such as a Japanese label. It is kept only when the
+// text immediately before it names a non-secret reference, such as a ticket
+// number, an extension or a date. A number after any other label (for example
+// "code" or "OTP") or with no label is still redacted, because an unlabelled
+// number cannot be told apart from a one-time code.
+const ONE_TIME_CODE_SHAPE = /(?<![A-Za-z0-9_\p{Nd}])\p{Nd}{6,8}(?![A-Za-z0-9_\p{Nd}])/gu;
+const NON_SECRET_REFERENCE_LABEL = new RegExp(
+  "(?:(?<![\\p{L}\\p{N}_])(?:ticket|issue|case|incident|request|order|invoice|ref|reference|ext|extension|date)|" +
+    "チケット|問い合わせ|問合せ|案件|内線|日付)\\.?" +
+    "(?:\\s*(?:no\\.?|number|id|番号))?\\s*[:：#＃]?\\s*$",
+  "iu",
+);
+
+function redactAuditReason(reason: string): {
+  reason: string;
+  redacted: boolean;
+} {
+  const labelled = AUDIT_SECRET_PATTERNS.reduce(
     (redacted, [pattern, replacement]) =>
       redacted.replace(pattern, replacement),
     reason,
   );
+  const redacted = labelled.replace(
+    ONE_TIME_CODE_SHAPE,
+    (digits, offset: number, text: string) =>
+      NON_SECRET_REFERENCE_LABEL.test(text.slice(Math.max(0, offset - 32), offset))
+        ? digits
+        : "[REDACTED_OTP]",
+  );
+  return { reason: redacted, redacted: redacted !== reason };
+}
+
+function auditReasonMetadata(reason: string) {
+  const result = redactAuditReason(reason);
+  return result.redacted
+    ? { reason: result.reason, reasonRedacted: true }
+    : { reason: result.reason };
 }
 
 export class UsersService {
@@ -204,7 +235,7 @@ export class UsersService {
         targetId: id,
         result: "success",
         metadata: {
-          reason: redactAuditReason(reason),
+          ...auditReasonMetadata(reason),
           identityId,
           provider: identity.provider,
           issuer: identity.issuer,
@@ -263,7 +294,7 @@ export class UsersService {
           targetType: "user",
           targetId: id,
           result: "success",
-          metadata: { reason: redactAuditReason(input.reason) },
+          metadata: auditReasonMetadata(input.reason),
         });
       });
     } catch (error) {

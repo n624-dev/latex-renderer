@@ -228,7 +228,7 @@
   "Selected render target is unavailable": "Недоступно: выбранная цель рендеринга",
   "Service account does not exist": "Не найдено: сервисная учётная запись",
   "Service account name is already assigned for this user": "имя служебной учётной записи этого пользователя: уже назначено.",
-  "Service account pending job limit reached": "Достигнут лимит ожидающих заданий служебной учётной записи.",
+  "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).": "Достигнут лимит ожидающих заданий служебной учётной записи. Администраторы могут изменить лимит параметром времени выполнения max_service_account_active_jobs (по умолчанию 5).",
   "Source archive exceeds the configured upload limit": "архив исходников: превышено ограничение (настроенный лимит загрузки).",
   "Source archive size is invalid": "Недопустимое значение: размер архива источника",
   "Source cannot be deleted while retained jobs reference it": "Исходники нельзя удалить, пока на них ссылаются сохранённые задания",

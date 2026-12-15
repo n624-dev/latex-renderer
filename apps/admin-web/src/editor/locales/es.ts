@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Aplicar mis cambios a este archivo",
     conflictFileMissing: "Este archivo ya no está en el borrador actual. Guarda una copia para conservar los cambios.",
     conflictReviewHint: "Revisa las líneas modificadas. Al aplicar los cambios, el archivo se sustituye por tu copia editada.",
+    conflictChangedAgain: "El borrador volvió a cambiar antes de aplicar tus cambios. Vuelve a cargar la comparación para revisar la versión más reciente.",
+    reloadComparison: "Volver a cargar la comparación",
     previewReload: "Tras una actualización del servidor, se muestra la vista previa en PNG. Guarda los cambios antes de recargar para volver a la vista PDF.",
     skipContent: "Saltar al contenido",
     appNavigation: "Navegación de la aplicación",

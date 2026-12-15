@@ -228,7 +228,7 @@
   "Selected render target is unavailable": "Ikke tilgjengelig: valgt gjengivelsesmål",
   "Service account does not exist": "Fant ikke: tjenestekonto",
   "Service account name is already assigned for this user": "tjenestekontonavn for denne brukeren: allerede tildelt.",
-  "Service account pending job limit reached": "Grensen for tjenestekontoens ventende jobber er nådd.",
+  "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).": "Grensen for tjenestekontoens ventende jobber er nådd. Administratorer kan endre grensen med kjøretidsinnstillingen max_service_account_active_jobs (standard 5).",
   "Source archive exceeds the configured upload limit": "kildearkiv: grensen er overskredet (konfigurert opplastingsgrense).",
   "Source archive size is invalid": "Ugyldig verdi: kildearkivets størrelse",
   "Source cannot be deleted while retained jobs reference it": "Kilden kan ikke slettes mens oppbevarte jobber refererer til den",

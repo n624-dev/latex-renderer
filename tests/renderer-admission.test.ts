@@ -3,6 +3,7 @@ import {
   assessHostResources,
   resourceWaitMessage,
 } from "../apps/renderer-worker/src/admission.js";
+import { parseHostResourceWait } from "../packages/contracts/src/host-resource-wait.js";
 describe("host render admission", () => {
   const ready = {
     availableBytes: 2048,
@@ -26,26 +27,41 @@ describe("host render admission", () => {
       "io_pressure",
     );
   });
-  it("explains memory and pressure waits without representing waiting as a failed render", () => {
+  it("stores the wait reason and numbers as a language-neutral record", () => {
     const message = resourceWaitMessage(
       "memory_low",
-      { ...ready, availableBytes: 700 * 1024 ** 2 },
-      832 * 1024 ** 2,
+      { ...ready, availableBytes: 700 * 1024 ** 2 + 1 },
+      832 * 1024 ** 2 - 1,
       true,
     );
-    expect(message).toContain("700MiB");
-    expect(message).toContain("832MiB");
-    expect(message).toContain("待機だけではJobを失敗にしません");
-    expect(resourceWaitMessage("io_pressure", ready, 1, false)).toContain(
-      "ディスクI/O",
+    expect(message).toBe(
+      "Waiting for host resources (reason=memory_low; availableMiB=700; requiredMiB=832; longWait=true). The Job has waited a long time; waiting alone does not fail it. Cancel it if it is no longer needed.",
     );
+    expect(parseHostResourceWait(message)).toEqual({
+      reason: "memory_low",
+      availableMiB: 700,
+      requiredMiB: 832,
+      longWait: true,
+    });
     expect(
-      resourceWaitMessage(
-        "metrics_unavailable",
-        { ...ready, availableBytes: null },
-        1,
-        false,
+      parseHostResourceWait(resourceWaitMessage("io_pressure", ready, 1, false)),
+    ).toEqual({
+      reason: "io_pressure",
+      availableMiB: 0,
+      requiredMiB: 1,
+      longWait: false,
+    });
+    expect(
+      parseHostResourceWait(
+        resourceWaitMessage(
+          "metrics_unavailable",
+          { ...ready, availableBytes: null },
+          1,
+          false,
+        ),
       ),
-    ).toContain("不明");
+    ).toMatchObject({ reason: "metrics_unavailable", availableMiB: null });
+    expect(resourceWaitMessage("ready", ready, 1, false)).toBe("");
+    expect(message).not.toMatch(/[^\x20-\x7e]/);
   });
 });

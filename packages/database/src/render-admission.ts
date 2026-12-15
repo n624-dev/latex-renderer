@@ -1,7 +1,10 @@
 import { statfsSync } from "node:fs";
 import { AppError } from "@latex-renderer/shared";
 import type { RendererDatabase } from "./index.js";
-import { defaultMaxUserActiveJobs } from "./runtime-settings.js";
+import {
+  defaultMaxServiceAccountActiveJobs,
+  defaultMaxUserActiveJobs,
+} from "./runtime-settings.js";
 
 type AdmissionDatabase = Pick<RendererDatabase, "jobs" | "settings" | "readSnapshot">;
 
@@ -84,10 +87,18 @@ export function assertRenderAdmission(
     db.settings.value("max_queue_length", limits.maxQueueLength)
   )
     throw new AppError("QUEUE_FULL", "Render queue is full", 503);
-  if (db.jobs.countActiveForServiceAccount(serviceAccountId) >= 5)
+  if (
+    db.jobs.countActiveForServiceAccount(serviceAccountId) >=
+    db.settings.value(
+      "max_service_account_active_jobs",
+      defaultMaxServiceAccountActiveJobs,
+    )
+  )
+    // The message is a fixed diagnostic catalog key; name the setting so an
+    // operator can find where the limit comes from.
     throw new AppError(
       "ACCOUNT_QUEUE_LIMIT",
-      "Service account pending job limit reached",
+      "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).",
       429,
     );
   if (

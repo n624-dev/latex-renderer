@@ -140,6 +140,7 @@
   "compileLog": "Journal de compilation",
   "completedSuccessfully": "Terminé avec succès",
   "concurrentConversionLimitPerUser": "Limite de conversions simultanées par utilisateur",
+  "concurrentConversionLimitPerServiceAccount": "Limite de conversions simultanées par compte de service",
   "configurationSource": "Origine du paramètre",
   "confirmRoleChange": "Le rôle passera de {oldRole} à {newRole}.",
   "confirmUserAction": "Action sur l’utilisateur sélectionné : {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "État du worker modifié.",
   "writes": "Écriture",
   "youAreDisablingYourOwnAccount": "Vous allez désactiver votre propre compte.",
-  "youWillLoseAccessToThis": "Vous perdrez l’accès à cette interface d’administration."
+  "youWillLoseAccessToThis": "Vous perdrez l’accès à cette interface d’administration.",
+  "resourceWaitGeneric": "En attente de ressources du serveur.",
+  "resourceWaitUnrecognized": "En attente de ressources du serveur : {details}",
+  "resourceWaitMemoryLow": "En attente de ressources du serveur, car la mémoire libre est insuffisante.",
+  "resourceWaitMemoryPressure": "En attente de ressources du serveur, car la pression de récupération de la mémoire est élevée.",
+  "resourceWaitIoPressure": "En attente de ressources du serveur, car la pression des E/S disque est élevée.",
+  "resourceWaitMetricsUnavailable": "En attente de ressources du serveur, car les informations sur la mémoire ne sont pas disponibles.",
+  "resourceWaitMemory": "Mémoire disponible : {available} Mio. Requise pour démarrer : {required} Mio.",
+  "resourceWaitMemoryUnknown": "Mémoire disponible : inconnue. Requise pour démarrer : {required} Mio.",
+  "resourceWaitStartsAutomatically": "La tâche démarrera automatiquement dès que les ressources seront disponibles. Vous pouvez l’annuler si vous n’en avez plus besoin.",
+  "resourceWaitLong": "La tâche attend depuis longtemps, mais l’attente seule ne la fait pas échouer. Vous pouvez l’annuler si vous n’en avez plus besoin."
 }

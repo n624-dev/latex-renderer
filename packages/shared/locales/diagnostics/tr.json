@@ -228,7 +228,7 @@
   "Selected render target is unavailable": "Kullanılamıyor: seçili işleme hedefi",
   "Service account does not exist": "Bulunamadı: hizmet hesabı",
   "Service account name is already assigned for this user": "bu kullanıcının hizmet hesabı adı: zaten atanmış.",
-  "Service account pending job limit reached": "Hizmet hesabının bekleyen iş sınırına ulaşıldı.",
+  "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).": "Hizmet hesabının bekleyen iş sınırına ulaşıldı. Yöneticiler bu sınırı max_service_account_active_jobs çalışma zamanı ayarıyla değiştirebilir (varsayılan 5).",
   "Source archive exceeds the configured upload limit": "kaynak arşivi: sınır aşıldı (yapılandırılmış yükleme sınırı).",
   "Source archive size is invalid": "Geçersiz değer: kaynak arşivinin boyutu",
   "Source cannot be deleted while retained jobs reference it": "Saklanan işler kaynağa başvururken kaynak silinemez",

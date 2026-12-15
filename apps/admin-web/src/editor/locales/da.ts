@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Anvend mine ændringer på filen",
     conflictFileMissing: "Filen mangler i den aktuelle kladde. Gem en kopi for at beholde dine ændringer.",
     conflictReviewHint: "Gennemgå de ændrede linjer. Når du anvender ændringerne, erstattes filen af din redigerede kopi.",
+    conflictChangedAgain: "Kladden blev ændret igen, før dine ændringer blev anvendt. Genindlæs sammenligningen for at gennemgå den nyeste version.",
+    reloadComparison: "Genindlæs sammenligningen",
     previewReload: "Efter en serveropdatering vises forhåndsvisningen som PNG. Gem ændringerne, før du genindlæser siden for at få PDF-forhåndsvisningen tilbage.",
     skipContent: "Gå til indhold",
     appNavigation: "Appnavigation",

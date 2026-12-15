@@ -46,6 +46,9 @@
       "@latex-renderer/contracts/draft-replies": [
         "./packages/contracts/src/draft-replies.ts"
       ],
+      "@latex-renderer/contracts/host-resource-wait": [
+        "./packages/contracts/src/host-resource-wait.ts"
+      ],
       "@latex-renderer/contracts/renderer-mcp-definitions": [
         "./packages/contracts/src/renderer-mcp-definitions.ts"
       ],

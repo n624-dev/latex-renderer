@@ -140,6 +140,7 @@
   "compileLog": "Kompilierungsprotokoll",
   "completedSuccessfully": "Erfolgreich abgeschlossen",
   "concurrentConversionLimitPerUser": "Maximale parallele Konvertierungen pro Benutzer",
+  "concurrentConversionLimitPerServiceAccount": "Maximale parallele Konvertierungen pro Dienstkonto",
   "configurationSource": "Quelle der Einstellung",
   "confirmRoleChange": "Die Rolle wird von {oldRole} in {newRole} geändert.",
   "confirmUserAction": "Aktion für den ausgewählten Benutzer: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "Worker-Status geändert.",
   "writes": "Schreibzugriff",
   "youAreDisablingYourOwnAccount": "Sie deaktivieren Ihr eigenes Konto.",
-  "youWillLoseAccessToThis": "Sie verlieren den Zugriff auf diese Verwaltungsoberfläche."
+  "youWillLoseAccessToThis": "Sie verlieren den Zugriff auf diese Verwaltungsoberfläche.",
+  "resourceWaitGeneric": "Warten auf Serverressourcen.",
+  "resourceWaitUnrecognized": "Warten auf Serverressourcen: {details}",
+  "resourceWaitMemoryLow": "Warten auf Serverressourcen, weil zu wenig freier Arbeitsspeicher vorhanden ist.",
+  "resourceWaitMemoryPressure": "Warten auf Serverressourcen, weil die Last durch Speicherrückgewinnung hoch ist.",
+  "resourceWaitIoPressure": "Warten auf Serverressourcen, weil die Datenträger-E/A-Last hoch ist.",
+  "resourceWaitMetricsUnavailable": "Warten auf Serverressourcen, weil keine Informationen zum Arbeitsspeicher verfügbar sind.",
+  "resourceWaitMemory": "Verfügbarer Arbeitsspeicher: {available} MiB. Zum Start erforderlich: {required} MiB.",
+  "resourceWaitMemoryUnknown": "Verfügbarer Arbeitsspeicher: unbekannt. Zum Start erforderlich: {required} MiB.",
+  "resourceWaitStartsAutomatically": "Der Job startet automatisch, sobald Ressourcen verfügbar sind. Sie können ihn abbrechen, wenn Sie ihn nicht mehr benötigen.",
+  "resourceWaitLong": "Der Job wartet schon lange, aber das Warten allein lässt ihn nicht fehlschlagen. Sie können ihn abbrechen, wenn Sie ihn nicht mehr benötigen."
 }

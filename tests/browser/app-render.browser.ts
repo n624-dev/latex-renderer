@@ -372,7 +372,7 @@ async function fixture(
                 : "running",
         errorCode: state.resourceWait ? "HOST_RESOURCE_WAIT" : null,
         errorMessage: state.resourceWait
-          ? "空きメモリ不足。利用可能: 700MiB、開始条件: 704MiB。待機だけではJobを失敗にしません。"
+          ? "Waiting for host resources (reason=memory_low; availableMiB=700; requiredMiB=704; longWait=false). The Job starts automatically when resources are available. Cancel it if it is no longer needed."
           : null,
         retentionExpiresAt: state.staged ? expiresAt : null,
         artifacts: state.staged
@@ -1426,12 +1426,12 @@ describe("App render in the selected browser", () => {
     await expect
       .poll(async () =>
         (await page.locator("#app-render-items").textContent())?.includes(
-          "サーバー資源の空きを待っています",
+          "空きメモリが不足しているため、サーバー資源の空きを待っています。",
         ),
       )
       .toBe(true);
     expect(await page.locator("#app-render-items").textContent()).toContain(
-      "704MiB",
+      "利用可能メモリ：700 MiB、開始条件：704 MiB。",
     );
     expect(state.requests).toHaveLength(1);
     state.resourceWait = false;

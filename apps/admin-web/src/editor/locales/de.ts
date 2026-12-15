@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Meine Änderungen auf diese Datei anwenden",
     conflictFileMissing: "Diese Datei fehlt im aktuellen Entwurf. Speichern Sie eine Kopie, um Ihre Änderungen zu behalten.",
     conflictReviewHint: "Prüfen Sie die geänderten Zeilen. Beim Anwenden wird die Datei durch Ihre bearbeitete Kopie ersetzt.",
+    conflictChangedAgain: "Der Entwurf wurde erneut geändert, bevor Ihre Änderungen angewendet wurden. Laden Sie den Vergleich neu, um die neueste Version zu prüfen.",
+    reloadComparison: "Vergleich neu laden",
     previewReload: "Nach einer Serveraktualisierung wird die Vorschau als PNG angezeigt. Speichern Sie Ihre Änderungen, bevor Sie die Seite für die PDF-Vorschau neu laden.",
     skipContent: "Zum Inhalt springen",
     appNavigation: "Anwendungsnavigation",

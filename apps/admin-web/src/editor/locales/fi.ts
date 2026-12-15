@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Käytä muutoksiani tähän tiedostoon",
     conflictFileMissing: "Tiedosto puuttuu nykyisestä luonnoksesta. Säilytä muutokset tallentamalla kopio.",
     conflictReviewHint: "Tarkista muuttuneet rivit. Muutosten käyttäminen korvaa tiedoston muokkaamallasi kopiolla.",
+    conflictChangedAgain: "Luonnos muuttui uudelleen ennen kuin muutoksesi otettiin käyttöön. Lataa vertailu uudelleen ja tarkista uusin versio.",
+    reloadComparison: "Lataa vertailu uudelleen",
     previewReload: "Palvelinpäivityksen jälkeen esikatselu näytetään PNG-muodossa. Tallenna muutokset ennen sivun lataamista uudelleen, jotta PDF-esikatselu palautuu.",
     skipContent: "Siirry sisältöön",
     appNavigation: "Sovelluksen navigointi",

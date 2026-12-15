@@ -140,6 +140,7 @@
   "compileLog": "Kompileringslog",
   "completedSuccessfully": "Fuldført",
   "concurrentConversionLimitPerUser": "Grænse for samtidige konverteringer pr. bruger",
+  "concurrentConversionLimitPerServiceAccount": "Grænse for samtidige konverteringer pr. tjenestekonto",
   "configurationSource": "Indstillingens kilde",
   "confirmRoleChange": "Rollen ændres fra {oldRole} til {newRole}.",
   "confirmUserAction": "Handling for den valgte bruger: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "Arbejdsprocessens status er ændret.",
   "writes": "Skrivning",
   "youAreDisablingYourOwnAccount": "Du deaktiverer din egen konto.",
-  "youWillLoseAccessToThis": "Du mister adgangen til denne administrationsside."
+  "youWillLoseAccessToThis": "Du mister adgangen til denne administrationsside.",
+  "resourceWaitGeneric": "Venter på serverressourcer.",
+  "resourceWaitUnrecognized": "Venter på serverressourcer: {details}",
+  "resourceWaitMemoryLow": "Venter på serverressourcer, fordi der er for lidt ledig hukommelse.",
+  "resourceWaitMemoryPressure": "Venter på serverressourcer, fordi belastningen fra genindvinding af hukommelse er høj.",
+  "resourceWaitIoPressure": "Venter på serverressourcer, fordi diskens I/O-belastning er høj.",
+  "resourceWaitMetricsUnavailable": "Venter på serverressourcer, fordi oplysninger om hukommelsen ikke er tilgængelige.",
+  "resourceWaitMemory": "Tilgængelig hukommelse: {available} MiB. Krævet for at starte: {required} MiB.",
+  "resourceWaitMemoryUnknown": "Tilgængelig hukommelse: ukendt. Krævet for at starte: {required} MiB.",
+  "resourceWaitStartsAutomatically": "Jobbet starter automatisk, når der er ressourcer til rådighed. Du kan annullere det, hvis du ikke længere har brug for det.",
+  "resourceWaitLong": "Jobbet har ventet længe, men ventetiden alene får det ikke til at mislykkes. Du kan annullere det, hvis du ikke længere har brug for det."
 }

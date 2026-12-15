@@ -77,6 +77,9 @@ export function createSystem(view: AdminView) {
     const settingLabels: Readonly<Record<string, string>> = {
       max_queue_length: t("maximumQueueLength"),
       max_user_active_jobs: t("concurrentConversionLimitPerUser"),
+      max_service_account_active_jobs: t(
+        "concurrentConversionLimitPerServiceAccount",
+      ),
       max_user_storage_bytes: t("storageQuotaPerUser"),
       source_orphan_retention_minutes: t("retentionForUnusedInputFiles"),
       artifact_retention_hours: t("oneOffArtifactRetention"),
@@ -98,9 +101,11 @@ export function createSystem(view: AdminView) {
       const { key, value, fallback, minimum, maximum } = entry;
       const isBytes = entry.unit === "bytes";
       const mib = 1024 ** 2;
+      // An open-ended maximum such as Number.MAX_SAFE_INTEGER is not a whole
+      // MiB. Choose the unit from the values an operator sets and sees, and
+      // round the maximum down to the largest whole unit below it.
       const scale =
-        isBytes &&
-        [value, fallback, minimum, maximum].every((n) => n % mib === 0)
+        isBytes && [value, fallback, minimum].every((n) => n % mib === 0)
           ? mib
           : 1;
       let unit = "";
@@ -117,7 +122,7 @@ export function createSystem(view: AdminView) {
         label: settingLabels[key] ?? key,
         value: value / scale,
         min: minimum / scale,
-        max: maximum / scale,
+        max: Math.floor(maximum / scale),
         scale,
         unit,
         format,
@@ -267,7 +272,7 @@ export function createSystem(view: AdminView) {
         "runtime setting",
       );
       const range = config.appliesToNewJobs
-        ? `${config.format(config.minimum)} – ${config.format(config.maximum)}${config.minimum === 0 ? ` · 0 = ${t("disabled")}` : ""}`
+        ? `${config.format(config.minimum)} – ${config.format(config.max * config.scale)}${config.minimum === 0 ? ` · 0 = ${t("disabled")}` : ""}`
         : t("ownerRequiredToIncreaseLimit", { min: config.min, max: config.max, unit: config.unit });
       const title = t("editSetting", { setting: config.label });
       const field = `<label>${label("newValue")}${config.unit ? " (" + esc(config.unit) + ")" : ""}

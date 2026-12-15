@@ -228,7 +228,7 @@
   "Selected render target is unavailable": "Inte tillgängligt: valt renderingsmål",
   "Service account does not exist": "Hittades inte: tjänstekonto",
   "Service account name is already assigned for this user": "tjänstkontonamn för användaren: redan tilldelat.",
-  "Service account pending job limit reached": "Tjänstkontots gräns för väntande jobb har nåtts.",
+  "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).": "Tjänstkontots gräns för väntande jobb har nåtts. Administratörer kan ändra gränsen med körningsinställningen max_service_account_active_jobs (standard 5).",
   "Source archive exceeds the configured upload limit": "källarkiv: gränsen har överskridits (konfigurerad uppladdningsgräns).",
   "Source archive size is invalid": "Ogiltigt värde: källarkivets storlek",
   "Source cannot be deleted while retained jobs reference it": "Källan kan inte tas bort så länge lagrade jobb refererar till den",

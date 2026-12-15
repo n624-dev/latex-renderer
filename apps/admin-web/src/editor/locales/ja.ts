@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "このファイルに自分の編集を反映",
     conflictFileMissing: "最新版にこのファイルがありません。編集内容はコピーとして保存できます。",
     conflictReviewHint: "変わった行を確認してください。反映すると、このファイルが手元の編集内容に置き換わります。",
+    conflictChangedAgain: "反映する前に下書きが再び変更されました。比較を再読み込みして最新版を確認してください。",
+    reloadComparison: "比較を再読み込み",
     previewReload: "サーバー更新のためPNGで表示しています。PDF表示に戻すには、変更を保存してからページを再読み込みしてください。",
     skipContent: "本文へ移動",
     appNavigation: "アプリナビゲーション",

@@ -140,6 +140,7 @@
   "compileLog": "コンパイルログ",
   "completedSuccessfully": "正常に完了",
   "concurrentConversionLimitPerUser": "利用者ごとの同時変換上限",
+  "concurrentConversionLimitPerServiceAccount": "サービスアカウントごとの同時変換上限",
   "configurationSource": "設定元",
   "confirmRoleChange": "権限を {oldRole} から {newRole} に変更します。",
   "confirmUserAction": "対象ユーザーへの操作：{action}。",
@@ -677,5 +678,15 @@
   "workerStateChanged": "ワーカー状態を変更しました。",
   "writes": "書き込み",
   "youAreDisablingYourOwnAccount": "自分自身を無効化します。",
-  "youWillLoseAccessToThis": "実行後はこの管理画面を利用できません。"
+  "youWillLoseAccessToThis": "実行後はこの管理画面を利用できません。",
+  "resourceWaitGeneric": "サーバー資源の空きを待っています。",
+  "resourceWaitUnrecognized": "サーバー資源の空きを待っています：{details}",
+  "resourceWaitMemoryLow": "空きメモリが不足しているため、サーバー資源の空きを待っています。",
+  "resourceWaitMemoryPressure": "メモリ回収の負荷が高いため、サーバー資源の空きを待っています。",
+  "resourceWaitIoPressure": "ディスクI/Oの負荷が高いため、サーバー資源の空きを待っています。",
+  "resourceWaitMetricsUnavailable": "メモリ情報を取得できないため、サーバー資源の空きを待っています。",
+  "resourceWaitMemory": "利用可能メモリ：{available} MiB、開始条件：{required} MiB。",
+  "resourceWaitMemoryUnknown": "利用可能メモリ：不明、開始条件：{required} MiB。",
+  "resourceWaitStartsAutomatically": "条件が整うとJobは自動的に開始します。不要になった場合はキャンセルできます。",
+  "resourceWaitLong": "長時間待機していますが、待機だけではJobを失敗にしません。不要になった場合はキャンセルできます。"
 }

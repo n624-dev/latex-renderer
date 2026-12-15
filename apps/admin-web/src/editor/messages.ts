@@ -10,6 +10,8 @@ export const english = {
   applyMyEdits: "Apply my edits to this file",
   conflictFileMissing: "This file is missing from the current draft. Save a copy to keep your edits.",
   conflictReviewHint: "Review the changed lines. Applying replaces this file with your edited copy.",
+  conflictChangedAgain: "The draft changed again before your edits were applied. Reload the comparison to review the latest version.",
+  reloadComparison: "Reload comparison",
   previewReload: "Showing PNG after a server update. Save your changes before reloading to restore PDF preview.",
   skipContent: "Skip to content",
   appNavigation: "Application navigation",

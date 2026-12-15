@@ -1569,6 +1569,47 @@ describe("render ticket admission", () => {
     ).toBe(5);
   });
 
+  it.each([
+    [undefined, 5],
+    [2, 2],
+    [7, 7],
+  ] as const)(
+    "applies the configured service account pending job limit (%s)",
+    async (configured, limit) => {
+      const { database, service, actor } = fixture({
+        maxStorage: 100,
+        maxQueue: 20,
+      });
+      const timestamp = new Date().toISOString();
+      if (configured !== undefined)
+        database.settings.upsert(
+          "max_service_account_active_jobs",
+          configured,
+          "test",
+          timestamp,
+        );
+      for (let index = 0; index < limit; index += 1)
+        await service.create(
+          actor,
+          { size: 1, sha256: String(index + 1).repeat(64) },
+          `account-limit-${index}-123456`,
+        );
+      const rejected = service.create(
+        actor,
+        { size: 1, sha256: "e".repeat(64) },
+        "account-limit-over-123456",
+      );
+      await expect(rejected).rejects.toMatchObject({
+        code: "ACCOUNT_QUEUE_LIMIT",
+        status: 429,
+      });
+      await expect(rejected).rejects.toThrow("max_service_account_active_jobs");
+      expect(
+        database.jobs.countActiveForServiceAccount(actor.serviceAccountId),
+      ).toBe(limit);
+    },
+  );
+
   it("atomically reserves per-user storage across database connections", async () => {
     const {
       services,

@@ -60,7 +60,11 @@ import ignore, { type Ignore } from "ignore";
 import { shouldExcludeProjectPath } from "./project-files.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
 import { pollUntilTerminal } from "./polling.js";
-import { withClientOperationDeadline } from "./operation-deadline.js";
+import {
+  maximumClientOperationTimeoutMs,
+  validateClientOperationTimeout,
+  withClientOperationDeadline,
+} from "./operation-deadline.js";
 import {
   createJobTicketAccess,
   type JobTicketAccess,
@@ -75,8 +79,17 @@ export { ensureSecureDirectory } from "./output-safety.js";
 export { withSourceDownloadDestination } from "./source-download-destination.js";
 
 export { shouldExcludeProjectPath } from "./project-files.js";
+export {
+  describeHostResourceWait,
+  hostResourceWaitEnglish,
+  type HostResourceWaitMessage,
+} from "@latex-renderer/contracts/host-resource-wait";
 export { openLocalTarget } from "./open-local-target.js";
-export { withClientOperationDeadline };
+export {
+  maximumClientOperationTimeoutMs,
+  validateClientOperationTimeout,
+  withClientOperationDeadline,
+};
 
 export {
   renderEngineSchema,

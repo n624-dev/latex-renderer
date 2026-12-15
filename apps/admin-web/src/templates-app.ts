@@ -259,6 +259,7 @@ export function appProjectEditorPage(
           <div><h3 data-editor-message="unsaved"></h3><pre id="editor-conflict-local"></pre></div>
         </div>
         <button id="editor-conflict-apply" type="button" data-editor-message="applyMyEdits" hidden disabled></button>
+        <button id="editor-conflict-reload" type="button" class="secondary" data-editor-message="reloadComparison" hidden></button>
         <button id="editor-conflict-save-copy" type="button" class="secondary" data-editor-message="saveUnsavedCopy" hidden></button>
         <button id="editor-conflict-open-latest" type="button" data-editor-message="openLatestDraft" hidden disabled></button>
         <form method="dialog"><button class="ghost" data-editor-message="close"></button></form>

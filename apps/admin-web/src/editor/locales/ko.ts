@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "이 파일에 내 변경 사항 적용",
     conflictFileMissing: "현재 초안에 이 파일이 없습니다. 편집 내용을 보관하려면 사본을 저장하세요.",
     conflictReviewHint: "바뀐 줄을 확인하세요. 적용하면 이 파일이 편집한 사본으로 바뀝니다.",
+    conflictChangedAgain: "변경 사항을 적용하기 전에 초안이 다시 바뀌었습니다. 비교를 다시 불러와 최신 버전을 확인하세요.",
+    reloadComparison: "비교 다시 불러오기",
     previewReload: "서버가 업데이트되어 PNG로 표시합니다. PDF 미리 보기로 돌아가려면 변경 사항을 저장한 뒤 페이지를 새로고침하세요.",
     skipContent: "본문으로 건너뛰기",
     appNavigation: "앱 탐색",

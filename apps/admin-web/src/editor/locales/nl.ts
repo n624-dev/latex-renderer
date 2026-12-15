@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Mijn wijzigingen toepassen op dit bestand",
     conflictFileMissing: "Dit bestand ontbreekt in het huidige concept. Sla een kopie op om je wijzigingen te bewaren.",
     conflictReviewHint: "Bekijk de gewijzigde regels. Als je de wijzigingen toepast, wordt het bestand vervangen door je bewerkte kopie.",
+    conflictChangedAgain: "Het concept is opnieuw gewijzigd voordat je wijzigingen werden toegepast. Laad de vergelijking opnieuw om de nieuwste versie te bekijken.",
+    reloadComparison: "Vergelijking opnieuw laden",
     previewReload: "Na een serverupdate wordt de voorvertoning als PNG weergegeven. Sla je wijzigingen op voordat je de pagina herlaadt om de PDF-voorvertoning terug te krijgen.",
     skipContent: "Naar de inhoud",
     appNavigation: "Appnavigatie",

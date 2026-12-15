@@ -51,6 +51,7 @@ describe("administrator external identity lifecycle", () => {
     expect(JSON.parse(audit.metadata_json)).toEqual({
       reason:
         "Account replaced; JWT [REDACTED_JWT]; key [REDACTED_API_TOKEN]; OTP [REDACTED_OTP]",
+      reasonRedacted: true,
       identityId: "identity_target",
       provider: "cloudflare-access",
       issuer: "https://team.cloudflareaccess.com",
@@ -58,6 +59,64 @@ describe("administrator external identity lifecycle", () => {
     expect(audit.metadata_json).not.toContain("subject-target");
     expect(audit.metadata_json).not.toContain("supersecret");
     expect(audit.metadata_json).not.toContain("123456");
+  });
+
+  it.each([
+    ["a ticket number", "Ticket 123456"],
+    ["a numbered ticket reference", "Ticket No. 1234567 closed"],
+    ["a labelled date", "Requested on date 20261213"],
+    ["a date with separators", "Requested on 2026-12-13"],
+    ["a Japanese ticket number", "チケット番号：123456"],
+    ["an extension", "Confirmed by phone, ext. 1234567"],
+  ])("keeps %s in the audit reason unchanged", async (_name, reason) => {
+    const { app, database } = adminApp({
+      owner: { subject: "subject-owner", email: "owner@example.test" },
+    });
+    seedUser(database, "target", "target@example.test", "admin");
+    seedIdentity(database, "target", "identity_target", "subject-target");
+    const response = await app.request(
+      "/admin/api/v1/users/target/identities/identity_target/unlink",
+      {
+        method: "POST",
+        headers: mutationHeaders("owner"),
+        body: JSON.stringify({ reason }),
+      },
+    );
+    expect(response.status).toBe(200);
+    const metadata = JSON.parse(unlinkAudit(database)) as Record<string, unknown>;
+    expect(metadata.reason).toBe(reason);
+    expect(metadata).not.toHaveProperty("reasonRedacted");
+  });
+
+  it.each([
+    ["a labelled one-time code", "OTP 654321", "OTP [REDACTED_OTP]"],
+    ["a code after a ticket label", "Ticket code 654321", "Ticket code [REDACTED_OTP]"],
+    ["a Japanese labelled code", "認証コード654321", "認証コード[REDACTED_OTP]"],
+    ["a full-width code", "コード　６５４３２１", "コード　[REDACTED_OTP]"],
+    ["an unlabelled code", "User read out 87654321", "User read out [REDACTED_OTP]"],
+    ["an unlabelled compact date", "20261213", "[REDACTED_OTP]"],
+    [
+      "a code after a ticket number",
+      "Ticket 123456 then 654321",
+      "Ticket 123456 then [REDACTED_OTP]",
+    ],
+  ])("redacts %s and records the redaction", async (_name, reason, stored) => {
+    const { app, database } = adminApp({
+      owner: { subject: "subject-owner", email: "owner@example.test" },
+    });
+    seedUser(database, "target", "target@example.test", "admin");
+    seedIdentity(database, "target", "identity_target", "subject-target");
+    const response = await app.request(
+      "/admin/api/v1/users/target/identities/identity_target/unlink",
+      {
+        method: "POST",
+        headers: mutationHeaders("owner"),
+        body: JSON.stringify({ reason }),
+      },
+    );
+    expect(response.status).toBe(200);
+    const metadata = JSON.parse(unlinkAudit(database)) as Record<string, unknown>;
+    expect(metadata).toMatchObject({ reason: stored, reasonRedacted: true });
   });
 
   it("rejects unlink by an admin and preserves the identity", async () => {
@@ -122,6 +181,15 @@ describe("administrator external identity lifecycle", () => {
     expect(adminScript).not.toContain("/session/claim-subject");
   });
 });
+
+function unlinkAudit(database: RendererDatabase): string {
+  const row = database.raw
+    .prepare(
+      "SELECT metadata_json FROM audit_logs WHERE action='user.identity_unlinked'",
+    )
+    .get() as { metadata_json: string };
+  return row.metadata_json;
+}
 
 function adminApp(
   identities: Record<string, Pick<AccessIdentity, "subject" | "email">>,

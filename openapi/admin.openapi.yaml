@@ -2085,7 +2085,7 @@ components:
         apiKeyId: { type: string, minLength: 1, maxLength: 128 }
     RuntimeSettingKey:
       oneOf:
-        - { type: string, enum: [max_queue_length, max_user_storage_bytes, max_user_active_jobs, source_orphan_retention_minutes] }
+        - { type: string, enum: [max_queue_length, max_user_storage_bytes, max_user_active_jobs, max_service_account_active_jobs, source_orphan_retention_minutes] }
         - { $ref: "#/components/schemas/RetentionSettingKey" }
     RetentionPreview:
       type: object

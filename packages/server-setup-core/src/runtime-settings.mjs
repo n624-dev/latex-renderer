@@ -3,6 +3,7 @@ import { boundedIntegerEnvironment } from "../../../deploy/scripts/environment.m
 import { OPERATOR_SETTINGS } from "./operator-settings.mjs";
 
 export const defaultMaxUserActiveJobs = 20;
+export const defaultMaxServiceAccountActiveJobs = 5;
 export const defaultSourceOrphanRetentionMinutes = 60;
 
 const retentionOperators = {
@@ -49,6 +50,7 @@ export const runtimeSettingKeys = Object.freeze([
   "max_queue_length",
   "max_user_storage_bytes",
   "max_user_active_jobs",
+  "max_service_account_active_jobs",
   "source_orphan_retention_minutes",
   ...retentionSettingKeys,
 ]);
@@ -75,6 +77,13 @@ export function runtimeSettingDefinitions(limits, environment = process.env) {
       minimum: 1,
       maximum: 1_000,
       fallback: defaultMaxUserActiveJobs,
+      environment: null,
+    },
+    max_service_account_active_jobs: {
+      unit: "jobs",
+      minimum: 1,
+      maximum: 1_000,
+      fallback: defaultMaxServiceAccountActiveJobs,
       environment: null,
     },
     source_orphan_retention_minutes: {

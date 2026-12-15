@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Applica le mie modifiche a questo file",
     conflictFileMissing: "Il file non è presente nella bozza attuale. Salva una copia per conservare le modifiche.",
     conflictReviewHint: "Controlla le righe modificate. Applicando le modifiche, il file verrà sostituito con la copia che hai modificato.",
+    conflictChangedAgain: "La bozza è cambiata di nuovo prima che le tue modifiche fossero applicate. Ricarica il confronto per controllare la versione più recente.",
+    reloadComparison: "Ricarica il confronto",
     previewReload: "Dopo un aggiornamento del server, l’anteprima è in PNG. Salva le modifiche prima di ricaricare la pagina per ripristinare l’anteprima PDF.",
     skipContent: "Vai al contenuto",
     appNavigation: "Navigazione dell’applicazione",

@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Düzenlemelerimi bu dosyaya uygula",
     conflictFileMissing: "Bu dosya mevcut taslakta yok. Düzenlemeleri saklamak için bir kopya kaydedin.",
     conflictReviewHint: "Değişen satırları inceleyin. Uyguladığınızda dosya, düzenlediğiniz kopyayla değiştirilir.",
+    conflictChangedAgain: "Düzenlemeleriniz uygulanmadan önce taslak yeniden değişti. En son sürümü incelemek için karşılaştırmayı yeniden yükleyin.",
+    reloadComparison: "Karşılaştırmayı yeniden yükle",
     previewReload: "Sunucu güncellemesinden sonra PNG önizlemesi gösteriliyor. PDF önizlemesine dönmek için değişikliklerinizi kaydedip sayfayı yenileyin.",
     skipContent: "İçeriğe geç",
     appNavigation: "Uygulama gezinmesi",

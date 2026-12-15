@@ -140,6 +140,7 @@
   "compileLog": "Registro de compilación",
   "completedSuccessfully": "Completado correctamente",
   "concurrentConversionLimitPerUser": "Límite de conversiones simultáneas por usuario",
+  "concurrentConversionLimitPerServiceAccount": "Límite de conversiones simultáneas por cuenta de servicio",
   "configurationSource": "Origen de la configuración",
   "confirmRoleChange": "El rol cambiará de {oldRole} a {newRole}.",
   "confirmUserAction": "Acción sobre el usuario seleccionado: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "Estado del trabajador cambiado.",
   "writes": "Escritura",
   "youAreDisablingYourOwnAccount": "Vas a desactivar tu propia cuenta.",
-  "youWillLoseAccessToThis": "Perderás el acceso a esta interfaz de administración."
+  "youWillLoseAccessToThis": "Perderás el acceso a esta interfaz de administración.",
+  "resourceWaitGeneric": "Esperando recursos del servidor.",
+  "resourceWaitUnrecognized": "Esperando recursos del servidor: {details}",
+  "resourceWaitMemoryLow": "Esperando recursos del servidor porque hay poca memoria libre.",
+  "resourceWaitMemoryPressure": "Esperando recursos del servidor porque la presión de recuperación de memoria es alta.",
+  "resourceWaitIoPressure": "Esperando recursos del servidor porque la presión de E/S de disco es alta.",
+  "resourceWaitMetricsUnavailable": "Esperando recursos del servidor porque la información de memoria no está disponible.",
+  "resourceWaitMemory": "Memoria disponible: {available} MiB. Necesaria para empezar: {required} MiB.",
+  "resourceWaitMemoryUnknown": "Memoria disponible: desconocida. Necesaria para empezar: {required} MiB.",
+  "resourceWaitStartsAutomatically": "El trabajo empezará automáticamente cuando haya recursos disponibles. Puedes cancelarlo si ya no lo necesitas.",
+  "resourceWaitLong": "El trabajo lleva mucho tiempo esperando, pero la espera por sí sola no hace que falle. Puedes cancelarlo si ya no lo necesitas."
 }

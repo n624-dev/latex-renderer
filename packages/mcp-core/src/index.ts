@@ -23,6 +23,7 @@ import {
   withSourceDownloadDestination,
   requestJobAction,
   uploadProjectSource,
+  maximumClientOperationTimeoutMs,
   withClientOperationDeadline,
   type ArtifactPaths,
 } from "@latex-renderer/client-core";
@@ -500,7 +501,10 @@ export function createMcpOperations(
 ): McpOperations {
   const roots = lazyAllowedRoots(options.allowedRoots);
   const allowedRoots = async () => (await roots()).map(({ canonical }) => canonical);
-  const { renderTimeoutMs } = options;
+  const renderTimeoutMs =
+    options.renderTimeoutMs === undefined
+      ? undefined
+      : validateRenderTimeout(options.renderTimeoutMs);
   const client =
     options.clientFactory ??
     (async () => {
@@ -1010,10 +1014,16 @@ export function assertValidMcpOutput(output: McpToolOutput): McpToolOutput {
 }
 
 export function validateRenderTimeout(value: number): number {
-  if (!Number.isSafeInteger(value) || value <= 0)
+  // The render timeout becomes the client operation deadline, which shares
+  // the Node timer limit.
+  if (
+    !Number.isSafeInteger(value) ||
+    value <= 0 ||
+    value > maximumClientOperationTimeoutMs
+  )
     throw new AppError(
       "INVALID_MCP_TIMEOUT",
-      "MCP render timeout must be a positive integer",
+      `MCP render timeout must be a positive integer of at most ${maximumClientOperationTimeoutMs} ms`,
       400,
     );
   return value;

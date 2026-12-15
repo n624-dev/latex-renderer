@@ -1,5 +1,9 @@
 import { setupDiagnosticCatalog } from "@latex-renderer/setup-core";
-import type { ClientCoreEvent } from "@latex-renderer/client-core";
+import {
+  describeHostResourceWait,
+  hostResourceWaitEnglish,
+  type ClientCoreEvent,
+} from "@latex-renderer/client-core";
 import {
   terminalDisplayLocale,
   type DisplayLocale,
@@ -109,6 +113,7 @@ const english = {
     "This installation does not contain the Admin CLI.",
   partialSuccessPdfAndPreviewsWere:
     "Partial success: PDF and previews were saved. SVG failed; use jobs retry-svg to retry SVG without recompiling the PDF.",
+  ...hostResourceWaitEnglish,
 } as const;
 type Message = keyof typeof english;
 type Catalog = Readonly<Record<Message, string>>;
@@ -224,6 +229,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "このインストールには管理CLIが含まれていません。",
     partialSuccessPdfAndPreviewsWere:
       "一部成功：PDFとプレビューを保存しました。SVGは失敗しました。jobs retry-svg でPDFを再コンパイルせずにSVGを再試行できます。",
+    resourceWaitGeneric: "サーバー資源の空きを待っています。",
+    resourceWaitUnrecognized: "サーバー資源の空きを待っています：{details}",
+    resourceWaitMemoryLow: "空きメモリが不足しているため、サーバー資源の空きを待っています。",
+    resourceWaitMemoryPressure: "メモリ回収の負荷が高いため、サーバー資源の空きを待っています。",
+    resourceWaitIoPressure: "ディスクI/Oの負荷が高いため、サーバー資源の空きを待っています。",
+    resourceWaitMetricsUnavailable: "メモリ情報を取得できないため、サーバー資源の空きを待っています。",
+    resourceWaitMemory: "利用可能メモリ：{available} MiB、開始条件：{required} MiB。",
+    resourceWaitMemoryUnknown: "利用可能メモリ：不明、開始条件：{required} MiB。",
+    resourceWaitStartsAutomatically: "条件が整うとJobは自動的に開始します。不要になった場合はキャンセルできます。",
+    resourceWaitLong: "長時間待機していますが、待機だけではJobを失敗にしません。不要になった場合はキャンセルできます。",
   }),
   "zh-CN": () => ({
     retryAnEntireJob: "使用原始输入和设置重新运行整个任务",
@@ -314,6 +329,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     thisInstallationDoesNotContainThe: "此安装不包含管理 CLI。",
     partialSuccessPdfAndPreviewsWere:
       "部分成功：已保存 PDF 和预览。SVG 失败；使用 jobs retry-svg 重试 SVG，无需重新编译 PDF。",
+    resourceWaitGeneric: "正在等待服务器资源。",
+    resourceWaitUnrecognized: "正在等待服务器资源：{details}",
+    resourceWaitMemoryLow: "可用内存不足，正在等待服务器资源。",
+    resourceWaitMemoryPressure: "内存回收压力较高，正在等待服务器资源。",
+    resourceWaitIoPressure: "磁盘 I/O 压力较高，正在等待服务器资源。",
+    resourceWaitMetricsUnavailable: "无法获取内存信息，正在等待服务器资源。",
+    resourceWaitMemory: "可用内存：{available} MiB，启动所需：{required} MiB。",
+    resourceWaitMemoryUnknown: "可用内存：未知，启动所需：{required} MiB。",
+    resourceWaitStartsAutomatically: "资源满足条件后，任务会自动开始。如果不再需要，可以取消。",
+    resourceWaitLong: "任务已等待较长时间，但仅等待不会导致任务失败。如果不再需要，可以取消。",
   }),
   ko: () => ({
     retryAnEntireJob: "원래 입력과 설정으로 작업 전체를 다시 실행",
@@ -417,6 +442,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "이 설치에는 관리자 CLI가 포함되어 있지 않습니다.",
     partialSuccessPdfAndPreviewsWere:
       "부분 성공: PDF와 미리보기를 저장했습니다. SVG는 실패했습니다. jobs retry-svg로 PDF를 다시 컴파일하지 않고 SVG만 재시도하세요.",
+    resourceWaitGeneric: "서버 자원을 기다리는 중입니다.",
+    resourceWaitUnrecognized: "서버 자원을 기다리는 중입니다: {details}",
+    resourceWaitMemoryLow: "사용 가능한 메모리가 부족하여 서버 자원을 기다리는 중입니다.",
+    resourceWaitMemoryPressure: "메모리 회수 부하가 높아 서버 자원을 기다리는 중입니다.",
+    resourceWaitIoPressure: "디스크 I/O 부하가 높아 서버 자원을 기다리는 중입니다.",
+    resourceWaitMetricsUnavailable: "메모리 정보를 가져올 수 없어 서버 자원을 기다리는 중입니다.",
+    resourceWaitMemory: "사용 가능한 메모리: {available} MiB. 시작 조건: {required} MiB.",
+    resourceWaitMemoryUnknown: "사용 가능한 메모리: 알 수 없음. 시작 조건: {required} MiB.",
+    resourceWaitStartsAutomatically: "자원이 확보되면 작업이 자동으로 시작됩니다. 더 이상 필요하지 않으면 취소할 수 있습니다.",
+    resourceWaitLong: "작업이 오래 기다리고 있지만 대기만으로 작업이 실패하지는 않습니다. 더 이상 필요하지 않으면 취소할 수 있습니다.",
   }),
   es: () => ({
     retryAnEntireJob: "volver a ejecutar todo el trabajo con la entrada y la configuración originales",
@@ -533,6 +568,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Esta instalación no incluye la CLI de administración.",
     partialSuccessPdfAndPreviewsWere:
       "Éxito parcial: se guardaron el PDF y las vistas previas. Falló SVG. Use jobs retry-svg para reintentarlo sin recompilar el PDF.",
+    resourceWaitGeneric: "Esperando recursos del servidor.",
+    resourceWaitUnrecognized: "Esperando recursos del servidor: {details}",
+    resourceWaitMemoryLow: "Esperando recursos del servidor porque hay poca memoria libre.",
+    resourceWaitMemoryPressure: "Esperando recursos del servidor porque la presión de recuperación de memoria es alta.",
+    resourceWaitIoPressure: "Esperando recursos del servidor porque la presión de E/S de disco es alta.",
+    resourceWaitMetricsUnavailable: "Esperando recursos del servidor porque la información de memoria no está disponible.",
+    resourceWaitMemory: "Memoria disponible: {available} MiB. Necesaria para empezar: {required} MiB.",
+    resourceWaitMemoryUnknown: "Memoria disponible: desconocida. Necesaria para empezar: {required} MiB.",
+    resourceWaitStartsAutomatically: "El trabajo empezará automáticamente cuando haya recursos disponibles. Puedes cancelarlo si ya no lo necesitas.",
+    resourceWaitLong: "El trabajo lleva mucho tiempo esperando, pero la espera por sí sola no hace que falle. Puedes cancelarlo si ya no lo necesitas.",
   }),
   pt: () => ({
     retryAnEntireJob: "executar novamente todo o trabalho com a entrada e as configurações originais",
@@ -648,6 +693,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Esta instalação não inclui a CLI de administração.",
     partialSuccessPdfAndPreviewsWere:
       "Sucesso parcial: o PDF e as prévias foram salvos. O SVG falhou. Use jobs retry-svg para tentar novamente sem recompilar o PDF.",
+    resourceWaitGeneric: "Aguardando recursos do servidor.",
+    resourceWaitUnrecognized: "Aguardando recursos do servidor: {details}",
+    resourceWaitMemoryLow: "Aguardando recursos do servidor porque há pouca memória livre.",
+    resourceWaitMemoryPressure: "Aguardando recursos do servidor porque a pressão de recuperação de memória está alta.",
+    resourceWaitIoPressure: "Aguardando recursos do servidor porque a pressão de E/S de disco está alta.",
+    resourceWaitMetricsUnavailable: "Aguardando recursos do servidor porque as informações de memória não estão disponíveis.",
+    resourceWaitMemory: "Memória disponível: {available} MiB. Necessária para iniciar: {required} MiB.",
+    resourceWaitMemoryUnknown: "Memória disponível: desconhecida. Necessária para iniciar: {required} MiB.",
+    resourceWaitStartsAutomatically: "O job começará automaticamente quando houver recursos disponíveis. Você pode cancelá-lo se não precisar mais dele.",
+    resourceWaitLong: "O job está aguardando há muito tempo, mas a espera por si só não o faz falhar. Você pode cancelá-lo se não precisar mais dele.",
   }),
   fr: () => ({
     retryAnEntireJob: "relancer toute la tâche avec les données et les paramètres d’origine",
@@ -765,6 +820,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cette installation ne contient pas la CLI d’administration.",
     partialSuccessPdfAndPreviewsWere:
       "Réussite partielle : PDF et aperçus enregistrés. Échec du SVG. Utilisez jobs retry-svg pour réessayer sans recompiler le PDF.",
+    resourceWaitGeneric: "En attente de ressources du serveur.",
+    resourceWaitUnrecognized: "En attente de ressources du serveur : {details}",
+    resourceWaitMemoryLow: "En attente de ressources du serveur, car la mémoire libre est insuffisante.",
+    resourceWaitMemoryPressure: "En attente de ressources du serveur, car la pression de récupération de la mémoire est élevée.",
+    resourceWaitIoPressure: "En attente de ressources du serveur, car la pression des E/S disque est élevée.",
+    resourceWaitMetricsUnavailable: "En attente de ressources du serveur, car les informations sur la mémoire ne sont pas disponibles.",
+    resourceWaitMemory: "Mémoire disponible : {available} Mio. Requise pour démarrer : {required} Mio.",
+    resourceWaitMemoryUnknown: "Mémoire disponible : inconnue. Requise pour démarrer : {required} Mio.",
+    resourceWaitStartsAutomatically: "La tâche démarrera automatiquement dès que les ressources seront disponibles. Vous pouvez l’annuler si vous n’en avez plus besoin.",
+    resourceWaitLong: "La tâche attend depuis longtemps, mais l’attente seule ne la fait pas échouer. Vous pouvez l’annuler si vous n’en avez plus besoin.",
   }),
   de: () => ({
     retryAnEntireJob: "den gesamten Auftrag mit ursprünglicher Eingabe und Konfiguration erneut ausführen",
@@ -881,6 +946,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Diese Installation enthält keine Admin-CLI.",
     partialSuccessPdfAndPreviewsWere:
       "Teilerfolg: PDF und Vorschauen gespeichert. SVG fehlgeschlagen. SVG mit jobs retry-svg erneut versuchen, ohne das PDF neu zu kompilieren.",
+    resourceWaitGeneric: "Warten auf Serverressourcen.",
+    resourceWaitUnrecognized: "Warten auf Serverressourcen: {details}",
+    resourceWaitMemoryLow: "Warten auf Serverressourcen, weil zu wenig freier Arbeitsspeicher vorhanden ist.",
+    resourceWaitMemoryPressure: "Warten auf Serverressourcen, weil die Last durch Speicherrückgewinnung hoch ist.",
+    resourceWaitIoPressure: "Warten auf Serverressourcen, weil die Datenträger-E/A-Last hoch ist.",
+    resourceWaitMetricsUnavailable: "Warten auf Serverressourcen, weil keine Informationen zum Arbeitsspeicher verfügbar sind.",
+    resourceWaitMemory: "Verfügbarer Arbeitsspeicher: {available} MiB. Zum Start erforderlich: {required} MiB.",
+    resourceWaitMemoryUnknown: "Verfügbarer Arbeitsspeicher: unbekannt. Zum Start erforderlich: {required} MiB.",
+    resourceWaitStartsAutomatically: "Der Job startet automatisch, sobald Ressourcen verfügbar sind. Sie können ihn abbrechen, wenn Sie ihn nicht mehr benötigen.",
+    resourceWaitLong: "Der Job wartet schon lange, aber das Warten allein lässt ihn nicht fehlschlagen. Sie können ihn abbrechen, wenn Sie ihn nicht mehr benötigen.",
   }),
   it: () => ({
     retryAnEntireJob: "rieseguire l’intero processo con l’input e le impostazioni originali",
@@ -995,6 +1070,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Questa installazione non include la CLI amministrativa.",
     partialSuccessPdfAndPreviewsWere:
       "Successo parziale: PDF e anteprime salvati. SVG non riuscito. Usare jobs retry-svg per riprovare senza ricompilare il PDF.",
+    resourceWaitGeneric: "In attesa di risorse del server.",
+    resourceWaitUnrecognized: "In attesa di risorse del server: {details}",
+    resourceWaitMemoryLow: "In attesa di risorse del server perché la memoria libera è insufficiente.",
+    resourceWaitMemoryPressure: "In attesa di risorse del server perché il carico di recupero della memoria è elevato.",
+    resourceWaitIoPressure: "In attesa di risorse del server perché il carico di I/O su disco è elevato.",
+    resourceWaitMetricsUnavailable: "In attesa di risorse del server perché le informazioni sulla memoria non sono disponibili.",
+    resourceWaitMemory: "Memoria disponibile: {available} MiB. Necessaria per l’avvio: {required} MiB.",
+    resourceWaitMemoryUnknown: "Memoria disponibile: sconosciuta. Necessaria per l’avvio: {required} MiB.",
+    resourceWaitStartsAutomatically: "Il job si avvierà automaticamente quando le risorse saranno disponibili. Puoi annullarlo se non ti serve più.",
+    resourceWaitLong: "Il job è in attesa da molto tempo, ma la sola attesa non lo fa fallire. Puoi annullarlo se non ti serve più.",
   }),
   ru: () => ({
     retryAnEntireJob: "повторить всё задание с исходными данными и настройками",
@@ -1112,6 +1197,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "В этой установке нет CLI администратора.",
     partialSuccessPdfAndPreviewsWere:
       "Частичный успех: PDF и предпросмотры сохранены. Сбой SVG. Повторите SVG через jobs retry-svg без перекомпиляции PDF.",
+    resourceWaitGeneric: "Ожидание ресурсов сервера.",
+    resourceWaitUnrecognized: "Ожидание ресурсов сервера: {details}",
+    resourceWaitMemoryLow: "Ожидание ресурсов сервера: недостаточно свободной памяти.",
+    resourceWaitMemoryPressure: "Ожидание ресурсов сервера: высокая нагрузка из-за освобождения памяти.",
+    resourceWaitIoPressure: "Ожидание ресурсов сервера: высокая нагрузка на дисковый ввод-вывод.",
+    resourceWaitMetricsUnavailable: "Ожидание ресурсов сервера: сведения о памяти недоступны.",
+    resourceWaitMemory: "Доступно памяти: {available} МиБ. Требуется для запуска: {required} МиБ.",
+    resourceWaitMemoryUnknown: "Доступно памяти: неизвестно. Требуется для запуска: {required} МиБ.",
+    resourceWaitStartsAutomatically: "Задание запустится автоматически, когда освободятся ресурсы. Если оно больше не нужно, его можно отменить.",
+    resourceWaitLong: "Задание ожидает уже долго, но само ожидание не приводит к его сбою. Если оно больше не нужно, его можно отменить.",
   }),
   tr: () => ({
     retryAnEntireJob: "işin tamamını özgün girdi ve ayarlarla yeniden çalıştır",
@@ -1223,6 +1318,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Bu kurulum yönetici CLI’sini içermiyor.",
     partialSuccessPdfAndPreviewsWere:
       "Kısmi başarı: PDF ve önizlemeler kaydedildi. SVG başarısız oldu. PDF’yi yeniden derlemeden SVG’yi yeniden denemek için jobs retry-svg kullanın.",
+    resourceWaitGeneric: "Sunucu kaynakları bekleniyor.",
+    resourceWaitUnrecognized: "Sunucu kaynakları bekleniyor: {details}",
+    resourceWaitMemoryLow: "Boş bellek yetersiz olduğu için sunucu kaynakları bekleniyor.",
+    resourceWaitMemoryPressure: "Bellek geri kazanım yükü yüksek olduğu için sunucu kaynakları bekleniyor.",
+    resourceWaitIoPressure: "Disk G/Ç yükü yüksek olduğu için sunucu kaynakları bekleniyor.",
+    resourceWaitMetricsUnavailable: "Bellek bilgisi alınamadığı için sunucu kaynakları bekleniyor.",
+    resourceWaitMemory: "Kullanılabilir bellek: {available} MiB. Başlamak için gereken: {required} MiB.",
+    resourceWaitMemoryUnknown: "Kullanılabilir bellek: bilinmiyor. Başlamak için gereken: {required} MiB.",
+    resourceWaitStartsAutomatically: "Kaynaklar uygun olduğunda iş otomatik olarak başlar. Artık gerekmiyorsa iptal edebilirsiniz.",
+    resourceWaitLong: "İş uzun süredir bekliyor, ancak yalnızca beklemek işin başarısız olmasına yol açmaz. Artık gerekmiyorsa iptal edebilirsiniz.",
   }),
   pl: () => ({
     retryAnEntireJob: "ponów całe zadanie z pierwotnymi danymi wejściowymi i ustawieniami",
@@ -1337,6 +1442,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Ta instalacja nie zawiera administracyjnego CLI.",
     partialSuccessPdfAndPreviewsWere:
       "Częściowy sukces: zapisano PDF i podglądy. SVG nie powiodło się. Użyj jobs retry-svg, aby ponowić SVG bez rekompilacji PDF.",
+    resourceWaitGeneric: "Oczekiwanie na zasoby serwera.",
+    resourceWaitUnrecognized: "Oczekiwanie na zasoby serwera: {details}",
+    resourceWaitMemoryLow: "Oczekiwanie na zasoby serwera, ponieważ brakuje wolnej pamięci.",
+    resourceWaitMemoryPressure: "Oczekiwanie na zasoby serwera z powodu wysokiego obciążenia odzyskiwaniem pamięci.",
+    resourceWaitIoPressure: "Oczekiwanie na zasoby serwera z powodu wysokiego obciążenia operacjami we/wy dysku.",
+    resourceWaitMetricsUnavailable: "Oczekiwanie na zasoby serwera, ponieważ informacje o pamięci są niedostępne.",
+    resourceWaitMemory: "Dostępna pamięć: {available} MiB. Wymagane do uruchomienia: {required} MiB.",
+    resourceWaitMemoryUnknown: "Dostępna pamięć: nieznana. Wymagane do uruchomienia: {required} MiB.",
+    resourceWaitStartsAutomatically: "Zadanie uruchomi się automatycznie, gdy zasoby będą dostępne. Możesz je anulować, jeśli nie jest już potrzebne.",
+    resourceWaitLong: "Zadanie czeka już długo, ale samo oczekiwanie nie powoduje jego niepowodzenia. Możesz je anulować, jeśli nie jest już potrzebne.",
   }),
   cs: () => ({
     retryAnEntireJob: "spustit celou úlohu znovu s původním vstupem a nastavením",
@@ -1449,6 +1564,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Tato instalace neobsahuje správcovské CLI.",
     partialSuccessPdfAndPreviewsWere:
       "Částečný úspěch: PDF a náhledy jsou uloženy. SVG selhalo. Pomocí jobs retry-svg zopakujte SVG bez opětovné kompilace PDF.",
+    resourceWaitGeneric: "Čeká se na prostředky serveru.",
+    resourceWaitUnrecognized: "Čeká se na prostředky serveru: {details}",
+    resourceWaitMemoryLow: "Čeká se na prostředky serveru, protože je málo volné paměti.",
+    resourceWaitMemoryPressure: "Čeká se na prostředky serveru, protože je vysoká zátěž uvolňováním paměti.",
+    resourceWaitIoPressure: "Čeká se na prostředky serveru, protože je vysoká zátěž diskových V/V operací.",
+    resourceWaitMetricsUnavailable: "Čeká se na prostředky serveru, protože informace o paměti nejsou k dispozici.",
+    resourceWaitMemory: "Dostupná paměť: {available} MiB. Potřeba ke spuštění: {required} MiB.",
+    resourceWaitMemoryUnknown: "Dostupná paměť: neznámá. Potřeba ke spuštění: {required} MiB.",
+    resourceWaitStartsAutomatically: "Úloha se spustí automaticky, jakmile budou prostředky k dispozici. Pokud ji už nepotřebujete, můžete ji zrušit.",
+    resourceWaitLong: "Úloha čeká už dlouho, ale samotné čekání nezpůsobí její selhání. Pokud ji už nepotřebujete, můžete ji zrušit.",
   }),
   nl: () => ({
     retryAnEntireJob: "de volledige taak opnieuw uitvoeren met de oorspronkelijke invoer en instellingen",
@@ -1563,6 +1688,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Deze installatie bevat geen beheer-CLI.",
     partialSuccessPdfAndPreviewsWere:
       "Gedeeltelijk geslaagd: PDF en voorbeelden zijn opgeslagen. SVG is mislukt. Probeer SVG opnieuw met jobs retry-svg zonder de PDF opnieuw te compileren.",
+    resourceWaitGeneric: "Wachten op serverbronnen.",
+    resourceWaitUnrecognized: "Wachten op serverbronnen: {details}",
+    resourceWaitMemoryLow: "Wachten op serverbronnen omdat er te weinig vrij geheugen is.",
+    resourceWaitMemoryPressure: "Wachten op serverbronnen omdat de belasting door geheugenterugwinning hoog is.",
+    resourceWaitIoPressure: "Wachten op serverbronnen omdat de schijf-I/O-belasting hoog is.",
+    resourceWaitMetricsUnavailable: "Wachten op serverbronnen omdat er geen geheugeninformatie beschikbaar is.",
+    resourceWaitMemory: "Beschikbaar geheugen: {available} MiB. Nodig om te starten: {required} MiB.",
+    resourceWaitMemoryUnknown: "Beschikbaar geheugen: onbekend. Nodig om te starten: {required} MiB.",
+    resourceWaitStartsAutomatically: "De taak start automatisch zodra er bronnen beschikbaar zijn. Je kunt de taak annuleren als je die niet meer nodig hebt.",
+    resourceWaitLong: "De taak wacht al lang, maar alleen wachten laat de taak niet mislukken. Je kunt de taak annuleren als je die niet meer nodig hebt.",
   }),
   sv: () => ({
     retryAnEntireJob: "kör om hela jobbet med ursprungliga indata och inställningar",
@@ -1678,6 +1813,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Installationen innehåller inget administratörs-CLI.",
     partialSuccessPdfAndPreviewsWere:
       "Delvis lyckat: PDF och förhandsvisningar sparades. SVG misslyckades. Försök igen med jobs retry-svg utan att kompilera om PDF-filen.",
+    resourceWaitGeneric: "Väntar på serverresurser.",
+    resourceWaitUnrecognized: "Väntar på serverresurser: {details}",
+    resourceWaitMemoryLow: "Väntar på serverresurser eftersom det finns för lite ledigt minne.",
+    resourceWaitMemoryPressure: "Väntar på serverresurser eftersom belastningen från minnesåtervinning är hög.",
+    resourceWaitIoPressure: "Väntar på serverresurser eftersom diskens I/O-belastning är hög.",
+    resourceWaitMetricsUnavailable: "Väntar på serverresurser eftersom minnesinformation inte är tillgänglig.",
+    resourceWaitMemory: "Tillgängligt minne: {available} MiB. Krävs för att starta: {required} MiB.",
+    resourceWaitMemoryUnknown: "Tillgängligt minne: okänt. Krävs för att starta: {required} MiB.",
+    resourceWaitStartsAutomatically: "Jobbet startar automatiskt när resurser blir tillgängliga. Du kan avbryta det om det inte längre behövs.",
+    resourceWaitLong: "Jobbet har väntat länge, men väntan i sig gör inte att det misslyckas. Du kan avbryta det om det inte längre behövs.",
   }),
   no: () => ({
     retryAnEntireJob: "kjør hele jobben på nytt med opprinnelige inndata og innstillinger",
@@ -1794,6 +1939,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Denne installasjonen inneholder ikke administrasjons-CLI-et.",
     partialSuccessPdfAndPreviewsWere:
       "Delvis vellykket: PDF og forhåndsvisninger ble lagret. SVG mislyktes. Prøv SVG på nytt med jobs retry-svg uten å kompilere PDF-en på nytt.",
+    resourceWaitGeneric: "Venter på serverressurser.",
+    resourceWaitUnrecognized: "Venter på serverressurser: {details}",
+    resourceWaitMemoryLow: "Venter på serverressurser fordi det er for lite ledig minne.",
+    resourceWaitMemoryPressure: "Venter på serverressurser fordi belastningen fra minnegjenvinning er høy.",
+    resourceWaitIoPressure: "Venter på serverressurser fordi I/O-belastningen på disken er høy.",
+    resourceWaitMetricsUnavailable: "Venter på serverressurser fordi minneinformasjon ikke er tilgjengelig.",
+    resourceWaitMemory: "Tilgjengelig minne: {available} MiB. Kreves for å starte: {required} MiB.",
+    resourceWaitMemoryUnknown: "Tilgjengelig minne: ukjent. Kreves for å starte: {required} MiB.",
+    resourceWaitStartsAutomatically: "Jobben starter automatisk når ressursene er tilgjengelige. Du kan avbryte den hvis du ikke lenger trenger den.",
+    resourceWaitLong: "Jobben har ventet lenge, men venting alene får den ikke til å mislykkes. Du kan avbryte den hvis du ikke lenger trenger den.",
   }),
   da: () => ({
     retryAnEntireJob: "kør hele jobbet igen med de oprindelige input og indstillinger",
@@ -1908,6 +2063,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Denne installation indeholder ikke administrations-CLI’en.",
     partialSuccessPdfAndPreviewsWere:
       "Delvist gennemført: PDF og forhåndsvisninger er gemt. SVG mislykkedes. Prøv SVG igen med jobs retry-svg uden at kompilere PDF’en igen.",
+    resourceWaitGeneric: "Venter på serverressourcer.",
+    resourceWaitUnrecognized: "Venter på serverressourcer: {details}",
+    resourceWaitMemoryLow: "Venter på serverressourcer, fordi der er for lidt ledig hukommelse.",
+    resourceWaitMemoryPressure: "Venter på serverressourcer, fordi belastningen fra genindvinding af hukommelse er høj.",
+    resourceWaitIoPressure: "Venter på serverressourcer, fordi diskens I/O-belastning er høj.",
+    resourceWaitMetricsUnavailable: "Venter på serverressourcer, fordi oplysninger om hukommelsen ikke er tilgængelige.",
+    resourceWaitMemory: "Tilgængelig hukommelse: {available} MiB. Krævet for at starte: {required} MiB.",
+    resourceWaitMemoryUnknown: "Tilgængelig hukommelse: ukendt. Krævet for at starte: {required} MiB.",
+    resourceWaitStartsAutomatically: "Jobbet starter automatisk, når der er ressourcer til rådighed. Du kan annullere det, hvis du ikke længere har brug for det.",
+    resourceWaitLong: "Jobbet har ventet længe, men ventetiden alene får det ikke til at mislykkes. Du kan annullere det, hvis du ikke længere har brug for det.",
   }),
   fi: () => ({
     retryAnEntireJob: "suorita koko työ uudelleen alkuperäisillä syötteillä ja asetuksilla",
@@ -2024,6 +2189,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Tämä asennus ei sisällä ylläpidon komentorivityökalua.",
     partialSuccessPdfAndPreviewsWere:
       "Onnistui osittain: PDF ja esikatselut tallennettiin. SVG epäonnistui. Yritä SVG:tä uudelleen komennolla jobs retry-svg kääntämättä PDF:ää uudelleen.",
+    resourceWaitGeneric: "Odotetaan palvelimen resursseja.",
+    resourceWaitUnrecognized: "Odotetaan palvelimen resursseja: {details}",
+    resourceWaitMemoryLow: "Odotetaan palvelimen resursseja, koska vapaata muistia on liian vähän.",
+    resourceWaitMemoryPressure: "Odotetaan palvelimen resursseja, koska muistin takaisinkeräyksen kuormitus on suuri.",
+    resourceWaitIoPressure: "Odotetaan palvelimen resursseja, koska levyn I/O-kuormitus on suuri.",
+    resourceWaitMetricsUnavailable: "Odotetaan palvelimen resursseja, koska muistitietoja ei ole saatavilla.",
+    resourceWaitMemory: "Käytettävissä oleva muisti: {available} MiB. Aloittamiseen tarvitaan: {required} MiB.",
+    resourceWaitMemoryUnknown: "Käytettävissä oleva muisti: tuntematon. Aloittamiseen tarvitaan: {required} MiB.",
+    resourceWaitStartsAutomatically: "Työ alkaa automaattisesti, kun resursseja on saatavilla. Voit peruuttaa sen, jos et enää tarvitse sitä.",
+    resourceWaitLong: "Työ on odottanut pitkään, mutta pelkkä odottaminen ei saa sitä epäonnistumaan. Voit peruuttaa sen, jos et enää tarvitse sitä.",
   }),
 };
 const catalog = select[locale]?.() ?? english;
@@ -2048,6 +2223,11 @@ const jobStatusMessages: Readonly<Record<JobStatus, Message>> = {
 
 export function humanJobStatus(status: JobStatus): string {
   return catalog[jobStatusMessages[status]];
+}
+
+/** Localizes the host resource wait record of a queued Job. */
+export function humanResourceWait(message: string): string {
+  return describeHostResourceWait(message, (key) => catalog[key], locale);
 }
 
 export function humanText(
