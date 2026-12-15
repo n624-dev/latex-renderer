@@ -2,6 +2,24 @@ import type { PdfSyncQuery } from "@latex-renderer/contracts";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+// Finds the first SyncTeX input record whose canonical Source path equals the
+// requested relative path and prints that record's original spelling. The
+// canonical form matches canonicalSyncInputPath below.
+export const syncInputLookupProgram = String.raw`
+/^Input:[0-9]+:/ {
+  sub(/^Input:[0-9]+:/, "");
+  candidate = $0;
+  if (substr(candidate, 1, 12) == "/work/input/") {
+    candidate = substr(candidate, 13);
+    sub(/^\/+/, "", candidate);
+  }
+  while (candidate ~ /^\.\/+/) sub(/^\.\/+/, "", candidate);
+  if (candidate == path) {
+    print; exit;
+  }
+}
+`;
+
 export const syncProgram = String.raw`
 umask 0007
 export LC_ALL=C.UTF-8
@@ -13,14 +31,7 @@ case "$1" in
     # relative path in the map, so a similarly named file cannot stand in.
     recorded=$(timeout -k 1 4 gzip -cd /work/pdf/result.synctex.gz |
       head -c 4194304 |
-      awk -v path="$3" '
-        /^Input:[0-9]+:/ {
-          sub(/^Input:[0-9]+:/, "");
-          if ($0==path || $0=="./" path || $0=="/work/input/" path) {
-            print; exit;
-          }
-        }
-      ')
+      awk -v path="$3" '${syncInputLookupProgram}')
     if [ -n "$recorded" ]; then
       timeout -k 2 10 synctex view -i "$2:0:$recorded" -o /work/pdf/result.pdf
     fi
@@ -69,7 +80,9 @@ export function parseSyncResult(
         .find((line) => line.startsWith(key + ":"))
         ?.slice(key.length + 1);
     if (query.direction === "pdf_to_source") {
-      const path = value("Input")?.replace(/^(?:\/work\/input\/|\.\/)/, "");
+      const input = value("Input");
+      const path =
+        input === undefined ? undefined : canonicalSyncInputPath(input);
       const line = numeric(value("Line"));
       const column = numeric(value("Column"));
       if (
@@ -117,6 +130,19 @@ export function parseSyncResult(
     locations: locations.slice(0, 16),
     truncated: seen.size > 16,
   };
+}
+
+/**
+ * Removes the equivalent leading spellings SyncTeX can record for a Source
+ * file: one absolute `/work/input/` root, then any `./` segments. Other
+ * segments are kept unchanged, so callers still need an exact allowed-path
+ * match and a `..` or absolute remainder never names a Source file.
+ */
+export function canonicalSyncInputPath(input: string): string {
+  let path = input;
+  if (path.startsWith("/work/input/"))
+    path = path.slice("/work/input/".length).replace(/^\/+/, "");
+  return path.replace(/^(?:\.\/+)+/, "");
 }
 
 function numeric(value: string | undefined): number {

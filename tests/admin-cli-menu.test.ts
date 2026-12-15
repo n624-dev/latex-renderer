@@ -287,3 +287,168 @@ it.each(["=value", "-value", "--", "--json"])(
     expect(program.opts()).toEqual({});
   },
 );
+
+it("runs backup retention status, preview and confirmed limits from the menu", async () => {
+  const backup = program.commands.find((command) => command.name() === "backup");
+  const retention = backup?.commands.find(
+    (command) => command.name() === "retention",
+  );
+  const set = retention?.commands.find((command) => command.name() === "set");
+  if (!backup || !retention || !set)
+    throw new Error("Missing backup retention commands");
+  const openBackup = String(program.commands.indexOf(backup) + 1);
+  const openRetention = String(backup.commands.indexOf(retention) + 1);
+  const runRetention = String(retention.commands.length + 1);
+  const origin = "https://menu.example.test";
+  const fetch = vi.fn<typeof globalThis.fetch>(() =>
+    Promise.resolve(Response.json({ fixture: true })),
+  );
+  vi.stubEnv("LATEX_RENDER_BASE_URL", origin);
+  vi.stubEnv("LATEX_RENDER_TRUSTED_ADMIN_ORIGINS", origin);
+  vi.stubEnv("LATEX_RENDER_ADMIN_API_KEY", "fixture-key");
+  vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
+  vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
+  vi.stubGlobal("fetch", fetch);
+  const stdout = vi
+    .spyOn(process.stdout, "write")
+    .mockImplementation(() => true);
+  const runMenu = async (answers: string[], japanese = false) => {
+    const io = terminal(answers);
+    const invocation = await chooseAdminInvocation(program, io, japanese);
+    if (invocation === undefined)
+      throw new Error("Expected a selected operation");
+    fetch.mockClear();
+    await program.parseAsync(invocation.args, { from: "user" });
+    const [url, init] = fetch.mock.calls[0] ?? [];
+    return {
+      io,
+      args: invocation.args,
+      request: {
+        method: init?.method,
+        url:
+          url instanceof Request
+            ? url.url
+            : url instanceof URL
+              ? url.href
+              : url,
+        body:
+          typeof init?.body === "string"
+            ? (JSON.parse(init.body) as unknown)
+            : undefined,
+      },
+    };
+  };
+  try {
+    const status = await runMenu([openBackup, openRetention, runRetention, "n", "y"]);
+    expect(status.io.write).toHaveBeenCalledWith(
+      `  ${runRetention}. Run this command  ${retention.description()}\n`,
+    );
+    expect(status.args).toEqual(["backup", "retention"]);
+    expect(status.request).toMatchObject({
+      method: "GET",
+      url: `${origin}/admin/api/v1/backups/retention`,
+    });
+
+    const preview = await runMenu(
+      [openBackup, openRetention, runRetention, "y", "7", "2", "0", "y"],
+      true,
+    );
+    expect(preview.io.write).toHaveBeenCalledWith(
+      `  ${runRetention}. このコマンドを実行  ${retention.description()}\n`,
+    );
+    expect(preview.args).toEqual([
+      "backup",
+      "retention",
+      "--max-age-days=7",
+      "--max-generations=2",
+      "--max-total-bytes=0",
+    ]);
+    expect(preview.request).toMatchObject({
+      method: "GET",
+      url: `${origin}/admin/api/v1/backups/retention?maxAgeDays=7&maxGenerations=2&maxTotalBytes=0`,
+    });
+
+    const previewToken = "a".repeat(64);
+    const confirmed = await runMenu([
+      openBackup,
+      openRetention,
+      String(retention.commands.indexOf(set) + 1),
+      "y",
+      "7",
+      "2",
+      "0",
+      "weekly cleanup",
+      previewToken,
+      "y",
+    ]);
+    expect(confirmed.io.ask).toHaveBeenCalledWith(
+      expect.stringMatching(/^--max-age-days <days> .*\(optional\): $/),
+    );
+    expect(confirmed.args).toEqual([
+      "backup",
+      "retention",
+      "--max-age-days=7",
+      "--max-generations=2",
+      "--max-total-bytes=0",
+      "set",
+      "--reason=weekly cleanup",
+      `--preview-token=${previewToken}`,
+      "--yes",
+    ]);
+    expect(confirmed.request).toEqual({
+      method: "POST",
+      url: `${origin}/admin/api/v1/backups/retention`,
+      body: {
+        maxAgeDays: 7,
+        maxGenerations: 2,
+        maxTotalBytes: 0,
+        reason: "weekly cleanup",
+        previewToken,
+      },
+    });
+  } finally {
+    stdout.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+it("places parent options after their command and keeps leaf-only menus unchanged", async () => {
+  const program = new Command();
+  const groupRun = vi.fn();
+  const leafRun = vi.fn();
+  const group = program
+    .command("group")
+    .description("Show the group")
+    .option("--limit <count>")
+    .action(groupRun);
+  group.command("leaf").argument("<name>").requiredOption("--yes").action(leafRun);
+  const plain = new Command();
+  plain.command("group").command("leaf").action(leafRun);
+
+  const io = terminal(["1", "1", "--name", "y", "5", "y"]);
+  const invocation = await chooseAdminInvocation(program, io, false);
+  expect(io.write).toHaveBeenCalledWith("  2. Run this command  Show the group\n");
+  expect(invocation?.args).toEqual([
+    "group",
+    "--limit=5",
+    "leaf",
+    "--yes",
+    "--",
+    "--name",
+  ]);
+  if (invocation === undefined)
+    throw new Error("Expected a selected operation");
+  await program.parseAsync(invocation.args, { from: "user" });
+  expect(leafRun).toHaveBeenCalledWith("--name", { yes: true }, expect.anything());
+  expect(groupRun).not.toHaveBeenCalled();
+  expect(group.opts()).toEqual({ limit: "5" });
+
+  const plainIo = terminal(["1", "2", "1", "y"]);
+  expect(await chooseAdminInvocation(plain, plainIo, false)).toEqual({
+    args: ["group", "leaf"],
+  });
+  expect(plainIo.write).not.toHaveBeenCalledWith(
+    expect.stringContaining("Run this command"),
+  );
+});

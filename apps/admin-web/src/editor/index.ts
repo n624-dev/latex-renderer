@@ -734,12 +734,18 @@ export async function installEditor(
     if (panel === "preview") showPendingPreview();
   }
 
-  function showPendingPreview() {
-    if (
-      lastSuccess &&
+  // lastSuccess is the newest successful compilation; shownPreview is what
+  // finished displaying. A newer observation can interrupt that display.
+  function successPending(): boolean {
+    return (
+      lastSuccess !== undefined &&
       (shownPreview?.jobId !== lastSuccess.ticket.jobId ||
         shownPreview.format !== previewMode.value)
-    )
+    );
+  }
+
+  function showPendingPreview() {
+    if (lastSuccess && successPending())
       void showResult(lastSuccess, AbortSignal.timeout(previewLoadTimeoutMs));
   }
 
@@ -749,18 +755,22 @@ export async function installEditor(
         signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
       });
       if (
-        signal.aborted ||
-        !successful ||
-        successful.version <= (lastSuccess?.ticket.version ?? 0)
+        !signal.aborted &&
+        successful &&
+        successful.version > (lastSuccess?.ticket.version ?? 0)
       )
-        return;
-      lastSuccess = {
-        ticket: successful,
-        pageCount: successful.pageCount ?? 1,
-      };
-      await showResult(lastSuccess, signal);
+        lastSuccess = {
+          ticket: successful,
+          pageCount: successful.pageCount ?? 1,
+        };
     } catch {
-      // A terminal Job needs no further polling. Leave the displayed PDF in place.
+      // Keep the known successful result. A terminal Job needs no more polling.
+    }
+    try {
+      if (!signal.aborted && lastSuccess && successPending())
+        await showResult(lastSuccess, signal);
+    } catch {
+      // Leave the displayed PDF in place.
     }
   }
 

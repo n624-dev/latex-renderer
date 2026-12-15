@@ -8,8 +8,13 @@ import { DispatchFailure } from "./renderer-dispatch.js";
 
 export const maxPublicReferenceLength = 4096;
 const encodedReference = /^lrref_[A-Za-z0-9_-]+$/;
+// Entity names alone (`job`, `source`, ...) name nested objects or literal
+// values such as a navigation item's `source`; only suffixed names hold IDs.
 const idProperty =
-  /^(?:(?:job|source|revision|project|upload|probe|inspection|artifact|projectRevision|baseRevision|parentRevision|adoptedRevision|expectedRevision|latestRevision|draftOriginRevision|originRevision|originalSource|previousJob|retryOf|sourceRef)(?:Ids?|Ref)?|id|(?:next)?cursor)$/i;
+  /^(?:(?:job|source|revision|project|upload|probe|inspection|artifact|projectRevision|baseRevision|parentRevision|adoptedRevision|expectedRevision|latestRevision|draftOriginRevision|originRevision|originalSource|previousJob|retryOf|sourceRef)(?:Ids?|Ref)|retryOf|sourceRef|id|(?:next)?cursor)$/i;
+// Records whose keys are names chosen by the Renderer and whose values are
+// all continuation cursors.
+const cursorMapProperty = /^nextCursors$/;
 const resourceProperty = /resourceUri$/i;
 const localId =
   /^(?:job|project|revision|source|pdfupload|probe|inspection|artifact)_[a-f0-9]{32}$/;
@@ -211,7 +216,13 @@ function mapRecord(
     Array.isArray(item)
       ? item.map((value) => visit(key, value))
       : isRecord(item)
-        ? mapRecord(item, map)
+        ? cursorMapProperty.test(key)
+          ? Object.fromEntries(
+              Object.entries(item)
+                .map(([name, cursor]) => [name, map("cursor", cursor)] as const)
+                .filter(([, cursor]) => typeof cursor === "string"),
+            )
+          : mapRecord(item, map)
         : map(key, item);
   return Object.fromEntries(
     Object.entries(value)

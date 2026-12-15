@@ -1842,6 +1842,133 @@ describe("public gateway wire", () => {
     }
   });
 
+  it("relays every quality report page with usable cursors and literal navigation sources", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, direct, database, renders, userId } = fixture;
+    const timestamp = new Date().toISOString();
+    const { id } = await renders.createRender(
+      { userId, scopes: ["mcp:render"] },
+      { inlineSource: "Quality report fixture" },
+    );
+    database.raw
+      .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+      .run(timestamp, id);
+    database.artifacts.insert({
+      id: `artifact_${id.slice(4)}`,
+      job_id: id,
+      type: "pdf",
+      relative_path: "result.pdf",
+      size: pdf.length,
+      sha256: target.sha256,
+      created_at: timestamp,
+    });
+    const resolved = { status: "resolved", page: 2 } as const;
+    const pages = {
+      "page-info": [
+        { status: "observed", text: "Pages: 2\n", truncated: true },
+        { status: "observed", text: "Page 2 size: 420 x 595\n", truncated: false },
+      ],
+      "internal-destinations": [
+        {
+          status: "observed",
+          text: null,
+          truncated: true,
+          items: [{ source: "outline", outline: 1, destination: resolved }],
+        },
+        {
+          status: "observed",
+          text: null,
+          truncated: true,
+          items: [
+            { source: "link", page: 1, annotation: 1, destination: resolved },
+          ],
+        },
+        {
+          status: "observed",
+          text: null,
+          truncated: false,
+          items: [
+            { source: "named_destination", name: "source", destination: resolved },
+          ],
+        },
+      ],
+    };
+    const request = { jobId: gateway.seal(id), pdfSha256: target.sha256 };
+    expect(
+      (await gateway.call("request_render_quality_report", request)).result
+        .structuredContent.result,
+    ).toMatchObject({ state: "queued" });
+    const claim = database.pdfInspections.claim("worker", timestamp);
+    if (!claim) throw new Error("Inspection not queued");
+    expect(
+      database.pdfInspections.finish(claim.id, "worker", {
+        json: JSON.stringify({
+          version: claim.inspector_version,
+          runtimeImage: "sha256:" + "a".repeat(64),
+          checks: Object.fromEntries(
+            Object.entries(pages).map(([name, [first]]) => [name, first]),
+          ),
+          continuations: Object.fromEntries(
+            Object.entries(pages).map(([name, [, ...rest]]) => [name, rest]),
+          ),
+          visual: "not_checked",
+          sourceComparison: "not_checked",
+        }),
+      }),
+    ).toBe(true);
+
+    type Report = {
+      checks: Record<string, { items?: unknown[]; truncated: boolean }>;
+      nextCursors?: Record<string, unknown>;
+    };
+    const report = async (cursor?: string) => {
+      const reply = await gateway.call("get_render_quality_report", {
+        ...request,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      expect(reply.result.isError, JSON.stringify(reply)).toBeFalsy();
+      return reply.result.structuredContent.result?.report as Report;
+    };
+    const first = await report();
+    expect(Object.keys(first.nextCursors ?? {}).sort()).toEqual(
+      Object.keys(pages).sort(),
+    );
+    const directFirst = (
+      await direct("get_render_quality_report", {
+        jobId: id,
+        pdfSha256: target.sha256,
+      })
+    ).result.structuredContent.result?.report as Report;
+    const relayedPages: Record<string, unknown[]> = {};
+    for (const [name, parts] of Object.entries(pages)) {
+      const relayed = [first.checks[name]];
+      relayedPages[name] = relayed;
+      let current = first;
+      for (;;) {
+        const cursor = current.nextCursors?.[name];
+        if (cursor === undefined) break;
+        // Cursors stay sealed to this connection, never the Renderer's value.
+        expect(cursor).toMatch(/^lrref_/);
+        expect(cursor).not.toBe(directFirst.nextCursors?.[name]);
+        expect(await gateway.call("get_render_quality_report", { ...request, cursor }, true))
+          .toMatchObject({
+            result: { structuredContent: { error: { code: "invalid_reference" } } },
+          });
+        current = await report(cursor as string);
+        expect(Object.keys(current.checks)).toEqual([name]);
+        relayed.push(current.checks[name]);
+      }
+      expect(relayed).toEqual(parts);
+    }
+    const sources = (relayedPages["internal-destinations"] ?? []).flatMap(
+      (part) =>
+        (part as { items: { source: unknown }[] }).items.map(
+          ({ source }) => source,
+        ),
+    );
+    expect(sources).toEqual(["outline", "link", "named_destination"]);
+  });
+
   it("rejects get_profile arguments that its published schema forbids", async () => {
     const store = new SqliteConnectionStore(":memory:");
     try {
