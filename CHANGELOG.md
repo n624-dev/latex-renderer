@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Keep the legacy update E2E within GitHub's unauthenticated rate limit: before the historical Updater applies v1.3.4, wait for the runner's REST budget to reset when it cannot cover one apply, and retry that apply once only when its release lookup was refused and `/rate_limit` confirms the budget is spent, within a 65-minute bound.
+- Keep the legacy update E2E within GitHub's unauthenticated rate limit: before the historical Updater applies v1.3.4, wait for the runner's REST budget to reset when it is below the threshold one apply needs, and retry that apply once only when its release lookup was refused and `/rate_limit` confirms the budget is below the threshold, within a 65-minute bound. A briefly held host mutation lock now repeats only the apply request, for up to 60 seconds.
 
 ## 1.7.8-rc.1 - 2026-12-15
 

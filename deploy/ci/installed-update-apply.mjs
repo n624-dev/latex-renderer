@@ -199,8 +199,11 @@ export async function installedController({
             try {
               const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
               if (response.statusCode !== status)
-                throw new Error(
-                  `Controller ${path} returned HTTP ${response.statusCode}: ${value.error?.message ?? "unexpected response"}`,
+                throw Object.assign(
+                  new Error(
+                    `Controller ${path} returned HTTP ${response.statusCode}: ${value.error?.message ?? "unexpected response"}`,
+                  ),
+                  { status: response.statusCode, code: value.error?.code },
                 );
               resolve(value);
             } catch (error) {
@@ -239,7 +242,14 @@ export async function waitForInstalledController(call) {
 // unauthenticated REST budget. Per apply its controller reads the release, the
 // tag ref and the attestations (3), then its privileged helper reads the same
 // three again (3). v1.3.4 is a lightweight tag, so no annotated tag reads
-// follow. The margin covers the GitHub CLI and other traffic from the same IP.
+// follow. Both run `gh attestation verify --bundle` (GitHub CLI 2.98.0 or
+// newer at /usr/local/bin/gh) with an empty configuration and no token. With
+// --bundle on github.com, gh reads the attestations from the file and calls
+// the REST API only for a tenancy trust domain; its trust roots come from
+// tuf-repo.github.com and the Sigstore TUF CDN, outside the REST budget. Its
+// update notifier needs a terminal, and both run it with piped output. The
+// margin of two covers other traffic from the same runner IP between the
+// budget read and the last of the six reads.
 export const legacyApplyGitHubCalls = 6;
 export const legacyRateLimitThreshold = legacyApplyGitHubCalls + 2;
 const rateLimitedLookup = /^GitHub release lookup failed: HTTP (?:403|429)$/;
@@ -269,6 +279,10 @@ export function githubRateLimitGate({
         signal: globalThis.AbortSignal.timeout(30_000),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      // GitHub's reset is an epoch second on its own clock. Its Date header
+      // gives the offset of the local clock, at one-second resolution.
+      const serverDate = Date.parse(response.headers.get("date") ?? "");
+      const skewMs = Number.isFinite(serverDate) ? serverDate - now() : 0;
       const core = (await response.json())?.resources?.core;
       if (
         !Number.isSafeInteger(core?.remaining) ||
@@ -277,7 +291,7 @@ export function githubRateLimitGate({
         core.reset <= 0
       )
         throw new Error("response has no core budget");
-      return core;
+      return { ...core, skewMs };
     } catch (error) {
       log({
         event: "ci.github_rate_limit.unavailable",
@@ -289,12 +303,19 @@ export function githubRateLimitGate({
   };
   const waitForReset = async (event, core, context) => {
     const reset = new Date(core.reset * 1000).toISOString();
-    const waitMs = Math.max(0, core.reset * 1000 + resetBufferMs - now());
+    const waitMs = Math.max(
+      0,
+      core.reset * 1000 + resetBufferMs - (now() + core.skewMs),
+    );
     if (waitedMs + waitMs > maxWaitMs)
       throw new Error(
         `GitHub API rate limit for the unauthenticated legacy Updater resets at ${reset}, ` +
           `${waitMs} ms away after ${waitedMs} ms already waited, beyond the ${maxWaitMs} ms bound ` +
-          `for ${context.tag} (remaining ${core.remaining}, need ${threshold})`,
+          `for ${context.tag}` +
+          (context.operationId
+            ? ` after rate-limited apply ${context.operationId}`
+            : "") +
+          ` (remaining ${core.remaining}, need ${threshold})`,
       );
     log({
       event,
@@ -302,6 +323,7 @@ export function githubRateLimitGate({
       remaining: core.remaining,
       limit: core.limit ?? null,
       reset,
+      skewMs: core.skewMs,
       waitMs,
     });
     await sleep(waitMs);
@@ -327,15 +349,57 @@ export function githubRateLimitGate({
       const core = await coreBudget(context);
       if (!core || core.remaining >= threshold) return false;
       await waitForReset("ci.github_rate_limit.retry_wait", core, context);
+      // Confirm the new window once. Another consumer of the same IP may
+      // already have spent it; wait for its reset within the same bound.
+      const renewed = await coreBudget(context);
+      if (renewed && renewed.remaining < threshold)
+        await waitForReset("ci.github_rate_limit.recheck_wait", renewed, context);
       return true;
     },
   };
 }
 
+/**
+ * Repeats only the apply request while the host mutation lock is briefly
+ * held, for example by v1.3.3 finishing a failed operation or by a
+ * maintenance timer. A refused request starts no operation.
+ */
+async function startApply({ call, release, budgetMs, sleep, log }) {
+  let waitedMs = 0;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const { id } = await call("/v1/apply", { version: release.version }, 202);
+      assert(
+        /^updop_[A-Za-z0-9_-]+$/.test(id),
+        "Controller returned an invalid apply operation ID",
+      );
+      return id;
+    } catch (error) {
+      const delayMs = Math.min(1000 * 2 ** (attempt - 1), 10_000);
+      if (
+        error?.status !== 409 ||
+        error?.code !== "MUTATION_LOCK_BUSY" ||
+        waitedMs + delayMs > budgetMs
+      )
+        throw error;
+      log({
+        event: "ci.update_apply.lock_busy_wait",
+        tag: release.tag,
+        attempt,
+        waitMs: delayMs,
+      });
+      await sleep(delayMs);
+      waitedMs += delayMs;
+    }
+  }
+}
+
 async function requireIdleAfter(call, failedId, wait) {
-  // v1.3.3 persists the failed operation before it clears its in-memory
-  // active operation and releases the mutation lock. A failed release lookup
-  // needs no acknowledgement: the next apply resets lastError itself.
+  // v1.3.3 persists the failed operation, then clears its in-memory active
+  // operation, then stops its flock holder. An idle state can therefore still
+  // precede the lock release; the new apply request covers that with its own
+  // MUTATION_LOCK_BUSY retry. A failed release lookup needs no
+  // acknowledgement: the next apply resets lastError itself.
   for (let attempt = 0; attempt < 30; attempt++) {
     const state = await call("/v1/state");
     assert.equal(
@@ -356,7 +420,9 @@ async function requireIdleAfter(call, failedId, wait) {
  *   release: { version: string, tag: string }, operationsRoot?: string,
  *   wait?: () => Promise<unknown>, timeoutMs?: number,
  *   receiptTransitionFrom?: string,
- *   rateLimit?: ReturnType<typeof githubRateLimitGate> | null }} options
+ *   rateLimit?: ReturnType<typeof githubRateLimitGate> | null,
+ *   lockBusyRetryMs?: number, sleep?: (ms: number) => Promise<unknown>,
+ *   log?: (entry: Record<string, unknown>) => void }} options
  */
 export async function requireAppliedOperation({
   call,
@@ -366,17 +432,14 @@ export async function requireAppliedOperation({
   timeoutMs = 75 * 60_000,
   receiptTransitionFrom = "",
   rateLimit = null,
+  lockBusyRetryMs = 0,
+  sleep = (ms) => setTimeout(ms),
+  log = rateLimit?.log ?? ((entry) => console.log(JSON.stringify(entry))),
 }) {
-  const start = async () => {
-    const { id } = await call("/v1/apply", { version: release.version }, 202);
-    assert(
-      /^updop_[A-Za-z0-9_-]+$/.test(id),
-      "Controller returned an invalid apply operation ID",
-    );
-    return id;
-  };
+  const start = (budgetMs) =>
+    startApply({ call, release, budgetMs, sleep, log });
   if (rateLimit) await rateLimit.preflight({ tag: release.tag });
-  let id = await start();
+  let id = await start(lockBusyRetryMs);
   let retried = false;
   let deadline = performance.now() + timeoutMs;
   while (performance.now() < deadline) {
@@ -400,8 +463,18 @@ export async function requireAppliedOperation({
       retried = true;
       await requireIdleAfter(call, id, wait);
       const failedId = id;
-      id = await start();
-      rateLimit.log({
+      try {
+        id = await start(Math.max(lockBusyRetryMs, 60_000));
+      } catch (error) {
+        log({
+          event: "ci.github_rate_limit.retry_failed",
+          tag: release.tag,
+          failedOperationId: failedId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
+      log({
         event: "ci.github_rate_limit.retry",
         tag: release.tag,
         failedOperationId: failedId,

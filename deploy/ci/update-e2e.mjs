@@ -505,6 +505,8 @@ try {
         release: historical,
         timeoutMs: 35 * 60_000,
         rateLimit: githubRateLimitGate(),
+        // Host maintenance timers take the same mutation lock.
+        lockBusyRetryMs: 60_000,
       });
     } finally {
       await rm(caDropIn);

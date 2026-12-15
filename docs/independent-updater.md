@@ -660,22 +660,6 @@ The helper buffers each attempt up to the asset's declared size before handing
 it to verification. HTTP 429, HTTP 5xx, and transient connection or body-stream
 errors can trigger a retry. Size and checksum failures end the download.
 
-The installed `v1.3.3` Updater in the legacy case applies the published
-`v1.3.4` through api.github.com without a token, so it shares the runner IP's
-unauthenticated REST budget of 60 requests per hour. One such apply makes six
-counted requests: release, tag ref and attestations, once in the controller and
-once in the privileged helper. Before that apply, the E2E reads the uncounted
-`/rate_limit` endpoint and waits for the reset when fewer than eight requests
-remain. If the apply still fails with exactly `GitHub release lookup failed:
-HTTP 403` or `HTTP 429`, and `/rate_limit` confirms the budget is below that
-threshold, it waits for the reset and issues one new apply. The release lookup
-is the first step of that apply, before staging or any host change, and the
-next apply clears the controller's last error itself. Any other failure, or a
-403 while budget remains, fails as before. All waits together are bounded to 65
-minutes, and each wait or retry logs one `ci.github_rate_limit.*` line. Later
-hops resolve their pinned release through the sealed fixture transport and do
-not read GitHub.
-
 The bootstrap installer recognizes the published layouts from v1.3.4-rc.6,
 v1.3.5-rc.1, and v1.3.5-rc.2. Installation checks the legacy file against
 the live lock descriptor before binding that inode at the protected location
@@ -698,6 +682,33 @@ reclaimed with the runner. There is no release-upload job or contents-write
 permission. Passing this workflow does not replace the release-only E2E: the
 final tagged, signed bytes still pass that gate before Draft creation, followed
 by separate designated-host validation after publication.
+
+### Legacy baseline GitHub rate limit
+
+Both E2E workflows run the legacy case, where the installed `v1.3.3` Updater
+applies the published `v1.3.4` through api.github.com without a token. It shares
+the runner IP's unauthenticated REST budget of 60 requests per hour. One such
+apply makes six counted requests: release, tag ref and attestations, once in the
+controller and once in the privileged helper. Their `gh attestation verify
+--bundle` reads the attestations from the file and its trust roots from TUF
+mirrors, which are outside that budget.
+
+Before that apply, the E2E reads the uncounted `/rate_limit` endpoint. When
+fewer than eight requests remain, it waits until the reset plus five seconds,
+measured on GitHub's clock from the response `Date` header. If the apply still
+fails with exactly `GitHub release lookup failed: HTTP 403` or `HTTP 429`, and
+`/rate_limit` confirms the budget is below that threshold, it waits for the
+reset, reads `/rate_limit` once more and waits again if the new window is
+already below the threshold. It then issues one new apply after the controller
+reports the failed one idle. The release lookup is the first step of that
+apply, before staging or any host change, and the next apply clears the
+controller's last error itself. While the host mutation lock is still held,
+only the apply request is repeated, with backoff for up to 60 seconds. Any other
+failure, or a 403 while budget remains, fails as before. All rate-limit waits
+together are bounded to 65 minutes, and the legacy jobs allow 155 minutes. Each
+wait, retry and failed retry logs one `ci.github_rate_limit.*` or
+`ci.update_apply.*` line. Later hops resolve their pinned release through the
+sealed fixture transport and do not read GitHub.
 
 ### Node.js 24 compatibility phase
 
