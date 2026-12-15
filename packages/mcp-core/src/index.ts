@@ -44,6 +44,7 @@ import {
   storageQuotaDiagnosticSchema,
   sourceDownloadTargetSchema,
   projectDisplayNameSchema,
+  hasNulCharacter,
   type JobArtifact,
   type JobResponse,
   type RenderOutput,
@@ -138,7 +139,12 @@ export const attachProjectRevisionInputSchema = z
     sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),
     entrypoint: z.string().min(1).max(240).default("main.tex"),
     displayName: projectDisplayNameSchema,
-    originalFilename: z.string().trim().min(1).max(240),
+    originalFilename: z
+      .string()
+      .trim()
+      .min(1)
+      .max(240)
+      .refine((value) => !hasNulCharacter(value)),
     outputs: renderOutputsSchema,
     engine: renderEngineSchema.optional(),
   })

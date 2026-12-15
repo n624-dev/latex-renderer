@@ -2265,8 +2265,8 @@ components:
         displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
         originalFilename:
           type: string
-          pattern: '^\s*(?!\.{1,2}\s*$)[^\s/\\][^/\\]{0,239}\s*$'
-          description: Basename without path separators, 1 to 240 characters after trimming.
+          pattern: '^\s*(?!\.{1,2}\s*$)[^\s/\\\u0000][^/\\\u0000]{0,239}\s*$'
+          description: Basename without path separators or NUL characters, 1 to 240 characters after trimming.
         outputs: { $ref: "#/components/schemas/RenderOutputs" }
         engine: { $ref: "#/components/schemas/DefaultRenderEngine" }
     RenderTicketRequest:

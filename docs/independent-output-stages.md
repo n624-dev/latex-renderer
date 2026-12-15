@@ -81,7 +81,8 @@ Runtimeの観測対象はTeX Live、Renderer、システムのTeX・フォント
 記録が無ければnullです。Luaによるファイル操作や、recorderに載らない読み込みは観測範囲外です。
 `dependencies.json` は引き続きProject相対パスを返します。`inputs` と `outputs` は
 重複を除いて昇順に並べ、それぞれ先頭5,000件までを記録します。上限で省いた件数は
-`inputsOmitted` と `outputsOmitted` に返します（欠けが無ければ0）。
+`inputsOmitted` と `outputsOmitted` に返します（欠けが無ければ0）。以前のJobの成果物には
+この2項目がありません。項目が無い場合は、欠けの有無が不明として扱ってください。
 Local MCPのHTTP経路では `Prefer: render-manifest-resources` で資源の観測を取得できます。
 
 `pdfFontResources` は確定PDFの保存済み品質検査から最大96件のフォント名を

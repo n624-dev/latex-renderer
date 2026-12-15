@@ -730,7 +730,11 @@ export const createUserSchema = z
 export const createServiceAccountSchema = z
   .object({
     ownerUserId: z.string(),
-    name: z.string().min(1).max(100),
+    name: z
+      .string()
+      .min(1)
+      .max(100)
+      .refine((value) => !hasNulCharacter(value)),
     clientType: z.enum(["codex", "claude-code", "mcp", "ci", "generic"]),
   })
   .strict();
@@ -804,7 +808,11 @@ export const apiKeyScopeSchema = z.enum([
 
 export const createApiKeySchema = z
   .object({
-    name: z.string().min(1).max(100),
+    name: z
+      .string()
+      .min(1)
+      .max(100)
+      .refine((value) => !hasNulCharacter(value)),
     scopes: z
       .array(apiKeyScopeSchema)
       .min(1)

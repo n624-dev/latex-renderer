@@ -187,3 +187,11 @@ credential ID.
 Migration 43 creates the final-version selection without changing existing
 retention or adopting any previously protected revisions as final. Before
 rolling back, restore the matching pre-upgrade database and storage together.
+
+Migration 49 removes NUL characters from user, Project and revision display
+names and revision original filenames. SQLite's `length()` stops at the first
+NUL, so older releases could store such names past the length checks.
+Applications now reject NUL before writing, and an unchanged copy of an old
+revision name would be refused. Text after a removed NUL is kept within each
+column's character limit. A backup from an earlier release is cleaned the same
+way when the application migrates it after restoration.

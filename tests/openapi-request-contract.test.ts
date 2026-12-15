@@ -440,6 +440,8 @@ const gatewayBodies: readonly ContractCase[] = [
     [
       { ...attach, originalFilename: "a/b.zip" },
       { ...attach, originalFilename: " .. " },
+      { ...attach, originalFilename: "\u0000paper.zip" },
+      { ...attach, originalFilename: "pa\u0000per.zip" },
       { ...attach, outputs: ["svg"] },
     ],
   ],
@@ -775,13 +777,16 @@ const adminBodies: readonly ContractCase[] = [
     "POST /service-accounts",
     createServiceAccountSchema,
     [account],
-    [{ ...account, clientType: "unknown" }],
+    [
+      { ...account, clientType: "unknown" },
+      { ...account, name: "C\u0000I" },
+    ],
   ],
   [
     "PATCH /service-accounts/{id}",
     updateServiceAccountRequestSchema,
     [{ name: "New name" }, { clientType: "generic" }],
-    [{}, { ownerUserId: account.ownerUserId }],
+    [{}, { ownerUserId: account.ownerUserId }, { name: "\u0000" }],
   ],
   [
     "POST /service-accounts/{id}/api-keys",
@@ -795,6 +800,7 @@ const adminBodies: readonly ContractCase[] = [
       { name: "Mixed", scopes: ["render:create", "admin:jobs:write"] },
       { name: "Duplicate", scopes: ["render:create", "render:create"] },
       { name: "Unknown", scopes: ["render:unknown"] },
+      { name: "Fix\u0000ture", scopes: ["render:create"] },
     ],
   ],
   [
@@ -1154,6 +1160,8 @@ describe("Browser App OpenAPI request contracts", () => {
       [
         { ...render, originalFilename: "path/a.zip" },
         { ...render, originalFilename: " .. " },
+        { ...render, originalFilename: "\u0000a.zip" },
+        { ...render, originalFilename: "a.zip\u0000" },
         { ...render, engine: "unknown" },
       ],
     ],

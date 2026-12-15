@@ -27,6 +27,7 @@ import {
   createLegacyRenderTicketRequestSchema,
   createProjectDraftUpdateRequestSchema,
   projectDraftOpenRequestSchema,
+  hasNulCharacter,
   projectDisplayNameSchema,
   projectDocumentConditionsSchema,
   projectFinalVersionUpdateSchema,
@@ -71,7 +72,8 @@ const jobId = z.string().regex(/^job_[a-f0-9]{32}$/),
         !value.includes("/") &&
         !value.includes("\\") &&
         value !== "." &&
-        value !== "..",
+        value !== ".." &&
+        !hasNulCharacter(value),
       "Filename is invalid",
     );
 

@@ -41,6 +41,7 @@ import {
   renderApiScopes,
   sourceLimitsSchema,
   projectDisplayNameSchema,
+  hasNulCharacter,
 } from "./index.js";
 import {
   authoringTopics,
@@ -2265,7 +2266,8 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       .trim()
       .min(1)
       .max(240)
-      .regex(/^(?!\s*\.{1,2}\s*$)(?=\s*\S)[^/\\]+$/),
+      .regex(/^(?!\s*\.{1,2}\s*$)(?=\s*\S)[^/\\]+$/)
+      .refine((value) => !hasNulCharacter(value)),
     pageInput = z
       .object({
         cursor: z.string().max(2048).optional(),

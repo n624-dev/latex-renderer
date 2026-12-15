@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   createRenderTicketRequestSchema,
   createSourceTicketRequestSchema,
+  hasNulCharacter,
   projectDisplayNameSchema,
   projectFinalVersionUpdateSchema,
   projectIdSchema,
@@ -37,7 +38,8 @@ const originalFilename = z.string().trim().min(1).max(240).refine(
     !value.includes("/") &&
     !value.includes("\\") &&
     value !== "." &&
-    value !== "..",
+    value !== ".." &&
+    !hasNulCharacter(value),
 );
 export const projectNameRequestSchema = z.strictObject({ displayName });
 export const attachProjectRevisionRequestSchema = z.strictObject({
