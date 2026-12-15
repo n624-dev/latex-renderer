@@ -347,6 +347,8 @@ describe("shared initial-owner bootstrap", () => {
   it.each([
     { displayName: " bad" },
     { displayName: "bad\nname" },
+    { displayName: "\u0000Owner" },
+    { displayName: "Owner\u0000Name" },
     { email: "not-email" },
   ])("rejects invalid metadata %j", async (patch) => {
     const db = database();

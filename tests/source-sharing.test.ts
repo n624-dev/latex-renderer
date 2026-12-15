@@ -976,6 +976,137 @@ describe("immutable shared Sources", () => {
       ),
     ).toMatchObject({ status: "ready" });
   });
+
+  it.each(["source", "legacy-job"] as const)(
+    "distinguishes a missing, malformed and mismatched Content-Length on %s uploads",
+    async (kind) => {
+      const {
+          database,
+          actor,
+          tickets,
+          sourceService,
+          renderService,
+          storageRoot,
+        } = await fixture(),
+        bytes = await zip([["main.tex", "length"]]),
+        sha256 = createHash("sha256").update(bytes).digest("hex");
+      let path: string, token: string, operation: string;
+      if (kind === "source") {
+        const reserved = await sourceService.create(
+          actor,
+          { size: bytes.length, sha256 },
+          "content-length-source-1234",
+        );
+        if (
+          !("uploadTicket" in reserved.value) ||
+          typeof reserved.value.uploadTicket !== "string"
+        )
+          throw new Error("Source upload ticket is missing");
+        path = `/api/v1/sources/${reserved.value.sourceId}/content`;
+        token = reserved.value.uploadTicket;
+        operation = "PUT /api/v1/sources/{sourceId}/content";
+      } else {
+        const created = await renderService.create(
+          actor,
+          { size: bytes.length, sha256 },
+          "content-length-legacy-1234",
+        );
+        if (
+          !("uploadTicket" in created.value) ||
+          typeof created.value.uploadTicket !== "string"
+        )
+          throw new Error("Legacy upload ticket is missing");
+        path = `/api/v1/jobs/${created.value.jobId}/source`;
+        token = created.value.uploadTicket;
+        operation = "PUT /api/v1/jobs/{jobId}/source";
+      }
+      const app = createRendererApp({
+          database,
+          tickets,
+          storageRoot,
+          maxUploadBytes: 20 * 1024 * 1024,
+          minFreeStorageBytes: 1,
+          artifactRetentionHours: 24,
+        }),
+        assertResponse = responseContract("renderer"),
+        upload = (length?: string) =>
+          app.request(path, {
+            method: "PUT",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/zip",
+              ...(length === undefined ? {} : { "Content-Length": length }),
+            },
+            body: new Uint8Array(bytes).slice().buffer,
+          });
+      for (const [length, status, code] of [
+        [undefined, 411, "LENGTH_REQUIRED"],
+        ["", 400, "INVALID_CONTENT_LENGTH"],
+        ["1e3", 400, "INVALID_CONTENT_LENGTH"],
+        ["0x10", 400, "INVALID_CONTENT_LENGTH"],
+        [String(bytes.length + 1), 400, "CONTENT_LENGTH_MISMATCH"],
+      ] as const)
+        await expect(
+          assertResponse(operation, await upload(length), status),
+          `Content-Length ${JSON.stringify(length)}`,
+        ).resolves.toMatchObject({ error: { code } });
+      // Rejected requests leave the reservation unconsumed, so a corrected
+      // retry with the same ticket still succeeds.
+      expect((await upload(String(bytes.length))).status).toBe(204);
+    },
+  );
+
+  it("returns 422 for an uploaded ZIP whose entry data cannot be decoded", async () => {
+    const { database, actor, tickets, sourceService, storageRoot } =
+        await fixture(),
+      bytes = await zip([["main.tex", "\\relax\n".repeat(128)]]);
+    expect(bytes.readUInt16LE(8)).toBe(8);
+    // A deflate block header with the reserved block type is never valid.
+    bytes[30 + bytes.readUInt16LE(26) + bytes.readUInt16LE(28)] = 0xff;
+    const reserved = await sourceService.create(
+      actor,
+      {
+        size: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      },
+      "invalid-entry-data-123456",
+    );
+    if (
+      !("uploadTicket" in reserved.value) ||
+      typeof reserved.value.uploadTicket !== "string"
+    )
+      throw new Error("Source upload ticket is missing");
+    const app = createRendererApp({
+      database,
+      tickets,
+      storageRoot,
+      maxUploadBytes: 20 * 1024 * 1024,
+      minFreeStorageBytes: 1,
+      artifactRetentionHours: 24,
+    });
+    const response = await app.request(
+      `/api/v1/sources/${reserved.value.sourceId}/content`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${reserved.value.uploadTicket}`,
+          "Content-Type": "application/zip",
+          "Content-Length": String(bytes.length),
+        },
+        body: new Uint8Array(bytes).slice().buffer,
+      },
+    );
+    await expect(
+      responseContract("renderer")(
+        "PUT /api/v1/sources/{sourceId}/content",
+        response,
+        422,
+      ),
+    ).resolves.toMatchObject({ error: { code: "INVALID_ZIP_ENTRY" } });
+    expect(database.sources.get(reserved.value.sourceId)?.status).toBe(
+      "reserved",
+    );
+  });
 });
 
 async function publicationFixture(

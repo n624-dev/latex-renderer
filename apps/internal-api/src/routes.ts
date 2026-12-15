@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   createRenderTicketRequestSchema,
   createSourceTicketRequestSchema,
+  projectDisplayNameSchema,
   projectFinalVersionUpdateSchema,
   projectIdSchema,
   projectRevisionIdSchema,
@@ -30,7 +31,7 @@ import { SourceTicketsService } from "./services/source-tickets.js";
 import type { InternalApiDependencies } from "./types.js";
 import { mountAuthoringRoutes } from "./authoring.js";
 
-const displayName = z.string().trim().min(1).max(200);
+const displayName = projectDisplayNameSchema;
 const originalFilename = z.string().trim().min(1).max(240).refine(
   (value) =>
     !value.includes("/") &&

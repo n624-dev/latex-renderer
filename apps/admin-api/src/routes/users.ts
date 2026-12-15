@@ -4,6 +4,7 @@ import {
   adminMutationReasonRequestSchema,
   createUserSchema,
   roleSchema,
+  userDisplayNameSchema,
 } from "@latex-renderer/contracts";
 import { pageSize } from "@latex-renderer/shared";
 import { requireActor } from "../auth/actor.js";
@@ -17,7 +18,7 @@ export const resetPasswordRequestSchema = adminMutationReasonRequestSchema.exten
 });
 export const updateUserRequestSchema = z.object({
   email: z.email().max(320).nullable().optional(),
-  displayName: z.string().min(1).max(200).optional(),
+  displayName: userDisplayNameSchema.optional(),
   role: roleSchema.optional(),
 }).refine(
   (value) =>

@@ -294,13 +294,18 @@ const gatewayBodies: readonly ContractCase[] = [
     "POST /api/v1/projects",
     projectNameRequestSchema,
     [{ displayName: " Paper " }],
-    [{ displayName: " " }, { displayName: "x".repeat(201) }],
+    [
+      { displayName: " " },
+      { displayName: "x".repeat(201) },
+      { displayName: "\u0000Paper" },
+      { displayName: "Pa\u0000per" },
+    ],
   ],
   [
     `PATCH ${projectPath}`,
     projectNameRequestSchema,
     [{ displayName: "Draft" }],
-    [{ displayName: "" }],
+    [{ displayName: "" }, { displayName: "\u0000" }],
   ],
   [
     `PATCH ${projectPath}/final-version`,
@@ -741,13 +746,18 @@ const adminBodies: readonly ContractCase[] = [
         role: "owner",
         authentication: { type: "password", loginName: "X", password: "short" },
       },
+      {
+        displayName: "Embedded\u0000Name",
+        role: "user",
+        authentication: { type: "external", subject: "external-id" },
+      },
     ],
   ],
   [
     "PATCH /users/{id}",
     updateUserRequestSchema,
     [{ email: null }, { displayName: "Test", role: "owner" }],
-    [{ ignored: true }],
+    [{ ignored: true }, { displayName: "\u0000Test" }],
   ],
   [
     "POST /users/{id}/identities/{identityId}/unlink",

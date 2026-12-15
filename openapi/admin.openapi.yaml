@@ -98,7 +98,7 @@ paths:
               type: object
               properties:
                 email: { type: [string, "null"], format: email, maxLength: 320 }
-                displayName: { type: string, minLength: 1, maxLength: 200 }
+                displayName: { type: string, minLength: 1, maxLength: 200, pattern: '^[^\u0000]*$', description: NUL characters are rejected. }
                 role: { $ref: "#/components/schemas/Role" }
               anyOf:
                 - required: [email]
@@ -1765,7 +1765,7 @@ components:
       required: [displayName, role, authentication]
       properties:
         email: { type: [string, "null"], format: email, maxLength: 320 }
-        displayName: { type: string, minLength: 1, maxLength: 200 }
+        displayName: { type: string, minLength: 1, maxLength: 200, pattern: '^[^\u0000]*$', description: NUL characters are rejected. }
         role: { $ref: "#/components/schemas/Role" }
         authentication:
           oneOf:

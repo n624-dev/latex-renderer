@@ -5,6 +5,7 @@ import {
   encodePageCursor,
   type Page,
 } from "@latex-renderer/shared";
+import { assertStorableName } from "../stored-text.js";
 
 export interface UserRow {
   id: string;
@@ -139,6 +140,7 @@ export class UsersRepository {
     createdBy: string;
     timestamp: string;
   }): void {
+    assertStorableName(input.displayName);
     this.db
       .prepare(
         `INSERT INTO users(id,access_subject,access_subject_linked_at,access_subject_generation,email,display_name,role,status,security_version,created_by,created_at,updated_at)
@@ -194,6 +196,7 @@ export class UsersRepository {
     },
     timestamp: string,
   ): number {
+    if (input.displayName !== undefined) assertStorableName(input.displayName);
     return Number(
       this.db
         .prepare(

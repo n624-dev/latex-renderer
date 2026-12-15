@@ -17,7 +17,24 @@ describe("compile log parser", () => {
     ).toEqual({
       inputs: ["..draft/main.tex", "chapter..v2.tex"],
       outputs: ["..draft/main.aux"],
+      inputsOmitted: 0,
+      outputsOmitted: 0,
     });
+  });
+  it("counts distinct recorder paths left out by the list limit", () => {
+    const name = (i: number) => `f${String(i).padStart(4, "0")}.tex`;
+    const result = parseRecorder(
+      [
+        ...Array.from({ length: 5_002 }, (_, i) => `INPUT /work/input/${name(i)}`),
+        `INPUT /work/input/${name(0)}`,
+        ...Array.from({ length: 5_000 }, (_, i) => `OUTPUT /work/output/${name(i)}`),
+      ].join("\n"),
+    );
+    expect(result.inputs).toHaveLength(5_000);
+    expect(result.inputs.at(-1)).toBe(name(4_999));
+    expect(result.inputsOmitted).toBe(2);
+    expect(result.outputs).toHaveLength(5_000);
+    expect(result.outputsOmitted).toBe(0);
   });
   it("extracts file, line, and message without a backtracking expression", () => {
     expect(

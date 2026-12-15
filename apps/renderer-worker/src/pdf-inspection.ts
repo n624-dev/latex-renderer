@@ -136,7 +136,7 @@ const resultLimits = {
   "page-rasters": 2048,
 } as const;
 
-type ResultName = keyof typeof resultLimits;
+export type ResultName = keyof typeof resultLimits;
 function isPdfMetadata(name: string) {
   return name === "pdf-info-metadata" || name === "pdf-xmp-metadata";
 }
@@ -154,7 +154,11 @@ function paths(config: WorkerConfig, id: string) {
   return { work, input: join(work, "input"), output: join(work, "output") };
 }
 
-async function outputText(directory: string, name: ResultName, paged: boolean) {
+export async function outputText(
+  directory: string,
+  name: ResultName,
+  paged: boolean,
+) {
   const path = join(directory, name);
   const info = await lstat(path).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT")
@@ -166,7 +170,10 @@ async function outputText(directory: string, name: ResultName, paged: boolean) {
     throw new Error("Invalid PDF inspection output");
   const partBytes = resultLimits[name];
   const limit = paged ? observationCaptureBytes : partBytes;
-  const size = Math.min(info.size, limit + Number(paged));
+  // Read one byte past the limit on every path. Without it, a multibyte
+  // character that crosses the limit cannot be recognized as incomplete and
+  // its leading bytes would be decoded as a replacement character.
+  const size = Math.min(info.size, limit + 1);
   const file = await open(path, "r");
   try {
     const bytes = Buffer.alloc(size);

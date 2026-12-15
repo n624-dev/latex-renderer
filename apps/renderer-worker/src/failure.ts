@@ -113,7 +113,7 @@ export async function recordFailure(
       );
       await writeFile(
         join(staging, "dependencies.json"),
-        '{"inputs":[],"outputs":[]}\n',
+        '{"inputs":[],"outputs":[],"inputsOmitted":0,"outputsOmitted":0}\n',
         { mode: 0o660 },
       );
       artifacts = await validateArtifacts(config, staging, false);

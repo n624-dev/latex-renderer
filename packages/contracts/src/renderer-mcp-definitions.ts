@@ -40,6 +40,7 @@ import {
   storageQuotaDiagnosticSchema,
   renderApiScopes,
   sourceLimitsSchema,
+  projectDisplayNameSchema,
 } from "./index.js";
 import {
   authoringTopics,
@@ -2258,7 +2259,7 @@ const diffSide = revisionSelector.extend({ exists: z.boolean() });
 function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
   const projectId = projectIdSchema,
     revisionId = projectRevisionIdSchema,
-    displayName = z.string().trim().min(1).max(200),
+    displayName = projectDisplayNameSchema,
     originalFilename = z
       .string()
       .trim()

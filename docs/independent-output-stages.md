@@ -79,7 +79,9 @@ Runtimeの観測対象はTeX Live、Renderer、システムのTeX・フォント
 対応が不明なパスの `inventory.state` は `unknown` です。recorderの最大256 KiBから、
 1工程あたり96件、1パスあたり240バイトまでを記録し、上限で欠けた場合は `truncated` を返します。
 記録が無ければnullです。Luaによるファイル操作や、recorderに載らない読み込みは観測範囲外です。
-`dependencies.json` は引き続きProject相対パスを返します。
+`dependencies.json` は引き続きProject相対パスを返します。`inputs` と `outputs` は
+重複を除いて昇順に並べ、それぞれ先頭5,000件までを記録します。上限で省いた件数は
+`inputsOmitted` と `outputsOmitted` に返します（欠けが無ければ0）。
 Local MCPのHTTP経路では `Prefer: render-manifest-resources` で資源の観測を取得できます。
 
 `pdfFontResources` は確定PDFの保存済み品質検査から最大96件のフォント名を

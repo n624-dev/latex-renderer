@@ -477,6 +477,47 @@ describe("renderer output resource limits", () => {
     expect(byteBound).toMatchObject({ truncated: true, items: countBound?.items.slice(0, 4) });
   });
 
+  it("reports how many recorder paths dependencies.json leaves out", async () => {
+    const root = await temporaryRoot();
+    await writeFile(join(root, "compile.log"), "No structured error\n");
+    const name = (i: number) => `file-${String(i).padStart(5, "0")}.tex`;
+    await writeFile(
+      join(root, "main.fls"),
+      [
+        ...Array.from({ length: 6_000 }, (_, i) => `INPUT /work/input/${name(i)}`),
+        // Repeated paths count once.
+        `INPUT /work/input/${name(5_999)}`,
+        ...Array.from({ length: 5_001 }, (_, i) => `OUTPUT /work/output/${name(i)}`),
+        "",
+      ].join("\n"),
+    );
+    await generateMetadata(root, 0, 1024 * 1024, "main.tex");
+    const dependencies = JSON.parse(
+      await readFile(join(root, "dependencies.json"), "utf8"),
+    ) as {
+      inputs: string[];
+      outputs: string[];
+      inputsOmitted: number;
+      outputsOmitted: number;
+    };
+    expect(dependencies.inputs).toHaveLength(5_000);
+    expect(dependencies.inputs.at(-1)).toBe(name(4_999));
+    expect(dependencies.inputsOmitted).toBe(1_000);
+    expect(dependencies.outputs).toHaveLength(5_000);
+    expect(dependencies.outputsOmitted).toBe(1);
+
+    await writeFile(join(root, "main.fls"), `INPUT /work/input/${name(0)}\n`);
+    await generateMetadata(root, 0, 1024 * 1024, "main.tex");
+    expect(
+      JSON.parse(await readFile(join(root, "dependencies.json"), "utf8")),
+    ).toEqual({
+      inputs: [name(0)],
+      outputs: [],
+      inputsOmitted: 0,
+      outputsOmitted: 0,
+    });
+  });
+
   it.each([
     ["thesis.tex", "thesis.fls"],
     ["docs/thesis.tex", "thesis.fls"],
@@ -501,6 +542,8 @@ describe("renderer output resource limits", () => {
       expect(dependencies).toEqual({
         inputs: [entrypoint],
         outputs: ["thesis.aux"],
+        inputsOmitted: 0,
+        outputsOmitted: 0,
       });
       expect(diagnostics).toMatchObject({ errors: [{ file: entrypoint }] });
     },

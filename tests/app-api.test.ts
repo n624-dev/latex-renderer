@@ -59,6 +59,86 @@ describe("user Web application API", () => {
     ).toBe(0);
   });
 
+  it.each(["\u0000Leading", "Embedded\u0000Name"])(
+    "rejects a Project display name containing NUL (%j) without changing stored names",
+    async (displayName) => {
+      const { app, database } = setup();
+      const send = (method: string, path: string, body: unknown) =>
+        app.request("/app/api/v1" + path, {
+          method,
+          headers: mutation("user"),
+          body: JSON.stringify(body),
+        });
+      const projectCount = () =>
+        (
+          database.raw
+            .prepare("SELECT COUNT(*) AS count FROM projects")
+            .get() as { count: number }
+        ).count;
+      const created = await send("POST", "/projects", {
+        displayName: "Stored name",
+      });
+      const { id } = (await conform("POST /projects", created, 201)) as {
+        id: string;
+      };
+      const before = projectCount();
+      await expect(
+        conform("POST /projects", await send("POST", "/projects", { displayName }), 400),
+      ).resolves.toMatchObject({ error: { code: "INVALID_REQUEST" } });
+      expect(projectCount()).toBe(before);
+      await expect(
+        conform(
+          "PATCH /projects/{id}",
+          await send("PATCH", `/projects/${id}`, { displayName }),
+          400,
+        ),
+      ).resolves.toMatchObject({ error: { code: "INVALID_REQUEST" } });
+      expect(database.projects.getOwned(id, "user_one")?.display_name).toBe(
+        "Stored name",
+      );
+
+      // Callers that bypass the HTTP schema receive the same client error.
+      const expectClientError = (action: () => unknown) =>
+        expect(action).toThrow(
+          expect.objectContaining({ code: "INVALID_REQUEST", status: 400 }),
+        );
+      expectClientError(() =>
+        database.projects.rename(
+          id,
+          "user_one",
+          displayName,
+          new Date().toISOString(),
+        ),
+      );
+      expectClientError(() =>
+        database.projects.insert({
+          id: "project_00000000000000000000000000000000",
+          ownerUserId: "user_one",
+          displayName,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+      for (const names of [
+        { displayName, originalFilename: "main.zip" },
+        { displayName: "Revision", originalFilename: displayName },
+      ])
+        expectClientError(() =>
+          database.projects.insertRevision({
+            id: "revision_00000000000000000000000000000000",
+            projectId: id,
+            sourceId: "source_00000000000000000000000000000000",
+            entrypoint: "main.tex",
+            timestamp: new Date().toISOString(),
+            ...names,
+          }),
+        );
+      expect(projectCount()).toBe(before);
+      expect(database.projects.getOwned(id, "user_one")?.display_name).toBe(
+        "Stored name",
+      );
+    },
+  );
+
   it("serves PDF ranges, nested SVG paths, and digest-bound downloads only to the owning user", async () => {
     const { app, database, root } = setup();
     const post = (path: string, body?: string) =>

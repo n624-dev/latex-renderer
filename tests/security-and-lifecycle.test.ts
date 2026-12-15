@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { Writable } from "node:stream";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import yazl from "yazl";
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
@@ -16,6 +17,7 @@ import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 const databases: RendererDatabase[] = [];
 const temporaryPaths: string[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const db of databases.splice(0)) db.close();
   for (const path of temporaryPaths.splice(0))
     await rm(path, { recursive: true, force: true });
@@ -498,6 +500,81 @@ describe("ZIP boundary", () => {
         validateAndExtract(archive, join(root, name), limits),
       ).rejects.toMatchObject({ code: "ZIP_DUPLICATE_PATH" });
     }
+  });
+});
+
+describe("ZIP entry data", () => {
+  const content = "\\documentclass{article}\n".repeat(64);
+  async function deflatedArchive(root: string) {
+    const archive = join(root, "source.zip");
+    await createZip(archive, [["main.tex", content]]);
+    const bytes = await readFile(archive);
+    expect(bytes.readUInt32LE(0)).toBe(0x04034b50);
+    expect(bytes.readUInt16LE(8)).toBe(8);
+    const central = bytes.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    expect(central).toBeGreaterThan(0);
+    return {
+      bytes,
+      central,
+      dataStart: 30 + bytes.readUInt16LE(26) + bytes.readUInt16LE(28),
+    };
+  }
+
+  it("returns a client error for compressed data that cannot be decoded", async () => {
+    const root = await mkdtemp(join(tmpdir(), "latex-zip-data-"));
+    temporaryPaths.push(root);
+    const { bytes, dataStart } = await deflatedArchive(root);
+    // A deflate block header with the reserved block type is never valid.
+    bytes[dataStart] = 0xff;
+    const archive = join(root, "invalid-data.zip");
+    await writeFile(archive, bytes);
+    await expect(
+      validateAndExtract(archive, join(root, "output"), limits),
+    ).rejects.toMatchObject({ code: "INVALID_ZIP_ENTRY", status: 422 });
+    await expect(stat(join(root, "output"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
+  it("returns a client error when decoded data is longer than both headers declare", async () => {
+    const root = await mkdtemp(join(tmpdir(), "latex-zip-length-"));
+    temporaryPaths.push(root);
+    const { bytes, central } = await deflatedArchive(root);
+    const size = bytes.readUInt32LE(22);
+    expect(size).toBe(Buffer.byteLength(content));
+    bytes.writeUInt32LE(size - 1, 22);
+    bytes.writeUInt32LE(size - 1, central + 24);
+    const archive = join(root, "long-data.zip");
+    await writeFile(archive, bytes);
+    await expect(
+      validateAndExtract(archive, join(root, "output"), limits),
+    ).rejects.toMatchObject({ code: "ZIP_SIZE_MISMATCH", status: 422 });
+  });
+
+  it("keeps a storage failure while writing entry data as a server error", async () => {
+    const root = await mkdtemp(join(tmpdir(), "latex-zip-storage-"));
+    temporaryPaths.push(root);
+    const archive = join(root, "valid.zip");
+    await createZip(archive, [["main.tex", content]]);
+    const probe = await open(archive, "r"),
+      prototype = Object.getPrototypeOf(probe) as {
+        createWriteStream: (...args: unknown[]) => Writable;
+      };
+    await probe.close();
+    const failure = Object.assign(new Error("no space left on device"), {
+      code: "ENOSPC",
+      syscall: "write",
+    });
+    vi.spyOn(prototype, "createWriteStream").mockImplementation(
+      () =>
+        new Writable({
+          write(_chunk, _encoding, callback) {
+            callback(failure);
+          },
+        }),
+    );
+    const rejected = validateAndExtract(archive, join(root, "output"), limits);
+    await expect(rejected).rejects.toBe(failure);
   });
 });
 

@@ -8,6 +8,7 @@ import { createSetupWebActions } from "../packages/setup-web/src/index.js";
 import {
   clientConnections,
   doctorSetup,
+  loadCredential,
   saveCredential,
 } from "../packages/setup-core/src/index.js";
 
@@ -219,6 +220,77 @@ it.skipIf(process.platform === "win32")(
     } finally {
       vi.unstubAllEnvs();
       vi.unstubAllGlobals();
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
+
+it.skipIf(process.platform === "win32")(
+  "treats an empty LATEX_RENDER_API_KEY as unset in resolution, credential loading and diagnostics",
+  async () => {
+    const home = await mkdtemp(join(tmpdir(), "renderer-profiles-"));
+    try {
+      const base = { XDG_CONFIG_HOME: home };
+      // A package-managed installation always reports the credential check.
+      const systemPackage = {
+          manager: "apt",
+          version: "1.0.0",
+          directory: join(home, "package"),
+          binDirectory: join(home, "bin"),
+        } as const,
+        credentialCheck = async (env: NodeJS.ProcessEnv) =>
+          (await doctorSetup({ home, env, systemPackage })).checks.find(
+            ({ id }) => id === "credential",
+          );
+      for (const env of [base, { ...base, LATEX_RENDER_API_KEY: "" }]) {
+        // With nothing saved, an empty value must not become a usable key.
+        await expect(clientConnections({ home, env }).resolve()).rejects
+          .toMatchObject({ code: "CREDENTIAL_NOT_FOUND" });
+        await expect(credentialCheck(env)).resolves.toMatchObject({
+          status: "warn",
+          message: "Render API credential is not configured",
+        });
+      }
+
+      await saveCredential(firstKey, { home, env: base });
+      const store = clientConnections({ home, env: base });
+      await store.save("work", "https://work.example/", otherKey);
+      await store.select("work");
+      for (const env of [base, { ...base, LATEX_RENDER_API_KEY: "" }]) {
+        await expect(
+          clientConnections({ home, env }).resolve(),
+        ).resolves.toEqual({
+          name: "work",
+          origin: "https://work.example",
+          apiKey: otherKey,
+          credentialSource: "profile",
+        });
+        await expect(loadCredential({ home, env })).resolves.toBe(firstKey);
+        await expect(credentialCheck(env)).resolves.toMatchObject({
+          status: "pass",
+          message: "Renderer connection: work · https://work.example",
+        });
+      }
+
+      const nonempty = { ...base, LATEX_RENDER_API_KEY: firstKey };
+      await expect(
+        clientConnections({ home, env: nonempty }).resolve(),
+      ).resolves.toEqual({
+        origin: PUBLIC_ORIGIN,
+        apiKey: firstKey,
+        credentialSource: "environment",
+      });
+      await expect(
+        loadCredential({
+          home,
+          env: { ...base, LATEX_RENDER_API_KEY: otherKey },
+        }),
+      ).resolves.toBe(otherKey);
+      await expect(credentialCheck(nonempty)).resolves.toMatchObject({
+        status: "pass",
+        message: `Renderer connection: LATEX_RENDER_API_KEY · ${PUBLIC_ORIGIN}`,
+      });
+    } finally {
       await rm(home, { recursive: true, force: true });
     }
   },

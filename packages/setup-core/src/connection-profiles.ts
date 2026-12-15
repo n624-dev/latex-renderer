@@ -39,6 +39,17 @@ export interface RendererConnection {
   credentialSource: "profile" | "environment";
 }
 
+/**
+ * Read LATEX_RENDER_API_KEY. An exported but empty variable (for example an
+ * unset field expanded by an MCP host or a shell profile) carries no key and is
+ * treated as unset, so a saved connection still applies. Any nonempty value is
+ * returned unchanged and is validated by the server as before.
+ */
+export function environmentApiKey(env: NodeJS.ProcessEnv): string | undefined {
+  const value = env.LATEX_RENDER_API_KEY;
+  return value === undefined || value === "" ? undefined : value;
+}
+
 export function rendererConnectionProfiles(legacy: CredentialFile) {
   const root = join(dirname(legacy.path), "connections");
   const active = join(root, "default");
@@ -175,7 +186,7 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
       requestedUrl?: string,
     ): Promise<RendererConnection> {
       const selected = explicit ?? legacy.env.LATEX_RENDER_PROFILE;
-      const environmentKey = legacy.env.LATEX_RENDER_API_KEY;
+      const environmentKey = environmentApiKey(legacy.env);
       const override = requestedUrl ?? clientRendererOverride(legacy.env);
       if (selected === undefined && environmentKey !== undefined)
         return {

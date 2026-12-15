@@ -230,6 +230,58 @@ describe("administrator user provisioning", () => {
     },
   );
 
+  it.each(["\u0000Leading", "Embedded\u0000Name"])(
+    "rejects a display name containing NUL (%j) before writing a user",
+    async (displayName) => {
+      const { app, database } = adminApp();
+      const count = () =>
+        (
+          database.raw.prepare("SELECT COUNT(*) AS count FROM users").get() as {
+            count: number;
+          }
+        ).count;
+      const before = count();
+      await expectError(
+        await createUser(app, "subject-admin", {
+          email: "nul@example.test",
+          displayName,
+          role: "user",
+        }),
+        400,
+        "INVALID_REQUEST",
+      );
+      expect(count()).toBe(before);
+
+      const target = database.users.get("user_owner");
+      await expectError(
+        await app.request("/admin/api/v1/users/user_owner", {
+          method: "PATCH",
+          headers: mutationHeaders("subject-owner"),
+          body: JSON.stringify({ displayName }),
+        }),
+        400,
+        "INVALID_REQUEST",
+      );
+      expect(database.users.get("user_owner")).toEqual(target);
+
+      // Callers that bypass the HTTP schema receive the same client error.
+      expect(() =>
+        database.users.update("user_owner", { displayName }, "2026-01-01T00:00:00.000Z"),
+      ).toThrow(expect.objectContaining({ code: "INVALID_REQUEST", status: 400 }));
+      expect(() =>
+        database.users.insertInvitation({
+          id: "user_nul",
+          displayName,
+          role: "user",
+          createdBy: "test",
+          timestamp: "2026-01-01T00:00:00.000Z",
+        }),
+      ).toThrow(expect.objectContaining({ code: "INVALID_REQUEST", status: 400 }));
+      expect(database.users.get("user_owner")).toEqual(target);
+      expect(count()).toBe(before);
+    },
+  );
+
   it("uses explicit provider-neutral authentication input in the Web UI", () => {
     expect(adminScript).toContain("外部認証の利用者識別子（subject）");
     expect(adminScript).toContain("ログイン名");

@@ -2008,8 +2008,8 @@ components:
                 draftCacheBytes: { $ref: "#/components/schemas/StorageBytes" }
     ProjectDisplayName:
       type: string
-      pattern: '^\s*\S[\s\S]{0,199}\s*$'
-      description: Project display name, 1 to 200 characters after trimming.
+      pattern: '^\s*[^\s\u0000][^\u0000]{0,199}\s*$'
+      description: Project display name, 1 to 200 characters after trimming. NUL characters are rejected.
     DraftPath:
       type: string
       minLength: 1

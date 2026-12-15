@@ -784,9 +784,40 @@ async function writeEntry(
     throw error;
   }
   const output = handle.createWriteStream({ autoClose: true });
-  await pipeline(
-    options.through === undefined
-      ? [input, output]
-      : [input, options.through, output],
-  );
+  try {
+    await pipeline(
+      options.through === undefined
+        ? [input, output]
+        : [input, options.through, output],
+    );
+  } catch (error) {
+    throw entryDataError(error) ?? error;
+  }
+}
+
+/**
+ * Classify a failure raised while decoding entry data. Invalid compressed data
+ * and a decoded length that differs from the central directory describe the
+ * archive itself, so they become client errors. Filesystem and other
+ * infrastructure failures are returned unchanged by the caller.
+ */
+function entryDataError(error: unknown): AppError | undefined {
+  if (!(error instanceof Error) || error instanceof AppError) return undefined;
+  const code = (error as NodeJS.ErrnoException).code;
+  if (typeof code === "string" && code.startsWith("Z_"))
+    return new AppError(
+      "INVALID_ZIP_ENTRY",
+      "ZIP entry data cannot be decompressed",
+      422,
+    );
+  if (
+    code === undefined &&
+    /^(?:too many|not enough) bytes in the stream\. /.test(error.message)
+  )
+    return new AppError(
+      "ZIP_SIZE_MISMATCH",
+      "ZIP entry size does not match header",
+      422,
+    );
+  return undefined;
 }

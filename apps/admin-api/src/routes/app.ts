@@ -27,6 +27,7 @@ import {
   createLegacyRenderTicketRequestSchema,
   createProjectDraftUpdateRequestSchema,
   projectDraftOpenRequestSchema,
+  projectDisplayNameSchema,
   projectDocumentConditionsSchema,
   projectFinalVersionUpdateSchema,
   projectIdSchema as projectId,
@@ -59,7 +60,7 @@ import { parse, readJson } from "./helpers.js";
 const jobId = z.string().regex(/^job_[a-f0-9]{32}$/),
   artifactSha256 = z.string().regex(/^[a-f0-9]{64}$/).optional(),
   sourceId = z.string().regex(/^source_[a-f0-9]{32}$/),
-  displayName = z.string().trim().min(1).max(200),
+  displayName = projectDisplayNameSchema,
   filename = z
     .string()
     .trim()
