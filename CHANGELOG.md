@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 1.7.7-rc.1 - 2026-12-15
+
+- Show the self-disable warning when administrators disable their own account, and count every active key of a service account before removing it.
+- Give the admin refresh and job cancel buttons their own labels, and localize every remaining message on the admin render page, including loading failures and HTTP errors.
+- Keep the source filter when refining the admin job list.
+- Show service-account owners outside the first user page. Cursors of the admin user, service-account, API key, Source and Job lists are bound to their list; a cursor issued before this release is rejected once with `INVALID_CURSOR`, so restart that list from its first page.
+- Show linked identities and API keys in the admin user and service-account details, with field labels in every language.
+- Let administrators choose which external identity to unlink.
+- `GET /admin/api/v1/api-keys` accepts an optional `serviceAccountId` filter, also available as `api-keys list --service-account-id` in the admin CLI.
+- Keep 6-8 digit numbers in audit reasons when they follow a ticket, issue, incident, invoice, reference, extension or date label (or `request`, `order` and `case` with a number marker). Other 6-8 digit numbers are still redacted, and the audit record notes when a reason was redacted.
+- Let Apply be retried in the draft conflict dialog after a failure, and reload the comparison in place after a version conflict.
+- Reject client and MCP operation deadlines above 2,147,483,647 ms before the operation starts with `INVALID_CLIENT_OPERATION_TIMEOUT`.
+- Store the host resource wait status as a language-neutral record and show it in the display language in the Web app, admin pages and CLI. Statuses stored by earlier versions are still shown. Older clients show the English text.
+- Add the `max_service_account_active_jobs` runtime setting (default 5) for the pending job limit of each service account.
+- Show byte-valued runtime settings such as the Draft preview limit in MiB.
+
 ## 1.7.6 - 2026-12-14
 
 - Report OIDC provider outages (unreachable provider, timeouts, `5xx`, `408`, `429` and unreadable answers during discovery, token exchange or signing-key retrieval) as `503 OIDC_PROVIDER_UNAVAILABLE`, and provider misconfiguration as `500 OIDC_PROVIDER_MISCONFIGURED`, instead of a generic error or a login rejection. Each provider failure is logged with a fixed stage and category.
