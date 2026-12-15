@@ -1483,6 +1483,69 @@ describe("Project editor failure recovery", () => {
     }
   });
 
+  it("shows a successful preview whose display was interrupted before a failed compilation", async () => {
+    const holdPng = holdEditorRequest();
+    const failedJob = `job_${"5".repeat(32)}`;
+    const tickets: Array<{ jobId: string; version: number }> = [];
+    const f = await editorRecoveryFixture({
+      previewRequest(version) {
+        if (version !== undefined) {
+          const ticket = {
+            jobId: tickets.length === 0 ? jobId : failedJob,
+            version,
+          };
+          tickets.push(ticket);
+          return Response.json(ticket, { status: 202 });
+        }
+        const [succeeded, failed] = tickets;
+        return Response.json({
+          latest: failed
+            ? { ...failed, status: "failed" }
+            : (succeeded && { ...succeeded, status: "succeeded" }) ?? null,
+          successful: succeeded
+            ? { ...succeeded, status: "succeeded", pageCount: 1 }
+            : null,
+        });
+      },
+      jobStatus: (id) =>
+        id === jobId
+          ? { status: "succeeded", pdfPageCount: 1 }
+          : { status: "failed" },
+    });
+    try {
+      const canvas = f.page.locator("#editor-canvas");
+      const build = f.page.locator("#editor-build");
+      const isPng = (url: string) =>
+        url.endsWith(`/jobs/${jobId}/previews/page-1.png`);
+      f.state.holdPng = holdPng.promise;
+      const interrupted = f.page.waitForRequest((request) =>
+        isPng(request.url()),
+      );
+      await build.click();
+      await interrupted;
+      expect(await canvas.isVisible()).toBe(false);
+
+      // Later image requests answer at once; the first one stays held.
+      f.state.holdPng = undefined;
+      await f.source.focus();
+      await f.page.keyboard.press("Home");
+      await f.page.keyboard.insertText("Broken ");
+      const retried = f.page.waitForRequest((request) => isPng(request.url()));
+      await build.click();
+      await retried;
+      await expect
+        .poll(() => canvas.getAttribute("aria-label"))
+        .toBe("PNG 1 / 1");
+      expect(tickets).toEqual([
+        { jobId, version: 1 },
+        { jobId: failedJob, version: 2 },
+      ]);
+    } finally {
+      holdPng.resolve();
+      await f.page.close();
+    }
+  });
+
   it("bounds a deferred format change and keeps the retained preview pageable", async () => {
     const holdPdf = holdEditorRequest();
     const f = await editorRecoveryFixture({
@@ -1549,6 +1612,7 @@ function holdEditorRequest() {
 async function editorRecoveryFixture({
   autoCompile = false,
   extraFiles = {},
+  jobStatus,
   loadPdf,
   locale = "ja",
   pausedClock = false,
@@ -1556,6 +1620,7 @@ async function editorRecoveryFixture({
 }: {
   autoCompile?: boolean;
   extraFiles?: Record<string, string>;
+  jobStatus?: (jobId: string) => unknown;
   loadPdf?: (requestNumber: number) => Buffer | Promise<Buffer | undefined>;
   locale?: DisplayLocale;
   pausedClock?: boolean;
@@ -1702,6 +1767,10 @@ async function editorRecoveryFixture({
             : null,
         });
       }
+      const polledJob = /^\/app\/api\/v1\/jobs\/(job_[a-f0-9]{32})$/.exec(
+        path,
+      )?.[1];
+      if (polledJob && jobStatus) return json(jobStatus(polledJob));
       if (
         path === `/app/api/v1/jobs/${jobId}/artifacts/result.pdf` &&
         loadPdf

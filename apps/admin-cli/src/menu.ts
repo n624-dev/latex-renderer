@@ -11,6 +11,14 @@ type MenuTerminal = {
 
 export type AdminMenuInvocation = { args: string[]; secret?: string };
 
+// Commander has no public accessor for a registered action handler. A parent
+// command with its own handler is an operation as well as a group.
+function hasOwnAction(command: Command): boolean {
+  return (
+    (command as unknown as { _actionHandler?: unknown })._actionHandler != null
+  );
+}
+
 function tokenizeList(value: string): string[] | undefined {
   const items: string[] = [];
   let item: string | undefined;
@@ -102,6 +110,7 @@ export async function chooseAdminInvocation(
         title: "LaTeX Renderer 管理",
         exit: "終了",
         back: "戻る",
+        runCommand: "このコマンドを実行",
         optional: "任意",
         required: "値を入力してください。\n",
         invalidChoice: "一覧の値を選んでください。\n",
@@ -116,6 +125,7 @@ export async function chooseAdminInvocation(
         title: "LaTeX Renderer administration",
         exit: "Exit",
         back: "Back",
+        runCommand: "Run this command",
         optional: "optional",
         required: "Enter a value.\n",
         invalidChoice: "Choose a listed value.\n",
@@ -143,11 +153,26 @@ export async function chooseAdminInvocation(
           `  ${index + 1}. ${child.name()}${description ? `  ${description}` : ""}\n`,
         );
       }
+      // Subcommands keep their numbers; the parent's own operation follows.
+      // A parent with positional arguments is only reachable through its
+      // subcommands, because its arguments would precede their names.
+      const runnable =
+        path.length > 0 &&
+        hasOwnAction(command) &&
+        command.registeredArguments.length === 0;
+      if (runnable) {
+        const description = command.description();
+        terminal.write(
+          `  ${command.commands.length + 1}. ${message.runCommand}${description ? `  ${description}` : ""}\n`,
+        );
+      }
       terminal.write(
         `  0. ${path.length === 0 ? message.exit : message.back}\n`,
       );
       const input = await ask("> ");
       if (input === "0" || input === "") return undefined;
+      if (runnable && input === String(command.commands.length + 1))
+        return { command, path };
       const child = /^[1-9]\d*$/.test(input)
         ? command.commands[Number(input) - 1]
         : undefined;
@@ -191,17 +216,51 @@ export async function chooseAdminInvocation(
   for (const item of selected.registeredArguments) {
     positions.push(...(await field(item.name(), item.required, item.variadic)));
   }
+  // Options registered on a selected subcommand's parent groups (not the
+  // program itself) apply to it as well. Each is placed right after the name
+  // of the command that defines it, where Commander parses it. A subcommand
+  // reads them as its own settings, so they are always asked for rather than
+  // behind the optional-fields question: a flag as a yes/no question, and a
+  // value that is required unless the option has a default.
+  const chain: Command[] = [];
+  for (
+    let command: Command | null = selected;
+    command !== null && command !== program;
+    command = command.parent
+  )
+    chain.unshift(command);
   const flags: string[] = [];
-  let secretPrompt: string | undefined;
-  const options = selected.options.filter(
-    (option) => !option.hidden && option.long !== "--yes",
+  const flagsByCommand = new Map<Command, string[]>(
+    chain.map((command) => [command, []]),
   );
-  const optional = options.filter((option) => !option.mandatory);
+  let secretPrompt: string | undefined;
+  const options = chain.flatMap((command) =>
+    command.options
+      .filter((option) => !option.hidden && option.long !== "--yes")
+      .map((option) => ({ command, option })),
+  );
+  type MenuOption = (typeof options)[number]["option"];
+  const alwaysAsked = (command: Command, option: MenuOption) =>
+    option.mandatory || command !== selected;
+  const valueRequired = (command: Command, option: MenuOption) =>
+    option.mandatory ||
+    (command !== selected && option.defaultValue === undefined);
+  const optional = options.filter(
+    ({ command, option }) => !alwaysAsked(command, option),
+  );
   const includeOptional =
     optional.length > 0 && (await confirm(message.advanced));
-  for (const option of options) {
+  const push = (command: Command, ...items: string[]) => {
+    flags.push(...items);
+    flagsByCommand.get(command)?.push(...items);
+  };
+  for (const { command, option } of options) {
     const flag = option.long ?? option.short;
-    if (flag === undefined || (!option.mandatory && !includeOptional)) continue;
+    if (
+      flag === undefined ||
+      (!alwaysAsked(command, option) && !includeOptional)
+    )
+      continue;
     if (
       flag === "--engine" &&
       path[0] === "sources" &&
@@ -221,10 +280,15 @@ export async function chooseAdminInvocation(
       if (!option.mandatory && !(await confirm(`${label}? [y/N] `))) continue;
       if (flag === "--api-key-stdin") secretPrompt = message.apiKey;
       if (flag === "--password-stdin") secretPrompt = message.password;
-      flags.push(flag);
+      push(command, flag);
       continue;
     }
-    const values = await field(label, option.mandatory, option.variadic, choices);
+    const values = await field(
+      label,
+      valueRequired(command, option),
+      option.variadic,
+      choices,
+    );
     const [value] = values;
     if (value === undefined) continue;
     if (option.variadic) {
@@ -234,20 +298,31 @@ export async function chooseAdminInvocation(
           "List values must not start with a hyphen",
           400,
         );
-      flags.push(flag, ...values);
+      // A list after a parent command's name would also take the next
+      // command name, so a parent receives one value per option occurrence.
+      if (command !== selected)
+        push(
+          command,
+          ...values.map((item) =>
+            option.long === undefined ? `${flag}${item}` : `${flag}=${item}`,
+          ),
+        );
+      else push(command, flag, ...values);
     } else if (option.long !== undefined) {
-      flags.push(`${flag}=${value}`);
+      push(command, `${flag}=${value}`);
     } else {
       // An ancestor command can consume a separate value that looks like a flag.
-      flags.push(`${flag}${value}`);
+      push(command, `${flag}${value}`);
     }
   }
   if (!(await confirm(message.confirm))) return undefined;
   if (selected.options.some((option) => option.long === "--yes"))
-    flags.push("--yes");
+    push(selected, "--yes");
   const args = [
-    ...path,
-    ...flags,
+    ...chain.flatMap((command) => [
+      command.name(),
+      ...(flagsByCommand.get(command) ?? []),
+    ]),
     ...(positions.length === 0 ? [] : ["--", ...positions]),
   ];
   if (secretPrompt === undefined) return { args };

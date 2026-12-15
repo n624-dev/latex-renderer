@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1840,6 +1840,403 @@ describe("public gateway wire", () => {
     } finally {
       store.close();
     }
+  });
+
+  it("seals every Project, Source, cleanup and storage ID and cursor it relays", async () => {
+    // The copied Job history counts against the storage quota.
+    await using fixture = await rendererFixture(undefined, undefined, 1024 ** 4);
+    const { gateway, direct, database, storage } = fixture;
+    // Any newId(prefix) value, including review_ and change_ IDs.
+    const rawId = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)*_[a-f0-9]{32}\b/;
+    const directCursors = new Set<string>();
+    const collectCursors = (value: unknown, key = ""): void => {
+      if (Array.isArray(value)) value.forEach((item) => collectCursors(item, key));
+      else if (isRecord(value))
+        for (const [name, item] of Object.entries(value))
+          collectCursors(item, key === "nextCursors" ? "cursor" : name);
+      else if (typeof value === "string" && /cursor$/i.test(key))
+        directCursors.add(value);
+    };
+    const relayed: string[] = [];
+    let lastDirect: unknown;
+    // Each call is made through the gateway with references and directly with
+    // the opened IDs, so every Renderer cursor can be compared with the relay.
+    const call = async (
+      name: string,
+      args: Record<string, unknown>,
+      opened: Record<string, unknown> = args,
+    ) => {
+      const reply = await gateway.call(name, args);
+      expect(reply.result.isError, `${name}: ${JSON.stringify(reply)}`).toBeFalsy();
+      relayed.push(JSON.stringify(reply.result.structuredContent));
+      if (name.startsWith("get_")) {
+        lastDirect = (await direct(name, opened)).result.structuredContent;
+        expect(field(lastDirect, "success"), name).toBe(true);
+        collectCursors(lastDirect);
+      }
+      return reply.result.structuredContent.result ?? {};
+    };
+    const field = (value: unknown, ...path: (string | number)[]) =>
+      path.reduce<unknown>(
+        (item, key) =>
+          Array.isArray(item) || isRecord(item)
+            ? (item as Record<string | number, unknown>)[key]
+            : undefined,
+        value,
+      );
+    const reference = (value: unknown) => {
+      expect(value).toMatch(/^lrref_/);
+      return value as string;
+    };
+
+    const projectId = reference(
+      field(await call("create_project", { displayName: "Relay fixture" }), "project", "id"),
+    );
+    const created = await call("create_source", {
+      files: [{ path: "main.tex", text: "\\documentclass{article}" }],
+    });
+    const firstSource = reference(field(created, "source", "id"));
+    const edited = await call("update_source_file", {
+      sourceId: firstSource,
+      file: { path: "main.tex", text: "\\documentclass{book}" },
+    });
+    const sourceId = reference(field(edited, "source", "id"));
+    expect(field(edited, "source", "revisionOf")).toMatch(/^lrref_/);
+    expect(gateway.open(field(edited, "source", "revisionOf") as string)).toBe(
+      gateway.open(firstSource),
+    );
+    const third = await call("update_source_file", {
+      sourceId,
+      file: { path: "main.tex", text: "\\documentclass{report}" },
+    });
+    const revisions: string[] = [];
+    for (const [displayName, revisionSource] of [
+      ["First", firstSource],
+      ["Second", sourceId],
+      ["Third", reference(field(third, "source", "id"))],
+    ] as const)
+      revisions.push(
+        reference(
+          field(
+            await call("attach_project_revision", {
+              projectId,
+              sourceId: revisionSource,
+              displayName,
+              originalFilename: "main.tex",
+            }),
+            "revision",
+            "id",
+          ),
+        ),
+      );
+    const [removedRevision, , latestRevision] = revisions as [string, string, string];
+    const rendered = await call("render_project_revision", {
+      projectId,
+      revisionId: latestRevision,
+    });
+    const firstJob = gateway.open(reference(field(rendered, "job", "id")));
+    // Add a retry and enough history to page the latest revision's Jobs.
+    const columns = (
+      database.raw.prepare("PRAGMA table_info(jobs)").all() as { name: string }[]
+    ).map(({ name }) => name);
+    const insert = database.raw.prepare(
+      `INSERT INTO jobs (${columns.join(",")}) SELECT ${columns
+        .map((name) =>
+          name === "id"
+            ? "?"
+            : name === "retry_of_job_id"
+              ? "?"
+              : name === "created_at"
+                ? "?"
+                : name,
+        )
+        .join(",")} FROM jobs WHERE id=?`,
+    );
+    for (let index = 1; index <= 51; index++)
+      insert.run(
+        ...columns.flatMap((name) =>
+          name === "id"
+            ? [`job_${index.toString(16).padStart(32, "0")}`]
+            : name === "retry_of_job_id"
+              ? [firstJob]
+              : name === "created_at"
+                ? [new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString()]
+                : [],
+        ),
+        firstJob,
+      );
+    await call("open_project_draft", { projectId, revisionId: latestRevision });
+
+    const opened = (args: Record<string, string>) =>
+      Object.fromEntries(
+        Object.entries(args).map(([key, value]) => [key, gateway.open(value)]),
+      );
+    const project = await call(
+      "get_project",
+      { projectId, pageSize: 1 },
+      { projectId: gateway.open(projectId), pageSize: 1 },
+    );
+    const directProject = field(lastDirect, "result", "project");
+    const latest = field(project, "project", "latestRevision");
+    expect(field(latest, "jobs", 1, "retryOfJobId")).toMatch(/^lrref_/);
+    const revisionsCursor = reference(field(project, "project", "revisionsNextCursor"));
+    const jobsCursor = reference(field(latest, "jobsNextCursor"));
+    expect(field(project, "project", "revisions", 0, "jobsNextCursor")).toMatch(
+      /^lrref_/,
+    );
+    // Cursors open only as cursors; an ID reference is not a cursor.
+    expect(
+      (await gateway.call("get_project", { projectId, cursor: projectId })).result
+        .structuredContent.error,
+    ).toEqual({ code: "invalid_reference" });
+    const nextProject = await call(
+      "get_project",
+      { projectId, pageSize: 1, cursor: revisionsCursor },
+      {
+        projectId: gateway.open(projectId),
+        pageSize: 1,
+        cursor: field(directProject, "revisionsNextCursor"),
+      },
+    );
+    expect(field(nextProject, "project", "revisions", 0, "id")).toMatch(/^lrref_/);
+    const jobs = await call(
+      "get_project_revision_jobs",
+      { projectId, revisionId: latestRevision, cursor: jobsCursor },
+      {
+        ...opened({ projectId, revisionId: latestRevision }),
+        cursor: field(directProject, "latestRevision", "jobsNextCursor"),
+      },
+    );
+    const retry = field(jobs, "page", "items", 0, "retryOfJobId");
+    expect(retry).toMatch(/^lrref_/);
+    expect(gateway.open(retry as string)).toBe(firstJob);
+    // A revision reference cannot stand in for a Job ID.
+    expect(
+      (await gateway.call("get_render_status", { jobId: latestRevision })).result
+        .structuredContent.error,
+    ).toEqual({ code: "invalid_reference" });
+
+    const usage = await call(
+      "get_project_storage_usage",
+      { projectId },
+      opened({ projectId }),
+    );
+    const attribution = field(usage, "project", "sourceAttribution");
+    expect(JSON.stringify(attribution)).toContain('"draftProjectIds":["lrref_');
+    const selection = { projectId, revisionIds: [removedRevision] };
+    const plan = await call("plan_project_revision_cleanup", selection);
+    const planHash = field(plan, "plan", "planHash") ?? field(plan, "planHash");
+    expect(planHash).toEqual(expect.any(String));
+    const applied = await call("apply_project_revision_cleanup", {
+      ...selection,
+      planHash,
+    });
+    expect(field(applied, "removed")).toEqual([expect.stringMatching(/^lrref_/)]);
+    expect(gateway.open((field(applied, "removed") as string[])[0] ?? "")).toBe(
+      gateway.open(removedRevision),
+    );
+    await call(
+      "get_project_revision_cleanup_status",
+      { projectId, planHash },
+      { projectId: gateway.open(projectId), planHash },
+    );
+
+    // Review and document-state records carry their own ID prefixes.
+    const timestamp = new Date().toISOString();
+    database.raw
+      .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+      .run(timestamp, firstJob);
+    await mkdir(join(storage, "jobs", firstJob, "output"), { recursive: true });
+    await writeFile(join(storage, "jobs", firstJob, "output", "result.pdf"), pdf);
+    database.artifacts.insert({
+      id: `artifact_${firstJob.slice(4)}`,
+      job_id: firstJob,
+      type: "pdf",
+      relative_path: "result.pdf",
+      size: pdf.length,
+      sha256: target.sha256,
+      created_at: timestamp,
+    });
+    const jobReference = gateway.seal(firstJob);
+    const recorded = await call("record_project_pdf_review", {
+      projectId,
+      revisionId: latestRevision,
+      jobId: jobReference,
+      pdfSha256: target.sha256,
+      conditionsVersion: null,
+      guideVersion: null,
+      checks: [{ type: "visual", status: "passed" }],
+    });
+    const reviewId = reference(field(recorded, "review", "id"));
+    expect(gateway.open(reviewId)).toMatch(/^review_[a-f0-9]{32}$/);
+    const reviews = await call(
+      "list_project_pdf_reviews",
+      { projectId },
+      opened({ projectId }),
+    );
+    expect(gateway.open(reference(field(reviews, "items", 0, "id")))).toBe(
+      gateway.open(reviewId),
+    );
+    const fileUpdate = await call("update_project_file", {
+      projectId,
+      revisionId: latestRevision,
+      file: { path: "main.tex", text: "\\documentclass{article}\\begin{document}x" },
+    });
+    const changedRevision = reference(field(fileUpdate, "revision", "id"));
+    const state = await call(
+      "get_project_document_state",
+      {
+        projectId,
+        history: { revisionId: changedRevision, includeDirectEdits: true },
+      },
+      {
+        projectId: gateway.open(projectId),
+        history: {
+          revisionId: gateway.open(changedRevision),
+          includeDirectEdits: true,
+        },
+      },
+    );
+    const change = field(state, "revisionChanges", "items", 0);
+    expect(gateway.open(reference(field(change, "id")))).toMatch(
+      /^change_[a-f0-9]{32}$/,
+    );
+    expect(gateway.open(reference(field(change, "parentRevisionId")))).toBe(
+      gateway.open(latestRevision),
+    );
+
+    expect(directCursors.size).toBeGreaterThanOrEqual(3);
+    for (const reply of relayed) {
+      expect(reply).not.toMatch(rawId);
+      for (const cursor of directCursors) expect(reply).not.toContain(cursor);
+    }
+  });
+
+  it("relays every quality report page with usable cursors and literal navigation sources", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, direct, database, renders, userId } = fixture;
+    const timestamp = new Date().toISOString();
+    const { id } = await renders.createRender(
+      { userId, scopes: ["mcp:render"] },
+      { inlineSource: "Quality report fixture" },
+    );
+    database.raw
+      .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+      .run(timestamp, id);
+    database.artifacts.insert({
+      id: `artifact_${id.slice(4)}`,
+      job_id: id,
+      type: "pdf",
+      relative_path: "result.pdf",
+      size: pdf.length,
+      sha256: target.sha256,
+      created_at: timestamp,
+    });
+    const resolved = { status: "resolved", page: 2 } as const;
+    const pages = {
+      "page-info": [
+        { status: "observed", text: "Pages: 2\n", truncated: true },
+        { status: "observed", text: "Page 2 size: 420 x 595\n", truncated: false },
+      ],
+      "internal-destinations": [
+        {
+          status: "observed",
+          text: null,
+          truncated: true,
+          items: [{ source: "outline", outline: 1, destination: resolved }],
+        },
+        {
+          status: "observed",
+          text: null,
+          truncated: true,
+          items: [
+            { source: "link", page: 1, annotation: 1, destination: resolved },
+          ],
+        },
+        {
+          status: "observed",
+          text: null,
+          truncated: false,
+          items: [
+            { source: "named_destination", name: "source", destination: resolved },
+          ],
+        },
+      ],
+    };
+    const request = { jobId: gateway.seal(id), pdfSha256: target.sha256 };
+    expect(
+      (await gateway.call("request_render_quality_report", request)).result
+        .structuredContent.result,
+    ).toMatchObject({ state: "queued" });
+    const claim = database.pdfInspections.claim("worker", timestamp);
+    if (!claim) throw new Error("Inspection not queued");
+    expect(
+      database.pdfInspections.finish(claim.id, "worker", {
+        json: JSON.stringify({
+          version: claim.inspector_version,
+          runtimeImage: "sha256:" + "a".repeat(64),
+          checks: Object.fromEntries(
+            Object.entries(pages).map(([name, [first]]) => [name, first]),
+          ),
+          continuations: Object.fromEntries(
+            Object.entries(pages).map(([name, [, ...rest]]) => [name, rest]),
+          ),
+          visual: "not_checked",
+          sourceComparison: "not_checked",
+        }),
+      }),
+    ).toBe(true);
+
+    type Report = {
+      checks: Record<string, { items?: unknown[]; truncated: boolean }>;
+      nextCursors?: Record<string, unknown>;
+    };
+    const report = async (cursor?: string) => {
+      const reply = await gateway.call("get_render_quality_report", {
+        ...request,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      expect(reply.result.isError, JSON.stringify(reply)).toBeFalsy();
+      return reply.result.structuredContent.result?.report as Report;
+    };
+    const first = await report();
+    expect(Object.keys(first.nextCursors ?? {}).sort()).toEqual(
+      Object.keys(pages).sort(),
+    );
+    const directFirst = (
+      await direct("get_render_quality_report", {
+        jobId: id,
+        pdfSha256: target.sha256,
+      })
+    ).result.structuredContent.result?.report as Report;
+    const relayedPages: Record<string, unknown[]> = {};
+    for (const [name, parts] of Object.entries(pages)) {
+      const relayed = [first.checks[name]];
+      relayedPages[name] = relayed;
+      let current = first;
+      for (;;) {
+        const cursor = current.nextCursors?.[name];
+        if (cursor === undefined) break;
+        // Cursors stay sealed to this connection, never the Renderer's value.
+        expect(cursor).toMatch(/^lrref_/);
+        expect(cursor).not.toBe(directFirst.nextCursors?.[name]);
+        expect(await gateway.call("get_render_quality_report", { ...request, cursor }, true))
+          .toMatchObject({
+            result: { structuredContent: { error: { code: "invalid_reference" } } },
+          });
+        current = await report(cursor as string);
+        expect(Object.keys(current.checks)).toEqual([name]);
+        relayed.push(current.checks[name]);
+      }
+      expect(relayed).toEqual(parts);
+    }
+    const sources = (relayedPages["internal-destinations"] ?? []).flatMap(
+      (part) =>
+        (part as { items: { source: unknown }[] }).items.map(
+          ({ source }) => source,
+        ),
+    );
+    expect(sources).toEqual(["outline", "link", "named_destination"]);
   });
 
   it("rejects get_profile arguments that its published schema forbids", async () => {
