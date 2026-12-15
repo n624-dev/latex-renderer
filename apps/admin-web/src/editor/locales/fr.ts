@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Appliquer mes modifications à ce fichier",
     conflictFileMissing: "Ce fichier a disparu du brouillon actuel. Enregistrez une copie pour conserver vos modifications.",
     conflictReviewHint: "Examinez les lignes modifiées. En appliquant vos modifications, vous remplacez le fichier par votre copie.",
+    conflictChangedAgain: "Le brouillon a de nouveau changé avant l’application de vos modifications. Rechargez la comparaison pour examiner la dernière version.",
+    reloadComparison: "Recharger la comparaison",
     previewReload: "Après une mise à jour du serveur, l’aperçu s’affiche en PNG. Enregistrez vos modifications avant de recharger la page pour retrouver l’aperçu PDF.",
     skipContent: "Aller au contenu",
     appNavigation: "Navigation de l’application",

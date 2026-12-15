@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Aplicar minhas alterações a este arquivo",
     conflictFileMissing: "Este arquivo não está mais no rascunho atual. Salve uma cópia para manter as alterações.",
     conflictReviewHint: "Confira as linhas alteradas. Ao aplicar, o arquivo será substituído por sua cópia editada.",
+    conflictChangedAgain: "O rascunho foi alterado novamente antes de suas alterações serem aplicadas. Recarregue a comparação para conferir a versão mais recente.",
+    reloadComparison: "Recarregar comparação",
     previewReload: "Após uma atualização do servidor, a prévia é exibida em PNG. Salve as alterações antes de recarregar para voltar à prévia em PDF.",
     skipContent: "Ir para o conteúdo",
     appNavigation: "Navegação do aplicativo",

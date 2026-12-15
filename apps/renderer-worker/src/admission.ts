@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { formatHostResourceWait } from "@latex-renderer/contracts/host-resource-wait";
 
 export interface HostResources {
   availableBytes: number | null;
@@ -44,19 +45,23 @@ export function readHostResources(): HostResources {
   };
 }
 
+// Stores the reason code and numbers rather than a sentence in one language.
+// Each client renders the record in its display language. A ready state is not
+// stored, so it has no message.
 export function resourceWaitMessage(
   state: ReturnType<typeof assessHostResources>,
   resources: HostResources,
   requiredBytes: number,
   longWait: boolean,
 ): string {
-  const reasons = {
-    ready: "開始可能",
-    memory_low: "空きメモリ不足",
-    memory_pressure: "メモリ回収の負荷が高い",
-    io_pressure: "ディスクI/Oの負荷が高い",
-    metrics_unavailable: "メモリ情報を取得できない",
-  };
-  const mib = (bytes: number) => Math.ceil(bytes / 1024 ** 2);
-  return `${reasons[state]}のため開始待機中です。利用可能メモリ: ${resources.availableBytes === null ? "不明" : `${Math.floor(resources.availableBytes / 1024 ** 2)}MiB`}、開始条件: ${mib(requiredBytes)}MiB。${longWait ? "長時間待機していますが、待機だけではJobを失敗にしません。" : "条件が整うと自動的に開始します。"}不要になった場合はキャンセルできます。`;
+  if (state === "ready") return "";
+  return formatHostResourceWait({
+    reason: state,
+    availableMiB:
+      resources.availableBytes === null
+        ? null
+        : Math.floor(resources.availableBytes / 1024 ** 2),
+    requiredMiB: Math.ceil(requiredBytes / 1024 ** 2),
+    longWait,
+  });
 }

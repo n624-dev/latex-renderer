@@ -19,6 +19,10 @@
       "types": "./dist/draft-replies.d.ts",
       "import": "./dist/draft-replies.js"
     },
+    "./host-resource-wait": {
+      "types": "./dist/host-resource-wait.d.ts",
+      "import": "./dist/host-resource-wait.js"
+    },
     "./storage-diagnostics": {
       "types": "./dist/storage-diagnostics.d.ts",
       "import": "./dist/storage-diagnostics.js"

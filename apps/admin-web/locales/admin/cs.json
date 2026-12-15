@@ -140,6 +140,7 @@
   "compileLog": "Protokol kompilace",
   "completedSuccessfully": "Úspěšně dokončeno",
   "concurrentConversionLimitPerUser": "Limit souběžných převodů na uživatele",
+  "concurrentConversionLimitPerServiceAccount": "Limit souběžných převodů na servisní účet",
   "configurationSource": "Zdroj nastavení",
   "confirmRoleChange": "Role se změní z „{oldRole}“ na „{newRole}“.",
   "confirmUserAction": "Akce u vybraného uživatele: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "Stav pracovního procesu změněn.",
   "writes": "Zápis",
   "youAreDisablingYourOwnAccount": "Deaktivujete vlastní účet.",
-  "youWillLoseAccessToThis": "Ztratíte přístup k tomuto rozhraní správy."
+  "youWillLoseAccessToThis": "Ztratíte přístup k tomuto rozhraní správy.",
+  "resourceWaitGeneric": "Čeká se na prostředky serveru.",
+  "resourceWaitUnrecognized": "Čeká se na prostředky serveru: {details}",
+  "resourceWaitMemoryLow": "Čeká se na prostředky serveru, protože je málo volné paměti.",
+  "resourceWaitMemoryPressure": "Čeká se na prostředky serveru, protože je vysoká zátěž uvolňováním paměti.",
+  "resourceWaitIoPressure": "Čeká se na prostředky serveru, protože je vysoká zátěž diskových V/V operací.",
+  "resourceWaitMetricsUnavailable": "Čeká se na prostředky serveru, protože informace o paměti nejsou k dispozici.",
+  "resourceWaitMemory": "Dostupná paměť: {available} MiB. Potřeba ke spuštění: {required} MiB.",
+  "resourceWaitMemoryUnknown": "Dostupná paměť: neznámá. Potřeba ke spuštění: {required} MiB.",
+  "resourceWaitStartsAutomatically": "Úloha se spustí automaticky, jakmile budou prostředky k dispozici. Pokud ji už nepotřebujete, můžete ji zrušit.",
+  "resourceWaitLong": "Úloha čeká už dlouho, ale samotné čekání nezpůsobí její selhání. Pokud ji už nepotřebujete, můžete ji zrušit."
 }

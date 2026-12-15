@@ -11,6 +11,7 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
   saveCopy: HTMLButtonElement;
   dialog: HTMLDialogElement;
   apply: HTMLButtonElement;
+  reload: HTMLButtonElement;
   diff: HTMLElement;
   saveMissingCopy: HTMLButtonElement;
   openLatest: HTMLButtonElement;
@@ -31,6 +32,7 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
     saveCopy,
     dialog,
     apply,
+    reload,
     diff,
     saveMissingCopy,
     openLatest,
@@ -48,18 +50,22 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
       if (button === saveMissingCopy) openLatest.disabled = false;
     });
 
-  review.addEventListener("click", () => {
+  const startReview = () => {
     const { path, unsaved } = options.buffer();
+    // Hiding a focused button drops focus out of the modal; restore it.
+    const fromReload = reload.ownerDocument.activeElement === reload;
     options.pathLabel.textContent = path;
     options.serverText.textContent = options.localText.textContent = "";
     diff.hidden = apply.hidden = saveMissingCopy.hidden = openLatest.hidden = true;
+    reload.hidden = true;
     apply.disabled = true;
     openLatest.disabled = true;
+    reviewed = undefined;
+    reading?.abort();
     const controller = new AbortController();
     reading = controller;
     const { signal } = controller;
     options.describe(status, "loading");
-    dialog.showModal();
     void (async () => {
       const latest = await options.readDraft(signal);
       signal.throwIfAborted();
@@ -83,9 +89,23 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
       reviewed = { path, version: latest.version, content: unsaved };
       diff.hidden = apply.hidden = false;
       apply.disabled = false;
+      if (fromReload) apply.focus();
     })().catch((error: unknown) => {
-      if (!signal.aborted) options.showError(error, status);
+      if (!signal.aborted) {
+        options.showError(error, status);
+        // A failed read can be repeated without closing the dialog.
+        reload.hidden = false;
+        if (fromReload) reload.focus();
+      }
     });
+  };
+
+  review.addEventListener("click", () => {
+    startReview();
+    dialog.showModal();
+  });
+  reload.addEventListener("click", () => {
+    if (!resolving && dialog.open) startReview();
   });
 
   dialog.addEventListener("close", () => {
@@ -106,7 +126,19 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
       dialog.close();
       await options.resolve(draft, path);
     }).catch((error: unknown) => {
-      reviewed = undefined;
+      if (isDraftVersionConflict(error)) {
+        // The reviewed server version is stale. Ask for a fresh comparison
+        // instead of offering to overwrite a version the user has not seen.
+        reviewed = undefined;
+        apply.hidden = true;
+        reload.hidden = false;
+        reload.focus();
+        options.describe(status, "conflictChangedAgain");
+        return;
+      }
+      // Other failures leave the reviewed comparison valid, so Apply can be
+      // retried in place.
+      if (reviewed) apply.disabled = false;
       options.showError(error, status);
     }).finally(() => {
       resolving = false;
@@ -141,6 +173,10 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
       saveMissingCopy.disabled = openLatest.disabled = false;
     });
   });
+}
+
+function isDraftVersionConflict(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "DRAFT_VERSION_CONFLICT";
 }
 
 export function downloadDraftCopy(path: string, text: string): void {

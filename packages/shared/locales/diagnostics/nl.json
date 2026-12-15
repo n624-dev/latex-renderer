@@ -228,7 +228,7 @@
   "Selected render target is unavailable": "Niet beschikbaar: geselecteerd renderdoel",
   "Service account does not exist": "Niet gevonden: serviceaccount",
   "Service account name is already assigned for this user": "serviceaccountnaam voor deze gebruiker: al toegewezen.",
-  "Service account pending job limit reached": "Het serviceaccount heeft het maximumaantal openstaande taken bereikt.",
+  "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).": "Het serviceaccount heeft het maximumaantal openstaande taken bereikt. Beheerders kunnen de limiet wijzigen met de runtime-instelling max_service_account_active_jobs (standaard 5).",
   "Source archive exceeds the configured upload limit": "bronarchief: limiet overschreden (ingestelde uploadlimiet).",
   "Source archive size is invalid": "Ongeldige waarde: grootte van het bronarchief",
   "Source cannot be deleted while retained jobs reference it": "De bron kan niet worden verwijderd zolang bewaarde taken ernaar verwijzen",

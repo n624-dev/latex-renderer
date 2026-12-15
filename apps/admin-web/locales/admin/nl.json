@@ -140,6 +140,7 @@
   "compileLog": "Compilatielogboek",
   "completedSuccessfully": "Voltooid",
   "concurrentConversionLimitPerUser": "Limiet voor gelijktijdige conversies per gebruiker",
+  "concurrentConversionLimitPerServiceAccount": "Limiet voor gelijktijdige conversies per serviceaccount",
   "configurationSource": "Bron van de instelling",
   "confirmRoleChange": "De rol verandert van {oldRole} in {newRole}.",
   "confirmUserAction": "Actie voor de geselecteerde gebruiker: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "Workerstatus gewijzigd.",
   "writes": "Schrijven",
   "youAreDisablingYourOwnAccount": "U schakelt uw eigen account uit.",
-  "youWillLoseAccessToThis": "U verliest de toegang tot dit beheerscherm."
+  "youWillLoseAccessToThis": "U verliest de toegang tot dit beheerscherm.",
+  "resourceWaitGeneric": "Wachten op serverbronnen.",
+  "resourceWaitUnrecognized": "Wachten op serverbronnen: {details}",
+  "resourceWaitMemoryLow": "Wachten op serverbronnen omdat er te weinig vrij geheugen is.",
+  "resourceWaitMemoryPressure": "Wachten op serverbronnen omdat de belasting door geheugenterugwinning hoog is.",
+  "resourceWaitIoPressure": "Wachten op serverbronnen omdat de schijf-I/O-belasting hoog is.",
+  "resourceWaitMetricsUnavailable": "Wachten op serverbronnen omdat er geen geheugeninformatie beschikbaar is.",
+  "resourceWaitMemory": "Beschikbaar geheugen: {available} MiB. Nodig om te starten: {required} MiB.",
+  "resourceWaitMemoryUnknown": "Beschikbaar geheugen: onbekend. Nodig om te starten: {required} MiB.",
+  "resourceWaitStartsAutomatically": "De taak start automatisch zodra er bronnen beschikbaar zijn. Je kunt de taak annuleren als je die niet meer nodig hebt.",
+  "resourceWaitLong": "De taak wacht al lang, maar alleen wachten laat de taak niet mislukken. Je kunt de taak annuleren als je die niet meer nodig hebt."
 }

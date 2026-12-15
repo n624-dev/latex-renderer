@@ -140,6 +140,7 @@
   "compileLog": "Log di compilazione",
   "completedSuccessfully": "Completato con successo",
   "concurrentConversionLimitPerUser": "Limite di conversioni simultanee per utente",
+  "concurrentConversionLimitPerServiceAccount": "Limite di conversioni simultanee per account di servizio",
   "configurationSource": "Origine dell’impostazione",
   "confirmRoleChange": "Il ruolo cambierà da {oldRole} a {newRole}.",
   "confirmUserAction": "Azione sull’utente selezionato: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "Stato del worker modificato.",
   "writes": "Scrittura",
   "youAreDisablingYourOwnAccount": "Stai per disattivare il tuo account.",
-  "youWillLoseAccessToThis": "Perderai l’accesso a questa interfaccia di amministrazione."
+  "youWillLoseAccessToThis": "Perderai l’accesso a questa interfaccia di amministrazione.",
+  "resourceWaitGeneric": "In attesa di risorse del server.",
+  "resourceWaitUnrecognized": "In attesa di risorse del server: {details}",
+  "resourceWaitMemoryLow": "In attesa di risorse del server perché la memoria libera è insufficiente.",
+  "resourceWaitMemoryPressure": "In attesa di risorse del server perché il carico di recupero della memoria è elevato.",
+  "resourceWaitIoPressure": "In attesa di risorse del server perché il carico di I/O su disco è elevato.",
+  "resourceWaitMetricsUnavailable": "In attesa di risorse del server perché le informazioni sulla memoria non sono disponibili.",
+  "resourceWaitMemory": "Memoria disponibile: {available} MiB. Necessaria per l’avvio: {required} MiB.",
+  "resourceWaitMemoryUnknown": "Memoria disponibile: sconosciuta. Necessaria per l’avvio: {required} MiB.",
+  "resourceWaitStartsAutomatically": "Il job si avvierà automaticamente quando le risorse saranno disponibili. Puoi annullarlo se non ti serve più.",
+  "resourceWaitLong": "Il job è in attesa da molto tempo, ma la sola attesa non lo fa fallire. Puoi annullarlo se non ti serve più."
 }

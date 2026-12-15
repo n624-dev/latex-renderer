@@ -140,6 +140,7 @@
   "compileLog": "Registo de compilação",
   "completedSuccessfully": "Concluído com êxito",
   "concurrentConversionLimitPerUser": "Limite de conversões simultâneas por utilizador",
+  "concurrentConversionLimitPerServiceAccount": "Limite de conversões simultâneas por conta de serviço",
   "configurationSource": "Origem da configuração",
   "confirmRoleChange": "A função passará de {oldRole} para {newRole}.",
   "confirmUserAction": "Ação sobre o utilizador selecionado: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "Estado do worker alterado.",
   "writes": "Escrita",
   "youAreDisablingYourOwnAccount": "Vai desativar a sua própria conta.",
-  "youWillLoseAccessToThis": "Perderá o acesso a esta interface de administração."
+  "youWillLoseAccessToThis": "Perderá o acesso a esta interface de administração.",
+  "resourceWaitGeneric": "Aguardando recursos do servidor.",
+  "resourceWaitUnrecognized": "Aguardando recursos do servidor: {details}",
+  "resourceWaitMemoryLow": "Aguardando recursos do servidor porque há pouca memória livre.",
+  "resourceWaitMemoryPressure": "Aguardando recursos do servidor porque a pressão de recuperação de memória está alta.",
+  "resourceWaitIoPressure": "Aguardando recursos do servidor porque a pressão de E/S de disco está alta.",
+  "resourceWaitMetricsUnavailable": "Aguardando recursos do servidor porque as informações de memória não estão disponíveis.",
+  "resourceWaitMemory": "Memória disponível: {available} MiB. Necessária para iniciar: {required} MiB.",
+  "resourceWaitMemoryUnknown": "Memória disponível: desconhecida. Necessária para iniciar: {required} MiB.",
+  "resourceWaitStartsAutomatically": "O job começará automaticamente quando houver recursos disponíveis. Você pode cancelá-lo se não precisar mais dele.",
+  "resourceWaitLong": "O job está aguardando há muito tempo, mas a espera por si só não o faz falhar. Você pode cancelá-lo se não precisar mais dele."
 }

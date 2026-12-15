@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Bruk endringene mine i denne filen",
     conflictFileMissing: "Filen mangler i gjeldende utkast. Lagre en kopi for å beholde endringene.",
     conflictReviewHint: "Se gjennom de endrede linjene. Når du bruker endringene, erstattes filen med den redigerte kopien din.",
+    conflictChangedAgain: "Utkastet ble endret igjen før endringene dine ble brukt. Last inn sammenligningen på nytt for å se gjennom den nyeste versjonen.",
+    reloadComparison: "Last inn sammenligningen på nytt",
     previewReload: "Etter en serveroppdatering vises forhåndsvisningen som PNG. Lagre endringene før du laster siden på nytt for å få tilbake PDF-forhåndsvisningen.",
     skipContent: "Hopp til innholdet",
     appNavigation: "Appnavigasjon",

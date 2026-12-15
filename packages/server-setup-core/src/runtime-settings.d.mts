@@ -1,4 +1,5 @@
 export const defaultMaxUserActiveJobs: 20;
+export const defaultMaxServiceAccountActiveJobs: 5;
 export const defaultSourceOrphanRetentionMinutes: 60;
 export const retentionSettingKeys: readonly [
   "artifact_retention_hours",
@@ -20,6 +21,7 @@ export const runtimeSettingKeys: readonly [
   "max_queue_length",
   "max_user_storage_bytes",
   "max_user_active_jobs",
+  "max_service_account_active_jobs",
   "source_orphan_retention_minutes",
   ...typeof retentionSettingKeys,
 ];

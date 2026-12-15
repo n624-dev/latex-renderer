@@ -210,6 +210,14 @@ describe("MCP core", () => {
     expect(() => validateRenderTimeout(0)).toThrow(
       "MCP render timeout must be a positive integer",
     );
+    expect(validateRenderTimeout(2_147_483_647)).toBe(2_147_483_647);
+    for (const value of [2_147_483_648, Number.MAX_SAFE_INTEGER, 1.5, -1])
+      expect(() => validateRenderTimeout(value)).toThrow(
+        expect.objectContaining({ code: "INVALID_MCP_TIMEOUT" }),
+      );
+    expect(() =>
+      createMcpOperations({ renderTimeoutMs: 2_147_483_648 }),
+    ).toThrow(expect.objectContaining({ code: "INVALID_MCP_TIMEOUT" }));
   });
 
   it.each([false, true])(

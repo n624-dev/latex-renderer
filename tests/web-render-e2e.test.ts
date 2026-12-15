@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import yazl from "yazl";
 import {
+  formatHostResourceWait,
+  hostResourceWaitEnglish,
+  type HostResourceWaitMessage,
+} from "../packages/contracts/src/host-resource-wait.js";
+import {
   createAdminRenderTicket,
   fetchRenderArtifact,
   fetchRenderJob,
@@ -19,13 +24,24 @@ describe("Web render sample ZIP E2E", () => {
     const job = {
       status: "queued" as const,
       errorCode: "HOST_RESOURCE_WAIT",
-      errorMessage: "空きメモリ不足: 700MiB / 704MiB",
+      errorMessage: formatHostResourceWait({
+        reason: "memory_low",
+        availableMiB: 700,
+        requiredMiB: 704,
+        longWait: false,
+      }),
     };
-    expect(resourceWaitLabel(job)).toContain("704MiB");
-    expect(resourceWaitLabel({ ...job, status: "running" })).toBe("");
-    expect(resourceWaitLabel({ ...job, errorMessage: null })).toContain(
-      "サーバー資源",
+    const english = (key: HostResourceWaitMessage) => hostResourceWaitEnglish[key];
+    expect(resourceWaitLabel(job, english, "en")).toBe(
+      " — Waiting for server resources because free memory is low. Available memory: 700 MiB. Required to start: 704 MiB. The Job starts automatically when resources are available. You can cancel it if it is no longer needed.",
     );
+    expect(resourceWaitLabel({ ...job, status: "running" }, english, "en")).toBe("");
+    expect(resourceWaitLabel({ ...job, errorMessage: null }, english, "en")).toBe(
+      " — Waiting for server resources.",
+    );
+    expect(
+      resourceWaitLabel({ ...job, errorMessage: "Custom wait" }, english, "en"),
+    ).toBe(" — Waiting for server resources: Custom wait");
   });
   it("runs ticket, direct upload, status, preview, and artifact download without logging credentials", async () => {
     const consoleLog = vi

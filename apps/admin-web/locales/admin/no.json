@@ -140,6 +140,7 @@
   "compileLog": "Kompileringslogg",
   "completedSuccessfully": "Fullført",
   "concurrentConversionLimitPerUser": "Grense for samtidige konverteringer per bruker",
+  "concurrentConversionLimitPerServiceAccount": "Grense for samtidige konverteringer per tjenestekonto",
   "configurationSource": "Innstillingens kilde",
   "confirmRoleChange": "Rollen endres fra {oldRole} til {newRole}.",
   "confirmUserAction": "Handling for valgt bruker: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "Arbeidsprosessens status er endret.",
   "writes": "Skriving",
   "youAreDisablingYourOwnAccount": "Du deaktiverer din egen konto.",
-  "youWillLoseAccessToThis": "Du mister tilgangen til dette administrasjonsgrensesnittet."
+  "youWillLoseAccessToThis": "Du mister tilgangen til dette administrasjonsgrensesnittet.",
+  "resourceWaitGeneric": "Venter på serverressurser.",
+  "resourceWaitUnrecognized": "Venter på serverressurser: {details}",
+  "resourceWaitMemoryLow": "Venter på serverressurser fordi det er for lite ledig minne.",
+  "resourceWaitMemoryPressure": "Venter på serverressurser fordi belastningen fra minnegjenvinning er høy.",
+  "resourceWaitIoPressure": "Venter på serverressurser fordi I/O-belastningen på disken er høy.",
+  "resourceWaitMetricsUnavailable": "Venter på serverressurser fordi minneinformasjon ikke er tilgjengelig.",
+  "resourceWaitMemory": "Tilgjengelig minne: {available} MiB. Kreves for å starte: {required} MiB.",
+  "resourceWaitMemoryUnknown": "Tilgjengelig minne: ukjent. Kreves for å starte: {required} MiB.",
+  "resourceWaitStartsAutomatically": "Jobben starter automatisk når ressursene er tilgjengelige. Du kan avbryte den hvis du ikke lenger trenger den.",
+  "resourceWaitLong": "Jobben har ventet lenge, men venting alene får den ikke til å mislykkes. Du kan avbryte den hvis du ikke lenger trenger den."
 }

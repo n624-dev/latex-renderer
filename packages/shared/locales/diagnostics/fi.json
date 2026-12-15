@@ -228,7 +228,7 @@
   "Selected render target is unavailable": "Ei käytettävissä: valittu renderöintikohde",
   "Service account does not exist": "Ei löydy: palvelutili",
   "Service account name is already assigned for this user": "käyttäjän palvelutilin nimi: jo varattu.",
-  "Service account pending job limit reached": "Palvelutilin odottavien töiden enimmäismäärä on saavutettu.",
+  "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).": "Palvelutilin odottavien töiden enimmäismäärä on saavutettu. Ylläpitäjät voivat muuttaa rajaa ajonaikaisella asetuksella max_service_account_active_jobs (oletus 5).",
   "Source archive exceeds the configured upload limit": "lähdearkisto: raja ylittyi (määritetty lähetysraja).",
   "Source archive size is invalid": "Virheellinen arvo: lähdearkiston koko",
   "Source cannot be deleted while retained jobs reference it": "Lähdettä ei voi poistaa, kun säilytetyt työt viittaavat siihen",

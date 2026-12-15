@@ -14,6 +14,8 @@ export default {
     applyMyEdits: "Použít mé úpravy v tomto souboru",
     conflictFileMissing: "Soubor v aktuálním konceptu chybí. Uložte kopii, chcete-li zachovat úpravy.",
     conflictReviewHint: "Zkontrolujte změněné řádky. Po potvrzení nahradí soubor vaše upravená kopie.",
+    conflictChangedAgain: "Koncept se znovu změnil dříve, než byly vaše úpravy použity. Znovu načtěte porovnání a zkontrolujte nejnovější verzi.",
+    reloadComparison: "Znovu načíst porovnání",
     previewReload: "Po aktualizaci serveru se zobrazuje náhled PNG. Uložte změny a obnovte stránku, chcete-li zobrazit náhled PDF.",
     skipContent: "Přejít na obsah",
     appNavigation: "Navigace aplikace",

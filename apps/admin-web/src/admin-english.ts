@@ -160,6 +160,8 @@ export const english = {
   compileLog: "Compile log",
   completedSuccessfully: "Completed successfully",
   concurrentConversionLimitPerUser: "Concurrent conversion limit per user",
+  concurrentConversionLimitPerServiceAccount:
+    "Concurrent conversion limit per service account",
   configurationSource: "Configuration source",
   confirmRoleChange: "The role will change from {oldRole} to {newRole}.",
   confirmUserAction: "Action on the selected user: {action}.",
@@ -773,4 +775,24 @@ export const english = {
   writes: "Writes",
   youAreDisablingYourOwnAccount: "You are disabling your own account.",
   youWillLoseAccessToThis: "You will lose access to this admin interface.",
+  resourceWaitGeneric:
+    "Waiting for server resources.",
+  resourceWaitUnrecognized:
+    "Waiting for server resources: {details}",
+  resourceWaitMemoryLow:
+    "Waiting for server resources because free memory is low.",
+  resourceWaitMemoryPressure:
+    "Waiting for server resources because memory reclaim pressure is high.",
+  resourceWaitIoPressure:
+    "Waiting for server resources because disk I/O pressure is high.",
+  resourceWaitMetricsUnavailable:
+    "Waiting for server resources because memory information is unavailable.",
+  resourceWaitMemory:
+    "Available memory: {available} MiB. Required to start: {required} MiB.",
+  resourceWaitMemoryUnknown:
+    "Available memory: unknown. Required to start: {required} MiB.",
+  resourceWaitStartsAutomatically:
+    "The Job starts automatically when resources are available. You can cancel it if it is no longer needed.",
+  resourceWaitLong:
+    "The Job has been waiting a long time, but waiting alone does not make it fail. You can cancel it if it is no longer needed.",
 } as const;

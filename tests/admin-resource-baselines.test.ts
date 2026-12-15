@@ -14,6 +14,7 @@ describe("resource policy effective baselines", () => {
     { key: "max_queue_length", baseline: 12 },
     { key: "max_user_storage_bytes", baseline: 256 * 1024 ** 2 },
     { key: "max_user_active_jobs", baseline: 20 },
+    { key: "max_service_account_active_jobs", baseline: 5 },
     { key: "source_orphan_retention_minutes", baseline: 60 },
   ] as const)(
     "uses effective $key before the first override and audits only successful changes",

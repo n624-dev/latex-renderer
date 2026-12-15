@@ -1,6 +1,10 @@
 import type { AdminRenderMessage } from "./admin-render-messages.js";
 import { UploadDiagnostic, type UploadMessages } from "./upload-messages.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
+import {
+  describeHostResourceWait,
+  type HostResourceWaitMessage,
+} from "@latex-renderer/contracts/host-resource-wait";
 import type {
   JobResponse,
   JobRetryResponse,
@@ -134,10 +138,12 @@ export interface BrowserJobStatus {
 
 export function resourceWaitLabel(
   job: Pick<BrowserJobStatus, "status" | "errorCode" | "errorMessage">,
+  template: (key: HostResourceWaitMessage) => string,
+  locale: string,
 ): string {
   if (job.status !== "queued" || job.errorCode !== "HOST_RESOURCE_WAIT")
     return "";
-  return ` — サーバー資源の空きを待っています${job.errorMessage ? `：${job.errorMessage}` : ""}`;
+  return ` — ${describeHostResourceWait(job.errorMessage, template, locale)}`;
 }
 
 export type RenderFetch = (
@@ -1678,7 +1684,12 @@ export function installRenderWorkflow(
           (partial ? "部分成功 — " : "") +
           `PDF: ${jobStatusLabel(pdf.status)} / SVG: ${jobStatusLabel(svg.status)}`;
       }
-      if (task.job) state.textContent += resourceWaitLabel(task.job);
+      if (task.job)
+        state.textContent += resourceWaitLabel(
+          task.job,
+          message,
+          document.documentElement.lang || "en",
+        );
       job.textContent = task.jobId ?? "—";
       if (task.sourceId) {
         const source = document.createElement("a");

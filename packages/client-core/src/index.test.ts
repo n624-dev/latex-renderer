@@ -504,6 +504,35 @@ describe("client core", () => {
     expect(client.actions).toEqual([]);
   });
 
+  it.each([0, -1, 1.5, Number.NaN, 2_147_483_648, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects the invalid operation deadline %s before starting the operation",
+    async (timeoutMs) => {
+      const operation = vi.fn(() => Promise.resolve("done"));
+      await expect(
+        withClientOperationDeadline(operation, { timeoutMs }),
+      ).rejects.toMatchObject({
+        code: "INVALID_CLIENT_OPERATION_TIMEOUT",
+        status: 400,
+      });
+      expect(operation).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps an operation running with the largest timer-safe deadline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const release = deferred<string>();
+    let settled = false;
+    const result = withClientOperationDeadline(() => release.promise, {
+      timeoutMs: 2_147_483_647,
+    }).finally(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toBe(false);
+    release.resolve("done");
+    await expect(result).resolves.toBe("done");
+  });
+
   it("settles at the deadline even when preparation ignores the signal", async () => {
     const root = await temporaryRoot();
     const started = deferred<undefined>();

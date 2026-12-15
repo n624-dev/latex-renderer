@@ -593,14 +593,14 @@ export function renderJobResult(
     state = document.createElement("p"),
     actions = document.createElement("div");
   heading.textContent = title;
-  state.textContent = `${statusLabel(job.status)}${resourceWaitLabel(job)}${connection === "connected" ? "" : appMessage("connectionLostReconnecting")}`;
+  state.textContent = `${statusLabel(job.status)}${resourceWaitLabel(job, appMessage, appLanguage())}${connection === "connected" ? "" : appMessage("connectionLostReconnecting")}`;
   if (job.stages) {
     const partial =
       job.stages.pdf.status === "succeeded" &&
       ["failed", "timeout", "canceled", "skipped"].includes(
         job.stages.svg.status,
       );
-    state.textContent = `${partial ? appMessage("partialSuccess") : ""}PDF: ${statusLabel(job.stages.pdf.status)} / SVG: ${statusLabel(job.stages.svg.status)}${resourceWaitLabel(job)}${connection === "connected" ? "" : appMessage("reconnecting")}`;
+    state.textContent = `${partial ? appMessage("partialSuccess") : ""}PDF: ${statusLabel(job.stages.pdf.status)} / SVG: ${statusLabel(job.stages.svg.status)}${resourceWaitLabel(job, appMessage, appLanguage())}${connection === "connected" ? "" : appMessage("reconnecting")}`;
   }
   actions.className = "actions";
   const recovery = job.previewRecovery;

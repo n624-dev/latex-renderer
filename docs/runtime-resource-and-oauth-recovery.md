@@ -82,9 +82,15 @@ Linux Workerは開始前に`MemAvailable`とmemory/I/O PSIを確認します。
 
 ファイルシステムが計上する領域と出力ファイルの論理サイズは別です。圧縮、スパースファイル、共有エクステント、メタデータにより値は一致しないため、これらの方式でも Worker が実行中に出力を監視し、転送時に論理バイト数、ファイル数、ディレクトリ数を確認します。`auto` はファイルシステムで容量と inode の両方を確認できる方式を使い、該当しない場合は監視に切り替えます。
 
-待機中は既存のJob応答の`errorCode`/`errorMessage`に`HOST_RESOURCE_WAIT`、理由、
-利用可能メモリ、開始条件、長時間待機の案内を示します。Web・CLI・MCPも同じ情報を
-参照します。状態は`queued`のままで、開始時には待機表示を解除します。
+待機中は既存のJob応答の`errorCode`に`HOST_RESOURCE_WAIT`を示します。`errorMessage`には
+表示言語に依存しない記録を保存します。括弧内に理由コード（`memory_low`、
+`memory_pressure`、`io_pressure`、`metrics_unavailable`）、利用可能メモリと開始条件のMiB値
+（取得できない場合は`unknown`）、長時間待機の有無を持ち、続けて旧クライアント向けの
+英語の案内を付けます。例:
+`Waiting for host resources (reason=memory_low; availableMiB=700; requiredMiB=832; longWait=false). …`
+Web・管理画面・CLIはこの記録を表示言語のカタログで文章にします。以前のバージョンが保存した
+日本語の文も同じ記録として読み取ります。MCPとAPIは`errorMessage`を文字列のまま返します。
+状態は`queued`のままで、開始時には待機表示を解除します。
 待機は成功したレンダリングではなく、開始時刻の保証もありません。不要になったJobは
 キャンセルしてください。クライアント側の待機期限はサーバーJobの失敗とは別です。
 待機中も既存の受付件数・利用者容量・Source保持・認可・キャンセル制御を適用します。

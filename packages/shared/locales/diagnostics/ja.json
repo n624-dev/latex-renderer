@@ -227,7 +227,7 @@
   "Selected render target is unavailable": "利用できません：選択したレンダリング対象",
   "Service account does not exist": "見つかりません：サービスアカウント",
   "Service account name is already assigned for this user": "このユーザーのサービスアカウント名 はすでに割り当てられています。",
-  "Service account pending job limit reached": "サービスアカウントの保留中ジョブ数が上限に達しました。",
+  "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).": "サービスアカウントの保留中ジョブ数が上限に達しました。上限は管理者が実行時設定 max_service_account_active_jobs（既定値 5）で変更できます。",
   "Source archive exceeds the configured upload limit": "ソースアーカイブ が上限（設定済みのアップロード上限）を超えています。",
   "Source archive size is invalid": "不正な値：入力アーカイブのサイズ",
   "Source cannot be deleted while retained jobs reference it": "保持中のジョブが参照しているソースは削除できません",

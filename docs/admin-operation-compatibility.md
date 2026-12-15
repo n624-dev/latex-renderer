@@ -93,6 +93,7 @@
 | `max_queue_length`                |  ○   |      ○       |    ○    |
 | `max_user_storage_bytes`          |  ○   |      ○       |    ○    |
 | `max_user_active_jobs`            |  ○   |      ○       |    ○    |
+| `max_service_account_active_jobs` |  ○   |      ○       |    ○    |
 | `source_orphan_retention_minutes` |  ○   |      ○       |    ○    |
 | `artifact_retention_hours` | ○ | ○ | ○ |
 | `source_retention_hours` | ○ | ○ | ○ |

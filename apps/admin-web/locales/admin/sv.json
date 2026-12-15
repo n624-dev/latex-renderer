@@ -140,6 +140,7 @@
   "compileLog": "Kompileringslogg",
   "completedSuccessfully": "Slutfört",
   "concurrentConversionLimitPerUser": "Gräns för samtidiga konverteringar per användare",
+  "concurrentConversionLimitPerServiceAccount": "Gräns för samtidiga konverteringar per tjänstekonto",
   "configurationSource": "Inställningens källa",
   "confirmRoleChange": "Rollen ändras från {oldRole} till {newRole}.",
   "confirmUserAction": "Åtgärd för den valda användaren: {action}.",
@@ -677,5 +678,15 @@
   "workerStateChanged": "Arbetsprocessens status har ändrats.",
   "writes": "Skrivning",
   "youAreDisablingYourOwnAccount": "Du inaktiverar ditt eget konto.",
-  "youWillLoseAccessToThis": "Du förlorar åtkomsten till den här administrationsvyn."
+  "youWillLoseAccessToThis": "Du förlorar åtkomsten till den här administrationsvyn.",
+  "resourceWaitGeneric": "Väntar på serverresurser.",
+  "resourceWaitUnrecognized": "Väntar på serverresurser: {details}",
+  "resourceWaitMemoryLow": "Väntar på serverresurser eftersom det finns för lite ledigt minne.",
+  "resourceWaitMemoryPressure": "Väntar på serverresurser eftersom belastningen från minnesåtervinning är hög.",
+  "resourceWaitIoPressure": "Väntar på serverresurser eftersom diskens I/O-belastning är hög.",
+  "resourceWaitMetricsUnavailable": "Väntar på serverresurser eftersom minnesinformation inte är tillgänglig.",
+  "resourceWaitMemory": "Tillgängligt minne: {available} MiB. Krävs för att starta: {required} MiB.",
+  "resourceWaitMemoryUnknown": "Tillgängligt minne: okänt. Krävs för att starta: {required} MiB.",
+  "resourceWaitStartsAutomatically": "Jobbet startar automatiskt när resurser blir tillgängliga. Du kan avbryta det om det inte längre behövs.",
+  "resourceWaitLong": "Jobbet har väntat länge, men väntan i sig gör inte att det misslyckas. Du kan avbryta det om det inte längre behövs."
 }

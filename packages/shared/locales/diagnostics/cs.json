@@ -228,7 +228,7 @@
   "Selected render target is unavailable": "Nedostupné: vybraný cíl vykreslování",
   "Service account does not exist": "Nenalezeno: servisní účet",
   "Service account name is already assigned for this user": "název servisního účtu tohoto uživatele: již přiřazeno.",
-  "Service account pending job limit reached": "Byl dosažen limit čekajících úloh účtu služby.",
+  "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).": "Byl dosažen limit čekajících úloh účtu služby. Správci mohou limit změnit nastavením za běhu max_service_account_active_jobs (výchozí hodnota 5).",
   "Source archive exceeds the configured upload limit": "archiv zdrojů: překročen limit (nastavený limit nahrávání).",
   "Source archive size is invalid": "Neplatná hodnota: velikost zdrojového archivu",
   "Source cannot be deleted while retained jobs reference it": "Zdroj nelze odstranit, dokud na něj odkazují uchovávané úlohy",

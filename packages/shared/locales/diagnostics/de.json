@@ -228,7 +228,7 @@
   "Selected render target is unavailable": "Nicht verfügbar: gewähltes Renderziel",
   "Service account does not exist": "Nicht gefunden: Dienstkonto",
   "Service account name is already assigned for this user": "Dienstkontoname für diesen Benutzer: bereits vergeben.",
-  "Service account pending job limit reached": "Das Limit ausstehender Aufträge für dieses Dienstkonto ist erreicht.",
+  "Service account pending job limit reached. Administrators can change the limit with the max_service_account_active_jobs runtime setting (default 5).": "Das Limit ausstehender Aufträge für dieses Dienstkonto ist erreicht. Administratoren können das Limit mit der Laufzeiteinstellung max_service_account_active_jobs ändern (Standard: 5).",
   "Source archive exceeds the configured upload limit": "Quellarchiv: Grenze überschritten (konfiguriertes Uploadlimit).",
   "Source archive size is invalid": "Ungültiger Wert: Größe des Quellarchivs",
   "Source cannot be deleted while retained jobs reference it": "Quelle kann nicht gelöscht werden, solange aufbewahrte Jobs darauf verweisen",
