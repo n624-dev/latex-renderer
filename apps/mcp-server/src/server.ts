@@ -1,7 +1,10 @@
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import { AppError } from "@latex-renderer/shared";
-import type { StorageQuotaDiagnostic } from "@latex-renderer/contracts";
+import {
+  projectDisplayNameSchema,
+  type StorageQuotaDiagnostic,
+} from "@latex-renderer/contracts";
 import { mcpText } from "./mcp-messages.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -618,7 +621,7 @@ function registerProjectTools(
       idempotentHint: false,
       openWorldHint: false,
     } as const,
-    name = z.string().trim().min(1).max(200),
+    name = projectDisplayNameSchema,
     revisionId = z.string().regex(/^revision_[a-f0-9]{32}$/);
   server.registerTool(
     "list_projects",

@@ -64,6 +64,28 @@ export type JobStatus = z.infer<typeof JobStatusSchema>;
 export const jobIdSchema = z.string().regex(/^job_[a-f0-9]{32}$/);
 
 export const roleSchema = z.enum(["user", "admin", "owner"]);
+
+/**
+ * Display names are stored as SQLite TEXT. SQLite string functions such as
+ * length() stop at the first NUL, so a NUL would make a nonempty name fail the
+ * stored length CHECK or be stored differently from what was accepted.
+ */
+export function hasNulCharacter(value: string): boolean {
+  return value.includes("\0");
+}
+/** User display names, stored exactly as supplied. */
+export const userDisplayNameSchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine((value) => !hasNulCharacter(value));
+/** Project and revision display names, trimmed before validation. */
+export const projectDisplayNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine((value) => !hasNulCharacter(value));
 export type Role = z.infer<typeof roleSchema>;
 
 export const accountStatusSchema = z.enum(["active", "disabled"]);
@@ -683,7 +705,7 @@ export const errorResponseSchema = z.object({
 export const createUserSchema = z
   .object({
     email: z.email().max(320).nullable().optional(),
-    displayName: z.string().min(1).max(200),
+    displayName: userDisplayNameSchema,
     role: roleSchema,
     authentication: z.discriminatedUnion("type", [
       z
@@ -708,7 +730,11 @@ export const createUserSchema = z
 export const createServiceAccountSchema = z
   .object({
     ownerUserId: z.string(),
-    name: z.string().min(1).max(100),
+    name: z
+      .string()
+      .min(1)
+      .max(100)
+      .refine((value) => !hasNulCharacter(value)),
     clientType: z.enum(["codex", "claude-code", "mcp", "ci", "generic"]),
   })
   .strict();
@@ -782,7 +808,11 @@ export const apiKeyScopeSchema = z.enum([
 
 export const createApiKeySchema = z
   .object({
-    name: z.string().min(1).max(100),
+    name: z
+      .string()
+      .min(1)
+      .max(100)
+      .refine((value) => !hasNulCharacter(value)),
     scopes: z
       .array(apiKeyScopeSchema)
       .min(1)

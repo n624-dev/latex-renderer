@@ -28,6 +28,7 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        "411": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
@@ -50,6 +51,7 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        "411": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
@@ -163,7 +165,10 @@ components:
       in: header
       name: Content-Length
       required: true
-      description: ZIP size in bytes. Must match the size bound to the upload ticket.
+      description: >-
+        ZIP size in bytes as a decimal integer. Must match the size bound to the upload ticket.
+        A missing header returns 411 LENGTH_REQUIRED, a value that is not a decimal byte count
+        returns 400 INVALID_CONTENT_LENGTH, and a different size returns 400 CONTENT_LENGTH_MISMATCH.
       schema: { type: integer, minimum: 1 }
     JobId:
       in: path

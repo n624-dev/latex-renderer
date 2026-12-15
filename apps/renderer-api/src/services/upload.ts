@@ -503,8 +503,18 @@ function validateUploadRequest(
       "Upload exceeds configured limit",
       413,
     );
-  const contentLength = Number(request.headers.get("Content-Length"));
-  if (!Number.isInteger(contentLength) || contentLength !== claims.size)
+  const declaredLength = request.headers.get("Content-Length");
+  // A missing header (for example a chunked body) needs a different client
+  // fix than a wrong byte count, so report each case with its own code.
+  if (declaredLength === null)
+    throw new AppError("LENGTH_REQUIRED", "Content-Length is required", 411);
+  if (!/^(?:0|[1-9][0-9]{0,9})$/.test(declaredLength))
+    throw new AppError(
+      "INVALID_CONTENT_LENGTH",
+      "Content-Length is invalid",
+      400,
+    );
+  if (Number(declaredLength) !== claims.size)
     throw new AppError(
       "CONTENT_LENGTH_MISMATCH",
       "Content-Length does not match ticket",

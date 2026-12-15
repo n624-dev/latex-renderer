@@ -45,6 +45,8 @@ import {
   abortable,
   AppError,
   DEFAULT_RESOURCE_LIMITS,
+  connectionFailureCode,
+  isConnectionFailure,
   type ResourceLimits,
 } from "@latex-renderer/shared";
 import {
@@ -59,7 +61,11 @@ import {
 import ignore, { type Ignore } from "ignore";
 import { shouldExcludeProjectPath } from "./project-files.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
-import { pollUntilTerminal } from "./polling.js";
+import {
+  pollUntilTerminal,
+  readStatusWithRetry,
+  waitFor,
+} from "./polling.js";
 import {
   maximumClientOperationTimeoutMs,
   validateClientOperationTimeout,
@@ -213,6 +219,9 @@ export interface UploadedSource {
 interface RenderSubmissionOptions extends ClientCoreOptions {
   /** Reuse with the same render inputs after a lost Job submission reply. */
   idempotencyKey?: string | undefined;
+  now?: (() => number) | undefined;
+  /** Wait between status-read retries; defaults to a timer. */
+  sleep?: ((milliseconds: number) => Promise<void>) | undefined;
 }
 
 export interface RenderOptions extends RenderSubmissionOptions {
@@ -220,8 +229,6 @@ export interface RenderOptions extends RenderSubmissionOptions {
   outputDirectory?: string;
   pollIntervalMs?: number;
   pollTimeoutMs?: number;
-  now?: () => number;
-  sleep?: (milliseconds: number) => Promise<void>;
 }
 
 export async function renderProject(
@@ -426,8 +433,7 @@ export async function compileProjectPdf(
   } catch (error) {
     if (jobId === undefined) throw error;
     const cause =
-      renderAbortReason(options.signal) ??
-      (error instanceof AppError ? error : undefined);
+      renderAbortReason(options.signal) ?? serverReportedError(error);
     throw new AppError(
       cause?.code ?? "PDF_PUBLICATION_FAILED",
       cause?.message ??
@@ -507,8 +513,14 @@ export async function createSourceRenderJob(
     options,
   );
   options.onEvent?.({ type: "job.queued", jobId: ticket.jobId });
-  return readAcceptedJob(client, ticket, options.signal);
+  return readAcceptedJob(client, ticket, options.signal, undefined, {
+    now: options.now,
+    sleep: options.sleep,
+  });
 }
+
+/** Total time spent reading an accepted Job's first status, including retries. */
+export const ACCEPTED_JOB_STATUS_BUDGET_MS = 20_000;
 
 export async function readAcceptedJob(
   client: Pick<ClientTransport, "job">,
@@ -519,14 +531,47 @@ export async function readAcceptedJob(
     projectId: string;
     revisionId: string;
   },
+  retry: Pick<RenderSubmissionOptions, "now" | "sleep"> & {
+    budgetMs?: number;
+  } = {},
 ): Promise<JobResponse> {
+  const now = retry.now ?? Date.now,
+    budgetMs = retry.budgetMs ?? ACCEPTED_JOB_STATUS_BUDGET_MS,
+    startedAt = now(),
+    budget = new AbortController();
+  // Keep the accepted-Job reply well inside common MCP host timeouts. The
+  // timer also ends a status request that does not answer within the budget.
+  const timer = setTimeout(
+    () => budget.abort(new Error("Accepted Job status read budget ended")),
+    budgetMs,
+  );
+  timer.unref();
+  const readSignal = signal
+    ? AbortSignal.any([signal, budget.signal])
+    : budget.signal;
   try {
-    return await abortable(signal, () =>
-      client.job(ticket.jobId, ticket.jobTicket, { signal }),
+    // The Job is already accepted; only the read-only status request is
+    // repeated, with the same bounded retry as status polling.
+    return await readStatusWithRetry(
+      () =>
+        client.job(ticket.jobId, ticket.jobTicket, { signal: readSignal }),
+      {
+        signal: readSignal,
+        assertDeadline: () => signal?.throwIfAborted(),
+        remainingMs: () =>
+          budget.signal.aborted ? 0 : budgetMs - (now() - startedAt),
+        wait: (milliseconds) => waitFor(milliseconds, readSignal, retry.sleep),
+      },
     );
   } catch (error) {
     const reason = renderAbortReason(signal);
-    const cause = reason ?? (error instanceof AppError ? error : undefined);
+    const server = serverReportedError(error);
+    // Once the budget is spent the outcome does not depend on which attempt
+    // failed last; the last server answer stays available in details.
+    const budgetSpent =
+      reason === undefined &&
+      (budget.signal.aborted || now() - startedAt >= budgetMs);
+    const cause = reason ?? (budgetSpent ? undefined : server);
     throw new AppError(
       cause?.code ?? "RENDER_STATUS_UNAVAILABLE",
       reason?.message ??
@@ -534,11 +579,16 @@ export async function readAcceptedJob(
       cause?.status ?? 503,
       {
         ...cause?.details,
+        ...(budgetSpent && server !== undefined
+          ? { lastErrorCode: server.code, lastErrorStatus: server.status }
+          : {}),
         ...revisionReplay,
         jobId: ticket.jobId,
         lastStatus: null,
       },
     );
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -739,8 +789,7 @@ async function completeAcceptedRender(
     return { job, outputDirectory, artifacts };
   } catch (error) {
     const cause =
-      renderAbortReason(options.signal) ??
-      (error instanceof AppError ? error : undefined);
+      renderAbortReason(options.signal) ?? serverReportedError(error);
     throw new AppError(
       cause?.code ?? "RENDER_INTERRUPTED",
       cause?.message ??
@@ -892,10 +941,14 @@ export async function retrySvgJob(
       501,
     );
   options.signal?.throwIfAborted();
-  const ticket = await client.retrySvgJob(
-    jobId,
-    options.idempotencyKey ?? randomUUID(),
-    { signal: options.signal },
+  const idempotencyKey = options.idempotencyKey ?? randomUUID(),
+    retrySvg = client.retrySvgJob.bind(client);
+  // A lost reply leaves the SVG retry's admission unknown; report the key to
+  // reuse, as for every other render admission.
+  const ticket = await submitRenderAdmission(
+    { idempotencyKey, retryOfJobId: jobId },
+    options.signal,
+    () => retrySvg(jobId, idempotencyKey, { signal: options.signal }),
   );
   return completeAcceptedRender(
     client,
@@ -1046,6 +1099,16 @@ async function startSourceJob(
   );
 }
 
+/**
+ * An AppError that carries the server's answer. A connection failure has no
+ * server answer, so callers keep their own uncertain-outcome diagnostic.
+ */
+function serverReportedError(error: unknown): AppError | undefined {
+  return error instanceof AppError && !isConnectionFailure(error)
+    ? error
+    : undefined;
+}
+
 async function submitRenderAdmission<T>(
   recovery: { idempotencyKey: string } & (
     | { sourceId: string }
@@ -1065,9 +1128,7 @@ async function submitRenderAdmission<T>(
   try {
     return await abortable(signal, submit);
   } catch (error) {
-    const cause =
-      renderAbortReason(signal) ??
-      (error instanceof AppError ? error : undefined);
+    const cause = renderAbortReason(signal) ?? serverReportedError(error);
     if (
       !signal?.aborted &&
       cause &&
@@ -1077,12 +1138,16 @@ async function submitRenderAdmission<T>(
     )
       throw error;
     const accepted = acceptedJobRecovery(error) ?? acceptedJobRecovery(cause);
+    // Keep why the reply was lost when the connection failed.
+    const connectionCause =
+      cause === undefined ? connectionFailureCode(error) : undefined;
     throw new AppError(
       cause?.code ?? "RENDER_ADMISSION_UNCERTAIN",
       cause?.message ?? "The server did not return a Job admission reply.",
       cause?.status ?? 503,
       {
         ...cause?.details,
+        ...(connectionCause === undefined ? {} : { cause: connectionCause }),
         ...accepted,
         admissionUncertain: true,
         ...recovery,

@@ -431,8 +431,23 @@ describe("CLI structured output", () => {
       expect(JSON.parse(result.stdout)).toMatchObject({
         success: false,
         command: "render",
-        error: { code: "INTERNAL_ERROR", message: "fetch failed (ECONNREFUSED)" },
+        error: {
+          code: "RENDERER_CONNECTION_FAILED",
+          message:
+            "Connection to the renderer server failed. Check the server URL and network, then retry.",
+          details: { cause: "ECONNREFUSED" },
+        },
       });
+      // Human output is translated, with the cause code kept outside the text.
+      const human = run(["render", root], undefined, {
+        LATEX_RENDER_BASE_URL: `https://127.0.0.1:${address.port}`,
+        LC_ALL: "ja_JP.UTF-8",
+        LANGUAGE: "",
+      });
+      expect(human.status).toBe(1);
+      expect(human.stderr).toContain(
+        "レンダリングサーバーに接続できませんでした。サーバーのURLとネットワークを確認してから、再実行してください。 (ECONNREFUSED)",
+      );
     } finally {
       if (listener.listening)
         await new Promise<void>((resolve) => listener.close(() => resolve()));

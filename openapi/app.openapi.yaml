@@ -764,8 +764,8 @@ components:
         displayName: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectDisplayName" }
         originalFilename:
           type: string
-          pattern: '^\s*(?!\.{1,2}\s*$)[^\s/\\](?:[^/\\]{0,238}[^\s/\\])?\s*$'
-          description: Basename without path separators, 1 to 240 characters after trimming.
+          pattern: '^\s*(?!\.{1,2}\s*$)[^\s/\\\u0000](?:[^/\\\u0000]{0,238}[^\s/\\\u0000])?\s*$'
+          description: Basename without path separators or NUL characters, 1 to 240 characters after trimming.
         outputs: { $ref: "gateway.openapi.yaml#/components/schemas/RenderOutputs" }
         engine: { $ref: "gateway.openapi.yaml#/components/schemas/DefaultRenderEngine" }
     SourceTicketRequest:

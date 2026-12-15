@@ -43,6 +43,8 @@ import {
   previewRecoverySchema,
   storageQuotaDiagnosticSchema,
   sourceDownloadTargetSchema,
+  projectDisplayNameSchema,
+  hasNulCharacter,
   type JobArtifact,
   type JobResponse,
   type RenderOutput,
@@ -53,6 +55,7 @@ import type { RendererApiAuthoringTool } from "@latex-renderer/contracts/rendere
 import {
   AppError,
   safeError,
+  reportedConnectionCause,
 } from "@latex-renderer/shared";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { z } from "zod";
@@ -136,8 +139,13 @@ export const attachProjectRevisionInputSchema = z
     projectId: projectIdSchema,
     sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),
     entrypoint: z.string().min(1).max(240).default("main.tex"),
-    displayName: z.string().trim().min(1).max(200),
-    originalFilename: z.string().trim().min(1).max(240),
+    displayName: projectDisplayNameSchema,
+    originalFilename: z
+      .string()
+      .trim()
+      .min(1)
+      .max(240)
+      .refine((value) => !hasNulCharacter(value)),
     outputs: renderOutputsSchema,
     engine: renderEngineSchema.optional(),
   })
@@ -494,6 +502,8 @@ export interface McpOperationsOptions {
   readonly renderTimeoutMs?: number;
   readonly allowedRoots?: readonly string[];
   readonly clientFactory?: () => Promise<RendererClient>;
+  /** Wait between status-read retries; defaults to a timer. */
+  readonly statusRetrySleep?: (milliseconds: number) => Promise<void>;
 }
 
 export function createMcpOperations(
@@ -547,6 +557,7 @@ export function createMcpOperations(
                   engine,
                   signal,
                   idempotencyKey,
+                  sleep: options.statusRetrySleep,
                 },
               ),
             ),
@@ -778,7 +789,9 @@ export function createMcpOperations(
             revisionId,
             { idempotencyKey: replay.idempotencyKey, signal },
           );
-          const job = await readAcceptedJob(api, ticket, signal, replay);
+          const job = await readAcceptedJob(api, ticket, signal, replay, {
+            sleep: options.statusRetrySleep,
+          });
           return {
             success: true,
             operation: "render_project_revision",
@@ -800,12 +813,19 @@ export function mcpFailure<T extends McpToolName | RendererApiAuthoringTool | "l
 } {
   const normalized = safeError(error);
   const quota = quotaDiagnostic(error);
+  // MCP errors carry no free-form details, so keep the connection cause code
+  // visible in the message.
+  const connectionCause = reportedConnectionCause(error);
   return {
     success: false,
     operation,
     error: {
       ...normalized,
-      message: redactSecrets(normalized.message),
+      message: redactSecrets(
+        connectionCause === undefined
+          ? normalized.message
+          : `${normalized.message} Cause: ${connectionCause}.`,
+      ),
       ...renderFailureRecovery(error),
       ...(quota && {
         details: {

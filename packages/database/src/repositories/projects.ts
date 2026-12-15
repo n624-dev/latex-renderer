@@ -12,6 +12,7 @@ import {
   encodePageCursor,
   type Page,
 } from "@latex-renderer/shared";
+import { assertStorableName } from "../stored-text.js";
 
 export interface ProjectRow {
   id: string;
@@ -129,6 +130,7 @@ export class ProjectsRepository {
     displayName: string;
     timestamp: string;
   }): void {
+    assertStorableName(input.displayName);
     this.db
       .prepare(
         `INSERT INTO projects(id,owner_user_id,display_name,created_at,updated_at)
@@ -149,6 +151,7 @@ export class ProjectsRepository {
     displayName: string,
     timestamp: string,
   ): number {
+    assertStorableName(displayName);
     return Number(
       this.db
         .prepare(
@@ -310,6 +313,8 @@ export class ProjectsRepository {
     authoringProfile?: AuthoringProfile | undefined;
     timestamp: string;
   }): ProjectRevisionRow {
+    assertStorableName(input.displayName);
+    assertStorableName(input.originalFilename, "Original filename");
     const outputsJson = revisionOutputsJson(input.outputs ?? ["pdf"]),
       engine = input.engine ?? defaultRenderEngine;
     const revisionNumber = (

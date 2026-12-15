@@ -63,6 +63,8 @@ const english = {
   writeThePdfToThisPath: "write the PDF to this path",
   runN624LatexSetupToConfigure:
     "Run n624-latex setup to configure the renderer client",
+  rendererConnectionFailed:
+    "Connection to the renderer server failed. Check the server URL and network, then retry.",
   removeTheStoredApiKey: "remove the stored API key",
   installOrUpdateTheManagedCross:
     "install or update the managed cross-platform client",
@@ -174,6 +176,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "このパスにPDFを書き込みます",
     runN624LatexSetupToConfigure:
       "n624-latex setup を実行してレンダリングクライアントを設定してください。",
+    rendererConnectionFailed:
+      "レンダリングサーバーに接続できませんでした。サーバーのURLとネットワークを確認してから、再実行してください。",
     removeTheStoredApiKey: "保存済みのAPIキーを削除します",
     installOrUpdateTheManagedCross:
       "管理対象のクロスプラットフォームクライアントをインストールまたは更新します",
@@ -291,6 +295,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     compileATexDocumentWithThis: "使用此引擎编译 TeX 文档",
     writeThePdfToThisPath: "将 PDF 写入此路径",
     runN624LatexSetupToConfigure: "运行 n624-latex setup 配置渲染客户端。",
+    rendererConnectionFailed:
+      "无法连接到渲染服务器。请检查服务器 URL 和网络，然后重试。",
     removeTheStoredApiKey: "删除已保存的 API 密钥",
     installOrUpdateTheManagedCross: "安装或更新受管理的跨平台客户端",
     clientDistributionBaseUrl: "客户端分发基础 URL",
@@ -396,6 +402,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "이 경로에 PDF 쓰기",
     runN624LatexSetupToConfigure:
       "n624-latex setup을 실행하여 렌더러 클라이언트를 설정하세요.",
+    rendererConnectionFailed:
+      "렌더러 서버에 연결하지 못했습니다. 서버 URL과 네트워크를 확인한 후 다시 시도하세요.",
     removeTheStoredApiKey: "저장된 API 키 제거",
     installOrUpdateTheManagedCross:
       "관리형 크로스 플랫폼 클라이언트 설치 또는 업데이트",
@@ -511,6 +519,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "Escribir el PDF en esta ruta",
     runN624LatexSetupToConfigure:
       "Ejecute n624-latex setup para configurar el cliente de renderizado.",
+    rendererConnectionFailed:
+      "No se pudo conectar con el servidor de renderizado. Compruebe la URL del servidor y la red, y vuelva a intentarlo.",
     removeTheStoredApiKey: "Eliminar la clave de API guardada",
     installOrUpdateTheManagedCross:
       "Instalar o actualizar el cliente multiplataforma gestionado",
@@ -638,6 +648,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "Escrever o PDF neste caminho",
     runN624LatexSetupToConfigure:
       "Execute n624-latex setup para configurar o cliente de renderização.",
+    rendererConnectionFailed:
+      "Falha na conexão com o servidor de renderização. Verifique a URL do servidor e a rede e tente novamente.",
     removeTheStoredApiKey: "Remover a chave de API guardada",
     installOrUpdateTheManagedCross:
       "Instalar ou atualizar o cliente multiplataforma gerido",
@@ -764,6 +776,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "Écrire le PDF à ce chemin",
     runN624LatexSetupToConfigure:
       "Exécutez n624-latex setup pour configurer le client de rendu.",
+    rendererConnectionFailed:
+      "La connexion au serveur de rendu a échoué. Vérifiez l’URL du serveur et le réseau, puis réessayez.",
     removeTheStoredApiKey: "Supprimer la clé d’API enregistrée",
     installOrUpdateTheManagedCross:
       "Installer ou mettre à jour le client multiplateforme géré",
@@ -890,6 +904,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "PDF unter diesem Pfad speichern",
     runN624LatexSetupToConfigure:
       "Führen Sie n624-latex setup aus, um den Renderer-Client einzurichten.",
+    rendererConnectionFailed:
+      "Die Verbindung zum Renderer-Server ist fehlgeschlagen. Prüfen Sie die Server-URL und das Netzwerk und versuchen Sie es erneut.",
     removeTheStoredApiKey: "Gespeicherten API-Schlüssel entfernen",
     installOrUpdateTheManagedCross:
       "Verwalteten plattformübergreifenden Client installieren oder aktualisieren",
@@ -1015,6 +1031,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "Scrivi il PDF in questo percorso",
     runN624LatexSetupToConfigure:
       "Esegui n624-latex setup per configurare il client di rendering.",
+    rendererConnectionFailed:
+      "Connessione al server di rendering non riuscita. Controlla l'URL del server e la rete, quindi riprova.",
     removeTheStoredApiKey: "Rimuovi la chiave API salvata",
     installOrUpdateTheManagedCross:
       "Installa o aggiorna il client multipiattaforma gestito",
@@ -1141,6 +1159,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "Записать PDF по этому пути",
     runN624LatexSetupToConfigure:
       "Запустите n624-latex setup, чтобы настроить клиент рендеринга.",
+    rendererConnectionFailed:
+      "Не удалось подключиться к серверу рендеринга. Проверьте URL сервера и сеть, затем повторите попытку.",
     removeTheStoredApiKey: "Удалить сохранённый ключ API",
     installOrUpdateTheManagedCross:
       "Установить или обновить управляемый кроссплатформенный клиент",
@@ -1265,6 +1285,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "PDF’yi bu yola yaz",
     runN624LatexSetupToConfigure:
       "İşleme istemcisini yapılandırmak için n624-latex setup komutunu çalıştırın.",
+    rendererConnectionFailed:
+      "İşleme sunucusuna bağlanılamadı. Sunucu URL'sini ve ağı kontrol edip yeniden deneyin.",
     removeTheStoredApiKey: "Kayıtlı API anahtarını kaldır",
     installOrUpdateTheManagedCross:
       "Yönetilen çok platformlu istemciyi yükle veya güncelle",
@@ -1387,6 +1409,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "Zapisz PDF pod tą ścieżką",
     runN624LatexSetupToConfigure:
       "Uruchom n624-latex setup, aby skonfigurować klienta renderowania.",
+    rendererConnectionFailed:
+      "Nie udało się połączyć z serwerem renderowania. Sprawdź adres URL serwera i sieć, a następnie spróbuj ponownie.",
     removeTheStoredApiKey: "Usuń zapisany klucz API",
     installOrUpdateTheManagedCross:
       "Zainstaluj lub zaktualizuj zarządzanego klienta wieloplatformowego",
@@ -1511,6 +1535,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "Zapsat PDF na tuto cestu",
     runN624LatexSetupToConfigure:
       "Spuštěním n624-latex setup nastavte klienta vykreslování.",
+    rendererConnectionFailed:
+      "Připojení k serveru vykreslování se nezdařilo. Zkontrolujte adresu URL serveru a síť a zkuste to znovu.",
     removeTheStoredApiKey: "Odebrat uložený klíč API",
     installOrUpdateTheManagedCross:
       "Nainstalovat nebo aktualizovat spravovaného multiplatformního klienta",
@@ -1634,6 +1660,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "PDF naar dit pad schrijven",
     runN624LatexSetupToConfigure:
       "Voer n624-latex setup uit om de renderclient in te stellen.",
+    rendererConnectionFailed:
+      "Verbinding met de renderserver is mislukt. Controleer de server-URL en het netwerk en probeer het opnieuw.",
     removeTheStoredApiKey: "Opgeslagen API-sleutel verwijderen",
     installOrUpdateTheManagedCross:
       "Beheerde platformonafhankelijke client installeren of bijwerken",
@@ -1759,6 +1787,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "Skriv PDF-filen till denna sökväg",
     runN624LatexSetupToConfigure:
       "Kör n624-latex setup för att konfigurera renderingsklienten.",
+    rendererConnectionFailed:
+      "Det gick inte att ansluta till renderingsservern. Kontrollera serverns URL och nätverket och försök igen.",
     removeTheStoredApiKey: "Ta bort sparad API-nyckel",
     installOrUpdateTheManagedCross:
       "Installera eller uppdatera den hanterade plattformsoberoende klienten",
@@ -1883,6 +1913,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "Skriv PDF-filen til denne stien",
     runN624LatexSetupToConfigure:
       "Kjør n624-latex setup for å konfigurere gjengivelsesklienten.",
+    rendererConnectionFailed:
+      "Kunne ikke koble til gjengivelsesserveren. Kontroller serverens URL og nettverket, og prøv igjen.",
     removeTheStoredApiKey: "Fjern lagret API-nøkkel",
     installOrUpdateTheManagedCross:
       "Installer eller oppdater den administrerte klienten for flere plattformer",
@@ -2009,6 +2041,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "Skriv PDF-filen til denne sti",
     runN624LatexSetupToConfigure:
       "Kør n624-latex setup for at konfigurere gengivelsesklienten.",
+    rendererConnectionFailed:
+      "Forbindelsen til gengivelsesserveren mislykkedes. Kontrollér serverens URL og netværket, og prøv igen.",
     removeTheStoredApiKey: "Fjern gemt API-nøgle",
     installOrUpdateTheManagedCross:
       "Installér eller opdatér den administrerede klient til flere platforme",
@@ -2133,6 +2167,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     writeThePdfToThisPath: "Kirjoita PDF tähän polkuun",
     runN624LatexSetupToConfigure:
       "Määritä renderöintiasiakas komennolla n624-latex setup.",
+    rendererConnectionFailed:
+      "Yhteys renderöintipalvelimeen epäonnistui. Tarkista palvelimen URL-osoite ja verkko ja yritä uudelleen.",
     removeTheStoredApiKey: "Poista tallennettu API-avain",
     installOrUpdateTheManagedCross:
       "Asenna tai päivitä hallittu monialustainen asiakasohjelma",
@@ -2257,6 +2293,8 @@ const diagnostics: Readonly<Record<string, Message>> = {
   "This command is for WinGet or Homebrew installations":
     "thisCommandIsForWingetOr",
   "confirm removal": "confirmRemoval",
+  "Connection to the renderer server failed. Check the server URL and network, then retry.":
+    "rendererConnectionFailed",
 };
 
 export function humanDiagnostic(message: string): string {

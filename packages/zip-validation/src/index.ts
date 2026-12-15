@@ -79,7 +79,9 @@ export async function validateAndExtract(
   await mkdir(destination, { recursive: true, mode: 0o775 });
   await chmod(destination, 0o775);
   const root = await realpath(destination);
-  const zip = await openZip(zipPath);
+  // The meter and the post-write check below compare each entry with its
+  // declared size and report ZIP_SIZE_MISMATCH themselves.
+  const zip = await openZip(zipPath, { validateEntrySizes: false });
   const zipHandle = await open(zipPath, "r");
   const seen = new Set<string>();
   const canonicalNames = new Map<
@@ -188,7 +190,15 @@ export async function validateAndExtract(
         transform(chunk: Buffer, _encoding, callback) {
           fileBytes += chunk.length;
           bytes += chunk.length;
-          if (
+          if (fileBytes > entry.uncompressedSize)
+            callback(
+              new AppError(
+                "ZIP_SIZE_MISMATCH",
+                "ZIP entry size does not match header",
+                422,
+              ),
+            );
+          else if (
             fileBytes > limits.maxFileBytes ||
             bytes > limits.maxExtractedBytes
           ) {
@@ -664,11 +674,14 @@ function assertEntryType(entry: Entry, normalized: string): void {
   );
 }
 
-function openZip(path: string): Promise<ZipFile> {
+function openZip(
+  path: string,
+  { validateEntrySizes = true }: { validateEntrySizes?: boolean } = {},
+): Promise<ZipFile> {
   return new Promise((resolvePromise, reject) => {
     yauzl.open(
       path,
-      { lazyEntries: true, strictFileNames: true, validateEntrySizes: true },
+      { lazyEntries: true, strictFileNames: true, validateEntrySizes },
       (error, zip) => {
         if (error !== null)
           reject(new AppError("INVALID_ZIP", "ZIP could not be opened", 422));
@@ -784,9 +797,39 @@ async function writeEntry(
     throw error;
   }
   const output = handle.createWriteStream({ autoClose: true });
-  await pipeline(
-    options.through === undefined
-      ? [input, output]
-      : [input, options.through, output],
-  );
+  try {
+    await pipeline(
+      options.through === undefined
+        ? [input, output]
+        : [input, options.through, output],
+    );
+  } catch (error) {
+    throw entryDataError(error) ?? error;
+  }
+}
+
+// zlib codes for compressed input that is invalid, truncated or needs a preset
+// dictionary. Other zlib codes (for example Z_MEM_ERROR or Z_STREAM_ERROR)
+// report a server-side failure and stay server errors.
+const invalidEntryDataCodes: ReadonlySet<string> = new Set([
+  "Z_DATA_ERROR",
+  "Z_BUF_ERROR",
+  "Z_NEED_DICT",
+]);
+
+/**
+ * Classify a failure raised while decoding entry data. Invalid compressed data
+ * describes the archive itself, so it becomes a client error. Filesystem and
+ * other infrastructure failures are returned unchanged by the caller.
+ */
+function entryDataError(error: unknown): AppError | undefined {
+  if (!(error instanceof Error) || error instanceof AppError) return undefined;
+  const code = (error as NodeJS.ErrnoException).code;
+  return typeof code === "string" && invalidEntryDataCodes.has(code)
+    ? new AppError(
+        "INVALID_ZIP_ENTRY",
+        "ZIP entry data cannot be decompressed",
+        422,
+      )
+    : undefined;
 }

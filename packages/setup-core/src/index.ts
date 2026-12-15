@@ -28,7 +28,10 @@ import {
 } from "./windows-launchers.js";
 import { runWindowsCredential } from "./windows-credential.js";
 import { readCredentialFile, writeCredentialFile } from "./credential-storage.js";
-import { rendererConnectionProfiles } from "./connection-profiles.js";
+import {
+  environmentApiKey,
+  rendererConnectionProfiles,
+} from "./connection-profiles.js";
 
 export { clientSetupFailureDiagnostic } from "./failure-diagnostic.js";
 
@@ -585,7 +588,7 @@ export async function inspectSetup(
             : "Managed installation state was not found",
           path: paths.statePath,
         },
-        ...(profile === undefined && env.LATEX_RENDER_API_KEY === undefined
+        ...(profile === undefined && environmentApiKey(env) === undefined
           ? []
           : [await inspectConnection()]),
       ],
@@ -964,7 +967,7 @@ export async function loadCredential(
   options: Pick<CoreOptions, "platform" | "home" | "env"> = {},
 ): Promise<string> {
   const env = options.env ?? process.env;
-  const fromEnvironment = env.LATEX_RENDER_API_KEY;
+  const fromEnvironment = environmentApiKey(env);
   if (fromEnvironment !== undefined) return fromEnvironment;
   const paths = resolveSetupPaths({ ...options, env });
   return readCredentialFile({ platform: paths.platform, path: paths.credentialPath, env });
@@ -1353,7 +1356,7 @@ async function inspectCredential(
   if (
     profile !== undefined ||
     env.LATEX_RENDER_PROFILE !== undefined ||
-    env.LATEX_RENDER_API_KEY !== undefined ||
+    environmentApiKey(env) !== undefined ||
     (await connections.defaultName()) !== undefined
   ) {
     try {

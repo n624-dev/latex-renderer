@@ -1,4 +1,4 @@
-import { AppError } from "@latex-renderer/shared";
+import { AppError, normalizeConnectionFailure } from "@latex-renderer/shared";
 import {
   mkdtemp,
   mkdir,
@@ -202,6 +202,23 @@ describe("MCP core", () => {
     );
     expect(result.error.message).toBe("upstream included [redacted]");
     expect(JSON.stringify(result)).not.toContain(secret);
+    expect(assertValidMcpOutput(result)).toEqual(result);
+  });
+
+  it("reports a renderer connection failure with its stable code", () => {
+    const failure = normalizeConnectionFailure(
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("connect failed"), {
+          code: "ECONNREFUSED",
+        }),
+      }),
+    );
+    const result = mcpFailure("get_render_status", failure);
+    expect(result.error).toMatchObject({
+      code: "RENDERER_CONNECTION_FAILED",
+      status: 503,
+    });
+    expect(result.error.message).toContain("ECONNREFUSED");
     expect(assertValidMcpOutput(result)).toEqual(result);
   });
 

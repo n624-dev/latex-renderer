@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Writable } from "node:stream";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it, vi } from "vitest";
-import { AppError } from "@latex-renderer/shared";
+import { AppError, withRetryAfter } from "@latex-renderer/shared";
 import type { JobResponse } from "@latex-renderer/contracts";
 import { RendererClient } from "../packages/api-client/src/index.js";
-import { acceptedJobRecovery, readAcceptedJob, type ClientTransport } from "../packages/client-core/src/index.js";
-import { pollUntilTerminal } from "../packages/client-core/src/polling.js";
+import { acceptedJobRecovery, createSourceRenderJob, readAcceptedJob, retrySvgJob, type ClientTransport } from "../packages/client-core/src/index.js";
+import { maxStatusRetryAfterMs, pollUntilTerminal, retryAfterMs } from "../packages/client-core/src/polling.js";
 import { errorResponse } from "../packages/gateway-core/src/index.js";
 
 const ticket = () => ({ jobId: "job_test", jobTicket: "old", expiresAt: new Date(Date.now() + 1_800_000).toISOString() });
@@ -56,8 +61,10 @@ describe("polling deadlines and ticket renewal", () => {
 
   it.each([
     ["INVALID_RESPONSE", 200], ["INVALID_RESPONSE", 400], ["HTTP_ERROR", 401],
-    ["HTTP_ERROR", 403], ["HTTP_ERROR", 404], ["HTTP_ERROR", 429],
+    ["HTTP_ERROR", 403], ["HTTP_ERROR", 404], ["DRAFT_REPLY_STORAGE_QUOTA", 429],
     ["ARTIFACT_INTEGRITY_MISMATCH", 502], ["TICKET_REVOKED", 401],
+    ["STORAGE_PRESSURE", 503], ["QUEUE_FULL", 503], ["HTTP_ERROR", 500],
+    ["HTTP_ERROR", 525], ["UPSTREAM_RESPONSE_INVALID", 522],
   ] as const)("does not retry %s / %s", async (code, status) => {
     let requests = 0;
     const failure = new AppError(code, "permanent failure", status);
@@ -370,5 +377,352 @@ describe("status polling through the real client", () => {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     }
+  });
+});
+
+describe("connection failures and extended status retries", () => {
+  const jobId = `job_${"c".repeat(32)}`;
+  const job = {
+    id: jobId, status: "succeeded", sourceSize: 1, sourceSha256: "a".repeat(64),
+    createdAt: "2026-09-07T00:00:00.000Z", updatedAt: "2026-09-07T00:00:00.000Z",
+    errorCode: null, errorMessage: null,
+  };
+  const accepted = () => ({ ...ticket(), jobId });
+  const client = () => new RendererClient("https://renderer.example.test", "fixture");
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(["ECONNREFUSED", "ECONNRESET", "UND_ERR_SOCKET"])("reports a failed fetch caused by %s with a stable code and keeps the original", async code => {
+    const original = networkFailure(code);
+    vi.stubGlobal("fetch", () => Promise.reject(original));
+    await assert.rejects(client().job(jobId, "ticket"), (error: unknown) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.code, "RENDERER_CONNECTION_FAILED");
+      assert.equal(error.status, 503);
+      assert.deepEqual(error.details, { cause: code });
+      assert.ok(!error.message.includes(code));
+      assert.equal(error.cause, original);
+      return true;
+    });
+  });
+
+  it("reports a refused loopback connection with the stable code", async () => {
+    const server = createServer();
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    await new Promise(resolve => server.close(resolve));
+    const local = new RendererClient(`http://127.0.0.1:${port}`, "fixture");
+    await assert.rejects(local.job(jobId, "ticket"), { code: "RENDERER_CONNECTION_FAILED", status: 503 });
+  });
+
+  it("reports a body read that ends with a reset connection with the stable code", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+      pull(controller) { controller.error(networkFailure("UND_ERR_SOCKET")); },
+    }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    await assert.rejects(client().job(jobId, "ticket"), { code: "RENDERER_CONNECTION_FAILED" });
+  });
+
+  it.each([
+    ["an abort", () => new DOMException("This operation was aborted", "AbortError")],
+    ["a caller timeout", () => new DOMException("The operation was aborted due to timeout", "TimeoutError")],
+    ["a failed fetch without a cause", () => new TypeError("fetch failed")],
+    ["an unrecognized cause", () => networkFailure("CERT_HAS_EXPIRED")],
+    ["an unexpected exception", () => new RangeError("custom transport bug")],
+  ] as const)("leaves %s unchanged", async (_name, create) => {
+    const original = create();
+    vi.stubGlobal("fetch", () => Promise.reject(original));
+    await assert.rejects(client().job(jobId, "ticket"), error => error === original);
+  });
+
+  it("retries a status read through the real client after a connection failure", async () => {
+    let requests = 0;
+    vi.stubGlobal("fetch", () => ++requests <= 2 ? Promise.reject(networkFailure("ECONNREFUSED")) : Promise.resolve(Response.json(job)));
+    const delays: number[] = [];
+    const result = await pollUntilTerminal(client(), accepted(), { sleep: delay => { delays.push(delay); return Promise.resolve(); } });
+    assert.equal(result.job.status, "succeeded");
+    assert.equal(requests, 3);
+    assert.deepEqual(delays, [1000, 2000]);
+  });
+
+  it.each([520, 521, 522, 523, 524])("retries a status read answered by a CDN origin error page %s", async status => {
+    let requests = 0;
+    vi.stubGlobal("fetch", () => Promise.resolve(++requests <= 2
+      ? new Response(`<!DOCTYPE html><html><head><title>Error ${status}</title></head><body>origin error</body></html>`, { status, headers: { "Content-Type": "text/html" } })
+      : Response.json(job)));
+    const delays: number[] = [];
+    const result = await pollUntilTerminal(client(), accepted(), { sleep: delay => { delays.push(delay); return Promise.resolve(); } });
+    assert.equal(result.job.status, "succeeded");
+    assert.equal(requests, 3);
+    assert.deepEqual(delays, [1000, 2000]);
+  });
+
+  it("retries a status read answered with the renderer's maintenance response", async () => {
+    let requests = 0;
+    vi.stubGlobal("fetch", () => Promise.resolve(++requests <= 1
+      ? Response.json({ error: { code: "MAINTENANCE", message: "New jobs are temporarily unavailable" } }, { status: 503 })
+      : Response.json(job)));
+    const result = await pollUntilTerminal(client(), accepted(), { sleep: () => Promise.resolve() });
+    assert.equal(result.job.status, "succeeded");
+    assert.equal(requests, 2);
+  });
+
+  it("honours Retry-After seconds from the renderer's rate-limit response", async () => {
+    let requests = 0;
+    vi.stubGlobal("fetch", () => Promise.resolve(++requests <= 1
+      ? Response.json({ error: { code: "RATE_LIMITED", message: "Too many requests" } }, { status: 429, headers: { "Retry-After": "3" } })
+      : Response.json(job)));
+    const delays: number[] = [];
+    const result = await pollUntilTerminal(client(), accepted(), { sleep: delay => { delays.push(delay); return Promise.resolve(); } });
+    assert.equal(result.job.status, "succeeded");
+    assert.deepEqual(delays, [3000]);
+  });
+
+  it("retries a reverse proxy's 429 page with the normal backoff when Retry-After is absent", async () => {
+    let requests = 0;
+    vi.stubGlobal("fetch", () => Promise.resolve(++requests <= 2
+      ? new Response("<html><head><title>429 Too Many Requests</title></head><body><center><h1>429 Too Many Requests</h1></center><hr><center>nginx</center></body></html>", { status: 429, headers: { "Content-Type": "text/html" } })
+      : Response.json(job)));
+    const delays: number[] = [];
+    const result = await pollUntilTerminal(client(), accepted(), { sleep: delay => { delays.push(delay); return Promise.resolve(); } });
+    assert.equal(result.job.status, "succeeded");
+    assert.deepEqual(delays, [1000, 2000]);
+  });
+
+  it("caps a long Retry-After by the retry maximum and then by the polling deadline", async () => {
+    let delays: number[] = [], requests = 0;
+    const counted = () => { requests++; return Promise.resolve(Response.json({ error: { code: "RATE_LIMITED", message: "Too many requests" } }, { status: 429, headers: { "Retry-After": "3600" } })); };
+    vi.stubGlobal("fetch", counted);
+    await assert.rejects(pollUntilTerminal(client(), accepted(), { sleep: delay => { delays.push(delay); return Promise.resolve(); } }), { code: "RATE_LIMITED", status: 429 });
+    assert.equal(requests, 6);
+    assert.deepEqual(delays, Array(5).fill(maxStatusRetryAfterMs));
+    delays = [];
+    let time = 1_000_000;
+    await assert.rejects(pollUntilTerminal(client(), accepted(), {
+      now: () => time, pollTimeoutMs: 10_000,
+      sleep: delay => { delays.push(delay); time += delay; return Promise.resolve(); },
+    }), { code: "RENDER_POLL_TIMEOUT" });
+    assert.deepEqual(delays, [10_000]);
+  });
+
+  it("parses Retry-After as seconds or an HTTP-date", () => {
+    const wall = () => Date.parse("Wed, 21 Oct 2015 07:28:00 GMT");
+    assert.equal(retryAfterMs("5", wall), 5000);
+    assert.equal(retryAfterMs(" 0 ", wall), 0);
+    assert.equal(retryAfterMs("Wed, 21 Oct 2015 07:28:30 GMT", wall), 30_000);
+    assert.equal(retryAfterMs("Wednesday, 21-Oct-15 07:28:10 GMT", wall), 10_000);
+    assert.equal(retryAfterMs("Wed Oct 21 07:28:02 2015", wall), 2000);
+    assert.equal(retryAfterMs("Wed, 21 Oct 2015 07:00:00 GMT", wall), 0);
+    for (const invalid of [undefined, "", "-1", "1.5", "soon", "2015-10-21T07:28:30Z", "Wed, 21 Oct 2015 07:28:30 PST"])
+      assert.equal(retryAfterMs(invalid, wall), undefined);
+  });
+
+  it("retries the first status read of an accepted Job", async () => {
+    let requests = 0;
+    const delays: number[] = [];
+    const result = await readAcceptedJob({
+      job: () => ++requests <= 2 ? Promise.reject(new AppError("GATEWAY_ERROR", "Gateway request failed", 502)) : Promise.resolve(completed),
+    }, ticket(), undefined, undefined, { sleep: delay => { delays.push(delay); return Promise.resolve(); } });
+    assert.equal(result.status, "succeeded");
+    assert.equal(requests, 3);
+    assert.deepEqual(delays, [1000, 2000]);
+  });
+
+  it("keeps the accepted-Job diagnostic and replay details after the retries are spent", async () => {
+    let requests = 0;
+    vi.stubGlobal("fetch", () => { requests++; return Promise.reject(networkFailure("ECONNRESET")); });
+    const replay = { idempotencyKey: "fixture-replay-key", projectId: "project_fixture", revisionId: "revision_fixture" };
+    await assert.rejects(readAcceptedJob(client(), accepted(), undefined, replay, { sleep: () => Promise.resolve() }), (error: unknown) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.code, "RENDER_STATUS_UNAVAILABLE");
+      assert.equal(error.status, 503);
+      assert.equal(error.message, `Job ${jobId} was accepted. Check its status before submitting again.`);
+      assert.deepEqual(error.details, { ...replay, jobId, lastStatus: null });
+      return true;
+    });
+    assert.equal(requests, 6);
+  });
+
+  it("stops retrying the accepted Job's status when the caller cancels", async () => {
+    let requests = 0;
+    const caller = new AbortController(), reason = new AppError("CLIENT_OPERATION_INTERRUPTED", "caller canceled", 499);
+    await assert.rejects(readAcceptedJob({
+      job: () => { requests++; return Promise.reject(new AppError("GATEWAY_TIMEOUT", "Gateway request timed out", 504)); },
+    }, ticket(), caller.signal, undefined, { sleep: () => { caller.abort(reason); return Promise.resolve(); } }), { code: "CLIENT_OPERATION_INTERRUPTED" });
+    assert.equal(requests, 1);
+  });
+
+  it("does not repeat Job creation after a connection failure", async () => {
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", (input: URL, init?: RequestInit) => {
+      requests.push(`${init?.method ?? "GET"} ${input.pathname}`);
+      return Promise.reject(networkFailure("ECONNRESET"));
+    });
+    await assert.rejects(createSourceRenderJob(client(), `source_${"d".repeat(32)}`, "main.tex", { idempotencyKey: "fixture-admission-key" }), (error: unknown) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.code, "RENDER_ADMISSION_UNCERTAIN");
+      assert.equal(error.details?.admissionUncertain, true);
+      assert.equal(error.details.idempotencyKey, "fixture-admission-key");
+      assert.equal(error.details.cause, "ECONNRESET");
+      return true;
+    });
+    assert.deepEqual(requests, ["POST /api/v1/render-tickets"]);
+  });
+
+  it("does not repeat ticket renewal after a rate limit or connection failure", async () => {
+    for (const failure of [new AppError("RATE_LIMITED", "Too many requests", 429), new AppError("RENDERER_CONNECTION_FAILED", "Connection failed", 503)]) {
+      let renewals = 0;
+      await assert.rejects(pollUntilTerminal(transport(() => Promise.reject(new AppError("INVALID_TICKET", "expired", 401)), () => {
+        renewals++; return Promise.reject(failure);
+      }), ticket(), { sleep: () => Promise.resolve() }), error => error === failure);
+      assert.equal(renewals, 1);
+    }
+  });
+
+  it.each(["ENOTFOUND", "EAI_FAIL"])("reports %s with the stable code without retrying it", async code => {
+    let requests = 0;
+    vi.stubGlobal("fetch", () => { requests++; return Promise.reject(networkFailure(code)); });
+    await assert.rejects(pollUntilTerminal(client(), accepted(), { sleep: () => { throw new Error("No backoff expected"); } }), (error: unknown) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.code, "RENDERER_CONNECTION_FAILED");
+      assert.deepEqual(error.details, { cause: code });
+      return true;
+    });
+    assert.equal(requests, 1);
+  });
+
+  it("returns the accepted-Job diagnostic within its budget despite repeated Retry-After 30", async () => {
+    let time = 5_000_000, requests = 0;
+    const delays: number[] = [];
+    const replay = { idempotencyKey: "fixture-replay-key", projectId: "project_fixture", revisionId: "revision_fixture" };
+    await assert.rejects(readAcceptedJob({
+      job: () => {
+        requests++;
+        return Promise.reject(withRetryAfter(new AppError("RATE_LIMITED", "Too many requests", 429), "30"));
+      },
+    }, accepted(), undefined, replay, {
+      now: () => time,
+      sleep: delay => { delays.push(delay); time += delay; return Promise.resolve(); },
+    }), (error: unknown) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.code, "RENDER_STATUS_UNAVAILABLE");
+      assert.equal(error.status, 503);
+      assert.equal(error.message, `Job ${jobId} was accepted. Check its status before submitting again.`);
+      assert.deepEqual(error.details, {
+        lastErrorCode: "RATE_LIMITED", lastErrorStatus: 429, ...replay, jobId, lastStatus: null,
+      });
+      return true;
+    });
+    assert.ok(delays.reduce((total, delay) => total + delay, 0) <= 20_000);
+    assert.deepEqual(delays, [20_000]);
+    assert.equal(requests, 2);
+  });
+
+  it("ends a status read that does not answer within the accepted-Job budget", async () => {
+    await assert.rejects(readAcceptedJob({
+      job: () => new Promise<never>(() => {}),
+    }, accepted(), undefined, undefined, { budgetMs: 20 }), {
+      code: "RENDER_STATUS_UNAVAILABLE", details: { jobId, lastStatus: null },
+    });
+  });
+
+  describe("body reads", () => {
+    const payload = Buffer.from("artifact bytes for a verified download");
+    const sha256 = createHash("sha256").update(payload).digest("hex");
+    let root: string;
+    afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+    const brokenBody = (signal?: AbortSignal) => new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(payload.subarray(0, 8)); },
+      pull(controller) {
+        if (signal) return new Promise<void>(() => {});
+        controller.error(networkFailure("UND_ERR_SOCKET"));
+      },
+    });
+
+    it("reports a connection lost during an artifact download with the stable code", async () => {
+      root = await mkdtemp(join(tmpdir(), "connection-download-"));
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(brokenBody(), { status: 200 })));
+      await assert.rejects(client().download("https://renderer.example.test/api/v1/jobs/job/artifacts/result.pdf", "ticket", join(root, "result.pdf"), { size: payload.length, sha256 }), {
+        code: "RENDERER_CONNECTION_FAILED", details: { cause: "UND_ERR_SOCKET" },
+      });
+    });
+
+    it("keeps an abort during an artifact download unchanged", async () => {
+      root = await mkdtemp(join(tmpdir(), "connection-download-"));
+      const caller = new AbortController();
+      vi.stubGlobal("fetch", () => {
+        setTimeout(() => caller.abort(new Error("caller canceled")), 20);
+        return Promise.resolve(new Response(brokenBody(caller.signal), { status: 200 }));
+      });
+      await assert.rejects(client().download("https://renderer.example.test/api/v1/jobs/job/artifacts/result.pdf", "ticket", join(root, "result.pdf"), { size: payload.length, sha256 }, { signal: caller.signal }), (error: unknown) => {
+        assert.ok(!(error instanceof AppError));
+        assert.equal((error as Error).name, "AbortError");
+        return true;
+      });
+    });
+
+    it("reports a connection lost during a Source download with the stable code", async () => {
+      root = await mkdtemp(join(tmpdir(), "connection-download-"));
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(brokenBody(), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/zip",
+          "X-Source-Download-Size": String(payload.length),
+          "Content-Digest": `sha-256=:${Buffer.from(sha256, "hex").toString("base64")}:`,
+        },
+      })));
+      const sink = () => new Writable({ write(_chunk, _encoding, callback) { callback(); } });
+      await assert.rejects(client().downloadSource({ sourceId: `source_${"e".repeat(32)}` }, write => write(sink())), {
+        code: "RENDERER_CONNECTION_FAILED",
+      });
+    });
+
+    it("reports a connection lost while reading an error reply with the stable code", async () => {
+      root = await mkdtemp(join(tmpdir(), "connection-download-"));
+      const target = "https://renderer.example.test/api/v1/jobs/job/artifacts/result.pdf";
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+        pull(controller) { controller.error(networkFailure("ECONNRESET")); },
+      }), { status: 500, headers: { "Content-Type": "application/json" } })));
+      await assert.rejects(client().download(target, "ticket", join(root, "result.pdf"), { size: payload.length, sha256 }), {
+        code: "RENDERER_CONNECTION_FAILED", details: { cause: "ECONNRESET" },
+      });
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response("<html>Internal error</html>", { status: 500 })));
+      await assert.rejects(client().download(target, "ticket", join(root, "result.pdf"), { size: payload.length, sha256 }), {
+        code: "HTTP_ERROR", status: 500,
+      });
+    });
+
+    it("reports a preview reply that is not JSON as a structured error", async () => {
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response("<html>Service Unavailable</html>", { status: 503, headers: { "Content-Type": "text/html" } })));
+      await assert.rejects(client().preparePreview(jobId, 1, "ticket"), { code: "INVALID_RESPONSE", status: 503 });
+    });
+
+    it("reports a connection lost while reading a preview reply with the stable code", async () => {
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+        pull(controller) { controller.error(networkFailure("ECONNRESET")); },
+      }), { status: 503, headers: { "Content-Type": "application/json" } })));
+      await assert.rejects(client().preparePreview(jobId, 1, "ticket"), { code: "RENDERER_CONNECTION_FAILED" });
+    });
+  });
+
+  it("reports an SVG retry whose reply is lost as an uncertain admission with the key to reuse", async () => {
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", (input: URL, init?: RequestInit) => {
+      requests.push(`${init?.method ?? "GET"} ${input.pathname}`);
+      return Promise.reject(networkFailure("ECONNRESET"));
+    });
+    const root = await mkdtemp(join(tmpdir(), "connection-svg-"));
+    try {
+      await assert.rejects(retrySvgJob(client(), jobId, root, { idempotencyKey: "fixture-svg-retry-key" }), (error: unknown) => {
+        assert.ok(error instanceof AppError);
+        assert.equal(error.code, "RENDER_ADMISSION_UNCERTAIN");
+        assert.deepEqual(error.details, {
+          cause: "ECONNRESET", admissionUncertain: true, idempotencyKey: "fixture-svg-retry-key", retryOfJobId: jobId,
+        });
+        return true;
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+    assert.equal(requests.length, 1);
+    assert.match(requests[0] ?? "", /^POST /);
   });
 });

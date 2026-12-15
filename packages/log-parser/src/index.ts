@@ -220,9 +220,16 @@ function parseUnprefixedError(line: string): string | null {
   return message;
 }
 
+/** Most paths kept in each `dependencies.json` list. */
+export const MAX_RECORDED_PATHS = 5000;
+
 export function parseRecorder(recorder: string): {
   inputs: string[];
   outputs: string[];
+  /** Distinct inputs left out after the first MAX_RECORDED_PATHS in sort order. */
+  inputsOmitted: number;
+  /** Distinct outputs left out after the first MAX_RECORDED_PATHS in sort order. */
+  outputsOmitted: number;
 } {
   const inputs = new Set<string>();
   const outputs = new Set<string>();
@@ -239,8 +246,10 @@ export function parseRecorder(recorder: string): {
     (match[1] === "INPUT" ? inputs : outputs).add(path);
   }
   return {
-    inputs: [...inputs].sort().slice(0, 5000),
-    outputs: [...outputs].sort().slice(0, 5000),
+    inputs: [...inputs].sort().slice(0, MAX_RECORDED_PATHS),
+    outputs: [...outputs].sort().slice(0, MAX_RECORDED_PATHS),
+    inputsOmitted: Math.max(0, inputs.size - MAX_RECORDED_PATHS),
+    outputsOmitted: Math.max(0, outputs.size - MAX_RECORDED_PATHS),
   };
 }
 

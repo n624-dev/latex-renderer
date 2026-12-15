@@ -1,9 +1,11 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { Transform, Writable } from "node:stream";
+import zlib from "node:zlib";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import yazl from "yazl";
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
@@ -16,6 +18,7 @@ import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 const databases: RendererDatabase[] = [];
 const temporaryPaths: string[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const db of databases.splice(0)) db.close();
   for (const path of temporaryPaths.splice(0))
     await rm(path, { recursive: true, force: true });
@@ -498,6 +501,133 @@ describe("ZIP boundary", () => {
         validateAndExtract(archive, join(root, name), limits),
       ).rejects.toMatchObject({ code: "ZIP_DUPLICATE_PATH" });
     }
+  });
+});
+
+describe("ZIP entry data", () => {
+  const content = "\\documentclass{article}\n".repeat(64);
+  async function deflatedArchive(root: string) {
+    const archive = join(root, "source.zip");
+    await createZip(archive, [["main.tex", content]]);
+    const bytes = await readFile(archive);
+    expect(bytes.readUInt32LE(0)).toBe(0x04034b50);
+    expect(bytes.readUInt16LE(8)).toBe(8);
+    const central = bytes.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    expect(central).toBeGreaterThan(0);
+    return {
+      bytes,
+      central,
+      dataStart: 30 + bytes.readUInt16LE(26) + bytes.readUInt16LE(28),
+    };
+  }
+
+  it("returns a client error for compressed data that cannot be decoded", async () => {
+    const root = await mkdtemp(join(tmpdir(), "latex-zip-data-"));
+    temporaryPaths.push(root);
+    const { bytes, dataStart } = await deflatedArchive(root);
+    // A deflate block header with the reserved block type is never valid.
+    bytes[dataStart] = 0xff;
+    const archive = join(root, "invalid-data.zip");
+    await writeFile(archive, bytes);
+    await expect(
+      validateAndExtract(archive, join(root, "output"), limits),
+    ).rejects.toMatchObject({
+      code: "INVALID_ZIP_ENTRY",
+      message: "ZIP entry data cannot be decompressed",
+      status: 422,
+    });
+    await expect(stat(join(root, "output"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
+  it.each([
+    ["smaller", -1],
+    ["larger", 1],
+  ] as const)(
+    "returns a client error when both headers declare a size %s than the decoded data",
+    async (_label, delta) => {
+      const root = await mkdtemp(join(tmpdir(), "latex-zip-length-"));
+      temporaryPaths.push(root);
+      const { bytes, central } = await deflatedArchive(root);
+      const size = bytes.readUInt32LE(22);
+      expect(size).toBe(Buffer.byteLength(content));
+      bytes.writeUInt32LE(size + delta, 22);
+      bytes.writeUInt32LE(size + delta, central + 24);
+      const archive = join(root, "size-mismatch.zip");
+      await writeFile(archive, bytes);
+      await expect(
+        validateAndExtract(archive, join(root, "output"), limits),
+      ).rejects.toMatchObject({ code: "ZIP_SIZE_MISMATCH", status: 422 });
+    },
+  );
+
+  it("returns a client error for truncated compressed data", async () => {
+    const root = await mkdtemp(join(tmpdir(), "latex-zip-truncated-"));
+    temporaryPaths.push(root);
+    const { bytes, central } = await deflatedArchive(root);
+    // Both headers agree on a compressed length that ends mid-stream.
+    const compressed = bytes.readUInt32LE(18);
+    expect(compressed).toBeGreaterThan(4);
+    bytes.writeUInt32LE(compressed - 4, 18);
+    bytes.writeUInt32LE(compressed - 4, central + 20);
+    const archive = join(root, "truncated.zip");
+    await writeFile(archive, bytes);
+    await expect(
+      validateAndExtract(archive, join(root, "output"), limits),
+    ).rejects.toMatchObject({
+      code: "INVALID_ZIP_ENTRY",
+      message: "ZIP entry data cannot be decompressed",
+      status: 422,
+    });
+  });
+
+  it("keeps a zlib resource failure as a server error", async () => {
+    const root = await mkdtemp(join(tmpdir(), "latex-zip-zlib-"));
+    temporaryPaths.push(root);
+    const archive = join(root, "valid.zip");
+    await createZip(archive, [["main.tex", content]]);
+    const failure = Object.assign(new Error("out of memory"), {
+      code: "Z_MEM_ERROR",
+      errno: -4,
+    });
+    vi.spyOn(zlib, "createInflateRaw").mockImplementation(
+      () =>
+        new Transform({
+          transform(_chunk, _encoding, callback) {
+            callback(failure);
+          },
+        }) as unknown as zlib.InflateRaw,
+    );
+    await expect(
+      validateAndExtract(archive, join(root, "output"), limits),
+    ).rejects.toBe(failure);
+  });
+
+  it("keeps a storage failure while writing entry data as a server error", async () => {
+    const root = await mkdtemp(join(tmpdir(), "latex-zip-storage-"));
+    temporaryPaths.push(root);
+    const archive = join(root, "valid.zip");
+    await createZip(archive, [["main.tex", content]]);
+    const probe = await open(archive, "r"),
+      prototype = Object.getPrototypeOf(probe) as {
+        createWriteStream: (...args: unknown[]) => Writable;
+      };
+    await probe.close();
+    const failure = Object.assign(new Error("no space left on device"), {
+      code: "ENOSPC",
+      syscall: "write",
+    });
+    vi.spyOn(prototype, "createWriteStream").mockImplementation(
+      () =>
+        new Writable({
+          write(_chunk, _encoding, callback) {
+            callback(failure);
+          },
+        }),
+    );
+    const rejected = validateAndExtract(archive, join(root, "output"), limits);
+    await expect(rejected).rejects.toBe(failure);
   });
 });
 

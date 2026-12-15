@@ -390,6 +390,29 @@ index.
 Verify schema 48 after startup. Keep `rollbackCompatible` set to `false`.
 Restore the pre-migration backup to downgrade.
 
+## Migration 049: NUL-free stored names
+
+Removes NUL characters from user, Project and revision display names and from
+revision original filenames. SQLite's `length()` stops at the first NUL, so
+earlier releases could store a NUL after the first character despite the
+length checks. Applications now reject NUL before writing, so copying such a
+name into a new revision (for example a Remote MCP file edit) would otherwise
+fail. The migration splits the stored UTF-8 bytes at each NUL because
+`replace()` and text `substr()` also stop at NUL, and it keeps each value
+within its column's character limit. A backup from an earlier release is
+cleaned the same way when the application migrates it after restoration. The
+previous application can read the result; restore the pre-migration backup only
+if the original bytes are required.
+
+API key names are cleaned the same way. Service account names are unique per
+owner, so a service account name keeps its NUL when the cleaned name would
+match another name of the same owner; rename it through the admin API. The
+migration only changes a UTF-8 database. The application never changes
+SQLite's default UTF-8 encoding; a database in another encoding is left
+unchanged.
+
+Verify schema 49 after startup. Keep `rollbackCompatible` set to `false`.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for
