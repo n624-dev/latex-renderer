@@ -33,8 +33,8 @@ Migration 047 adds retained storage accounting and expiry indexes for Draft
 replies.
 Migration 048 recreates the source-map cleanup index so the `sqlite3` command
 on Debian 12 can check the database.
-Migration 049 removes NUL characters from stored user, Project and revision
-names.
+Migration 049 removes NUL characters from stored user, Project, revision, API
+key and service account names.
 Run the backup, restore test and migration preflight before deploying all
 application services and scheduled cleanup together. Verify schema 49 after
 startup. See the migration notes for

@@ -142,9 +142,9 @@ export class AppError extends Error {
 /** Stable code for a request that failed at the connection level. */
 export const RENDERER_CONNECTION_FAILED = "RENDERER_CONNECTION_FAILED";
 
-// Connection-level causes reported by a failed fetch or a body read that
-// ended early. Any other transport exception is unexpected and propagates.
-const connectionFailureCauses: ReadonlySet<string> = new Set([
+// Connection-level causes that are usually temporary. A read-only request may
+// be repeated after one of these.
+const retryableConnectionCauses: ReadonlySet<string> = new Set([
   "ECONNRESET",
   "ECONNREFUSED",
   "ETIMEDOUT",
@@ -158,11 +158,17 @@ const connectionFailureCauses: ReadonlySet<string> = new Set([
   "UND_ERR_HEADERS_TIMEOUT",
   "UND_ERR_BODY_TIMEOUT",
 ]);
+// Connection failures that are reported with the stable code but not retried,
+// because repeating the request soon will not change the answer.
+const permanentConnectionCauses: ReadonlySet<string> = new Set([
+  "ENOTFOUND",
+  "EAI_FAIL",
+]);
 
 /**
- * Return the connection-level cause code of a failed fetch, or undefined for
- * any other error. Aborts, timeouts requested by the caller and unexpected
- * exceptions are never classified as connection failures.
+ * Return the connection-level cause code of a failed fetch or body read, or
+ * undefined for any other error. Aborts, timeouts requested by the caller and
+ * unexpected exceptions are never classified as connection failures.
  */
 export function connectionFailureCause(error: unknown): string | undefined {
   if (!(error instanceof TypeError)) return undefined;
@@ -172,23 +178,29 @@ export function connectionFailureCause(error: unknown): string | undefined {
     cause !== null &&
     "code" in cause &&
     typeof cause.code === "string" &&
-    connectionFailureCauses.has(cause.code)
+    (retryableConnectionCauses.has(cause.code) ||
+      permanentConnectionCauses.has(cause.code))
   )
     return cause.code;
   return undefined;
 }
 
+export const RENDERER_CONNECTION_FAILED_MESSAGE =
+  "Connection to the renderer server failed. Check the server URL and network, then retry.";
+
 /**
  * Convert an identifiable connection failure into a stable AppError that
- * keeps the original exception as its cause. Other errors are returned as is.
+ * keeps the original exception as its cause and the cause code in
+ * details.cause. Other errors are returned as is.
  */
 export function normalizeConnectionFailure(error: unknown): unknown {
   const cause = connectionFailureCause(error);
   if (cause === undefined) return error;
   const normalized = new AppError(
     RENDERER_CONNECTION_FAILED,
-    `Connection to the renderer server failed (${cause}). Check the server URL and network, then retry.`,
+    RENDERER_CONNECTION_FAILED_MESSAGE,
     503,
+    { cause },
   );
   Object.defineProperty(normalized, "cause", {
     value: error,
@@ -198,11 +210,27 @@ export function normalizeConnectionFailure(error: unknown): unknown {
   return normalized;
 }
 
+/** Cause code of a normalized or raw connection failure. */
+export function connectionFailureCode(error: unknown): string | undefined {
+  if (error instanceof AppError) {
+    if (error.code !== RENDERER_CONNECTION_FAILED) return undefined;
+    const cause = error.details?.cause;
+    return typeof cause === "string" ? cause : undefined;
+  }
+  return connectionFailureCause(error);
+}
+
 /** True when the error is a normalized or raw connection-level failure. */
 export function isConnectionFailure(error: unknown): boolean {
   return error instanceof AppError
     ? error.code === RENDERER_CONNECTION_FAILED
     : connectionFailureCause(error) !== undefined;
+}
+
+/** True for a connection failure whose cause is usually temporary. */
+export function isRetryableConnectionFailure(error: unknown): boolean {
+  const cause = connectionFailureCode(error);
+  return cause !== undefined && retryableConnectionCauses.has(cause);
 }
 
 const retryAfterProperty = Symbol.for("latex-renderer.retryAfter");

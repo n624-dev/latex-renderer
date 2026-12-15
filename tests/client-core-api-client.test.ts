@@ -546,15 +546,21 @@ describe("client core", () => {
       expect(signal).toBeInstanceOf(AbortSignal);
       await vi.advanceTimersByTimeAsync(30 * 60_000);
       expect(signal).toHaveProperty("aborted", true);
-      expect(await response).toMatchObject({
-        code: "CLIENT_OPERATION_TIMEOUT",
-        message:
-          "The local operation timed out. Check the status of any accepted Job before submitting again.",
-        details:
-          phase === wireAdmission
-            ? { admissionUncertain: true }
-            : { jobId: wireJobId, lastStatus: null },
-      });
+      // The accepted Job's first status read has its own shorter budget.
+      expect(await response).toMatchObject(
+        phase === wireAdmission
+          ? {
+              code: "CLIENT_OPERATION_TIMEOUT",
+              message:
+                "The local operation timed out. Check the status of any accepted Job before submitting again.",
+              details: { admissionUncertain: true },
+            }
+          : {
+              code: "RENDER_STATUS_UNAVAILABLE",
+              message: `Job ${wireJobId} was accepted. Check its status before submitting again.`,
+              details: { jobId: wireJobId, lastStatus: null },
+            },
+      );
     },
   );
 

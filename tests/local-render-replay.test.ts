@@ -135,18 +135,20 @@ describe("local project render replay", () => {
 });
 
 describe("local MCP render replay", () => {
-  it.each(["malformed admission ID", "failed first status read"])(
+  it.each(["malformed admission ID", "failed first status read", "lost reply to every status read"])(
     "replays an accepted revision after a %s with a create-only credential",
     async (failure) => {
-      let dropStatus = failure === "failed first status read";
+      // One lost reply is recovered by the retry; six exhaust the retry budget.
+      let dropStatus = failure === "failed first status read" ? 1
+        : failure === "lost reply to every status read" ? 6 : 0;
       const f = await sourcePipelineFixture({}, {
         renderScopes: ["render:create"],
         dropGatewayReply(request, status) {
-          if (!dropStatus || request.method !== "GET" ||
+          if (dropStatus === 0 || request.method !== "GET" ||
               !/^\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(new URL(request.url).pathname))
             return false;
           expect(status).toBe(200);
-          dropStatus = false;
+          dropStatus--;
           return true;
         },
       });
@@ -164,7 +166,10 @@ describe("local MCP render replay", () => {
         originalFilename: "replay.zip",
       });
       const server = createLatexRendererMcpServer(
-        createMcpOperations({ clientFactory: () => Promise.resolve(f.client) }),
+        createMcpOperations({
+          clientFactory: () => Promise.resolve(f.client),
+          statusRetrySleep: () => Promise.resolve(),
+        }),
         "0.2.0-test",
       );
       onTestFinished(() => server.close());
@@ -195,7 +200,7 @@ describe("local MCP render replay", () => {
           const recovered = await submit();
           const only = jobs.all();
           expect(only).toHaveLength(1);
-          expect(dropStatus).toBe(false);
+          expect(dropStatus).toBe(0);
           expect(recovered).toMatchObject({
             structuredContent: { success: true, result: { job: { id: String(only[0]?.id) } } },
           });
@@ -214,13 +219,16 @@ describe("local MCP render replay", () => {
               idempotencyKey: key,
               projectId: project.id,
               revisionId: revision.id,
-              code: "INVALID_RESPONSE",
-              admissionUncertain: true,
+              ...(failure === "malformed admission ID"
+                ? { code: "INVALID_RESPONSE", admissionUncertain: true }
+                : { code: "RENDER_STATUS_UNAVAILABLE", jobId, lastStatus: null }),
             },
           },
           content: [{ type: "text", text: expect.stringContaining(`idempotencyKey ${key}`) as unknown }],
         });
-        expect(result).not.toHaveProperty("structuredContent.error.jobId");
+        if (failure === "malformed admission ID")
+          expect(result).not.toHaveProperty("structuredContent.error.jobId");
+        else expect(dropStatus).toBe(0);
         expect(JSON.stringify(result)).not.toMatch(/unusable|jobTicket/);
         expect(await request("tools/call", {
           name: "get_render_status", arguments: { jobId },

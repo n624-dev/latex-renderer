@@ -474,7 +474,10 @@ describe.skipIf(realPipelineImage !== undefined)(
             idempotencyKey: key,
             sleep: f.runNext,
           });
-        await expect(retry()).rejects.toMatchObject({ code: "RENDERER_CONNECTION_FAILED" });
+        await expect(retry()).rejects.toMatchObject({
+          code: "RENDER_ADMISSION_UNCERTAIN",
+          details: { admissionUncertain: true, idempotencyKey: key, retryOfJobId: ticket.jobId },
+        });
         const { job: completed } = await retry();
         expect(completed.id).toBe(ticket.jobId);
         expect(completed.status).toBe("succeeded");

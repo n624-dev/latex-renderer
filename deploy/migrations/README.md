@@ -194,4 +194,7 @@ NUL, so older releases could store such names past the length checks.
 Applications now reject NUL before writing, and an unchanged copy of an old
 revision name would be refused. Text after a removed NUL is kept within each
 column's character limit. A backup from an earlier release is cleaned the same
-way when the application migrates it after restoration.
+way when the application migrates it after restoration. API key names are
+cleaned too. A service account name is left unchanged when the cleaned name
+would duplicate another name of the same owner. Only a UTF-8 database is
+changed.

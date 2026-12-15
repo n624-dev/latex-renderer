@@ -218,6 +218,9 @@ export interface UploadedSource {
 interface RenderSubmissionOptions extends ClientCoreOptions {
   /** Reuse with the same render inputs after a lost Job submission reply. */
   idempotencyKey?: string | undefined;
+  now?: (() => number) | undefined;
+  /** Wait between status-read retries; defaults to a timer. */
+  sleep?: ((milliseconds: number) => Promise<void>) | undefined;
 }
 
 export interface RenderOptions extends RenderSubmissionOptions {
@@ -225,8 +228,6 @@ export interface RenderOptions extends RenderSubmissionOptions {
   outputDirectory?: string;
   pollIntervalMs?: number;
   pollTimeoutMs?: number;
-  now?: () => number;
-  sleep?: (milliseconds: number) => Promise<void>;
 }
 
 export async function renderProject(
@@ -511,8 +512,14 @@ export async function createSourceRenderJob(
     options,
   );
   options.onEvent?.({ type: "job.queued", jobId: ticket.jobId });
-  return readAcceptedJob(client, ticket, options.signal);
+  return readAcceptedJob(client, ticket, options.signal, undefined, {
+    now: options.now,
+    sleep: options.sleep,
+  });
 }
+
+/** Total time spent reading an accepted Job's first status, including retries. */
+export const ACCEPTED_JOB_STATUS_BUDGET_MS = 20_000;
 
 export async function readAcceptedJob(
   client: Pick<ClientTransport, "job">,
@@ -523,17 +530,36 @@ export async function readAcceptedJob(
     projectId: string;
     revisionId: string;
   },
-  retry: { sleep?: (milliseconds: number) => Promise<void> } = {},
+  retry: Pick<RenderSubmissionOptions, "now" | "sleep"> & {
+    budgetMs?: number;
+  } = {},
 ): Promise<JobResponse> {
+  const now = retry.now ?? Date.now,
+    budgetMs = retry.budgetMs ?? ACCEPTED_JOB_STATUS_BUDGET_MS,
+    startedAt = now(),
+    budget = new AbortController();
+  // Keep the accepted-Job reply well inside common MCP host timeouts. The
+  // timer also ends a status request that does not answer within the budget.
+  const timer = setTimeout(
+    () => budget.abort(new Error("Accepted Job status read budget ended")),
+    budgetMs,
+  );
+  timer.unref();
+  const readSignal = signal
+    ? AbortSignal.any([signal, budget.signal])
+    : budget.signal;
   try {
     // The Job is already accepted; only the read-only status request is
     // repeated, with the same bounded retry as status polling.
     return await readStatusWithRetry(
-      () => client.job(ticket.jobId, ticket.jobTicket, { signal }),
+      () =>
+        client.job(ticket.jobId, ticket.jobTicket, { signal: readSignal }),
       {
-        signal,
+        signal: readSignal,
         assertDeadline: () => signal?.throwIfAborted(),
-        wait: (milliseconds) => waitFor(milliseconds, signal, retry.sleep),
+        remainingMs: () =>
+          budget.signal.aborted ? 0 : budgetMs - (now() - startedAt),
+        wait: (milliseconds) => waitFor(milliseconds, readSignal, retry.sleep),
       },
     );
   } catch (error) {
@@ -551,6 +577,8 @@ export async function readAcceptedJob(
         lastStatus: null,
       },
     );
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -903,10 +931,14 @@ export async function retrySvgJob(
       501,
     );
   options.signal?.throwIfAborted();
-  const ticket = await client.retrySvgJob(
-    jobId,
-    options.idempotencyKey ?? randomUUID(),
-    { signal: options.signal },
+  const idempotencyKey = options.idempotencyKey ?? randomUUID(),
+    retrySvg = client.retrySvgJob.bind(client);
+  // A lost reply leaves the SVG retry's admission unknown; report the key to
+  // reuse, as for every other render admission.
+  const ticket = await submitRenderAdmission(
+    { idempotencyKey, retryOfJobId: jobId },
+    options.signal,
+    () => retrySvg(jobId, idempotencyKey, { signal: options.signal }),
   );
   return completeAcceptedRender(
     client,

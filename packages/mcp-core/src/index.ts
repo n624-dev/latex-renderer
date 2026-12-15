@@ -55,6 +55,7 @@ import type { RendererApiAuthoringTool } from "@latex-renderer/contracts/rendere
 import {
   AppError,
   safeError,
+  connectionFailureCode,
 } from "@latex-renderer/shared";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { z } from "zod";
@@ -501,6 +502,8 @@ export interface McpOperationsOptions {
   readonly renderTimeoutMs?: number;
   readonly allowedRoots?: readonly string[];
   readonly clientFactory?: () => Promise<RendererClient>;
+  /** Wait between status-read retries; defaults to a timer. */
+  readonly statusRetrySleep?: (milliseconds: number) => Promise<void>;
 }
 
 export function createMcpOperations(
@@ -554,6 +557,7 @@ export function createMcpOperations(
                   engine,
                   signal,
                   idempotencyKey,
+                  sleep: options.statusRetrySleep,
                 },
               ),
             ),
@@ -785,7 +789,9 @@ export function createMcpOperations(
             revisionId,
             { idempotencyKey: replay.idempotencyKey, signal },
           );
-          const job = await readAcceptedJob(api, ticket, signal, replay);
+          const job = await readAcceptedJob(api, ticket, signal, replay, {
+            sleep: options.statusRetrySleep,
+          });
           return {
             success: true,
             operation: "render_project_revision",
@@ -807,12 +813,19 @@ export function mcpFailure<T extends McpToolName | RendererApiAuthoringTool | "l
 } {
   const normalized = safeError(error);
   const quota = quotaDiagnostic(error);
+  // MCP errors carry no free-form details, so keep the connection cause code
+  // visible in the message.
+  const connectionCause = connectionFailureCode(error);
   return {
     success: false,
     operation,
     error: {
       ...normalized,
-      message: redactSecrets(normalized.message),
+      message: redactSecrets(
+        connectionCause === undefined
+          ? normalized.message
+          : `${normalized.message} Cause: ${connectionCause}.`,
+      ),
       ...renderFailureRecovery(error),
       ...(quota && {
         details: {

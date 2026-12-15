@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Writable } from "node:stream";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it, vi } from "vitest";
-import { AppError } from "@latex-renderer/shared";
+import { AppError, withRetryAfter } from "@latex-renderer/shared";
 import type { JobResponse } from "@latex-renderer/contracts";
 import { RendererClient } from "../packages/api-client/src/index.js";
-import { acceptedJobRecovery, createSourceRenderJob, readAcceptedJob, type ClientTransport } from "../packages/client-core/src/index.js";
+import { acceptedJobRecovery, createSourceRenderJob, readAcceptedJob, retrySvgJob, type ClientTransport } from "../packages/client-core/src/index.js";
 import { maxStatusRetryAfterMs, pollUntilTerminal, retryAfterMs } from "../packages/client-core/src/polling.js";
 import { errorResponse } from "../packages/gateway-core/src/index.js";
 
@@ -393,7 +398,8 @@ describe("connection failures and extended status retries", () => {
       assert.ok(error instanceof AppError);
       assert.equal(error.code, "RENDERER_CONNECTION_FAILED");
       assert.equal(error.status, 503);
-      assert.ok(error.message.includes(code));
+      assert.deepEqual(error.details, { cause: code });
+      assert.ok(!error.message.includes(code));
       assert.equal(error.cause, original);
       return true;
     });
@@ -568,5 +574,135 @@ describe("connection failures and extended status retries", () => {
       }), ticket(), { sleep: () => Promise.resolve() }), error => error === failure);
       assert.equal(renewals, 1);
     }
+  });
+
+  it.each(["ENOTFOUND", "EAI_FAIL"])("reports %s with the stable code without retrying it", async code => {
+    let requests = 0;
+    vi.stubGlobal("fetch", () => { requests++; return Promise.reject(networkFailure(code)); });
+    await assert.rejects(pollUntilTerminal(client(), accepted(), { sleep: () => { throw new Error("No backoff expected"); } }), (error: unknown) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.code, "RENDERER_CONNECTION_FAILED");
+      assert.deepEqual(error.details, { cause: code });
+      return true;
+    });
+    assert.equal(requests, 1);
+  });
+
+  it("returns the accepted-Job diagnostic within its budget despite repeated Retry-After 30", async () => {
+    let time = 5_000_000, requests = 0;
+    const delays: number[] = [];
+    const replay = { idempotencyKey: "fixture-replay-key", projectId: "project_fixture", revisionId: "revision_fixture" };
+    await assert.rejects(readAcceptedJob({
+      job: () => {
+        requests++;
+        return Promise.reject(withRetryAfter(new AppError("RATE_LIMITED", "Too many requests", 429), "30"));
+      },
+    }, accepted(), undefined, replay, {
+      now: () => time,
+      sleep: delay => { delays.push(delay); time += delay; return Promise.resolve(); },
+    }), (error: unknown) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.message, `Job ${jobId} was accepted. Check its status before submitting again.`);
+      assert.deepEqual(error.details, { ...replay, jobId, lastStatus: null });
+      return true;
+    });
+    assert.ok(delays.reduce((total, delay) => total + delay, 0) <= 20_000);
+    assert.deepEqual(delays, [20_000]);
+    assert.equal(requests, 2);
+  });
+
+  it("ends a status read that does not answer within the accepted-Job budget", async () => {
+    await assert.rejects(readAcceptedJob({
+      job: () => new Promise<never>(() => {}),
+    }, accepted(), undefined, undefined, { budgetMs: 20 }), {
+      code: "RENDER_STATUS_UNAVAILABLE", details: { jobId, lastStatus: null },
+    });
+  });
+
+  describe("body reads", () => {
+    const payload = Buffer.from("artifact bytes for a verified download");
+    const sha256 = createHash("sha256").update(payload).digest("hex");
+    let root: string;
+    afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+    const brokenBody = (signal?: AbortSignal) => new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(payload.subarray(0, 8)); },
+      pull(controller) {
+        if (signal) return new Promise<void>(() => {});
+        controller.error(networkFailure("UND_ERR_SOCKET"));
+      },
+    });
+
+    it("reports a connection lost during an artifact download with the stable code", async () => {
+      root = await mkdtemp(join(tmpdir(), "connection-download-"));
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(brokenBody(), { status: 200 })));
+      await assert.rejects(client().download("https://renderer.example.test/api/v1/jobs/job/artifacts/result.pdf", "ticket", join(root, "result.pdf"), { size: payload.length, sha256 }), {
+        code: "RENDERER_CONNECTION_FAILED", details: { cause: "UND_ERR_SOCKET" },
+      });
+    });
+
+    it("keeps an abort during an artifact download unchanged", async () => {
+      root = await mkdtemp(join(tmpdir(), "connection-download-"));
+      const caller = new AbortController();
+      vi.stubGlobal("fetch", () => {
+        setTimeout(() => caller.abort(new Error("caller canceled")), 20);
+        return Promise.resolve(new Response(brokenBody(caller.signal), { status: 200 }));
+      });
+      await assert.rejects(client().download("https://renderer.example.test/api/v1/jobs/job/artifacts/result.pdf", "ticket", join(root, "result.pdf"), { size: payload.length, sha256 }, { signal: caller.signal }), (error: unknown) => {
+        assert.ok(!(error instanceof AppError));
+        assert.equal((error as Error).name, "AbortError");
+        return true;
+      });
+    });
+
+    it("reports a connection lost during a Source download with the stable code", async () => {
+      root = await mkdtemp(join(tmpdir(), "connection-download-"));
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(brokenBody(), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/zip",
+          "X-Source-Download-Size": String(payload.length),
+          "Content-Digest": `sha-256=:${Buffer.from(sha256, "hex").toString("base64")}:`,
+        },
+      })));
+      const sink = () => new Writable({ write(_chunk, _encoding, callback) { callback(); } });
+      await assert.rejects(client().downloadSource({ sourceId: `source_${"e".repeat(32)}` }, write => write(sink())), {
+        code: "RENDERER_CONNECTION_FAILED",
+      });
+    });
+
+    it("reports a preview reply that is not JSON as a structured error", async () => {
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response("<html>Service Unavailable</html>", { status: 503, headers: { "Content-Type": "text/html" } })));
+      await assert.rejects(client().preparePreview(jobId, 1, "ticket"), { code: "INVALID_RESPONSE", status: 503 });
+    });
+
+    it("reports a connection lost while reading a preview reply with the stable code", async () => {
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+        pull(controller) { controller.error(networkFailure("ECONNRESET")); },
+      }), { status: 503, headers: { "Content-Type": "application/json" } })));
+      await assert.rejects(client().preparePreview(jobId, 1, "ticket"), { code: "RENDERER_CONNECTION_FAILED" });
+    });
+  });
+
+  it("reports an SVG retry whose reply is lost as an uncertain admission with the key to reuse", async () => {
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", (input: URL, init?: RequestInit) => {
+      requests.push(`${init?.method ?? "GET"} ${input.pathname}`);
+      return Promise.reject(networkFailure("ECONNRESET"));
+    });
+    const root = await mkdtemp(join(tmpdir(), "connection-svg-"));
+    try {
+      await assert.rejects(retrySvgJob(client(), jobId, root, { idempotencyKey: "fixture-svg-retry-key" }), (error: unknown) => {
+        assert.ok(error instanceof AppError);
+        assert.equal(error.code, "RENDER_ADMISSION_UNCERTAIN");
+        assert.deepEqual(error.details, {
+          admissionUncertain: true, idempotencyKey: "fixture-svg-retry-key", retryOfJobId: jobId,
+        });
+        return true;
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+    assert.equal(requests.length, 1);
+    assert.match(requests[0] ?? "", /^POST /);
   });
 });

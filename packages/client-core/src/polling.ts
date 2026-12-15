@@ -5,7 +5,7 @@ import type {
 import {
   abortable,
   AppError,
-  isConnectionFailure,
+  isRetryableConnectionFailure,
   retryAfterOf,
 } from "@latex-renderer/shared";
 import type { ClientTransport, RenderOptions } from "./index.js";
@@ -153,14 +153,18 @@ export async function readStatusWithRetry<T>(
       return await abortable(options.signal, read);
     } catch (error) {
       options.assertDeadline();
-      if (retries >= maxStatusReadRetries || !isTransientStatusError(error))
+      const remaining = options.remainingMs?.();
+      if (
+        retries >= maxStatusReadRetries ||
+        !isTransientStatusError(error) ||
+        (remaining !== undefined && remaining <= 0)
+      )
         throw error;
       let delay = Math.min(1000 * 2 ** retries, maxBackoffMs);
       const requested = retryAfterMs(retryAfterOf(error));
       if (requested !== undefined)
         delay = Math.max(delay, Math.min(requested, maxStatusRetryAfterMs));
-      const remaining = options.remainingMs?.();
-      if (remaining !== undefined) delay = Math.max(0, Math.min(delay, remaining));
+      if (remaining !== undefined) delay = Math.min(delay, remaining);
       await options.wait(delay);
     }
   }
@@ -220,7 +224,7 @@ const rateLimitStatusCodes = new Set([
 ]);
 
 export function isTransientStatusError(error: unknown): boolean {
-  if (isConnectionFailure(error)) return true;
+  if (isRetryableConnectionFailure(error)) return true;
   if (!(error instanceof AppError)) return false;
   if ([502, 503, 504].includes(error.status) && transientStatusCodes.has(error.code))
     return true;

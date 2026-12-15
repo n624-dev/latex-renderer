@@ -879,7 +879,7 @@ export class RendererClient {
         return;
       }
       if (response.status !== 503) await throwResponse(response);
-      const body: unknown = await response.json();
+      const body = await readJsonBody(response);
       const error =
         typeof body === "object" && body !== null && "error" in body
           ? body.error
@@ -1019,12 +1019,18 @@ async function writeVerifiedDownload(
       callback(null, chunk);
     },
   });
-  await pipeline(
-    Readable.fromWeb(body as import("node:stream/web").ReadableStream<Uint8Array>),
-    verifier,
-    output,
-    signal === undefined ? {} : { signal },
-  );
+  try {
+    await pipeline(
+      Readable.fromWeb(body as import("node:stream/web").ReadableStream<Uint8Array>),
+      verifier,
+      output,
+      signal === undefined ? {} : { signal },
+    );
+  } catch (error) {
+    // A connection lost mid-download gets the stable code. Aborts, timeouts
+    // and local write failures propagate unchanged.
+    throw normalizeConnectionFailure(error);
+  }
   if (size !== expected.size || hash.digest("hex") !== expected.sha256)
     throw new AppError(
       "ARTIFACT_INTEGRITY_MISMATCH",
@@ -1090,21 +1096,23 @@ async function transportFetch(
   }
 }
 
+/** Read a JSON body; a body that is not JSON becomes an INVALID_RESPONSE error value. */
+function readJsonBody(response: Response): Promise<unknown> {
+  return (response.json() as Promise<unknown>).catch((error: unknown) => {
+    // Only a body that is not JSON is an invalid response. A connection
+    // that fails while the body is read stays a transport failure.
+    if (!(error instanceof SyntaxError)) throw normalizeConnectionFailure(error);
+    return {
+      error: {
+        code: "INVALID_RESPONSE",
+        message: "Server returned invalid JSON",
+      },
+    };
+  });
+}
+
 async function responseJson(response: Response): Promise<unknown> {
-  const value: unknown = await (response.json() as Promise<unknown>).catch(
-    (error: unknown) => {
-      // Only a body that is not JSON is an invalid response. A connection
-      // that fails while the body is read stays a transport failure.
-      if (!(error instanceof SyntaxError))
-        throw normalizeConnectionFailure(error);
-      return {
-        error: {
-          code: "INVALID_RESPONSE",
-          message: "Server returned invalid JSON",
-        },
-      };
-    },
-  );
+  const value = await readJsonBody(response);
   if (!response.ok) {
     try {
       throwFromValue(response.status, value);
