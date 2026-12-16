@@ -133,6 +133,32 @@ See [Create, verify, and restore backups](/en/docs/backups/) for scheduled backu
 
 When investigating, record the operation ID, failed stage, and a safe error code. See [Troubleshooting](/en/docs/troubleshooting/), [Account and document security](/en/docs/security/), and [Deployment configuration and configuration files](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md).
 
+## Service memory limits {#service-memory-limits}
+
+The long-running services start with provisional memory and task limits. The values will be revised after measurement on production hosts.
+
+| Services | `MemoryHigh` | `MemoryMax` |
+| --- | --- | --- |
+| `latex-renderer-api`, `latex-renderer-admin-api`, `latex-renderer-internal-api`, `latex-renderer-remote-mcp` | 1 GiB | 1.5 GiB |
+| `latex-renderer-public-mcp-gateway` | 1.5 GiB | 2 GiB |
+| `latex-renderer-web`, `latex-renderer-standalone-gateway`, `latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
+
+Each of these services also sets `TasksMax=256`, `MemorySwapMax=0` and `OOMPolicy=stop`. A service that reaches `MemoryMax` is stopped by the kernel OOM killer and restarted by systemd, and the other services keep running. A limit above the host's RAM has no effect.
+
+Node.js sizes its JavaScript heap from these limits, so `MemoryHigh` is in effect a hard cap on the heap at a little over half its value: about 432 MiB at 768 MiB, 560 MiB at 1 GiB and 864 MiB at 1.5 GiB. Earlier releases sized the heap from the host's RAM.
+
+To change the limits, run `sudo systemctl edit UNIT` on the unit name that is actually running, add the new values and restart the service:
+
+```ini
+[Service]
+MemoryHigh=1536M
+MemoryMax=2G
+```
+
+Hosts installed before the unified Web service run the Web service as `latex-renderer-admin-web.service`. Put its drop-in on that name; `systemctl status latex-renderer-web.service latex-renderer-admin-web.service` shows which one is loaded. Drop-ins under `/etc/systemd/system/UNIT.d/` are kept when the application is updated.
+
+The limits of the public MCP gateway and the agent must cover their configured request limits. When you raise `GATEWAY_MAX_*` in `gateway.env` or `RENDERER_RELAY_MAX_*` in `agent-limits.env`, raise `MemoryHigh` and `MemoryMax` of the same service as well. To tell the failure modes apart, see [Service memory limits](/en/docs/troubleshooting/#service-memory-limits) in Troubleshooting.
+
 ## Render output storage {#output-storage}
 
 Output storage holds temporary files while a render stage runs. The Worker also checks logical output bytes, file count, and directory count before accepting results. Saved documents and artifacts have separate storage limits.

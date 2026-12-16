@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add provisional memory and task limits to the HTTP service, public MCP gateway and agent units (`MemoryHigh`, `MemoryMax`, `MemorySwapMax=0`, `TasksMax=256`, `OOMPolicy=stop`), so a service that runs out of memory is restarted alone. Node.js now derives its JavaScript heap limit from the unit's memory limit, about 432-864 MiB depending on the service, instead of from the host's RAM. To raise the limits, run `systemctl edit` on the running unit (`latex-renderer-admin-web.service` on hosts that still use that name), set `MemoryHigh` and `MemoryMax` under `[Service]` and restart the service (#614).
+
 ## 1.7.8 - 2026-12-16
 
 - Show the status page check time in UTC with its time zone label, and in the reader's own time zone, also labelled, once the page script runs. It was shown in Japan time without a label.

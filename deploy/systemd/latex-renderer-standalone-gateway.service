@@ -17,11 +17,12 @@ Environment=INTERNAL_API_URL=http://127.0.0.1:3103
 ExecStart=/usr/local/bin/node apps/standalone-gateway/dist/server.js
 Restart=on-failure
 RestartSec=5
-# Provisional limits (#614), pending production measurement. Override them
-# with a drop-in, for example: systemctl edit latex-renderer-standalone-gateway.service
+# Provisional limits (#614), pending production measurement. To override
+# them, run `systemctl edit` on the unit name that is actually running.
 OOMPolicy=stop
 MemoryHigh=768M
 MemoryMax=1G
+MemorySwapMax=0
 TasksMax=256
 NoNewPrivileges=true
 ProtectSystem=strict

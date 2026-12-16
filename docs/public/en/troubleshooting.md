@@ -66,6 +66,16 @@ systemctl restart latex-renderer-output.service
 
 Recheck the effective mode and verification result. For mode changes and prerequisites, see [Render output storage](/en/docs/self-hosting/#output-storage).
 
+## A service restarts at its memory limit {#service-memory-limits}
+
+Run `systemctl show -p Result,NRestarts,MemoryCurrent UNIT` and read the service journal with `journalctl -u UNIT`. The public MCP gateway logs to its own journal namespace, so add `--namespace=latex-renderer-mcp-gateway` for it.
+
+- **`Result=oom-kill`.** The service reached `MemoryMax` and the kernel OOM killer stopped it. systemd restarts it.
+- **The journal shows `Reached heap limit` or `JavaScript heap out of memory`.** Node.js ran out of JavaScript heap, which `MemoryHigh` caps. The process stops itself, so `Result` shows `core-dump` or `signal` instead of `oom-kill`.
+- **The service slows down without restarting.** Its memory use is staying above `MemoryHigh`, and the kernel is reclaiming memory from it.
+
+In each case, raise `MemoryHigh` and `MemoryMax` for that unit with a drop-in. For the public MCP gateway and the agent, also check whether `GATEWAY_MAX_*` or `RENDERER_RELAY_MAX_*` was raised. See [Service memory limits](/en/docs/self-hosting/#service-memory-limits).
+
 ## Get help {#問い合わせ}
 
 - **Contact your server administrator.** Include the time, the operation that stopped, the error code, and the job ID (`job_...`) if available.
