@@ -37,7 +37,7 @@ jobs:
           - runner: windows-11-arm
             arch: arm64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -75,9 +75,10 @@ jobs:
           $previousArchive = Join-Path $env:RUNNER_TEMP $old
           gh attestation verify $previousArchive --repo n624-dev/latex-renderer --signer-workflow n624-dev/latex-renderer/.github/workflows/server-release.yml --source-ref "refs/tags/$previous" --predicate-type https://slsa.dev/provenance/v1 --deny-self-hosted-runners
           ./deploy/winget/check-native.ps1 -CandidateArchive $archive -PreviousClientArchive $previousArchive -Architecture $env:WINGET_ARCH
-      - name: Install the verified Stable package from its public distribution
+      - name: Install the verified Stable package and run a Defender full scan
         if: inputs.published == 'manifest' || inputs.published == 'catalog'
         shell: pwsh
+        timeout-minutes: 120
         env:
           GH_TOKEN: ${{ github.token }}
           WINGET_ARCH: ${{ matrix.arch }}
@@ -112,6 +113,7 @@ jobs:
             }
           }
           $installed = $false
+          $installStarted = Get-Date
           try {
             & $winget install @installer --scope user --architecture $env:WINGET_ARCH --silent --disable-interactivity --accept-package-agreements --accept-source-agreements
             $installed = $true
@@ -122,7 +124,83 @@ jobs:
               }
             }
             if (!(Test-Path -LiteralPath (Join-Path $links 'latex-renderer-mcp.exe'))) { throw 'Local MCP launcher is missing' }
+            $exe = [IO.File]::ResolveLinkTarget((Join-Path $links 'n624-latex.exe'), $true)
+            if (!$exe) { throw 'Cannot locate the exact installed package' }
+            $env:N624_SCAN_PATH = $exe.DirectoryName
+            $env:N624_EXPECTED_VERSION = $version
+            try {
+              $scan = @'
+          $ErrorActionPreference = 'Stop'
+          $status = Get-MpComputerStatus
+          if (!$status.AntivirusEnabled) { throw 'Defender Antivirus is unavailable on this hosted runner' }
+          $platform = Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform'
+          $scanner = Get-ChildItem -LiteralPath $platform -Directory -ErrorAction SilentlyContinue |
+              Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'MpCmdRun.exe' } |
+              Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (!$scanner) { $scanner = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe' }
+          $update = Start-Process -FilePath $scanner -ArgumentList '-SignatureUpdate','-MMPC' -NoNewWindow -PassThru
+          try {
+              if (!$update.WaitForExit(120000)) {
+                  $update.Kill()
+                  Write-Warning 'Signature update exceeded two minutes. Using the signatures installed on the runner.'
+              } elseif ($update.ExitCode -ne 0) {
+                  Write-Warning "Signature update exited with $($update.ExitCode). Using the signatures installed on the runner."
+              }
           } finally {
+              $update.Dispose()
+          }
+          Get-MpComputerStatus | Select-Object AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled, AMEngineVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+          $started = Get-Date
+          Write-Output ("DEFENDER_FULL_SCAN_START " + $started.ToUniversalTime().ToString('o'))
+          & $scanner -Scan -ScanType 2 | Tee-Object -Variable scanOutput | Write-Host
+          $scanStatus = $LASTEXITCODE
+          $scanLog = 'Microsoft-Windows-Windows Defender/Operational'
+          $completion = $null
+          for ($attempt = 0; $attempt -lt 12 -and !$completion; $attempt++) {
+              $events = @(Get-WinEvent -FilterHashtable @{LogName=$scanLog; Id=1000,1001; StartTime=$started} -ErrorAction SilentlyContinue |
+                  Where-Object { $_.Message -match '(?im)^\s*Scan Parameters:[ \t]*Full Scan\s*$' })
+              $completedIds = @(
+                  $events | Where-Object Id -eq 1000 | ForEach-Object { ([xml]$_.ToXml()).Event.EventData.Data | Where-Object Name -eq 'Scan ID' | ForEach-Object { $_.'#text' } }
+              )
+              $completion = $events | Where-Object Id -eq 1001 | Where-Object {
+                  $scanId = ([xml]$_.ToXml()).Event.EventData.Data | Where-Object Name -eq 'Scan ID' | ForEach-Object { $_.'#text' }
+                  $scanId -and $scanId -in $completedIds
+              } | Select-Object -First 1
+              if (!$completion) { Start-Sleep -Seconds 1 }
+          }
+          if ($completion) {
+              $completion | Select-Object Id,TimeCreated,Message | Format-List
+          } else {
+              Get-MpComputerStatus | Select-Object FullScanStartTime,FullScanEndTime,FullScanOverdue | Format-List
+          }
+          $detections = @(Get-MpThreatDetection | Where-Object {
+              ($_.Resources -join ' ') -like ('*' + $env:N624_SCAN_PATH + '*')
+          })
+          Write-Output ("DEFENDER_FULL_SCAN_PACKAGE_DETECTIONS " + $detections.Count)
+          if ($detections.Count -gt 0) {
+              $detections | Select-Object ThreatID, InitialDetectionTime, Resources | Format-List
+              Get-MpThreat | Where-Object { $_.ThreatID -in $detections.ThreatID } | Select-Object ThreatID, ThreatName | Format-List
+              throw 'Defender reported a detection in the installed release package'
+          }
+          if ($scanStatus -ne 0 -or !$completion -or (($scanOutput -join ' ') -notmatch 'Scan finished')) {
+              throw "Defender did not confirm full scan completion (exit $scanStatus)"
+          }
+          $cli = Join-Path $env:N624_SCAN_PATH 'n624-latex.exe'
+          if ((& $cli --version) -ne $env:N624_EXPECTED_VERSION) { throw 'The installed CLI is unavailable after the scan' }
+          Write-Output 'DEFENDER_FULL_SCAN_COMPLETED_NO_PACKAGE_DETECTIONS'
+          '@
+              & powershell.exe -NoProfile -NonInteractive -Command $scan
+            } finally {
+              Remove-Item Env:N624_SCAN_PATH -ErrorAction SilentlyContinue
+            }
+          } finally {
+            $defenderEvents = Get-WinEvent -FilterHashtable @{
+              LogName = 'Microsoft-Windows-Windows Defender/Operational'
+              Id = 1116, 1117, 1121, 1125
+              StartTime = $installStarted
+            } -ErrorAction SilentlyContinue
+            $defenderEvents | Where-Object { $_.Message -match 'n624-latex|latex-renderer' } |
+              Select-Object Id, TimeCreated, Message | Format-List
             if ($installed) {
               & $winget uninstall @installer --silent --disable-interactivity --accept-source-agreements
             }
