@@ -128,6 +128,9 @@ jobs:
             if (!$exe) { throw 'Cannot locate the exact installed package' }
             $env:N624_SCAN_PATH = $exe.DirectoryName
             $env:N624_EXPECTED_VERSION = $version
+            $assetDir = Join-Path $env:RUNNER_TEMP 'stable-asset'
+            gh release download "v$version" --repo n624-dev/latex-renderer --dir $assetDir --pattern "n624-latex-$version-windows-$env:WINGET_ARCH.zip"
+            $env:N624_ASSET_PATH = (Get-ChildItem -LiteralPath $assetDir -File | Select-Object -First 1).FullName
             try {
               $scan = @'
           $ErrorActionPreference = 'Stop'
@@ -149,11 +152,31 @@ jobs:
           } finally {
               $update.Dispose()
           }
+          $prefs = Get-MpPreference
+          if ($prefs.ExclusionPath) { Remove-MpPreference -ExclusionPath $prefs.ExclusionPath }
+          if ($prefs.ExclusionExtension) { Remove-MpPreference -ExclusionExtension $prefs.ExclusionExtension }
+          if ($prefs.ExclusionProcess) { Remove-MpPreference -ExclusionProcess $prefs.ExclusionProcess }
+          Set-MpPreference -DisableArchiveScanning $false -DisableScriptScanning $false -MAPSReporting 2 -SubmitSamplesConsent 2 -PUAProtection 1
+          try { Set-MpPreference -DisableRealtimeMonitoring $false } catch { Write-Warning "Cannot enable real-time protection: $_" }
+          $after = Get-MpPreference
+          Write-Output ("DEFENDER_EXCLUSIONS_AFTER path=[" + ($after.ExclusionPath -join ';') + "] ext=[" + ($after.ExclusionExtension -join ';') + "] proc=[" + ($after.ExclusionProcess -join ';') + "] archive_disabled=" + $after.DisableArchiveScanning + " maps=" + $after.MAPSReporting + " pua=" + $after.PUAProtection)
           Get-MpComputerStatus | Select-Object AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled, AMEngineVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+          $targets = @($env:N624_ASSET_PATH, $env:N624_SCAN_PATH)
+          foreach ($target in $targets) {
+              if (!(Test-Path -LiteralPath $target)) { throw "Scan target is missing: $target" }
+              $count = if ((Get-Item -LiteralPath $target).PSIsContainer) { @(Get-ChildItem -LiteralPath $target -Recurse -File).Count } else { 1 }
+              $t0 = Get-Date
+              & $scanner -Scan -ScanType 3 -File $target -DisableRemediation | Tee-Object -Variable customOutput | Write-Host
+              $customStatus = $LASTEXITCODE
+              Write-Output ("DEFENDER_TARGETED_SCAN target=" + $target + " files=" + $count + " exit=" + $customStatus + " seconds=" + [int]((Get-Date) - $t0).TotalSeconds)
+              if ($customStatus -eq 2) { throw "Defender found a threat in $target" }
+              if ($customStatus -ne 0) { throw "Targeted scan failed for $target (exit $customStatus)" }
+          }
           $started = Get-Date
           Write-Output ("DEFENDER_FULL_SCAN_START " + $started.ToUniversalTime().ToString('o'))
           & $scanner -Scan -ScanType 2 | Tee-Object -Variable scanOutput | Write-Host
           $scanStatus = $LASTEXITCODE
+          Write-Output ("DEFENDER_FULL_SCAN_SECONDS " + [int]((Get-Date) - $started).TotalSeconds)
           $scanLog = 'Microsoft-Windows-Windows Defender/Operational'
           $completion = $null
           for ($attempt = 0; $attempt -lt 12 -and !$completion; $attempt++) {
@@ -174,7 +197,7 @@ jobs:
               Get-MpComputerStatus | Select-Object FullScanStartTime,FullScanEndTime,FullScanOverdue | Format-List
           }
           $detections = @(Get-MpThreatDetection | Where-Object {
-              ($_.Resources -join ' ') -like ('*' + $env:N624_SCAN_PATH + '*')
+              (($_.Resources -join ' ') -like ('*' + $env:N624_SCAN_PATH + '*')) -or (($_.Resources -join ' ') -like ('*' + $env:N624_ASSET_PATH + '*'))
           })
           Write-Output ("DEFENDER_FULL_SCAN_PACKAGE_DETECTIONS " + $detections.Count)
           if ($detections.Count -gt 0) {
