@@ -18,6 +18,7 @@ import {
 export const policyRoot = "/opt/latex-renderer/updater/host-mutation-v1";
 export const policyLayoutReady = join(policyRoot, "layout-ready");
 export const policyReady = join(policyRoot, "ready");
+export const hostToolsReady = join(policyRoot, "host-tools-v1-ready");
 export const policyReadyContents = "1\n";
 const entry = fileURLToPath(import.meta.url);
 const bits = { bigint: true };
@@ -136,9 +137,15 @@ export async function verifyHostMutationLayout({
 }
 
 export async function ensureHostMutationReady(prepare, paths) {
-  if (!(await readHostMutationReady(paths?.marker, paths?.rootUid))) {
+  const marker = paths?.marker ?? policyReady;
+  const tools = paths?.toolsMarker ?? hostToolsReady;
+  const ready = async () =>
+    (await readHostMutationReady(marker, paths?.rootUid)) &&
+    (await readHostMutationReady(tools, paths?.rootUid)) &&
+    (!paths?.checkVerifier || await paths.checkVerifier());
+  if (!(await ready())) {
     await prepare();
-    if (!(await readHostMutationReady(paths?.marker, paths?.rootUid)))
+    if (!(await ready()))
       throw new Error("Host mutation preparation did not record completion");
   }
   await verifyHostMutationLayout(paths);

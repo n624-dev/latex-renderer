@@ -86,6 +86,12 @@ async function runFixture(action: string, ...args: string[]) {
   }
 }
 
+it.skipIf(!mounts)(
+  "prepares the standalone host bundle independently of the existing lock marker",
+  () => runFixture("standalone"),
+  55_000,
+);
+
 it.skipIf(!mounts).each([
   "fresh",
   "migrated",

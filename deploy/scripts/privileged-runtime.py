@@ -185,14 +185,33 @@ def managed_runtime(*, confirmed=False, app=APP, selections=None):
         return path + "/bin/node", path + "/corepack", version
 
 
-def boot_node():
-    # Hosts with an independently installed regular Node binary have no
-    # managed runtime directory. A managed installation requires its selector.
+def boot_node(*, refresh=False):
+    """Resolve the confirmed generation or setup's independent Node launcher."""
+    root = APP + "/host-runtime"
+    alias = LOCAL_BIN + "/node"
     with open_sealed(APP, stat.S_ISDIR) as (_, fd):
-        if not has_entry(fd, "host-runtime"):
-            with open_sealed(LOCAL_BIN + "/node", executable=True) as (node, _):
-                return node
-    return managed_runtime(confirmed=True, app=APP)[0]
+        installed = has_entry(fd, "host-runtime")
+    if installed:
+        with open_sealed(root, stat.S_ISDIR) as (_, fd):
+            if has_entry(fd, "active") or has_entry(fd, "confirmed"):
+                # An interrupted activation may need to restore active from confirmed.
+                if has_entry(fd, "active"):
+                    managed_runtime(app=APP)
+                return managed_runtime(confirmed=True, app=APP)[0]
+    elif refresh:
+        return None
+
+    with open_sealed(LOCAL_BIN, stat.S_ISDIR) as (_, fd):
+        info = os.stat("node", dir_fd=fd, follow_symlinks=False)
+        links = {}
+        if stat.S_ISLNK(info.st_mode):
+            links[alias] = lambda target: os.path.realpath(os.path.join(LOCAL_BIN, target), strict=True)
+        with open_sealed(alias, links=links, executable=True) as (node, opened):
+            if identity(os.stat(alias)) != identity(os.fstat(opened)):
+                raise ValueError("Node launcher changed during validation")
+            if node.startswith(root + "/"):
+                return managed_runtime(confirmed=True, app=APP)[0]
+            return None if refresh else node
 
 
 def initial_corepack_version(root):
@@ -1002,8 +1021,7 @@ if (recovery) {
 """
 
 
-@contextmanager
-def snapshot_option(trees, controller, *, guarded_node=None, environment=None):
+def module_manifest(trees):
     manifest = []
     for tree in trees:
         for path, digest in tree.digests.items():
@@ -1016,9 +1034,26 @@ def snapshot_option(trees, controller, *, guarded_node=None, environment=None):
                 continue
             device, inode = tree.versions[path][0]
             manifest.append([path, digest, str(device), str(inode)])
+    if trees and not manifest:
+        raise ValueError("Empty verified module manifest")
+    return manifest
+
+
+def encode_manifest(manifest, *, publication=False):
+    data = json.dumps(manifest, separators=(",", ":")).encode()
+    encoded = base64.b64encode(zlib.compress(data)).decode()
+    # Reserve room for the preload, service arguments and environment. Publication
+    # also leaves space for the installed boot policy and bootstrap modules.
+    limit = min(1024 * 1024, os.sysconf("SC_ARG_MAX") - 128 * 1024)
+    if len(encoded) + (64 * 1024 if publication else 0) > limit:
+        raise ValueError("Recovery manifest exceeds the host launch size limit")
+    return encoded
+
+
+@contextmanager
+def snapshot_option(trees, controller, *, guarded_node=None, environment=None):
+    manifest = module_manifest(trees)
     if not manifest:
-        if trees:
-            raise ValueError("Empty verified module manifest")
         yield []
         return
     slots = "file://" + APP + "/updater/slots/" if controller else None
@@ -1026,8 +1061,7 @@ def snapshot_option(trees, controller, *, guarded_node=None, environment=None):
     if recovery:
         # Keep service descriptors unchanged. Split the compressed manifest
         # below Linux's per-string limit and consume it before loading code.
-        data = json.dumps(manifest, separators=(",", ":")).encode()
-        encoded = base64.b64encode(zlib.compress(data)).decode()
+        encoded = encode_manifest(manifest)
         parts = [encoded[i:i + 98304] for i in range(0, len(encoded), 98304)]
         for index, part in enumerate(parts):
             environment[f"LATEX_RENDERER_MANIFEST_{index}"] = part
@@ -1036,7 +1070,7 @@ def snapshot_option(trees, controller, *, guarded_node=None, environment=None):
         refresh = APP + "/host-runtime/" if entry.endswith("/refresh-host-runtime.mjs") else None
         device, inode = identity(os.fstat(node_fd))
         release = next((tree.root for tree in trees if tree.release), "")
-        independent = node == LOCAL_BIN + "/node"
+        independent = not node.startswith(APP + "/host-runtime/")
         source += (f"const independentNode = {json.dumps(independent)}, "
                    f"nodePath = {json.dumps(node)}, nodeIdentity = '{device}:{inode}', "
                    f"release = {json.dumps(release)}, refreshRoot = {json.dumps(refresh)};\n" + RECOVERY_DISPATCH)
@@ -1117,7 +1151,12 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                     if (file_version(os.fstat(entry_fd)) != version
                             or any(tree.versions[entry] != version for tree in trees if entry in tree.versions)):
                         raise ValueError("Privileged script changed during validation")
-                os.execve(node_fd, [executable, *flags, *preload, entry, *args], environment)
+                argv = [executable, *flags, *preload, entry, *args]
+                if recovery:
+                    strings = argv + [f"{key}={value}" for key, value in environment.items()]
+                    if sum(len(os.fsencode(value)) + 9 for value in strings) > os.sysconf("SC_ARG_MAX") - 16384:
+                        raise ValueError("Recovery manifest exceeds the host launch size limit")
+                os.execve(node_fd, argv, environment)
 
 
 def check_registered_corepack(record, *, local_bin=LOCAL_BIN):
@@ -1188,20 +1227,121 @@ def controller_modules():
     return CheckedTree(None, versions, digests)
 
 
+def guarded_release(release, tree):
+    """Only published predecessor layouts use the earlier service commands."""
+    scripts = release + "/deploy/scripts/"
+    boot = scripts + "host-mutation-boot.mjs"
+    if boot in tree.digests:
+        with open_sealed(boot) as (_, fd):
+            with os.fdopen(fd, "rb", closefd=False) as source:
+                data = source.read()
+        if hashlib.sha256(data).hexdigest() != tree.digests[boot]:
+            raise ValueError("Selected recovery module changed during validation")
+        if re.search(rb"^export const recoveryProtocol = 2;$", data, re.MULTILINE):
+            for name in ("mutation-lock", "configure-authentication", "server-setup-initial-host",
+                         "server-setup-recovery", "image-manager-recovery", "host-runtime-generation",
+                         "refresh-host-runtime"):
+                if scripts + name + ".mjs" not in tree.digests:
+                    raise ValueError(f"Missing required recovery module: {name}")
+            return True
+        if b"recoveryProtocol" in data:
+            raise ValueError("Invalid selected recovery protocol")
+
+    if scripts + "image-manager-recovery.mjs" in tree.digests or scripts + "privileged-runtime.py" in tree.digests:
+        raise ValueError("Missing required recovery protocol")
+    with open_sealed(release + "/.latex-renderer-release.json") as (_, fd):
+        with os.fdopen(fd, encoding="utf-8", closefd=False) as source:
+            metadata = json.load(source)
+    version = metadata.get("version") if isinstance(metadata, dict) else None
+    if not isinstance(version, str) or not re.fullmatch(rf"{VERSION}(?:-rc\.[1-9][0-9]*)?", version):
+        raise ValueError("Expected a published predecessor release")
+    core = tuple(map(int, version.split("-")[0].split(".")))
+    if core > (1, 7, 4) or (core >= (1, 7, 3) and boot not in tree.digests):
+        raise ValueError("Missing required recovery protocol")
+    return False
+
+
+def legacy_launch(node, args, release, trees):
+    confirmed = APP + "/host-runtime/confirmed"
+    launcher = confirmed + "/bin/node" if os.path.islink(confirmed) else LOCAL_BIN + "/node"
+    if args[0] == "runtime-refresh":
+        entry = APP + "/current/deploy/scripts/refresh-host-runtime.mjs"
+        environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
+    else:
+        entry = APP + "/updater/host-mutation-v1/host-mutation-boot.mjs"
+        environment = dict(os.environ)
+        if args[1] == "finish":
+            # Earlier queued units selected current without a release variable.
+            environment["LATEX_RENDERER_RECOVERY_RELEASE"] = release
+    with open_sealed(node, executable=True) as (_, fd):
+        environment = prepare_exec(environment, ())
+        for tree in trees:
+            tree.revalidate()
+        if identity(os.stat(launcher)) != identity(os.fstat(fd)):
+            raise ValueError("Node launcher changed during validation")
+        if args[1:] != ["finish"] and os.path.realpath(APP + "/current", strict=True) != release:
+            raise ValueError("Selected predecessor changed during validation")
+        with open_sealed(entry, links=release_links(APP)):
+            os.execve(fd, [launcher, entry, *args[1:]], environment)
+
+
+def launch_recovery(args):
+    refresh = args[0] == "runtime-refresh"
+    if refresh:
+        try:
+            os.stat(APP, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+    node = boot_node(refresh=refresh)
+    if node is None:
+        return
+    policy = APP + "/updater/host-mutation-v1"
+    action = None if refresh else args[1]
+    selected = APP + "/current"
+    queued = os.environ.get("LATEX_RENDERER_RECOVERY_RELEASE")
+    if action == "finish" and queued is not None:
+        if not re.fullmatch(re.escape(APP) + r"/releases/[A-Za-z0-9][A-Za-z0-9._-]*", queued):
+            raise ValueError("Expected the queued release for boot recovery")
+        selected = queued
+    trees = () if refresh else (check_code_tree(policy),)
+    if action == "provision":
+        with open_sealed(APP, stat.S_ISDIR) as (_, fd):
+            if not has_entry(fd, "current"):
+                return _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=trees, recovery=True)
+
+    with open_sealed(selected, stat.S_ISDIR, links=release_links(APP)) as (release, _):
+        full = action in ("auth", "finish")
+        application = check_code_tree(release if full else release + "/deploy/scripts", release=full)
+        if not guarded_release(release, application):
+            return legacy_launch(node, args, release, (*trees, application))
+        if refresh:
+            return _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release,
+                             trees=(application,), recovery=True)
+        if action == "finish" and queued is None:
+            raise ValueError("Expected the queued release for boot recovery")
+        if full:
+            trees += (application,)
+            # Compact activation's transport check imports the installed slots module.
+            if release + "/deploy/scripts/updater-socket-v1.mjs" in application.digests:
+                trees += (check_code_tree(APP + "/updater/bootstrap-v1", BOOTSTRAP_V1),)
+        options = (action, release) if full else (action,)
+        _run_node(node, "host-mutation-boot.mjs", options, cwd=policy, trees=trees, recovery=True)
+
+
 def main(args):
     """Dispatch fixed host operations with their supported arguments."""
     match args:
         case ["corepack-check"]:
             check_managed_corepack()
         case ["runtime-refresh"] | ["runtime-refresh", "--recover"]:
-            with open_sealed(APP, stat.S_ISDIR) as (_, fd):
-                if not has_entry(fd, "host-runtime"):
-                    return
-            node, _, _ = managed_runtime(confirmed=True, app=APP)
-            with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
-                scripts = check_code_tree(release + "/deploy/scripts")
-                _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release, trees=(scripts,),
-                          recovery=True)
+            launch_recovery(args)
+        case ["host-boot", action] if action in ("provision", "auth", "finish"):
+            launch_recovery(args)
+        case ["check-release", name] if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*|\.pending-[A-Za-z0-9._-]+", name):
+            release = APP + "/releases/" + name
+            tree = check_code_tree(release, release=True)
+            if guarded_release(release, tree):
+                encode_manifest(module_manifest((tree,)), publication=True)
         case ["updater-status"] | ["updater-controller"]:
             node, _, _ = managed_runtime(app=APP)
             bootstrap = APP + "/updater/bootstrap-v1"
@@ -1212,26 +1352,6 @@ def main(args):
             else:
                 _run_node(node, "latex-renderer-updater-controller.mjs", cwd=LIBEXEC,
                           trees=(verified, controller_modules()), controller=True)
-        case ["host-boot", action] if action in ("provision", "auth", "finish"):
-            node = boot_node()
-            policy = APP + "/updater/host-mutation-v1"
-            boot = check_code_tree(policy)
-            if action == "provision":
-                _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=(boot,), recovery=True)
-            else:
-                selected = APP + "/current"
-                if action == "finish":
-                    selected = os.environ.get("LATEX_RENDERER_RECOVERY_RELEASE", "")
-                    if not re.fullmatch(re.escape(APP) + r"/releases/[A-Za-z0-9][A-Za-z0-9._-]*", selected):
-                        raise ValueError("Expected the queued release for boot recovery")
-                with open_sealed(selected, stat.S_ISDIR, links=release_links(APP)) as (release, _):
-                    recovery = check_code_tree(release, release=True)
-                    trees = (boot, recovery)
-                    # Compact activation's transport check imports the installed slots module.
-                    if release + "/deploy/scripts/updater-socket-v1.mjs" in recovery.digests:
-                        trees += (check_code_tree(APP + "/updater/bootstrap-v1", BOOTSTRAP_V1),)
-                    _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy, trees=trees,
-                              recovery=True)
         case ["server-help"]:
             server = check_code_tree(SERVER)
             node = os.path.dirname(SERVER) + "/runtime/bin/node"

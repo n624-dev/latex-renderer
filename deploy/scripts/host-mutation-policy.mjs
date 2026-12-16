@@ -4,9 +4,11 @@ import {
   lchown,
   lstat,
   mkdir,
+  mkdtemp,
   open,
   readFile,
   realpath,
+  rm,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,6 +23,7 @@ import {
 } from "./mutation-lock.mjs";
 import {
   bindLockEntry,
+  hostToolsReady,
   openSocketDirectory,
   optionalStat,
   policyLayoutReady,
@@ -37,6 +40,7 @@ import {
   verifyDirectMutationLocks,
 } from "./legacy-mutation-holder.mjs";
 import { UpdaterSlots, updaterEnvelope } from "./updater-slots.mjs";
+import { githubCliEnvironment, resolveGitHubCli } from "./github-cli.mjs";
 import { installUpdaterBootstrap } from "./install-updater-bootstrap.mjs";
 
 const bits = { bigint: true };
@@ -306,6 +310,14 @@ export async function installHostMutationPolicy(
       slots,
       async () => {
         await installHostTools(slots, release);
+        if (activation) {
+          const stage = await mkdtemp(join(slots.root, ".gh-check-"));
+          try {
+            await ensureActivationVerifier(await githubCliEnvironment(stage));
+          } finally {
+            await rm(stage, { recursive: true, force: true });
+          }
+        }
         await prepareHostMutationPolicy(slots, {
           activation,
           direct,
@@ -319,9 +331,27 @@ export async function installHostMutationPolicy(
         await slots.atomic(policyLayoutReady, policyReadyContents);
       },
     );
+    await slots.atomic(hostToolsReady, policyReadyContents);
     await slots.atomic(policyReady, policyReadyContents);
     return bootstrap;
   });
+}
+
+/**
+ * @param {NodeJS.ProcessEnv} environment
+ * @param {(file: string, args: string[], options: import("node:child_process").ExecFileSyncOptions) => void} [run]
+ */
+export async function ensureActivationVerifier(environment, run = execFileSync) {
+  let candidate;
+  try {
+    candidate = await resolveGitHubCli(environment);
+  } catch {
+    run("/usr/bin/python3", [
+      "-I", "-B", "-S", "/usr/local/libexec/install-github-cli.py",
+    ], { env: environment, timeout: 180_000 });
+    candidate = await resolveGitHubCli(environment);
+  }
+  await candidate.close();
 }
 
 async function installHostTools(slots, release) {

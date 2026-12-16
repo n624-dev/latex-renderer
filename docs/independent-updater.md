@@ -295,9 +295,11 @@ override, Draft flag or verification-disable option. Downloads are temporary;
 interrupted bootstrap downloads are collected under the shared lock on activation or
 the next bootstrap mutation. Upgrade requires 4 GiB free for its bounded peak.
 
-The selected Updater prepares its host lock under the predecessor's running
-activation before opening its listener. This also works when the application
-release stays in place.
+Before opening its listener, the selected Updater checks the host lock and
+the separate `host-tools-v1-ready` marker. Standalone activation installs the
+verified host tools when needed and checks for a supported GitHub CLI package.
+If neither supported location provides one, activation installs the pinned
+verifier and repeats the check before committing the slot.
 
 On split-manager hosts that predate `bootstrap-v1`, including `v1.3.3`, use the
 installed Update Manager to apply published `v1.3.4` explicitly and wait for its
@@ -405,6 +407,14 @@ The host installer publishes the original Python files as root-owned executables
 in `/usr/local/libexec` before installing the service definitions. The APT copy
 stays under `/usr/lib/n624-latex` until explicit server setup. Published
 Updater versions through v1.7.4 still require the shell installer in the release.
+
+The installed launcher follows the selected application. Protocol 2 requires
+the sealed recovery modules and a compressed, base64-encoded manifest within
+the host launch limit. Publication reserves 64 KiB of the 1 MiB manifest
+budget for installed modules. Hosts with smaller argument limits also reserve
+128 KiB for arguments and the service environment. Published predecessors
+through v1.7.4 retain their earlier boot and refresh commands. Runtime refresh
+leaves independently installed Node launchers unchanged.
 
 The host must preserve the recovery manifest socket on descriptor 3 and the
 selected Node executable on descriptor 4 through `runuser -u`. The systemd

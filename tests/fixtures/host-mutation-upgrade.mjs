@@ -7,11 +7,13 @@ import {
   open,
   readFile,
   readlink,
+  readdir,
   rename,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { packageUpdaterTools } from "../../deploy/package-updater.mjs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -52,6 +54,7 @@ const [action, root, ...args] = process.argv.slice(2);
 const paths = {
   directory: join(root, "mutation"),
   socketDirectory: join(root, "socket"),
+  toolsMarker: join(root, "host-mutation-v1/host-tools-v1-ready"),
   rootUid: process.getuid(),
   updaterUid: process.getuid(),
   gid: process.getgid() || 1000,
@@ -107,6 +110,7 @@ esac
     ...modules,
     "host-mutation-boot.mjs",
     "host-mutation-policy.mjs",
+    "github-cli.mjs",
     "privileged-runtime.py",
     "install-github-cli.py",
     "install-updater-bootstrap.mjs",
@@ -147,7 +151,50 @@ async function stopListener() {
   await rm(listener, { force: true });
 }
 
-if (action === "direct") {
+if (action === "standalone") {
+  const scripts = await stagePolicyInstaller();
+  const candidate = join(root, "candidate");
+  await slots.initialize();
+  await mkdir(dirname(marker));
+  await writeFile(marker, "1\n");
+  await provisionHostMutationBoot({ ...paths, ready: true });
+  for (const name of ["update-manager.mjs", "update-manager-helper.mjs"])
+    await writeFile(join(scripts, name), await readFile(join("deploy/scripts", name)));
+  // Supply a local verifier probe for the private mount fixture.
+  await writeFile(join(scripts, "github-cli.mjs"), `
+    export const githubCliEnvironment = () => ({});
+    export const resolveGitHubCli = () => ({ close() {} });
+  `);
+  await writeFile(join(candidate, "deploy/updater-files.json"),
+    JSON.stringify((await readdir(scripts)).map(name => "deploy/scripts/" + name)));
+  await packageUpdaterTools(candidate);
+  for (const [version, commit] of [["1.7.4", "a"], ["9.9.9", "b"]]) {
+    const envelope = await updaterEnvelope(candidate, { version, commit: commit.repeat(40) });
+    await slots.nominate(await slots.stage(candidate, envelope));
+  }
+  await slots.begin();
+  const running = (await slots.verify((await slots.state()).current)).root;
+  const policy = await import(join(running, "deploy/scripts/host-mutation-policy.mjs"));
+  let preparations = 0;
+  const prepare = async () => {
+    preparations++;
+    await policy.preparePendingHostMutation(slots, running);
+  };
+  await ensureHostMutationReady(prepare, { ...paths, marker });
+  await ensureHostMutationReady(prepare, { ...paths, marker });
+  assert.equal(preparations, 1);
+  assert.equal(await readFile(paths.toolsMarker, "utf8"), "1\n");
+  for (const name of ["privileged-runtime.py", "install-github-cli.py"]) {
+    const installed = join(root, "libexec", name);
+    assert.equal((await lstat(installed)).mode & 0o7777, 0o755);
+    assert.deepEqual(await readFile(installed), await readFile(join(scripts, name)));
+  }
+  await assert.rejects(ensureHostMutationReady(prepare, {
+    ...paths, marker, checkVerifier: async () => false,
+  }), /did not record completion/);
+  assert.equal(preparations, 2);
+  assert((await slots.state()).pending);
+} else if (action === "direct") {
   const [layout] = args;
   await stagePolicyInstaller();
   if (layout === "migrated") await provisionHostMutationBoot({ ...paths, ready: true });

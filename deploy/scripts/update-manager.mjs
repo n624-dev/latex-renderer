@@ -172,8 +172,22 @@ const operationsRoot = join(stateRoot, "operations");
 let activationPending = await hasPendingUpdaterActivation();
 if (activationPending) {
   await checkDeploymentAccountForActivation();
-  await ensureHostMutationReady(() =>
-    callPrivilegedHelper({ verb: "prepare-host-mutation" }, () => {}),
+  await ensureHostMutationReady(
+    () => callPrivilegedHelper({ verb: "prepare-host-mutation" }, () => {}),
+    {
+      async checkVerifier() {
+        const stage = await mkdtemp(join(stagingRoot, ".gh-check-"));
+        try {
+          const env = await githubCliEnvironment(stage);
+          const candidate = await resolveGitHubCli(env).catch(() => null);
+          if (!candidate) return false;
+          await candidate.close();
+          return true;
+        } finally {
+          await rm(stage, { recursive: true, force: true });
+        }
+      },
+    },
   );
 }
 // A controller restart can see a rename that the old process could not sync.

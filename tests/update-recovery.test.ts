@@ -24,6 +24,7 @@ import {
   readPredecessorFixture,
   readRecoveryDatabase,
   restorePredecessorHost,
+  startPredecessorRecovery,
   restorePredecessorUnits,
   verifyPredecessorFixture,
   verifyPredecessorHost,
@@ -503,10 +504,40 @@ it("restores predecessor ingress, systemd configuration and active units, client
   ).resolves.toMatch(/^ExecStart=.*privileged-runtime\.py host-boot provision$/m);
   await expect(
     readFile(
-      join(runtimeSystemdPath, `${recoveryUnit}.d/30-host-mutation.conf`),
+      join(runtimeSystemdPath, `${recoveryUnit}.d/90-ci-host-mutation.conf`),
       "utf8",
     ),
   ).resolves.toContain(`Requires=${mutationUnit}`);
+  const node = join(root, "node");
+  const hostRuntime = join(root, "host-runtime");
+  await writeFile(node, "baseline node");
+  for (const version of ["1.7.2", "1.7.4"]) {
+    const starts: string[][] = [];
+    await startPredecessorRecovery(
+      (command: string, args: string[]) => {
+        if (command === "/usr/bin/install") return execFileSync(command, args);
+        expect(command).toBe("/usr/bin/systemctl");
+        if (args[0] === "show") {
+          const unit = args.at(-1);
+          if (!unit) throw new Error("Missing systemd unit");
+          return readFileSync(
+            join(runtimeSystemdPath, `${unit}.d/90-ci-host-mutation.conf`),
+            "utf8",
+          );
+        }
+        expect(readFileSync(node, "utf8")).toBe("baseline node");
+        starts.push(args);
+      },
+      version,
+      { node, runtime: hostRuntime },
+    );
+    expect(starts).toEqual([
+      ["start", "latex-renderer-host-runtime-recovery.service", "latex-renderer-updater-recovery.service", recoveryUnit],
+      ["start", "latex-renderer-host-runtime-refresh.service"],
+    ]);
+    expect(await readFile(node, "utf8")).toBe("baseline node");
+    await expect(lstat(hostRuntime)).rejects.toMatchObject({ code: "ENOENT" });
+  }
   await expect(lstat(join(unitRoot, mutationUnit))).rejects.toMatchObject({
     code: "ENOENT",
   });

@@ -125,24 +125,86 @@ class Runtime(FilesystemTest):
                 runtime.main(args)
         launch.assert_not_called()
 
-    def test_independent_node_requires_a_regular_sealed_tool_and_no_managed_layout(self):
-        node = self.write("local/node", mode=0o755)
-        self.assertEqual(runtime.boot_node(), str(node))
-        runtime.main(["runtime-refresh", "--recover"])
-        node.chmod(0o775)
+    def test_setup_preserves_independent_node_with_or_without_packaged_corepack(self):
+        launch = self.capture_launch()
+        local = self.write("local/node", mode=0o755)
+        boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
+        for linked in (False, True):
+            if linked:
+                local.unlink()
+                node = self.write("independent/bin/node", mode=0o755)
+                local.symlink_to("../independent/bin/node")
+            else:
+                node = local
+            for packaged in (False, True):
+                with self.subTest(linked=linked, packaged=packaged):
+                    if packaged:
+                        self.write("host-runtime/bin/node", mode=0o755)
+                        self.package(self.root / "host-runtime")
+                    self.assertEqual(runtime.boot_node(), str(node))
+                    runtime.main(["host-boot", "provision"])
+                    argv = launch.call_args.args[1]
+                    self.assertEqual(argv[0], str(node))
+                    self.assertEqual(argv[-2:], [str(boot), "provision"])
+                    launch.reset_mock()
+                    for options in ([], ["--recover"]):
+                        runtime.main(["runtime-refresh", *options])
+                    launch.assert_not_called()
+                    node.chmod(0o775)
+                    with self.assertRaises(ValueError):
+                        runtime.boot_node()
+                    node.chmod(0o755)
+                    for path in (node, node.parent, local):
+                        self.host.owners[str(path)] = 1000
+                        with self.assertRaises(ValueError):
+                            runtime.boot_node()
+                        del self.host.owners[str(path)]
+            shutil.rmtree(self.root / "host-runtime")
+
+    def test_managed_selectors_are_required_when_present_with_independent_node(self):
+        self.write("local/node", mode=0o755)
+        self.write("host-runtime/bin/node", mode=0o755)
+        for name in ("confirmed", "active"):
+            selector = self.root / "host-runtime" / name
+            for target in ("invalid", "node-24.20.0-corepack-0.34.6"):
+                selector.symlink_to(target)
+                for refresh in (False, True):
+                    with self.assertRaises((OSError, ValueError)):
+                        runtime.boot_node(refresh=refresh)
+                selector.unlink()
+
+    def test_refresh_absent_application_or_runtime_and_invalid_layout(self):
+        launch = self.capture_launch()
+        wrapper = (SCRIPTS / "refresh-host-runtime.sh").read_text()
+        for app in (self.root / "absent", self.root):
+            with patch.object(runtime, "APP", str(app)):
+                runtime.main(["runtime-refresh"])
+            result = subprocess.run(["/bin/sh", "-c", wrapper.replace("/opt/latex-renderer", str(app))
+                                     .replace("/usr/local/libexec", str(self.root / "absent"))])
+            self.assertEqual(result.returncode, 0)
+        invalid = self.write("host-runtime")
         with self.assertRaises(ValueError):
-            runtime.boot_node()
-        node.chmod(0o755)
-        (self.root / "host-runtime").mkdir()
-        with self.assertRaises((ValueError, OSError)):
-            runtime.boot_node()
+            runtime.main(["runtime-refresh"])
+        invalid.unlink()
+        invalid.symlink_to("missing")
+        with self.assertRaises(ValueError):
+            runtime.main(["runtime-refresh", "--recover"])
+        launch.assert_not_called()
+
+    def compatible_release(self, release):
+        scripts = release / "deploy/scripts"
+        for name in ("host-mutation-boot", "mutation-lock", "configure-authentication", "server-setup-initial-host",
+                     "server-setup-recovery", "image-manager-recovery", "host-runtime-generation", "refresh-host-runtime"):
+            self.write(scripts / (name + ".mjs"), (SCRIPTS / (name + ".mjs")).read_text())
+        self.write(release / ".latex-renderer-release.json", '{"version":"1.7.8"}')
 
     def test_dispatch_uses_selected_release_and_installed_entries(self):
         launch = self.capture_launch()
         active, bootstrap, controller = self.updater()
         confirmed = self.write("host-runtime/bin/node", mode=0o755)
         (self.root / "host-runtime/confirmed").symlink_to(".")
-        release = self.write("releases/v1/deploy/scripts/refresh-host-runtime.mjs")
+        self.compatible_release(self.root / "releases/v1")
+        release = self.root / "releases/v1/deploy/scripts/refresh-host-runtime.mjs"
         (self.root / "current").symlink_to("releases/v1")
         boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
         server = self.write("server/deploy/scripts/n624-latex-server.mjs")
@@ -290,17 +352,110 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
             (self.root / "host-runtime/confirmed").symlink_to(generation)
         boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
         release = self.root / "releases/first"
+        self.compatible_release(release)
         self.enterContext(patch.dict(os.environ, LATEX_RENDERER_RECOVERY_RELEASE=str(release)))
         (self.root / "current").symlink_to(release)
         dep = self.write(release / "node_modules/.pnpm/dependency/index.js", "module.exports = 'verified';")
         (release / "node_modules/dependency").symlink_to(".pnpm/dependency")
         return boot, release, dep
 
+    def legacy_release(self, release, version):
+        scripts = release / "deploy/scripts"
+        shutil.rmtree(scripts)
+        self.write(release / ".latex-renderer-release.json", json.dumps({"version": version}))
+        names = ["refresh-host-runtime.mjs", "configure-authentication.mjs"]
+        if version == "1.7.4":
+            names.append("host-mutation-boot.mjs")
+        for name in names:
+            self.write(scripts / name, subprocess.check_output(
+                ["git", "show", f"v{version}:deploy/scripts/{name}"], text=True))
+
+    def test_predecessor_commands_follow_the_selected_release(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        for version in ("1.7.2", "1.7.4"):
+            self.legacy_release(release, version)
+            with self.subTest(version=version), patch.dict(os.environ):
+                del os.environ["LATEX_RENDERER_RECOVERY_RELEASE"]
+                launcher = str(self.root / "host-runtime/confirmed/bin/node")
+                for action in ("provision", "auth", "finish"):
+                    runtime.main(["host-boot", action])
+                    _, argv, env = launch.call_args.args
+                    self.assertEqual(argv, [launcher, str(boot), action])
+                    self.assertNotIn("LATEX_RENDERER_MANIFEST_0", env)
+                    if action == "finish":
+                        self.assertEqual(env["LATEX_RENDERER_RECOVERY_RELEASE"], str(release))
+                for flags in ([], ["--recover"]):
+                    runtime.main(["runtime-refresh", *flags])
+                    _, argv, env = launch.call_args.args
+                    self.assertEqual(argv, [launcher,
+                        str(self.root / "current/deploy/scripts/refresh-host-runtime.mjs"), *flags])
+                    self.assertEqual(env, {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"})
+        (self.root / "host-runtime/confirmed").unlink()
+        (self.root / "local").mkdir()
+        (self.root / "host-runtime/bin").mkdir()
+        self.selected.rename(self.root / "host-runtime/bin/node")
+        alias = self.root / "local/node"
+        alias.symlink_to(self.root / "host-runtime/bin/node")
+        runtime.main(["runtime-refresh"])
+        self.assertEqual(launch.call_args.args[1][0], str(alias))
+        self.compatible_release(release)
+        runtime.main(["host-boot", "auth"])
+        self.assertIn("LATEX_RENDERER_MANIFEST_0", launch.call_args.args[2])
+
+    def test_compatible_release_requires_verified_recovery_modules(self):
+        launch = self.capture_launch()
+        _, release, _ = self.boot_fixture()
+        scripts = release / "deploy/scripts"
+        for name in ("host-mutation-boot.mjs", "refresh-host-runtime.mjs", "image-manager-recovery.mjs"):
+            module = scripts / name
+            original = module.read_text()
+            for change in ("missing", "unsealed", "protocol"):
+                if change == "missing":
+                    module.unlink()
+                elif change == "unsealed":
+                    module.chmod(0o664)
+                elif name == "host-mutation-boot.mjs":
+                    module.write_text("export const recoveryProtocol = '2';")
+                else:
+                    continue
+                for command in (["host-boot", "auth"], ["runtime-refresh"], ["check-release", "first"]):
+                    with self.subTest(name=name, change=change, command=command), self.assertRaises(ValueError):
+                        runtime.main(command)
+                self.write(module, original)
+        self.legacy_release(release, "1.7.2")
+        metadata = release / ".latex-renderer-release.json"
+        for invalid in ('{"version":"1.7.8"}', '{}', 'invalid'):
+            metadata.write_text(invalid)
+            with self.assertRaises(ValueError):
+                runtime.main(["host-boot", "auth"])
+        launch.assert_not_called()
+
+    def test_encoded_manifest_limit_at_publication_and_launch(self):
+        launch = self.capture_launch()
+        _, release, _ = self.boot_fixture()
+        runtime.main(["check-release", "first"])
+        tree = runtime.check_code_tree(str(release), release=True)
+        for index in range(40000):
+            path = f"{release}/node_modules/fixture-{index}.js"
+            tree.digests[path] = hashlib.sha256(path.encode()).hexdigest()
+            tree.versions[path] = ((1, index), 42, 0)
+        check = runtime.check_code_tree
+
+        def checked(path, **kwargs):
+            return tree if path == str(release) else check(path, **kwargs)
+
+        with patch.object(runtime, "check_code_tree", side_effect=checked):
+            for command in (["check-release", "first"], ["host-boot", "auth"]):
+                with self.assertRaisesRegex(ValueError, "Recovery manifest exceeds the host launch size limit"):
+                    runtime.main(command)
+        launch.assert_not_called()
+
     def test_finish_requires_queued_generation_even_if_current_changed(self):
         launch = self.capture_launch()
         boot, release, _ = self.boot_fixture()
         (self.root / "current").unlink()
-        self.write("releases/other/deploy/scripts/unused.mjs")
+        self.compatible_release(self.root / "releases/other")
         (self.root / "current").symlink_to("releases/other")
         runtime.main(["host-boot", "finish"])
         self.assertEqual(launch.call_args.args[1][-3:], [str(boot), "finish", str(release)])
@@ -401,6 +556,7 @@ await recoverSelectedApplication(process.argv[3], true, options);
         boot, release, _ = self.boot_fixture()
         self.write(boot.parent / "dispatch.mjs", (SCRIPTS / boot.name).read_text())
         self.write(boot.parent / "mutation-lock.mjs", (SCRIPTS / "mutation-lock.mjs").read_text())
+        shutil.rmtree(release / "deploy")
         archive = subprocess.check_output([
             "git", "archive", "v1.7.4", "deploy/scripts", "deploy/lan-https", "packages/server-setup-core",
         ])
@@ -425,7 +581,11 @@ for (const finish of [false, true])
             self.assertEqual(result.returncode, 0, result.stderr)
 
         launch.side_effect = check_snapshot
-        runtime.main(["host-boot", "finish"])
+        # Exercise the guarded entry independently of the service mode selection.
+        runtime._run_node(str(self.selected), boot.name, ("finish", str(release)), cwd=str(boot.parent),
+                          trees=(runtime.check_code_tree(str(boot.parent)),
+                                 runtime.check_code_tree(str(release), release=True)), recovery=True)
+        launch.assert_called_once()
 
     def test_compact_transport_rechecks_entry_and_uses_frozen_slots(self):
         launch = self.capture_launch()
@@ -1411,7 +1571,7 @@ guarded(['{scripts}/child.mjs'], {{env: {{
     def test_refresh_before_migration_requires_the_direct_node_link(self):
         launch = self.capture_launch()
         node = self.write("host-runtime/bin/node", mode=0o755)
-        self.write("releases/v1/deploy/scripts/refresh-host-runtime.mjs")
+        self.compatible_release(self.root / "releases/v1")
         (self.root / "current").symlink_to("releases/v1")
         local = self.root / "local"
         local.mkdir()
@@ -1424,8 +1584,8 @@ guarded(['{scripts}/child.mjs'], {{env: {{
         launch.reset_mock()
         alias.unlink()
         alias.symlink_to(self.write("other/node", mode=0o755))
-        with self.assertRaisesRegex(ValueError, "Unsupported host link"):
-            runtime.main(["runtime-refresh"])
+        runtime.main(["runtime-refresh"])
+        launch.assert_not_called()
         alias.unlink()
         alias.symlink_to(node)
         (self.root / "host-runtime/active").symlink_to(".")
@@ -1439,7 +1599,7 @@ guarded(['{scripts}/child.mjs'], {{env: {{
         node.unlink()
         confirmed = self.write("host-runtime/bin/node", mode=0o755)
         (self.root / "host-runtime/confirmed").symlink_to(".")
-        self.write("releases/v1/deploy/scripts/refresh-host-runtime.mjs")
+        self.compatible_release(self.root / "releases/v1")
         (self.root / "current").symlink_to("releases/v1")
         for options in ([], ["--recover"]):
             runtime.main(["runtime-refresh", *options])
@@ -1862,8 +2022,8 @@ console.log(require('./file-699.cjs'));
                     runtime.prepare_exec({}, ())
 
     def test_boot_exec_preserves_activation_and_closes_guard_descriptors(self):
-        boot, _, _ = self.boot_fixture()
-        boot.write_text("""
+        boot, release, _ = self.boot_fixture()
+        probe = """
 import assert from 'node:assert/strict';
 import { fstatSync } from 'node:fs';
 assert.equal(typeof globalThis[Symbol.for('latex-renderer.runRecovery')], 'function');
@@ -1875,15 +2035,22 @@ assert.equal(process.env.LISTEN_FDS, '2');
 assert.equal(process.env.LISTEN_FDNAMES, 'fixture:peer');
 assert.equal(process.env.LISTEN_PIDFDID, '1234');
 console.log(JSON.stringify([process.pid, fstatSync(3).ino, fstatSync(4).ino]));
-""")
+"""
+        boot.write_text(probe)
         # Exercise multiple manifest parts with independently hashed entries.
         for i in range(1600):
             self.write(boot.parent / f"module-{i}.mjs", str(i))
+        self.check_boot_activation("guarded")
+        self.legacy_release(release, "1.7.2")
+        boot.write_text(probe.replace("'function'", "'undefined'"))
+        self.check_boot_activation("legacy")
+
+    def check_boot_activation(self, mode):
         left, right = socket.socketpair()
         with left, right:
             with subprocess.Popen(
                 ["/usr/bin/python3", "-I", "-B", "-S", __file__, "exec-boot", str(self.root),
-                 str(left.fileno()), str(right.fileno())],
+                 str(left.fileno()), str(right.fileno()), mode],
                 stdout=subprocess.PIPE, pass_fds=(left.fileno(), right.fileno()),
             ) as child:
                 stdout, _ = child.communicate(timeout=10)
@@ -1927,7 +2094,7 @@ console.log(JSON.stringify({
                 })
 
 
-def exec_boot(root, activation, peer):
+def exec_boot(root, activation, peer, mode):
     runtime.APP = root
     runtime.os = HostFixture(root)
     os.dup2(int(activation), 3, inheritable=True)
@@ -1935,8 +2102,11 @@ def exec_boot(root, activation, peer):
     os.environ.update(LISTEN_PID=str(os.getpid()), LISTEN_FDS="2", LISTEN_FDNAMES="fixture:peer",
                       LISTEN_PIDFDID="1234", NODE_OPTIONS="--trace-warnings")
 
+    if mode == "legacy":
+        del os.environ["NODE_OPTIONS"]  # Cleared by the unit.
+
     def start(node, argv, environment):
-        assert "LATEX_RENDERER_MANIFEST_1" in environment
+        assert ("LATEX_RENDERER_MANIFEST_1" in environment) == (mode == "guarded")
         for name in os.listdir("/proc/self/fd"):
             fd = int(name)
             if fd > 4:
