@@ -24,6 +24,12 @@ ExecStart=/usr/local/bin/node apps/public-mcp-agent/dist/server.js
 Restart=on-failure
 RestartPreventExitStatus=78
 RestartSec=5s
+# Provisional limits (#614), pending production measurement. Override them
+# with a drop-in, for example: systemctl edit latex-renderer-public-mcp-agent.service
+OOMPolicy=stop
+MemoryHigh=768M
+MemoryMax=1G
+TasksMax=256
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict

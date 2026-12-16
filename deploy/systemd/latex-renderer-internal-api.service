@@ -21,6 +21,12 @@ LoadCredential=api-key-pepper:/etc/latex-renderer/secrets/api-key-pepper
 ExecStart=/usr/local/bin/node apps/internal-api/dist/server.js
 Restart=on-failure
 RestartSec=5
+# Provisional limits (#614), pending production measurement. Override them
+# with a drop-in, for example: systemctl edit latex-renderer-internal-api.service
+OOMPolicy=stop
+MemoryHigh=1G
+MemoryMax=1536M
+TasksMax=256
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

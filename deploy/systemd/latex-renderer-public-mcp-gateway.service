@@ -19,6 +19,12 @@ StandardOutput=journal
 StandardError=journal
 Restart=on-failure
 RestartSec=5s
+# Provisional limits (#614), pending production measurement. Override them
+# with a drop-in, for example: systemctl edit latex-renderer-public-mcp-gateway.service
+OOMPolicy=stop
+MemoryHigh=1536M
+MemoryMax=2G
+TasksMax=256
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict

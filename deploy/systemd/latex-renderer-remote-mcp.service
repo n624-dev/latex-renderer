@@ -22,6 +22,12 @@ Environment=OIDC_CLIENT_SECRET_FILE=/etc/latex-renderer/secrets/oidc-client-secr
 ExecStart=/usr/local/bin/node apps/remote-mcp/dist/server.js
 Restart=on-failure
 RestartSec=5
+# Provisional limits (#614), pending production measurement. Override them
+# with a drop-in, for example: systemctl edit latex-renderer-remote-mcp.service
+OOMPolicy=stop
+MemoryHigh=1G
+MemoryMax=1536M
+TasksMax=256
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
