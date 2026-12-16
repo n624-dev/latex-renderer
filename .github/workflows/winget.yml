@@ -37,7 +37,8 @@ jobs:
           - runner: windows-11-arm
             arch: arm64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 150
+    # Diagnostic: a full Defender scan of a hosted runner disk can take hours.
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -78,11 +79,13 @@ jobs:
       - name: Install the verified Stable package and run a Defender full scan
         if: inputs.published == 'manifest' || inputs.published == 'catalog'
         shell: pwsh
-        timeout-minutes: 120
+        timeout-minutes: 340
         env:
           GH_TOKEN: ${{ github.token }}
           WINGET_ARCH: ${{ matrix.arch }}
           PUBLISHED_SOURCE: ${{ inputs.published }}
+          N624_DIAG_DIR: ${{ runner.temp }}\defender-diag
+          N624_FULL_SCAN_BUDGET_MINUTES: "320"
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $version = node -p 'require("./package.json").version'
@@ -141,17 +144,32 @@ jobs:
               Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'MpCmdRun.exe' } |
               Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
           if (!$scanner) { $scanner = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe' }
+          $diag = $env:N624_DIAG_DIR
+          New-Item -ItemType Directory -Force -Path $diag | Out-Null
+          $before = Get-MpComputerStatus
           $update = Start-Process -FilePath $scanner -ArgumentList '-SignatureUpdate','-MMPC' -NoNewWindow -PassThru
+          # Reading Handle keeps ExitCode available after WaitForExit(timeout).
+          $null = $update.Handle
+          $updateResult = 'unknown'
           try {
               if (!$update.WaitForExit(120000)) {
                   $update.Kill()
+                  $updateResult = 'timeout'
                   Write-Warning 'Signature update exceeded two minutes. Using the signatures installed on the runner.'
-              } elseif ($update.ExitCode -ne 0) {
-                  Write-Warning "Signature update exited with $($update.ExitCode). Using the signatures installed on the runner."
+              } else {
+                  $update.WaitForExit()
+                  $updateResult = [string]$update.ExitCode
+                  if ($update.ExitCode -ne 0) {
+                      Write-Warning "Signature update exited with $($update.ExitCode). Using the signatures installed on the runner."
+                  }
               }
           } finally {
               $update.Dispose()
           }
+          $afterUpdate = Get-MpComputerStatus
+          $signatures = "DEFENDER_SIGNATURES update_exit=$updateResult before=$($before.AntivirusSignatureVersion) after=$($afterUpdate.AntivirusSignatureVersion) last_updated=$($afterUpdate.AntivirusSignatureLastUpdated) engine=$($afterUpdate.AMEngineVersion) platform=$($afterUpdate.AMProductVersion)"
+          Add-Content -LiteralPath (Join-Path $diag 'full-scan-progress.log') -Value $signatures
+          Write-Output $signatures
           $prefs = Get-MpPreference
           if ($prefs.ExclusionPath) { Remove-MpPreference -ExclusionPath $prefs.ExclusionPath }
           if ($prefs.ExclusionExtension) { Remove-MpPreference -ExclusionExtension $prefs.ExclusionExtension }
@@ -172,11 +190,49 @@ jobs:
               if ($customStatus -eq 2) { throw "Defender found a threat in $target" }
               if ($customStatus -ne 0) { throw "Targeted scan failed for $target (exit $customStatus)" }
           }
+          $progressLog = Join-Path $diag 'full-scan-progress.log'
+          $stdout = Join-Path $diag 'full-scan-stdout.txt'
+          $stderr = Join-Path $diag 'full-scan-stderr.txt'
+          $budget = [int]$env:N624_FULL_SCAN_BUDGET_MINUTES
           $started = Get-Date
-          Write-Output ("DEFENDER_FULL_SCAN_START " + $started.ToUniversalTime().ToString('o'))
-          & $scanner -Scan -ScanType 2 | Tee-Object -Variable scanOutput | Write-Host
-          $scanStatus = $LASTEXITCODE
-          Write-Output ("DEFENDER_FULL_SCAN_SECONDS " + [int]((Get-Date) - $started).TotalSeconds)
+          $startLine = "DEFENDER_FULL_SCAN_START $($started.ToUniversalTime().ToString('o')) budget_minutes=$budget"
+          Add-Content -LiteralPath $progressLog -Value $startLine
+          Write-Output $startLine
+          $full = Start-Process -FilePath $scanner -ArgumentList '-Scan','-ScanType','2' -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          $null = $full.Handle
+          $budgetExceeded = $false
+          while (!$full.WaitForExit(300000)) {
+              $elapsed = [int]((Get-Date) - $started).TotalMinutes
+              $line = "DEFENDER_FULL_SCAN_PROGRESS utc=$((Get-Date).ToUniversalTime().ToString('o')) elapsed_min=$elapsed"
+              try {
+                  $s = Get-MpComputerStatus
+                  $engine = Get-Process -Name MsMpEng -ErrorAction SilentlyContinue | Select-Object -First 1
+                  $os = Get-CimInstance Win32_OperatingSystem
+                  $line += " engine_cpu_s=$([int]$engine.CPU) engine_ws_mb=$([int]($engine.WorkingSet64 / 1MB)) free_mem_mb=$([int]($os.FreePhysicalMemory / 1KB))"
+                  $line += " fullscan_start=$($s.FullScanStartTime) fullscan_end=$($s.FullScanEndTime) detections_all=$(@(Get-MpThreatDetection -ErrorAction SilentlyContinue).Count)"
+              } catch {
+                  $line += " status_error=$($_.Exception.Message)"
+              }
+              Add-Content -LiteralPath $progressLog -Value $line
+              Write-Output $line
+              if ($elapsed -ge $budget) {
+                  $budgetExceeded = $true
+                  $stop = "DEFENDER_FULL_SCAN_BUDGET_EXCEEDED elapsed_min=$elapsed"
+                  Add-Content -LiteralPath $progressLog -Value $stop
+                  Write-Output $stop
+                  & $scanner -Cancel | Write-Host
+                  if (!$full.WaitForExit(120000)) { $full.Kill() }
+                  break
+              }
+          }
+          $full.WaitForExit()
+          $scanStatus = $full.ExitCode
+          $scanOutput = @(Get-Content -LiteralPath $stdout -ErrorAction SilentlyContinue)
+          $scanOutput | Write-Host
+          Get-Content -LiteralPath $stderr -ErrorAction SilentlyContinue | Write-Host
+          $endLine = "DEFENDER_FULL_SCAN_SECONDS $([int]((Get-Date) - $started).TotalSeconds) exit=$scanStatus"
+          Add-Content -LiteralPath $progressLog -Value $endLine
+          Write-Output $endLine
           $scanLog = 'Microsoft-Windows-Windows Defender/Operational'
           $completion = $null
           for ($attempt = 0; $attempt -lt 12 -and !$completion; $attempt++) {
@@ -205,6 +261,9 @@ jobs:
               Get-MpThreat | Where-Object { $_.ThreatID -in $detections.ThreatID } | Select-Object ThreatID, ThreatName | Format-List
               throw 'Defender reported a detection in the installed release package'
           }
+          if ($budgetExceeded) {
+              throw "Defender full scan did not finish within $budget minutes and was cancelled"
+          }
           if ($scanStatus -ne 0 -or !$completion -or (($scanOutput -join ' ') -notmatch 'Scan finished')) {
               throw "Defender did not confirm full scan completion (exit $scanStatus)"
           }
@@ -229,3 +288,43 @@ jobs:
             }
             if ($localManifest) { & $winget settings --disable LocalManifestFiles }
           }
+      - name: Collect Defender diagnostics
+        if: always() && (inputs.published == 'manifest' || inputs.published == 'catalog')
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          N624_DIAG_DIR: ${{ runner.temp }}\defender-diag
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $diag = $env:N624_DIAG_DIR
+          New-Item -ItemType Directory -Force -Path $diag | Out-Null
+          Get-MpComputerStatus | Format-List * | Out-File -LiteralPath (Join-Path $diag 'computer-status.txt')
+          $detections = @(Get-MpThreatDetection)
+          $detections | Format-List * | Out-File -LiteralPath (Join-Path $diag 'threat-detections.txt')
+          Get-MpThreat | Format-List * | Out-File -LiteralPath (Join-Path $diag 'threats.txt')
+          $prefs = Get-MpPreference
+          @(
+            "ExclusionPath=$($prefs.ExclusionPath -join ';')"
+            "ExclusionExtension=$($prefs.ExclusionExtension -join ';')"
+            "ExclusionProcess=$($prefs.ExclusionProcess -join ';')"
+            "DisableArchiveScanning=$($prefs.DisableArchiveScanning)"
+            "MAPSReporting=$($prefs.MAPSReporting)"
+            "PUAProtection=$($prefs.PUAProtection)"
+            "ScanAvgCPULoadFactor=$($prefs.ScanAvgCPULoadFactor)"
+          ) | Out-File -LiteralPath (Join-Path $diag 'preferences.txt')
+          $log = 'Microsoft-Windows-Windows Defender/Operational'
+          wevtutil epl $log (Join-Path $diag 'defender-operational.evtx')
+          Get-WinEvent -LogName $log -MaxEvents 1000 -ErrorAction SilentlyContinue |
+            Select-Object Id, TimeCreated, Message | Format-List | Out-File -LiteralPath (Join-Path $diag 'defender-operational.txt')
+          $support = Join-Path $env:ProgramData 'Microsoft\Windows Defender\Support'
+          Get-ChildItem -LiteralPath $support -Filter 'MPLog-*.log' -ErrorAction SilentlyContinue | Copy-Item -Destination $diag
+          Write-Output "DEFENDER_DIAG_SUMMARY detections_all=$($detections.Count)"
+          Get-ChildItem -LiteralPath $diag | Select-Object Name, Length | Format-Table -AutoSize
+      - name: Upload Defender diagnostics
+        if: always() && (inputs.published == 'manifest' || inputs.published == 'catalog')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: defender-diagnostics-${{ matrix.arch }}
+          path: ${{ runner.temp }}/defender-diag
+          if-no-files-found: warn
+          retention-days: 7
