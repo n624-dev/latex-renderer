@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 1.7.8 - 2026-12-16
+
+- Show the status page check time in UTC with its time zone label, and in the reader's own time zone, also labelled, once the page script runs. It was shown in Japan time without a label.
+- Fix a compact-mode settings change that could fail to resume update management: an administration request during the change could start update management outside its socket, so reopening the socket was refused. Compact consumers now depend on the update manager's socket, as they already did for the image manager.
+- Name each consumer that HTTP settings reconciliation could not resume, with the failed step, a short reason, the unit states and systemd's message, and log `http_service.reconcile_resume_failed` for each one. These diagnostics share one 15-second budget.
+- Hold the shared engine lease in the compact CI acceptance while the sandbox probe and the leftover container check talk to Docker, so the engine idle timer cannot stop Docker under them, and report both failures when restoring the settings also fails.
+- Show a successful preview in the project editor when the preview request was interrupted after its Job had already succeeded.
+- Seal every Renderer ID and pagination cursor that the public MCP gateway relays, including Project revision and Job cursors, retried Job IDs, revision and Draft Project references, quality-report cursors and review and change IDs. An opened reference must match the entity of the field it is used in. References issued earlier remain valid.
+- Find SyncTeX locations for every recorded spelling of the input path, within a time budget that fits the PDF inspection limit; a failed spelling no longer stops the others, and an oversized result is truncated rather than failed.
+- Prompt for options inherited from a parent command in the admin CLI menu, and pass list options once per value.
+- Return `422 INVALID_ZIP_ENTRY` for ZIP entries with corrupt compressed data and `422 ZIP_SIZE_MISMATCH` when an entry's size differs from its declared size. Server-side failures stay `500`.
+- Reject a NUL character in user, Project, revision, file, service account and API key names with `400`. Migration 049 removes NUL characters from names already stored; a service account name that would then duplicate another name of the same owner is left unchanged and can be renamed through the admin API.
+- Treat an empty `LATEX_RENDER_API_KEY` as unset, so the saved connection profile is used.
+- Report a missing upload `Content-Length` as `411 LENGTH_REQUIRED`, an invalid one as `400 INVALID_CONTENT_LENGTH` and a length that does not match the body as `400 CONTENT_LENGTH_MISMATCH`.
+- Truncate PDF inspection text on a character boundary.
+- Record the number of inputs and outputs left out of `dependencies.json` when its lists are truncated.
+- Report connection failures in the CLI and the local MCP as `RENDERER_CONNECTION_FAILED` with the cause, in the display language. They were reported as `INTERNAL_ERROR`.
+- Retry render status checks after Cloudflare `520`-`524` responses, `503 MAINTENANCE` and `429` responses, honouring `Retry-After` up to 30 seconds. Retry the first status check after a Job is accepted for up to 20 seconds before reporting `RENDER_STATUS_UNAVAILABLE` with the details needed to resubmit safely. A lost reply to an SVG retry request is reported as `RENDER_ADMISSION_UNCERTAIN` with its idempotency key.
+- Keep the legacy update E2E within GitHub's unauthenticated rate limit: before the historical Updater applies v1.3.4, wait for the runner's REST budget to reset when it is below the threshold one apply needs, and retry that apply once only when its release lookup was refused and `/rate_limit` confirms the budget is below the threshold, within a 65-minute bound. A briefly held host mutation lock now repeats only the apply request, for up to 60 seconds.
+
 ## 1.7.8-rc.2 - 2026-12-16
 
 - Keep the legacy update E2E within GitHub's unauthenticated rate limit: before the historical Updater applies v1.3.4, wait for the runner's REST budget to reset when it is below the threshold one apply needs, and retry that apply once only when its release lookup was refused and `/rate_limit` confirms the budget is below the threshold, within a 65-minute bound. A briefly held host mutation lock now repeats only the apply request, for up to 60 seconds.
