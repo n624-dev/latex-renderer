@@ -194,7 +194,7 @@ def boot_node(*, refresh=False):
     if installed:
         with open_sealed(root, stat.S_ISDIR) as (_, fd):
             if has_entry(fd, "active") or has_entry(fd, "confirmed"):
-                # An interrupted activation may need to restore active from confirmed.
+                # Verify active when it exists, then refresh from the confirmed runtime.
                 if has_entry(fd, "active"):
                     managed_runtime(app=APP)
                 return managed_runtime(confirmed=True, app=APP)[0]
