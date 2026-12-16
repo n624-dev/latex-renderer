@@ -33,7 +33,8 @@ const DISCOVERY_LIFETIME: CacheLifetimeBounds = {
 const JWKS_LIFETIME: CacheLifetimeBounds = {
   minimum: 60 * 1000,
   fallback: 10 * 60 * 1000,
-  maximum: 60 * 60 * 1000,
+  // A key that the provider removed stops verifying within this time.
+  maximum: 15 * 60 * 1000,
 };
 /** The shortest time between two key set requests caused by an ID token whose
  * key is not in the cached set. */
@@ -110,6 +111,9 @@ export class OidcClient {
   private cachedKeySet: CachedKeySet | undefined;
   private keySetLoad: { uri: string; promise: Promise<OidcKeySet> } | undefined;
   private lastKeySetRequestAt = Number.NEGATIVE_INFINITY;
+  // Only the latest key set request may replace the cached set, so a late
+  // answer for an earlier `jwks_uri` cannot replace a newer one.
+  private keySetGeneration = 0;
 
   constructor(options: OidcClientOptions) {
     serverOidcDiscoveryUrl(options.issuer);
@@ -392,9 +396,12 @@ export class OidcClient {
   private loadSigningKeys(uri: string): Promise<OidcKeySet> {
     if (this.keySetLoad?.uri === uri) return this.keySetLoad.promise;
     this.lastKeySetRequestAt = this.now().getTime();
-    const promise = this.fetchSigningKeys(uri).finally(() => {
-      if (this.keySetLoad?.promise === promise) this.keySetLoad = undefined;
-    });
+    this.keySetGeneration += 1;
+    const promise = this.fetchSigningKeys(uri, this.keySetGeneration).finally(
+      () => {
+        if (this.keySetLoad?.promise === promise) this.keySetLoad = undefined;
+      },
+    );
     this.keySetLoad = { uri, promise };
     return promise;
   }
@@ -440,7 +447,10 @@ export class OidcClient {
     window.count += 1;
   }
 
-  private async fetchSigningKeys(uri: string): Promise<OidcKeySet> {
+  private async fetchSigningKeys(
+    uri: string,
+    generation: number,
+  ): Promise<OidcKeySet> {
     // Without the provider's keys the ID token cannot be judged, so none of
     // these failures is reported as an invalid token.
     let response: Response;
@@ -480,12 +490,14 @@ export class OidcClient {
     } catch {
       throw new OidcProviderError("jwks", "misconfigured");
     }
-    const now = this.now().getTime();
-    this.cachedKeySet = {
-      uri,
-      value: keys,
-      expiresAt: now + cacheLifetime(response.headers, now, JWKS_LIFETIME),
-    };
+    if (generation === this.keySetGeneration) {
+      const now = this.now().getTime();
+      this.cachedKeySet = {
+        uri,
+        value: keys,
+        expiresAt: now + cacheLifetime(response.headers, now, JWKS_LIFETIME),
+      };
+    }
     return keys;
   }
 }
@@ -568,43 +580,44 @@ function noMatchingKey(error: unknown): boolean {
 }
 
 /** How long an answer stays in use, in milliseconds: `Cache-Control` max-age
- * (less `Age`), otherwise `Expires`, otherwise the fallback, always within the
- * bounds. `no-store` and `no-cache` use the minimum. */
+ * (less `Age`), otherwise `Expires` (against `Date`, or the local clock without
+ * it), otherwise the fallback, always within the bounds. `no-store`,
+ * `no-cache`, a repeated or invalid max-age and an invalid `Expires` use the
+ * minimum. `s-maxage` applies to shared caches only and is ignored. */
 function cacheLifetime(
   headers: Headers | undefined,
   now: number,
   bounds: CacheLifetimeBounds,
 ): number {
-  const directives = (headers?.get("cache-control") ?? "")
-    .toLowerCase()
-    .split(",")
-    .map((directive) => directive.trim());
-  let seconds: number | undefined;
-  if (directives.includes("no-store") || directives.includes("no-cache"))
-    seconds = 0;
-  else {
-    const maxAge = directives
-      .find((directive) => directive.startsWith("max-age="))
-      ?.slice("max-age=".length)
-      .replace(/^"(.*)"$/u, "$1");
-    if (maxAge !== undefined)
-      // An invalid max-age is treated as already stale.
-      seconds = /^\d+$/u.test(maxAge) ? Number(maxAge) : 0;
-    else {
-      const expires = headers?.get("expires");
-      if (expires !== null && expires !== undefined) {
-        const expiresAt = Date.parse(expires);
-        const date = Date.parse(headers?.get("date") ?? "");
-        // An invalid Expires value means the answer is already stale.
-        seconds = Number.isFinite(expiresAt)
-          ? (expiresAt - (Number.isFinite(date) ? date : now)) / 1000
-          : 0;
-      }
-    }
-    const age = headers?.get("age");
-    if (seconds !== undefined && age !== null && age !== undefined)
-      if (/^\d+$/u.test(age.trim())) seconds -= Number(age.trim());
+  const directives = new Map<string, string[]>();
+  for (const directive of (headers?.get("cache-control") ?? "").split(",")) {
+    const match = /^\s*([a-z-]+)\s*(?:=\s*(.*?))?\s*$/iu.exec(directive);
+    if (match === null) continue;
+    const name = (match[1] ?? "").toLowerCase();
+    const value = (match[2] ?? "").replace(/^"(.*)"$/u, "$1");
+    directives.set(name, [...(directives.get(name) ?? []), value]);
   }
+  let seconds: number | undefined;
+  const maxAge = directives.get("max-age");
+  if (directives.has("no-store") || directives.has("no-cache")) seconds = 0;
+  else if (maxAge !== undefined)
+    seconds =
+      maxAge.length === 1 && /^\d+$/u.test(maxAge[0] ?? "")
+        ? Number(maxAge[0])
+        : 0;
+  else {
+    const expires = headers?.get("expires");
+    if (expires !== null && expires !== undefined) {
+      const expiresAt = Date.parse(expires);
+      const date = Date.parse(headers?.get("date") ?? "");
+      seconds = Number.isFinite(expiresAt)
+        ? (expiresAt - (Number.isFinite(date) ? date : now)) / 1000
+        : 0;
+    }
+  }
+  const age = headers?.get("age")?.trim();
+  if (seconds !== undefined && seconds > 0 && age !== undefined)
+    if (/^\d+$/u.test(age)) seconds -= Number(age);
   if (seconds === undefined) return bounds.fallback;
   return Math.min(bounds.maximum, Math.max(bounds.minimum, seconds * 1000));
 }

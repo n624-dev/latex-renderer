@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import { OidcClient } from "@latex-renderer/auth";
 
@@ -22,6 +22,14 @@ async function signingKey(kid: string) {
   return { kid, jwk, privateKey };
 }
 
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 type SigningKey = Awaited<ReturnType<typeof signingKey>>;
 
 /** A provider whose endpoints, keys and cache headers a test changes between
@@ -35,7 +43,9 @@ async function fixture() {
     jwksHeaders: {} as Record<string, string>,
     published: [first] as SigningKey[],
     signer: first,
-    nonce: "",
+    nonces: new Map<string, string>(),
+    /** Delays an answer until the returned promise settles. */
+    hold: undefined as ((url: string) => Promise<void> | undefined) | undefined,
     faults: {} as Partial<Record<Endpoint, Answer | undefined>>,
     requests: [] as string[],
   };
@@ -47,9 +57,10 @@ async function fixture() {
     response_types_supported: ["code"],
     code_challenge_methods_supported: ["S256"],
   });
-  const fetchImpl: typeof fetch = async (input) => {
+  const fetchImpl: typeof fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     provider.requests.push(url);
+    await provider.hold?.(url);
     const endpoint: Endpoint = url.endsWith("/.well-known/openid-configuration")
       ? "discovery"
       : url.endsWith("/token")
@@ -65,7 +76,13 @@ async function fixture() {
         { headers: provider.jwksHeaders },
       );
     return Response.json({
-      id_token: await new SignJWT({ nonce: provider.nonce })
+      id_token: await new SignJWT({
+        nonce: provider.nonces.get(
+          (init?.body instanceof URLSearchParams
+            ? init.body.get("code")
+            : null) ?? "",
+        ),
+      })
         .setProtectedHeader({ alg: "RS256", kid: provider.signer.kid })
         .setIssuer(issuer)
         .setSubject("fixture-subject")
@@ -83,22 +100,28 @@ async function fixture() {
     fetchImpl,
     now: () => new Date(clock),
   });
-  const login = async () => {
+  let logins = 0;
+  /** Starts a login and returns its callback. */
+  const start = async () => {
     const started = await client.begin("/app/", `client-${clock}`);
     const authorization = new URL(started.authorizationUrl);
-    provider.nonce = authorization.searchParams.get("nonce") ?? "";
-    return client.callback({
-      code: "fixture-code",
-      state: started.state,
-      stateCookie: started.state,
-    });
+    const code = `fixture-code-${(logins += 1)}`;
+    provider.nonces.set(code, authorization.searchParams.get("nonce") ?? "");
+    return () =>
+      client.callback({
+        code,
+        state: started.state,
+        stateCookie: started.state,
+      });
   };
-  /** The login's outcome: the error code, or "ok". */
-  const outcome = () =>
-    login().then(
+  /** The outcome of a login step: the error code, or "ok". */
+  const settled = (step: Promise<unknown>) =>
+    step.then(
       () => "ok",
       (error: unknown) => (error as { code: string }).code,
     );
+  const login = async () => (await start())();
+  const outcome = () => settled(login());
   const requested = (endpoint: Endpoint) =>
     provider.requests.filter((url) =>
       endpoint === "discovery"
@@ -108,7 +131,16 @@ async function fixture() {
   const advance = (milliseconds: number) => {
     clock += milliseconds;
   };
-  return { client, provider, login, outcome, requested, advance };
+  return {
+    client,
+    provider,
+    start,
+    login,
+    settled,
+    outcome,
+    requested,
+    advance,
+  };
 }
 
 const unavailable = () => Response.json({}, { status: 503 });
@@ -139,6 +171,37 @@ describe("OIDC provider caching", () => {
       2 * hour,
     ],
     ["an invalid Expires", { Expires: "0" }, 5 * minute],
+    ["a negative max-age", { "Cache-Control": "max-age=-5" }, 5 * minute],
+    [
+      "a 30-digit max-age",
+      { "Cache-Control": `max-age=${"9".repeat(30)}` },
+      6 * hour,
+    ],
+    [
+      "an Age above max-age",
+      { "Cache-Control": "max-age=600", Age: "900" },
+      5 * minute,
+    ],
+    [
+      "spaces around max-age",
+      { "Cache-Control": "public, max-age = 7200 " },
+      2 * hour,
+    ],
+    [
+      "a repeated max-age",
+      { "Cache-Control": "max-age=7200, max-age=3600" },
+      5 * minute,
+    ],
+    [
+      "s-maxage beside max-age",
+      { "Cache-Control": "s-maxage=60, max-age=7200" },
+      2 * hour,
+    ],
+    [
+      "Expires without Date",
+      { Expires: "Wed, 16 Dec 2026 03:00:00 GMT" },
+      3 * hour,
+    ],
   ] as const)(
     "keeps the discovery document for its lifetime with %s",
     async (_name, headers, lifetime) => {
@@ -181,7 +244,7 @@ describe("OIDC provider caching", () => {
       5 * minute,
     ],
     ["a short max-age", { "Cache-Control": "max-age=5" }, minute],
-    ["a long max-age", { "Cache-Control": "max-age=86400" }, hour],
+    ["a long max-age", { "Cache-Control": "max-age=86400" }, 15 * minute],
   ] as const)(
     "keeps the signing keys for their lifetime with %s",
     async (_name, headers, lifetime) => {
@@ -315,5 +378,83 @@ describe("OIDC provider caching", () => {
       ),
     );
     expect(requested("discovery")).toBe(1);
+  });
+
+  it("requests the key set from a new jwks_uri while the earlier set is still fresh", async () => {
+    const { provider, outcome, requested, advance } = await fixture();
+    provider.discoveryHeaders = { "Cache-Control": "no-store" };
+    provider.jwksHeaders = { "Cache-Control": "max-age=3600" };
+    expect(await outcome()).toBe("ok");
+    provider.host = "https://login.example.test";
+    advance(5 * minute);
+    expect(await outcome()).toBe("ok");
+    expect(requested("jwks")).toBe(2);
+    expect(provider.requests.at(-1)).toBe("https://login.example.test/jwks");
+  });
+
+  it("shares one key set request between concurrent callbacks", async () => {
+    const { provider, start, settled, requested } = await fixture();
+    const release = deferred();
+    provider.hold = (url) =>
+      url.endsWith("/jwks") ? release.promise : undefined;
+    const callbacks = [await start(), await start(), await start()];
+    const outcomes = Promise.all(
+      callbacks.map((callback) => settled(callback())),
+    );
+    await vi.waitFor(() => expect(requested("token")).toBe(3));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release.resolve();
+    expect(await outcomes).toEqual(["ok", "ok", "ok"]);
+    expect(requested("jwks")).toBe(1);
+  });
+
+  it("shares one failed discovery request between concurrent logins and recovers", async () => {
+    const { provider, client, settled, outcome, requested } = await fixture();
+    const release = deferred();
+    provider.hold = () => release.promise;
+    provider.faults.discovery = unavailable;
+    const starts = Promise.all(
+      Array.from({ length: 3 }, (_unused, index) =>
+        settled(client.begin("/app/", `concurrent-${index}`)),
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release.resolve();
+    expect(await starts).toEqual(Array(3).fill("OIDC_PROVIDER_UNAVAILABLE"));
+    expect(requested("discovery")).toBe(1);
+    provider.hold = undefined;
+    provider.faults.discovery = undefined;
+    expect(await outcome()).toBe("ok");
+    expect(requested("discovery")).toBe(2);
+  });
+
+  it("does not request the keys again for an unknown key right after the set expired and was requested", async () => {
+    const { provider, outcome, requested, advance } = await fixture();
+    expect(await outcome()).toBe("ok");
+    advance(10 * minute);
+    provider.signer = await signingKey("unpublished");
+    expect(await outcome()).toBe("OIDC_ID_TOKEN_INVALID");
+    expect(requested("jwks")).toBe(2);
+  });
+
+  it("keeps the key set of a newer jwks_uri when an earlier request answers late", async () => {
+    const { provider, start, settled, outcome, requested, advance } =
+      await fixture();
+    provider.discoveryHeaders = { "Cache-Control": "no-store" };
+    const late = deferred();
+    provider.hold = (url) =>
+      url === "https://id.example.test/jwks" ? late.promise : undefined;
+    // This callback reads the earlier document, so it asks the earlier jwks_uri.
+    const earlier = settled((await start())());
+    await vi.waitFor(() => expect(requested("jwks")).toBe(1));
+    provider.host = "https://login.example.test";
+    advance(5 * minute);
+    expect(await outcome()).toBe("ok");
+    expect(requested("jwks")).toBe(2);
+    late.resolve();
+    expect(await earlier).toBe("ok");
+    // The newer key set is still the cached one.
+    expect(await outcome()).toBe("ok");
+    expect(requested("jwks")).toBe(2);
   });
 });

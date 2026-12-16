@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refresh the OIDC Discovery document and signing keys without a restart. Discovery now expires (honouring `Cache-Control` and `Expires` within 5 minutes to 6 hours), so moved provider endpoints and a new `jwks_uri` are picked up; if the provider is unreachable after expiry, logins fail with `OIDC_PROVIDER_UNAVAILABLE` until it answers. The signing keys follow `Cache-Control` within 1 to 15 minutes, and a key missing from the cached set is requested again at most once per minute.
+
 ## 1.7.8 - 2026-12-16
 
 - Show the status page check time in UTC with its time zone label, and in the reader's own time zone, also labelled, once the page script runs. It was shown in Japan time without a label.
