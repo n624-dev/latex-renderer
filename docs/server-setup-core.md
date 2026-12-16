@@ -114,6 +114,18 @@ request tokens or JWKS or establish an identity.
 Setup success is not used as a login cache: each runtime does its own bounded
 Discovery and signed-token/JWKS validation. A failed runtime Discovery remains
 retryable; concurrent login starts share only that runtime's successful metadata.
+The runtime keeps a Discovery document and a JWKS only for a bounded lifetime:
+`Cache-Control` max-age (less `Age`) or `Expires` is honoured within 5 minutes to
+6 hours for Discovery (1 hour without cache headers) and 1 minute to 15 minutes
+for the JWKS (10 minutes without); `no-store` and `no-cache` use the minimum. A
+key that the provider removed stops verifying within at most 15 minutes. Moved
+provider endpoints or a new `jwks_uri` are used after the Discovery lifetime
+without a restart. An ID token signed with a key missing from the cached JWKS
+causes at most one JWKS request per minute per process; Admin and Remote MCP
+each run their own client. Failed requests are never cached, and an expired
+document or key set is not used after a failed refresh: logins then fail with
+`OIDC_PROVIDER_UNAVAILABLE` (or `OIDC_PROVIDER_MISCONFIGURED`) until the
+provider answers again.
 State, nonce, PKCE, issuer/audience, asymmetric algorithms and session checks are
 unchanged. Secret/owner provisioning and transactional ingress apply/recovery
 are separate privileged operations, never implied by this diagnostic.
