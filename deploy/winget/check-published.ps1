@@ -90,10 +90,10 @@ try {
     $links = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'
     $root = Get-PackageRoot $links
     Invoke-Defender Scan $root
-    Assert-PackageTree $root $hashes
+    Assert-PackageTree $root $hashes -Installed
     Test-InstalledClient $links $version $profileDir
     Invoke-Defender Scan $profileDir
-    Assert-PackageTree $root $hashes
+    Assert-PackageTree $root $hashes -Installed
     Invoke-Defender History
     Write-Output 'DEFENDER_PACKAGE_VERIFIED'
 } finally {

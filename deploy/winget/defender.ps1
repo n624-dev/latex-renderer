@@ -41,12 +41,25 @@ if ($Action -eq 'Prepare') {
     if ($prefs.ExclusionExtension) { Remove-MpPreference -ExclusionExtension $prefs.ExclusionExtension }
     if ($prefs.ExclusionProcess) { Remove-MpPreference -ExclusionProcess $prefs.ExclusionProcess }
     Set-MpPreference -DisableArchiveScanning $false -DisableScriptScanning $false -MAPSReporting 2 -SubmitSamplesConsent 2 -PUAProtection 1
-    if (!(Get-MpComputerStatus).RealTimeProtectionEnabled) { Set-MpPreference -DisableRealtimeMonitoring $false }
+    if (!(Get-MpComputerStatus).RealTimeProtectionEnabled) {
+        Set-MpPreference -DisableRealtimeMonitoring $false -DisableIOAVProtection $false
+        # The service can take time to apply the preference on a newly provisioned runner.
+        $wait = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $state = Get-MpComputerStatus
+            $preference = Get-MpPreference
+            Write-ProgressLine "DEFENDER_READY_CHECK elapsed_s=$([int]$wait.Elapsed.TotalSeconds) realtime=$($state.RealTimeProtectionEnabled) on_access=$($state.OnAccessProtectionEnabled) disabled=$($preference.DisableRealtimeMonitoring) mode=$($state.AMRunningMode) tamper=$($state.IsTamperProtected)"
+            if ($state.RealTimeProtectionEnabled) { break }
+            Start-Sleep -Seconds 5
+        } while ($wait.Elapsed.TotalSeconds -lt 120)
+    }
 }
 $status = Get-MpComputerStatus
 $prefs = Get-MpPreference
 if (!$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or $prefs.DisableArchiveScanning -or
     $prefs.ExclusionPath -or $prefs.ExclusionExtension -or $prefs.ExclusionProcess) {
+    Write-ProgressLine "DEFENDER_NOT_READY antivirus=$($status.AntivirusEnabled) realtime=$($status.RealTimeProtectionEnabled) archive_disabled=$($prefs.DisableArchiveScanning) exclusions=$([bool]($prefs.ExclusionPath -or $prefs.ExclusionExtension -or $prefs.ExclusionProcess))"
+    if (!$status.RealTimeProtectionEnabled) { throw 'Defender real-time protection is not active' }
     throw 'Defender protection or exclusion settings could not be verified'
 }
 if ($Action -eq 'Scan') {

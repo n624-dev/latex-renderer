@@ -14,12 +14,17 @@ function Get-ArchiveHashes([string]$Archive) {
     return $hashes
 }
 
-function Assert-PackageTree([string]$Root, [hashtable]$Expected) {
+function Assert-PackageTree([string]$Root, [hashtable]$Expected, [switch]$Installed) {
     $seen = 0
     foreach ($item in Get-ChildItem -LiteralPath $Root -Force -Recurse) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected link: $item" }
         if ($item.PSIsContainer) { continue }
         $name = [IO.Path]::GetRelativePath($Root, $item.FullName).Replace('\', '/')
+        # WinGet generates the portable index after extraction. Defender scans it with the package.
+        if ($Installed -and $name -ceq 'n624-dev.n624-latex__DefaultSource.db' -and !$Expected.ContainsKey($name)) {
+            Write-Output "WINGET_PORTABLE_INDEX $name"
+            continue
+        }
         if (!$Expected.ContainsKey($name)) { throw "Unexpected file: $name" }
         if ((Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash -ne $Expected[$name]) {
             throw "SHA-256 mismatch: $name"
