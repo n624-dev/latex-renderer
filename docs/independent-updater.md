@@ -412,9 +412,18 @@ The installed launcher follows the selected application. Protocol 2 requires
 the sealed recovery modules and a compressed, base64-encoded manifest within
 the host launch limit. Publication reserves 64 KiB of the 1 MiB manifest
 budget for installed modules. Hosts with smaller argument limits also reserve
-128 KiB for arguments and the service environment. Published predecessors
-through v1.7.4 retain their earlier boot and refresh commands. Runtime refresh
-leaves independently installed Node launchers unchanged.
+128 KiB for arguments and the service environment. For v1.7.5 through v1.7.8
+the guard supplies private probe directories for the released GitHub CLI
+interface. On independent Node installations it adapts the verified restore
+script in memory to accept the checked executable on descriptor 3.
+Runtime refresh leaves independently installed Node launchers unchanged.
+
+The guard accepts earlier recovery commands only from v1.7.2 and v1.7.4.
+It checks the tagged contents of `deploy/scripts` and, for boot recovery,
+the setup and LAN HTTPS modules. These releases use the same verified
+module snapshots and process checks as protocol 2. Compact transport also
+requires the installed bootstrap-v1 hashes to match. Recovery children use
+the system search path without `/usr/local/bin`.
 
 Predecessor recovery takes its own mutation lock. A journal-free boot can
 also run while deployment holds that lock. To avoid recursive acquisition,

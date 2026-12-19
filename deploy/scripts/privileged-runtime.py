@@ -31,6 +31,14 @@ BOOTSTRAP_V1 = {
     "release-version.mjs": "d7a4ef1be08e3b6eadaabd007731b7d560f9bc6e110e82151542a6591f512eb6",
     "release-archive.mjs": "3a764abbbea928ed7a598154602d06dc2cc5797dacfc6d2c07bb3018d58bd298",
 }
+# sha256sum lists (sorted by release-relative path) from the tagged archives.
+# Refresh needs deploy/scripts only. Boot also imports setup and LAN modules.
+PREDECESSORS = {
+    "1.7.2": ("fb1bd687ca042b37ea69972ddef239bee46afa29fc156b97b2ef539f82f16e1d",
+              "838db6f5bf4bfae73e453a2f8d6304c6fef339909d2bdc2cb2c5e4f5347d382f"),
+    "1.7.4": ("9d81e5f0114ecb146b386686e7e0d249ead1e19d1d8e07fbd86cf30e79dd76f7",
+              "b3da1c56a75893a92ee34e653f016a22b0fd5f33bb1107f7365f009436458fb1"),
+}
 SYSTEM_PATH = "/usr/bin:/usr/sbin:/bin:/sbin"
 REPAIR = (
     "Use root-owned, sealed host directories and verified Node.js, Corepack "
@@ -525,6 +533,9 @@ registerHooks({
 RECOVERY_DISPATCH = r"""
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 if (recovery) {
@@ -532,7 +543,9 @@ if (recovery) {
   const originalSpawn = ChildProcess.prototype.spawn;
   const execve = process.execve;
   const preload = '--import=' + import.meta.url.split('#')[0];
-  const clean = ['/usr/bin/env', '-i', 'PATH=/usr/bin:/usr/sbin:/bin:/sbin', 'LANG=C.UTF-8'];
+  const clean = ['/usr/bin/env', '-i', 'PATH=' + systemPath, 'LANG=C.UTF-8'];
+  const localNode = '/usr/local/bin/node';
+  const keylessConfig = /^\/run\/latex-renderer-keyless-check-[A-Za-z0-9]{6}\/client\.json$/;
   // Match complete argument lists. Variable operands must never be options,
   // even when a tool accepts flags after its command or positional arguments.
   const number = /^\d+$/, absolute = /^\/.+$/, account = /^[^-\s/][^\s/]*$/;
@@ -616,6 +629,7 @@ if (recovery) {
     const env = {...(environment ?? process.env)};
     for (const key of Object.keys(env))
       if (/^(NODE_|LD_|MALLOC_|PYTHON|BASH_ENV$|ENV$|GLIBC_TUNABLES$|GCONV_PATH$)/.test(key) && key !== 'NODE_USE_SYSTEM_CA') delete env[key];
+    env.PATH = systemPath;
     return env;
   }
   // Verified callers supply argv. Check path operands, assignment values and
@@ -725,7 +739,10 @@ if (recovery) {
     if (args[index] === '/usr/bin/env') {
       index++;
       if (args[index] === '-i') index++;
-      while (/^(?:HOME|PATH|XDG_(?:RUNTIME_DIR|CONFIG_HOME|DATA_HOME|CACHE_HOME)|DBUS_SESSION_BUS_ADDRESS|DOCKER_(?:HOST|CONFIG)|BUILDX_CONFIG)=/.test(args[index])) index++;
+      while (/^(?:HOME|PATH|XDG_(?:RUNTIME_DIR|CONFIG_HOME|DATA_HOME|CACHE_HOME)|DBUS_SESSION_BUS_ADDRESS|DOCKER_(?:HOST|CONFIG)|BUILDX_CONFIG)=/.test(args[index])) {
+        if (legacy && args[index].startsWith('PATH=') && args[index] !== 'PATH=' + systemPath) deny();
+        index++;
+      }
     }
     return args.slice(index);
   }
@@ -755,7 +772,7 @@ if (recovery) {
   }
   function checkSetup(args) {
     const uid = /^--property=Requires=user@([1-9][0-9]*)\.service$/.exec(args[6])?.[1];
-    const index = args.indexOf('/usr/local/bin/node');
+    const index = args.indexOf(localNode);
     const [entry, mode, action, image] = args.slice(index + 1);
     if (!uid || Number(uid) >= 2 ** 32 - 1 || !['classic', 'compact'].includes(mode) ||
         !['restore', 'confirm', 'replace'].includes(action) ||
@@ -772,7 +789,7 @@ if (recovery) {
         'ReadWritePaths=/etc/latex-renderer /run/latex-renderer /var/lib/latex-renderer /var/lib/latex-renderer-image-manager',
         'UMask=0077', 'JobTimeoutSec=1min', 'RuntimeMaxSec=' + (action === 'replace' ? '65min' : '5min'),
       ].map(value => '--property=' + value),
-      '--setenv=NODE_USE_SYSTEM_CA=1', '/usr/local/bin/node',
+      '--setenv=NODE_USE_SYSTEM_CA=1', localNode,
       release + '/deploy/scripts/setup-runtime-recovery.mjs', mode, action,
       ...(action === 'restore' ? [] : [image]),
     ])) deny();
@@ -782,6 +799,13 @@ if (recovery) {
   }
   function checkExec(file, args, options = {}, replace = false) {
     if (probing || options.shell || options.argv0 || typeof file !== 'string') deny();
+    // v1.7.2 keeps the lock alive with a pipe. Only its literal helper
+    // command may launch a shell through flock.
+    if (legacy && file === '/usr/bin/flock' && sameArgs(args, [
+      '--exclusive', '--nonblock', '--no-fork', '--conflict-exit-code', '75',
+      '/run/latex-renderer/mutation.lock', '/bin/sh', '-c',
+      "printf 'latex-renderer-mutation-lock-ready\n'; exec /usr/bin/cat >/dev/null",
+    ])) return;
     const match = /^\/proc\/self\/fd\/(\d+)$/.exec(file);
     if (!match) checkPath(file, options.cwd, false, true);
     if (file === '/bin/sh') {
@@ -823,6 +847,7 @@ if (recovery) {
   let internalArgs;
   ChildProcess.prototype.spawn = function(options) {
     const [argv0, ...args] = options.args;
+    if (legacy) options = legacyOptions(options.file, args, options);
     if (internalArgs && options.file === '/usr/sbin/runuser' && sameArgs(args, internalArgs)) {
       internalArgs = undefined;
     } else {
@@ -838,6 +863,12 @@ if (recovery) {
   for (const [name, original] of Object.entries({execFileSync, spawnSync})) {
     childProcess[name] = (file, args, options) => {
       if (!Array.isArray(args)) { options = args; args = []; }
+      if (legacy && !probing) {
+        options = legacyOptions(file, args, options);
+        if (name === 'execFileSync') return legacyExec(file, args, options);
+        if (refreshRoot && typeof file === 'string' && file.startsWith(refreshRoot))
+          return runRecovery.probeVersion(file, args);
+      }
       checkExec(file, args, options);
       return original(file, args, {...options, env: safeEnvironment(options?.env)});
     };
@@ -845,6 +876,23 @@ if (recovery) {
   childProcess.execSync = deny;
   process.execve = (file, args, env) => {
     if (args[0] !== file) deny();
+    if (legacy) {
+      // v1.7.4 closes the binary after its package check. Reopen against
+      // the original manifest and execute only the verified descriptor.
+      if (!['x64', 'arm64'].includes(process.arch)) deny();
+      const arch = process.arch === 'x64' ? 'amd64' : 'arm64';
+      if (!import.meta.url.endsWith('#runuser') || process.argv[1] !== release + '/deploy/lan-https/cli.mjs' ||
+          file !== release + '/deploy/lan-https/bin/lan-https-linux-' + arch ||
+          !sameArgs(process.argv.slice(2), ['client', ...args.slice(1)])) deny();
+      checkForms(args.slice(1), [['keyless-check', '--config', keylessConfig]]);
+      const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        check(file, fd);
+        const executable = '/proc/self/fd/' + fd;
+        checkExec(executable, args.slice(1), {}, true);
+        return execve(executable, args.with(0, executable), safeEnvironment(env));
+      } finally { closeSync(fd); }
+    }
     checkExec(file, args.slice(1), {}, true);
     return execve(file, args, safeEnvironment(env));
   };
@@ -860,6 +908,7 @@ if (recovery) {
   }
   function runRecovery(args, options, command = '/proc/self/exe') {
     if (!release || options.shell || options.argv0) deny();
+    options = {...options, cwd: '/'};
     const {stdio, ...rest} = options;
     const outputs = Array.isArray(stdio) ? stdio.slice(1) : [stdio, stdio];
     const env = safeEnvironment(options.env);
@@ -869,16 +918,29 @@ if (recovery) {
       const [script, ...flags] = args;
       if (!['wait-rootless-docker.sh', 'configure-renderer-storage-acl.sh', 'restore-managed-runtime.sh']
           .some(name => script === release + '/deploy/scripts/' + name)) deny();
-      const source = check(script).toString();
+      let source = check(script).toString();
       rejectIncludes(source);
       if (!script.endsWith('/restore-managed-runtime.sh'))
         return execFileSync(command, ['-c', source, script, ...flags], {...options, env});
-      if (independentNode) {
+      if (legacy) {
+        // Only v1.7.4 enters restore during recovery. Route its manager
+        // through the preload, without accepting Node options from renderer.env.
+        env.IMAGE_MANAGER_REPO_ROOT = release;
+        source = source.replace('/usr/local/bin/node --env-file-if-exists="$renderer_env"', '/proc/self/fd/3 "$0"')
+                       .replace('/usr/local/bin/node --input-type=module', '/proc/self/fd/3 --input-type=module');
+        if (source.includes('/usr/local/bin/node')) deny();
+      } else if (independentNode && entries.get(script)[1] ===
+                 'a23991e06523902df5ba7ae7de35083e7e92b24ac8b1aa7a4205b488b8d8cfd1') {
+        // v1.7.5–v1.7.8 have the same guarded interface, but predate
+        // the descriptor spelling. Extend only that exact verified script.
+        source = source.replace('/host-runtime/bin/node) ;;', '/host-runtime/bin/node|/proc/self/fd/3) ;;');
+      }
+      if (independentNode || legacy) {
         const fd = openSync('/proc/self/exe', constants.O_RDONLY);
         try {
           const onlyCheck = flags[0] === '--check-initial-image';
           if (!onlyCheck) check(release + '/deploy/scripts/image-manager.mjs');
-          return execFileSync(command, ['-c', source, preload + '#recovery', '/proc/self/fd/3', ...flags], {
+          return execFileSync(command, ['-c', source, preload + '#recovery', ...(legacy ? [] : ['/proc/self/fd/3']), ...flags], {
             ...rest, env, input: onlyCheck ? undefined : manifest, stdio: ['pipe', ...outputs, fd],
           });
         } finally { closeSync(fd); }
@@ -911,16 +973,28 @@ if (recovery) {
     ], {timeout: 10000, stdio: 'ignore', env: safeEnvironment()});
   };
   runRecovery.openGitHubCli = async (environment) => {
-    const {resolveGitHubCli, captureGitHubCli} = await import(pathToFileURL(release + '/deploy/scripts/github-cli.mjs'));
+    const {resolveGitHubCli, captureGitHubCli, githubCliEnvironment} =
+      await import(pathToFileURL(release + '/deploy/scripts/github-cli.mjs'));
     // Each probe and the final verifier use a separate one-shot approval.
     const approve = ({fd}) => descriptors.set(fd, identity(fstatSync(fd, {bigint: true})));
-    const gh = await resolveGitHubCli(environment, {
-      async capture(candidate, args, env) {
-        approve(candidate);
-        try { return await captureGitHubCli(candidate, args, env); }
-        finally { descriptors.delete(candidate.fd); }
-      },
-    });
+    // v1.7.5–v1.7.8 supply their private environment only to the final
+    // verifier. Give the two probes disposable state of their own.
+    const state = environment === undefined ? await fs.mkdtemp(path.join(tmpdir(), 'gh-probe-')) : null;
+    let gh;
+    try {
+      gh = await resolveGitHubCli(state ? await githubCliEnvironment(state) : environment, {
+        async capture(candidate, args, env) {
+          approve(candidate);
+          try { return await captureGitHubCli(candidate, args, env); }
+          finally { descriptors.delete(candidate.fd); }
+        },
+      });
+    } finally {
+      if (state) {
+        try { await fs.rm(state, {recursive: true, force: true}); }
+        catch (error) { await gh?.close(); throw error; }
+      }
+    }
     approve(gh);
     return {...gh, close() { descriptors.delete(gh.fd); return gh.close(); }};
   };
@@ -959,11 +1033,19 @@ if (recovery) {
       return execFileSync('/usr/sbin/runuser', args, {...options, cwd: '/', env: safeEnvironment(options.env)});
     }
     if (flag !== '-u' || user !== 'latex-renderer' || separator !== '--' ||
-        launcher !== '/usr/local/bin/node' ||
+        launcher !== localNode ||
         ![release + '/deploy/lan-https/cli.mjs', release + '/deploy/scripts/server-setup-owner.mjs'].includes(entry))
       throw new Error('Invalid recovery child');
     check(entry);
     const lan = entry.endsWith('/deploy/lan-https/cli.mjs');
+    if (legacy) {
+      const config = '/etc/latex-renderer/lan-https-client.json';
+      checkForms(flags, lan ? [
+        ['client', 'init', '--config', config],
+        ['client', 'set-invitation', '--config', config],
+        ['client', 'keyless-check', '--config', keylessConfig],
+      ] : [[]]);
+    }
     const records = [...entries.values()].filter(([path]) => path.startsWith(release + '/') && (
       !lan || path.startsWith(release + '/deploy/lan-https/') ||
       path === release + '/deploy/scripts/is-main-module.mjs' ||
@@ -1016,7 +1098,102 @@ if (recovery) {
       });
     } finally { closeSync(fd); }
   };
-  if (!probing) globalThis[Symbol.for('latex-renderer.runRecovery')] = runRecovery;
+  function legacyOptions(file, args, options = {}) {
+    if (options.shell || options.argv0) deny();
+    let cwd = '/';
+    // prepare-renderer-output pins the pool before operating on ".".
+    // Never reinterpret those operations relative to the guard's cwd.
+    if (['/usr/bin/chattr', '/usr/bin/lsattr', '/usr/bin/setfacl'].includes(file) && args.at(-1) === '.') {
+      const prefix = '/proc/' + process.pid + '/fd/';
+      cwd = options.cwd;
+      if (typeof cwd !== 'string' || !cwd.startsWith(prefix) || !/^[1-9]\d*$/.test(cwd.slice(prefix.length))) deny();
+      const info = statSync(cwd);
+      if (!info.isDirectory() || info.uid !== 0 || realpathSync.native(cwd) === '/') deny();
+      checkPath(cwd, '/', false);
+    } else if (options.cwd && options.cwd !== '/') deny();
+    return {...options, cwd, env: safeEnvironment(options.env)};
+  }
+  function legacyExec(file, args, options) {
+    const scripts = release + '/deploy/scripts/';
+    const [entry, ...flags] = args;
+    const image = /^sha256:[a-f0-9]{64}$/;
+    if (file === process.execPath &&
+        (entry === scripts + 'configure-authentication.mjs' || entry === scripts + 'server-setup-recovery.mjs')) {
+      if (entry === scripts + 'configure-authentication.mjs')
+        checkForms(flags, [['--recover-before-start'], ['--recover-activation']]);
+      else checkForms(flags, [[], ['--finish-ingress-activation']]);
+      return runRecovery(args, options);
+    }
+    if (file === localNode) {
+      if (refreshRoot && sameArgs(args, ['--version'])) {
+        selectedNode();
+        return execFileSync('/proc/self/exe', args, options);
+      }
+      if (entry === scripts + 'updater-transport.mjs') checkForms(flags, [['check']]);
+      else if (entry === scripts + 'prepare-renderer-output.mjs') checkForms(flags, [['--install-tools']]);
+      else if (entry === scripts + 'image-manager.mjs') {
+        checkForms(flags, [['--prepare-initial-runtime', image]]);
+        options.env.IMAGE_MANAGER_REPO_ROOT = release;
+      } else deny();
+      return runRecovery(args, options);
+    }
+    if (file === '/bin/sh') {
+      if (refreshRoot && sameArgs(args, [current + '/deploy/scripts/wait-update-manager-socket.sh'])) {
+        const script = scripts + 'wait-update-manager-socket.sh';
+        return execFileSync(file, ['-c', check(script).toString(), script], options);
+      }
+      if (entry === scripts + 'wait-rootless-docker.sh') checkForms(flags, [[]]);
+      else if (entry === scripts + 'configure-renderer-storage-acl.sh')
+        checkForms(flags, [['/var/lib/latex-renderer/storage', '/etc/latex-renderer/renderer.env']]);
+      else if (entry === scripts + 'restore-managed-runtime.sh')
+        checkForms(flags, [['--cold'], ['--confirm-initial-image', image], ['--check-initial-image', image]]);
+      else deny();
+      return runRecovery(args, options, file);
+    }
+    if (file === '/usr/bin/systemd-run') {
+      const finish = [
+        '--unit=latex-renderer-authentication-recovery-finish', '--no-block', '--collect',
+        '--property=After=latex-renderer-authentication-recovery.service',
+        '--property=Requires=latex-renderer-authentication-recovery.service', '--setenv=NODE_USE_SYSTEM_CA=1',
+      ];
+      if (entry === finish[0]) {
+        checkForms(args, [
+          [...finish, localNode, current + '/deploy/scripts/configure-authentication.mjs', '--recover-activation'],
+          [...finish, localNode, current + '/deploy/scripts/server-setup-recovery.mjs', '--finish-ingress-activation'],
+        ]);
+        return execFileSync(file, [...finish, '--setenv=LATEX_RENDERER_RECOVERY_RELEASE=' + release,
+          '/usr/bin/python3', '-I', '-B', '-S', guard, 'host-boot', 'finish'], options);
+      }
+      if (entry === '--pipe') return runRecovery(args, options, file);
+    }
+    if (file === '/usr/bin/python3' && entry === '-I' && flags[0] === scripts + 'renderer-project-quota.py') {
+      checkForms(flags.slice(1), [['read', absolute], ['client']]);
+      args = ['-I', '-B', '-S', '-c', check(flags[0]).toString(), ...flags.slice(1)];
+    }
+    if (file === '/usr/sbin/runuser' && args[1] === 'latex-render-worker') {
+      args = args.map(arg => arg.startsWith('PATH=') ? 'PATH=' + systemPath : arg);
+      if (workerTarget(args)[0] === '/usr/bin/systemctl') return runRecovery.spawnAsUser(args, options);
+    }
+    checkExec(file, args, options);
+    return execFileSync(file, args, options);
+  }
+  if (legacy && !probing) {
+    // Keep the published lock owner and journal-free fast path. The installed
+    // boot module selects those paths only in the absence of runRecovery.
+    const {join} = path;
+    const {realpath} = fs;
+    fs.realpath = (name, ...args) => realpath(name === current ? release : name, ...args);
+    path.join = (...parts) => {
+      if (parts[0] === current && parts[1]?.startsWith('deploy/')) parts[0] = release;
+      return join(...parts);
+    };
+    childProcess.spawn = (file, args, options) => {
+      if (file === '/usr/sbin/runuser' && args[1] === 'latex-renderer')
+        return runRecovery.spawnAsUser(args, legacyOptions(file, args, options));
+      return spawn(file, args, options);
+    };
+    syncBuiltinESMExports();
+  } else if (!probing) globalThis[Symbol.for('latex-renderer.runRecovery')] = runRecovery;
 }
 """
 
@@ -1051,7 +1228,7 @@ def encode_manifest(manifest, *, publication=False):
 
 
 @contextmanager
-def snapshot_option(trees, controller, *, guarded_node=None, environment=None):
+def snapshot_option(trees, controller, *, guarded_node=None, environment=None, legacy_release=None):
     manifest = module_manifest(trees)
     if not manifest:
         yield []
@@ -1069,9 +1246,11 @@ def snapshot_option(trees, controller, *, guarded_node=None, environment=None):
         node, node_fd, entry = guarded_node
         refresh = APP + "/host-runtime/" if entry.endswith("/refresh-host-runtime.mjs") else None
         device, inode = identity(os.fstat(node_fd))
-        release = next((tree.root for tree in trees if tree.release), "")
+        release = legacy_release or next((tree.root for tree in trees if tree.release), "")
         independent = not node.startswith(APP + "/host-runtime/")
-        source += (f"const independentNode = {json.dumps(independent)}, "
+        source += (f"const legacy = {json.dumps(legacy_release is not None)}, systemPath = {json.dumps(SYSTEM_PATH)}, "
+                   f"current = {json.dumps(APP + '/current')}, "
+                   f"guard = {json.dumps(LIBEXEC + '/privileged-runtime.py')}, independentNode = {json.dumps(independent)}, "
                    f"nodePath = {json.dumps(node)}, nodeIdentity = '{device}:{inode}', "
                    f"release = {json.dumps(release)}, refreshRoot = {json.dumps(refresh)};\n" + RECOVERY_DISPATCH)
         yield ["--import=data:text/javascript;base64," + base64.b64encode(source.encode()).decode()]
@@ -1126,7 +1305,7 @@ def prepare_exec(environment, preserve_fds):
 
 
 def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_fds=(),
-              expected_sha256=None, trees=(), controller=False, recovery=False):
+              expected_sha256=None, trees=(), controller=False, recovery=False, legacy_release=None):
     """Start Node with the checked script and working directory."""
     if any(not re.fullmatch(r"--max-old-space-size=[1-9][0-9]*", flag) for flag in flags):
         raise ValueError("Unsupported privileged Node option")
@@ -1141,9 +1320,12 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                 raise ValueError("Node.js does not match the registered package")
             os.fchdir(directory_fd)
             environment = controller_environment() if controller else service_environment()
+            if legacy_release and args and args[0] == "finish":
+                environment["LATEX_RENDERER_RECOVERY_RELEASE"] = legacy_release
             environment = prepare_exec(environment, preserve_fds)
             guarded_node = (executable, node_fd, entry) if recovery else None
-            with snapshot_option(trees, controller, guarded_node=guarded_node, environment=environment) as preload:
+            with snapshot_option(trees, controller, guarded_node=guarded_node, environment=environment,
+                                 legacy_release=legacy_release) as preload:
                 for tree in trees:
                     tree.revalidate()
                 with open_sealed(entry) as (_, checked):
@@ -1227,6 +1409,21 @@ def controller_modules():
     return CheckedTree(None, versions, digests)
 
 
+def predecessor_digest(release, digests):
+    digest = hashlib.sha256()
+    for path in sorted(digests):
+        if "\n" in path:
+            raise ValueError("Invalid predecessor manifest entry")
+        digest.update(f"{digests[path]}  {path[len(release) + 1:]}\n".encode())
+    return digest.hexdigest()
+
+
+def predecessor_modules(release, tree):
+    return {path: digest for path, digest in tree.digests.items()
+            if path.startswith((release + "/deploy/lan-https/", release + "/packages/server-setup-core/src/"))
+            and path.endswith(".mjs")}
+
+
 def predecessor_metadata(release, tree):
     """Return checked metadata only for published predecessor layouts."""
     scripts = release + "/deploy/scripts/"
@@ -1243,7 +1440,7 @@ def predecessor_metadata(release, tree):
                          "refresh-host-runtime"):
                 if scripts + name + ".mjs" not in tree.digests:
                     raise ValueError(f"Missing required recovery module: {name}")
-            return None
+            return None, None
         if b"recoveryProtocol" in data:
             raise ValueError("Invalid selected recovery protocol")
 
@@ -1256,17 +1453,16 @@ def predecessor_metadata(release, tree):
             data = source.read()
     metadata = json.loads(data.decode("utf-8"))
     version = metadata.get("version") if isinstance(metadata, dict) else None
-    if not isinstance(version, str) or not re.fullmatch(rf"{VERSION}(?:-rc\.[1-9][0-9]*)?", version):
-        raise ValueError("Expected a published predecessor release")
-    core = tuple(map(int, version.split("-")[0].split(".")))
-    if core > (1, 7, 4) or (core >= (1, 7, 3) and boot not in tree.digests):
-        raise ValueError("Missing required recovery protocol")
-    return CheckedTree(None, {path: stamp}, {path: hashlib.sha256(data).hexdigest()})
+    if (not isinstance(version, str) or version not in PREDECESSORS
+            or predecessor_digest(release, tree.digests) != PREDECESSORS[version][0]):
+        raise ValueError("Expected a verified published predecessor implementation")
+    checked = CheckedTree(None, {path: stamp}, {path: hashlib.sha256(data).hexdigest()})
+    return checked, PREDECESSORS[version][1]
 
 
 def check_recovery_release(release, *, refresh=False, publication=False):
     scripts = check_code_tree(release + "/deploy/scripts")
-    predecessor = predecessor_metadata(release, scripts)
+    predecessor, expected_modules = predecessor_metadata(release, scripts)
     if refresh or (publication and predecessor is not None):
         return scripts, predecessor
 
@@ -1275,83 +1471,9 @@ def check_recovery_release(release, *, refresh=False, publication=False):
     application = check_code_tree(release, release=True)
     if any(application.versions.get(path) != version for path, version in scripts.versions.items()):
         raise ValueError("Selected recovery scripts changed during validation")
+    if predecessor and predecessor_digest(release, predecessor_modules(release, application)) != expected_modules:
+        raise ValueError("Expected verified predecessor setup modules")
     return application, predecessor
-
-
-# Predecessors acquire the mutation lock themselves (and skip it on a
-# journal-free boot under deployment). Taking it here would self-contend.
-# Bind their published path lookups and child commands without changing the
-# release or passing NODE_OPTIONS through their clean child environments.
-LEGACY_RECOVERY = r"""
-import children from 'node:child_process';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { syncBuiltinESMExports } from 'node:module';
-
-const scripts = release + '/deploy/scripts/';
-const preload = '--import=' + import.meta.url;
-const {join} = path;
-const {realpath} = fs;
-const {execFileSync} = children;
-// Setup resolves its application root. HTTP activation joins its capability
-// probes, unit sources and compact transport entry to the literal current.
-fs.realpath = (name, ...args) => realpath(name === current ? release : name, ...args);
-path.join = (...parts) => {
-  if (parts[0] === current && parts[1]?.startsWith('deploy/')) parts[0] = release;
-  return join(...parts);
-};
-children.execFileSync = (file, args, options) => {
-  const entry = args?.[0];
-  if (file === process.execPath &&
-      (entry === scripts + 'configure-authentication.mjs' || entry === scripts + 'server-setup-recovery.mjs')) {
-    args = [preload, ...args];
-  } else if (file === '/bin/sh' && entry === current + '/deploy/scripts/wait-update-manager-socket.sh') {
-    args = args.with(0, scripts + 'wait-update-manager-socket.sh');
-  } else if (file === '/usr/bin/systemd-run' && entry === '--unit=latex-renderer-authentication-recovery-finish') {
-    // Replace the released node/script/flag tuple. Preserve Requires/After
-    // and use the guard even before the finish drop-in is reloaded.
-    if (args.at(-3) !== localNode || !args.at(-2).startsWith(current + '/deploy/scripts/'))
-      throw new Error('Unexpected predecessor finish command');
-    args = [...args.slice(0, -3), '--setenv=LATEX_RENDERER_RECOVERY_RELEASE=' + release,
-            '/usr/bin/python3', '-I', '-B', '-S', guard, 'host-boot', 'finish'];
-  } else if (file === '/usr/bin/systemd-run' && args.includes(scripts + 'setup-runtime-recovery.mjs')) {
-    // The transient runtime helper starts restore with a fresh environment.
-    args = args.toSpliced(args.indexOf(scripts + 'setup-runtime-recovery.mjs'), 0, preload);
-  } else if ((file === '/bin/sh' && entry === scripts + 'restore-managed-runtime.sh') ||
-             (file === localNode && entry === scripts + 'image-manager.mjs')) {
-    options = {...options, env: {...(options?.env ?? process.env), IMAGE_MANAGER_REPO_ROOT: release}};
-  }
-  return execFileSync(file, args, options);
-};
-syncBuiltinESMExports();
-"""
-
-
-def legacy_launch(node, args, release, trees):
-    confirmed = APP + "/host-runtime/confirmed"
-    launcher = confirmed + "/bin/node" if os.path.islink(confirmed) else LOCAL_BIN + "/node"
-    source = (f"const current = {json.dumps(APP + '/current')}, release = {json.dumps(release)}, "
-              f"localNode = {json.dumps(LOCAL_BIN + '/node')}, guard = {json.dumps(LIBEXEC + '/privileged-runtime.py')};\n"
-              + LEGACY_RECOVERY)
-    preload = "--import=data:text/javascript;base64," + base64.b64encode(source.encode()).decode()
-    if args[0] == "runtime-refresh":
-        entry = release + "/deploy/scripts/refresh-host-runtime.mjs"
-        options = args[1:]
-        environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
-    else:
-        entry = APP + "/updater/host-mutation-v1/host-mutation-boot.mjs"
-        options = [args[1], release]
-        environment = service_environment()
-        if args[1] == "finish":
-            environment["LATEX_RENDERER_RECOVERY_RELEASE"] = release
-    with open_sealed(node, executable=True) as (_, fd):
-        environment = prepare_exec(environment, ())
-        for tree in trees:
-            tree.revalidate()
-        if identity(os.stat(launcher)) != identity(os.fstat(fd)):
-            raise ValueError("Node launcher changed during validation")
-        with open_sealed(entry):
-            os.execve(fd, [launcher, preload, entry, *options], environment)
 
 
 def launch_recovery(args):
@@ -1378,16 +1500,18 @@ def launch_recovery(args):
         selected = queued
     with open_sealed(selected, stat.S_ISDIR, links=release_links(APP)) as (release, _):
         application, predecessor = check_recovery_release(release, refresh=refresh)
-        if predecessor is not None:
-            return legacy_launch(node, args, release, (*trees, predecessor, application))
+        legacy_release = release if predecessor else None
+        if predecessor:
+            trees += (predecessor,)
         if refresh:
             return _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release,
-                             trees=(application,), recovery=True)
+                             trees=(*trees, application), recovery=True, legacy_release=legacy_release)
         trees += (application,)
         # Compact activation's transport check imports the installed slots module.
         if release + "/deploy/scripts/updater-socket-v1.mjs" in application.digests:
             trees += (check_code_tree(APP + "/updater/bootstrap-v1", BOOTSTRAP_V1),)
-        _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy, trees=trees, recovery=True)
+        _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy,
+                  trees=trees, recovery=True, legacy_release=legacy_release)
 
 
 def main(args):

@@ -1,25 +1,25 @@
 import { execFileSync } from "node:child_process";
 import { expect, it } from "vitest";
 
+function runFixtures(...suites: string[]) {
+  execFileSync(
+    "/usr/bin/python3",
+    ["-I", "-B", "-S", "tests/privileged-runtime-fixtures.py", ...suites],
+    {
+      stdio: "inherit",
+      env: { ...process.env, FIXTURE_NODE: process.execPath },
+    },
+  );
+}
+
 it.skipIf(process.platform !== "linux")(
   "checks sealed runtime paths, Corepack layouts, and the process activation contract",
-  () => {
-    execFileSync(
-      "/usr/bin/python3",
-      [
-        "-I",
-        "-B",
-        "-S",
-        "tests/privileged-runtime-fixtures.py",
-        "Runtime",
-        "Isolation",
-      ],
-      {
-        stdio: "inherit",
-        env: { ...process.env, FIXTURE_NODE: process.execPath },
-      },
-    );
-  },
+  () => runFixtures("HostTools", "Runtime", "Isolation"),
+);
+
+it.skipIf(process.platform !== "linux")(
+  "checks guarded recovery against published releases",
+  () => runFixtures("PublishedRecovery"),
 );
 
 it.skipIf(process.platform !== "linux")(
