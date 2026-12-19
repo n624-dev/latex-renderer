@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Display-name and locale edits no longer invalidate browser sessions, Remote MCP OAuth codes and tokens, local relay grants, or running job tickets (#631). Previously, changing a display name could cause an in-flight render to fail. Changes to a user's role, email (except capitalization), account state, identity provider link, or password still sign the user out.
+
 ## 1.7.8 - 2026-12-16
 
 - Show the status page check time in UTC with its time zone label, and in the reader's own time zone, also labelled, once the page script runs. It was shown in Japan time without a label.

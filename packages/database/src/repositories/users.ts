@@ -200,11 +200,12 @@ export class UsersRepository {
     const emailProvided = input.email !== undefined ? 1 : 0,
       email = input.email ?? null,
       role = input.role ?? null;
-    // Browser sessions and Remote MCP OAuth grants are bound to
-    // security_version. Only permission-relevant attributes (email, role)
-    // advance it here; display-name edits and unchanged values keep existing
-    // sessions and grants. Status, credential and external identity changes
-    // advance it through their own methods.
+    // Browser sessions, Remote MCP OAuth codes and tokens, local relay grants
+    // and job tickets are bound to security_version. Only permission-relevant
+    // attributes (email, role) advance it here; display-name edits and
+    // unchanged values keep them valid. Status, credential and external
+    // identity changes advance it through their own methods.
+    // COLLATE NOCASE on users.email lets case-only edits keep security_version.
     return Number(
       this.db
         .prepare(
