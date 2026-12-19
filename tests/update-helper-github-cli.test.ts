@@ -1,8 +1,12 @@
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { ensureActivationVerifier } from "../deploy/scripts/host-mutation-policy.mjs";
 import {
   chmod,
   mkdir,
   mkdtemp,
   open,
+  readFile,
   rename,
   rm,
   symlink,
@@ -181,6 +185,29 @@ describe.skipIf(process.platform !== "linux")(
       };
     });
 
+    it("prepares a supported verifier before activating with a newer legacy regular gh", async () => {
+      await writeFile(host.root + local, "#!/bin/sh\necho 'gh version 2.99.0'\n", { mode: 0o755 });
+      await rm(host.root + distro);
+      const install = vi.fn(() => {
+        const packageBytes = "#!/bin/sh\necho 'gh version 2.98.0'\n";
+        writeFileSync(host.root + distro, packageBytes, { mode: 0o755 });
+        const digest = createHash("md5").update(packageBytes).digest("hex");
+        writeFileSync(host.root + receipt, `${digest}  usr/bin/gh\n`);
+        return Buffer.alloc(0);
+      });
+      const env = { HOME: host.root, PATH: "/usr/bin:/bin" };
+      await ensureActivationVerifier(env, install);
+      await ensureActivationVerifier(env, install);
+      expect(install).toHaveBeenCalledExactlyOnceWith(
+        "/usr/bin/python3", ["-I", "-B", "-S", "/usr/local/libexec/install-github-cli.py"],
+        expect.objectContaining({ env }),
+      );
+      await rm(host.root + distro);
+      await expect(ensureActivationVerifier(env, () => Buffer.alloc(0))).rejects.toThrow(
+        "GitHub CLI 2.98.0 or newer",
+      );
+    });
+
     it.each([distro, "../../bin/gh"])(
       "supports a direct package link to %s",
       async (target) => {
@@ -300,3 +327,21 @@ esac
     });
   },
 );
+
+it("uses a checked descriptor for each modern GitHub CLI consumer", async () => {
+  const read = (name: string) => readFile(`deploy/scripts/${name}.mjs`, "utf8");
+  for (const name of ["update-manager", "update-manager-helper"]) {
+    const code = await read(name);
+    expect(code).toContain("await resolveGitHubCli(");
+    expect(code).toContain("executableFd: githubCli.fd");
+    expect(code).toContain("await githubCli.close()");
+    expect(code).toContain("/proc/self/fd/");
+    expect(code).not.toContain(local);
+  }
+  const manager = await read("image-manager");
+  expect(manager).toContain("runGitHubCli(args,");
+  expect(manager).not.toContain(local);
+  const setup = await read("server-setup-prepare");
+  expect(setup).toContain("await resolveGitHubCli(");
+  expect(setup).not.toContain(local);
+});

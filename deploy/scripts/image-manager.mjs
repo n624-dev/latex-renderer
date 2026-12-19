@@ -10,7 +10,7 @@ import { managerIdleConfiguration } from "./runtime-mode.mjs";
 import { baseDigestIdentities, baseRepository, periodPinStore, registryClient } from "./ghcr-base-publication.mjs";
 import { readLocalBaseMetadata, resolveBaseIdentity } from "./base-native-identity.mjs";
 import { deploymentScript, loadRestoreSettings, shellArgs, stageRenderer } from "./image-manager-recovery.mjs";
-import { runCapture } from "./command-output.mjs";
+import { runCapture, runGitHubCli } from "./command-output.mjs";
 import { currentPeriodTags } from "./ghcr-period-tags.mjs";
 import {
   admitAdvisoryEntries,
@@ -2930,7 +2930,7 @@ function fetchSignedAdvisoryCatalog() {
       if (head?.commit !== saved?.commit || head?.tree !== saved?.tree)
         await revokeCheckpoint();
     },
-    verify: async (args, stage) => runCapture("/usr/local/bin/gh", args, {
+    verify: async (args, stage) => runGitHubCli(args, {
       cwd: stage,
       env: await githubCliEnvironment(stage),
       signal: globalThis.AbortSignal.timeout(fetchTimeoutMs),

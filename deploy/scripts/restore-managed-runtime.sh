@@ -27,7 +27,7 @@ case "$0" in
     node=${1-}
     case "$node" in
       # managed_runtime selects the root for both direct and confirmed -> .
-      /opt/latex-renderer/host-runtime/bin/node) ;;
+      /opt/latex-renderer/host-runtime/bin/node|/proc/self/fd/3) ;;
       /opt/latex-renderer/host-runtime/node-*/bin/node)
         generation=${node#/opt/latex-renderer/host-runtime/node-}
         generation=${generation%/bin/node}

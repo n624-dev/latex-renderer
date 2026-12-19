@@ -165,7 +165,7 @@ class Fixture:
         # legitimate interval as a recovery failure or start another attempt.
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
-            result = json.loads(run(["/usr/sbin/runuser", "-u", "latex-renderer", "--", "/usr/bin/python3", "-B", "-c", """
+            result = json.loads(run(["/usr/sbin/runuser", "-u", "latex-renderer", "--", "/usr/bin/python3", "-I", "-B", "-S", "-c", """
 import sqlite3,sys,json
 with sqlite3.connect('file:/var/lib/latex-renderer/renderer.sqlite3?mode=ro',uri=True) as db:
     lease=db.execute('SELECT lease_owner FROM jobs WHERE id=?',(sys.argv[1],)).fetchone()
@@ -335,7 +335,7 @@ def verify():
         fixture.idle()
         # Explicit synthetic SVG-stage failure, scoped to this completed CI Job.
         # Retry still uses the public authenticated path and the real renderer.
-        run(["/usr/sbin/runuser", "-u", "latex-renderer", "--", "/usr/bin/python3", "-B", "-c", """
+        run(["/usr/sbin/runuser", "-u", "latex-renderer", "--", "/usr/bin/python3", "-I", "-B", "-S", "-c", """
 import sqlite3,sys
 with sqlite3.connect('/var/lib/latex-renderer/renderer.sqlite3') as db:
     assert db.execute('SELECT status,lease_owner FROM jobs WHERE id=?',(sys.argv[1],)).fetchone()==('succeeded',None)

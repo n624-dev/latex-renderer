@@ -50,6 +50,12 @@ it.each([
   const effective = { byteLimitEffective: true, fileCountLimitEffective: true };
   const unverified = { byteLimitEffective: false, fileCountLimitEffective: false };
   expect(managed()).toEqual(effective);
+  expect(fs.execFileSync).toHaveBeenCalledWith(
+    "/usr/bin/python3",
+    ["-I", "-B", "-S", expect.stringMatching(/\/renderer-project-quota\.py$/),
+      ...(process.getuid?.() === 0 ? ["read", pool] : ["client"])],
+    expect.anything(),
+  );
   expect(external()).toMatchObject(effective);
 
   // The projected totals do not change when the operator moves the limits to the soft fields.

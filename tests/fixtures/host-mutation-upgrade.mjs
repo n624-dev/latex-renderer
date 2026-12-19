@@ -2,16 +2,19 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import {
+  chmod,
   lstat,
   mkdir,
   open,
   readFile,
   readlink,
+  readdir,
   rename,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { packageUpdaterTools } from "../../deploy/package-updater.mjs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -22,7 +25,6 @@ import {
   stageHostMutationBoot,
 } from "../../deploy/scripts/host-mutation-policy.mjs";
 import {
-  ensureHostMutationReady,
   provisionHostMutationBoot,
   readHostMutationLayoutReady,
   recoverSelectedApplication,
@@ -52,6 +54,7 @@ const [action, root, ...args] = process.argv.slice(2);
 const paths = {
   directory: join(root, "mutation"),
   socketDirectory: join(root, "socket"),
+  toolsMarker: join(root, "host-mutation-v1/host-tools-v1-ready"),
   rootUid: process.getuid(),
   updaterUid: process.getuid(),
   gid: process.getgid() || 1000,
@@ -59,6 +62,7 @@ const paths = {
 const legacyPath = join(paths.socketDirectory, "mutation.lock");
 const protectedPath = join(paths.directory, "mutation.lock");
 const bootstrap = join(root, "bootstrap-v1");
+const libexec = join(root, "usr/local/libexec");
 const marker = join(root, "host-mutation-v1/ready");
 const runner = join(root, "predecessor", "updater-bootstrap.mjs");
 const listener = join(paths.socketDirectory, "sock");
@@ -90,6 +94,7 @@ function probe(path, code) {
 async function stagePolicyInstaller() {
   const scripts = join(root, "candidate/deploy/scripts");
   await mkdir(scripts, { recursive: true });
+  await mkdir(dirname(libexec), { recursive: true });
   await mkdir(join(root, "units"));
   const getent = join(root, "getent");
   await writeFile(
@@ -107,6 +112,9 @@ esac
     ...modules,
     "host-mutation-boot.mjs",
     "host-mutation-policy.mjs",
+    "github-cli.mjs",
+    "privileged-runtime.py",
+    "install-github-cli.py",
     "install-updater-bootstrap.mjs",
     "legacy-mutation-holder.mjs",
   ]) {
@@ -115,7 +123,8 @@ esac
     if (["host-mutation-boot.mjs", "host-mutation-policy.mjs", "mutation-lock.mjs"].includes(name))
       contents = contents
         .replaceAll("/opt/latex-renderer/updater", root)
-        .replaceAll("/opt/latex-renderer/current", join(root, "current"))
+        .replace('directory !== "/"', `directory !== ${JSON.stringify(root)}`)
+        .replaceAll("/usr/local/libexec", libexec)
         .replaceAll("/etc/systemd/system", join(root, "units"))
         .replaceAll("/etc/tmpfiles.d", join(root, "tmpfiles.d"))
         .replaceAll("/etc/latex-renderer", join(root, "etc"))
@@ -126,6 +135,12 @@ esac
     await writeFile(join(scripts, name), contents);
   }
   return scripts;
+}
+
+async function packageCandidateTools(scripts) {
+  await writeFile(join(dirname(scripts), "updater-files.json"),
+    JSON.stringify((await readdir(scripts)).map(name => "deploy/scripts/" + name)));
+  await packageUpdaterTools(join(scripts, "../.."));
 }
 
 async function listenerPid() {
@@ -144,7 +159,124 @@ async function stopListener() {
   await rm(listener, { force: true });
 }
 
-if (action === "direct") {
+if (action === "standalone") {
+  const scripts = await stagePolicyInstaller();
+  const candidate = join(root, "candidate");
+  await slots.initialize();
+  await mkdir(dirname(marker));
+  await writeFile(marker, "1\n");
+  await provisionHostMutationBoot({ ...paths, ready: true });
+  for (const name of ["update-manager.mjs", "update-manager-helper.mjs", "updater-status.mjs"])
+    await writeFile(join(scripts, name), await readFile(join("deploy/scripts", name)));
+  // Supply a local verifier probe for the private mount fixture.
+  await writeFile(join(scripts, "github-cli.mjs"), `
+    export const githubCliEnvironment = () => ({});
+    export const resolveGitHubCli = () => ({ close() {} });
+  `);
+  await packageCandidateTools(scripts);
+  const nominate = async (version, commit) => {
+    const envelope = await updaterEnvelope(candidate, { version, commit: commit.repeat(40) });
+    await slots.nominate(await slots.stage(candidate, envelope));
+  };
+  await nominate("1.7.4", "a");
+  await nominate("9.9.9", "b");
+  let preparations = 0;
+  const activate = async () => {
+    assert(await slots.begin());
+    const running = (await slots.verify((await slots.state()).current)).root;
+    const policy = await import(join(running, "deploy/scripts/host-mutation-policy.mjs"));
+    const { ensureHostMutationReady } = await import(join(running, "deploy/scripts/host-mutation-boot.mjs"));
+    const prepare = async () => {
+      await policy.preparePendingHostMutation(slots, running);
+      preparations++;
+    };
+    return (options = {}, install = prepare) =>
+      ensureHostMutationReady(install, { ...paths, marker, ...options });
+  };
+  const ready = await activate();
+  // Installation must reject an unsafe ancestor before creating libexec.
+  for (const parent of [join(root, "usr"), dirname(libexec)]) {
+    await chmod(parent, 0o775);
+    await assert.rejects(ready(), /Invalid host mutation policy directory/);
+    await assert.rejects(lstat(libexec), { code: "ENOENT" });
+    await chmod(parent, 0o755);
+  }
+  await ready();
+  await ready();
+  assert.equal(preparations, 1);
+  assert.equal(await readFile(paths.toolsMarker, "utf8"), "1\n");
+  for (const name of ["privileged-runtime.py", "install-github-cli.py"]) {
+    const installed = join(libexec, name);
+    assert.equal((await lstat(installed)).mode & 0o7777, 0o755);
+    assert.deepEqual(await readFile(installed), await readFile(join(scripts, name)));
+  }
+  const guard = join(libexec, "privileged-runtime.py");
+  for (const directory of [join(root, "usr"), dirname(libexec), libexec]) {
+    await chmod(directory, 0o775);
+    await assert.rejects(ready({}, assert.fail), /Invalid host mutation policy directory/);
+    await chmod(directory, 0o755);
+  }
+  for (const [path, error] of [
+    [dirname(libexec), /Invalid host mutation policy directory/],
+    [libexec, /Invalid host mutation policy directory/],
+    [guard, { code: "ELOOP" }],
+  ]) {
+    const saved = path + ".saved";
+    await rename(path, saved);
+    await symlink(saved, path);
+    await assert.rejects(ready(), error);
+    await rm(path);
+    await rename(saved, path);
+  }
+  assert.equal(preparations, 1);
+  await assert.rejects(ready({ checkVerifier: async () => false }), /did not record completion/);
+  assert.equal(preparations, 2);
+  await slots.finish();
+
+  const original = await readFile(guard, "utf8");
+  const updated = original + "\n# Updated host requirements\n";
+  await writeFile(join(scripts, "privileged-runtime.py"), updated);
+  await rm(join(scripts, "host-tools.mjs"));
+  await packageCandidateTools(scripts);
+  const previous = await slots.state();
+  await nominate("9.9.10", "c");
+  const next = await activate();
+  const selected = (await slots.state()).current;
+  await assert.rejects(next({}, async () => {}), /did not record completion/);
+  // Preparation completes, but the subsequent verifier check fails.
+  await assert.rejects(next({ checkVerifier: async () => false }), /did not record completion/);
+  assert.equal(preparations, 3);
+  assert.equal(await readFile(guard, "utf8"), updated);
+  assert(await slots.recover());
+  const resumed = await slots.state();
+  assert.deepEqual(resumed, previous);
+  assert.equal(resumed.pending, null);
+  const controller = await slots.verify(resumed.current);
+  const { updaterStatus } = await import(join(controller.root, "deploy/scripts/updater-status.mjs"));
+  const status = await updaterStatus({ slots });
+  assert.equal(status.status, "ready");
+  assert.equal(status.running.slotId, previous.current);
+
+  // Re-nomination must check the selected bundle again even with both markers.
+  const installer = join(libexec, "install-github-cli.py");
+  const expected = await readFile(join(scripts, "install-github-cli.py"));
+  await writeFile(installer, new Uint8Array(expected.length));
+  await slots.nominate(selected);
+  const retry = await activate();
+  await retry();
+  await retry();
+  assert.equal(preparations, 4);
+  assert.deepEqual(await readFile(installer), expected);
+  assert.equal(await readFile(guard, "utf8"), updated);
+  await slots.finish();
+
+  await slots.nominate((await slots.state()).previous);
+  const rollback = await activate();
+  await rollback();
+  assert.equal(preparations, 5);
+  assert.equal(await readFile(guard, "utf8"), original);
+  assert((await slots.state()).pending);
+} else if (action === "direct") {
   const [layout] = args;
   await stagePolicyInstaller();
   if (layout === "migrated") await provisionHostMutationBoot({ ...paths, ready: true });
@@ -226,6 +358,13 @@ if (action === "direct") {
       join(root, "candidate/deploy/scripts/host-mutation-policy.mjs")
     );
     await installHostMutationPolicy(join(root, "candidate"), direct ? { direct } : { fd: 3 });
+    for (const name of ["privileged-runtime.py", "install-github-cli.py"]) {
+      const path = join(libexec, name);
+      const info = await lstat(path);
+      assert.equal(info.mode & 0o7777, 0o755);
+      assert.equal(info.uid, 0);
+      assert.deepEqual(await readFile(path), await readFile(join("deploy/scripts", name)));
+    }
     assert.equal(await readFile(marker, "utf8"), "1\n");
     await verifyHostMutationLayout(paths);
     assert(sameInode(await lstat(protectedPath, { bigint: true }), holder));
@@ -246,12 +385,13 @@ if (action === "direct") {
   } else if (verb === "stop") {
     await stopListener();
   } else if (verb === "start") {
+    const policy = await import(join(root, "candidate/deploy/scripts/host-mutation-policy.mjs"));
     const state = await slots.state();
     assert(state.pending);
     const running = await slots.verify(state.current);
     await preparePendingHostMutation(slots, running.root, (release) =>
       installUpdaterBootstrap(release, slots, async () => {
-        await adoptLegacyMutationLock({
+        await policy.adoptLegacyMutationLock({
           ...paths,
           getHolder: () =>
             findLegacyMutationHolder(null, {
@@ -282,11 +422,10 @@ if (action === "direct") {
   } else throw new Error("Unexpected fixture service action");
 } else if (action === "upgrade") {
   const candidate = join(root, "candidate");
-  const candidateScripts = join(candidate, "deploy/scripts");
+  const candidateScripts = await stagePolicyInstaller();
   await slots.initialize();
   await mkdir(bootstrap, { mode: 0o755 });
   await mkdir(dirname(runner), { mode: 0o755 });
-  await mkdir(candidateScripts, { recursive: true });
   await mkdir(join(root, "staging"));
   await mkdir(join(root, "secrets"));
   await writeFile(join(root, "secrets/update-manager-token"), "fixture");
@@ -400,6 +539,8 @@ if (action === "direct") {
 } else if (action === "interrupt") {
   const [side] = args;
   const scripts = await stagePolicyInstaller();
+  await packageCandidateTools(scripts);
+  const { ensureHostMutationReady } = await import(join(scripts, "host-mutation-boot.mjs"));
   await mkdir(bootstrap);
   await provisionHostMutationBoot({ ...paths, ready: false });
   await writeFile(legacyPath, "", { mode: 0o660 });
@@ -417,9 +558,9 @@ if (action === "direct") {
       import { UpdaterSlots } from './updater-slots.mjs';
       const side = process.argv[2];
       const atomic = UpdaterSlots.prototype.atomic;
-      UpdaterSlots.prototype.atomic = async function (path, contents) {
+      UpdaterSlots.prototype.atomic = async function (path, contents, mode) {
         if (path === policyReady && side === 'before') process.kill(process.pid, 'SIGKILL');
-        await atomic.call(this, path, contents);
+        await atomic.call(this, path, contents, mode);
         if (path === policyReady && side === 'after') process.kill(process.pid, 'SIGKILL');
       };
       await installHostMutationPolicy(${JSON.stringify(join(root, "candidate"))}, { fd: 3 });
@@ -590,7 +731,7 @@ if (action === "direct") {
   await lstat(journal);
   await stageHostMutationBoot(async (name, contents) => {
     if (name.startsWith(`${service}.service.d/`)) {
-      assert.match(contents, /^ExecStart=.+host-mutation-boot\.sh finish$/m);
+      assert.match(contents, /^ExecStart=.+privileged-runtime\.py host-boot finish$/m);
       assert(!queued.some((arg) => arg.startsWith("--setenv=LATEX_RENDERER_RECOVERY_RELEASE=")));
       await assert.rejects(selectedBootRelease("finish"), /missing selected release/);
       await lstat(journal);

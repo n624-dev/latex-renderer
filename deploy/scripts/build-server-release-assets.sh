@@ -129,6 +129,8 @@ node --input-type=module - "$repository_root" "$stage" "$version" "$commit" <<'N
 import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 const [root, stage, version, commit] = process.argv.slice(2);
+const { packageUpdaterTools } = await import(pathToFileURL(`${root}/deploy/package-updater.mjs`));
+await packageUpdaterTools(stage);
 const { updaterEnvelope } = await import(pathToFileURL(`${root}/deploy/scripts/updater-slots.mjs`));
 await writeFile(`${stage}/.latex-renderer-updater.json`, JSON.stringify(await updaterEnvelope(stage, { version, commit })) + "\n");
 NODE

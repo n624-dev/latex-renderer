@@ -18,6 +18,9 @@ import {
 export const policyRoot = "/opt/latex-renderer/updater/host-mutation-v1";
 export const policyLayoutReady = join(policyRoot, "layout-ready");
 export const policyReady = join(policyRoot, "ready");
+export const hostToolsReady = join(policyRoot, "host-tools-v1-ready");
+export const hostToolDirectory = "/usr/local/libexec";
+export const hostToolNames = ["privileged-runtime.py", "install-github-cli.py"];
 export const policyReadyContents = "1\n";
 const entry = fileURLToPath(import.meta.url);
 const bits = { bigint: true };
@@ -135,10 +138,74 @@ export async function verifyHostMutationLayout({
   }
 }
 
+export async function verifyPolicyDirectory(directory, uid = 0) {
+  if (resolve(directory) !== directory)
+    throw new Error("Invalid host mutation policy directory");
+  // Check parents first so an untrusted writer cannot replace a checked child.
+  if (directory !== "/") await verifyPolicyDirectory(dirname(directory), uid);
+  const info = await lstat(directory);
+  if (!info.isDirectory() || info.uid !== uid || info.mode & 0o022)
+    throw new Error("Invalid host mutation policy directory");
+}
+
+export async function readHostToolBundle(path) {
+  const { default: tools } = await import(pathToFileURL(path));
+  for (const name of hostToolNames) {
+    if (typeof tools?.[name] !== "string" || !tools[name].length)
+      throw new Error("Incomplete Updater host tool bundle");
+  }
+  return tools;
+}
+
+async function installedHostToolsMatch(rootUid = 0) {
+  try {
+    await verifyPolicyDirectory(hostToolDirectory, rootUid);
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+  // The completion marker survives slot changes. Compare the installed files
+  // with the verified running slot, including after a rollback.
+  const tools = await readHostToolBundle(join(dirname(entry), "host-tools.mjs"));
+  for (const name of hostToolNames) {
+    const handle = await open(
+      join(hostToolDirectory, name),
+      constants.O_RDONLY | noFollow,
+    ).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (!handle) return false;
+    try {
+      const info = await handle.stat();
+      if (
+        !info.isFile() ||
+        info.uid !== rootUid ||
+        info.nlink !== 1 ||
+        (info.mode & 0o7777) !== 0o755
+      )
+        throw new Error("Expected a sealed installed host tool");
+      const expected = Buffer.from(tools[name]);
+      if (info.size !== expected.length || !(await handle.readFile()).equals(expected))
+        return false;
+    } finally {
+      await handle.close();
+    }
+  }
+  return true;
+}
+
 export async function ensureHostMutationReady(prepare, paths) {
-  if (!(await readHostMutationReady(paths?.marker, paths?.rootUid))) {
+  const marker = paths?.marker ?? policyReady;
+  const tools = paths?.toolsMarker ?? hostToolsReady;
+  const ready = async () =>
+    (await readHostMutationReady(marker, paths?.rootUid)) &&
+    (await readHostMutationReady(tools, paths?.rootUid)) &&
+    (await installedHostToolsMatch(paths?.rootUid)) &&
+    (!paths?.checkVerifier || await paths.checkVerifier());
+  if (!(await ready())) {
     await prepare();
-    if (!(await readHostMutationReady(paths?.marker, paths?.rootUid)))
+    if (!(await ready()))
       throw new Error("Host mutation preparation did not record completion");
   }
   await verifyHostMutationLayout(paths);
@@ -354,9 +421,7 @@ export async function recoverSelectedApplication(
 }
 
 export async function selectedBootRelease(action, argument, queued) {
-  const root = action === "finish"
-    ? argument ?? queued
-    : argument ?? (await realpath("/opt/latex-renderer/current"));
+  const root = action === "finish" ? argument ?? queued : argument;
   if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(root) ||
       (action === "finish" && queued !== undefined && queued !== root))
     throw new Error("Invalid or missing selected release for boot recovery");
@@ -389,6 +454,15 @@ if (process.argv[1] && entry === (await realpath(process.argv[1]))) {
       }),
     );
   } else {
+    // The previous shell can still invoke this module between the two
+    // atomic publications. The guard is installed first and supplies argv[3].
+    if (!guardedRecovery && process.argv.length === 3) {
+      const python = "/usr/bin/python3";
+      process.execve(python, [
+        python, "-I", "-B", "-S", join(hostToolDirectory, "privileged-runtime.py"),
+        "host-boot", action,
+      ], process.env);
+    }
     const root = await selectedBootRelease(
       action, process.argv[3], process.env.LATEX_RENDERER_RECOVERY_RELEASE,
     );

@@ -162,6 +162,8 @@ const bootstrapControlFiles = [
   "deploy/scripts/release-attestation.mjs",
   "deploy/scripts/runtime-image-identity.mjs",
   "deploy/scripts/mutation-lock.mjs",
+  "deploy/scripts/privileged-runtime.py",
+  "deploy/scripts/install-github-cli.py",
   "deploy/scripts/host-mutation-policy.mjs",
   "deploy/scripts/host-mutation-boot.mjs",
   "deploy/scripts/legacy-mutation-holder.mjs",

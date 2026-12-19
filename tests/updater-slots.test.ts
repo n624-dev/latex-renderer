@@ -1,3 +1,4 @@
+import { stageUpdaterSource } from "./fixtures/packaged-updater.js";
 import {
   mkdtemp,
   mkdir,
@@ -311,13 +312,16 @@ it("requires the release E2E before upload and grants it no publishing authority
 });
 
 it("packages the complete relative import closure of the runnable controllers", async () => {
-  const envelope = await updaterEnvelope(process.cwd(), {
+  const source = await mkdtemp(join(tmpdir(), "updater-closure-"));
+  roots.push(source);
+  await stageUpdaterSource(source);
+  const envelope = await updaterEnvelope(source, {
     version: "9.0.0",
     commit: "a".repeat(40),
   });
   for (const path of Object.keys(envelope.files)) {
     if (!path.endsWith(".mjs")) continue;
-    const code = await readFile(path, "utf8");
+    const code = await readFile(join(source, path), "utf8");
     for (const match of code.matchAll(/from\s+["']\.\/([^"']+)["']/g)) {
       expect(
         envelope.files,
@@ -325,7 +329,7 @@ it("packages the complete relative import closure of the runnable controllers", 
       ).toHaveProperty(`deploy/scripts/${match[1] ?? ""}`);
     }
     expect(() =>
-      execFileSync(process.execPath, ["--check", path], { stdio: "pipe" }),
+      execFileSync(process.execPath, ["--check", join(source, path)], { stdio: "pipe" }),
     ).not.toThrow();
   }
 });

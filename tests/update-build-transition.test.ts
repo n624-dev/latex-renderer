@@ -1,3 +1,4 @@
+import { packageUpdaterTools } from "../deploy/package-updater.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   lstat,
@@ -70,6 +71,7 @@ async function writePayload(
         : await read(path);
     await writeFile(join(root, path), bytes, { mode: 0o644 });
   }
+  if (files.includes("deploy/scripts/privileged-runtime.py")) await packageUpdaterTools(root);
   const envelope = await updaterEnvelope(root, { version, commit });
   await writeFile(
     join(root, ".latex-renderer-updater.json"),

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -464,6 +465,12 @@ async function publishLocked({
   copy,
   checkpoint,
 }) {
+  const checkRecovery = (name) => {
+    if (releasesRoot === "/opt/latex-renderer/releases")
+      execFileSync("/usr/bin/python3", [
+        "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "check-release", name,
+      ], { stdio: ["ignore", "ignore", "inherit"] });
+  };
   const target = join(releasesRoot, releaseId);
   const journalPath = join(journalRoot, `${releaseId}.json`);
   const next = `${journalPath}.next`;
@@ -555,6 +562,7 @@ async function publishLocked({
       installedHash
     )
       throw new Error("Existing immutable release contents differ");
+    checkRecovery(releaseId);
     if (journal) {
       await discardStage();
       await unlink(journalPath);
@@ -621,6 +629,7 @@ async function publishLocked({
     await receipt.close();
   }
   await syncDirectory(stage);
+  checkRecovery(journal.stage);
   await checkpoint("copy-durable");
   if (await exists(target))
     throw new Error("Release target appeared during publication");

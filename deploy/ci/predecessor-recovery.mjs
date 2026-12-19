@@ -447,10 +447,20 @@ export async function restorePredecessorHost({
   if (runtimeSystemdPath !== undefined) {
     // Keep the migrated bootstrap and lock usable while restoring and
     // comparing the predecessor's persistent systemd configuration.
+    await mkdir(runtimeSystemdPath, { recursive: true });
     await stageHostMutationBoot(async (name, contents) => {
-      const path = join(runtimeSystemdPath, name);
+      // /etc can already supply the earlier unit and its 30- overrides.
+      // Use a later drop-in for each service, including the provider itself.
+      const provider = name.endsWith(".service");
+      if (provider)
+        await writeFile(join(runtimeSystemdPath, name), contents, { mode: 0o644 });
+      const service = provider ? name : name.split(".d/")[0];
+      const path = join(runtimeSystemdPath, service + ".d", "90-ci-host-mutation.conf");
       await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, contents, { mode: 0o644 });
+      const override = provider
+        ? contents.replace("ExecStart=", "ExecStart=\nExecStart=")
+        : contents;
+      await writeFile(path, override, { mode: 0o644 });
     });
   }
   await writeFile(proxyPath, host.proxy);
@@ -659,6 +669,55 @@ export async function verifyRestoredOwnerLogin(
   return rotated ?? session;
 }
 
+export async function startPredecessorRecovery(
+  run,
+  version,
+  { runtime = "/opt/latex-renderer/host-runtime", node = "/usr/local/bin/node" } = {},
+) {
+  const start = (...units) => run("/usr/bin/systemctl", ["start", ...units]);
+  const authentication = "latex-renderer-authentication-recovery.service";
+  const updater = "latex-renderer-updater-recovery.service";
+  if (![[1, 7, 2].join("."), [1, 7, 4].join(".")].includes(version)) {
+    start(updater, authentication);
+    return;
+  }
+  const recovery = "latex-renderer-host-runtime-recovery.service";
+  const refresh = "latex-renderer-host-runtime-refresh.service";
+  for (const [unit, action] of [
+    ["latex-renderer-host-mutation.service", "host-boot provision"],
+    [authentication, "host-boot auth"],
+    [recovery, "runtime-refresh --recover"],
+    [refresh, "runtime-refresh"],
+  ]) {
+    const command = run(
+      "/usr/bin/systemctl",
+      ["show", "--property=ExecStart", "--value", unit],
+      systemctlOutput,
+    );
+    assert(
+      command.includes(`/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py ${action}`),
+      `Expected the installed recovery command for ${unit}`,
+    );
+  }
+  // Exercise the original direct Node layout for both runtime services.
+  const saved = node + ".ci-saved";
+  await mkdir(runtime);
+  try {
+    await mkdir(join(runtime, "bin"));
+    run("/usr/bin/install", ["-m", "0755", node, join(runtime, "bin/node")]);
+    await rename(node, saved);
+    try {
+      await symlink(join(runtime, "bin/node"), node);
+      start(recovery, updater, authentication);
+      start(refresh);
+    } finally {
+      await rename(saved, node);
+    }
+  } finally {
+    await rm(runtime, { recursive: true, force: true });
+  }
+}
+
 // Called only after all candidate gates on the sealed disposable host. The
 // recovery format contains data, so use the verified baseline release and the
 // separately saved host settings to restart against the restored database.
@@ -775,11 +834,7 @@ export async function restorePredecessor({
   systemctl("try-restart", "systemd-journald@latex-renderer-*.service");
   // Complete boot recovery before activation writes its pending journal and
   // starts the controller. Its required recovery units were stopped above.
-  systemctl(
-    "start",
-    "latex-renderer-updater-recovery.service",
-    "latex-renderer-authentication-recovery.service",
-  );
+  await startPredecessorRecovery(run, baseline.version);
   run("/usr/local/bin/node", [
     "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
     "activate",

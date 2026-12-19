@@ -30,12 +30,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Report KVM availability
-        run: sudo python3 -B deploy/ci/test-hosts/probe_kvm.py | tee -a "$GITHUB_STEP_SUMMARY"
+        run: sudo /usr/bin/python3 -I -B -S deploy/ci/test-hosts/probe_kvm.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Test the host checks
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 -B -m unittest discover -s deploy/ci/test-hosts
-      - name: Verify systemd and persistence across a container restart
+        run: /usr/bin/python3 -I -B -S -m unittest discover -s deploy/ci/test-hosts
+      - name: Verify systemd, persistence and runuser descriptors across a container restart
         env:
           HOST_LABEL: ${{ matrix.image.name }}
           BASE_IMAGE: ${{ matrix.image.ref }}
@@ -65,7 +65,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle
-          python3 -B deploy/ci/test-hosts/probe_kvm.py --require | tee -a "$GITHUB_STEP_SUMMARY"
+          /usr/bin/python3 -I -B -S deploy/ci/test-hosts/probe_kvm.py --require | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify systemd and persistence across a kernel reboot
         env:
           TMPDIR: ${{ runner.temp }}

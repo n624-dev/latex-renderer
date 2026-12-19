@@ -83,3 +83,5 @@ run_docker 30s run -d --name "$name" --network none --privileged --cgroupns priv
 test "$(guest uname -m)" = "$(uname -m)"
 check_mounts
 check_reboot "$label container on $(uname -m)"
+guest /usr/bin/env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin LANG=C.UTF-8 \
+    /usr/bin/node /usr/local/lib/stage0-runuser.mjs

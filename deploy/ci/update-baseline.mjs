@@ -21,6 +21,7 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
     "compact-origin": `v${[1, 5, 8].join(".")}`,
     predecessor: `v${[1, 7, 2].join(".")}`,
     "managed-predecessor": `v${[1, 7, 2].join(".")}`,
+    "policy-predecessor": `v${[1, 7, 4].join(".")}`,
     "configured-predecessor": predecessorTag,
   };
   if (!Object.hasOwn(tags, variant))
@@ -42,11 +43,13 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
 // v1.7.2 by setup or by an update, so predecessor hosts start from an earlier
 // stable release and apply the predecessor through its installed controller.
 export function predecessorSeedTag(variant) {
+  // The published policy predecessor supports direct initial deployment.
+  if (variant === "policy-predecessor") return null;
   return isPredecessorBaseline(variant) ? `v${[1, 5, 7].join(".")}` : null;
 }
 
 export function isPredecessorBaseline(variant) {
-  return ["predecessor", "managed-predecessor", "configured-predecessor"].includes(variant);
+  return ["predecessor", "managed-predecessor", "policy-predecessor", "configured-predecessor"].includes(variant);
 }
 
 export function usesInstalledBaselineUpdater(variant) {

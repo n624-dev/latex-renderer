@@ -295,9 +295,11 @@ override, Draft flag or verification-disable option. Downloads are temporary;
 interrupted bootstrap downloads are collected under the shared lock on activation or
 the next bootstrap mutation. Upgrade requires 4 GiB free for its bounded peak.
 
-The selected Updater prepares its host lock under the predecessor's running
-activation before opening its listener. This also works when the application
-release stays in place.
+Before opening its listener, the selected Updater checks the host lock and
+the separate `host-tools-v1-ready` marker. Standalone activation installs the
+verified host tools when needed and checks for a supported GitHub CLI package.
+If neither supported location provides one, activation installs the pinned
+verifier and repeats the check before committing the slot.
 
 On split-manager hosts that predate `bootstrap-v1`, including `v1.3.3`, use the
 installed Update Manager to apply published `v1.3.4` explicitly and wait for its
@@ -395,6 +397,69 @@ script paths. Bootstrap protocol or Node-major changes require an explicit,
 tested bootstrap/OS migration. Installation accepts exact matches and explicitly supported predecessor
 modules, identified by their content hashes. The normal application update
 installs those migrations before switching the independent controller slot.
+
+Verify the selected tools before starting the service. Boot and runtime refresh
+require isolated system Python 3.11 or newer and a root-owned Node executable.
+The release builder packages the two Python sources listed in
+`deploy/updater-files.json` together as `host-tools.mjs` for the 64-entry
+bootstrap-v1 envelope. Worker ID preparation uses the application release copy.
+The host installer publishes the original Python files as root-owned executables
+in `/usr/local/libexec` before installing the service definitions. The APT copy
+stays under `/usr/lib/n624-latex` until explicit server setup. Published
+Updater versions through v1.7.4 still require the shell installer in the release.
+
+The installed launcher follows the selected application. Protocol 2 requires
+the sealed recovery modules and a compressed, base64-encoded manifest within
+the host launch limit. Publication reserves 64 KiB of the 1 MiB manifest
+budget for installed modules. Hosts with smaller argument limits also reserve
+128 KiB for arguments and the service environment. For v1.7.5 through v1.7.8
+the guard supplies private probe directories for the released GitHub CLI
+interface. On independent Node installations it adapts the verified restore
+script in memory to accept the checked executable on descriptor 3.
+Runtime refresh leaves independently installed Node launchers unchanged.
+
+The guard accepts earlier recovery commands only from v1.7.2 and v1.7.4.
+Publication and boot both validate the full release, check the tagged
+contents of `deploy/scripts` and the setup and LAN HTTPS modules, and apply
+the recovery manifest budget. Only runtime refresh checks the scripts
+alone. Compact transport also requires the installed bootstrap-v1 hashes
+to match. Recovery children use the system search path without
+`/usr/local/bin`, including Docker and user systemctl launched via
+`runuser` and `env -i`.
+
+Predecessor recovery takes its own mutation lock. A journal-free boot can
+also run while deployment holds that lock. To avoid recursive acquisition,
+the guard passes a Node preload to the released recovery commands and their
+setup and authentication children. It binds setup resolution, HTTP activation
+probes, compact transport, the restore launcher and the Update Manager socket wait
+to the checked release directory. A queued finish carries that directory in
+`LATEX_RENDERER_RECOVERY_RELEASE` and runs the guard again, even if the
+systemd override has not yet loaded. The previous shell launcher can call the
+new boot module during installation. The module sends that call back through
+the already installed Python guard for release selection.
+
+The installed boot module rejects legacy installation journals when the
+setup host cannot pin the selected release. Even if the v1.7.4 restore
+launcher reaches Image Manager, the following operations remain unsupported
+and fail closed under the guard.
+
+- Language discovery and inventory collection use Docker with `/bin/sh`
+  as the entrypoint. A cold restore that needs fresh inventory stops there.
+- Advisory verification runs `/usr/local/bin/gh` from a staging directory.
+- Runtime validation passes smoke scripts to `/bin/sh` by pathname.
+
+The guard denies these launches. It cannot complete a restore, confirmation
+or replacement that depends on them.
+
+The guard cannot identify the generation of a finish queued by an earlier,
+unguarded process. It rejects a missing selection and leaves the journal for
+recovery. Stage 3 preflight on v1.7.4 must account for outstanding legacy
+jobs and units that still bypass the guard before switching releases. Existing
+checks for incompatible installation journals still apply.
+
+The host must preserve the recovery manifest socket on descriptor 3 and the
+selected Node executable on descriptor 4 through `runuser -u`. The systemd
+container lane checks both after switching to the application account.
 
 Protocol 1 also fixes the controller/helper entry filenames, authenticated
 /v1/state health endpoint, and the bounded controller state.json recovery file.

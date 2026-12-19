@@ -260,6 +260,7 @@ it.each([
   ["compact-origin", "x64", "v1.5.8"],
   ["predecessor", "x64", "v1.7.2"],
   ["managed-predecessor", "x64", "v1.7.2"],
+  ["policy-predecessor", "x64", "v1.7.4"],
 ])("retains the verified historical baseline for %s", (variant, arch, tag) => {
   expect(updateBaselineTag(variant, arch)).toBe(tag);
 });
@@ -512,6 +513,7 @@ it("starts predecessor hosts from an earlier stable release reached by update", 
   vi.spyOn(console, "log").mockImplementation(() => {});
   expect(predecessorSeedTag("predecessor")).toBe("v1.5.7");
   expect(predecessorSeedTag("managed-predecessor")).toBe("v1.5.7");
+  expect(predecessorSeedTag("policy-predecessor")).toBeNull();
   expect(predecessorSeedTag("previous-stable")).toBeNull();
   const predecessor = { ...baseline, version: "1.7.2" };
   const seedRelease = { ...baseline, version: "1.5.7" };

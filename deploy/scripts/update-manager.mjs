@@ -56,7 +56,7 @@ import {
 } from "./release-extraction.mjs";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
 import { assertRollbackPublication } from "./release-publication.mjs";
-import { githubCliEnvironment } from "./github-cli.mjs";
+import { githubCliEnvironment, resolveGitHubCli } from "./github-cli.mjs";
 import { validatedReleaseRendererFingerprint } from "./runtime-image-identity.mjs";
 import {
   assertValidatedCandidateTag,
@@ -130,7 +130,6 @@ const maxOperationLogBytes = boundedIntegerEnvironment(
 const logPolicy = updateLogPolicy(process.env, maxOperationLogBytes);
 // Release SHA-256 values protect the transport, while the keyless Sigstore
 // attestation binds the artifact to this repository's protected workflow.
-const githubCli = "/usr/local/bin/gh";
 if (
   !socketPath.startsWith("/run/latex-renderer/") ||
   !socketPath.endsWith(".sock")
@@ -173,8 +172,22 @@ const operationsRoot = join(stateRoot, "operations");
 let activationPending = await hasPendingUpdaterActivation();
 if (activationPending) {
   await checkDeploymentAccountForActivation();
-  await ensureHostMutationReady(() =>
-    callPrivilegedHelper({ verb: "prepare-host-mutation" }, () => {}),
+  await ensureHostMutationReady(
+    () => callPrivilegedHelper({ verb: "prepare-host-mutation" }, () => {}),
+    {
+      async checkVerifier() {
+        const stage = await mkdtemp(join(stagingRoot, ".gh-check-"));
+        try {
+          const env = await githubCliEnvironment(stage);
+          const candidate = await resolveGitHubCli(env).catch(() => null);
+          if (!candidate) return false;
+          await candidate.close();
+          return true;
+        } finally {
+          await rm(stage, { recursive: true, force: true });
+        }
+      },
+    },
   );
 }
 // A controller restart can see a rename that the old process could not sync.
@@ -394,9 +407,10 @@ function appendLog(operation, value) {
 
 async function runLogged(operation, command, args, options = {}) {
   await appendLog(operation, `$ ${command} ${args.join(" ")}\n`);
-  const child = spawn(command, args, {
-    ...options,
-    stdio: ["ignore", "pipe", "pipe"],
+  const { executableFd, ...spawnOptions } = options;
+  const child = spawn(executableFd === undefined ? command : "/proc/self/fd/3", args, {
+    ...spawnOptions,
+    stdio: ["ignore", "pipe", "pipe", ...(executableFd === undefined ? [] : [executableFd])],
   });
   const consume = async (stream) => {
     for await (const chunk of stream) await appendLog(operation, String(chunk));
@@ -831,19 +845,23 @@ async function downloadBundle(operation, release, path) {
     await appendLog(operation, "Verifying the Sigstore release attestation.\n");
     const ghRoot = dirname(path);
     const attestationBundle = await publicAttestationBundle(release, ghRoot);
-    await runLogged(
-      operation,
-      githubCli,
-      releaseAttestationArgs({
-        artifact: path,
-        bundle: attestationBundle,
-        tag: release.tag,
-        commit: release.commit,
-      }),
-      {
-        env: await githubCliEnvironment(ghRoot),
-      },
-    );
+    const env = await githubCliEnvironment(ghRoot);
+    const githubCli = await resolveGitHubCli(env);
+    try {
+      await runLogged(
+        operation,
+        githubCli.path,
+        releaseAttestationArgs({
+          artifact: path,
+          bundle: attestationBundle,
+          tag: release.tag,
+          commit: release.commit,
+        }),
+        { env, cwd: env.HOME, executableFd: githubCli.fd },
+      );
+    } finally {
+      await githubCli.close();
+    }
   }
   await appendLog(operation, `Verified ${release.name}: ${actual}\n`);
 }

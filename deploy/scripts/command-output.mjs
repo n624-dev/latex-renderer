@@ -1,4 +1,15 @@
 import { spawn } from "node:child_process";
+import { resolveGitHubCli } from "./github-cli.mjs";
+
+export async function runGitHubCli(args, options) {
+  const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
+  const gh = await (guarded ? guarded.openGitHubCli(options.env) : resolveGitHubCli(options.env));
+  try {
+    return await capture(gh.path, args, options, gh.fd);
+  } finally {
+    await gh.close();
+  }
+}
 
 /**
  * @param {string} command
@@ -11,21 +22,20 @@ import { spawn } from "node:child_process";
 export async function runCapture(command, args, options = {}) {
   if (!/^\/(?:usr\/)?(?:local\/)?s?bin\/[A-Za-z0-9._-]+$/.test(command) || options.shell)
     throw new Error("Command capture requires an absolute executable path and no shell");
+  return capture(command, args, options);
+}
+
+function capture(command, args, options, executableFd) {
   const { maxOutputBytes = 32 * 1024 * 1024, timeoutMs, onStdout, cwd, env, uid, gid, signal } = options;
-  // Recovery advisory verification must execute the exact checked package.
-  const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
-  const gh = command === "/usr/local/bin/gh" && guarded
-    ? await guarded.openGitHubCli()
-    : undefined;
   let onAbort;
   return new Promise((resolve, reject) => {
-    const child = spawn(gh ? "/proc/self/fd/3" : command, args, {
+    const child = spawn(executableFd === undefined ? command : "/proc/self/fd/3", args, {
       cwd, env, uid, gid, signal,
       shell: false,
       // The command leads its own process group, so a wrapper and the
       // processes it starts can be ended together.
       detached: true,
-      stdio: ["ignore", "pipe", "pipe", ...(gh ? [gh.fd] : [])],
+      stdio: ["ignore", "pipe", "pipe", ...(executableFd === undefined ? [] : [executableFd])],
     });
     const stdout = [];
     const stderr = [];
@@ -122,6 +132,5 @@ export async function runCapture(command, args, options = {}) {
     });
   }).finally(() => {
     signal?.removeEventListener("abort", onAbort);
-    return gh?.close();
   });
 }

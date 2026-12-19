@@ -32,7 +32,6 @@ if [ ! -x /usr/bin/bsdtar ]; then
   echo "libarchive-tools is required; install it before preparing the host" >&2
   exit 69
 fi
-sh "$source_root/deploy/scripts/install-github-cli.sh" 8<&- 9<&-
 id latex-renderer-update >/dev/null 2>&1 || useradd --system --gid latex-renderer \
   --home-dir /var/lib/latex-renderer/update-manager --shell /usr/sbin/nologin \
   latex-renderer-update
@@ -40,13 +39,20 @@ id latex-renderer-update >/dev/null 2>&1 || useradd --system --gid latex-rendere
 # Stage the independent controller before copying files or moving current.
 application_rollback=${LATEX_RENDERER_APPLICATION_ROLLBACK:-}
 case "$application_rollback" in
-  '') /usr/local/bin/node "$source_root/deploy/scripts/install-updater.mjs" ;;
+  '')
+    installer="$source_root/deploy/scripts/install-github-cli.py"
+    /usr/bin/python3 -I -B -S "$installer" 8<&- 9<&-
+    /usr/local/bin/node "$source_root/deploy/scripts/install-updater.mjs"
+    ;;
   1)
     if [ "$source_root" = "$tools_root" ] || [ "${LATEX_RENDERER_PARENT_MUTATION_LOCK:-}" != application-update ]; then
       echo "Application rollback requires the active Updater tools and a locked root helper" >&2
       exit 78
     fi
+    # Publish the verified active slot's tools before using its installer.
     /usr/local/bin/node "$tools_root/deploy/scripts/install-updater.mjs" --application-rollback
+    installer=/usr/local/libexec/install-github-cli.py
+    /usr/bin/python3 -I -B -S "$installer" 8<&- 9<&-
     ;;
   *) echo "LATEX_RENDERER_APPLICATION_ROLLBACK is invalid" >&2; exit 64 ;;
 esac

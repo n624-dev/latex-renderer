@@ -1,3 +1,4 @@
+import { stageUpdaterSource } from "./fixtures/packaged-updater.js";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, writeFile, symlink, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -172,8 +173,10 @@ it("cannot silently skip PDF/SVG reference validation through current", async ()
 });
 
 it("includes the shared entrypoint dependency in the sealed Updater envelope", async () => {
-  const source = resolve("."),
-    envelope = await updaterEnvelope(source, {
+  const source = await mkdtemp(join(tmpdir(), "deployment-entry-"));
+  roots.push(source);
+  await stageUpdaterSource(source);
+  const envelope = await updaterEnvelope(source, {
       version: PLATFORM_VERSION,
       commit: "a".repeat(40),
     });

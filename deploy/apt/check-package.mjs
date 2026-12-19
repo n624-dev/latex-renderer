@@ -4,7 +4,7 @@ import { constants } from "node:fs";
 import { access, mkdtemp, open, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, URL } from "node:url";
 import { parseReleaseVersion } from "../scripts/release-version.mjs";
 
 const [archive, tag] = process.argv.slice(2);
@@ -42,6 +42,15 @@ try {
   const server = join(library, "server/deploy/scripts");
   await access(join(work, "usr/bin/n624-latex"), constants.X_OK);
   await access(runtime, constants.X_OK);
+  const contents = command("dpkg-deb", ["--contents", deb]).split("\n");
+  for (const tool of ["privileged-runtime.py", "install-github-cli.py"]) {
+    const path = `./usr/lib/n624-latex/server/deploy/scripts/${tool}`;
+    if (!contents.some((line) => line.startsWith("-rwxr-xr-x root/root ") && line.endsWith(" " + path)))
+      throw new Error(`Expected root-owned executable ${tool}`);
+    const source = new URL(`../scripts/${tool}`, import.meta.url);
+    if (!(await readFile(join(server, tool))).equals(await readFile(source)))
+      throw new Error(`Unexpected package contents for ${tool}`);
+  }
   // Check the 64-bit little-endian ELF header and e_machine field without
   // executing the bundled binary on a host of the other architecture.
   const node = await open(runtime, "r");

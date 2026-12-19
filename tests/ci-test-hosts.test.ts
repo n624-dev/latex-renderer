@@ -19,6 +19,9 @@ function runContainerRestart(startResult: "timeout" | "success", exitCode = 130)
             boot=2
             ;;
           "exec uname") uname -m ;;
+          "exec /usr/bin/env")
+            [[ "$*" == *"/usr/bin/node /usr/local/lib/stage0-runuser.mjs" ]] || return 1
+            echo "runuser check on boot $boot" >&3 ;;
           "exec findmnt") echo tmpfs ;;
           "exec systemctl")
             if [[ "\${*:4}" == "show --property=InvocationID --value stage0-record.service" ]]; then
@@ -90,6 +93,7 @@ it.skipIf(process.platform !== "linux")(
     const result = runContainerRestart("success");
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).not.toContain("unbounded");
+    expect(result.stdout).toContain("runuser check on boot 2");
     expect(result.stdout).toContain(
       "2026-12-12T00:00:01Z/invocation-1 → 2026-12-12T00:00:02Z/invocation-2",
     );

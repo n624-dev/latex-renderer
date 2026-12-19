@@ -237,8 +237,8 @@ jobs:
       matrix:
         baseline: >-
           ${{ fromJSON(inputs.baseline == 'previous-stable' && '["previous-stable"]' ||
-          inputs.baseline == 'predecessor' && '["predecessor","managed-predecessor"]' ||
-          format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor"{0}]',
+          inputs.baseline == 'predecessor' && '["predecessor","managed-predecessor","policy-predecessor"]' ||
+          format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}]',
           vars.SERVER_UPDATE_PREDECESSOR_TAG != '' && ',"configured-predecessor"' || '')) }}
         architecture: [amd64]
         include: ${{ fromJSON(inputs.baseline == 'all' && '[{"baseline":"native-arm64","architecture":"arm64"}]' || '[]') }}
@@ -327,7 +327,7 @@ jobs:
         run: |
           sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" SOURCE_COMMIT="$SOURCE_COMMIT" RUNNER_TEMP="$RUNNER_TEMP" \
-            CI_COMPACT_MEASURE_IDLE=1 /usr/bin/python3 -B deploy/ci/compact-idle-benchmark.py
+            CI_COMPACT_MEASURE_IDLE=1 /usr/bin/python3 -I -B -S deploy/ci/compact-idle-benchmark.py
       - name: Keep bounded, sanitized measurement evidence
         if: always() && matrix.baseline == 'installed'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

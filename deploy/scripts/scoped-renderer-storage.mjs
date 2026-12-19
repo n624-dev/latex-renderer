@@ -246,7 +246,7 @@ export function readProjectHardLimits(pool, project) {
     const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
     const reader = guarded
       ? ["-I", "-B", "-S", "-c", guarded.source(quotaReader).toString()]
-      : ["-I", quotaReader];
+      : ["-I", "-B", "-S", quotaReader];
     quota = JSON.parse(command("/usr/bin/python3", [
       ...reader, ...(process.getuid() === 0 ? ["read", path] : ["client"]),
     ]));
