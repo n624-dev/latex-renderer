@@ -42,7 +42,7 @@ case "$application_rollback" in
   '')
     installer="$source_root/deploy/scripts/install-github-cli.py"
     /usr/bin/python3 -I -B -S "$installer" 8<&- 9<&-
-    /usr/local/bin/node "$source_root/deploy/scripts/install-updater.mjs"
+    /usr/bin/python3 -I -B -S "$source_root/deploy/scripts/privileged-runtime.py" install-updater "$source_root"
     ;;
   1)
     if [ "$source_root" = "$tools_root" ] || [ "${LATEX_RENDERER_PARENT_MUTATION_LOCK:-}" != application-update ]; then
@@ -50,7 +50,7 @@ case "$application_rollback" in
       exit 78
     fi
     # Publish the verified active slot's tools before using its installer.
-    /usr/local/bin/node "$tools_root/deploy/scripts/install-updater.mjs" --application-rollback
+    /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py rollback-updater
     installer=/usr/local/libexec/install-github-cli.py
     /usr/bin/python3 -I -B -S "$installer" 8<&- 9<&-
     ;;

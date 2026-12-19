@@ -13,6 +13,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { isMainModule } from "./is-main-module.mjs";
 import { collectReleasePublications } from "./release-publication.mjs";
 import { RecoveryStore } from "./update-recovery.mjs";
+import { tryCollectionLock } from "./updater-slot-entry.mjs";
 import { randomUUID } from "node:crypto";
 
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
@@ -265,21 +266,34 @@ export async function collectReleases({
   const nextLedger = { ...ledger, successful, deleting: remove };
   await atomic(statePath, nextLedger, uid);
   await checkpoint("deletion-recorded");
+  let removed = 0;
   for (const entry of [...remove]) {
-    const original = join(releasesRoot, entry.id),
-      trash = join(releasesRoot, entry.trash);
-    if (await optional(original, lstat)) {
-      await rename(original, trash);
-      await sync(releasesRoot);
+    const lock = await tryCollectionLock(join(releasesRoot, entry.id), dirname(releasesRoot), uid);
+    if (!lock) {
+      keep.add(entry.id);
+      nextLedger.deleting = nextLedger.deleting.filter(e => e.id !== entry.id);
+      await atomic(statePath, nextLedger, uid);
+      continue;
     }
-    await checkpoint("trashed");
-    await rm(trash, { recursive: true, force: true });
-    await sync(releasesRoot);
-    await checkpoint("deleted");
-    nextLedger.deleting = nextLedger.deleting.filter((e) => e.id !== entry.id);
-    await atomic(statePath, nextLedger, uid);
+    try {
+      const original = join(releasesRoot, entry.id),
+        trash = join(releasesRoot, entry.trash);
+      if (await optional(original, lstat)) {
+        await rename(original, trash);
+        await sync(releasesRoot);
+      }
+      await checkpoint("trashed");
+      await rm(trash, { recursive: true, force: true });
+      await sync(releasesRoot);
+      await checkpoint("deleted");
+      nextLedger.deleting = nextLedger.deleting.filter((e) => e.id !== entry.id);
+      await atomic(statePath, nextLedger, uid);
+      removed++;
+    } finally {
+      await lock.close();
+    }
   }
-  return { removed: remove.length, retained: [...keep].sort() };
+  return { removed, retained: [...keep].sort() };
 }
 
 async function hostProtectedReleases() {

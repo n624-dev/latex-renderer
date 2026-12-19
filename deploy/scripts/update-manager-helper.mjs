@@ -172,6 +172,7 @@ const bootstrapControlFiles = [
   "deploy/scripts/inherited-mutation-lock.mjs",
   "deploy/scripts/release-publication.mjs",
   "deploy/scripts/release-retention.mjs",
+  "deploy/scripts/updater-slot-entry.mjs",
   "deploy/scripts/release-version.mjs",
 ];
 
@@ -510,7 +511,7 @@ async function publicAttestationBundle(release, rootStage) {
 
 async function assertNoSymlinks(root) {
   const symlinks = (
-    await runCapture("find", [root, "-xdev", "-type", "l", "-print", "-quit"])
+    await runCapture("/usr/bin/find", [root, "-xdev", "-type", "l", "-print", "-quit"])
   ).trim();
   if (symlinks)
     throw new Error(
@@ -667,7 +668,7 @@ async function deploymentIdentity({ required = false } = {}) {
     throw new Error(message);
   const [uid, gid] = await Promise.all(
     ["-u", "-g"].map(async (flag) =>
-      (await runCapture("id", [flag, deployUser])).trim(),
+      (await runCapture("/usr/bin/id", [flag, deployUser])).trim(),
     ),
   ).catch((cause) => {
     throw new Error(message, { cause });
@@ -726,6 +727,13 @@ export async function buildBootstrapRelease(
     runCapture("/usr/bin/systemctl", args, { mutationLockFd: lock.fd });
   try {
     await collectBuildWorkspaces({ run });
+    const [node, corepack] = process.env.LATEX_RENDERER_UPDATER_SLOT
+      ? [process.execPath, process.env.LATEX_RENDERER_COREPACK]
+      : (await runCapture("/usr/bin/python3", [
+          "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "deployment-tools",
+        ])).trim().split(":");
+    if (!node.startsWith("/") || !corepack?.startsWith("/"))
+      throw new Error("Expected validated build tools");
     await runLogged(
       "/usr/bin/systemd-run",
       [
@@ -748,8 +756,9 @@ export async function buildBootstrapRelease(
         "--property=NoNewPrivileges=yes",
         "--property=KillMode=control-group",
         "--property=RuntimeMaxSec=90min",
+        `--setenv=LATEX_RENDERER_COREPACK=${corepack}`,
         ...credentials,
-        "/usr/local/bin/node",
+        node,
         join(input, "release-build-worker.mjs"),
         archive,
         version,
@@ -793,8 +802,8 @@ async function sealControlTree(root, groupId, runCommand = runLogged) {
   const group = String(groupId);
   if (!/^(?:0|[1-9]\d*)$/.test(group))
     throw new Error("Control tree group identity is invalid");
-  await runCommand("chown", ["-hR", `0:${group}`, root]);
-  await runCommand("chmod", ["-R", "u=rwX,g=rX,o=", root]);
+  await runCommand("/usr/bin/chown", ["-hR", `0:${group}`, root]);
+  await runCommand("/usr/bin/chmod", ["-R", "u=rwX,g=rX,o=", root]);
   await assertSealedControlTree(root);
 }
 
@@ -806,8 +815,8 @@ async function prepareDeploymentTrees(rootStage, assembly) {
   // controller-owned build tree or making the control tree writable.
   const deploymentBuild = join(rootStage, "deployment-build");
   await mkdir(deploymentBuild, { mode: 0o700 });
-  await runLogged("rsync", ["-a", `${assembly}/`, `${deploymentBuild}/`]);
-  await runLogged("chown", [
+  await runLogged("/usr/bin/rsync", ["-a", `${assembly}/`, `${deploymentBuild}/`]);
+  await runLogged("/usr/bin/chown", [
     "-hR",
     `${identity.uid}:${identity.gid}`,
     deploymentBuild,
@@ -815,7 +824,7 @@ async function prepareDeploymentTrees(rootStage, assembly) {
   await chmod(deploymentBuild, 0o700);
 
   await sealControlTree(assembly, identity.gid);
-  await runLogged("chown", [`0:${identity.gid}`, rootStage]);
+  await runLogged("/usr/bin/chown", [`0:${identity.gid}`, rootStage]);
   await chmod(rootStage, 0o710);
   return { ...identity, deploymentBuild };
 }
@@ -856,7 +865,7 @@ async function deployFromAssembly(
       () => {
         prepareLegacy();
         return runLogged(
-          "sh",
+          "/bin/sh",
           [
             join(assembly, "deploy/scripts/deploy-production-release.sh"),
             releaseId,
@@ -1030,7 +1039,7 @@ export async function deploySealedAssembly(
       );
       await initializePublishedHostImagePolicy(identity.gid);
     } else
-      await runLogged("systemctl", [
+      await runLogged("/usr/bin/systemctl", [
         "restart",
         "latex-renderer-backup.service",
       ]);
@@ -1076,7 +1085,7 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
       "Bootstrap helper must be run from the exact requested release source",
     );
   const unitUser = (
-    await runCapture("systemctl", [
+    await runCapture("/usr/bin/systemctl", [
       "show",
       "latex-renderer-update-manager.service",
       "--property=User",
@@ -1147,12 +1156,12 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
       throw new Error(
         "Installed release changed while bootstrap was preparing",
       );
-    await runLogged("systemctl", [
+    await runLogged("/usr/bin/systemctl", [
       "stop",
       "latex-renderer-update-manager.service",
     ]);
     managerStopped = true;
-    await runLogged("systemctl", ["restart", "latex-renderer-backup.service"]);
+    await runLogged("/usr/bin/systemctl", ["restart", "latex-renderer-backup.service"]);
     await deployFromAssembly(assembly, deployment, releaseId, {
       ownsParentMutationLock: true,
     });
@@ -1162,7 +1171,7 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
         "Bootstrap deployment completed without activating the requested release",
       );
     const activeUnitUser = (
-      await runCapture("systemctl", [
+      await runCapture("/usr/bin/systemctl", [
         "show",
         "latex-renderer-update-manager.service",
         "--property=User",
@@ -1176,7 +1185,7 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
   } finally {
     if (managerStopped && !deploymentSucceeded) {
       try {
-        await runLogged("systemctl", [
+        await runLogged("/usr/bin/systemctl", [
           "start",
           "latex-renderer-update-manager.service",
         ]);
@@ -1209,7 +1218,7 @@ async function rollback(request) {
   try {
     const verified = join(rootStage, "verified");
     await mkdir(verified, { mode: 0o700 });
-    await runLogged("rsync", [
+    await runLogged("/usr/bin/rsync", [
       "-a",
       "--exclude=.git",
       `${target}/`,
@@ -1234,7 +1243,7 @@ async function rollback(request) {
     await recordTrustedBuild(assembly, proof, { replace: true });
     await sealControlTree(assembly, 0);
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
-    await runLogged("systemctl", ["restart", "latex-renderer-backup.service"]);
+    await runLogged("/usr/bin/systemctl", ["restart", "latex-renderer-backup.service"]);
     await deployFromAssembly(assembly, deployment, releaseId, {
       applicationRollback: true,
     });
@@ -1250,12 +1259,12 @@ async function rollback(request) {
 }
 
 async function scheduleManagerRestart() {
-  await runLogged("systemd-run", [
+  await runLogged("/usr/bin/systemd-run", [
     "--quiet",
     "--collect",
     "--on-active=3s",
     `--unit=latex-renderer-update-manager-restart-${Date.now()}`,
-    "/bin/systemctl",
+    "/usr/bin/systemctl",
     "restart",
     "latex-renderer-update-manager.service",
   ]);

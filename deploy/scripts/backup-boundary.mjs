@@ -131,7 +131,7 @@ export async function validateBackupArchive(path, manifest) {
   // GNU tar escapes control characters in names. Parse each verbose line once
   // and match its member type, exact path and size against the backup boundary.
   const listing = spawn(
-    "tar",
+    "/usr/bin/tar",
     ["-tvf", path, "--numeric-owner", "--full-time", "--quoting-style=escape"],
     {
       stdio: ["ignore", "pipe", "pipe"],

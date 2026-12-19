@@ -304,9 +304,12 @@ describe("production hardening", () => {
     expect(deploy).toContain(
       'sync_pnpm_bin="$build_root/.deployment-tooling/bin"',
     );
-    expect(deploy).toContain('PNPM_HOME="$sync_pnpm_bin" PATH="$sync_path"');
+    const guard = read("deploy/scripts/privileged-runtime.py");
+    expect(guard).toContain('"/usr/sbin/runuser", "-u", user, "--", "/usr/bin/env"');
+    expect(guard).toContain('run(node, corepack, "prepare", manager, "--activate")');
     expect(deploy).toContain('if [ ! -x "$sync_pnpm_bin/pnpm" ]');
-    expect(deploy).toContain('"$build_root" "$sync_pnpm_bin/pnpm" "$@"');
+    expect(deploy).toContain('deployment-run "$sync_user" "$build_root" "$source_root" "$@"');
+    expect(guard).toContain('run("/bin/sh", source + "/deploy/scripts/deployment-pnpm.sh"');
     expect(deploy).toContain("run_deployment_pnpm install --frozen-lockfile");
     expect(deploy.indexOf("run_deployment_pnpm install")).toBeLessThan(
       deploy.indexOf(

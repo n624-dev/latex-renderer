@@ -227,24 +227,16 @@ async function main() {
     stopController: () => stopUpdaterForActivation(systemctl),
     recover: () =>
       execute(
-        "/usr/local/bin/node",
-        [
-          "--max-old-space-size=64",
-          join(bootstrapRoot, "updater-bootstrap.mjs"),
-          "recover",
-        ],
+        "/usr/bin/python3",
+        ["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-recover"],
         { timeout: 120_000 },
       ),
     startController: () =>
       systemctl("start", "latex-renderer-update-manager.service"),
     activate: () =>
       execute(
-        "/usr/local/bin/node",
-        [
-          "--max-old-space-size=64",
-          join(bootstrapRoot, "updater-bootstrap.mjs"),
-          "activate",
-        ],
+        "/usr/bin/python3",
+        ["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-activate"],
         { timeout: 240_000 },
       ),
   });

@@ -13,7 +13,7 @@ if [ "${1-}" = server ]; then
     if [ "$*" = 'recovery status' ]; then
       exec /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
         NODE_USE_SYSTEM_CA=1 \
-        /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+        /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py recovery-point status
     fi
     echo 'This application release uses the legacy server setup guide.' >&2
     exit 69

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { lstat, readdir, readlink, realpath, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { tryCollectionLock } from "./updater-slot-entry.mjs";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -222,7 +223,7 @@ async function checkService(unit) {
     );
 }
 
-async function cleanGenerations(keep) {
+export async function cleanGenerations(keep, root = "/opt/latex-renderer/host-runtime", uid = 0) {
   const device = (await lstat(root)).dev;
   for (const name of await readdir(root)) {
     if (keep.includes(name)) continue;
@@ -235,12 +236,18 @@ async function cleanGenerations(keep) {
     const info = await lstat(path);
     if (
       !info.isDirectory() ||
-      info.uid !== 0 ||
+      info.uid !== uid ||
       info.dev !== device ||
       info.mode & 0o022
     )
       throw new Error("Unexpected entry in the managed runtime directory");
-    await rm(path, { recursive: true });
+    const lock = await tryCollectionLock(path, dirname(root), uid);
+    if (!lock) continue;
+    try {
+      await rm(path, { recursive: true });
+    } finally {
+      await lock.close();
+    }
   }
 }
 

@@ -12,6 +12,23 @@
   "deploy/scripts/application-database-file.mjs": [
     ["execFileSync", "\"/usr/bin/id\"", "[option, \"latex-renderer\"]"]
   ],
+  "deploy/scripts/backup-boundary.mjs": [
+    ["spawn", "\"/usr/bin/tar\"", "[\"-tvf\", path, \"--numeric-owner\", \"--full-time\", \"--quoting-style=escape\"]"]
+  ],
+  "deploy/scripts/backup-control.mjs": [
+    ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
+    ["execFileSync", "\"/proc/self/exe\"", "[ join(process.cwd(), \"deploy/scripts/restore-test.mjs\"), `/proc/${process.pid}/fd/${handle.fd}`, ]"]
+  ],
+  "deploy/scripts/backup-retention.mjs": [
+    ["execFileSync", "\"/usr/bin/getent\"", "[\"group\", \"latex-renderer-backup\"]"],
+    ["spawnSync", "\"/usr/bin/flock\"", "[...args, \"3\"]"]
+  ],
+  "deploy/scripts/backup-staging.mjs": [
+    ["spawnSync", "\"/usr/bin/flock\"", "[ \"--conflict-exit-code\", \"75\", ...(wait ? [\"--timeout\", \"30\"] : [\"--nonblock\"]), \"3\", ]"]
+  ],
+  "deploy/scripts/backup.mjs": [
+    ["spawn", "command", "args"]
+  ],
   "deploy/scripts/command-output.mjs": [
     ["spawn", "executableFd === undefined ? command : \"/proc/self/fd/3\"", "args"]
   ],
@@ -31,6 +48,12 @@
     ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", \"latex-renderer-update\"]"],
     ["execve", "python", "[ python, \"-I\", \"-B\", \"-S\", join(hostToolDirectory, \"privileged-runtime.py\"), \"host-boot\", action, ]"]
   ],
+  "deploy/scripts/host-mutation-policy.mjs": [
+    ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
+    ["execFileSync", "\"/usr/bin/getent\"", "[\"passwd\", updater]"],
+    ["execFileSync", "\"/usr/sbin/useradd\"", "[ \"--system\", \"--gid\", \"latex-renderer\", \"--home-dir\", \"/var/lib/latex-renderer/update-manager\", \"--shell\", \"/usr/sbin/nologin\", updater, ]"],
+    ["execFileSync", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/install-github-cli.py\", ]"]
+  ],
   "deploy/scripts/host-runtime-generation.mjs": [
     ["spawnSync", "node", "args"]
   ],
@@ -40,16 +63,29 @@
   "deploy/scripts/http-services.mjs": [
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
     ["execFile", "\"/usr/bin/systemctl\"", "snapshotQuery"],
+    ["execFileSync", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"updater-check\", ]"],
     ["execFileSync", "\"/usr/local/bin/node\"", "args"],
     ["execFileSync", "\"/usr/bin/journalctl\"", "args"]
   ],
   "deploy/scripts/image-manager.mjs": [
     ["spawn", "command", "command === \"/bin/sh\" ? shellArgs(args) : args"]
   ],
+  "deploy/scripts/install-updater.mjs": [
+    ["execFileSync", "\"/proc/self/exe\"", "[\"--check\", join(source, \"deploy/scripts/updater-slot-entry.mjs\")]"],
+    ["execFileSync", "\"/proc/self/exe\"", "[\"--check\", path]"],
+    ["execFileSync", "\"/proc/self/exe\"", "[\"--check\", join(bootstrap, script)]"]
+  ],
+  "deploy/scripts/legacy-mutation-holder.mjs": [
+    ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", \"latex-renderer-update\"]"]
+  ],
   "deploy/scripts/mutation-lock.mjs": [
     ["execFileSync", "\"/usr/bin/getent\"", "[\"group\", \"latex-renderer\"]"],
     ["spawn", "\"/usr/bin/flock\"", "[ \"--exclusive\", \"--nonblock\", \"--no-fork\", \"--conflict-exit-code\", \"75\", lockPath, \"/bin/sh\", \"-c\", `printf '${READY}'; exec /usr/bin/cat >/dev/null`, ]"],
     ["spawn", "\"/usr/bin/flock\"", "[ shared ? \"--shared\" : \"--exclusive\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\", ]"]
+  ],
+  "deploy/scripts/n624-latex-server.mjs": [
+    ["execFileSync", "executable", "args"],
+    ["spawn", "process.execPath", "[ \"--input-type=module\", \"-e\", `import { writeFileSync } from \"node:fs\"; const [moduleUrl, version, stage] = process.argv.slice(1); const { downloadPublishedRelease } = await import(moduleUrl); const release = await downloadPublishedRelease(version, stage); writeFileSync(3, JSON.stringify(release));`, \"--\", new URL(\"./published-release.mjs\", import.meta.url).href, version, stage, ]"]
   ],
   "deploy/scripts/on-demand-engine.mjs": [
     ["spawn", "\"/usr/bin/flock\"", "[ exclusive ? \"--exclusive\" : \"--shared\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\", ]"],
@@ -61,8 +97,42 @@
     ["execFileSync", "command", "args"],
     ["execFileSync", "\"/usr/bin/flock\"", "[\"--exclusive\", \"--timeout\", \"10\", \"3\"]"]
   ],
+  "deploy/scripts/published-release.mjs": [
+    ["execFileSync", "gh", "releaseAttestationArgs({ artifact, tag, commit: object.sha, bundle })"],
+    ["execFileSync", "\"/usr/bin/tar\"", "[\"-xzf\", artifact, \"--no-same-owner\", \"--no-same-permissions\", \"-C\", stage]"]
+  ],
   "deploy/scripts/refresh-host-runtime.mjs": [
     ["execFileSync", "executable", "args"]
+  ],
+  "deploy/scripts/release-archive.mjs": [
+    ["spawn", "command", "args"]
+  ],
+  "deploy/scripts/release-assembly.mjs": [
+    ["runCommand", "\"/usr/bin/rsync\"", "[ ...privateCopy, `${verifiedSource}/`, `${assembly}/`, ]"],
+    ["runCommand", "\"/usr/bin/rsync\"", "[ ...privateCopy, \"--ignore-existing\", \"--prune-empty-dirs\", \"--include=/node_modules/***\", \"--include=/client-dist/***\", \"--include=/apps/\", \"--include=/apps/*/\", \"--include=/apps/*/dist/***\", \"--include=/apps/*/node_modules/***\", \"--include=/packages/\", \"--include=/packages/*/\", \"--include=/packages/*/dist/***\", \"--include=/packages/*/node_modules/***\", \"--exclude=*\", `${buildSource}/`, `${assembly}/`, ]"]
+  ],
+  "deploy/scripts/release-build-worker.mjs": [
+    ["execFileSync", "command", "args"],
+    ["run", "\"/usr/bin/bsdtar\"", "[\"-xf\", archive, \"--no-same-owner\", \"-C\", extracted]"],
+    ["run", "\"/usr/bin/rsync\"", "[\"-a\", \"--chmod=D700\", `${source}/`, `${buildSource}/`]"],
+    ["run", "process.execPath", "[corepack, \"enable\", \"--install-directory\", pnpmBin, \"pnpm\"]"],
+    ["execFileSync", "join(pnpmBin, \"pnpm\")", "[\"--version\"]"],
+    ["run", "process.execPath", "[ corepack, packageManager, \"--dir\", cwd, command, ...(command === \"install\" ? [\"--frozen-lockfile\", \"--store-dir\", env.PNPM_CONFIG_STORE_DIR] : []), ]"],
+    ["run", "process.execPath", "[join(cwd, \"apps/public-web/build.mjs\")]"]
+  ],
+  "deploy/scripts/release-mcpb-signing.mjs": [
+    ["execFileSync", "\"/usr/bin/openssl\"", "args"],
+    ["openssl", "[ \"cms\", \"-sign\", \"-binary\", \"-md\", \"sha256\", \"-nosmimecap\", \"-in\", zip, \"-signer\", certificate, \"-inkey\", key, \"-passin\", \"pass:\", \"-outform\", \"DER\", \"-out\", der, ]"],
+    ["openssl", "[ \"cms\", \"-verify\", \"-binary\", \"-inform\", \"DER\", \"-in\", der, \"-content\", zip, \"-noverify\", \"-nointern\", \"-certfile\", certificate, \"-signer\", verifiedCertificate, ]"]
+  ],
+  "deploy/scripts/release-publication.mjs": [
+    ["execFileSync", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"check-release\", name, ]"]
+  ],
+  "deploy/scripts/restore-test.mjs": [
+    ["run", "\"/usr/bin/age\"", "[\"-d\", \"-i\", identity, \"-o\", tarPath, archive]"],
+    ["run", "\"/usr/bin/tar\"", "[\"-xOf\", tarPath, \"--occurrence=1\", \"manifest.json\"]"],
+    ["run", "\"/usr/bin/tar\"", "[ \"-C\", work, \"--no-same-owner\", \"--no-same-permissions\", \"-xf\", tarPath, ]"],
+    ["spawn", "command", "args"]
   ],
   "deploy/scripts/runtime-image-identity.mjs": [
     ["execFileSync", "\"docker\"", "[\"image\", \"inspect\", baseRef, \"--format\", \"{{.Id}}\"]"],
@@ -88,6 +158,76 @@
   ],
   "deploy/scripts/setup-runtime-recovery.mjs": [
     ["execFileSync", "command", "args"]
+  ],
+  "deploy/scripts/update-manager-helper.mjs": [
+    ["spawn", "command", "args"],
+    ["spawn", "executable", "args"],
+    ["runCapture", "\"/usr/bin/find\"", "[root, \"-xdev\", \"-type\", \"l\", \"-print\", \"-quit\"]"],
+    ["runLogged", "githubCli.path", "releaseAttestationArgs({ artifact: trustedBundle, bundle: attestationBundle, tag: release.tag, commit: release.commit, })"],
+    ["runLogged", "extraction.command", "extraction.args"],
+    ["runCapture", "\"/usr/bin/id\"", "[flag, deployUser]"],
+    ["runLogged", "command", "args"],
+    ["runCapture", "\"/usr/bin/systemctl\"", "args"],
+    ["runCapture", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"deployment-tools\", ]"],
+    ["runLogged", "\"/usr/bin/systemd-run\"", "[ \"--quiet\", \"--wait\", \"--pipe\", \"--collect\", \"--service-type=exec\", `--unit=${unit}`, \"--property=DynamicUser=yes\", `--property=StateDirectory=${unit}`, \"--property=StateDirectoryMode=0700\", `--property=ExecPaths=${privateState}`, \"--property=ProtectSystem=strict\", \"--property=ProtectHome=yes\", \"--property=PrivateTmp=yes\", \"--property=PrivateDevices=yes\", \"--property=NoNewPrivileges=yes\", \"--property=KillMode=control-group\", \"--property=RuntimeMaxSec=90min\", `--setenv=LATEX_RENDERER_COREPACK=${corepack}`, ...credentials, node, join(input, \"release-build-worker.mjs\"), archive, version, archiveSha256, ]"],
+    ["runCommand", "\"/usr/bin/chown\"", "[\"-hR\", `0:${group}`, root]"],
+    ["runCommand", "\"/usr/bin/chmod\"", "[\"-R\", \"u=rwX,g=rX,o=\", root]"],
+    ["runLogged", "\"/usr/bin/rsync\"", "[\"-a\", `${assembly}/`, `${deploymentBuild}/`]"],
+    ["runLogged", "\"/usr/bin/chown\"", "[ \"-hR\", `${identity.uid}:${identity.gid}`, deploymentBuild, ]"],
+    ["runLogged", "\"/usr/bin/chown\"", "[`0:${identity.gid}`, rootStage]"],
+    ["runLogged", "\"/bin/sh\"", "[ join(assembly, \"deploy/scripts/deploy-production-release.sh\"), releaseId, ]"],
+    ["runLogged", "\"/usr/bin/systemctl\"", "[ \"restart\", \"latex-renderer-backup.service\", ]"],
+    ["runCapture", "\"/usr/bin/systemctl\"", "[ \"show\", \"latex-renderer-update-manager.service\", \"--property=User\", \"--value\", ]"],
+    ["runLogged", "\"/usr/bin/systemctl\"", "[ \"stop\", \"latex-renderer-update-manager.service\", ]"],
+    ["runLogged", "\"/usr/bin/systemctl\"", "[\"restart\", \"latex-renderer-backup.service\"]"],
+    ["runCapture", "\"/usr/bin/systemctl\"", "[ \"show\", \"latex-renderer-update-manager.service\", \"--property=User\", \"--value\", ]"],
+    ["runLogged", "\"/usr/bin/systemctl\"", "[ \"start\", \"latex-renderer-update-manager.service\", ]"],
+    ["runLogged", "\"/usr/bin/rsync\"", "[ \"-a\", \"--exclude=.git\", `${target}/`, `${verified}/`, ]"],
+    ["runLogged", "command", "args"],
+    ["runLogged", "\"/usr/bin/systemctl\"", "[\"restart\", \"latex-renderer-backup.service\"]"],
+    ["runLogged", "\"/usr/bin/systemd-run\"", "[ \"--quiet\", \"--collect\", \"--on-active=3s\", `--unit=latex-renderer-update-manager-restart-${Date.now()}`, \"/usr/bin/systemctl\", \"restart\", \"latex-renderer-update-manager.service\", ]"]
+  ],
+  "deploy/scripts/update-manager.mjs": [
+    ["spawn", "command", "args"],
+    ["runCapture", "\"/usr/bin/id\"", "[\"-u\", user]"],
+    ["spawn", "executableFd === undefined ? command : \"/proc/self/fd/3\"", "args"],
+    ["spawn", "\"/usr/bin/sudo\"", "[\"-n\", \"--\", privilegedHelper]"],
+    ["runLogged", "operation", "githubCli.path", "releaseAttestationArgs({ artifact: path, bundle: attestationBundle, tag: release.tag, commit: release.commit, })"],
+    ["runLogged", "operation", "extraction.command", "extraction.args"],
+    ["runCapture", "\"/usr/bin/find\"", "[verifiedSource, \"-type\", \"l\", \"-print\"]"]
+  ],
+  "deploy/scripts/update-recovery-entry.mjs": [
+    ["execve", "python", "[python, \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"recovery-point\", ...args]"]
+  ],
+  "deploy/scripts/update-recovery-host.mjs": [
+    ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
+    ["execFileSync", "\"start\"", "unit"],
+    ["execFileSync", "\"stop\"", "unit"],
+    ["execFileSync", "\"stop\"", "unit"],
+    ["execFileSync", "\"/usr/sbin/runuser\"", "[\"-u\", \"latex-renderer\", \"--\", process.execPath, script]"]
+  ],
+  "deploy/scripts/update-recovery.mjs": [
+    ["spawn", "command", "args"]
+  ],
+  "deploy/scripts/updater-activation.mjs": [
+    ["run", "\"stop\"", "\"latex-renderer-update-manager.socket\""],
+    ["run", "\"stop\"", "\"latex-renderer-update-manager.service\""],
+    ["execute", "\"/usr/bin/systemctl\"", "args"],
+    ["execute", "\"/usr/bin/python3\"", "[\"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"updater-recover\"]"],
+    ["execute", "\"/usr/bin/python3\"", "[\"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"updater-activate\"]"],
+    ["execFile", "reference", "execFile"]
+  ],
+  "deploy/scripts/updater-bootstrap.mjs": [
+    ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
+    ["execFileSync", "\"/usr/sbin/runuser\"", "[ \"-u\", \"latex-renderer-update\", \"--\", \"/usr/local/bin/node\", \"-e\", stateProgram, mode, ]"],
+    ["execFileSync", "\"/usr/bin/systemctl\"", "[ \"show\", \"latex-renderer-update-manager.service\", \"--property=MainPID\", \"--value\", ]"]
+  ],
+  "deploy/scripts/updater-host-settings.mjs": [
+    ["execFileSync", "\"/usr/bin/busctl\"", "[ \"--system\", \"--json=short\", \"get-property\", \"org.freedesktop.systemd1\", \"/org/freedesktop/systemd1/unit/latex_2drenderer_2dupdate_2dmanager_2eservice\", \"org.freedesktop.systemd1.Service\", name, ]"]
+  ],
+  "deploy/scripts/updater-slot-entry.mjs": [
+    ["spawnSync", "\"/usr/bin/flock\"", "[\"--exclusive\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\"]"],
+    ["execFileSync", "reference", "execFileSync"]
   ],
   "deploy/scripts/updater-transport.mjs": [
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],

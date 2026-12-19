@@ -22,6 +22,10 @@ function runContainerRestart(startResult: "timeout" | "success", exitCode = 130)
           "exec /usr/bin/env")
             [[ "$*" == *"/usr/bin/node /usr/local/lib/stage0-runuser.mjs" ]] || return 1
             echo "runuser check on boot $boot" >&3 ;;
+          "exec /usr/bin/python3")
+            if [[ "$*" == *"stage0-host-state.py"* ]]; then return 0; fi
+            [[ "$*" == *"-I -B -S /usr/local/lib/stage0-transient.py" ]] || return 1
+            echo "manifest check on boot $boot" >&3 ;;
           "exec findmnt") echo tmpfs ;;
           "exec systemctl")
             if [[ "\${*:4}" == "show --property=InvocationID --value stage0-record.service" ]]; then
@@ -94,6 +98,7 @@ it.skipIf(process.platform !== "linux")(
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).not.toContain("unbounded");
     expect(result.stdout).toContain("runuser check on boot 2");
+    expect(result.stdout).toContain("manifest check on boot 2");
     expect(result.stdout).toContain(
       "2026-12-12T00:00:01Z/invocation-1 → 2026-12-12T00:00:02Z/invocation-2",
     );

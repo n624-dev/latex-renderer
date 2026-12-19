@@ -1170,7 +1170,7 @@ it("reclaims an abandoned ZIP workspace before snapshotting an update and restor
     expect(f.options.create).not.toHaveBeenCalled();
     expect(command).toBe("/usr/sbin/runuser");
     expect(args).toEqual([
-      "-u", "latex-renderer", "--", "/usr/local/bin/node",
+      "-u", "latex-renderer", "--", process.execPath,
       join(releasePath, "deploy/scripts/reclaim-zip-intake.mjs"),
     ]);
     expect(options.env).toEqual({ STORAGE_ROOT: f.storage });

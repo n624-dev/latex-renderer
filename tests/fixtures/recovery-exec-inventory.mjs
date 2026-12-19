@@ -92,9 +92,13 @@ function inventory(path) {
   walk(file, (node) => {
     recordBindings(node);
     if (!ts.isCallExpression(node)) return;
-    const api = binding(node.expression);
-    if (!launches.has(api) && api !== "execve") return;
-    const shape = node.arguments.slice(0, ["exec", "execSync"].includes(api) ? 1 : 2)
+    const name = node.expression.getText();
+    const wrapper = /\/(?:update-manager(?:-helper)?|updater-activation|release-assembly|release-build-worker|release-mcpb-signing|restore-test)\.mjs$/.test(path)
+      && /^(?:runCapture|runLogged|runBuild|runCommand|execute|run|openssl)$/.test(name);
+    const api = wrapper ? name : binding(node.expression);
+    if (!wrapper && !launches.has(api) && api !== "execve") return;
+    const count = api === "runLogged" && path.endsWith("/update-manager.mjs") ? 3 : 2;
+    const shape = node.arguments.slice(0, ["exec", "execSync"].includes(api) ? 1 : count)
       .map((arg) => printer.printNode(ts.EmitHint.Expression, arg, file).replace(/\s*\n\s*/g, " "));
     sites.push([api, ...shape]);
   });

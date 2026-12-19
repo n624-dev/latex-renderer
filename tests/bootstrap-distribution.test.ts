@@ -113,6 +113,12 @@ function build(root: string, requiresSigner = false) {
         ? join(service, base === "/var/lib/private" ? "private" : "public")
         : join(base, ...rest),
     helperRoot: process.cwd(),
+    process: { env: {} },
+    runCapture: (command: string, args: string[]) => {
+      expect(command).toBe("/usr/bin/python3");
+      expect(args).toEqual(["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "deployment-tools"]);
+      return Promise.resolve("/host/bin/node:/host/corepack/dist/entry.cjs");
+    },
     privilegedStagingRoot: join(root, "stage"),
     acquireInheritedMutationLockForPath: () => {
       lockHeld = true;
@@ -133,6 +139,8 @@ function build(root: string, requiresSigner = false) {
     runLogged: async (command: string, args: string[]) => {
       if (command === "/usr/bin/systemd-run") {
         expect(args).toContain("--wait");
+        expect(args).toContain("--setenv=LATEX_RENDERER_COREPACK=/host/corepack/dist/entry.cjs");
+        expect(args.at(-5)).toBe("/host/bin/node");
         expect(args).toContain("--property=DynamicUser=yes");
         expect(args).toContain("--property=StateDirectoryMode=0700");
         // Only the unit's own private state directory may run package binaries.

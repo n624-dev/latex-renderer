@@ -132,9 +132,9 @@ function fixture({
     return after.releaseId;
   });
   const runLogged = vi.fn((command: string) => {
-    if (command === "rsync" && fails("staging-copy"))
+    if (command === "/usr/bin/rsync" && fails("staging-copy"))
       throw Object.assign(new Error("ENOSPC copying deployment tree"), { code: "ENOSPC" });
-    if (command === "systemctl")
+    if (command === "/usr/bin/systemctl")
       failIf("backup-restart", "Backup service did not restart");
   });
   const rollback = vi.fn(() => {
@@ -344,7 +344,7 @@ it("reports a failed staging copy before deployment without recovery guidance", 
   await expect(result).rejects.toMatchObject({ code: "UPDATE_PREPARATION_FAILED" });
   await expect(result).rejects.toThrow(/Application update preparation failed: .*ENOSPC copying deployment tree/);
   await expect(result).rejects.not.toThrow("Use the full recovery procedure");
-  expect(f.runLogged.mock.calls.map(([command]) => command)).toEqual(["rsync"]);
+  expect(f.runLogged.mock.calls.map(([command]) => command)).toEqual(["/usr/bin/rsync"]);
   expect(f.deployFromAssembly).not.toHaveBeenCalled();
   expect(f.rollback).not.toHaveBeenCalled();
 });
@@ -410,7 +410,7 @@ it.each(preparationFailures)(
     expect(f.readRequest).toHaveBeenCalledTimes(1);
     expect(f.rollback).not.toHaveBeenCalled();
     expect(f.deployFromAssembly).not.toHaveBeenCalled();
-    expect(f.runLogged).not.toHaveBeenCalledWith("systemctl", expect.anything());
+    expect(f.runLogged).not.toHaveBeenCalledWith("/usr/bin/systemctl", expect.anything());
     expect(f.managerState.update).not.toHaveBeenCalled();
     expect(f.installed()).toEqual(f.before);
   },

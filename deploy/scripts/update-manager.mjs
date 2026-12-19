@@ -932,7 +932,7 @@ async function prepareRelease(operation, release) {
     );
     releaseBuildPolicy(manifest);
     const symlinks = (
-      await runCapture("find", [verifiedSource, "-type", "l", "-print"])
+      await runCapture("/usr/bin/find", [verifiedSource, "-type", "l", "-print"])
     ).trim();
     if (symlinks)
       throw new Error("Release source bundle must not contain symbolic links");

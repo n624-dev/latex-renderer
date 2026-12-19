@@ -92,15 +92,10 @@ class RuntimeFixture(FilesystemTest):
         return self.enterContext(patch.object(self.host, "execve"))
 
     def run_snapshot(self, argv, env, *, before=None):
-        passed = ()
-        if "LATEX_RENDERER_MANIFEST_0" in env:
-            self.assertFalse(any(call.args[1] for call in self.host.set_inheritable.call_args_list))
-        else:
-            fd, inheritable = self.host.set_inheritable.call_args.args
-            self.assertTrue(inheritable)
-            self.assertTrue(fcntl.fcntl(fd, fcntl.F_GET_SEALS) & fcntl.F_SEAL_WRITE)
-            os.lseek(fd, 0, os.SEEK_SET)
-            passed = (fd,)
+        passed = tuple(int(fd) for fd in env.get("LATEX_RENDERER_GENERATION_FDS", "").split(",") if fd)
+        self.assertEqual({call.args[0] for call in self.host.set_inheritable.call_args_list[-len(passed):] if call.args[1]},
+                         set(passed))
+        env = dict(env, TMPDIR=str(self.root))
         node = getattr(self, "selected", os.environ["FIXTURE_NODE"])
         flags = ["--import=" + before.as_uri()] if before else []
         return subprocess.run([node, *flags, *argv[1:]], env=env, pass_fds=passed,
@@ -109,7 +104,7 @@ class RuntimeFixture(FilesystemTest):
     def compatible_release(self, release):
         scripts = release / "deploy/scripts"
         for name in ("host-mutation-boot", "mutation-lock", "configure-authentication", "server-setup-initial-host",
-                     "server-setup-recovery", "image-manager-recovery", "host-runtime-generation", "refresh-host-runtime"):
+                     "server-setup-recovery", "image-manager-recovery", "host-runtime-generation", "refresh-host-runtime", "updater-slot-entry"):
             self.write(scripts / (name + ".mjs"), (SCRIPTS / (name + ".mjs")).read_text())
         self.write(release / ".latex-renderer-release.json", '{"version":"1.7.8"}')
 
@@ -118,11 +113,29 @@ class RuntimeFixture(FilesystemTest):
         (self.root / "host-runtime/active").symlink_to(active.parent.parent.name)
         bootstrap = self.root / "updater/bootstrap-v1"
         self.bootstrap_files()
-        controller = self.write("libexec/latex-renderer-updater-controller.mjs")
+        controller = self.write("libexec/latex-renderer-updater-slot-entry.mjs",
+                                (SCRIPTS / "updater-slot-entry.mjs").read_text())
+        self.slot_fixture()
         self.write("libexec/latex-renderer-updater-transport.mjs")
         self.enterContext(patch.dict(os.environ, UPDATE_DEPLOY_USER="deploy",
                                      UPDATE_MANAGER_TOKEN_FILE=self.token))
         return active, bootstrap, controller
+
+    def slot_fixture(self, contents="export {};", *, socket_capable=True):
+        files = {"deploy/scripts/" + name + ".mjs": contents for name in ("update-manager", "update-manager-helper")}
+        if socket_capable:
+            files["deploy/scripts/updater-socket-v1.mjs"] = "export const updaterSocketProtocol = 1;"
+        raw = json.dumps({"schemaVersion": 1, "requiredNodeMajor": 24, "version": "1.7.8", "commit": "a"*40,
+                          "files": {name: {"bytes": len(body), "sha256": hashlib.sha256(body.encode()).hexdigest()}
+                                    for name, body in files.items()}})
+        slot = hashlib.sha256(raw.encode()).hexdigest()
+        self.write("updater/state.json", json.dumps({"schemaVersion": 1, "current": slot, "candidate": None,
+                                                   "pending": None, "previous": None}))
+        base = self.root / "updater/slots" / slot
+        self.write(base / "envelope.json", raw)
+        for name, body in files.items():
+            self.write(base / name, body)
+        return base
 
     token = "/run/credentials/latex-renderer-update-manager.service/update-manager-token"
 
@@ -134,6 +147,7 @@ class RuntimeFixture(FilesystemTest):
             (self.root / "local/node").symlink_to(self.selected)
         else:
             (self.root / "host-runtime/confirmed").symlink_to(generation)
+        self.write("libexec/latex-renderer-updater-slot-entry.mjs", (SCRIPTS / "updater-slot-entry.mjs").read_text())
         boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
         release = self.root / "releases/first"
         self.compatible_release(release)
@@ -195,6 +209,7 @@ class HostTools(RuntimeFixture):
     def test_setup_preserves_independent_node_with_or_without_packaged_corepack(self):
         launch = self.capture_launch()
         local = self.write("local/node", mode=0o755)
+        self.write("libexec/latex-renderer-updater-slot-entry.mjs", (SCRIPTS / "updater-slot-entry.mjs").read_text())
         boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
         for linked in (False, True):
             if linked:
@@ -266,6 +281,7 @@ class HostTools(RuntimeFixture):
         self.compatible_release(self.root / "releases/v1")
         release = self.root / "releases/v1/deploy/scripts/refresh-host-runtime.mjs"
         (self.root / "current").symlink_to("releases/v1")
+        self.write("libexec/latex-renderer-updater-slot-entry.mjs", (SCRIPTS / "updater-slot-entry.mjs").read_text())
         boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
         server = self.write("server/deploy/scripts/n624-latex-server.mjs")
         bundled = self.write("runtime/bin/node", mode=0o755)
@@ -275,7 +291,7 @@ class HostTools(RuntimeFixture):
             (["host-boot", "provision"], confirmed, boot, ["provision"]),
             (["server-help"], bundled, server, ["setup", "--help"]),
             (["updater-status"], active, bootstrap / "updater-bootstrap.mjs", ["status"]),
-            (["updater-controller"], active, controller, []),
+            (["updater-controller"], active, controller, ["controller"]),
         ):
             with self.subTest(args=args):
                 runtime.main(args)
@@ -308,7 +324,7 @@ class HostTools(RuntimeFixture):
             self.assertNotIn("NODE_OPTIONS", env)
             self.assertNotIn("GH_TOKEN", env)
             runtime.main(["updater-status"])
-            self.assertEqual(launch.call_args.args[2], runtime.service_environment())
+            self.assertEqual({k:v for k,v in launch.call_args.args[2].items() if not k.startswith("LATEX_RENDERER_")}, runtime.service_environment())
         launch.reset_mock()
         for values in ({"UPDATE_MANAGER_TOKEN_FILE": "/etc/latex-renderer/secrets/update-manager-token"},
                        {"RENDERER_RUNTIME_MODE": "other"}, {"CREDENTIALS_DIRECTORY": "/untrusted"}, {"UPDATE_DEPLOY_USER": "root"},
@@ -354,7 +370,8 @@ class HostTools(RuntimeFixture):
 
             def replace_after_hash(*args):
                 tree = verify(*args)
-                replacement.replace(target)
+                if replacement.exists():
+                    replacement.replace(target)
                 return tree
 
             with self.subTest(name=name), patch.object(runtime, "check_code_tree", side_effect=replace_after_hash):
@@ -368,6 +385,7 @@ class HostTools(RuntimeFixture):
         _, bootstrap, controller = self.updater()
         slots = bootstrap / "updater-slots.mjs"
         controller.write_text(f"""
+export function installDispatch() {{}}
 import {{ writeFileSync }} from 'node:fs';
 writeFileSync({json.dumps(str(slots))}, 'throw new Error("replacement")');
 const {{ UpdaterSlots }} = await import({json.dumps(str(slots))});
@@ -387,6 +405,212 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
         launch.side_effect = check_snapshot
         runtime.main(["updater-controller"])
         launch.assert_called_once()
+
+
+class SlotProcess(RuntimeFixture):
+    def test_service_locks_last_until_exit_for_both_transports_and_helper(self):
+        node, _, policy = self.updater()
+        shutil.copyfile(os.environ["FIXTURE_NODE"], node)
+        base = node.parent.parent
+        entry = self.package(base)
+        local = self.root / "local"
+        local.mkdir()
+        (local / "node").symlink_to(node)
+        (local / "corepack").symlink_to(entry)
+        self.write("libexec/latex-renderer-updater-transport.mjs", (SCRIPTS / "updater-transport.mjs").read_text())
+        release = self.root / "releases/live"
+        release.mkdir(parents=True)
+        (self.root / "current").symlink_to("releases/live")
+        contents = """
+import assert from 'node:assert/strict';
+import {execFileSync, spawn, spawnSync} from 'node:child_process';
+import {closeSync, fstatSync, openSync, readdirSync, readlinkSync} from 'node:fs';
+import {once} from 'node:events';
+assert.equal(process.cwd() + '/deploy/scripts', import.meta.dirname);
+const fds = process.env.LATEX_RENDERER_GENERATION_FDS.split(',').map(Number);
+assert.equal(fds.length, process.env.LATEX_RENDERER_UPDATER_RELEASE ? 3 : 2);
+for (const fd of fds) assert(fstatSync(fd).isFile());
+for (const run of [execFileSync, spawnSync, spawn])
+  assert.throws(() => run('/usr/bin/true', []), /supported host/);
+assert.throws(() => spawn('/usr/bin/systemd-run', ['--wait','/usr/bin/true']), /supported host/);
+assert.throws(() => spawn('/usr/bin/flock', ['3','/bin/true']), /supported host/);
+assert.throws(() => spawn('/usr/bin/tar', ['-tzf','/archive','--verbose']), /supported host/);
+const independent = openSync(readlinkSync('/proc/self/fd/' + fds[0]), 'r');
+const child = spawn('/usr/bin/flock', ['--exclusive','--nonblock','--conflict-exit-code','75','3'],
+                    {stdio:['ignore','ignore','ignore',independent]});
+assert.deepEqual(await once(child,'exit'), [75,null]);
+closeSync(independent);
+const result = execFileSync('/usr/bin/id', ['-u','root'], {encoding:'utf8'});
+assert.equal(result.trim(), '0');
+const listen = process.env.LISTEN_PID;
+if (listen) assert.equal(process.env.LISTEN_FDNAMES, 'manager');
+console.log(JSON.stringify([process.pid, process.execPath, process.argv[1],
+  listen, listen && fstatSync(3).ino]));
+for await (const chunk of process.stdin) break;
+"""
+        # Model the two host identities without requiring a root test runner.
+        original = policy.read_text()
+        for mode in ("socket", "classic", "helper"):
+            with self.subTest(mode=mode), socket.socket(socket.AF_UNIX) as sock:
+                slot = self.slot_fixture(contents, socket_capable=mode != "classic")
+                policy.write_text(original.replace('join(app, "updater"), 0', f'join(app, "updater"), {os.getuid()}')
+                                  .replace('process.getuid() === 0', str(mode == "helper").lower()))
+                with subprocess.Popen(
+                    ["/usr/bin/python3", "-I", "-B", "-S", __file__, "exec-slot", str(self.root), mode, str(sock.fileno())],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(sock.fileno(),),
+                ) as child:
+                    try:
+                        import select
+                        self.assertTrue(select.select([child.stdout], [], [], 10)[0])
+                        line = child.stdout.readline()
+                        self.assertTrue(line, child.stderr.read()[-1600:] if not line else "")
+                        name = "update-manager-helper" if mode == "helper" else "update-manager"
+                        self.assertEqual(json.loads(line), [
+                            child.pid, str(node), str(slot / f"deploy/scripts/{name}.mjs"),
+                            str(child.pid) if mode == "socket" else None,
+                            os.fstat(sock.fileno()).st_ino if mode == "socket" else None,
+                        ])
+                        for path in ((base, slot, release) if mode == "helper" else (base, slot)):
+                            lock = self.root / "generation-locks" / (hashlib.sha256(os.fsencode(path)).hexdigest() + ".lock")
+                            with lock.open() as stream, self.assertRaises(BlockingIOError):
+                                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        subprocess.run([os.environ["FIXTURE_NODE"], "--input-type=module", "-e", """
+import {cleanGenerations} from './deploy/scripts/refresh-host-runtime.mjs';
+import {coordinateCollection} from './deploy/scripts/updater-slot-entry.mjs';
+import {rm} from 'node:fs/promises';
+import {dirname} from 'node:path';
+const [app, slot] = process.argv.slice(1);
+await cleanGenerations([], app + '/host-runtime', process.getuid());
+coordinateCollection(dirname(slot), app, process.getuid());
+await rm(slot, {recursive:true});
+""", self.root, slot], check=True)
+                        self.assertTrue(node.exists() and slot.exists())
+                    finally:
+                        _, stderr = child.communicate(input=b"x", timeout=10)
+                    self.assertEqual(child.returncode, 0, stderr[-1000:])
+                    for lock in (self.root / "generation-locks").glob("*.lock"):
+                        with lock.open() as stream:
+                            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_recovery_point_commands_require_the_selected_slot(self):
+        launch = self.capture_launch()
+        _, _, entry = self.updater()
+        for args in (["gc"], ["create"], ["status"], ["acknowledge", "rp-1234567890000-012345abcdef"]):
+            runtime.main(["recovery-point", *args])
+            _, argv, env = launch.call_args.args
+            self.assertEqual(argv[2:], [str(entry), "points", *args])
+            self.assertEqual(len(env["LATEX_RENDERER_GENERATION_FDS"].split(",")), 2)
+        for args in (["acknowledge", "1"], ["gc", "other"], ["start"]):
+            with self.assertRaises(ValueError):
+                runtime.main(["recovery-point", *args])
+        self.assertEqual(launch.call_count, 4)
+
+    def test_deployment_account_keeps_checked_tools_for_each_step(self):
+        node, _, _ = self.updater()
+        base = node.parent.parent
+        entry = self.package(base)
+        local = self.root / "local"
+        local.mkdir()
+        (local / "node").symlink_to(node)
+        (local / "corepack").symlink_to(entry)
+        source = self.root / "releases/verified"
+        build = self.root / "build"
+        build.mkdir()
+        source.mkdir(parents=True)
+        self.host.owners[str(build)] = 1234
+        commands = []
+
+        def run(argv, **options):
+            self.assertEqual(argv[:5], ["/usr/sbin/runuser", "-u", "deploy", "--", "/usr/bin/env"])
+            self.assertTrue(options["close_fds"])
+            self.assertIn("PATH=" + str(node.parent) + ":" + str(build) + "/.deployment-tooling/bin:/usr/bin:/bin", argv)
+            for path in (base, source):
+                lock = self.root / "generation-locks" / (hashlib.sha256(os.fsencode(path)).hexdigest() + ".lock")
+                with lock.open() as stream, self.assertRaises(BlockingIOError):
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            commands.append(argv)
+            return subprocess.CompletedProcess(argv, 0, "pnpm@11.24.0")
+
+        args = ["deployment-run", "deploy", str(build), str(source)]
+        with patch.object(runtime.pwd, "getpwnam") as account, patch.object(subprocess, "run", side_effect=run):
+            account.return_value.pw_uid = 1234
+            account.return_value.pw_dir = "/home/deploy"
+            runtime.main([*args, "prepare"])
+            runtime.main([*args, "install", "--frozen-lockfile"])
+            self.assertEqual(commands[2][-6:-3], [str(node), str(entry), "enable"])
+            self.assertEqual(commands[3][-5:], [str(node), str(entry), "prepare", "pnpm@11.24.0", "--activate"])
+            self.assertEqual(commands[4][-6:-4], ["/bin/sh", str(source / "deploy/scripts/deployment-pnpm.sh")])
+            with self.assertRaisesRegex(ValueError, "Unsupported deployment"):
+                runtime.main([*args, "exec", "node", "/other.mjs"])
+            account.return_value.pw_uid = 0
+            with self.assertRaisesRegex(ValueError, "build directory"):
+                runtime.main([*args, "prepare"])
+            self.assertEqual(len(commands), 5)
+
+    def test_backup_child_uses_checked_imports_without_service_descriptors(self):
+        launch = self.capture_launch()
+        _, release, _ = self.boot_fixture()
+        (self.root / "host-runtime/active").symlink_to(self.selected.parent.parent.name)
+        self.write(release / "deploy/scripts/backup-control.mjs", """
+import {execFileSync} from 'node:child_process';
+import {openSync} from 'node:fs';
+const file = openSync(import.meta.filename, 'r');
+execFileSync('/proc/self/exe', [import.meta.dirname + '/restore-test.mjs', '/proc/' + process.pid + '/fd/' + file],
+             {stdio:'inherit'});
+""")
+        self.write(release / "packages/database/src/storage-file.ts", "export const value: string = 'checked';")
+        self.write(release / "deploy/scripts/restore-test.mjs", """
+import assert from 'node:assert/strict';
+import {readdirSync, readlinkSync} from 'node:fs';
+import {value} from '../../packages/database/src/storage-file.ts';
+assert.equal(process.env.LATEX_RENDERER_GENERATION_FDS, undefined);
+for (const fd of readdirSync('/proc/self/fd')) {
+  let path;
+  try { path = readlinkSync('/proc/self/fd/' + fd); } catch { continue; }
+  assert(!path.includes('/generation-locks/') && !path.endsWith('/backup-control.mjs'));
+}
+console.log(value);
+""")
+
+        def check_snapshot(_, argv, env):
+            self.assertEqual(len(env["LATEX_RENDERER_GENERATION_FDS"].split(",")), 2)
+            result = subprocess.run(argv, env=dict(env, TMPDIR=str(self.root)), cwd=release,
+                                    pass_fds=tuple(map(int, env["LATEX_RENDERER_GENERATION_FDS"].split(","))),
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr[-1400:])
+            self.assertEqual(result.stdout.strip(), "checked")
+
+        launch.side_effect = check_snapshot
+        runtime.main(["backup", "verify-latest"])
+
+    def test_generation_lock_checks_selection_and_directory(self):
+        base = self.root / "releases/first"
+        base.mkdir(parents=True)
+        original = fcntl.flock
+
+        def replace(fd, flags):
+            original(fd, flags)
+            base.rename(base.with_name("old"))
+            base.mkdir()
+
+        with patch.object(fcntl, "flock", side_effect=replace), self.assertRaisesRegex(ValueError, "generation changed"):
+            with runtime.generation_lock(str(base)):
+                self.fail("Expected generation validation")
+        (self.root / "generation-locks").chmod(0o775)
+        with self.assertRaisesRegex(ValueError, "sealed root-owned"):
+            with runtime.generation_lock(str(base)):
+                self.fail("Expected lock directory validation")
+
+
+def exec_slot(root, mode, socket_fd):
+    runtime.APP = root
+    runtime.LIBEXEC = root + "/libexec"
+    runtime.LOCAL_BIN = root + "/local"
+    runtime.os = HostFixture(root)
+    if mode != "helper":
+        os.dup2(int(socket_fd), 3, inheritable=True)
+        os.environ.update(LISTEN_PID=str(os.getpid()), LISTEN_FDS="1", LISTEN_FDNAMES="manager")
+    runtime.main(["updater-helper" if mode == "helper" else "updater-controller"])
 
 
 class PublishedRecovery(RuntimeFixture):
@@ -1938,7 +2162,9 @@ chown() { :; }
         pending = [SCRIPTS / (name + ".mjs") for name in (
             "host-mutation-boot", "configure-authentication", "server-setup-recovery", "server-setup-initial-host",
             "setup-runtime-recovery", "image-manager", "prepare-renderer-output", "updater-transport",
-            "server-setup-owner", "refresh-host-runtime",
+            "server-setup-owner", "refresh-host-runtime", "update-manager", "update-manager-helper",
+            "install-updater", "updater-slot-entry", "updater-activation", "updater-bootstrap", "release-build-worker",
+            "backup-control", "restore-test", "backup", "release-retention", "update-recovery-entry", "n624-latex-server",
         )] + [SCRIPTS.parent / "lan-https/cli.mjs"]
         seen = set()
         while pending:
@@ -2076,7 +2302,7 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
 
     def test_empty_verified_manifest_refused(self):
         with self.assertRaisesRegex(ValueError, "Empty verified module manifest"):
-            with runtime.snapshot_option([runtime.CheckedTree(None, {}, {})], False):
+            with runtime.snapshot_option([runtime.CheckedTree(None, {}, {})]):
                 self.fail("empty snapshot reached exec")
 
     def test_recovery_policy_sync_async_and_execve(self):
@@ -2690,7 +2916,7 @@ guarded(['{scripts}/child.mjs'], {{env: {{
             self.assertTrue(os.path.samestat(os.fstat(fd), node.stat()))
             self.assertFalse(os.get_inheritable(fd))
             self.assertEqual([argv[0], *argv[-2:]], [str(node), str(entry), "--version"])
-            self.assertEqual(env, runtime.service_environment())
+            self.assertEqual({k:v for k,v in env.items() if not k.startswith("LATEX_RENDERER_")}, runtime.service_environment())
 
         with (patch.object(self.host, "execve", side_effect=check_launch) as launch,
               patch.object(self.host, "fchdir"), patch.object(self.host, "set_inheritable")):
@@ -2931,7 +3157,7 @@ def exec_boot(root, activation, peer, mode):
             fd = int(name)
             if fd > 4:
                 try:
-                    assert not os.get_inheritable(fd)
+                    assert os.get_inheritable(fd) == (name in environment["LATEX_RENDERER_GENERATION_FDS"].split(","))
                 except OSError as error:
                     if error.errno != errno.EBADF:
                         raise
@@ -3380,7 +3606,9 @@ install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["exec-boot"]:
+    if sys.argv[1:2] == ["exec-slot"]:
+        exec_slot(*sys.argv[2:])
+    elif sys.argv[1:2] == ["exec-boot"]:
         exec_boot(*sys.argv[2:])
     elif sys.argv[1:2] == ["exec-node"]:
         exec_node(*sys.argv[2:])

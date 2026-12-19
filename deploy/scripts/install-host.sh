@@ -2,14 +2,7 @@
 set -eu
 source_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 if [ "$(id -u)" -ne 0 ]; then echo "install-host.sh must run as root" >&2; exit 77; fi
-if [ ! -x /usr/local/bin/node ] || ! /usr/local/bin/node -e 'if (![24,26].includes(Number(process.versions.node.split(".")[0]))) process.exit(1)'; then
-  echo "Node.js 26 LTS (or supported Node.js 24 LTS) must be installed at /usr/local/bin/node before host setup" >&2
-  exit 69
-fi
-if [ ! -x /usr/local/bin/corepack ] || ! /usr/local/bin/corepack --version >/dev/null 2>&1; then
-  echo "Corepack must be installed at /usr/local/bin/corepack before host setup" >&2
-  exit 69
-fi
+/usr/bin/python3 -I -B -S "$source_root/deploy/scripts/privileged-runtime.py" corepack-check >/dev/null
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y acl python3 ca-certificates curl age apparmor apparmor-utils jq openssl psmisc rsync sqlite3 uidmap dbus-user-session slirp4netns fuse-overlayfs sudo util-linux xz-utils libarchive-tools unzip
 install -d -o root -g root -m 0755 /usr/local/libexec

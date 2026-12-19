@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, realpath } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -167,7 +167,15 @@ async function installedHostToolsMatch(rootUid = 0) {
   // The completion marker survives slot changes. Compare the installed files
   // with the verified running slot, including after a rollback.
   const tools = await readHostToolBundle(join(dirname(entry), "host-tools.mjs"));
-  for (const name of hostToolNames) {
+  const expectedTools = [
+    ...hostToolNames.map(name => ({ name, mode: 0o755, expected: Buffer.from(tools[name]) })),
+    {
+      name: "latex-renderer-updater-slot-entry.mjs",
+      mode: 0o644,
+      expected: await readFile(join(dirname(entry), "updater-slot-entry.mjs")),
+    },
+  ];
+  for (const { name, mode, expected } of expectedTools) {
     const handle = await open(
       join(hostToolDirectory, name),
       constants.O_RDONLY | noFollow,
@@ -182,10 +190,9 @@ async function installedHostToolsMatch(rootUid = 0) {
         !info.isFile() ||
         info.uid !== rootUid ||
         info.nlink !== 1 ||
-        (info.mode & 0o7777) !== 0o755
+        (info.mode & 0o7777) !== mode
       )
         throw new Error("Expected a sealed installed host tool");
-      const expected = Buffer.from(tools[name]);
       if (info.size !== expected.length || !(await handle.readFile()).equals(expected))
         return false;
     } finally {

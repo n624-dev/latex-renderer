@@ -12,6 +12,7 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
+import { holdGeneration } from "./fixtures/hold-generation.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -140,6 +141,23 @@ describe.skipIf(process.platform !== "linux")(
       expect(JSON.parse(await readFile(f.statePath, "utf8"))).toMatchObject({
         successful: [{ id: f.id(1) }],
       });
+    });
+    it("keeps an inactive service release until its last shared lock closes", async () => {
+      const f = await fixture();
+      await f.create(1);
+      await f.activate(1);
+      await captureReleaseRetention(f);
+      const id = await f.create(2);
+      const releaseId = await f.create(3);
+      await f.activate(3);
+      const lock = await holdGeneration(f.root, join(f.releasesRoot, id));
+      try {
+        expect((await collectReleases({ ...f, releaseId })).retained).toContain(id);
+        expect(await readFile(join(f.releasesRoot, id, "payload"), "utf8")).toBe("2");
+      } finally {
+        await lock.close();
+      }
+      expect((await collectReleases({ ...f, releaseId })).removed).toBe(1);
     });
     it("does not let failed candidates with newer mtimes displace the last known-good release", async () => {
       const f = await fixture();

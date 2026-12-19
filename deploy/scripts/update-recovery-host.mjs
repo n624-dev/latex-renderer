@@ -294,7 +294,7 @@ async function reclaimInstalledZipIntake({
   }
   run(
     "/usr/sbin/runuser",
-    ["-u", "latex-renderer", "--", "/usr/local/bin/node", script],
+    ["-u", "latex-renderer", "--", process.execPath, script],
     {
       cwd: releasePath,
       env: { STORAGE_ROOT: storage },

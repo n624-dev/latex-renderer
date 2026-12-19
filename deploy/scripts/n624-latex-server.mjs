@@ -40,7 +40,7 @@ import { isReleaseCandidate } from "./release-version.mjs";
 
 const root = "/opt/latex-renderer";
 const current = join(root, "current");
-const recovery = "/usr/local/libexec/latex-renderer-update-recovery.mjs";
+const recovery = "/usr/local/libexec/privileged-runtime.py";
 const localNode = "/usr/local/bin/node";
 const scriptRoot = fileURLToPath(new URL("../../", import.meta.url));
 const bootstrapRoot = "/usr/lib/n624-latex/server";
@@ -673,7 +673,7 @@ async function main() {
       "Run server commands from the system installation with sudo on Debian or Ubuntu",
     );
   if (args.join(" ") === "recovery status") {
-    run(await controlled(localNode), [await controlled(recovery), "status"]);
+    run("/usr/bin/python3", ["-I", "-B", "-S", await controlled(recovery), "recovery-point", "status"]);
     return;
   }
   if (args[0] === "chatgpt") {

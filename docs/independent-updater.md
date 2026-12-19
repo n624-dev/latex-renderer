@@ -83,9 +83,21 @@ The application continues to use /opt/latex-renderer/current. Separately,
 slots/<sha256> (immutable controller/helper files), state.json (atomic activation
 journal), and controller-state-backup.json (root-only controller recovery data).
 
-The controller still runs as latex-renderer-update. Its only sudo permission is
-the fixed argument-free helper. Entry points verify slot hashes/ownership and
-never load executable code through the application current pointer. Node.js 26 LTS
+The controller runs as `latex-renderer-update`. Its only sudo permission is
+the fixed argument-free `/usr/local/libexec/latex-renderer-update-helper`.
+The installer publishes the root-owned `latex-renderer-updater-slot-entry.mjs`
+atomically under `/usr/local/libexec`, outside the seven frozen bootstrap-v1
+modules. Both the controller service and the transient helper use the isolated
+Python guard and this entry. Each checks the selected slot independently,
+compares the current identity with the locked selection, calls
+`UpdaterSlots.verify()`, checks the module snapshot against the envelope and
+sets the working directory to the slot. The checked Node process imports the
+controller or helper directly. The recovery CLI and its GC timer use the same
+slot checks. GC waits for a slot supporting generation locks. A socket-capable
+controller keeps the inherited
+listener. A classic controller binds its own listener.
+
+Node.js 26 LTS
 is recommended; Node.js 24 LTS remains supported. The envelope retains Node 24
 as the minimum so existing controllers can stage the migration release. Install
 the updated controller before switching a host from 24 to 26: historical
@@ -113,10 +125,27 @@ sudo /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-service
 sudo /bin/sh /opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh
 ```
 
-Collection retains active, previous and prepared candidate slots (normally two,
-at most three) and reclaims interrupted staging. Identical payload/envelope data
-reuse a slot. Corrupt state, unsafe paths, symlinks or mount points stop cleanup.
-Application/TeX/GHCR retention is unrelated to this collection.
+### Generation retention
+
+Collection retains the active, previous and prepared candidate slots and
+reclaims interrupted staging. Identical payload and envelope data reuse a slot.
+A running process can keep an additional generation until a later collection.
+Cleanup requires valid state, sealed paths and a single filesystem.
+
+The host keeps one lock file per canonical generation path under the sealed,
+root-owned `/opt/latex-renderer/generation-locks` directory. The filename is
+the SHA-256 of the path followed by `.lock`. Keep those files outside all
+collection roots and preserve their inodes across cleanup. A guarded launch
+takes a shared lock for each selected release, Updater slot and managed
+runtime, then checks the selected identities again. The service retains the
+locks for its lifetime so later imports use the same generation.
+
+Release retirement takes a nonblocking exclusive lock before renaming a
+generation and holds it through deletion and the ledger checkpoint. Runtime
+and slot collection take the corresponding exclusive lock before removal.
+All three defer busy generations. These locks are independent of the host
+mutation lock, so a deployment can start services while it holds that lock.
+TeX and GHCR retention have their own policies.
 
 ## Release publication I/O and runtime dependencies
 
@@ -408,6 +437,29 @@ in `/usr/local/libexec` before installing the service definitions. The APT copy
 stays under `/usr/lib/n624-latex` until explicit server setup. Published
 Updater versions through v1.7.4 still require the shell installer in the release.
 
+Ordinary launches select the active runtime. Boot recovery and its children
+use the confirmed runtime. Independent installations require the verified
+Node and Corepack package identities in the sealed host registration
+`/usr/local/libexec/latex-renderer-runtime.json` for deployment and Updater
+startup. The guard checks the package-declared Corepack entry and its full
+tree. It keeps the generation locked while the deployment account prepares
+Corepack and runs pnpm. Isolated release builds use a systemd dynamic user.
+
+The guard replaces itself with the checked Node executable using
+`os.execve`. Each systemd command checks its own selection, including
+privileged pre-start and post-start commands. Socket activation preserves
+the PID, `LISTEN_*` values and the original descriptor range beginning at 3.
+`LATEX_RENDERER_GENERATION_FDS` lists only the generation locks carried into
+the service. The service keeps these open for imports and omits them from
+children. Other guard-opened descriptors close on exec. Explicit mutation
+descriptors retain their existing handoff rules.
+
+The controller, helper, installer, activation gate and privileged backup
+commands accept only the defined host operations and argument lists.
+Nested Node verification uses the checked executable and module snapshot.
+The helper starts isolated builds with the selected runtime and uses
+absolute system commands for service management, files and archives.
+
 The installed launcher follows the selected application. Protocol 2 requires
 the sealed recovery modules and a compressed, base64-encoded manifest within
 the host launch limit. Publication reserves 64 KiB of the 1 MiB manifest
@@ -459,7 +511,11 @@ checks for incompatible installation journals still apply.
 
 The host must preserve the recovery manifest socket on descriptor 3 and the
 selected Node executable on descriptor 4 through `runuser -u`. The systemd
-container lane checks both after switching to the application account.
+container lane checks both after switching to the application account. With
+systemd as PID 1 it also sends a manifest through `systemd-run --pipe`,
+requires a matching import in the transient job, checks rejection of a
+different digest and compares the selected runtime in `ExecStartPre`,
+`ExecStart` and `ExecStartPost`.
 
 Protocol 1 also fixes the controller/helper entry filenames, authenticated
 /v1/state health endpoint, and the bounded controller state.json recovery file.

@@ -43,10 +43,11 @@ try {
   await access(join(work, "usr/bin/n624-latex"), constants.X_OK);
   await access(runtime, constants.X_OK);
   const contents = command("dpkg-deb", ["--contents", deb]).split("\n");
-  for (const tool of ["privileged-runtime.py", "install-github-cli.py"]) {
+  for (const tool of ["privileged-runtime.py", "install-github-cli.py", "updater-slot-entry.mjs"]) {
+    const mode = tool.endsWith(".py") ? "-rwxr-xr-x" : "-rw-r--r--";
     const path = `./usr/lib/n624-latex/server/deploy/scripts/${tool}`;
-    if (!contents.some((line) => line.startsWith("-rwxr-xr-x root/root ") && line.endsWith(" " + path)))
-      throw new Error(`Expected root-owned executable ${tool}`);
+    if (!contents.some((line) => line.startsWith(mode + " root/root ") && line.endsWith(" " + path)))
+      throw new Error(`Expected root-owned host tool ${tool}`);
     const source = new URL(`../scripts/${tool}`, import.meta.url);
     if (!(await readFile(join(server, tool))).equals(await readFile(source)))
       throw new Error(`Unexpected package contents for ${tool}`);

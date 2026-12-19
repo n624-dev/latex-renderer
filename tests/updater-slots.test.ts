@@ -1,3 +1,4 @@
+import { holdGeneration } from "./fixtures/hold-generation.js";
 import { stageUpdaterSource } from "./fixtures/packaged-updater.js";
 import {
   mkdtemp,
@@ -301,7 +302,7 @@ it("requires the release E2E before upload and grants it no publishing authority
     "deploy/scripts/update-manager-helper-launcher.sh",
     "utf8",
   );
-  expect(entry).toContain("/updater/bootstrap-v1/updater-entry.mjs helper");
+  expect(entry).toContain("/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py updater-helper");
   expect(entry).not.toContain("/current/");
   const production = await readFile(
     "deploy/scripts/updater-bootstrap.mjs",
@@ -343,4 +344,25 @@ it("gives boot recovery and activation the shared lock's group/umask", async () 
     expect(text).toContain("Group=latex-renderer");
     expect(text).toContain("UMask=0007");
   }
+});
+
+it.skipIf(process.platform !== "linux")("coordinates the published slot collector with the running controller", async () => {
+  const f = await fixture();
+  const unused = join(f.slots.root, "slots", await f.stage("9.2.0"));
+  const collect = () => execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import { coordinateCollection } from "./deploy/scripts/updater-slot-entry.mjs";
+    import { UpdaterSlots } from "./deploy/scripts/updater-slots.mjs";
+    const root = process.argv[1];
+    coordinateCollection(root + "/updater/slots", root, process.getuid());
+    await new UpdaterSlots(root + "/updater").collect();
+  `, f.root]);
+  const lock = await holdGeneration(f.root, unused);
+  try {
+    collect();
+    expect((await lstat(unused)).isDirectory()).toBe(true);
+  } finally {
+    await lock.close();
+  }
+  collect();
+  await expect(lstat(unused)).rejects.toMatchObject({ code: "ENOENT" });
 });

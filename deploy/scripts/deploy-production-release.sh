@@ -314,41 +314,27 @@ public_origin=$(profile_field publicOrigin)
 export PUBLIC_ORIGIN="$public_origin"
 
 sync_user=${SUDO_USER:-$(stat -c '%U' "$source_root")}
-sync_home=$(getent passwd "$sync_user" | cut -d: -f6)
 sync_uid=$(id -u "$sync_user")
 if [ "$sync_uid" -eq 0 ] || [ "$(stat -c '%u' "$build_root")" != "$sync_uid" ]; then
   echo "Deployment requires a non-root-owned build tree and its non-root owner" >&2
   exit 77
 fi
-case "$sync_home" in /*) ;; *) echo "Deployment user requires an absolute home path" >&2; exit 78 ;; esac
 sync_pnpm_bin="$build_root/.deployment-tooling/bin"
-sync_corepack_home="$build_root/.deployment-tooling/corepack"
-sync_package_manager=$(/usr/local/bin/node -e '
-  const value=require(process.argv[1]).packageManager;
-  if(typeof value!=="string"||!/^pnpm@\d+\.\d+\.\d+$/.test(value))process.exit(65);
-  process.stdout.write(value);
-' "$source_root/package.json")
-# Initial setup uses operation-scoped Corepack and does not install a home shim.
-# Prepare the verified release version in this writable deployment tree as its
-# non-root owner, before stopping services or changing the application pointer.
-# Keep the lock descriptions in the driver when launching non-root tools.
-runuser -u "$sync_user" -- mkdir -p "$sync_pnpm_bin" "$sync_corepack_home" 8<&- 9<&-
-runuser -u "$sync_user" -- env HOME="$sync_home" COREPACK_HOME="$sync_corepack_home" \
-  /usr/local/bin/corepack enable --install-directory "$sync_pnpm_bin" pnpm 8<&- 9<&-
-runuser -u "$sync_user" -- env HOME="$sync_home" COREPACK_HOME="$sync_corepack_home" \
-  /usr/local/bin/corepack prepare "$sync_package_manager" --activate 8<&- 9<&-
+tool_guard=/usr/local/libexec/privileged-runtime.py
+if [ -f "$tools_root/deploy/scripts/privileged-runtime.py" ]; then
+  tool_guard="$tools_root/deploy/scripts/privileged-runtime.py"
+fi
+# The guard checks the release tools and starts package commands as the build
+# owner. Direct deployment keeps its mutation descriptors in this driver.
+run_deployment_pnpm() {
+  /usr/bin/python3 -I -B -S "$tool_guard" deployment-run "$sync_user" "$build_root" "$source_root" "$@" 8<&- 9<&-
+}
+run_deployment_pnpm prepare
 if [ ! -x "$sync_pnpm_bin/pnpm" ]; then
   echo "pnpm executable not found for deployment user: $sync_pnpm_bin/pnpm" >&2
   exit 69
 fi
-sync_path="$sync_pnpm_bin:/usr/local/bin:/usr/bin:/bin"
 sync_group=$(id -gn "$sync_user")
-run_deployment_pnpm() {
-  runuser -u "$sync_user" -- env HOME="$sync_home" USER="$sync_user" LOGNAME="$sync_user" PNPM_HOME="$sync_pnpm_bin" PATH="$sync_path" \
-    COREPACK_HOME="$sync_corepack_home" \
-    LATEX_RENDERER_BUILD_ROOT="$build_root" \
-    sh "$source_root/deploy/scripts/deployment-pnpm.sh" "$build_root" "$sync_pnpm_bin/pnpm" "$@" 8<&- 9<&-
-}
 require_normal_maintenance_for_smoke
 deployment_checkpoint dependency-install
 run_deployment_pnpm install --frozen-lockfile
