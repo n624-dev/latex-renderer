@@ -11,7 +11,7 @@ import {
   rm,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import {
   acquireMutationLockOnHandle,
   applicationRuntimeGroup,
@@ -23,6 +23,7 @@ import {
 } from "./mutation-lock.mjs";
 import {
   bindLockEntry,
+  hostToolNames,
   hostToolsReady,
   openSocketDirectory,
   optionalStat,
@@ -31,6 +32,7 @@ import {
   policyReadyContents,
   policyRoot,
   provisionHostMutationBoot,
+  readHostToolBundle,
   verifyHostMutationLayout,
   withHostMutationPolicyLock,
 } from "./host-mutation-boot.mjs";
@@ -367,9 +369,9 @@ async function installHostTools(slots, release) {
   };
   // A standalone Updater carries the same tools in its verified v1 module.
   const bundled = dirname(release) === join(slots.root, "slots")
-    ? (await import(pathToFileURL(await checked("host-tools.mjs")))).default
+    ? await readHostToolBundle(await checked("host-tools.mjs"))
     : null;
-  for (const name of ["privileged-runtime.py", "install-github-cli.py"]) {
+  for (const name of hostToolNames) {
     const bytes = bundled ? bundled[name] : await readFile(await checked(name));
     await slots.atomic(join(directory, name), bytes, 0o755);
   }

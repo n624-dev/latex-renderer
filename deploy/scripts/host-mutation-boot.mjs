@@ -19,6 +19,7 @@ export const policyRoot = "/opt/latex-renderer/updater/host-mutation-v1";
 export const policyLayoutReady = join(policyRoot, "layout-ready");
 export const policyReady = join(policyRoot, "ready");
 export const hostToolsReady = join(policyRoot, "host-tools-v1-ready");
+export const hostToolNames = ["privileged-runtime.py", "install-github-cli.py"];
 export const policyReadyContents = "1\n";
 const entry = fileURLToPath(import.meta.url);
 const bits = { bigint: true };
@@ -136,12 +137,54 @@ export async function verifyHostMutationLayout({
   }
 }
 
+export async function readHostToolBundle(path) {
+  const { default: tools } = await import(pathToFileURL(path));
+  for (const name of hostToolNames) {
+    if (typeof tools?.[name] !== "string" || !tools[name].length)
+      throw new Error("Incomplete Updater host tool bundle");
+  }
+  return tools;
+}
+
+async function installedHostToolsMatch(rootUid = 0) {
+  // The completion marker survives slot changes. Compare the installed files
+  // with the verified running slot, including after a rollback.
+  const tools = await readHostToolBundle(join(dirname(entry), "host-tools.mjs"));
+  for (const name of hostToolNames) {
+    const handle = await open(
+      join("/usr/local/libexec", name),
+      constants.O_RDONLY | noFollow,
+    ).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (!handle) return false;
+    try {
+      const info = await handle.stat();
+      if (
+        !info.isFile() ||
+        info.uid !== rootUid ||
+        info.nlink !== 1 ||
+        (info.mode & 0o7777) !== 0o755
+      )
+        throw new Error("Expected a sealed installed host tool");
+      const expected = Buffer.from(tools[name]);
+      if (info.size !== expected.length || !(await handle.readFile()).equals(expected))
+        return false;
+    } finally {
+      await handle.close();
+    }
+  }
+  return true;
+}
+
 export async function ensureHostMutationReady(prepare, paths) {
   const marker = paths?.marker ?? policyReady;
   const tools = paths?.toolsMarker ?? hostToolsReady;
   const ready = async () =>
     (await readHostMutationReady(marker, paths?.rootUid)) &&
     (await readHostMutationReady(tools, paths?.rootUid)) &&
+    (await installedHostToolsMatch(paths?.rootUid)) &&
     (!paths?.checkVerifier || await paths.checkVerifier());
   if (!(await ready())) {
     await prepare();

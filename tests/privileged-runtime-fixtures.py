@@ -372,13 +372,16 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
 
     def test_predecessor_commands_follow_the_selected_release(self):
         launch = self.capture_launch()
-        boot, release, _ = self.boot_fixture()
+        boot, release, dep = self.boot_fixture()
+        # The predecessor commands do not require a guarded dependency tree.
+        dep.chmod(0o664)
         for version in ("1.7.2", "1.7.4"):
             self.legacy_release(release, version)
             with self.subTest(version=version), patch.dict(os.environ):
                 del os.environ["LATEX_RENDERER_RECOVERY_RELEASE"]
                 launcher = str(self.root / "host-runtime/confirmed/bin/node")
-                for action in ("provision", "auth", "finish"):
+                runtime.main(["check-release", "first"])
+                for action in ("auth", "finish"):
                     runtime.main(["host-boot", action])
                     _, argv, env = launch.call_args.args
                     self.assertEqual(argv, [launcher, str(boot), action])
@@ -400,8 +403,57 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
         runtime.main(["runtime-refresh"])
         self.assertEqual(launch.call_args.args[1][0], str(alias))
         self.compatible_release(release)
+        for command in (["host-boot", "auth"], ["check-release", "first"]):
+            with self.assertRaisesRegex(ValueError, "sealed root-owned"):
+                runtime.main(command)
+        dep.chmod(0o644)
         runtime.main(["host-boot", "auth"])
         self.assertIn("LATEX_RENDERER_MANIFEST_0", launch.call_args.args[2])
+
+    def test_provision_only_requires_the_installed_policy(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        self.legacy_release(release, "1.7.4")
+        script = release / "deploy/scripts/host-mutation-boot.mjs"
+        for mode in (0o644, 0o664):
+            script.chmod(mode)
+            runtime.main(["host-boot", "provision"])
+            _, argv, env = launch.call_args.args
+            self.assertEqual(argv[-2:], [str(boot), "provision"])
+            self.assertIn("LATEX_RENDERER_MANIFEST_0", env)
+            launch.reset_mock()
+        with self.assertRaisesRegex(ValueError, "sealed root-owned"):
+            runtime.main(["host-boot", "auth"])
+        boot.chmod(0o664)
+        with self.assertRaisesRegex(ValueError, "sealed root-owned"):
+            runtime.main(["host-boot", "provision"])
+        launch.assert_not_called()
+
+    def test_recovery_revalidates_the_selected_protocol(self):
+        launch = self.capture_launch()
+        _, release, _ = self.boot_fixture()
+        check = runtime.check_code_tree
+
+        def replace_script(path, **options):
+            if path == str(release):
+                self.write(release / "deploy/scripts/host-mutation-boot.mjs", "changed")
+            return check(path, **options)
+
+        with patch.object(runtime, "check_code_tree", side_effect=replace_script):
+            with self.assertRaisesRegex(ValueError, "scripts changed"):
+                runtime.main(["host-boot", "auth"])
+
+        self.legacy_release(release, "1.7.4")
+        prepare = runtime.prepare_exec
+
+        def replace_metadata(*args):
+            self.write(release / ".latex-renderer-release.json", '{"version":"1.7.8"}')
+            return prepare(*args)
+
+        with patch.object(runtime, "prepare_exec", side_effect=replace_metadata):
+            with self.assertRaisesRegex(ValueError, "Verified module changed"):
+                runtime.main(["host-boot", "auth"])
+        launch.assert_not_called()
 
     def test_compatible_release_requires_verified_recovery_modules(self):
         launch = self.capture_launch()
@@ -2042,7 +2094,7 @@ console.log(JSON.stringify([process.pid, fstatSync(3).ino, fstatSync(4).ino]));
             self.write(boot.parent / f"module-{i}.mjs", str(i))
         self.check_boot_activation("guarded")
         self.legacy_release(release, "1.7.2")
-        boot.write_text(probe.replace("'function'", "'undefined'"))
+        boot.write_text(probe.replace("'function'", "'undefined'").replace("'provision'", "'auth'"))
         self.check_boot_activation("legacy")
 
     def check_boot_activation(self, mode):
@@ -2118,7 +2170,7 @@ def exec_boot(root, activation, peer, mode):
         os.execve(node, argv, environment)
 
     runtime.os.execve = start
-    runtime.main(["host-boot", "provision"])
+    runtime.main(["host-boot", "auth" if mode == "legacy" else "provision"])
 
 
 def exec_node(root, activation, peer, extra):

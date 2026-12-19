@@ -1227,8 +1227,8 @@ def controller_modules():
     return CheckedTree(None, versions, digests)
 
 
-def guarded_release(release, tree):
-    """Only published predecessor layouts use the earlier service commands."""
+def predecessor_metadata(release, tree):
+    """Return checked metadata only for published predecessor layouts."""
     scripts = release + "/deploy/scripts/"
     boot = scripts + "host-mutation-boot.mjs"
     if boot in tree.digests:
@@ -1243,22 +1243,39 @@ def guarded_release(release, tree):
                          "refresh-host-runtime"):
                 if scripts + name + ".mjs" not in tree.digests:
                     raise ValueError(f"Missing required recovery module: {name}")
-            return True
+            return None
         if b"recoveryProtocol" in data:
             raise ValueError("Invalid selected recovery protocol")
 
     if scripts + "image-manager-recovery.mjs" in tree.digests or scripts + "privileged-runtime.py" in tree.digests:
         raise ValueError("Missing required recovery protocol")
-    with open_sealed(release + "/.latex-renderer-release.json") as (_, fd):
-        with os.fdopen(fd, encoding="utf-8", closefd=False) as source:
-            metadata = json.load(source)
+    path = release + "/.latex-renderer-release.json"
+    with open_sealed(path) as (_, fd):
+        stamp = file_version(os.fstat(fd))
+        with os.fdopen(fd, "rb", closefd=False) as source:
+            data = source.read()
+    metadata = json.loads(data.decode("utf-8"))
     version = metadata.get("version") if isinstance(metadata, dict) else None
     if not isinstance(version, str) or not re.fullmatch(rf"{VERSION}(?:-rc\.[1-9][0-9]*)?", version):
         raise ValueError("Expected a published predecessor release")
     core = tuple(map(int, version.split("-")[0].split(".")))
     if core > (1, 7, 4) or (core >= (1, 7, 3) and boot not in tree.digests):
         raise ValueError("Missing required recovery protocol")
-    return False
+    return CheckedTree(None, {path: stamp}, {path: hashlib.sha256(data).hexdigest()})
+
+
+def check_recovery_release(release, *, refresh=False):
+    scripts = check_code_tree(release + "/deploy/scripts")
+    predecessor = predecessor_metadata(release, scripts)
+    if predecessor is not None or refresh:
+        return scripts, predecessor
+
+    # Guarded application recovery needs the full module manifest. Bind it to
+    # the same scripts that selected the protocol, including directory entries.
+    application = check_code_tree(release, release=True)
+    if any(application.versions.get(path) != version for path, version in scripts.versions.items()):
+        raise ValueError("Selected recovery scripts changed during validation")
+    return application, None
 
 
 def legacy_launch(node, args, release, trees):
@@ -1297,35 +1314,30 @@ def launch_recovery(args):
         return
     policy = APP + "/updater/host-mutation-v1"
     action = None if refresh else args[1]
+    trees = () if refresh else (check_code_tree(policy),)
+    if action == "provision":
+        return _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=trees, recovery=True)
+
     selected = APP + "/current"
     queued = os.environ.get("LATEX_RENDERER_RECOVERY_RELEASE")
     if action == "finish" and queued is not None:
         if not re.fullmatch(re.escape(APP) + r"/releases/[A-Za-z0-9][A-Za-z0-9._-]*", queued):
             raise ValueError("Expected the queued release for boot recovery")
         selected = queued
-    trees = () if refresh else (check_code_tree(policy),)
-    if action == "provision":
-        with open_sealed(APP, stat.S_ISDIR) as (_, fd):
-            if not has_entry(fd, "current"):
-                return _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=trees, recovery=True)
-
     with open_sealed(selected, stat.S_ISDIR, links=release_links(APP)) as (release, _):
-        full = action in ("auth", "finish")
-        application = check_code_tree(release if full else release + "/deploy/scripts", release=full)
-        if not guarded_release(release, application):
-            return legacy_launch(node, args, release, (*trees, application))
+        application, predecessor = check_recovery_release(release, refresh=refresh)
+        if predecessor is not None:
+            return legacy_launch(node, args, release, (*trees, application, predecessor))
         if refresh:
             return _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release,
                              trees=(application,), recovery=True)
         if action == "finish" and queued is None:
             raise ValueError("Expected the queued release for boot recovery")
-        if full:
-            trees += (application,)
-            # Compact activation's transport check imports the installed slots module.
-            if release + "/deploy/scripts/updater-socket-v1.mjs" in application.digests:
-                trees += (check_code_tree(APP + "/updater/bootstrap-v1", BOOTSTRAP_V1),)
-        options = (action, release) if full else (action,)
-        _run_node(node, "host-mutation-boot.mjs", options, cwd=policy, trees=trees, recovery=True)
+        trees += (application,)
+        # Compact activation's transport check imports the installed slots module.
+        if release + "/deploy/scripts/updater-socket-v1.mjs" in application.digests:
+            trees += (check_code_tree(APP + "/updater/bootstrap-v1", BOOTSTRAP_V1),)
+        _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy, trees=trees, recovery=True)
 
 
 def main(args):
@@ -1339,8 +1351,8 @@ def main(args):
             launch_recovery(args)
         case ["check-release", name] if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*|\.pending-[A-Za-z0-9._-]+", name):
             release = APP + "/releases/" + name
-            tree = check_code_tree(release, release=True)
-            if guarded_release(release, tree):
+            tree, predecessor = check_recovery_release(release)
+            if predecessor is None:
                 encode_manifest(module_manifest((tree,)), publication=True)
         case ["updater-status"] | ["updater-controller"]:
             node, _, _ = managed_runtime(app=APP)

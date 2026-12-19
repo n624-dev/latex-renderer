@@ -24,7 +24,6 @@ import {
   stageHostMutationBoot,
 } from "../../deploy/scripts/host-mutation-policy.mjs";
 import {
-  ensureHostMutationReady,
   provisionHostMutationBoot,
   readHostMutationLayoutReady,
   recoverSelectedApplication,
@@ -135,6 +134,12 @@ esac
   return scripts;
 }
 
+async function packageCandidateTools(scripts) {
+  await writeFile(join(dirname(scripts), "updater-files.json"),
+    JSON.stringify((await readdir(scripts)).map(name => "deploy/scripts/" + name)));
+  await packageUpdaterTools(join(scripts, "../.."));
+}
+
 async function listenerPid() {
   return Number(await readFile(pidFile, "utf8").catch(() => "0"));
 }
@@ -165,23 +170,29 @@ if (action === "standalone") {
     export const githubCliEnvironment = () => ({});
     export const resolveGitHubCli = () => ({ close() {} });
   `);
-  await writeFile(join(candidate, "deploy/updater-files.json"),
-    JSON.stringify((await readdir(scripts)).map(name => "deploy/scripts/" + name)));
-  await packageUpdaterTools(candidate);
-  for (const [version, commit] of [["1.7.4", "a"], ["9.9.9", "b"]]) {
+  await packageCandidateTools(scripts);
+  const nominate = async (version, commit) => {
     const envelope = await updaterEnvelope(candidate, { version, commit: commit.repeat(40) });
     await slots.nominate(await slots.stage(candidate, envelope));
-  }
-  await slots.begin();
-  const running = (await slots.verify((await slots.state()).current)).root;
-  const policy = await import(join(running, "deploy/scripts/host-mutation-policy.mjs"));
-  let preparations = 0;
-  const prepare = async () => {
-    preparations++;
-    await policy.preparePendingHostMutation(slots, running);
   };
-  await ensureHostMutationReady(prepare, { ...paths, marker });
-  await ensureHostMutationReady(prepare, { ...paths, marker });
+  await nominate("1.7.4", "a");
+  await nominate("9.9.9", "b");
+  let preparations = 0;
+  const activate = async () => {
+    assert(await slots.begin());
+    const running = (await slots.verify((await slots.state()).current)).root;
+    const policy = await import(join(running, "deploy/scripts/host-mutation-policy.mjs"));
+    const { ensureHostMutationReady } = await import(join(running, "deploy/scripts/host-mutation-boot.mjs"));
+    const prepare = async () => {
+      preparations++;
+      await policy.preparePendingHostMutation(slots, running);
+    };
+    return (options = {}, install = prepare) =>
+      ensureHostMutationReady(install, { ...paths, marker, ...options });
+  };
+  const ready = await activate();
+  await ready();
+  await ready();
   assert.equal(preparations, 1);
   assert.equal(await readFile(paths.toolsMarker, "utf8"), "1\n");
   for (const name of ["privileged-runtime.py", "install-github-cli.py"]) {
@@ -189,10 +200,37 @@ if (action === "standalone") {
     assert.equal((await lstat(installed)).mode & 0o7777, 0o755);
     assert.deepEqual(await readFile(installed), await readFile(join(scripts, name)));
   }
-  await assert.rejects(ensureHostMutationReady(prepare, {
-    ...paths, marker, checkVerifier: async () => false,
-  }), /did not record completion/);
+  await assert.rejects(ready({ checkVerifier: async () => false }), /did not record completion/);
   assert.equal(preparations, 2);
+  await slots.finish();
+
+  const guard = join(root, "libexec/privileged-runtime.py");
+  const original = await readFile(guard, "utf8");
+  const updated = original + "\n# Updated host requirements\n";
+  await writeFile(join(scripts, "privileged-runtime.py"), updated);
+  await rm(join(scripts, "host-tools.mjs"));
+  await packageCandidateTools(scripts);
+  await nominate("9.9.10", "c");
+  const next = await activate();
+  await assert.rejects(next({}, async () => {}), /did not record completion/);
+  await next();
+  await next();
+  assert.equal(preparations, 3);
+  assert.equal(await readFile(guard, "utf8"), updated);
+  await slots.finish();
+
+  await slots.nominate((await slots.state()).previous);
+  const rollback = await activate();
+  await rollback();
+  assert.equal(preparations, 4);
+  assert.equal(await readFile(guard, "utf8"), original);
+
+  const installer = join(root, "libexec/install-github-cli.py");
+  const expected = await readFile(installer);
+  await writeFile(installer, new Uint8Array(expected.length));
+  await rollback();
+  assert.equal(preparations, 5);
+  assert.deepEqual(await readFile(installer), expected);
   assert((await slots.state()).pending);
 } else if (action === "direct") {
   const [layout] = args;
@@ -457,6 +495,8 @@ if (action === "standalone") {
 } else if (action === "interrupt") {
   const [side] = args;
   const scripts = await stagePolicyInstaller();
+  await packageCandidateTools(scripts);
+  const { ensureHostMutationReady } = await import(join(scripts, "host-mutation-boot.mjs"));
   await mkdir(bootstrap);
   await provisionHostMutationBoot({ ...paths, ready: false });
   await writeFile(legacyPath, "", { mode: 0o660 });
@@ -474,9 +514,9 @@ if (action === "standalone") {
       import { UpdaterSlots } from './updater-slots.mjs';
       const side = process.argv[2];
       const atomic = UpdaterSlots.prototype.atomic;
-      UpdaterSlots.prototype.atomic = async function (path, contents) {
+      UpdaterSlots.prototype.atomic = async function (path, contents, mode) {
         if (path === policyReady && side === 'before') process.kill(process.pid, 'SIGKILL');
-        await atomic.call(this, path, contents);
+        await atomic.call(this, path, contents, mode);
         if (path === policyReady && side === 'after') process.kill(process.pid, 'SIGKILL');
       };
       await installHostMutationPolicy(${JSON.stringify(join(root, "candidate"))}, { fd: 3 });
