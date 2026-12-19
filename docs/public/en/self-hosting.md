@@ -143,7 +143,9 @@ The long-running services start with provisional memory and task limits. The val
 | `latex-renderer-public-mcp-gateway` | 1.5 GiB | 2 GiB |
 | `latex-renderer-web`, `latex-renderer-standalone-gateway`, `latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
 
-Each of these services also sets `TasksMax=256`, `MemorySwapMax=0` and `OOMPolicy=stop`. A service that reaches `MemoryMax` is stopped by the kernel OOM killer and restarted by systemd, and the other services keep running. A limit above the host's RAM has no effect.
+Each service also sets `TasksMax=256`, `MemorySwapMax=0` and `OOMPolicy=stop`. If the kernel kills a process in the unit to free memory, systemd stops and restarts the service.
+
+These limits bound a single runaway service. They apply per unit and do not reserve RAM or prevent host-wide memory pressure. The three APIs, remote MCP and Web together have a combined `MemoryMax` of about 7 GiB, or 8 GiB with the standalone gateway. That already exceeds the RAM on small hosts. The public MCP gateway and agent add 2 GiB and 1 GiB respectively if installed on the same host. On small hosts, lower the limits so that the sum for the units in use leaves enough RAM for the renderer worker, its render jobs and the operating system.
 
 Node.js sizes its JavaScript heap from these limits, so `MemoryHigh` is in effect a hard cap on the heap at a little over half its value: about 432 MiB at 768 MiB, 560 MiB at 1 GiB and 864 MiB at 1.5 GiB. Earlier releases sized the heap from the host's RAM.
 

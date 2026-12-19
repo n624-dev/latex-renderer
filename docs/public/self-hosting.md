@@ -143,7 +143,9 @@ latex-render-admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 | `latex-renderer-public-mcp-gateway` | 1.5 GiB | 2 GiB |
 | `latex-renderer-web`、`latex-renderer-standalone-gateway`、`latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
 
-どのサービスにも `TasksMax=256`、`MemorySwapMax=0`、`OOMPolicy=stop` も設定されています。`MemoryMax` に達したサービスはカーネルの OOM killer に停止され、systemd が再起動します。ほかのサービスは動き続けます。ホストの RAM より大きい上限は効果がありません。
+各サービスには `TasksMax=256`、`MemorySwapMax=0`、`OOMPolicy=stop` も設定されています。カーネルがメモリを確保するためにユニット内のプロセスを終了すると、systemd がサービスを停止して再起動します。
+
+上限はユニットごとに適用され、単一のサービスによるメモリの過剰な消費を抑えます。ホストの RAM を予約する仕組みではなく、ホスト全体でメモリが不足することもあります。3 つの API、リモート MCP、Web の `MemoryMax` の合計は約 7 GiB、スタンドアロンゲートウェイを含めると約 8 GiB で、小規模なホストの RAM を超えます。同じホストに公開 MCP ゲートウェイを置く場合はさらに 2 GiB、エージェントを置く場合はさらに 1 GiB 加わります。小規模なホストでは、使用するユニットの上限の合計に、レンダラーワーカー、レンダリングジョブ、OS に必要な余裕を加えても RAM に収まるように上限を下げてください。
 
 Node.js はこの上限から JavaScript ヒープの大きさを決めるため、`MemoryHigh` は事実上ヒープの上限になります。ヒープの上限は値の半分強で、768 MiB では約 432 MiB、1 GiB では約 560 MiB、1.5 GiB では約 864 MiB です。以前のリリースでは、ホストの RAM からヒープの大きさが決まっていました。
 
