@@ -19,6 +19,7 @@ export const policyRoot = "/opt/latex-renderer/updater/host-mutation-v1";
 export const policyLayoutReady = join(policyRoot, "layout-ready");
 export const policyReady = join(policyRoot, "ready");
 export const hostToolsReady = join(policyRoot, "host-tools-v1-ready");
+export const hostToolDirectory = "/usr/local/libexec";
 export const hostToolNames = ["privileged-runtime.py", "install-github-cli.py"];
 export const policyReadyContents = "1\n";
 const entry = fileURLToPath(import.meta.url);
@@ -137,6 +138,17 @@ export async function verifyHostMutationLayout({
   }
 }
 
+export async function verifyPolicyDirectory(directory, uid = 0) {
+  const info = await lstat(directory);
+  if (
+    !info.isDirectory() ||
+    info.uid !== uid ||
+    info.mode & 0o022 ||
+    (await realpath(directory)) !== directory
+  )
+    throw new Error("Invalid host mutation policy directory");
+}
+
 export async function readHostToolBundle(path) {
   const { default: tools } = await import(pathToFileURL(path));
   for (const name of hostToolNames) {
@@ -147,12 +159,18 @@ export async function readHostToolBundle(path) {
 }
 
 async function installedHostToolsMatch(rootUid = 0) {
+  try {
+    await verifyPolicyDirectory(hostToolDirectory, rootUid);
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
   // The completion marker survives slot changes. Compare the installed files
   // with the verified running slot, including after a rollback.
   const tools = await readHostToolBundle(join(dirname(entry), "host-tools.mjs"));
   for (const name of hostToolNames) {
     const handle = await open(
-      join("/usr/local/libexec", name),
+      join(hostToolDirectory, name),
       constants.O_RDONLY | noFollow,
     ).catch((error) => {
       if (error.code !== "ENOENT") throw error;

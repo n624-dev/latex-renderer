@@ -373,14 +373,11 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
     def test_predecessor_commands_follow_the_selected_release(self):
         launch = self.capture_launch()
         boot, release, dep = self.boot_fixture()
-        # The predecessor commands do not require a guarded dependency tree.
-        dep.chmod(0o664)
         for version in ("1.7.2", "1.7.4"):
             self.legacy_release(release, version)
             with self.subTest(version=version), patch.dict(os.environ):
                 del os.environ["LATEX_RENDERER_RECOVERY_RELEASE"]
                 launcher = str(self.root / "host-runtime/confirmed/bin/node")
-                runtime.main(["check-release", "first"])
                 for action in ("auth", "finish"):
                     runtime.main(["host-boot", action])
                     _, argv, env = launch.call_args.args
@@ -388,12 +385,16 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
                     self.assertNotIn("LATEX_RENDERER_MANIFEST_0", env)
                     if action == "finish":
                         self.assertEqual(env["LATEX_RENDERER_RECOVERY_RELEASE"], str(release))
+                # Predecessor publication and refresh only need the selected protocol and scripts.
+                dep.chmod(0o664)
+                runtime.main(["check-release", "first"])
                 for flags in ([], ["--recover"]):
                     runtime.main(["runtime-refresh", *flags])
                     _, argv, env = launch.call_args.args
                     self.assertEqual(argv, [launcher,
                         str(self.root / "current/deploy/scripts/refresh-host-runtime.mjs"), *flags])
                     self.assertEqual(env, {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"})
+                dep.chmod(0o644)
         (self.root / "host-runtime/confirmed").unlink()
         (self.root / "local").mkdir()
         (self.root / "host-runtime/bin").mkdir()
@@ -403,12 +404,42 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
         runtime.main(["runtime-refresh"])
         self.assertEqual(launch.call_args.args[1][0], str(alias))
         self.compatible_release(release)
+        dep.chmod(0o664)
         for command in (["host-boot", "auth"], ["check-release", "first"]):
             with self.assertRaisesRegex(ValueError, "sealed root-owned"):
                 runtime.main(command)
         dep.chmod(0o644)
         runtime.main(["host-boot", "auth"])
         self.assertIn("LATEX_RENDERER_MANIFEST_0", launch.call_args.args[2])
+
+    def extract_predecessor(self, release, version):
+        shutil.rmtree(release / "deploy")
+        core = release / "packages/server-setup-core"
+        if core.exists():
+            shutil.rmtree(core)
+        archive = subprocess.check_output([
+            "git", "archive", f"v{version}", "deploy/scripts", "deploy/lan-https", "packages/server-setup-core",
+        ])
+        subprocess.run(["tar", "--no-same-permissions", "-xf", "-", "-C", release], input=archive, check=True)
+
+    def test_predecessor_recovery_requires_sealed_setup_modules(self):
+        launch = self.capture_launch()
+        _, release, _ = self.boot_fixture()
+        for version in ("1.7.2", "1.7.4"):
+            self.extract_predecessor(release, version)
+            self.write(release / ".latex-renderer-release.json", json.dumps({"version": version}))
+            core = release / "packages/server-setup-core/src"
+            for action in ("auth", "finish"):
+                with self.subTest(version=version, action=action):
+                    runtime.main(["host-boot", action])
+                    launch.assert_called_once()
+                    launch.reset_mock()
+                    for module in (core / "index.mjs", core / "setup-session.mjs"):
+                        module.chmod(0o664)
+                        with self.assertRaisesRegex(ValueError, re.escape(str(module))):
+                            runtime.main(["host-boot", action])
+                        launch.assert_not_called()
+                        module.chmod(0o644)
 
     def test_provision_only_requires_the_installed_policy(self):
         launch = self.capture_launch()
@@ -608,11 +639,7 @@ await recoverSelectedApplication(process.argv[3], true, options);
         boot, release, _ = self.boot_fixture()
         self.write(boot.parent / "dispatch.mjs", (SCRIPTS / boot.name).read_text())
         self.write(boot.parent / "mutation-lock.mjs", (SCRIPTS / "mutation-lock.mjs").read_text())
-        shutil.rmtree(release / "deploy")
-        archive = subprocess.check_output([
-            "git", "archive", "v1.7.4", "deploy/scripts", "deploy/lan-https", "packages/server-setup-core",
-        ])
-        subprocess.run(["tar", "--no-same-permissions", "-xf", "-", "-C", release], input=archive, check=True)
+        self.extract_predecessor(release, "1.7.4")
         self.assertFalse((release / "deploy/scripts" / boot.name).stat().st_mode & 0o022)
         self.write("etc/installation-transaction/journal.json")
         (self.root / "current").unlink()

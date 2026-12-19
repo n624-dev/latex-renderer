@@ -23,6 +23,7 @@ import {
 } from "./mutation-lock.mjs";
 import {
   bindLockEntry,
+  hostToolDirectory,
   hostToolNames,
   hostToolsReady,
   openSocketDirectory,
@@ -34,6 +35,7 @@ import {
   provisionHostMutationBoot,
   readHostToolBundle,
   verifyHostMutationLayout,
+  verifyPolicyDirectory,
   withHostMutationPolicyLock,
 } from "./host-mutation-boot.mjs";
 import {
@@ -129,14 +131,7 @@ async function policyDirectory(directory, uid = 0) {
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
   }
-  const info = await lstat(directory);
-  if (
-    !info.isDirectory() ||
-    info.uid !== uid ||
-    info.mode & 0o022 ||
-    (await realpath(directory)) !== directory
-  )
-    throw new Error("Invalid host mutation policy directory");
+  await verifyPolicyDirectory(directory, uid);
 }
 
 const socketServices = [
@@ -357,8 +352,7 @@ export async function ensureActivationVerifier(environment, run = execFileSync) 
 }
 
 async function installHostTools(slots, release) {
-  const directory = "/usr/local/libexec";
-  await policyDirectory(directory);
+  await policyDirectory(hostToolDirectory);
   const scripts = join(release, "deploy/scripts");
   const checked = async (name) => {
     const path = join(scripts, name);
@@ -373,7 +367,7 @@ async function installHostTools(slots, release) {
     : null;
   for (const name of hostToolNames) {
     const bytes = bundled ? bundled[name] : await readFile(await checked(name));
-    await slots.atomic(join(directory, name), bytes, 0o755);
+    await slots.atomic(join(hostToolDirectory, name), bytes, 0o755);
   }
 }
 

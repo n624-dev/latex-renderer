@@ -186,7 +186,7 @@ it("installs the host tools before publishing units in both setup paths", async 
   };
   const policy = await readFile("deploy/scripts/host-mutation-policy.mjs", "utf8");
   before(policy, "await installHostTools(slots, release)", "await prepareHostMutationPolicy(slots,");
-  expect(policy).toContain("slots.atomic(join(directory, name), bytes, 0o755)");
+  expect(policy).toContain("slots.atomic(join(hostToolDirectory, name), bytes, 0o755)");
   const initial = await readFile("deploy/scripts/server-setup-prepare.mjs", "utf8");
   before(initial, "/deploy/scripts/install-updater.mjs", "of entries)");
   const prepare = await readFile("deploy/scripts/prepare-host.sh", "utf8");

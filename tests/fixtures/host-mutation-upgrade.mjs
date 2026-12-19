@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import {
+  chmod,
   lstat,
   mkdir,
   open,
@@ -163,7 +164,7 @@ if (action === "standalone") {
   await mkdir(dirname(marker));
   await writeFile(marker, "1\n");
   await provisionHostMutationBoot({ ...paths, ready: true });
-  for (const name of ["update-manager.mjs", "update-manager-helper.mjs"])
+  for (const name of ["update-manager.mjs", "update-manager-helper.mjs", "updater-status.mjs"])
     await writeFile(join(scripts, name), await readFile(join("deploy/scripts", name)));
   // Supply a local verifier probe for the private mount fixture.
   await writeFile(join(scripts, "github-cli.mjs"), `
@@ -200,37 +201,69 @@ if (action === "standalone") {
     assert.equal((await lstat(installed)).mode & 0o7777, 0o755);
     assert.deepEqual(await readFile(installed), await readFile(join(scripts, name)));
   }
+  const libexec = join(root, "libexec");
+  const guard = join(libexec, "privileged-runtime.py");
+  await chmod(libexec, 0o775);
+  await assert.rejects(ready(), /Invalid host mutation policy directory/);
+  await chmod(libexec, 0o755);
+  for (const [path, error] of [
+    [libexec, /Invalid host mutation policy directory/],
+    [guard, { code: "ELOOP" }],
+  ]) {
+    const saved = path + ".saved";
+    await rename(path, saved);
+    await symlink(saved, path);
+    await assert.rejects(ready(), error);
+    await rm(path);
+    await rename(saved, path);
+  }
+  assert.equal(preparations, 1);
   await assert.rejects(ready({ checkVerifier: async () => false }), /did not record completion/);
   assert.equal(preparations, 2);
   await slots.finish();
 
-  const guard = join(root, "libexec/privileged-runtime.py");
   const original = await readFile(guard, "utf8");
   const updated = original + "\n# Updated host requirements\n";
   await writeFile(join(scripts, "privileged-runtime.py"), updated);
   await rm(join(scripts, "host-tools.mjs"));
   await packageCandidateTools(scripts);
+  const previous = await slots.state();
   await nominate("9.9.10", "c");
   const next = await activate();
+  const selected = (await slots.state()).current;
   await assert.rejects(next({}, async () => {}), /did not record completion/);
-  await next();
-  await next();
+  // Preparation completes, but the subsequent verifier check fails.
+  await assert.rejects(next({ checkVerifier: async () => false }), /did not record completion/);
   assert.equal(preparations, 3);
+  assert.equal(await readFile(guard, "utf8"), updated);
+  assert(await slots.recover());
+  const resumed = await slots.state();
+  assert.deepEqual(resumed, previous);
+  assert.equal(resumed.pending, null);
+  const controller = await slots.verify(resumed.current);
+  const { updaterStatus } = await import(join(controller.root, "deploy/scripts/updater-status.mjs"));
+  const status = await updaterStatus({ slots });
+  assert.equal(status.status, "ready");
+  assert.equal(status.running.slotId, previous.current);
+
+  // Re-nomination must check the selected bundle again even with both markers.
+  const installer = join(libexec, "install-github-cli.py");
+  const expected = await readFile(join(scripts, "install-github-cli.py"));
+  await writeFile(installer, new Uint8Array(expected.length));
+  await slots.nominate(selected);
+  const retry = await activate();
+  await retry();
+  await retry();
+  assert.equal(preparations, 4);
+  assert.deepEqual(await readFile(installer), expected);
   assert.equal(await readFile(guard, "utf8"), updated);
   await slots.finish();
 
   await slots.nominate((await slots.state()).previous);
   const rollback = await activate();
   await rollback();
-  assert.equal(preparations, 4);
-  assert.equal(await readFile(guard, "utf8"), original);
-
-  const installer = join(root, "libexec/install-github-cli.py");
-  const expected = await readFile(installer);
-  await writeFile(installer, new Uint8Array(expected.length));
-  await rollback();
   assert.equal(preparations, 5);
-  assert.deepEqual(await readFile(installer), expected);
+  assert.equal(await readFile(guard, "utf8"), original);
   assert((await slots.state()).pending);
 } else if (action === "direct") {
   const [layout] = args;

@@ -1264,18 +1264,18 @@ def predecessor_metadata(release, tree):
     return CheckedTree(None, {path: stamp}, {path: hashlib.sha256(data).hexdigest()})
 
 
-def check_recovery_release(release, *, refresh=False):
+def check_recovery_release(release, *, refresh=False, publication=False):
     scripts = check_code_tree(release + "/deploy/scripts")
     predecessor = predecessor_metadata(release, scripts)
-    if predecessor is not None or refresh:
+    if refresh or (publication and predecessor is not None):
         return scripts, predecessor
 
-    # Guarded application recovery needs the full module manifest. Bind it to
-    # the same scripts that selected the protocol, including directory entries.
+    # Both recovery protocols load application modules outside deploy/scripts.
+    # Bind the full release to the scripts that selected the protocol.
     application = check_code_tree(release, release=True)
     if any(application.versions.get(path) != version for path, version in scripts.versions.items()):
         raise ValueError("Selected recovery scripts changed during validation")
-    return application, None
+    return application, predecessor
 
 
 def legacy_launch(node, args, release, trees):
@@ -1327,7 +1327,7 @@ def launch_recovery(args):
     with open_sealed(selected, stat.S_ISDIR, links=release_links(APP)) as (release, _):
         application, predecessor = check_recovery_release(release, refresh=refresh)
         if predecessor is not None:
-            return legacy_launch(node, args, release, (*trees, application, predecessor))
+            return legacy_launch(node, args, release, (*trees, predecessor, application))
         if refresh:
             return _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release,
                              trees=(application,), recovery=True)
@@ -1351,7 +1351,7 @@ def main(args):
             launch_recovery(args)
         case ["check-release", name] if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*|\.pending-[A-Za-z0-9._-]+", name):
             release = APP + "/releases/" + name
-            tree, predecessor = check_recovery_release(release)
+            tree, predecessor = check_recovery_release(release, publication=True)
             if predecessor is None:
                 encode_manifest(module_manifest((tree,)), publication=True)
         case ["updater-status"] | ["updater-controller"]:
