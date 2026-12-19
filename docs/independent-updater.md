@@ -419,22 +419,37 @@ script in memory to accept the checked executable on descriptor 3.
 Runtime refresh leaves independently installed Node launchers unchanged.
 
 The guard accepts earlier recovery commands only from v1.7.2 and v1.7.4.
-It checks the tagged contents of `deploy/scripts` and, for boot recovery,
-the setup and LAN HTTPS modules. These releases use the same verified
-module snapshots and process checks as protocol 2. Compact transport also
-requires the installed bootstrap-v1 hashes to match. Recovery children use
-the system search path without `/usr/local/bin`.
+Publication and boot both validate the full release, check the tagged
+contents of `deploy/scripts` and the setup and LAN HTTPS modules, and apply
+the recovery manifest budget. Only runtime refresh checks the scripts
+alone. Compact transport also requires the installed bootstrap-v1 hashes
+to match. Recovery children use the system search path without
+`/usr/local/bin`, including Docker and user systemctl launched via
+`runuser` and `env -i`.
 
 Predecessor recovery takes its own mutation lock. A journal-free boot can
 also run while deployment holds that lock. To avoid recursive acquisition,
 the guard passes a Node preload to the released recovery commands and their
 setup and authentication children. It binds setup resolution, HTTP activation
-probes, compact transport, runtime restore and the Update Manager socket wait
+probes, compact transport, the restore launcher and the Update Manager socket wait
 to the checked release directory. A queued finish carries that directory in
 `LATEX_RENDERER_RECOVERY_RELEASE` and runs the guard again, even if the
 systemd override has not yet loaded. The previous shell launcher can call the
 new boot module during installation. The module sends that call back through
 the already installed Python guard for release selection.
+
+The installed boot module rejects legacy installation journals when the
+setup host cannot pin the selected release. Even if the v1.7.4 restore
+launcher reaches Image Manager, the following operations remain unsupported
+and fail closed under the guard.
+
+- Language discovery and inventory collection use Docker with `/bin/sh`
+  as the entrypoint. A cold restore that needs fresh inventory stops there.
+- Advisory verification runs `/usr/local/bin/gh` from a staging directory.
+- Runtime validation passes smoke scripts to `/bin/sh` by pathname.
+
+The guard denies these launches. It cannot complete a restore, confirmation
+or replacement that depends on them.
 
 The guard cannot identify the generation of a finish queued by an earlier,
 unguarded process. It rejects a missing selection and leaves the journal for

@@ -411,9 +411,16 @@ class PublishedRecovery(RuntimeFixture):
                     if action == "finish":
                         self.assertEqual(env["LATEX_RENDERER_RECOVERY_RELEASE"], str(release))
 
-                # Predecessor publication and refresh only need the selected protocol and scripts.
-                dep.chmod(0o664)
                 runtime.main(["check-release", "first"])
+                # Publication reserves room for installed policy and bootstrap modules.
+                with patch.object(self.host, "sysconf", return_value=192 * 1024):
+                    with self.assertRaisesRegex(ValueError, "Recovery manifest exceeds"):
+                        runtime.main(["check-release", "first"])
+                dep.chmod(0o664)
+                for command in (["check-release", "first"], ["host-boot", "auth"]):
+                    with self.assertRaisesRegex(ValueError, "sealed root-owned"):
+                        runtime.main(command)
+                # Only runtime refresh can proceed with the verified scripts alone.
                 for flags in ([], ["--recover"]):
                     runtime.main(["runtime-refresh", *flags])
                     _, argv, env = launch.call_args.args
@@ -438,6 +445,62 @@ class PublishedRecovery(RuntimeFixture):
         dep.chmod(0o644)
         runtime.main(["host-boot", "auth"])
         self.assertIn("LATEX_RENDERER_MANIFEST_0", launch.call_args.args[2])
+
+    def test_worker_engine_launch_path(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        scripts = release / "deploy/scripts"
+        host = self.write("worker-host.mjs", f"""
+import assert from 'node:assert/strict';
+import cp from 'node:child_process';
+process.getuid = () => 0;
+function capture(file, args, options) {{
+  if (file === '/usr/bin/id') return '1234';
+  assert.equal(file, '/usr/sbin/runuser');
+  assert.equal(options.env.PATH, '{runtime.SYSTEM_PATH}');
+  assert.deepEqual(args.slice(0, 6), ['-u', 'latex-render-worker', '--', '/usr/bin/env', '-i',
+                                    'PATH={runtime.SYSTEM_PATH}']);
+  assert.deepEqual(args.filter(arg => arg.startsWith('PATH=')), ['PATH={runtime.SYSTEM_PATH}']);
+  return args.slice(args.findIndex(arg => ['/usr/bin/docker', '/usr/bin/systemctl'].includes(arg)));
+}}
+cp.execFileSync = cp.spawnSync = capture;
+cp.ChildProcess.prototype.spawn = function(options) {{
+  this.target = capture(options.file, options.args.slice(1), options);
+}};
+process.execve = (file, args, env) => capture(file, args.slice(1), {{env}});
+""")
+        boot.write_text(f"""
+import assert from 'node:assert/strict';
+import {{spawn, spawnSync}} from 'node:child_process';
+import {{workerEngineCommand}} from '{scripts}/on-demand-engine.mjs';
+for (const [command, ...args] of [
+  ['/usr/bin/docker', 'info'],
+  ['/usr/bin/systemctl', '--user', 'start', 'docker.service'],
+]) assert.deepEqual(workerEngineCommand(command, args), [command, ...args]);
+const file = '/usr/sbin/runuser';
+const docker = ['/usr/bin/docker', 'info'];
+for (const paths of [[], ['PATH=/usr/local/bin', 'PATH=/untrusted']]) {{
+  const args = Object.freeze(['-u', 'latex-render-worker', '--', '/usr/bin/env', '-i', ...paths, ...docker]);
+  assert.deepEqual(spawnSync(file, args), docker);
+  assert.deepEqual(spawn(file, args).target, docker);
+  if (globalThis[Symbol.for('latex-renderer.runRecovery')])
+    assert.deepEqual(process.execve(file, [file, ...args], {{}}), docker);
+}}
+""")
+
+        def check_snapshot(_, argv, env):
+            result = self.run_snapshot(argv, env, before=host)
+            self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+
+        launch.side_effect = check_snapshot
+        for version in ("HEAD", "1.7.2", "1.7.4", "1.7.5", "1.7.6", "1.7.7", "1.7.8"):
+            with self.subTest(version=version):
+                if version == "HEAD":
+                    for name in ("on-demand-engine", "runtime-mode", "environment", "is-main-module"):
+                        shutil.copyfile(SCRIPTS / (name + ".mjs"), scripts / (name + ".mjs"))
+                else:
+                    self.legacy_release(release, version)
+                runtime.main(["host-boot", "auth"])
 
     def installed_boot(self, boot):
         self.write(boot.parent / "mutation-lock.mjs", (SCRIPTS / "mutation-lock.mjs").read_text())
@@ -587,6 +650,8 @@ export async function recoverAuthenticationChange(store, host, beforeStart) {
                 (release / "deploy/scripts/wait-update-manager-socket.sh", ["runtime-refresh"]),
                 (release / "deploy/scripts/refresh-host-runtime.mjs", ["check-release", "first"]),
                 (release / "packages/server-setup-core/src/index.mjs", ["host-boot", "auth"]),
+                (release / "packages/server-setup-core/src/index.mjs", ["check-release", "first"]),
+                (release / "deploy/lan-https/cli.mjs", ["check-release", "first"]),
                 (self.root / "updater/bootstrap-v1/updater-slots.mjs", ["host-boot", "auth"]),
             ):
                 original = entry.read_bytes()
@@ -597,6 +662,20 @@ export async function recoverAuthenticationChange(store, host, beforeStart) {
                     runtime.main(command)
                 entry.write_bytes(original)
         launch.assert_not_called()
+
+    def test_publication_binds_the_predecessor_version_to_the_full_release(self):
+        _, release, _ = self.boot_fixture()
+        self.legacy_release(release, "1.7.4")
+        select = runtime.predecessor_metadata
+
+        def switch_version(path, tree):
+            selected = select(path, tree)
+            (release / ".latex-renderer-release.json").write_text('{"version":"1.7.2"}')
+            return selected
+
+        with patch.object(runtime, "predecessor_metadata", side_effect=switch_version):
+            with self.assertRaisesRegex(ValueError, "predecessor metadata changed"):
+                runtime.main(["check-release", "first"])
 
     def test_legacy_denies_unexpected_launches(self):
         launch = self.capture_launch()
@@ -614,6 +693,8 @@ for (const attempt of [
   () => cp.fork(script, ['check']),
   () => cp.execFile(node, [script, 'check']),
   () => cp.spawn('/bin/sh', ['-c','true']),
+  () => cp.spawn('/bin/sh', ['{release}/deploy/scripts/smoke-test-renderer-basic.sh', 'runtime']),
+  () => cp.spawn('/usr/local/bin/gh', ['attestation', 'verify'], {{cwd:'{self.root}'}}),
   () => cp.spawnSync(node, [script, 'check']),
   () => cp.execFileSync(node, [script, 'resume']),
   () => cp.execFileSync(node, [script, 'check'], {{shell:true}}),
@@ -795,32 +876,71 @@ id() {{ echo 0; }}
 getent() {{ echo user; }}
 chown() {{ :; }}
 TMPDIR='{self.root}/restore'
+IMAGE_MANAGER_STATE_ROOT='{self.root}/state'
+RENDERER_ENV_FILE='{self.root}/renderer.env'
+RENDERER_ENVIRONMENT_ROOT='{self.root}/environment'
+export IMAGE_MANAGER_TOKEN_FILE='{self.root}/token'
 """ + restore.read_text())
-        self.write(scripts / "image-manager.mjs", f"""
+        image = "sha256:" + "a" * 64
+        self.write("renderer.env", f"RENDERER_IMAGE={image}\n")
+        self.write("token", "x" * 32)
+        self.write("state/state.json", json.dumps({"current": {"legacy": True, "runtimeImageId": image}}))
+        self.assertEqual((scripts / "image-manager.mjs").read_text(), predecessor("image-manager.mjs"))
+        # Model host identity, ownership and image inspection below the dispatch
+        # checks. The released manager itself must reach the inventory denial.
+        host = f"""
 import assert from 'node:assert/strict';
 import {{writeFileSync}} from 'node:fs';
-import {{execSync}} from 'node:child_process';
-assert.throws(() => execSync('true'), /Denied/);
-assert.equal(process.execPath, '{self.selected}');
-assert.equal(process.argv0, '/proc/self/fd/3');
-assert.deepEqual(process.argv.slice(2), ['--restore-runtime', '--cold']);
-assert.equal(process.env.PATH, '{runtime.SYSTEM_PATH}');
-writeFileSync('{self.root}/restored', process.env.IMAGE_MANAGER_REPO_ROOT);
-""")
+if (process.argv[1] === '{scripts}/image-manager.mjs') {{
+  assert.equal(process.execPath, '{self.selected}');
+  assert.equal(process.argv0, '/proc/self/fd/3');
+  assert.deepEqual(process.argv.slice(2), ['--restore-runtime', '--cold']);
+  assert.equal(process.env.PATH, '{runtime.SYSTEM_PATH}');
+  assert.equal(process.env.IMAGE_MANAGER_REPO_ROOT, '{release}');
+  process.geteuid = () => 0;
+  process.setgid = () => {{}};
+  fs.chown = async () => {{}};
+  const {{lstat}} = fs;
+  fs.lstat = name => lstat(name === '/etc/latex-renderer/docker-build-proxies.json' ? '{self.root}/token' : name);
+  const spawn = childProcess.ChildProcess.prototype.spawn;
+  childProcess.ChildProcess.prototype.spawn = function(options) {{
+    let output;
+    if (options.file === '/usr/bin/id') output = '1234';
+    else if (options.file === '/usr/bin/getent') output = 'worker:x:1234:1234::{self.root}/worker:/bin/false';
+    else {{
+      assert.equal(options.file, '/usr/sbin/runuser');
+      assert.deepEqual(options.args.slice(-5), ['image', 'inspect', '{image}', '--format', '{{{{json .}}}}']);
+      output = JSON.stringify({{Id: '{image}'}});
+    }}
+    return spawn.call(this, {{...options, file: '/usr/bin/printf', args: ['printf', '%s', output]}});
+  }};
+  Error.stackTraceLimit = 30;
+  process.on('uncaughtExceptionMonitor', error => {{
+    writeFileSync('{self.root}/failure', error.stack.split('\\n').filter(line => !line.includes('data:')).join('\\n'));
+  }});
+}}
+"""
+        dispatch = runtime.RECOVERY_DISPATCH.replace(str(self.root / "getent"), "/usr/bin/getent")
+        self.enterContext(patch.object(runtime, "RECOVERY_DISPATCH", host + dispatch))
         self.trust_rebased_scripts(release, "1.7.4")
         # Exercise the released transient helper independently of installation
         # journal compatibility. It clears its environment before spawning sh.
         self.write("updater/host-mutation-v1/host-mutation-boot.mjs", f"""
+import assert from 'node:assert/strict';
 import {{execFileSync}} from 'node:child_process';
 import {{realpath}} from 'node:fs/promises';
 import {{setupRuntimeRecoveryArgs}} from '{scripts}/setup-runtime-recovery.mjs';
 import {{queueSetupRecoveryActivation}} from '{scripts}/setup-recovery-activation.mjs';
 const source = await realpath('{self.root}/current');
-execFileSync('{self.root}/systemd-run', setupRuntimeRecoveryArgs(source, 1234, 'classic', 'restore'));
+assert.throws(() => execFileSync('{self.root}/systemd-run',
+  setupRuntimeRecoveryArgs(source, 1234, 'classic', 'restore')), error => error.status === 1);
 queueSetupRecoveryActivation('ingress');
 """)
         runtime.main(["host-boot", "auth"])
-        self.assertEqual((self.root / "restored").read_text(), str(release))
+        failure = (self.root / "failure").read_text()
+        self.assertIn("Denied recovery executable or arguments", failure)
+        self.assertIn(f"collectInventory ({scripts.as_uri()}/image-manager.mjs:", failure)
+        self.assertFalse(list((self.root / "environment").iterdir()))
         args = (self.root / "queued").read_text().splitlines()
         self.assertIn("--setenv=LATEX_RENDERER_RECOVERY_RELEASE=" + str(release), args)
         self.assertEqual(args[-2:], ["host-boot", "finish"])
@@ -855,9 +975,19 @@ queueSetupRecoveryActivation('ingress');
         gh = self.write("gh", f"""#!/bin/sh
 set -eu
 case "$*" in
-  --version) [ "$PWD" = "$HOME" ]; echo 'gh version 2.98.0' ;;
-  'attestation verify --help') [ "$PWD" = "$HOME" ]; [ -d "$GH_CONFIG_DIR" ] ;;
-  'attestation verify fixture') [ "$HOME" = '{self.root}/gh-home' ]; printf verified ;;
+  --version)
+    [ "$PWD" = "$HOME" ]
+    [ ! -e '{self.root}/fail-version' ]
+    echo "$HOME" >> '{self.root}/homes'
+    echo 'gh version 2.98.0' ;;
+  'attestation verify --help')
+    [ "$PWD" = "$HOME" ]
+    [ -d "$GH_CONFIG_DIR" ]
+    [ ! -e '{self.root}/fail-help' ] ;;
+  'attestation verify fixture')
+    [ "$HOME" = '{self.root}/gh-home' ]
+    echo verified >> '{self.root}/verified'
+    printf verified ;;
   *) exit 1 ;;
 esac
 """, 0o755)
@@ -870,6 +1000,7 @@ import cp from 'node:child_process';
 import {{syncBuiltinESMExports}} from 'node:module';
 import {{realpathSync}} from 'node:fs';
 process.env.TMPDIR = '{self.root}';
+globalThis.candidates = [];
 const {{open, lstat}} = fs;
 function resource(path) {{
   if (!path.startsWith('/proc/self/fd/')) return path;
@@ -883,7 +1014,9 @@ function resource(path) {{
 const owned = info => typeof info.uid === "bigint" ? Object.assign(info, {{uid: 0n}}) : info;
 fs.lstat = async (path, options) => owned(await lstat(resource(path), options));
 fs.open = async (path, ...rest) => {{
-  const file = await open(resource(path), ...rest);
+  const target = resource(path);
+  const file = await open(target, ...rest);
+  if (target === '{gh}') globalThis.candidates.push(file);
   const stat = file.stat.bind(file);
   file.stat = async options => owned(await stat(options));
   return file;
@@ -896,16 +1029,50 @@ cp.execFileSync = (file, args, options) => {{
 }};
 syncBuiltinESMExports();
 """)
-        boot.write_text(f"""
+        restore = f"""
 import assert from 'node:assert/strict';
-import {{runCapture}} from '{scripts}/command-output.mjs';
-const options = {{env: {{HOME:'{self.root}/gh-home', PATH:'/usr/bin:/bin'}}}};
-assert.equal(await runCapture('/usr/local/bin/gh', ['attestation','verify','fixture'], options), 'verified');
 const run = globalThis[Symbol.for('latex-renderer.runRecovery')];
-const output = run(['{scripts}/restore-managed-runtime.sh', '--cold'], {{
+const restore = () => run(['{scripts}/restore-managed-runtime.sh', '--cold'], {{
   env: {{IMAGE_MANAGER_REPO_ROOT: '{release}', TMPDIR: '{self.root}/restore', PATH: '/usr/local/bin:/usr/bin:/bin'}},
 }}, '/bin/sh');
-assert.match(output.toString(), /Restored managed TeX runtime: restored/);
+"""
+        boot.write_text(restore + f"""
+import fs from 'node:fs/promises';
+import {{runCapture}} from '{scripts}/command-output.mjs';
+const options = {{env: {{HOME:'{self.root}/gh-home', PATH:'/usr/bin:/bin'}}}};
+const verify = () => runCapture('/usr/local/bin/gh', ['attestation','verify','fixture'], options);
+function checkClosed(count) {{
+  const candidates = globalThis.candidates.splice(0);
+  assert.equal(candidates.length, count);
+  assert(candidates.every(file => file.fd === -1));
+}}
+const probes = async () => (await fs.readdir('{self.root}')).filter(name => name.startsWith('gh-probe-'));
+await fs.writeFile('{self.root}/homes', '');
+await fs.writeFile('{self.root}/verified', '');
+assert.deepEqual(await Promise.all([verify(), verify()]), ['verified', 'verified']);
+const homes = (await fs.readFile('{self.root}/homes', 'utf8')).trim().split('\\n');
+assert.equal(homes.length, 2);
+assert.equal(new Set(homes).size, 2);
+assert.deepEqual(await probes(), []);
+checkClosed(2);
+for (const [name, reason] of [['version', /version requirement/], ['help', /attestation capability/]]) {{
+  const marker = '{self.root}/fail-' + name;
+  await fs.writeFile(marker, '');
+  await assert.rejects(verify(), reason);
+  await fs.unlink(marker);
+  assert.deepEqual(await probes(), []);
+  checkClosed(1);
+}}
+const {{rm}} = fs;
+fs.rm = async () => {{ throw new Error('probe cleanup failed'); }};
+try {{ await assert.rejects(verify(), /probe cleanup failed/); }}
+finally {{ fs.rm = rm; }}
+checkClosed(1);
+const remaining = await probes();
+assert.equal(remaining.length, 1);
+await rm('{self.root}/' + remaining[0], {{recursive:true}});
+assert.equal(await fs.readFile('{self.root}/verified', 'utf8'), 'verified\\nverified\\n');
+assert.match(restore().toString(), /Restored managed TeX runtime: restored/);
 """)
         manager = f"""
 import assert from 'node:assert/strict';
@@ -932,6 +1099,13 @@ console.log('restored');
                     self.assertEqual((scripts / name).read_text(), predecessor(name, version))
                 self.write(scripts / "image-manager.mjs", manager)
                 runtime.main(["host-boot", "auth"])
+
+        # Even a sealed, otherwise identical script must not receive the
+        # descriptor adaptation reserved for the exact published digest.
+        script = scripts / "restore-managed-runtime.sh"
+        script.write_text(script.read_text() + "\n# modified\n")
+        boot.write_text(restore + "assert.throws(restore, error => error.status === 64);")
+        runtime.main(["host-boot", "auth"])
 
 
 class Runtime(RuntimeFixture):

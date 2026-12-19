@@ -733,16 +733,20 @@ if (recovery) {
     const index = args[0] === '--host' && /^unix:\/\/\/run\/user\/[1-9][0-9]*\/docker\.sock$/.test(args[1]) ? 2 : 0;
     checkForms(args.slice(index), dockerForms);
   }
-  function workerTarget(args) {
+  // Normalize the private argv copy at the env boundary. An explicit
+  // assignment after env -i overrides even a sanitized runuser environment.
+  function normalizeWorkerTarget(args) {
     if (args[0] !== '-u' || args[1] !== 'latex-render-worker' || args[2] !== '--') deny();
     let index = 3;
     if (args[index] === '/usr/bin/env') {
       index++;
       if (args[index] === '-i') index++;
-      while (/^(?:HOME|PATH|XDG_(?:RUNTIME_DIR|CONFIG_HOME|DATA_HOME|CACHE_HOME)|DBUS_SESSION_BUS_ADDRESS|DOCKER_(?:HOST|CONFIG)|BUILDX_CONFIG)=/.test(args[index])) {
-        if (legacy && args[index].startsWith('PATH=') && args[index] !== 'PATH=' + systemPath) deny();
+      const start = index;
+      while (/^(?:HOME|PATH|XDG_(?:RUNTIME_DIR|CONFIG_HOME|DATA_HOME|CACHE_HOME)|DBUS_SESSION_BUS_ADDRESS|DOCKER_(?:HOST|CONFIG)|BUILDX_CONFIG)=/.test(args[index]))
         index++;
-      }
+      const assignments = args.slice(start, index).filter(arg => !arg.startsWith('PATH='));
+      args.splice(start, index - start, 'PATH=' + systemPath, ...assignments);
+      index = start + 1 + assignments.length;
     }
     return args.slice(index);
   }
@@ -835,7 +839,7 @@ if (recovery) {
         /^(?:(?:--shared|--exclusive) --nonblock --conflict-exit-code 75|--exclusive --timeout 10) 3$/.test(args.join(' ')))
       return;
     if (file === '/usr/sbin/runuser') {
-      const [command, ...dockerArgs] = workerTarget(args);
+      const [command, ...dockerArgs] = normalizeWorkerTarget(args);
       if (command === '/usr/bin/docker') return checkDocker(dockerArgs, options.cwd);
     }
     if (file === '/usr/bin/systemd-run') return checkIngress(args);
@@ -858,11 +862,12 @@ if (recovery) {
     const env = safeEnvironment(options.env);
     const envPairs = Object.entries(env).filter(([, value]) => value !== undefined)
       .map(([key, value]) => key + '=' + value);
-    return originalSpawn.call(this, {...options, env, envPairs});
+    return originalSpawn.call(this, {...options, args: [argv0, ...args], env, envPairs});
   };
   for (const [name, original] of Object.entries({execFileSync, spawnSync})) {
     childProcess[name] = (file, args, options) => {
       if (!Array.isArray(args)) { options = args; args = []; }
+      if (file === '/usr/sbin/runuser') args = [...args];
       if (legacy && !probing) {
         options = legacyOptions(file, args, options);
         if (name === 'execFileSync') return legacyExec(file, args, options);
@@ -893,8 +898,9 @@ if (recovery) {
         return execve(executable, args.with(0, executable), safeEnvironment(env));
       } finally { closeSync(fd); }
     }
-    checkExec(file, args.slice(1), {}, true);
-    return execve(file, args, safeEnvironment(env));
+    const operands = args.slice(1);
+    checkExec(file, operands, {}, true);
+    return execve(file, [file, ...operands], safeEnvironment(env));
   };
   syncBuiltinESMExports();
 
@@ -1026,8 +1032,9 @@ if (recovery) {
     if (!release || options.shell || options.argv0) deny();
     const [flag, user, separator, launcher, entry, ...flags] = args;
     if (user === 'latex-render-worker') {
+      args = [...args];
       checkArgs(args);
-      const target = workerTarget(args);
+      const target = normalizeWorkerTarget(args);
       if (target.length !== 4 || target[0] !== '/usr/bin/systemctl' || target[1] !== '--user' ||
           !['start', 'enable', 'disable'].includes(target[2]) || target[3] !== 'docker.service') deny();
       return execFileSync('/usr/sbin/runuser', args, {...options, cwd: '/', env: safeEnvironment(options.env)});
@@ -1171,8 +1178,7 @@ if (recovery) {
       args = ['-I', '-B', '-S', '-c', check(flags[0]).toString(), ...flags.slice(1)];
     }
     if (file === '/usr/sbin/runuser' && args[1] === 'latex-render-worker') {
-      args = args.map(arg => arg.startsWith('PATH=') ? 'PATH=' + systemPath : arg);
-      if (workerTarget(args)[0] === '/usr/bin/systemctl') return runRecovery.spawnAsUser(args, options);
+      if (normalizeWorkerTarget(args)[0] === '/usr/bin/systemctl') return runRecovery.spawnAsUser(args, options);
     }
     checkExec(file, args, options);
     return execFileSync(file, args, options);
@@ -1460,19 +1466,22 @@ def predecessor_metadata(release, tree):
     return checked, PREDECESSORS[version][1]
 
 
-def check_recovery_release(release, *, refresh=False, publication=False):
+def check_recovery_release(release, *, refresh=False):
     scripts = check_code_tree(release + "/deploy/scripts")
     predecessor, expected_modules = predecessor_metadata(release, scripts)
-    if refresh or (publication and predecessor is not None):
+    if refresh:
         return scripts, predecessor
 
     # Both recovery protocols load application modules outside deploy/scripts.
-    # Bind the full release to the scripts that selected the protocol.
+    # Bind the full release to the scripts and metadata that selected the protocol.
     application = check_code_tree(release, release=True)
     if any(application.versions.get(path) != version for path, version in scripts.versions.items()):
         raise ValueError("Selected recovery scripts changed during validation")
-    if predecessor and predecessor_digest(release, predecessor_modules(release, application)) != expected_modules:
-        raise ValueError("Expected verified predecessor setup modules")
+    if predecessor:
+        if any(application.versions.get(path) != version for path, version in predecessor.versions.items()):
+            raise ValueError("Selected predecessor metadata changed during validation")
+        if predecessor_digest(release, predecessor_modules(release, application)) != expected_modules:
+            raise ValueError("Expected verified predecessor setup modules")
     return application, predecessor
 
 
@@ -1525,9 +1534,9 @@ def main(args):
             launch_recovery(args)
         case ["check-release", name] if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*|\.pending-[A-Za-z0-9._-]+", name):
             release = APP + "/releases/" + name
-            tree, predecessor = check_recovery_release(release, publication=True)
-            if predecessor is None:
-                encode_manifest(module_manifest((tree,)), publication=True)
+            tree, predecessor = check_recovery_release(release)
+            trees = (predecessor, tree) if predecessor else (tree,)
+            encode_manifest(module_manifest(trees), publication=True)
         case ["updater-status"] | ["updater-controller"]:
             node, _, _ = managed_runtime(app=APP)
             bootstrap = APP + "/updater/bootstrap-v1"
