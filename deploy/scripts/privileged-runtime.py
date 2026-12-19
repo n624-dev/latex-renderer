@@ -1278,10 +1278,62 @@ def check_recovery_release(release, *, refresh=False, publication=False):
     return application, predecessor
 
 
+# Predecessors acquire the mutation lock themselves (and skip it on a
+# journal-free boot under deployment). Taking it here would self-contend.
+# Bind their published path lookups and child commands without changing the
+# release or passing NODE_OPTIONS through their clean child environments.
+LEGACY_RECOVERY = r"""
+import children from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { syncBuiltinESMExports } from 'node:module';
+
+const scripts = release + '/deploy/scripts/';
+const preload = '--import=' + import.meta.url;
+const {join} = path;
+const {realpath} = fs;
+const {execFileSync} = children;
+// Setup resolves its application root. HTTP activation joins its capability
+// probes, unit sources and compact transport entry to the literal current.
+fs.realpath = (name, ...args) => realpath(name === current ? release : name, ...args);
+path.join = (...parts) => {
+  if (parts[0] === current && parts[1]?.startsWith('deploy/')) parts[0] = release;
+  return join(...parts);
+};
+children.execFileSync = (file, args, options) => {
+  const entry = args?.[0];
+  if (file === process.execPath &&
+      (entry === scripts + 'configure-authentication.mjs' || entry === scripts + 'server-setup-recovery.mjs')) {
+    args = [preload, ...args];
+  } else if (file === '/bin/sh' && entry === current + '/deploy/scripts/wait-update-manager-socket.sh') {
+    args = args.with(0, scripts + 'wait-update-manager-socket.sh');
+  } else if (file === '/usr/bin/systemd-run' && entry === '--unit=latex-renderer-authentication-recovery-finish') {
+    // Replace the released node/script/flag tuple. Preserve Requires/After
+    // and use the guard even before the finish drop-in is reloaded.
+    if (args.at(-3) !== localNode || !args.at(-2).startsWith(current + '/deploy/scripts/'))
+      throw new Error('Unexpected predecessor finish command');
+    args = [...args.slice(0, -3), '--setenv=LATEX_RENDERER_RECOVERY_RELEASE=' + release,
+            '/usr/bin/python3', '-I', '-B', '-S', guard, 'host-boot', 'finish'];
+  } else if (file === '/usr/bin/systemd-run' && args.includes(scripts + 'setup-runtime-recovery.mjs')) {
+    // The transient runtime helper starts restore with a fresh environment.
+    args = args.toSpliced(args.indexOf(scripts + 'setup-runtime-recovery.mjs'), 0, preload);
+  } else if ((file === '/bin/sh' && entry === scripts + 'restore-managed-runtime.sh') ||
+             (file === localNode && entry === scripts + 'image-manager.mjs')) {
+    options = {...options, env: {...(options?.env ?? process.env), IMAGE_MANAGER_REPO_ROOT: release}};
+  }
+  return execFileSync(file, args, options);
+};
+syncBuiltinESMExports();
+"""
+
+
 def legacy_launch(node, args, release, trees):
     confirmed = APP + "/host-runtime/confirmed"
     launcher = confirmed + "/bin/node" if os.path.islink(confirmed) else LOCAL_BIN + "/node"
-    # Nothing launched after the final tree check may select through current.
+    source = (f"const current = {json.dumps(APP + '/current')}, release = {json.dumps(release)}, "
+              f"localNode = {json.dumps(LOCAL_BIN + '/node')}, guard = {json.dumps(LIBEXEC + '/privileged-runtime.py')};\n"
+              + LEGACY_RECOVERY)
+    preload = "--import=data:text/javascript;base64," + base64.b64encode(source.encode()).decode()
     if args[0] == "runtime-refresh":
         entry = release + "/deploy/scripts/refresh-host-runtime.mjs"
         options = args[1:]
@@ -1289,9 +1341,8 @@ def legacy_launch(node, args, release, trees):
     else:
         entry = APP + "/updater/host-mutation-v1/host-mutation-boot.mjs"
         options = [args[1], release]
-        environment = dict(os.environ)
+        environment = service_environment()
         if args[1] == "finish":
-            # Earlier queued units selected current without a release variable.
             environment["LATEX_RENDERER_RECOVERY_RELEASE"] = release
     with open_sealed(node, executable=True) as (_, fd):
         environment = prepare_exec(environment, ())
@@ -1300,7 +1351,7 @@ def legacy_launch(node, args, release, trees):
         if identity(os.stat(launcher)) != identity(os.fstat(fd)):
             raise ValueError("Node launcher changed during validation")
         with open_sealed(entry):
-            os.execve(fd, [launcher, entry, *options], environment)
+            os.execve(fd, [launcher, preload, entry, *options], environment)
 
 
 def launch_recovery(args):
@@ -1321,8 +1372,8 @@ def launch_recovery(args):
 
     selected = APP + "/current"
     queued = os.environ.get("LATEX_RENDERER_RECOVERY_RELEASE")
-    if action == "finish" and queued is not None:
-        if not re.fullmatch(re.escape(APP) + r"/releases/[A-Za-z0-9][A-Za-z0-9._-]*", queued):
+    if action == "finish":
+        if not queued or not re.fullmatch(re.escape(APP) + r"/releases/[A-Za-z0-9][A-Za-z0-9._-]*", queued):
             raise ValueError("Expected the queued release for boot recovery")
         selected = queued
     with open_sealed(selected, stat.S_ISDIR, links=release_links(APP)) as (release, _):
@@ -1332,8 +1383,6 @@ def launch_recovery(args):
         if refresh:
             return _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release,
                              trees=(application,), recovery=True)
-        if action == "finish" and queued is None:
-            raise ValueError("Expected the queued release for boot recovery")
         trees += (application,)
         # Compact activation's transport check imports the installed slots module.
         if release + "/deploy/scripts/updater-socket-v1.mjs" in application.digests:

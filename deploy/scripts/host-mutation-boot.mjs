@@ -454,6 +454,15 @@ if (process.argv[1] && entry === (await realpath(process.argv[1]))) {
       }),
     );
   } else {
+    // The previous shell can still invoke this module between the two
+    // atomic publications. The guard is installed first and supplies argv[3].
+    if (!guardedRecovery && process.argv.length === 3) {
+      const python = "/usr/bin/python3";
+      process.execve(python, [
+        python, "-I", "-B", "-S", join(hostToolDirectory, "privileged-runtime.py"),
+        "host-boot", action,
+      ], process.env);
+    }
     const root = await selectedBootRelease(
       action, process.argv[3], process.env.LATEX_RENDERER_RECOVERY_RELEASE,
     );

@@ -28,7 +28,8 @@
   "deploy/scripts/host-mutation-boot.mjs": [
     ["execFileSync", "\"/usr/bin/mount\"", "[\"--bind\", \"--no-canonicalize\", source, target]"],
     ["execFileSync", "process.execPath", "args"],
-    ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", \"latex-renderer-update\"]"]
+    ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", \"latex-renderer-update\"]"],
+    ["execve", "python", "[ python, \"-I\", \"-B\", \"-S\", join(hostToolDirectory, \"privileged-runtime.py\"), \"host-boot\", action, ]"]
   ],
   "deploy/scripts/host-runtime-generation.mjs": [
     ["spawnSync", "node", "args"]

@@ -416,6 +416,23 @@ budget for installed modules. Hosts with smaller argument limits also reserve
 through v1.7.4 retain their earlier boot and refresh commands. Runtime refresh
 leaves independently installed Node launchers unchanged.
 
+Predecessor recovery takes its own mutation lock. A journal-free boot can
+also run while deployment holds that lock. To avoid recursive acquisition,
+the guard passes a Node preload to the released recovery commands and their
+setup and authentication children. It binds setup resolution, HTTP activation
+probes, compact transport, runtime restore and the Update Manager socket wait
+to the checked release directory. A queued finish carries that directory in
+`LATEX_RENDERER_RECOVERY_RELEASE` and runs the guard again, even if the
+systemd override has not yet loaded. The previous shell launcher can call the
+new boot module during installation. The module sends that call back through
+the already installed Python guard for release selection.
+
+The guard cannot identify the generation of a finish queued by an earlier,
+unguarded process. It rejects a missing selection and leaves the journal for
+recovery. Stage 3 preflight on v1.7.4 must account for outstanding legacy
+jobs and units that still bypass the guard before switching releases. Existing
+checks for incompatible installation journals still apply.
+
 The host must preserve the recovery manifest socket on descriptor 3 and the
 selected Node executable on descriptor 4 through `runuser -u`. The systemd
 container lane checks both after switching to the application account.
