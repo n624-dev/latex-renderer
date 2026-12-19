@@ -448,20 +448,56 @@ class PublishedRecovery(RuntimeFixture):
 
     def test_worker_engine_launch_path(self):
         launch = self.capture_launch()
-        boot, release, _ = self.boot_fixture()
+        boot, release, _ = self.boot_fixture(None)
+        self.selected = self.selected.replace(self.root / "local/node")
         scripts = release / "deploy/scripts"
+        sock = self.enterContext(socket.socket(socket.AF_UNIX))
+        sock.bind(os.path.relpath(self.root / "docker.sock"))
+        # Model ALWAYS_SET_PATH after the transition. Execute the real env
+        # and check what reaches the command, including Docker's socket.
+        runuser = self.write("runuser", """#!/bin/sh
+set -eu
+[ "$1 $2 $3" = "-u latex-render-worker --" ]
+shift 3
+export PATH=/usr/local/bin:/untrusted
+exec "$@"
+""", 0o755)
+        docker = self.write("docker", f"""#!/bin/sh
+set -eu
+[ "$PATH" = '{runtime.SYSTEM_PATH}' ]
+[ "$HOME" = /home/worker ]
+[ "$XDG_RUNTIME_DIR" = '{self.root}' ]
+[ "$DOCKER_HOST" = 'unix://{self.root}/docker.sock' ]
+echo "$1" >> '{self.root}/calls'
+echo inventory
+""", 0o755)
         host = self.write("worker-host.mjs", f"""
 import assert from 'node:assert/strict';
 import cp from 'node:child_process';
 process.getuid = () => 0;
+const {{execFileSync}} = cp;
 function capture(file, args, options) {{
   if (file === '/usr/bin/id') return '1234';
+  if (file === '/bin/sh') {{
+    // Substitute host resources only after the guard verifies the tagged bytes.
+    const source = `id() {{ echo 0; }}
+getent() {{ echo worker:x:1234:1234::/home/worker:/bin/false; }}
+chown() {{ :; }}
+ROOTLESS_DOCKER_WAIT_ATTEMPTS=1
+` + args[1].replace('/run/user/$worker_uid', '{self.root}')
+           .replace(/(?:\\/usr\\/sbin\\/)?runuser -u /g, '{runuser} -u ')
+           .replace(/^ +docker /gm, '  {docker} ');
+    return execFileSync(file, args.with(1, source), options);
+  }}
   assert.equal(file, '/usr/sbin/runuser');
   assert.equal(options.env.PATH, '{runtime.SYSTEM_PATH}');
   assert.deepEqual(args.slice(0, 6), ['-u', 'latex-render-worker', '--', '/usr/bin/env', '-i',
                                     'PATH={runtime.SYSTEM_PATH}']);
   assert.deepEqual(args.filter(arg => arg.startsWith('PATH=')), ['PATH={runtime.SYSTEM_PATH}']);
-  return args.slice(args.findIndex(arg => ['/usr/bin/docker', '/usr/bin/systemctl'].includes(arg)));
+  const index = args.findIndex(arg => ['/usr/bin/docker', '/usr/bin/systemctl'].includes(arg));
+  const path = execFileSync('{runuser}', [...args.slice(0, index), '/usr/bin/printenv', 'PATH']);
+  assert.equal(path.toString().trim(), '{runtime.SYSTEM_PATH}');
+  return args.slice(index);
 }}
 cp.execFileSync = cp.spawnSync = capture;
 cp.ChildProcess.prototype.spawn = function(options) {{
@@ -471,33 +507,50 @@ process.execve = (file, args, env) => capture(file, args.slice(1), {{env}});
 """)
         boot.write_text(f"""
 import assert from 'node:assert/strict';
-import {{spawn, spawnSync}} from 'node:child_process';
+import {{execFileSync, spawn, spawnSync}} from 'node:child_process';
 import {{workerEngineCommand}} from '{scripts}/on-demand-engine.mjs';
 for (const [command, ...args] of [
   ['/usr/bin/docker', 'info'],
   ['/usr/bin/systemctl', '--user', 'start', 'docker.service'],
 ]) assert.deepEqual(workerEngineCommand(command, args), [command, ...args]);
 const file = '/usr/sbin/runuser';
-const docker = ['/usr/bin/docker', 'info'];
-for (const paths of [[], ['PATH=/usr/local/bin', 'PATH=/untrusted']]) {{
-  const args = Object.freeze(['-u', 'latex-render-worker', '--', '/usr/bin/env', '-i', ...paths, ...docker]);
+const guarded = globalThis[Symbol.for('latex-renderer.runRecovery')];
+// Direct prepare-renderer-output probe, Image Manager and worker engine forms.
+const docker = ['/usr/bin/docker', '--host', 'unix:///run/user/1234/docker.sock', 'ps', '-a', '--format', '{{{{.Names}}}}'];
+for (const prefix of [[], ['/usr/bin/env', 'HOME=/home/worker'], ['/usr/bin/env', '-i'],
+                      ['/usr/bin/env', '-i', 'PATH=/usr/local/bin', 'PATH=/untrusted']]) {{
+  const args = Object.freeze(['-u', 'latex-render-worker', '--', ...prefix, ...docker]);
+  assert.deepEqual(execFileSync(file, args), docker);
   assert.deepEqual(spawnSync(file, args), docker);
   assert.deepEqual(spawn(file, args).target, docker);
-  if (globalThis[Symbol.for('latex-renderer.runRecovery')])
-    assert.deepEqual(process.execve(file, [file, ...args], {{}}), docker);
+  if (guarded) assert.deepEqual(process.execve(file, [file, ...args], {{}}), docker);
 }}
+const shell = (...args) => {{
+  const options = {{env: {{TMPDIR: '{self.root}/restore'}}}};
+  return guarded ? guarded(args, options, '/bin/sh') : execFileSync('/bin/sh', args, options);
+}};
+shell('{scripts}/wait-rootless-docker.sh');
+const restore = () => shell('{scripts}/restore-managed-runtime.sh', '--check-initial-image', 'sha256:' + 'a'.repeat(64));
+if (process.env.FIXTURE_VERSION === '1.7.2') assert.throws(restore, /Denied recovery/);
+else restore();
 """)
 
         def check_snapshot(_, argv, env):
+            env["FIXTURE_VERSION"] = version
             result = self.run_snapshot(argv, env, before=host)
             self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+            expected = ["info"] if version == "1.7.2" else ["info", "image", "run", "run"]
+            self.assertEqual((self.root / "calls").read_text().splitlines(), expected)
 
         launch.side_effect = check_snapshot
         for version in ("HEAD", "1.7.2", "1.7.4", "1.7.5", "1.7.6", "1.7.7", "1.7.8"):
             with self.subTest(version=version):
+                self.write("calls")
                 if version == "HEAD":
                     for name in ("on-demand-engine", "runtime-mode", "environment", "is-main-module"):
                         shutil.copyfile(SCRIPTS / (name + ".mjs"), scripts / (name + ".mjs"))
+                    for name in ("wait-rootless-docker.sh", "restore-managed-runtime.sh"):
+                        shutil.copyfile(SCRIPTS / name, scripts / name)
                 else:
                     self.legacy_release(release, version)
                 runtime.main(["host-boot", "auth"])
@@ -1394,7 +1447,8 @@ export const workerEngineCommand = () => {};
 set -eu
 [ "$PATH" = '{runtime.SYSTEM_PATH}' ]
 [ "$PWD" = / ]
-[ "$1 $2 $3 $4" = "-u latex-render-worker -- env" ]
+[ "$1 $2 $3 $4 $5 $6" = "-u latex-render-worker -- /usr/bin/env -i PATH={runtime.SYSTEM_PATH}" ]
+shift 2
 [ "$8 $9" = "docker info" ]
 echo ready >> '{self.root}/ready'
 """, 0o755)

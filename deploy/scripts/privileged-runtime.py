@@ -543,7 +543,8 @@ if (recovery) {
   const originalSpawn = ChildProcess.prototype.spawn;
   const execve = process.execve;
   const preload = '--import=' + import.meta.url.split('#')[0];
-  const clean = ['/usr/bin/env', '-i', 'PATH=' + systemPath, 'LANG=C.UTF-8'];
+  const workerEnv = ['/usr/bin/env', '-i', 'PATH=' + systemPath];
+  const clean = [...workerEnv, 'LANG=C.UTF-8'];
   const localNode = '/usr/local/bin/node';
   const keylessConfig = /^\/run\/latex-renderer-keyless-check-[A-Za-z0-9]{6}\/client\.json$/;
   // Match complete argument lists. Variable operands must never be options,
@@ -733,22 +734,31 @@ if (recovery) {
     const index = args[0] === '--host' && /^unix:\/\/\/run\/user\/[1-9][0-9]*\/docker\.sock$/.test(args[1]) ? 2 : 0;
     checkForms(args.slice(index), dockerForms);
   }
-  // Normalize the private argv copy at the env boundary. An explicit
-  // assignment after env -i overrides even a sanitized runuser environment.
+  // PAM or runuser can reset PATH. Rebuild the environment on the worker
+  // side even when the caller passes Docker directly after "--".
   function normalizeWorkerTarget(args) {
     if (args[0] !== '-u' || args[1] !== 'latex-render-worker' || args[2] !== '--') deny();
     let index = 3;
+    let assignments = [];
     if (args[index] === '/usr/bin/env') {
       index++;
       if (args[index] === '-i') index++;
       const start = index;
       while (/^(?:HOME|PATH|XDG_(?:RUNTIME_DIR|CONFIG_HOME|DATA_HOME|CACHE_HOME)|DBUS_SESSION_BUS_ADDRESS|DOCKER_(?:HOST|CONFIG)|BUILDX_CONFIG)=/.test(args[index]))
         index++;
-      const assignments = args.slice(start, index).filter(arg => !arg.startsWith('PATH='));
-      args.splice(start, index - start, 'PATH=' + systemPath, ...assignments);
-      index = start + 1 + assignments.length;
+      assignments = args.slice(start, index).filter(arg => !arg.startsWith('PATH='));
     }
-    return args.slice(index);
+    const target = args.slice(index);
+    args.splice(3, index - 3, ...workerEnv, ...assignments);
+    return target;
+  }
+  // The verified wait and restore scripts launch Docker outside Node.
+  // Match both bare and absolute runuser, and never search PATH for env.
+  function normalizeWorkerShell(source) {
+    const prefix = 'runuser -u "$worker_user" -- ';
+    const parts = source.split(prefix + 'env ');
+    if (parts.some(part => /\brunuser\b/.test(part))) deny();
+    return parts.join(prefix + workerEnv.join(' ') + ' ');
   }
   // Match the two production builders in full, including option boundaries.
   function sameArgs(args, expected) {
@@ -926,6 +936,7 @@ if (recovery) {
           .some(name => script === release + '/deploy/scripts/' + name)) deny();
       let source = check(script).toString();
       rejectIncludes(source);
+      source = normalizeWorkerShell(source);
       if (!script.endsWith('/restore-managed-runtime.sh'))
         return execFileSync(command, ['-c', source, script, ...flags], {...options, env});
       if (legacy) {
