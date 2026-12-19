@@ -66,6 +66,21 @@ systemctl restart latex-renderer-output.service
 
 Recheck the effective mode and verification result. For mode changes and prerequisites, see [Render output storage](/en/docs/self-hosting/#output-storage).
 
+## A service restarts at its memory limit {#service-memory-limits}
+
+Run `systemctl show -p Result,NRestarts,MemoryCurrent UNIT` and read the service journal with `journalctl -u UNIT`. The public MCP gateway logs to its own journal namespace, so add `--namespace=latex-renderer-mcp-gateway` for it.
+
+- **`Result=oom-kill`.** The kernel killed a process in the unit. A host-wide OOM can cause this even when the unit is below `MemoryMax`.
+- **The journal shows `Reached heap limit` or `JavaScript heap out of memory`.** Node.js ran out of JavaScript heap, which `MemoryHigh` caps. The process stops itself, so `Result` shows `core-dump` or `signal` instead of `oom-kill`.
+- **The service slows down without restarting.** Its memory use is staying above `MemoryHigh`, and the kernel is reclaiming memory from it.
+
+For an OOM kill, compare changes in `/sys/fs/cgroup/system.slice/<unit>/memory.events` with the kernel log (`journalctl -k`) at the time of the restart. The `oom_kill` counter counts victims of either kind of OOM. An increase in `max` indicates pressure at the unit’s hard limit. Counters can reset when the cgroup is recreated.
+
+- If the log shows `Memory cgroup out of memory`, check that the constrained cgroup is the unit itself. Only raise its `MemoryHigh` and `MemoryMax` with a drop-in if it breached its own limit and the host has RAM to spare.
+- If the log shows a global `Out of memory`, reduce load or add RAM. Raising the unit limit will not help.
+
+For the public MCP gateway and the agent, also check whether `GATEWAY_MAX_*` or `RENDERER_RELAY_MAX_*` was raised. See [Service memory limits](/en/docs/self-hosting/#service-memory-limits).
+
 ## Get help {#問い合わせ}
 
 - **Contact your server administrator.** Include the time, the operation that stopped, the error code, and the job ID (`job_...`) if available.

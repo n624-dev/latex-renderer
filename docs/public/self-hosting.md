@@ -133,6 +133,34 @@ latex-render-admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 
 調査時は操作 ID、失敗した段階、安全なエラーコードを控えてください。あわせて[問題解決ガイド](/docs/troubleshooting/)、[アカウント・文書の安全な扱い](/docs/security/)、[デプロイ構成の詳細と設定ファイル一覧（DEPLOYMENT.md）](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md)も参照できます。
 
+## サービスのメモリ上限 {#service-memory-limits}
+
+常駐するサービスには、メモリとタスク数の暫定的な上限が設定されています。値は本番ホストでの計測後に見直します。
+
+| サービス | `MemoryHigh` | `MemoryMax` |
+| --- | --- | --- |
+| `latex-renderer-api`、`latex-renderer-admin-api`、`latex-renderer-internal-api`、`latex-renderer-remote-mcp` | 1 GiB | 1.5 GiB |
+| `latex-renderer-public-mcp-gateway` | 1.5 GiB | 2 GiB |
+| `latex-renderer-web`、`latex-renderer-standalone-gateway`、`latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
+
+各サービスには `TasksMax=256`、`MemorySwapMax=0`、`OOMPolicy=stop` も設定されています。カーネルがメモリを確保するためにユニット内のプロセスを終了すると、systemd がサービスを停止して再起動します。
+
+上限はユニットごとに適用され、単一のサービスによるメモリの過剰な消費を抑えます。ホストの RAM を予約する仕組みではなく、ホスト全体でメモリが不足することもあります。3 つの API、リモート MCP、Web の `MemoryMax` の合計は約 7 GiB、スタンドアロンゲートウェイを含めると約 8 GiB で、小規模なホストの RAM を超えます。同じホストに公開 MCP ゲートウェイを置く場合はさらに 2 GiB、エージェントを置く場合はさらに 1 GiB 加わります。小規模なホストでは、使用するユニットの上限の合計に、レンダラーワーカー、レンダリングジョブ、OS に必要な余裕を加えても RAM に収まるように上限を下げてください。
+
+Node.js はこの上限から JavaScript ヒープの大きさを決めるため、`MemoryHigh` は事実上ヒープの上限になります。ヒープの上限は値の半分強で、768 MiB では約 432 MiB、1 GiB では約 560 MiB、1.5 GiB では約 864 MiB です。以前のリリースでは、ホストの RAM からヒープの大きさが決まっていました。
+
+上限を変えるには、実際に動いているユニット名に対して `sudo systemctl edit UNIT` を実行し、新しい値を追加してからサービスを再起動します。
+
+```ini
+[Service]
+MemoryHigh=1536M
+MemoryMax=2G
+```
+
+統合 Web サービスより前に導入したホストでは、Web サービスが `latex-renderer-admin-web.service` の名前で動いています。その場合はこの名前に drop-in を置きます。どちらが読み込まれているかは `systemctl status latex-renderer-web.service latex-renderer-admin-web.service` で確認できます。`/etc/systemd/system/UNIT.d/` の drop-in はアプリケーションを更新しても残ります。
+
+公開 MCP ゲートウェイとエージェントの上限は、設定したリクエストの上限に見合う必要があります。`gateway.env` の `GATEWAY_MAX_*` や `agent-limits.env` の `RENDERER_RELAY_MAX_*` を上げるときは、同じサービスの `MemoryHigh` と `MemoryMax` も上げてください。停止の原因の見分け方は、問題解決ガイドの[サービスのメモリ上限](/docs/troubleshooting/#service-memory-limits)を参照してください。
+
 ## レンダリング出力ストレージ {#output-storage}
 
 出力ストレージは、レンダリングの各工程で生成する一時ファイルの置き場です。Worker は結果を受け取る前に、出力ファイルの論理バイト数、ファイル数、ディレクトリ数も検査します。保存済みの文書や成果物には別の容量制限が適用されます。

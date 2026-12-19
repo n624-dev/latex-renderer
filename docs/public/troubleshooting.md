@@ -66,6 +66,21 @@ systemctl restart latex-renderer-output.service
 
 実効方式と確認結果を再度確認してください。方式の変更と事前準備は[レンダリング出力ストレージ](/docs/self-hosting/#output-storage)を参照してください。
 
+## サービスがメモリ上限で再起動する {#service-memory-limits}
+
+`systemctl show -p Result,NRestarts,MemoryCurrent UNIT` を実行し、`journalctl -u UNIT` でサービスのログを確認します。公開 MCP ゲートウェイは専用のジャーナル名前空間に記録するため、`--namespace=latex-renderer-mcp-gateway` を付けます。
+
+- **`Result=oom-kill` と表示される。** カーネルがユニット内のプロセスを終了しました。ユニットが `MemoryMax` に達していなくても、ホスト全体のメモリ不足で発生します。
+- **ログに `Reached heap limit` または `JavaScript heap out of memory` がある。** `MemoryHigh` で上限が決まる JavaScript ヒープを Node.js が使い切りました。プロセスが自ら停止するため、`Result` は `oom-kill` ではなく `core-dump` または `signal` になります。
+- **再起動せずに応答が遅くなる。** メモリ使用量が `MemoryHigh` を超えたままで、カーネルがメモリを回収しています。
+
+OOM による終了の場合は、`/sys/fs/cgroup/system.slice/<unit>/memory.events` のカウンターの変化と、再起動時のカーネルログ（`journalctl -k`）を照合します。`oom_kill` はどちらの原因で終了したプロセスも数えます。`max` の増加はユニットのハード上限に達したことを示します。cgroup が作り直されるとカウンターがリセットされることがあります。
+
+- `Memory cgroup out of memory` と記録されている場合は、制限に達した cgroup がそのユニット自身か確認します。そのユニットの上限超過が原因で、ホストの RAM に余裕がある場合に限り、drop-in で `MemoryHigh` と `MemoryMax` を上げます。
+- ホスト全体の `Out of memory` が記録されている場合は、負荷を減らすか RAM を増設します。ユニットの上限を上げても解決しません。
+
+公開 MCP ゲートウェイとエージェントでは、`GATEWAY_MAX_*` や `RENDERER_RELAY_MAX_*` を上げていないかも確認します。詳しくは[サービスのメモリ上限](/docs/self-hosting/#service-memory-limits)を参照してください。
+
 ## 問い合わせ
 
 - **サーバー管理者への連絡**：発生時刻、どの操作で止まったか、表示されたエラーコード、分かればジョブ ID（`job_...`）を伝えます。

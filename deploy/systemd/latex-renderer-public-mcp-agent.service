@@ -24,6 +24,13 @@ ExecStart=/usr/local/bin/node apps/public-mcp-agent/dist/server.js
 Restart=on-failure
 RestartPreventExitStatus=78
 RestartSec=5s
+# Provisional limits (#614), pending production measurement. To override
+# them, run `systemctl edit` on the unit name that is actually running.
+OOMPolicy=stop
+MemoryHigh=768M
+MemoryMax=1G
+MemorySwapMax=0
+TasksMax=256
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict

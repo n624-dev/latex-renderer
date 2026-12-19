@@ -202,6 +202,7 @@ restore_services_after_failure() {
   fi
 }
 
+agent_guard=
 cleanup() {
   status=$?
   trap - EXIT INT TERM HUP
@@ -220,6 +221,12 @@ cleanup() {
   fi
   if [ "$deployment_quiesced" = true ] && [ "$deployment_finished" != true ]; then
     restore_services_after_failure
+  fi
+  if [ -n "${agent_guard:-}" ]; then
+    if ! rm -f -- "$agent_guard" || ! systemctl daemon-reload; then
+      echo "Failed to remove the temporary MCP agent start condition." >&2
+      [ "$status" -ne 0 ] || status=1
+    fi
   fi
   if [ "$direct_mutation_lock" = true ]; then
     if [ -e /proc/self/fd/8 ]; then
@@ -387,6 +394,16 @@ fi
 # The quiesce helper is backward-compatible with the release immediately before
 # /v1/quiesce by stopping normal mutation callers before checking active state.
 deployment_checkpoint quiesce-and-prepare-host
+# The remote MCP socket Wants the enabled agent. Keep a manually stopped
+# agent down even when deployment or failure recovery reopens that socket.
+agent_unit=latex-renderer-public-mcp-agent.service
+if systemctl is-enabled --quiet "$agent_unit" && ! systemctl is-active --quiet "$agent_unit"; then
+  agent_guard_dir="/run/systemd/system/$agent_unit.d"
+  mkdir -p "$agent_guard_dir"
+  agent_guard="$agent_guard_dir/90-deploy-$$.conf"
+  printf '[Unit]\nConditionPathExists=!/proc/%s\n' "$$" > "$agent_guard"
+  systemctl daemon-reload
+fi
 sh "$source_root/deploy/scripts/quiesce-image-manager.sh"
 deployment_quiesced=true
 require_normal_maintenance_for_smoke
@@ -569,9 +586,13 @@ if [ -f "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" ]
   systemctl try-restart systemd-journald@latex-renderer-mcp-gateway.service
   systemctl try-restart latex-renderer-public-mcp-gateway.service
 fi
+# A daemon-reload alone leaves running processes under the old cgroup limits.
+if [ -z "$agent_guard" ] && systemctl is-enabled --quiet "$agent_unit"; then
+  systemctl try-restart "$agent_unit"
+fi
 if [ "$deployment_mode" = standalone ]; then
   http_control enable latex-renderer-standalone-gateway.service
-  http_control start latex-renderer-standalone-gateway.service
+  http_control restart latex-renderer-standalone-gateway.service
 else
   http_control stop latex-renderer-standalone-gateway.service
   systemctl disable latex-renderer-standalone-gateway.service latex-renderer-standalone-gateway.socket >/dev/null 2>&1 || true
