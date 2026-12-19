@@ -62,6 +62,7 @@ const paths = {
 const legacyPath = join(paths.socketDirectory, "mutation.lock");
 const protectedPath = join(paths.directory, "mutation.lock");
 const bootstrap = join(root, "bootstrap-v1");
+const libexec = join(root, "usr/local/libexec");
 const marker = join(root, "host-mutation-v1/ready");
 const runner = join(root, "predecessor", "updater-bootstrap.mjs");
 const listener = join(paths.socketDirectory, "sock");
@@ -93,6 +94,7 @@ function probe(path, code) {
 async function stagePolicyInstaller() {
   const scripts = join(root, "candidate/deploy/scripts");
   await mkdir(scripts, { recursive: true });
+  await mkdir(dirname(libexec), { recursive: true });
   await mkdir(join(root, "units"));
   const getent = join(root, "getent");
   await writeFile(
@@ -121,8 +123,8 @@ esac
     if (["host-mutation-boot.mjs", "host-mutation-policy.mjs", "mutation-lock.mjs"].includes(name))
       contents = contents
         .replaceAll("/opt/latex-renderer/updater", root)
-        .replaceAll("/opt/latex-renderer/current", join(root, "current"))
-        .replaceAll("/usr/local/libexec", join(root, "libexec"))
+        .replace('directory !== "/"', `directory !== ${JSON.stringify(root)}`)
+        .replaceAll("/usr/local/libexec", libexec)
         .replaceAll("/etc/systemd/system", join(root, "units"))
         .replaceAll("/etc/tmpfiles.d", join(root, "tmpfiles.d"))
         .replaceAll("/etc/latex-renderer", join(root, "etc"))
@@ -185,28 +187,37 @@ if (action === "standalone") {
     const policy = await import(join(running, "deploy/scripts/host-mutation-policy.mjs"));
     const { ensureHostMutationReady } = await import(join(running, "deploy/scripts/host-mutation-boot.mjs"));
     const prepare = async () => {
-      preparations++;
       await policy.preparePendingHostMutation(slots, running);
+      preparations++;
     };
     return (options = {}, install = prepare) =>
       ensureHostMutationReady(install, { ...paths, marker, ...options });
   };
   const ready = await activate();
+  // Installation must reject an unsafe ancestor before creating libexec.
+  for (const parent of [join(root, "usr"), dirname(libexec)]) {
+    await chmod(parent, 0o775);
+    await assert.rejects(ready(), /Invalid host mutation policy directory/);
+    await assert.rejects(lstat(libexec), { code: "ENOENT" });
+    await chmod(parent, 0o755);
+  }
   await ready();
   await ready();
   assert.equal(preparations, 1);
   assert.equal(await readFile(paths.toolsMarker, "utf8"), "1\n");
   for (const name of ["privileged-runtime.py", "install-github-cli.py"]) {
-    const installed = join(root, "libexec", name);
+    const installed = join(libexec, name);
     assert.equal((await lstat(installed)).mode & 0o7777, 0o755);
     assert.deepEqual(await readFile(installed), await readFile(join(scripts, name)));
   }
-  const libexec = join(root, "libexec");
   const guard = join(libexec, "privileged-runtime.py");
-  await chmod(libexec, 0o775);
-  await assert.rejects(ready(), /Invalid host mutation policy directory/);
-  await chmod(libexec, 0o755);
+  for (const directory of [join(root, "usr"), dirname(libexec), libexec]) {
+    await chmod(directory, 0o775);
+    await assert.rejects(ready({}, assert.fail), /Invalid host mutation policy directory/);
+    await chmod(directory, 0o755);
+  }
   for (const [path, error] of [
+    [dirname(libexec), /Invalid host mutation policy directory/],
     [libexec, /Invalid host mutation policy directory/],
     [guard, { code: "ELOOP" }],
   ]) {
@@ -348,7 +359,7 @@ if (action === "standalone") {
     );
     await installHostMutationPolicy(join(root, "candidate"), direct ? { direct } : { fd: 3 });
     for (const name of ["privileged-runtime.py", "install-github-cli.py"]) {
-      const path = join(root, "libexec", name);
+      const path = join(libexec, name);
       const info = await lstat(path);
       assert.equal(info.mode & 0o7777, 0o755);
       assert.equal(info.uid, 0);
@@ -374,12 +385,13 @@ if (action === "standalone") {
   } else if (verb === "stop") {
     await stopListener();
   } else if (verb === "start") {
+    const policy = await import(join(root, "candidate/deploy/scripts/host-mutation-policy.mjs"));
     const state = await slots.state();
     assert(state.pending);
     const running = await slots.verify(state.current);
     await preparePendingHostMutation(slots, running.root, (release) =>
       installUpdaterBootstrap(release, slots, async () => {
-        await adoptLegacyMutationLock({
+        await policy.adoptLegacyMutationLock({
           ...paths,
           getHolder: () =>
             findLegacyMutationHolder(null, {
@@ -410,11 +422,10 @@ if (action === "standalone") {
   } else throw new Error("Unexpected fixture service action");
 } else if (action === "upgrade") {
   const candidate = join(root, "candidate");
-  const candidateScripts = join(candidate, "deploy/scripts");
+  const candidateScripts = await stagePolicyInstaller();
   await slots.initialize();
   await mkdir(bootstrap, { mode: 0o755 });
   await mkdir(dirname(runner), { mode: 0o755 });
-  await mkdir(candidateScripts, { recursive: true });
   await mkdir(join(root, "staging"));
   await mkdir(join(root, "secrets"));
   await writeFile(join(root, "secrets/update-manager-token"), "fixture");

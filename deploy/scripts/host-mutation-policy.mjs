@@ -117,6 +117,7 @@ export function createUpdaterAccount() {
 }
 
 async function policyDirectory(directory, uid = 0) {
+  await verifyPolicyDirectory(dirname(directory), uid);
   try {
     await mkdir(directory, { mode: 0o755 });
     const parent = await open(

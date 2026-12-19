@@ -1281,11 +1281,14 @@ def check_recovery_release(release, *, refresh=False, publication=False):
 def legacy_launch(node, args, release, trees):
     confirmed = APP + "/host-runtime/confirmed"
     launcher = confirmed + "/bin/node" if os.path.islink(confirmed) else LOCAL_BIN + "/node"
+    # Nothing launched after the final tree check may select through current.
     if args[0] == "runtime-refresh":
-        entry = APP + "/current/deploy/scripts/refresh-host-runtime.mjs"
+        entry = release + "/deploy/scripts/refresh-host-runtime.mjs"
+        options = args[1:]
         environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
     else:
         entry = APP + "/updater/host-mutation-v1/host-mutation-boot.mjs"
+        options = [args[1], release]
         environment = dict(os.environ)
         if args[1] == "finish":
             # Earlier queued units selected current without a release variable.
@@ -1296,10 +1299,8 @@ def legacy_launch(node, args, release, trees):
             tree.revalidate()
         if identity(os.stat(launcher)) != identity(os.fstat(fd)):
             raise ValueError("Node launcher changed during validation")
-        if args[1:] != ["finish"] and os.path.realpath(APP + "/current", strict=True) != release:
-            raise ValueError("Selected predecessor changed during validation")
-        with open_sealed(entry, links=release_links(APP)):
-            os.execve(fd, [launcher, entry, *args[1:]], environment)
+        with open_sealed(entry):
+            os.execve(fd, [launcher, entry, *options], environment)
 
 
 def launch_recovery(args):

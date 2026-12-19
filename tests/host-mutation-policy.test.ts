@@ -7,6 +7,14 @@ import { stageHostMutationBoot } from "../deploy/scripts/host-mutation-policy.mj
 import { selectedBootRelease } from "../deploy/scripts/host-mutation-boot.mjs";
 import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-activation.mjs";
 
+it("requires the validated release argument for authentication recovery", async () => {
+  const release = "/opt/latex-renderer/releases/A";
+  const queued = "/opt/latex-renderer/releases/B";
+  await expect(selectedBootRelease("auth", release, queued)).resolves.toBe(release);
+  await expect(selectedBootRelease("auth", undefined, queued)).rejects.toThrow(/missing selected release/);
+  await expect(selectedBootRelease("auth", "/opt/latex-renderer/current", queued)).rejects.toThrow(/selected release/);
+});
+
 it.each(["ingress", "authentication"] as const)(
   "keeps the queued %s generation through the installed finish override",
   async (kind) => {

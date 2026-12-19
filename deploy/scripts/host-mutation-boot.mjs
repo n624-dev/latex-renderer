@@ -139,13 +139,12 @@ export async function verifyHostMutationLayout({
 }
 
 export async function verifyPolicyDirectory(directory, uid = 0) {
+  if (resolve(directory) !== directory)
+    throw new Error("Invalid host mutation policy directory");
+  // Check parents first so an untrusted writer cannot replace a checked child.
+  if (directory !== "/") await verifyPolicyDirectory(dirname(directory), uid);
   const info = await lstat(directory);
-  if (
-    !info.isDirectory() ||
-    info.uid !== uid ||
-    info.mode & 0o022 ||
-    (await realpath(directory)) !== directory
-  )
+  if (!info.isDirectory() || info.uid !== uid || info.mode & 0o022)
     throw new Error("Invalid host mutation policy directory");
 }
 
@@ -422,9 +421,7 @@ export async function recoverSelectedApplication(
 }
 
 export async function selectedBootRelease(action, argument, queued) {
-  const root = action === "finish"
-    ? argument ?? queued
-    : argument ?? (await realpath("/opt/latex-renderer/current"));
+  const root = action === "finish" ? argument ?? queued : argument;
   if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(root) ||
       (action === "finish" && queued !== undefined && queued !== root))
     throw new Error("Invalid or missing selected release for boot recovery");

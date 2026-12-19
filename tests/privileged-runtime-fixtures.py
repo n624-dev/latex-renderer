@@ -381,7 +381,7 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
                 for action in ("auth", "finish"):
                     runtime.main(["host-boot", action])
                     _, argv, env = launch.call_args.args
-                    self.assertEqual(argv, [launcher, str(boot), action])
+                    self.assertEqual(argv, [launcher, str(boot), action, str(release)])
                     self.assertNotIn("LATEX_RENDERER_MANIFEST_0", env)
                     if action == "finish":
                         self.assertEqual(env["LATEX_RENDERER_RECOVERY_RELEASE"], str(release))
@@ -392,7 +392,7 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
                     runtime.main(["runtime-refresh", *flags])
                     _, argv, env = launch.call_args.args
                     self.assertEqual(argv, [launcher,
-                        str(self.root / "current/deploy/scripts/refresh-host-runtime.mjs"), *flags])
+                        str(release / "deploy/scripts/refresh-host-runtime.mjs"), *flags])
                     self.assertEqual(env, {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"})
                 dep.chmod(0o644)
         (self.root / "host-runtime/confirmed").unlink()
@@ -411,6 +411,48 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
         dep.chmod(0o644)
         runtime.main(["host-boot", "auth"])
         self.assertIn("LATEX_RENDERER_MANIFEST_0", launch.call_args.args[2])
+
+    def test_predecessor_launch_pins_release_across_switch_at_exec(self):
+        launch = self.capture_launch()
+        boot, release, _ = self.boot_fixture()
+        self.legacy_release(release, "1.7.4")
+        other = self.root / "releases/other"
+        current = self.root / "current"
+        marker = self.root / "launched"
+        # Run the installed boot dispatcher with the fixture's paths and owner.
+        self.write(boot.parent / "mutation-lock.mjs", (SCRIPTS / "mutation-lock.mjs").read_text())
+        boot.write_text((SCRIPTS / boot.name).read_text()
+                        .replace("/opt/latex-renderer", str(self.root))
+                        .replace(r"\/opt\/latex-renderer", re.escape(str(self.root)).replace("/", r"\/"))
+                        .replace("/etc/latex-renderer", str(self.root / "etc"))
+                        .replace("process.getuid() !== 0", f"process.getuid() !== {os.getuid()}")
+                        .replace("info.uid !== 0 ||", f"info.uid !== {os.getuid()} ||"))
+        for generation in (release, other):
+            for script in ("configure-authentication", "refresh-host-runtime"):
+                self.write(generation / f"deploy/scripts/{script}.mjs", f"""
+import {{ writeFileSync }} from 'node:fs';
+writeFileSync({json.dumps(str(marker))}, JSON.stringify([import.meta.filename, ...process.argv.slice(2)]));
+""")
+
+        def switch_and_run(_, argv, env):
+            # Python has finished revalidating every tree and opened the entry.
+            current.unlink()
+            current.symlink_to(other)
+            subprocess.run([self.selected, *argv[1:]], env=env, check=True, timeout=10)
+
+        launch.side_effect = switch_and_run
+        del os.environ["LATEX_RENDERER_RECOVERY_RELEASE"]
+        for command, script, flags in (
+            (["host-boot", "auth"], "configure-authentication", ["--recover-before-start"]),
+            (["runtime-refresh"], "refresh-host-runtime", []),
+            (["runtime-refresh", "--recover"], "refresh-host-runtime", ["--recover"]),
+        ):
+            with self.subTest(command=command):
+                runtime.main(command)
+                self.assertEqual(json.loads(marker.read_text()), [str(release / f"deploy/scripts/{script}.mjs"), *flags])
+                marker.unlink()
+                current.unlink()
+                current.symlink_to(release)
 
     def extract_predecessor(self, release, version):
         shutil.rmtree(release / "deploy")
