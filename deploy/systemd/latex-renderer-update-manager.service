@@ -23,7 +23,9 @@ EnvironmentFile=-/etc/latex-renderer/update-manager.env
 EnvironmentFile=/etc/latex-renderer/renderer.env
 LoadCredential=update-manager-token:/etc/latex-renderer/secrets/update-manager-token
 ExecStartPre=+/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py updater-prepare
-ExecStart=/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py updater-controller
+# ExecStartPre creates the private locks. Open them read-only, then drop
+# to the service identity in the guard before executing Node.
+ExecStart=!/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py updater-controller
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=2min

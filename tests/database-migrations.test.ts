@@ -1557,7 +1557,7 @@ describe("numbered SQL application lifecycle", () => {
       )
       .replace("$(id -g latex-renderer)", "$(id -g)")
       .replace(
-        "/usr/local/bin/node /opt/latex-renderer/current/apps/admin-local/dist/index.js",
+        '"$LATEX_RENDERER_USER_NODE" /opt/latex-renderer/current/apps/admin-local/dist/index.js',
         '"$3" apps/admin-local/dist/index.js',
       );
     const env = { ...process.env };

@@ -188,7 +188,7 @@ it.skipIf(process.platform === "win32").each([false, true])(
         "[ true = true ]",
       )
       .replace(
-        "/usr/local/bin/node /opt/latex-renderer/current/deploy/lan-https/cli.mjs",
+        "\"$LATEX_RENDERER_DEPLOY_NODE\" /opt/latex-renderer/current/deploy/lan-https/cli.mjs",
         "node_fixture",
       );
     const result = spawnSync(

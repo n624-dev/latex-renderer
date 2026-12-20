@@ -190,7 +190,7 @@ it("verifies the selected tools before starting each boot and refresh service", 
 it("checks all Updater and backup service commands including privileged prefixes", async () => {
   const guard = "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py";
   for (const [name, commands] of Object.entries({
-    "update-manager": [`ExecStartPre=+${guard} updater-prepare`, `ExecStart=${guard} updater-controller`],
+    "update-manager": [`ExecStartPre=+${guard} updater-prepare`, `ExecStart=!${guard} updater-controller`],
     "update-recovery-gc": [`ExecStart=${guard} recovery-point gc`],
     "updater-recovery": [`ExecStart=${guard} updater-recover`],
     "updater-activate": [`ExecStart=${guard} updater-activation`, `ExecStopPost=${guard} updater-recover`, `ExecStopPost=${guard} updater-resume`],

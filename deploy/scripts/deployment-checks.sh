@@ -9,7 +9,7 @@ deployment_report_failure() {
 }
 
 deployment_json() {
-  /usr/local/bin/node "$source_root/deploy/scripts/deployment-json-check.mjs" \
+  "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/deployment-json-check.mjs" \
     "$deployment_step" "$@"
 }
 

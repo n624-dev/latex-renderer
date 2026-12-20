@@ -55,7 +55,7 @@ managed_previous=
 managed_current_base=
 managed_previous_base=
 if [ -f "$image_manager_state" ]; then
-  managed_values=$(/usr/local/bin/node - "$image_manager_state" <<'NODE'
+  managed_values=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" - "$image_manager_state" <<'NODE'
 const fs = require('node:fs');
 const path = process.argv[2];
 try {
@@ -119,7 +119,7 @@ done
 # root-owned successful history, the pre-switch release and recovery references
 # before selecting any deletion; failed candidate mtimes cannot displace them.
 tools_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
-preview_runtimes=$(/usr/local/bin/node "$tools_root/deploy/scripts/image-cleanup-policy.mjs" \
+preview_runtimes=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$tools_root/deploy/scripts/image-cleanup-policy.mjs" \
   --retained-preview-runtimes "${DATABASE_PATH:-/var/lib/latex-renderer/renderer.sqlite3}") || {
   echo "refusing cleanup: preview Runtime protection is unreadable" >&2
   exit 78
@@ -127,7 +127,7 @@ preview_runtimes=$(/usr/local/bin/node "$tools_root/deploy/scripts/image-cleanup
 if [ -n "$preview_runtimes" ]; then
   managed_protected=true
 fi
-/usr/local/bin/node "$tools_root/deploy/scripts/release-retention.mjs" collect "$release_id"
+"${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$tools_root/deploy/scripts/release-retention.mjs" collect "$release_id"
 if [ "$managed_active" = true ] || [ "$managed_protected" = true ]; then
   # Managed-image cleanup is intentionally delegated to the Image Manager,
   # which protects both current and previous runtime/base IDs. This remains

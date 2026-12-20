@@ -114,11 +114,6 @@ function build(root: string, requiresSigner = false) {
         : join(base, ...rest),
     helperRoot: process.cwd(),
     process: { env: {} },
-    runCapture: (command: string, args: string[]) => {
-      expect(command).toBe("/usr/bin/python3");
-      expect(args).toEqual(["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "deployment-tools"]);
-      return Promise.resolve("/host/bin/node:/host/corepack/dist/entry.cjs");
-    },
     privilegedStagingRoot: join(root, "stage"),
     acquireInheritedMutationLockForPath: () => {
       lockHeld = true;
@@ -137,16 +132,13 @@ function build(root: string, requiresSigner = false) {
     buildTreeDigest,
     assembleBuildArtifacts,
     runLogged: async (command: string, args: string[]) => {
-      if (command === "/usr/bin/systemd-run") {
-        expect(args).toContain("--wait");
-        expect(args).toContain("--setenv=LATEX_RENDERER_COREPACK=/host/corepack/dist/entry.cjs");
-        expect(args.at(-5)).toBe("/host/bin/node");
-        expect(args).toContain("--property=DynamicUser=yes");
-        expect(args).toContain("--property=StateDirectoryMode=0700");
-        // Only the unit's own private state directory may run package binaries.
-        expect(args.filter((arg) => arg.startsWith("--property=ExecPaths="))).toEqual([
-          `--property=ExecPaths=${join(service, "private")}`,
+      if (command === "/usr/bin/python3") {
+        expect(lockHeld).toBe(true);
+        expect(args.slice(0, 5)).toEqual([
+          "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "isolated-build",
         ]);
+        expect(args[5]).toMatch(/^lr-build-[a-f0-9]{22}$/);
+        expect(args[6]).toMatch(/\/build-input$/);
         expect(args.at(-1)).toBe(
           await buildFileDigest(join(root, "source.tar.gz")),
         );

@@ -727,45 +727,54 @@ export async function buildBootstrapRelease(
     runCapture("/usr/bin/systemctl", args, { mutationLockFd: lock.fd });
   try {
     await collectBuildWorkspaces({ run });
-    const [node, corepack] = process.env.LATEX_RENDERER_UPDATER_SLOT
-      ? [process.execPath, process.env.LATEX_RENDERER_COREPACK]
-      : (await runCapture("/usr/bin/python3", [
-          "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "deployment-tools",
-        ])).trim().split(":");
-    if (!node.startsWith("/") || !corepack?.startsWith("/"))
-      throw new Error("Expected validated build tools");
-    await runLogged(
-      "/usr/bin/systemd-run",
-      [
-        "--quiet",
-        "--wait",
-        "--pipe",
-        "--collect",
-        "--service-type=exec",
-        `--unit=${unit}`,
-        "--property=DynamicUser=yes",
-        `--property=StateDirectory=${unit}`,
-        "--property=StateDirectoryMode=0700",
-        // systemd 259 mounts a DynamicUser state directory noexec. The build
-        // runs package tools (esbuild, workerd) from its own workspace only.
-        `--property=ExecPaths=${privateState}`,
-        "--property=ProtectSystem=strict",
-        "--property=ProtectHome=yes",
-        "--property=PrivateTmp=yes",
-        "--property=PrivateDevices=yes",
-        "--property=NoNewPrivileges=yes",
-        "--property=KillMode=control-group",
-        "--property=RuntimeMaxSec=90min",
-        `--setenv=LATEX_RENDERER_COREPACK=${corepack}`,
-        ...credentials,
-        node,
-        join(input, "release-build-worker.mjs"),
-        archive,
-        version,
-        archiveSha256,
-      ],
-      { quiet, mutationLockFd: lock.fd },
-    );
+    if (!process.env.LATEX_RENDERER_UPDATER_SLOT) {
+      // The guard owns the generation locks until systemd-run --wait exits.
+      await runLogged(
+        "/usr/bin/python3",
+        [
+          "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py",
+          "isolated-build", unit, input, version, archiveSha256, ...credentials,
+        ],
+        { quiet, mutationLockFd: lock.fd },
+      );
+    } else {
+      const node = process.execPath;
+      const corepack = process.env.LATEX_RENDERER_COREPACK;
+      if (!node.startsWith("/") || !corepack?.startsWith("/"))
+        throw new Error("Expected validated build tools");
+      await runLogged(
+        "/usr/bin/systemd-run",
+        [
+          "--quiet",
+          "--wait",
+          "--pipe",
+          "--collect",
+          "--service-type=exec",
+          `--unit=${unit}`,
+          "--property=DynamicUser=yes",
+          `--property=StateDirectory=${unit}`,
+          "--property=StateDirectoryMode=0700",
+          // systemd 259 mounts a DynamicUser state directory noexec. The build
+          // runs package tools (esbuild, workerd) from its own workspace only.
+          `--property=ExecPaths=${privateState}`,
+          "--property=ProtectSystem=strict",
+          "--property=ProtectHome=yes",
+          "--property=PrivateTmp=yes",
+          "--property=PrivateDevices=yes",
+          "--property=NoNewPrivileges=yes",
+          "--property=KillMode=control-group",
+          "--property=RuntimeMaxSec=90min",
+          `--setenv=LATEX_RENDERER_COREPACK=${corepack}`,
+          ...credentials,
+          node,
+          join(input, "release-build-worker.mjs"),
+          archive,
+          version,
+          archiveSha256,
+        ],
+        { quiet, mutationLockFd: lock.fd },
+      );
+    }
     const assembly = join(rootStage, "assembly");
     const output = join(privateState, "build");
     if (

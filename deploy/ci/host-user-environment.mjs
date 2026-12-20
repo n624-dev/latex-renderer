@@ -25,7 +25,7 @@ export function withoutUserEnvironmentDefaults(text) {
 // Supported hosts keep the host tool directories root-owned and not writable
 // by group or others. Hosted runner images do not, so fixture hosts match a
 // supported host before setup checks them.
-export const hostToolDirectories = Object.freeze(["/usr/local", "/usr/local/bin"]);
+export const hostToolDirectories = Object.freeze(["/opt", "/usr/local", "/usr/local/bin"]);
 
 export async function sealHostToolDirectories(
   directories = hostToolDirectories,

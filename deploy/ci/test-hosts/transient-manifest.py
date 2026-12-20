@@ -54,10 +54,19 @@ policy.mkdir(parents=True)
 import { appendFileSync } from 'node:fs';
 appendFileSync('/run/stage0-generations', process.execPath + '\\n');
 """)
+# Switch the trial selector between phases. All three recovery launches
+# must still use confirmed, even after an interrupted trial activation.
+trial = generation.with_name(f"node-{version}-corepack-0.34.7")
+(trial / "bin").mkdir(parents=True)
+(trial / "bin/node").hardlink_to(generation / "bin/node")
+active = generation.parent / "active"
+active.symlink_to(generation.name)
 command = f"/usr/bin/python3 -I -B -S {guard} host-boot provision"
 Path("/run/systemd/system/stage0-generations.service").write_text(
-    f"[Service]\nType=oneshot\nExecStartPre={command}\nExecStart={command}\nExecStartPost={command}\n")
+    f"[Service]\nType=oneshot\nExecStartPre={command}\n"
+    f"ExecStartPre=/usr/bin/ln -sfn {trial.name} {active}\nExecStart={command}\nExecStartPost={command}\n")
 subprocess.run(["/usr/bin/systemctl", "daemon-reload"], check=True)
 subprocess.run(["/usr/bin/systemctl", "start", "stage0-generations"], check=True)
+assert active.resolve() == trial
 assert Path("/run/stage0-generations").read_text().splitlines() == [str(generation / "bin/node")] * 3
 print("Verified the selected generation in all three service commands.")

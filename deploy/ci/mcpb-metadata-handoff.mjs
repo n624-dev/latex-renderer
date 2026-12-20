@@ -16,7 +16,7 @@ export async function verifyPrivateMcpbHandoff({
   assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
   assert.match(
     stage,
-    /^\/opt\/latex-renderer\/update-staging\/ci-deploy-[A-Za-z0-9]+$/,
+    /^\/opt\/latex-renderer\/update-staging\/initial-[A-Za-z0-9]{6}$/,
   );
   const run = (program, args, options = {}) =>
     execFileSync(program, args, {
@@ -98,6 +98,7 @@ export async function verifyPrivateMcpbHandoff({
     {
       env: {
         ...process.env,
+        LATEX_RENDERER_USER_NODE: process.execPath,
         source_root: assembly,
         temporary_root: downloaded,
         local_mcpb_manifest_path: join(privateRoot, "mcpb.json"),

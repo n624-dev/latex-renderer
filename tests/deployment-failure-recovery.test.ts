@@ -207,7 +207,7 @@ it.skipIf(process.platform === "win32").each([false, true])(
       restore_lan_services() { return 0; }
       deployment_mode=standalone
       web_service=latex-renderer-web.service
-      ${outputPreparation.replace("/usr/local/bin/node", "prepare_output")}
+      ${outputPreparation.replace("\"$LATEX_RENDERER_DEPLOY_NODE\"", "prepare_output")}
       ${driver
         .slice(start, end)
         .replace(

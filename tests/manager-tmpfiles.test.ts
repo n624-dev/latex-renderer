@@ -119,7 +119,7 @@ it("refuses a linked or writable policy directory", async () => {
 
 it("uses one policy on initial install and upgrades, before changing current", async () => {
   const invocation =
-    '/usr/local/bin/node "$source_root/deploy/scripts/install-manager-tmpfiles.mjs"';
+    '"$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/install-manager-tmpfiles.mjs"';
   for (const name of ["install-host", "prepare-host"]) {
     const script = await readFile(`deploy/scripts/${name}.sh`, "utf8");
     expect(script.split(invocation)).toHaveLength(2);
@@ -414,7 +414,7 @@ runuser() {
   // manager without it.
   const firstGuard = deployment.lastIndexOf("\n  if [", deployment.indexOf(migration));
   expect(deployment.slice(firstGuard, deployment.indexOf(migration))).toBe(
-    "\n  if [ ! -f /opt/latex-renderer/current/deploy/scripts/security-advisories.mjs ]; then\n    /usr/local/bin/node \"$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs\" \\\n      ",
+    "\n  if [ ! -f /opt/latex-renderer/current/deploy/scripts/security-advisories.mjs ]; then\n    \"$LATEX_RENDERER_DEPLOY_NODE\" \"$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs\" \\\n      ",
   );
   expect(prepare).toBeLessThan(deployment.lastIndexOf(migration));
   const updater = join(root, "updater-slot");
@@ -427,7 +427,7 @@ runuser() {
     deployment.indexOf('image_policy_tool="$tools_root'),
     deployment.indexOf('LATEX_RENDERER_DIRECT_MUTATION_LOCK="$direct_mutation_lock"'),
   )
-    .replaceAll("/opt/latex-renderer", root).replaceAll("/usr/local/bin/node", "node");
+    .replaceAll("/opt/latex-renderer", root).replaceAll("\"$LATEX_RENDERER_DEPLOY_NODE\"", "node");
   const serviceControl = join(root, "service-control.mjs");
   await writeFile(serviceControl, `
 import { controlServices } from ${JSON.stringify(new URL("../deploy/scripts/http-services.mjs", import.meta.url).href)};
@@ -500,7 +500,7 @@ ${deployment.slice(start, end)}
   expect(direct.stdout).toContain("Preserving the configured TeX Runtime");
 
   const runtimePreparation = deployment.slice(start, end)
-    .replaceAll("/usr/local/bin/node", JSON.stringify(process.execPath));
+    .replaceAll("\"$LATEX_RENDERER_DEPLOY_NODE\"", JSON.stringify(process.execPath));
   const unconfigured = join(root, "unconfigured.env");
   await writeFile(unconfigured, `RENDERER_IMAGE=sha256:${"0".repeat(64)}\n`);
   for (const [directLock, environment, flags] of [
@@ -528,7 +528,7 @@ ${runtimePreparation}
       encoding: "utf8",
     });
     expect(deploymentRestore.status, deploymentRestore.stderr).toBe(0);
-    expect(deploymentRestore.stdout.trim().split("\n")).toEqual(["1", "--cold", ...flags]);
+    expect(deploymentRestore.stdout.trim().split("\n")).toEqual(["1", "--deployment-node", process.execPath, "--cold", ...flags]);
   }
 
   const compatibility = await readFile(join(managerDropIn, "state-compatibility.conf"), "utf8");

@@ -95,7 +95,7 @@ it("uses the same rootless setup for new deployment and frozen-baseline provisio
     'sh "$source_root/deploy/scripts/configure-rootless-docker.sh"',
   );
   expect(provision).toContain(
-    'resolve(source, "deploy/scripts/configure-rootless-docker.sh")',
+    'resolve(sealed, "deploy/scripts/configure-rootless-docker.sh")',
   );
   expect(
     provision.indexOf("withoutUserEnvironmentDefaults(machineEnvironment)"),
@@ -103,7 +103,7 @@ it("uses the same rootless setup for new deployment and frozen-baseline provisio
   expect(
     provision.indexOf("withoutUserEnvironmentDefaults(machineEnvironment)"),
   ).toBeLessThan(
-    provision.indexOf('resolve(source, "deploy/scripts/install-host.sh")'),
+    provision.indexOf('resolve(sealed, "deploy/scripts/install-host.sh")'),
   );
   expect(prepare).not.toContain("/etc/environment");
 });

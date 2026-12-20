@@ -1,10 +1,17 @@
 #!/bin/sh
 set -eu
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "deploy-production-release.sh must run as root" >&2
   exit 77
 fi
+driver_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+exec /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py \
+  deployment-driver deploy-production-release "$driver_root" "$@"
+
+# Guarded driver body
+readonly LATEX_RENDERER_DEPLOY_NODE LATEX_RENDERER_USER_NODE
 if [ "$#" -ne 1 ] && { [ "$#" -ne 2 ] || [ "$2" != --direct-mutation-lock-held ]; }; then
   echo "usage: deploy-production-release.sh RELEASE_ID" >&2
   exit 64
@@ -30,7 +37,7 @@ source_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 tools_root=${LATEX_RENDERER_DEPLOY_TOOLS_ROOT:-$source_root}
 if [ "$tools_root" != "$source_root" ]; then
   [ "$parent_mutation_lock" = application-update ] || { echo "Separate deployment tools require a locked root helper" >&2; exit 78; }
-  /usr/local/bin/node "$source_root/deploy/scripts/release-assembly.mjs" --assert-sealed-control-tree "$tools_root"
+  "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/release-assembly.mjs" --assert-sealed-control-tree "$tools_root"
 fi
 if ! command -v setfacl >/dev/null 2>&1; then
   echo "setfacl is required; install the acl package before starting deployment" >&2
@@ -50,7 +57,7 @@ elif [ "$parent_mutation_lock" = application-update ]; then
   if [ ! -f "$recovery_reader" ]; then
     recovery_reader="$tools_root/deploy/scripts/ingress-was-active.mjs"
   fi
-  ingress_was_active=$(/usr/local/bin/node "$recovery_reader")
+  ingress_was_active=$("$LATEX_RENDERER_DEPLOY_NODE" "$recovery_reader")
 fi
 lan_authority_active=false
 if systemctl is-active --quiet latex-renderer-lan-authority.service; then
@@ -76,13 +83,13 @@ if [ "$parent_mutation_lock" = application-update ] && [ "$build_root" = "$sourc
 fi
 public_asset_root=$source_root
 if [ "$build_root" != "$source_root" ]; then
-  if ! build_format=$(/usr/local/bin/node "$source_root/deploy/scripts/release-assembly.mjs" \
+  if ! build_format=$("$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/release-assembly.mjs" \
     --deployment-build-format "$source_root" "$release_id"); then
     echo "Follow the Updater transition instructions in docs/independent-updater.md. Review any pending recovery point before retrying." >&2
     exit 78
   fi
   if [ "$build_format" = transition ]; then
-    /usr/local/bin/node "$source_root/deploy/scripts/update-manager-helper.mjs" --check-deployment-account
+    "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/update-manager-helper.mjs" --check-deployment-account
     public_asset_root=$build_root
   fi
 fi
@@ -99,7 +106,7 @@ deployment_checkpoint preflight
 
 acquire_direct_mutation_lock() {
   # The full release provides this launcher. Updater slots use the parent lock.
-  exec /usr/local/bin/node "$source_root/deploy/scripts/direct-mutation-lock.mjs" \
+  exec "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/direct-mutation-lock.mjs" \
     /bin/sh "$source_root/deploy/scripts/deploy-production-release.sh" "$release_id" --direct-mutation-lock-held
 }
 
@@ -126,14 +133,14 @@ http_control() {
     http_tools=$tools_root
   fi
   LATEX_RENDERER_PARENT_MUTATION_LOCK="$parent_mutation_lock" \
-    /usr/local/bin/node "$http_tools/deploy/scripts/http-services.mjs" "$@"
+    "$LATEX_RENDERER_DEPLOY_NODE" "$http_tools/deploy/scripts/http-services.mjs" "$@"
 }
 
 prepare_output_for_release() {
   output_release=$1
   shift
   if [ -f "$output_release/deploy/scripts/prepare-renderer-output.mjs" ]; then
-    /usr/local/bin/node "$output_release/deploy/scripts/prepare-renderer-output.mjs" "$@" 8<&- 9<&- || return
+    "$LATEX_RENDERER_DEPLOY_NODE" "$output_release/deploy/scripts/prepare-renderer-output.mjs" "$@" 8<&- 9<&- || return
     install -o root -g root -m 0644 "$output_release/deploy/systemd/latex-renderer-output.service" /etc/systemd/system/ || return
     if [ -f "$output_release/deploy/systemd/latex-renderer-output-quota.socket" ]; then
       install -o root -g root -m 0644 \
@@ -150,7 +157,7 @@ prepare_output_for_release() {
 # as a side effect of an application update.
 restore_lan_services() {
   if [ -f /etc/latex-renderer/lan-https-client.json ]; then
-    if ! /usr/local/bin/node /opt/latex-renderer/current/deploy/lan-https/cli.mjs client check \
+    if ! "$LATEX_RENDERER_DEPLOY_NODE" /opt/latex-renderer/current/deploy/lan-https/cli.mjs client check \
       --config /etc/latex-renderer/lan-https-client.json ||
       ! systemctl restart latex-renderer-ingress.service latex-renderer-lan-https.service; then
       systemctl stop latex-renderer-lan-https.service latex-renderer-ingress.service || true
@@ -242,15 +249,15 @@ if [ ! -f "$environment_file" ]; then
 fi
 if [ "${2:-}" = --direct-mutation-lock-held ]; then
   [ -z "$parent_mutation_lock" ] || exit 64
-  /usr/local/bin/node "$source_root/deploy/scripts/direct-mutation-lock.mjs" --verify
+  "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/direct-mutation-lock.mjs" --verify
   direct_mutation_lock=true
 elif [ -z "$parent_mutation_lock" ]; then
   acquire_direct_mutation_lock
 fi
 temporary_root=$(mktemp -d /tmp/latex-renderer-deploy.XXXXXX)
 profile_validator="$source_root/deploy/scripts/validate-production-profile.mjs"
-profile_plan=$(/usr/local/bin/node "$profile_validator" "$environment_file" --profile-plan)
-preflight_password_enabled=$(/usr/local/bin/node "$profile_validator" --plan-field passwordEnabled "$profile_plan")
+profile_plan=$("$LATEX_RENDERER_DEPLOY_NODE" "$profile_validator" "$environment_file" --profile-plan)
+preflight_password_enabled=$("$LATEX_RENDERER_DEPLOY_NODE" "$profile_validator" --plan-field passwordEnabled "$profile_plan")
 if [ "$preflight_password_enabled" = true ] && \
    [ ! -f /etc/latex-renderer/secrets/auth-password-pepper ]; then
   (umask 077; dd if=/dev/urandom \
@@ -260,13 +267,13 @@ if [ "$preflight_password_enabled" = true ] && \
     /etc/latex-renderer/secrets/auth-password-pepper
   chmod 0440 /etc/latex-renderer/secrets/auth-password-pepper
 fi
-verified_plan=$(/usr/local/bin/node "$profile_validator" "$environment_file" --plan)
+verified_plan=$("$LATEX_RENDERER_DEPLOY_NODE" "$profile_validator" "$environment_file" --plan)
 if [ "$profile_plan" != "$verified_plan" ]; then
   echo "Production authentication plan changed during secret preparation" >&2
   exit 75
 fi
 profile_field() {
-  /usr/local/bin/node "$profile_validator" --plan-field "$1" "$verified_plan"
+  "$LATEX_RENDERER_DEPLOY_NODE" "$profile_validator" --plan-field "$1" "$verified_plan"
 }
 deployment_mode=$(profile_field deploymentMode)
 if [ "$deployment_mode" = cloudflare ]; then
@@ -286,6 +293,7 @@ if [ "$deployment_mode" = cloudflare ]; then
   # This is trusted root-owned shell syntax so values can be quoted safely.
   . "$deployment_environment_file"
   set +a
+  export PATH=/usr/bin:/usr/sbin:/bin:/sbin
 fi
 if [ "$deployment_mode" = cloudflare ]; then
   if ! printf '%s\n' "${CLOUDFLARE_ACCOUNT_ID:-}" | grep -Eq '^[0-9a-fA-F]{32}$'; then
@@ -379,7 +387,7 @@ require_normal_maintenance_for_smoke
 # The trusted tools may be newer than the target release during rollback.
 image_policy_tool="$tools_root/deploy/scripts/image-update-policy.mjs"
 if [ -f "$image_policy_tool" ]; then
-  /usr/local/bin/node "$image_policy_tool" --prepare-deployment "$environment_file"
+  "$LATEX_RENDERER_DEPLOY_NODE" "$image_policy_tool" --prepare-deployment "$environment_file"
 fi
 # Close both admission paths before changing any mount or quota geometry.
 # A fresh host has neither Worker unit until host preparation installs them.
@@ -401,14 +409,14 @@ if [ -f "$source_root/deploy/scripts/security-advisories.mjs" ]; then
   # cleanup restarts the legacy manager. The guard follows current across
   # the switch.
   if [ ! -f /opt/latex-renderer/current/deploy/scripts/security-advisories.mjs ]; then
-    /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
+    "$LATEX_RENDERER_DEPLOY_NODE" "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
       --configure-runtime-restore /opt/latex-renderer/current
     systemctl daemon-reload
   fi
 else
   runtime_policy_root=$tools_root
   runtime_restore=preserve
-  /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
+  "$LATEX_RENDERER_DEPLOY_NODE" "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
     --configure-runtime-restore "$source_root"
 fi
 LATEX_RENDERER_DIRECT_MUTATION_LOCK="$direct_mutation_lock" \
@@ -417,7 +425,7 @@ LATEX_RENDERER_PREPARE_SOURCE="$source_root" \
 # Keep the guard through a failed forward deployment that still points to
 # the legacy application. Host preparation switches current before returning.
 if [ "$runtime_restore" = gated ]; then
-  /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
+  "$LATEX_RENDERER_DEPLOY_NODE" "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
     --configure-runtime-restore /opt/latex-renderer/current
 fi
 prepare_output_for_release "$source_root" --install-tools
@@ -456,7 +464,7 @@ if [ -f "$source_root/deploy/scripts/http-idle-server.mjs" ]; then
       "$source_root/deploy/systemd/latex-renderer-engine-idle.timer" \
       "$source_root/deploy/systemd/latex-renderer-image-operation-watchdog.service" /etc/systemd/system/
     install -o root -g root -m 0644 "$source_root/deploy/systemd/latex-renderer-status@.service" /etc/systemd/system/
-    /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs"
+    "$LATEX_RENDERER_DEPLOY_NODE" "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs"
   fi
   systemctl daemon-reload
   http_control prepare "$source_root"
@@ -472,7 +480,7 @@ if [ -f "$source_root/deploy/systemd/latex-renderer-lan-https.service" ]; then
 fi
 if [ -f /etc/latex-renderer-lan-authority/authority.json ] && \
    [ -L /opt/latex-renderer-lan-authority/current ]; then
-  /usr/local/bin/node "$source_root/deploy/lan-https/install-authority.mjs" "$source_root"
+  "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/lan-https/install-authority.mjs" "$source_root"
 fi
 if [ "$deployment_mode" = cloudflare ]; then
   /opt/latex-renderer/current/deploy/scripts/configure-host-access.sh
@@ -489,7 +497,7 @@ fi
 chown root:root /etc/latex-renderer/secrets/update-manager-token
 chmod 0400 /etc/latex-renderer/secrets/update-manager-token
 
-/usr/local/bin/node "$source_root/deploy/scripts/application-database-file.mjs"
+"$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/application-database-file.mjs"
 admin_local_root=$(mktemp -d /tmp/latex-renderer-admin-local.XXXXXX)
 chown latex-renderer:latex-renderer "$admin_local_root"
 chmod 0700 "$admin_local_root"
@@ -502,7 +510,7 @@ runuser -u latex-renderer -- env \
   API_KEY_PEPPER_ID=v1 \
   API_KEY_PEPPER_FILE="$admin_local_root/api-key-pepper" \
   LATEX_RENDERER_ADMIN_GID="$(id -g latex-renderer)" \
-  /usr/local/bin/node /opt/latex-renderer/current/apps/admin-local/dist/index.js 8<&- 9<&- \
+  "$LATEX_RENDERER_USER_NODE" /opt/latex-renderer/current/apps/admin-local/dist/index.js 8<&- 9<&- \
   web-principals ensure --yes
 
 systemctl daemon-reload
@@ -514,7 +522,7 @@ if [ "${LATEX_RENDERER_APPLICATION_ROLLBACK:-}" != 1 ]; then
   fi
 fi
 /opt/latex-renderer/current/deploy/scripts/wait-update-manager-socket.sh
-runtime_mode=$(/usr/local/bin/node "$source_root/deploy/scripts/runtime-mode.mjs")
+runtime_mode=$("$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/runtime-mode.mjs")
 if [ "$runtime_mode" = compact ]; then
   sh "$source_root/deploy/scripts/configure-rootless-docker.sh" 8<&- 9<&-
 fi
@@ -526,7 +534,7 @@ if [ "$runtime_restore" = gated ]; then
   # Runtime seeded from an older release for the scheduled refresh.
   set -- --cold --defer-rebuild --reconcile-legacy
   if [ "$direct_mutation_lock" = true ]; then
-    configured_image=$(/usr/local/bin/node --input-type=module - "$environment_file" <<'NODE'
+    configured_image=$("$LATEX_RENDERER_DEPLOY_NODE" --input-type=module - "$environment_file" <<'NODE'
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 console.log(parseEnv(readFileSync(process.argv[2], "utf8")).RENDERER_IMAGE ?? "");
@@ -538,7 +546,7 @@ NODE
       set -- --cold --bootstrap-initial-runtime
     fi
   fi
-  LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" "$@" 8<&- 9<&-
+  LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --deployment-node "$LATEX_RENDERER_DEPLOY_NODE" "$@" 8<&- 9<&-
 else
   echo "Preserving the configured TeX Runtime for the legacy application release."
 fi
@@ -626,11 +634,11 @@ else
 fi
 archive_path="$temporary_root/client-archive.zip"
 deployment_checkpoint client-archive-verification
-actual_hash=$(/usr/local/bin/node "$source_root/deploy/scripts/verify-public-client-assets.mjs" \
+actual_hash=$("$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/verify-public-client-assets.mjs" \
   "$client_base" "$local_manifest_path" "$archive_path" "$release_id")
 unzip -t "$archive_path" >/dev/null
 deployment_checkpoint mcpb-archive-verification
-mcpb_hash=$(/usr/local/bin/node "$source_root/deploy/scripts/verify-public-mcpb-assets.mjs" \
+mcpb_hash=$("$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/verify-public-mcpb-assets.mjs" \
   "$mcpb_base" "$local_mcpb_manifest_path" \
   "$temporary_root/latex-renderer-local.mcpb" "$release_id")
 mcpb_verify_root=$(mktemp -d /tmp/latex-renderer-mcpb-verify.XXXXXX)
@@ -641,7 +649,7 @@ install -o "$sync_user" -g "$sync_group" -m 0600 \
   "$mcpb_verify_root/latex-renderer-local.mcpb"
 install -o "$sync_user" -g "$sync_group" -m 0600 \
   "$local_mcpb_manifest_path" "$mcpb_verify_root/mcpb.json"
-runuser -u "$sync_user" -- /usr/local/bin/node \
+runuser -u "$sync_user" -- "$LATEX_RENDERER_USER_NODE" \
   "$source_root/client/verify-mcpb.mjs" \
   "$mcpb_verify_root/latex-renderer-local.mcpb" \
   "$mcpb_verify_root/mcpb.json" 8<&- 9<&-
@@ -668,7 +676,7 @@ chown "$sync_user:$sync_group" \
   "$client_smoke_root/client-uninstall.mjs"
 deployment_checkpoint client-install
 deployment_json "$temporary_root/client-setup.json" 8<&- 9<&- \
-  runuser -u "$sync_user" -- /usr/local/bin/node "$client_smoke_root/client-install.mjs" \
+  runuser -u "$sync_user" -- "$LATEX_RENDERER_USER_NODE" "$client_smoke_root/client-install.mjs" \
   --base-uri "$client_base/" \
   --install-directory "$client_smoke_root/client" \
   --bin-directory "$client_smoke_root/bin" \
@@ -677,10 +685,10 @@ deployment_json "$temporary_root/client-setup.json" 8<&- 9<&- \
   --json
 deployment_checkpoint client-doctor
 deployment_json "$temporary_root/client-doctor.json" 8<&- 9<&- \
-  runuser -u "$sync_user" -- env PATH="$client_smoke_root/bin:$PATH" \
+  runuser -u "$sync_user" -- env PATH="$client_smoke_root/bin:${LATEX_RENDERER_USER_NODE%/*}:$PATH" \
   "$client_smoke_root/bin/latex-render" doctor --json
 deployment_checkpoint client-install-doctor-json
-/usr/local/bin/node -e '
+"$LATEX_RENDERER_DEPLOY_NODE" -e '
   const fs=require("node:fs");
   for(const file of process.argv.slice(1)){
     const value=JSON.parse(fs.readFileSync(file,"utf8"));
@@ -690,14 +698,14 @@ deployment_checkpoint client-install-doctor-json
 ' "$temporary_root/client-setup.json" "$temporary_root/client-doctor.json"
 deployment_checkpoint client-uninstall
 deployment_json "$temporary_root/client-remove.json" 8<&- 9<&- \
-  runuser -u "$sync_user" -- /usr/local/bin/node "$client_smoke_root/client-uninstall.mjs" \
+  runuser -u "$sync_user" -- "$LATEX_RENDERER_USER_NODE" "$client_smoke_root/client-uninstall.mjs" \
   --install-directory "$client_smoke_root/client" \
   --bin-directory "$client_smoke_root/bin" \
   --keep-credential \
   --keep-skills \
   --json
 deployment_checkpoint client-uninstall-json
-/usr/local/bin/node -e '
+"$LATEX_RENDERER_DEPLOY_NODE" -e '
   const value=require(process.argv[1]);
   if(value.success!==true||value.command!=="setup.remove"||value.result?.removed!==true)process.exit(1);
 ' "$temporary_root/client-remove.json"

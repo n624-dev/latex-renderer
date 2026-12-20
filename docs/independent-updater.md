@@ -94,8 +94,18 @@ compares the current identity with the locked selection, calls
 sets the working directory to the slot. The checked Node process imports the
 controller or helper directly. The recovery CLI and its GC timer use the same
 slot checks. GC waits for a slot supporting generation locks. A socket-capable
-controller keeps the inherited
-listener. A classic controller binds its own listener.
+controller keeps the inherited listener. A classic controller binds its own
+listener. The root pre-start step creates the private generation locks. The
+service guard opens them read-only and drops to the controller account before
+executing Node. Boot recovery uses the confirmed runtime even during a trial.
+
+With the guarded entry, the published v1.7.2, v1.7.4 and v1.7.5 through v1.7.8
+controllers can start and answer the authenticated `/v1/state` health check
+on their supported runtime. This does not establish application-update
+compatibility. Their verification flow calls `/usr/local/bin/gh` directly and
+uses `find` through PATH. The guard rejects both calls. Application verification
+requires an updated controller that pins the GitHub CLI descriptor and uses
+the system find executable. The explicit-tag transition belongs to Stage 4.
 
 Node.js 26 LTS
 is recommended; Node.js 24 LTS remains supported. The envelope retains Node 24
@@ -143,7 +153,10 @@ locks for its lifetime so later imports use the same generation.
 Release retirement takes a nonblocking exclusive lock before renaming a
 generation and holds it through deletion and the ledger checkpoint. Runtime
 and slot collection take the corresponding exclusive lock before removal.
-All three defer busy generations. These locks are independent of the host
+These guarded collectors defer busy generations. The direct manual bootstrap
+below bypasses this coordination. Its frozen slot collector can delete a busy
+slot. Until Stage 4 supplies the guarded explicit-tag entry, the slot retention
+guarantee excludes direct bootstrap runs. These locks are independent of the host
 mutation lock, so a deployment can start services while it holds that lock.
 TeX and GHCR retention have their own policies.
 
@@ -309,6 +322,10 @@ rollback keeps the active Updater and reapplies its host mutation policy before
 selecting the previous application release.
 
 ## Upgrade only the Updater
+
+**Retention limitation.** The direct upgrade command below runs the frozen
+collector without the host entry’s generation locks. Avoid concurrent slot
+users during this operation. See [Generation retention](#generation-retention).
 
 After this layout is installed, an administrator can update the Updater before
 asking it to handle a breaking application/database release:

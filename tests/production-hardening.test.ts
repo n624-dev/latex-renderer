@@ -241,10 +241,10 @@ describe("production hardening", () => {
   it("runs dependency-backed MCPB validation without root privileges", () => {
     const deploy = read("deploy/scripts/deploy-production-release.sh");
     expect(deploy).toContain(
-      'runuser -u "$sync_user" -- /usr/local/bin/node \\\n  "$source_root/client/verify-mcpb.mjs"',
+      'runuser -u "$sync_user" -- "$LATEX_RENDERER_USER_NODE" \\\n  "$source_root/client/verify-mcpb.mjs"',
     );
     expect(deploy).not.toContain(
-      '\n/usr/local/bin/node "$source_root/client/verify-mcpb.mjs"',
+      '\n"$LATEX_RENDERER_DEPLOY_NODE" "$source_root/client/verify-mcpb.mjs"',
     );
   });
   it("proves the VPC-bound Gateway before removing configured legacy routes", () => {
@@ -356,7 +356,7 @@ describe("production hardening", () => {
     );
     const ready = deploy.indexOf(managerReady);
     expect(ready).toBeGreaterThanOrEqual(0);
-    const restore = 'LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" "$@"';
+    const restore = 'LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --deployment-node "$LATEX_RENDERER_DEPLOY_NODE" "$@"';
     const lock = deploy.indexOf("\n  acquire_direct_mutation_lock\n");
     expect(lock).toBeGreaterThanOrEqual(0);
     expect(lock).toBeLessThan(deploy.indexOf("quiesce-image-manager.sh"));

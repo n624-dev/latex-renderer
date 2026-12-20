@@ -37,7 +37,7 @@ export async function tryCollectionLock(path, app = host, uid = 0) {
   let handle;
   try {
     try {
-      handle = await fs.open(file, flags | constants.O_CREAT | constants.O_EXCL, 0o644);
+      handle = await fs.open(file, flags | constants.O_CREAT | constants.O_EXCL, 0o600);
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
       handle = await fs.open(file, flags);
@@ -45,11 +45,14 @@ export async function tryCollectionLock(path, app = host, uid = 0) {
     const info = await handle.stat();
     if (!info.isFile() || info.nlink !== 1 || info.uid !== uid || info.mode & 0o022)
       throw new Error("Expected a dedicated generation lock");
-    await handle.chmod(0o644);
+    await handle.chmod(0o600);
     const result = childProcess.spawnSync(
       "/usr/bin/flock",
       ["--exclusive", "--nonblock", "--conflict-exit-code", "75", "3"],
-      { stdio: ["ignore", "ignore", "ignore", handle.fd], env: { PATH: systemPath } },
+      {
+        stdio: ["ignore", "ignore", "ignore", handle.fd],
+        env: { PATH: systemPath },
+      },
     );
     if (result.status === 0) return handle;
     if (result.status !== 75) throw result.error ?? new Error("Cannot lock generation");
@@ -91,11 +94,13 @@ async function startSlot(action, app, libexec, sources) {
   const state = await slots.state();
   if (state.current !== process.env.LATEX_RENDERER_UPDATER_SLOT)
     throw new Error("Updater selection changed before startup");
+  if (action === "rollback" && state.pending) throw new Error("Pending Updater activation");
   const { root, envelope } = await slots.verify(state.current);
   const name = {
     controller: "update-manager",
     helper: "update-manager-helper",
     points: "update-recovery-host",
+    rollback: "install-updater",
   }[action];
   const relative = "deploy/scripts/" + name + ".mjs";
   if (
@@ -127,6 +132,7 @@ async function startSlot(action, app, libexec, sources) {
   }
   process.chdir(root);
   process.argv.splice(1, 2, entry);
+  if (action === "rollback") process.argv.push("--application-rollback");
   await import(pathToFileURL(entry));
 }
 
@@ -139,38 +145,99 @@ function same(args, expected) {
 }
 
 const account = /^[a-z_][a-z0-9_-]{0,31}$/;
-const unit =
-  /^(?:latex-renderer[-a-z0-9@.]+|lr-build-[a-f0-9]{22}|nginx|cloudflared)\.(?:service|socket|timer|target)$/;
-function systemctl(args) {
+const manager = "latex-renderer-update-manager.service";
+const listener = "latex-renderer-update-manager.socket";
+const managerPid = ["show", manager, "--property=MainPID", "--value"];
+const mutation = "/run/latex-renderer-mutation/mutation.lock";
+const compatibility = "/run/latex-renderer/mutation.lock";
+
+function systemctl(action, operation, args) {
+  const matches = (...forms) => forms.some((form) => same(args, form));
+  const [verb, unit] = args;
+  const target = args.at(-1);
+  const helper = action === "helper";
+  const quiesce = helper || (action === "points" && operation === "create");
+  const restore = action === "points" && operation === "acknowledge";
+  const http =
+    /^latex-renderer-(?:api|internal-api|admin-api|admin-web|web|remote-mcp|worker|standalone-gateway)\.(?:service|socket)$/;
+  const writer = /^latex-renderer-(?:lan-https|lan-renew|lan-authority|ingress)\.service$/;
+  const timer =
+    /^latex-renderer-(?:backup|cleanup|audit-export|update-refresh|image-refresh|image-operation-watchdog|worker-reconcile|engine-idle|image-log-cleanup|lan-renew)\.timer$/;
+  const status = "latex-renderer-status.socket";
+  const details = [
+    "show",
+    "--no-pager",
+    "--property=LoadState,ActiveState,SubState,Result,UnitFileState,MainPID",
+    target,
+  ];
+
   if (
-    same(args, ["--no-block", "start", "latex-renderer-backup.service"]) ||
-    same(args, ["--no-block", "start", "latex-renderer-backup-verify.service"])
+    action === "backup" &&
+    operation === "request" &&
+    /^latex-renderer-backup(?:-verify)?\.service$/.test(target) &&
+    matches(["--no-block", "start", target], ["show", "--property=ActiveState,Result", target])
   )
     return;
-  const [verb, ...rest] = args;
-  if (verb === "daemon-reload" && !rest.length) return;
+  if (["install", "helper"].includes(action) && matches(["daemon-reload"], managerPid)) return;
+  if (["activate", "activation", "resume"].includes(action) && matches(["stop", manager], ["start", manager]))
+    return;
+  if (["activate", "resume"].includes(action) && matches(managerPid)) return;
+  if (action === "activation" && matches(["stop", listener])) return;
+  if (["prepare", "resume"].includes(action) && matches(["disable", "--now", listener], ["enable", manager]))
+    return;
   if (
-    [
-      "show",
-      "start",
-      "stop",
-      "restart",
-      "enable",
-      "disable",
-      "is-enabled",
-      "is-active",
-      "list-jobs",
-      "list-units",
-      "reset-failed",
-    ].includes(verb) &&
-    rest.some((arg) => unit.test(arg)) &&
-    rest.every(
-      (arg) =>
-        unit.test(arg) ||
-        /^--(?:no-block|now|value|no-legend|no-pager|all|plain|quiet|property=[A-Za-z,]+)$/.test(arg),
+    action === "resume" &&
+    matches(["disable", manager], ["enable", listener], ["start", "--no-block", listener])
+  )
+    return;
+
+  if (quiesce || restore) {
+    if (http.test(target) && matches(details)) return;
+    if (http.test(target) || writer.test(target) || timer.test(target) || target === status) {
+      if (matches(["start", target])) return;
+      // Restoring a classic HTTP service can first stop its listener.
+      if ((quiesce || (http.test(target) && target.endsWith(".socket"))) && matches(["stop", target])) return;
+      if (quiesce && !http.test(target) && matches(["show", "--property=ActiveState", target])) return;
+    }
+    if (
+      quiesce &&
+      /^latex-renderer-(?:backup|cleanup|audit-export)\.service$/.test(target) &&
+      matches(["show", "--property=ActiveState", "--property=Job", target])
     )
-  )
-    return;
+      return;
+  }
+  if (helper) {
+    if (matches(["restart", "latex-renderer-backup.service"])) return;
+    if (
+      /^lr-build-[a-f0-9]{22}\.service$/.test(target) &&
+      matches(
+        ["list-jobs", "--no-legend", "--no-pager", target],
+        ["list-units", "--all", "--no-legend", "--no-pager", "--plain", target],
+      )
+    )
+      return;
+    if (
+      /^latex-renderer-(?:engine-idle|worker-reconcile)\.timer$/.test(target) &&
+      matches(details, ["disable", "--now", target])
+    )
+      return;
+    if (
+      target === status ||
+      http.test(target) ||
+      /^latex-renderer-(?:image|update)-manager\.(?:service|socket)$/.test(target)
+    ) {
+      if (matches(["disable", target])) return;
+      if ((target === status || target.endsWith(".service")) && matches(["enable", target])) return;
+      if ((target === status || target.endsWith(".socket")) && matches(details)) return;
+      if (
+        target !== status &&
+        args.length === 2 &&
+        unit.endsWith(".socket") &&
+        ["is-enabled", "stop"].includes(verb)
+      )
+        return;
+    }
+  }
   deny();
 }
 
@@ -418,6 +485,10 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     coordinateCollection(join(app, "host-runtime"), app);
     return;
   }
+  const rollback = action === "rollback";
+  if (rollback) action = "install";
+  // Capture the validated verb before startSlot rewrites argv for the entry.
+  const operation = process.argv[action === "points" ? 3 : 2];
   const slot = ["controller", "helper", "points"].includes(action);
   const bootstrap = action === "activate" || action === "recover";
   if (bootstrap) coordinateCollection(join(app, "updater/slots"), app);
@@ -444,7 +515,24 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     )
       deny();
     const [first, second, third] = args;
-    if (file === "/usr/bin/systemctl") return systemctl(args);
+    if (file === "/usr/bin/systemctl") return systemctl(action, operation, args);
+    // v1.7.2 takes this compatibility lock during startup staging cleanup.
+    if (
+      action === "controller" &&
+      file === "/usr/bin/flock" &&
+      same(args, [
+        "--exclusive",
+        "--nonblock",
+        "--no-fork",
+        "--conflict-exit-code",
+        "75",
+        compatibility,
+        "/bin/sh",
+        "-c",
+        "printf 'latex-renderer-mutation-lock-ready\n'; exec /usr/bin/cat >/dev/null",
+      ])
+    )
+      return;
     if (
       file === "/usr/bin/flock" &&
       ((["--shared", "--exclusive"].includes(first) &&
@@ -476,8 +564,8 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
         file === "/usr/bin/mount" &&
         first === "--bind" &&
         second === "--no-canonicalize" &&
-        absolute(third) &&
-        absolute(args[3]) &&
+        ((third === mutation && args[3] === compatibility) ||
+          (third === compatibility && args[3] === mutation)) &&
         args.length === 4
       )
         return;
@@ -556,10 +644,7 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
         return;
     }
     if (action === "points") {
-      if (
-        process.argv[2] === "create" &&
-        ["/usr/sbin/runuser", "/usr/bin/tar", "/usr/bin/age"].includes(file)
-      )
+      if (operation === "create" && ["/usr/sbin/runuser", "/usr/bin/tar", "/usr/bin/age"].includes(file))
         return checkHelper(file, args, app);
       deny();
     }
@@ -629,7 +714,13 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     const envPairs = Object.entries(env)
       .filter(([, v]) => v !== undefined)
       .map(([k, v]) => k + "=" + v);
-    return original.call(this, { ...options, file, args: [file, ...args], env, envPairs });
+    return original.call(this, {
+      ...options,
+      file,
+      args: [file, ...args],
+      env,
+      envPairs,
+    });
   };
   for (const [name, run] of Object.entries({ execFileSync, spawnSync })) {
     childProcess[name] = (file, args, options) => {
@@ -647,5 +738,5 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
   childProcess.execSync = deny;
   process.execve = deny;
   syncBuiltinESMExports();
-  if (slot) await startSlot(action, app, libexec, sources);
+  if (rollback || slot) await startSlot(rollback ? "rollback" : action, app, libexec, sources);
 }

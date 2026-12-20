@@ -168,7 +168,7 @@
     ["runCapture", "\"/usr/bin/id\"", "[flag, deployUser]"],
     ["runLogged", "command", "args"],
     ["runCapture", "\"/usr/bin/systemctl\"", "args"],
-    ["runCapture", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"deployment-tools\", ]"],
+    ["runLogged", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"isolated-build\", unit, input, version, archiveSha256, ...credentials, ]"],
     ["runLogged", "\"/usr/bin/systemd-run\"", "[ \"--quiet\", \"--wait\", \"--pipe\", \"--collect\", \"--service-type=exec\", `--unit=${unit}`, \"--property=DynamicUser=yes\", `--property=StateDirectory=${unit}`, \"--property=StateDirectoryMode=0700\", `--property=ExecPaths=${privateState}`, \"--property=ProtectSystem=strict\", \"--property=ProtectHome=yes\", \"--property=PrivateTmp=yes\", \"--property=PrivateDevices=yes\", \"--property=NoNewPrivileges=yes\", \"--property=KillMode=control-group\", \"--property=RuntimeMaxSec=90min\", `--setenv=LATEX_RENDERER_COREPACK=${corepack}`, ...credentials, node, join(input, \"release-build-worker.mjs\"), archive, version, archiveSha256, ]"],
     ["runCommand", "\"/usr/bin/chown\"", "[\"-hR\", `0:${group}`, root]"],
     ["runCommand", "\"/usr/bin/chmod\"", "[\"-R\", \"u=rwX,g=rX,o=\", root]"],

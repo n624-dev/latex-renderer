@@ -133,10 +133,10 @@ it.skipIf(process.platform === "win32")(
             test -f "$UNIT_ROOT/latex-renderer-output-quota.socket"
             test -f "$UNIT_ROOT/latex-renderer-output-quota@.service"
           }
-          http_control() { test "$1" = prepare; "$NODE_BINARY" "$PROBE"; }
-          ${outputPreparation.replace("/usr/local/bin/node", '"$NODE_BINARY"')}
+          http_control() { test "$1" = prepare; "$LATEX_RENDERER_DEPLOY_NODE" "$PROBE"; }
+          ${outputPreparation}
           ${fixed ? stage : stage.slice(0, stage.indexOf("# The running Updater"))}
-          ${legacy ? "" : '"$NODE_BINARY" "$PROBE"'}
+          ${legacy ? "" : '"$LATEX_RENDERER_DEPLOY_NODE" "$PROBE"'}
         `;
         const result = spawnSync("/bin/sh", ["-eu", "-c", shell], {
           encoding: "utf8",
@@ -148,7 +148,7 @@ it.skipIf(process.platform === "win32")(
             runtime_restore: "preserve",
             release_id: "fixture",
             UNIT_ROOT: units,
-            NODE_BINARY: process.execPath,
+            LATEX_RENDERER_DEPLOY_NODE: process.execPath,
             PROBE: probe,
           },
         });

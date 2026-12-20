@@ -77,14 +77,25 @@ describe("deployment prerequisite failure boundary", () => {
   it
     .skipIf(process.platform === "win32")
     .each(["deploy-production-release.sh", "prepare-host.sh"])(
-    "%s rejects missing ACL tools before touching the host",
+    "%s ignores a forged root identity and tools on PATH",
     (script) => {
       const bin = mkdtempSync(join(tmpdir(), "renderer-preflight-"));
       try {
         writeFileSync(join(bin, "id"), "#!/bin/sh\necho 0\n", { mode: 0o700 });
         symlinkSync("/usr/bin/dirname", join(bin, "dirname"));
-        // No systemctl, rsync, useradd, or setfacl is available. Even when the
-        // identity check says root, the script must stop at its early preflight.
+        const driver = readFileSync("deploy/scripts/" + script, "utf8");
+        expect(driver).toContain("export PATH=/usr/bin:/usr/sbin:/bin:/sbin");
+        expect(driver).not.toContain("/usr/local/bin/node");
+        const body = driver.split("# Guarded driver body\n")[1];
+        if (!body) throw new Error("Missing guarded driver body");
+        const preflight = spawnSync(
+          "/bin/sh",
+          ["-eu", "-c", body, `deploy/scripts/${script}`, "test-release"],
+          { env: { PATH: bin }, encoding: "utf8" },
+        );
+        expect(preflight.status, preflight.stderr).toBe(69);
+        expect(preflight.stderr).toContain("setfacl is required");
+        if (process.getuid?.() === 0) return;
         const result = spawnSync(
           "/bin/sh",
           [`deploy/scripts/${script}`, "test-release"],
@@ -93,8 +104,8 @@ describe("deployment prerequisite failure boundary", () => {
             encoding: "utf8",
           },
         );
-        expect(result.status, result.stderr).toBe(69);
-        expect(result.stderr).toContain("setfacl is required");
+        expect(result.status, result.stderr).toBe(77);
+        expect(result.stderr).toContain("must run as root");
         expect(result.stderr).not.toContain("not found");
       } finally {
         rmSync(bin, { recursive: true, force: true });
@@ -112,7 +123,7 @@ describe("deployment prerequisite failure boundary", () => {
   it("normalizes TeX state with the active deployment tools before switching releases", () => {
     const source = readFileSync("deploy/scripts/deploy-production-release.sh", "utf8");
     const quiesce = source.indexOf('sh "$source_root/deploy/scripts/quiesce-image-manager.sh"');
-    const normalize = source.indexOf('/usr/local/bin/node "$image_policy_tool" --prepare-deployment');
+    const normalize = source.indexOf('"$LATEX_RENDERER_DEPLOY_NODE" "$image_policy_tool" --prepare-deployment');
     const prepare = source.indexOf('sh "$tools_root/deploy/scripts/prepare-host.sh"');
     expect(source).toContain('image_policy_tool="$tools_root/deploy/scripts/image-update-policy.mjs"');
     expect(quiesce).toBeGreaterThanOrEqual(0);

@@ -14,7 +14,7 @@ describe("rootless Worker subordinate IDs", () => {
         "utf8",
       );
       expect(source).toMatch(
-        /^flock \/run\/lock\/latex-renderer-worker-subid\.lock \/usr\/local\/bin\/node "\$source_root\/deploy\/scripts\/worker-subordinate-ids\.mjs"$/m,
+        /^flock \/run\/lock\/latex-renderer-worker-subid\.lock "\$LATEX_RENDERER_DEPLOY_NODE" "\$source_root\/deploy\/scripts\/worker-subordinate-ids\.mjs"$/m,
       );
     },
   );

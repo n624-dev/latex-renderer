@@ -9,6 +9,7 @@ from contextlib import contextmanager, ExitStack
 import base64
 import errno
 import fcntl
+import grp
 import hashlib
 import json
 import os
@@ -16,6 +17,7 @@ import pwd
 import re
 import stat
 import subprocess
+import time
 import zlib
 from typing import NamedTuple
 
@@ -1264,8 +1266,12 @@ def snapshot_option(trees, *, action=None, policy_path=None, guarded_node=None, 
                    f"nodePath = {json.dumps(node)}, nodeIdentity = '{device}:{inode}', "
                    f"release = {json.dumps(release)}, refreshRoot = {json.dumps(refresh)};\n" + RECOVERY_DISPATCH)
     if action:
-        source += (f"\nconst policy = await import(pathToFileURL({json.dumps(policy_path)}));\n"
-                   f"await policy.installDispatch({json.dumps(action)}, {json.dumps(APP)}, {json.dumps(LIBEXEC)}, sources, manifest);")
+        # The refresh probe reuses this preload with its own Corepack-only
+        # manifest. Collection policy belongs exclusively to the parent.
+        source += (f"\nif (!recovery || !new URL(import.meta.url).hash) {{\n"
+                   f"  const policy = await import(pathToFileURL({json.dumps(policy_path)}));\n"
+                   f"  await policy.installDispatch({json.dumps(action)}, {json.dumps(APP)}, "
+                   f"{json.dumps(LIBEXEC)}, sources, manifest);\n}}")
     yield ["--import=data:text/javascript;base64," + base64.b64encode(source.encode()).decode()]
 
 
@@ -1285,18 +1291,28 @@ def generation_lock(path):
         with open_sealed(directory, stat.S_ISDIR) as (_, parent):
             if not has_entry(parent, name):
                 try:
-                    fd = os.open(name, FILE_FLAGS | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=parent)
+                    fd = os.open(name, FILE_FLAGS | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
                 except FileExistsError:
                     pass
                 else:
                     try:
-                        os.fchmod(fd, 0o644)
+                        os.fchmod(fd, 0o600)
                     finally:
                         os.close(fd)
         with open_sealed(directory + "/" + name) as (_, lock):
             if os.fstat(lock).st_nlink != 1:
                 raise ValueError("Expected a dedicated generation lock")
-            fcntl.flock(lock, fcntl.LOCK_SH)
+            if stat.S_IMODE(os.fstat(lock).st_mode) != 0o600:
+                os.fchmod(lock, 0o600)
+            deadline = time.monotonic() + 5
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise ValueError("Timed out waiting for generation lock")
+                    time.sleep(0.05)
             with open_sealed(path, stat.S_ISDIR) as (_, current):
                 if identity(os.fstat(current)) != identity(os.fstat(generation)):
                     raise ValueError("Selected generation changed during validation")
@@ -1319,6 +1335,18 @@ def generations(paths):
             continue
         selected.add(APP + "/" + "/".join(parts[:size]))
     return sorted(selected)
+
+
+class GenerationPins(ExitStack):
+    """One launch owns its selections from resolution through exec or child exit."""
+    def __init__(self):
+        super().__init__()
+        self.locks = {}
+
+    def pin(self, *paths):
+        for root in generations(paths):
+            if root not in self.locks:
+                self.locks[root] = self.enter_context(generation_lock(root))
 
 
 def prepare_exec(environment, preserve_fds):
@@ -1355,7 +1383,7 @@ def prepare_exec(environment, preserve_fds):
 
 def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_fds=(),
               expected_sha256=None, trees=(), controller=False, recovery=False, legacy_release=None,
-              action=None, policy_path=None, settings=None):
+              action=None, policy_path=None, settings=None, pins=None):
     """Start Node with the checked script and working directory."""
     if any(not re.fullmatch(r"--max-old-space-size=[1-9][0-9]*", flag) for flag in flags):
         raise ValueError("Unsupported privileged Node option")
@@ -1383,7 +1411,10 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                 environment["LATEX_RENDERER_UPDATER_RELEASE"] = release
             roots = generations([entry, *(path for path, _, _ in identities), *(tree.root for tree in trees)])
             if roots:
-                locks = [stack.enter_context(generation_lock(root)) for root in roots]
+                if pins is None:
+                    pins = stack.enter_context(GenerationPins())
+                pins.pin(*roots)
+                locks = list(pins.locks.values())
                 for fd in locks:
                     os.set_inheritable(fd, True)
                 environment["LATEX_RENDERER_GENERATION_FDS"] = ",".join(map(str, locks))
@@ -1407,10 +1438,20 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                     strings = argv + [f"{key}={value}" for key, value in environment.items()]
                     if sum(len(os.fsencode(value)) + 9 for value in strings) > os.sysconf("SC_ARG_MAX") - 16384:
                         raise ValueError("Recovery manifest exceeds the host launch size limit")
+                if controller and os.geteuid() == 0:
+                    # systemd ! leaves credentials to this guard. Only the guard
+                    # opens root-private locks. Node always starts unprivileged.
+                    uid = pwd.getpwnam("latex-renderer-update").pw_uid
+                    gid = grp.getgrnam("latex-renderer").gr_gid
+                    if not uid or not gid:
+                        raise ValueError("Expected an unprivileged controller")
+                    os.setgroups([])
+                    os.setgid(gid)
+                    os.setuid(uid)
                 os.execve(node_fd, argv, environment)
 
 
-def registered_tools(record, local_bin):
+def registered_tools(pins, record, local_bin):
     """Check Corepack using a sealed host registration."""
     with open_sealed(record) as (_, fd):
         with os.fdopen(fd, encoding="utf-8", closefd=False) as source:
@@ -1427,6 +1468,7 @@ def registered_tools(record, local_bin):
         raise ValueError("Expected a registered Node.js 24 or 26 package")
     if not isinstance(package.get("files"), dict):
         raise ValueError("Expected the registered Corepack file hashes")
+    pins.pin(node["path"], package["path"])
     selected = select_corepack(package["path"], package["version"],
                                compatibility=local_bin + "/corepack", expected_files=package["files"])
     alias = local_bin + "/node"
@@ -1435,19 +1477,21 @@ def registered_tools(record, local_bin):
 
 
 def check_registered_corepack(record, *, local_bin=LOCAL_BIN):
-    alias, selected, links, digest = registered_tools(record, local_bin)
-    _run_node(alias, selected.entry, ("--version",), links=links,
-              expected_sha256=digest, trees=(selected.tree,))
+    with GenerationPins() as pins:
+        alias, selected, links, digest = registered_tools(pins, record, local_bin)
+        _run_node(alias, selected.entry, ("--version",), links=links, pins=pins,
+                  expected_sha256=digest, trees=(selected.tree,))
 
 
-def build_tools():
+def build_tools(pins):
     record = LIBEXEC + "/latex-renderer-runtime.json"
     if not os.path.lexists(APP + "/host-runtime") or (
             not os.path.lexists(APP + "/host-runtime/active") and
             os.path.realpath(LOCAL_BIN + "/node") != APP + "/host-runtime/bin/node"):
-        return registered_tools(record, LOCAL_BIN)
+        return registered_tools(pins, record, LOCAL_BIN)
     selections = {}
     node, root, version = managed_runtime(app=APP, selections=selections)
+    pins.pin(node)
     if version is None:
         version = initial_corepack_version(os.path.dirname(root))
     active = APP + "/host-runtime/active" if selections else None
@@ -1457,18 +1501,17 @@ def build_tools():
     return alias, selected, links, None
 
 
-def check_managed_corepack():
-    alias, selected, links, digest = build_tools()
-    _run_node(alias, selected.entry, ("--version",), links=links, expected_sha256=digest, trees=(selected.tree,))
+def check_managed_corepack(pins):
+    alias, selected, links, digest = build_tools(pins)
+    _run_node(alias, selected.entry, ("--version",), links=links, expected_sha256=digest, trees=(selected.tree,), pins=pins)
 
 
 @contextmanager
-def deployment_tools(source=None):
+def deployment_tools(pins, source=None):
+    pins.pin(source)
     # Keep generation locks in the driver while the deployment account works.
-    alias, selected, links, digest = build_tools()
-    with open_sealed(alias, links=links, executable=True) as (node, fd), ExitStack() as stack:
-        for root in generations([node, selected.entry, source]):
-            stack.enter_context(generation_lock(root))
+    alias, selected, links, digest = build_tools(pins)
+    with open_sealed(alias, links=links, executable=True) as (node, fd):
         with open_sealed(node, executable=True) as (_, checked):
             if file_version(os.fstat(checked)) != file_version(os.fstat(fd)):
                 raise ValueError("Deployment Node.js selection changed")
@@ -1477,7 +1520,110 @@ def deployment_tools(source=None):
         selected.tree.revalidate()
         if any(re.search(r"[\r\n:]", path) for path in (node, selected.entry)):
             raise ValueError("Expected canonical deployment tool paths")
-        yield node, selected.entry
+        yield node, selected.entry, fd
+
+
+def deployment_tree(pins, root):
+    components(root)
+    pins.pin(root)
+    if root.startswith(APP + "/updater/slots/"):
+        # The verified helper supplied its slot as the publication tools.
+        # Recheck the exact payload, including shell files, on every handoff.
+        tree = selected_slot(pins)
+        if root != tree.root:
+            raise ValueError("Deployment tools differ from the active Updater")
+        with open_sealed(root + "/envelope.json") as (_, fd):
+            raw = os.read(fd, 4 * 1024 * 1024)
+        if hashlib.sha256(raw).hexdigest() != os.path.basename(root):
+            raise ValueError("Deployment envelope changed")
+        files = json.loads(raw)["files"]
+        expected = {root + "/" + name: record["sha256"] for name, record in files.items()}
+        if tree.digests != expected | {root + "/envelope.json": os.path.basename(root)}:
+            raise ValueError("Deployment slot payload mismatch")
+        return tree
+    if not re.fullmatch(re.escape(APP) + r"/(?:releases/[A-Za-z0-9][A-Za-z0-9._-]*|"
+                        r"update-staging/(?:privileged(?:-rollback)?|bootstrap|(?:n624-)?initial)-[A-Za-z0-9]{6}/"
+                        r"(?:assembly|latex-renderer-server-[0-9][0-9a-z.-]*))", root):
+        raise ValueError("Expected a sealed deployment source")
+    return check_code_tree(root, release=True)
+
+
+def deployment_driver(pins, driver, root, args):
+    if driver not in ("install-host", "prepare-host", "deploy-production-release"):
+        raise ValueError("Unsupported deployment driver")
+    if driver == "install-host":
+        if args:
+            raise ValueError("Unexpected installation arguments")
+    elif (not args or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args[0])
+          or (args[1:] and (driver != "deploy-production-release" or args[1:] != ["--direct-mutation-lock-held"]))):
+        raise ValueError("Invalid deployment arguments")
+    roots = {root}
+    allowed = ["SUDO_USER", "UPDATE_DEPLOY_USER", "HOME", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+               "http_proxy", "https_proxy", "no_proxy"]
+    if driver != "install-host":
+        allowed += ["LATEX_RENDERER_PARENT_MUTATION_LOCK", "LATEX_RENDERER_APPLICATION_ROLLBACK",
+                    "UPDATE_MANAGER_SOCKET", "UPDATE_MANAGER_STATE_ROOT"]
+        if driver == "prepare-host":
+            allowed += ["LATEX_RENDERER_PREPARE_SOURCE", "LATEX_RENDERER_DIRECT_MUTATION_LOCK"]
+            roots.add(os.environ.get("LATEX_RENDERER_PREPARE_SOURCE", root))
+        else:
+            allowed += ["LATEX_RENDERER_DEPLOY_TOOLS_ROOT", "LATEX_RENDERER_BUILD_ROOT",
+                        "LATEX_RENDERER_DEPLOYMENT_ENV_FILE", "GATEWAY_WORKER_CONFIG_FILE"]
+            roots.add(os.environ.get("LATEX_RENDERER_DEPLOY_TOOLS_ROOT", root))
+    env = service_environment() | {name: os.environ[name] for name in allowed if name in os.environ}
+    direct = args[1:] == ["--direct-mutation-lock-held"] or env.get("LATEX_RENDERER_DIRECT_MUTATION_LOCK") == "true"
+    inherited = tuple(fd for fd in (8, 9) if os.path.exists(f"/proc/self/fd/{fd}") and os.get_inheritable(fd)) if direct else ()
+    pins.pin(*roots)
+    with deployment_tools(pins) as (node, _, node_fd):
+        trees = {path: deployment_tree(pins, path) for path in roots}
+        script = root + "/deploy/scripts/" + driver + ".sh"
+        with open_sealed(script) as (_, fd), os.fdopen(fd, "rb", closefd=False) as source:
+            data = source.read()
+        if hashlib.sha256(data).hexdigest() != trees[root].digests.get(script):
+            raise ValueError("Deployment driver changed")
+        _, marker, body = data.partition(b"\n# Guarded driver body\n")
+        if not marker:
+            raise ValueError("Expected a guarded deployment driver")
+        for tree in trees.values():
+            tree.revalidate()
+        # Only this supervisor retains the locks and executable descriptor.
+        # Root descendants open the same inode even across an alias switch.
+        env["LATEX_RENDERER_DEPLOY_NODE"] = f"/proc/{os.getpid()}/fd/{node_fd}"
+        env["LATEX_RENDERER_USER_NODE"] = node
+        result = subprocess.run(["/bin/sh", "-eu", "-c", body.decode(), script, *args],
+                                cwd=root, env=env, pass_fds=inherited)
+        if result.returncode:
+            raise SystemExit(result.returncode)
+
+
+def isolated_build(pins, unit, directory, version, digest, credentials):
+    if (not re.fullmatch(r"lr-build-[a-f0-9]{22}", unit)
+            or not re.fullmatch(re.escape(APP) + r"/update-staging/(?:n624-initial|initial|bootstrap|privileged)-[A-Za-z0-9]{6}/build-input", directory)
+            or not re.fullmatch(VERSION + r"(?:-rc\.[1-9][0-9]*)?", version)
+            or not re.fullmatch("[a-f0-9]{64}", digest)):
+        raise ValueError("Invalid isolated build request")
+    allowed = {f"--property=LoadCredential={name}:{directory}/{name}"
+               for name in ("build-proxy.json", "build-extra-ca.pem")}
+    if not set(credentials) <= allowed or len(set(credentials)) != len(credentials):
+        raise ValueError("Unexpected isolated build credential")
+    tree = check_code_tree(directory)
+    worker = directory + "/release-build-worker.mjs"
+    archive = directory + "/source.tar.gz"
+    if worker not in tree.digests or tree.digests.get(archive) != digest:
+        raise ValueError("Invalid isolated build inputs")
+    with deployment_tools(pins) as (node, corepack, _):
+        tree.revalidate()
+        result = subprocess.run([
+            "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--service-type=exec",
+            "--unit=" + unit, "--property=DynamicUser=yes", "--property=StateDirectory=" + unit,
+            "--property=StateDirectoryMode=0700", "--property=ExecPaths=/var/lib/private/" + unit,
+            "--property=ProtectSystem=strict", "--property=ProtectHome=yes", "--property=PrivateTmp=yes",
+            "--property=PrivateDevices=yes", "--property=NoNewPrivileges=yes",
+            "--property=KillMode=control-group", "--property=RuntimeMaxSec=90min",
+            "--setenv=LATEX_RENDERER_COREPACK=" + corepack, *credentials, node, worker, archive, version, digest,
+        ], cwd="/", env=clean_environment())
+        if result.returncode:
+            raise SystemExit(result.returncode)
 
 
 def run_deployment(user, build, source, args):
@@ -1509,7 +1655,7 @@ def run_deployment(user, build, source, args):
                                                "deploy", "--config", source + "/apps/public-web/wrangler.jsonc",
                                                "--assets"] and args[8].startswith("/"))):
         raise ValueError("Unsupported deployment command")
-    with deployment_tools(source) as (node, corepack):
+    with GenerationPins() as pins, deployment_tools(pins, source) as (node, corepack, _):
         command = ["/usr/sbin/runuser", "-u", user, "--", "/usr/bin/env",
                    "HOME=" + account.pw_dir, "USER=" + user, "LOGNAME=" + user,
                    "PNPM_HOME=" + binary, "COREPACK_HOME=" + home, "LATEX_RENDERER_BUILD_ROOT=" + build,
@@ -1638,7 +1784,7 @@ def check_recovery_release(release, *, refresh=False):
     return application, predecessor
 
 
-def launch_recovery(args):
+def launch_recovery(args, pins):
     refresh = args[0] == "runtime-refresh"
     if refresh:
         try:
@@ -1648,11 +1794,12 @@ def launch_recovery(args):
     node = boot_node(refresh=refresh)
     if node is None:
         return
+    pins.pin(node)
     policy = APP + "/updater/host-mutation-v1"
     action = None if refresh else args[1]
     trees = () if refresh else (check_code_tree(policy),)
     if action == "provision":
-        return _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=trees, recovery=True)
+        return _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=trees, pins=pins, recovery=True)
 
     selected = APP + "/current"
     queued = os.environ.get("LATEX_RENDERER_RECOVERY_RELEASE")
@@ -1661,6 +1808,7 @@ def launch_recovery(args):
             raise ValueError("Expected the queued release for boot recovery")
         selected = queued
     with open_sealed(selected, stat.S_ISDIR, links=release_links(APP)) as (release, _):
+        pins.pin(release)
         application, predecessor = check_recovery_release(release, refresh=refresh)
         legacy_release = release if predecessor else None
         if predecessor:
@@ -1669,14 +1817,14 @@ def launch_recovery(args):
             old = release + "/deploy/scripts/updater-slot-entry.mjs" not in application.digests
             if old:
                 trees += (host_modules("slot-entry"),)
-            return _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release,
+            return _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release, pins=pins,
                              trees=(*trees, application), recovery=True, legacy_release=legacy_release,
                              action="legacy-refresh" if old else None, policy_path=slot_policy())
         trees += (application,)
         # Compact activation's transport check imports the installed slots module.
         if release + "/deploy/scripts/updater-socket-v1.mjs" in application.digests:
             trees += (check_code_tree(APP + "/updater/bootstrap-v1", BOOTSTRAP_V1),)
-        _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy,
+        _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy, pins=pins,
                   trees=trees, recovery=True, legacy_release=legacy_release)
 
 
@@ -1684,44 +1832,48 @@ def slot_policy():
     return LIBEXEC + "/latex-renderer-updater-slot-entry.mjs"
 
 
-def active_node():
+def active_node(pins, *, confirmed=False):
     root = APP + "/host-runtime"
     if os.path.lexists(root) and (os.path.lexists(root + "/active") or os.path.lexists(root + "/confirmed")
                                   or os.path.realpath(LOCAL_BIN + "/node") == root + "/bin/node"):
-        return managed_runtime(app=APP)[0], None
-    alias, _, links, digest = registered_tools(LIBEXEC + "/latex-renderer-runtime.json", LOCAL_BIN)
+        node = managed_runtime(app=APP, confirmed=confirmed)[0]
+        pins.pin(node)
+        return node, None
+    alias, _, links, digest = registered_tools(pins, LIBEXEC + "/latex-renderer-runtime.json", LOCAL_BIN)
     with open_sealed(alias, links=links, executable=True) as (node, _):
         return node, digest
 
 
-def selected_slot():
+def selected_slot(pins):
     with open_sealed(APP + "/updater/state.json") as (_, fd):
         with os.fdopen(fd, encoding="utf-8", closefd=False) as source:
             slot = json.load(source).get("current")
     if not isinstance(slot, str) or not re.fullmatch("[0-9a-f]{64}", slot):
         raise ValueError("Expected an installed Updater slot")
     root = APP + "/updater/slots/" + slot
+    pins.pin(root)
     tree = check_code_tree(root)
     if tree.digests.get(root + "/envelope.json") != slot:
         raise ValueError("Expected the selected Updater envelope")
     return tree
 
 
-def launch_updater(action, arguments=()):
+def launch_updater(pins, action, arguments=()):
     bootstrap = APP + "/updater/bootstrap-v1"
-    trees = [check_code_tree(bootstrap, BOOTSTRAP_V1)]
+    trees = []
     settings = {}
     flags = ()
     cwd = LIBEXEC
     if action == "helper":
-        alias, package, links, digest = build_tools()
+        alias, package, links, digest = build_tools(pins)
         with open_sealed(alias, links=links, executable=True) as (node, _):
             settings["LATEX_RENDERER_COREPACK"] = package.entry
         trees.append(package.tree)
     else:
-        node, digest = active_node()
+        node, digest = active_node(pins, confirmed=action == "recover")
+    trees.append(check_code_tree(bootstrap, BOOTSTRAP_V1))
     if action in ("controller", "helper", "points", "prepare", "resume", "check"):
-        slot = selected_slot()
+        slot = selected_slot(pins)
         trees.extend([slot, host_modules("slot-entry", "transport")])
         settings["LATEX_RENDERER_UPDATER_SLOT"] = os.path.basename(slot.root)
         if action in ("controller", "helper", "points"):
@@ -1738,69 +1890,85 @@ def launch_updater(action, arguments=()):
         trees.append(host_modules("slot-entry"))
         cwd, entry, args = bootstrap, "updater-bootstrap.mjs", (action,)
     _run_node(node, entry, args, cwd=cwd, flags=flags, trees=trees, controller=action == "controller",
-              action=action, policy_path=slot_policy(), settings=settings, expected_sha256=digest)
+              action=action, policy_path=slot_policy(), pins=pins, settings=settings, expected_sha256=digest)
 
 
-def launch_installer(source, rollback):
+def launch_installer(pins, source, rollback):
+    node, digest = active_node(pins)
+    settings = {}
     if rollback:
-        tree = selected_slot()
+        tree = selected_slot(pins)
         source = tree.root
+        settings["LATEX_RENDERER_UPDATER_SLOT"] = os.path.basename(source)
+        trees = (check_code_tree(APP + "/updater/bootstrap-v1", BOOTSTRAP_V1), host_modules("slot-entry"), tree)
+        entry, args, policy = slot_policy(), ("rollback",), slot_policy()
     else:
         components(source)
         if not re.fullmatch(re.escape(APP) + r"/(?:releases/[A-Za-z0-9][A-Za-z0-9._-]*|update-staging/(?:privileged|bootstrap|initial)-[A-Za-z0-9]{6}/assembly)", source):
             raise ValueError("Expected a sealed installation source")
-        tree = check_code_tree(source + "/deploy/scripts")
+        pins.pin(source)
+        trees = (check_code_tree(source + "/deploy/scripts"),)
+        entry, args, policy = "deploy/scripts/install-updater.mjs", (), source + "/deploy/scripts/updater-slot-entry.mjs"
     direct = os.environ.get("LATEX_RENDERER_DIRECT_MUTATION_LOCK") == "true"
-    node, digest = active_node()
-    _run_node(node, "deploy/scripts/install-updater.mjs", ("--application-rollback",) if rollback else (),
-              cwd=source, expected_sha256=digest, trees=(tree,), action="install", policy_path=source + "/deploy/scripts/updater-slot-entry.mjs",
+    if direct:
+        settings["LATEX_RENDERER_DIRECT_MUTATION_LOCK"] = "true"
+    _run_node(node, entry, args, cwd=LIBEXEC if rollback else source, pins=pins, expected_sha256=digest,
+              trees=trees, action="rollback" if rollback else "install", policy_path=policy,
               preserve_fds=tuple(fd for fd in (8, 9) if os.path.exists(f"/proc/self/fd/{fd}") and os.get_inheritable(fd)) if direct else (),
-              settings={"LATEX_RENDERER_DIRECT_MUTATION_LOCK": "true"} if direct else {})
+              settings=settings)
 
 
-def launch_backup(action):
+def launch_backup(pins, action):
     with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
+        pins.pin(release)
+        node, digest = active_node(pins)
         tree = check_code_tree(release, release=True)
         settings = {key: os.environ[key] for key in ("BACKUP_DIRECTORY", "DATABASE_PATH", "CREDENTIALS_DIRECTORY")
                     if key in os.environ}
         entry = "backup.mjs" if action == "--retention-only" else "backup-control.mjs"
-        node, digest = active_node()
         _run_node(node, "deploy/scripts/" + entry, (action,), cwd=release, settings=settings, expected_sha256=digest,
-                  trees=(tree, host_modules("slot-entry")), action="backup", policy_path=slot_policy())
+                  pins=pins, trees=(tree, host_modules("slot-entry")), action="backup", policy_path=slot_policy())
 
 
 def main(args):
     """Dispatch fixed host operations with their supported arguments."""
+    with GenerationPins() as pins:
+        dispatch(args, pins)
+
+
+def dispatch(args, pins):
     match args:
-        case ["deployment-tools"]:
-            with deployment_tools() as (node, corepack):
-                print(node + ":" + corepack)
+        case ["deployment-driver", driver, root, *arguments]:
+            deployment_driver(pins, driver, root, arguments)
+        case ["isolated-build", unit, directory, version, digest, *credentials]:
+            isolated_build(pins, unit, directory, version, digest, credentials)
         case ["deployment-run", user, build, source, *command] if command:
             run_deployment(user, build, source, command)
         case ["corepack-check"]:
-            check_managed_corepack()
+            check_managed_corepack(pins)
         case ["runtime-refresh"] | ["runtime-refresh", "--recover"]:
-            launch_recovery(args)
+            launch_recovery(args, pins)
         case ["host-boot", action] if action in ("provision", "auth", "finish"):
-            launch_recovery(args)
+            launch_recovery(args, pins)
         case ["check-release", name] if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*|\.pending-[A-Za-z0-9._-]+", name):
             release = APP + "/releases/" + name
+            pins.pin(release)
             tree, predecessor = check_recovery_release(release)
             trees = (predecessor, tree) if predecessor else (tree,)
             encode_manifest(module_manifest(trees), publication=True)
         case ["recovery-point", verb] if verb in ("status", "create", "gc"):
-            launch_updater("points", args[1:])
+            launch_updater(pins, "points", args[1:])
         case ["recovery-point", "acknowledge", point] if re.fullmatch(r"rp-[0-9]{13}-[a-f0-9]{12}", point):
-            launch_updater("points", args[1:])
+            launch_updater(pins, "points", args[1:])
         case [verb] if verb in {"updater-" + name for name in (
                 "status", "controller", "helper", "prepare", "resume", "check", "activation", "activate", "recover")}:
-            launch_updater(verb.removeprefix("updater-"))
+            launch_updater(pins, verb.removeprefix("updater-"))
         case ["install-updater", source]:
-            launch_installer(source, False)
+            launch_installer(pins, source, False)
         case ["rollback-updater"]:
-            launch_installer(None, True)
+            launch_installer(pins, None, True)
         case ["backup", action] if action in ("request", "verify-latest", "--retention-only"):
-            launch_backup(action)
+            launch_backup(pins, action)
         case ["server-help"]:
             server = check_code_tree(SERVER)
             node = os.path.dirname(SERVER) + "/runtime/bin/node"

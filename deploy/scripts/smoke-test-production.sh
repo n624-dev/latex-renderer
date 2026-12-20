@@ -23,7 +23,7 @@ run_smoke_admin() {
   runuser -u "$smoke_user" -- env \
     LATEX_RENDERER_ADMIN_GID="$smoke_gid" \
     DATABASE_PATH="$database" API_KEY_PEPPER_ID=v1 API_KEY_PEPPER_FILE="$smoke_pepper" \
-    /usr/local/bin/node "$admin_cli" smoke-key "$@"
+    "${LATEX_RENDERER_USER_NODE:-/usr/local/bin/node}" "$admin_cli" smoke-key "$@"
 }
 
 cleanup() {
@@ -64,7 +64,7 @@ run_smoke_render() {
     -u LATEX_RENDER_API_KEY -u LATEX_RENDER_PROFILE \
     XDG_CONFIG_HOME="$temporary_root/config" \
     LATEX_RENDER_BASE_URL="$public_origin" \
-    /usr/local/bin/node "$render_cli" "$@"
+    "${LATEX_RENDERER_USER_NODE:-/usr/local/bin/node}" "$render_cli" "$@"
 }
 
 printf 'Production smoke check: local-credentials-cleanup\n' >&2
@@ -74,9 +74,9 @@ printf 'Production smoke check: local-credentials-create\n' >&2
 run_smoke_admin create \
   --owner-id "$owner_id" --yes > "$temporary_root/key.json"
 
-token=$(/usr/local/bin/node -e 'const x=require(process.argv[1]);process.stdout.write(x.token)' "$temporary_root/key.json")
-key_id=$(/usr/local/bin/node -e 'const x=require(process.argv[1]);process.stdout.write(x.keyId)' "$temporary_root/key.json")
-service_account_id=$(/usr/local/bin/node -e 'const x=require(process.argv[1]);process.stdout.write(x.serviceAccountId)' "$temporary_root/key.json")
+token=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" -e 'const x=require(process.argv[1]);process.stdout.write(x.token)' "$temporary_root/key.json")
+key_id=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" -e 'const x=require(process.argv[1]);process.stdout.write(x.keyId)' "$temporary_root/key.json")
+service_account_id=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" -e 'const x=require(process.argv[1]);process.stdout.write(x.serviceAccountId)' "$temporary_root/key.json")
 
 install -d -o "$smoke_user" -g "$smoke_group" -m 0700 \
   "$temporary_root/config" "$temporary_root/project"
@@ -108,7 +108,7 @@ run_smoke_render render "$temporary_root/project" --json > "$temporary_root/rend
 cat "$temporary_root/render.json"
 
 printf 'Production smoke check: artifact-verification\n' >&2
-job_id=$(/usr/local/bin/node -e '
+job_id=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" -e '
   const value=require(process.argv[1]);
   const serialized=JSON.stringify(value);
   if(value.success!==true||value.command!=="render"||value.result?.job?.status!=="succeeded")process.exit(1);
@@ -118,15 +118,15 @@ job_id=$(/usr/local/bin/node -e '
 test -n "$job_id"
 test -s "$temporary_root/project/.render/result.pdf"
 test -s "$temporary_root/project/.render/previews/page-1.png"
-/usr/local/bin/node -e 'const f=require("node:fs");const b=f.readFileSync(process.argv[1]);if(b.subarray(0,5).toString()!=="%PDF-")process.exit(1)' "$temporary_root/project/.render/result.pdf"
-/usr/local/bin/node -e 'const f=require("node:fs");const b=f.readFileSync(process.argv[1]);if(!b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))process.exit(1)' "$temporary_root/project/.render/previews/page-1.png"
-/usr/local/bin/node -e 'const x=require(process.argv[1]);if(x.success!==true)process.exit(1)' "$temporary_root/project/.render/errors.json"
+"${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" -e 'const f=require("node:fs");const b=f.readFileSync(process.argv[1]);if(b.subarray(0,5).toString()!=="%PDF-")process.exit(1)' "$temporary_root/project/.render/result.pdf"
+"${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" -e 'const f=require("node:fs");const b=f.readFileSync(process.argv[1]);if(!b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))process.exit(1)' "$temporary_root/project/.render/previews/page-1.png"
+"${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" -e 'const x=require(process.argv[1]);if(x.success!==true)process.exit(1)' "$temporary_root/project/.render/errors.json"
 
 printf 'Production smoke check: job-cleanup\n' >&2
 run_smoke_render jobs delete "$job_id" --yes --json > "$temporary_root/delete.json" || {
     echo "Production smoke job deletion failed" >&2
     exit 1
   }
-/usr/local/bin/node -e 'const x=require(process.argv[1]);if(x.success!==true||x.command!=="jobs.delete")process.exit(1)' "$temporary_root/delete.json"
+"${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" -e 'const x=require(process.argv[1]);if(x.success!==true||x.command!=="jobs.delete")process.exit(1)' "$temporary_root/delete.json"
 
 echo "Production smoke test passed: Japanese/English PDF and PNG preview were rendered."

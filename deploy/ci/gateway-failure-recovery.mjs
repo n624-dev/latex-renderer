@@ -57,13 +57,13 @@ async function failDeployment() {
         parent_mutation_lock=application-update
         web_service=latex-renderer-web.service
         deployment_mode=standalone
-        http_control() { /usr/local/bin/node "$source_root/deploy/scripts/http-services.mjs" "$@"; }
+        http_control() { "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/http-services.mjs" "$@"; }
         ${driver.slice(start, end)}
         restore_lan_services() { return 0; }
         restore_services_after_failure
         [ "$recovery_failed" = false ]
       `,
-        ]);
+        ], { env: { ...process.env, LATEX_RENDERER_DEPLOY_NODE: process.execPath } });
         throw new Error("CI_EXPECTED_DEPLOYMENT_FAILURE");
       }),
     );

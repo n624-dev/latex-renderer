@@ -21,6 +21,11 @@ bootstrap=
 # Only the verified sh -c invocation sets $0 to the preload. Its manifest
 # arrives on stdin. Never accept a Node option from the restore arguments.
 node=/usr/local/bin/node
+if [ "${1-}" = --deployment-node ]; then
+  printf '%s\n' "$2" | grep -Eq '^/proc/[1-9][0-9]*/fd/[0-9]+$' || exit 64
+  node=$2
+  shift 2
+fi
 node_option=--env-file-if-exists="$renderer_env"
 case "$0" in
   '--import=data:text/javascript;base64,'*'#recovery') node_option=$0

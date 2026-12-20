@@ -32,7 +32,7 @@ if [ ! -f "$worker_home/.config/systemd/user/docker.service" ]; then
 fi
 source_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 if [ -f /etc/latex-renderer/renderer.env ]; then
-  runtime_mode=$(/usr/local/bin/node "$source_root/deploy/scripts/runtime-mode.mjs")
+  runtime_mode=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$source_root/deploy/scripts/runtime-mode.mjs")
 else
   # Account/engine preparation precedes profile creation on a fresh host.
   # Compact can be selected only after the verified profile is installed.
