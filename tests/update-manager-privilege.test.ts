@@ -291,7 +291,7 @@ describe("application updater privilege boundary", () => {
     expect(helper).not.toContain("request.url");
     expect(launcher).toContain("does not accept command-line arguments");
     expect(launcher).toContain(
-      "/opt/latex-renderer/updater/bootstrap-v1/updater-entry.mjs helper",
+      "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py updater-helper",
     );
     expect(launcher).toContain("/usr/bin/systemd-run --pipe --wait --collect");
     expect(launcher).toContain(

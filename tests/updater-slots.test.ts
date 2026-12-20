@@ -1,3 +1,4 @@
+import { holdGeneration } from "./fixtures/hold-generation.js";
 import { stageUpdaterSource } from "./fixtures/packaged-updater.js";
 import {
   mkdtemp,
@@ -301,7 +302,7 @@ it("requires the release E2E before upload and grants it no publishing authority
     "deploy/scripts/update-manager-helper-launcher.sh",
     "utf8",
   );
-  expect(entry).toContain("/updater/bootstrap-v1/updater-entry.mjs helper");
+  expect(entry).toContain("/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py updater-helper");
   expect(entry).not.toContain("/current/");
   const production = await readFile(
     "deploy/scripts/updater-bootstrap.mjs",
@@ -344,3 +345,41 @@ it("gives boot recovery and activation the shared lock's group/umask", async () 
     expect(text).toContain("UMask=0007");
   }
 });
+
+// The activation service delegates collection to these guarded bootstrap actions.
+it.skipIf(process.platform !== "linux").each(["activate", "recover"])(
+  "protects a running controller during %s slot collection",
+  async (action) => {
+    const f = await fixture();
+    const unused = join(f.slots.root, "slots", await f.stage("9.2.0"));
+    // Model root ownership with the fixture user in the isolated policy copy.
+    const policy = await readFile("deploy/scripts/updater-slot-entry.mjs", "utf8");
+    await writeFile(
+      join(f.root, "policy.mjs"),
+      policy.replaceAll("uid = 0", "uid = process.getuid()"),
+    );
+    const collect = () =>
+      execFileSync(process.execPath, [
+        "--input-type=module",
+        "-e",
+        `
+          import { UpdaterSlots } from "./deploy/scripts/updater-slots.mjs";
+          const [, root, action] = process.argv;
+          const { installDispatch } = await import(root + "/policy.mjs");
+          await installDispatch(action, root, root, new Map());
+          await new UpdaterSlots(root + "/updater").collect();
+        `,
+        f.root,
+        action,
+      ]);
+    const lock = await holdGeneration(f.root, unused);
+    try {
+      collect();
+      expect((await lstat(unused)).isDirectory()).toBe(true);
+    } finally {
+      await lock.close();
+    }
+    collect();
+    await expect(lstat(unused)).rejects.toMatchObject({ code: "ENOENT" });
+  },
+);

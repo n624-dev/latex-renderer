@@ -70,6 +70,34 @@ export function runSetupRecoveryCommand(command, args, options) {
       return guarded(args, options, command);
     return guarded.execSystem(command, args, options);
   }
+  // Interactive setup has no boot preload. Re-enter the guard with the
+  // selected release and fixed verbs, including shell-launched restores.
+  const release = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+  const scripts = release + "/deploy/scripts/";
+  if (command === "/usr/bin/systemd-run" && args.includes("/usr/local/bin/node")) {
+    const index = args.indexOf("/usr/local/bin/node");
+    const [, entry, mode, action, image, ...extra] = args.slice(index);
+    validateRecoveryRequest(mode, action, image);
+    if (entry !== scripts + "setup-runtime-recovery.mjs" || extra.length)
+      throw new Error("Unsupported transient setup request");
+    // The transient guard may need the first lock for the confirmed runtime.
+    args = [...args.slice(0, index), "--property=ReadWritePaths=/opt/latex-renderer/generation-locks",
+      "/usr/bin/env", "-i", "PATH=/usr/bin:/usr/sbin:/bin:/sbin",
+      "/usr/bin/python3", "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py",
+      "setup", "runtime", release, ...args.slice(index + 2)];
+  } else if (command === "/usr/local/bin/node" ||
+      (command === "/bin/sh" && args[0] === scripts + "restore-managed-runtime.sh")) {
+    let request;
+    if (command === "/bin/sh") request = ["restore", release, ...args.slice(1)];
+    else if (args[0] === scripts + "image-manager.mjs" && args[1] === "--prepare-initial-runtime")
+      request = ["image", release, ...args.slice(2)];
+    else if (args[0] === scripts + "prepare-renderer-output.mjs" &&
+             args[1] === "--install-tools" && args.length === 2)
+      request = ["output", release];
+    else throw new Error("Unsupported setup command");
+    command = "/usr/bin/python3";
+    args = ["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "setup", ...request];
+  }
   return execFileSync(command, args, { ...options, shell: false });
 }
 

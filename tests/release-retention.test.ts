@@ -12,6 +12,7 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
+import { holdGeneration } from "./fixtures/hold-generation.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -98,9 +99,15 @@ describe.skipIf(process.platform !== "linux")(
       ).rejects.toThrow("Mounted");
       expect((await lstat(path)).isDirectory()).toBe(true);
     });
-    it.each(["deletion-recorded", "trashed", "deleted"] as const)(
-      "resumes interrupted deletion at %s without touching retained code",
-      async (phase) => {
+    it.each([
+      ["deletion-recorded", false],
+      ["trashed", false],
+      ["deleted", false],
+      ["trashed", true],
+      ["deleted", true],
+    ] as const)(
+      "resumes interrupted deletion at %s (busy on retry %s)",
+      async (phase, busy) => {
         const f = await fixture();
         await f.create(1);
         await f.activate(1);
@@ -118,15 +125,38 @@ describe.skipIf(process.platform !== "linux")(
                 : Promise.resolve(),
           }),
         ).rejects.toThrow("interrupted");
-        await collectReleases({
-          ...f,
-          releaseId: f.id(3),
-          markVerified: false,
-        });
+        const retry = { ...f, releaseId: f.id(3), markVerified: false };
+        const journal = async () => {
+          const ledger = JSON.parse(await readFile(f.statePath, "utf8")) as {
+            deleting: { id: string; trash: string }[];
+          };
+          return ledger.deleting;
+        };
+        const pending = await journal();
+        expect(pending).toMatchObject([{ id: f.id(2) }]);
+        const trash = pending[0]?.trash;
+        if (!trash) throw new Error("Missing journaled trash name");
+        const entries = await readdir(f.releasesRoot);
+        expect(entries.includes(f.id(2))).toBe(phase === "deletion-recorded");
+        expect(entries.includes(trash)).toBe(phase === "trashed");
+        if (busy) {
+          // A launcher can obtain the shared lock after the collector dies,
+          // before noticing that its previously opened directory is gone.
+          const lock = await holdGeneration(
+            f.root,
+            join(f.releasesRoot, f.id(2)),
+          );
+          try {
+            expect((await collectReleases(retry)).removed).toBe(0);
+            expect(await journal()).toEqual(pending);
+            expect(await readdir(f.releasesRoot)).toEqual(entries);
+          } finally {
+            await lock.close();
+          }
+        }
+        expect((await collectReleases(retry)).removed).toBe(1);
         expect(await readdir(f.releasesRoot)).toEqual([f.id(1), f.id(3)]);
-        expect(JSON.parse(await readFile(f.statePath, "utf8"))).toMatchObject({
-          deleting: [],
-        });
+        expect(await journal()).toEqual([]);
       },
     );
     it("periodic GC does not label a failed active candidate as a successful release", async () => {
@@ -140,6 +170,23 @@ describe.skipIf(process.platform !== "linux")(
       expect(JSON.parse(await readFile(f.statePath, "utf8"))).toMatchObject({
         successful: [{ id: f.id(1) }],
       });
+    });
+    it("keeps an inactive service release until its last shared lock closes", async () => {
+      const f = await fixture();
+      await f.create(1);
+      await f.activate(1);
+      await captureReleaseRetention(f);
+      const id = await f.create(2);
+      const releaseId = await f.create(3);
+      await f.activate(3);
+      const lock = await holdGeneration(f.root, join(f.releasesRoot, id));
+      try {
+        expect((await collectReleases({ ...f, releaseId })).retained).toContain(id);
+        expect(await readFile(join(f.releasesRoot, id, "payload"), "utf8")).toBe("2");
+      } finally {
+        await lock.close();
+      }
+      expect((await collectReleases({ ...f, releaseId })).removed).toBe(1);
     });
     it("does not let failed candidates with newer mtimes displace the last known-good release", async () => {
       const f = await fixture();

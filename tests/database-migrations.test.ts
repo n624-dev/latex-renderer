@@ -1547,7 +1547,7 @@ describe("numbered SQL application lifecycle", () => {
       "utf8",
     );
     const command = driver.match(
-      /^runuser -u latex-renderer -- env [\s\S]+?^ {2}web-principals ensure --yes$/m,
+      /^(?:\d<&- )*runuser -u latex-renderer -- env [\s\S]+?^ {2}web-principals ensure --yes$/m,
     )?.[0];
     if (!command) throw new Error("Production migration command not found");
     const invocation = command
@@ -1557,7 +1557,7 @@ describe("numbered SQL application lifecycle", () => {
       )
       .replace("$(id -g latex-renderer)", "$(id -g)")
       .replace(
-        "/usr/local/bin/node /opt/latex-renderer/current/apps/admin-local/dist/index.js",
+        '"$LATEX_RENDERER_USER_NODE" /opt/latex-renderer/current/apps/admin-local/dist/index.js',
         '"$3" apps/admin-local/dist/index.js',
       );
     const env = { ...process.env };

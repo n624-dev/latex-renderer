@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import {
+  chmod,
   lchown,
   lstat,
   mkdir,
@@ -167,9 +168,10 @@ ExecStart=${guard} host-boot provision
   for (const name of new Set([...socketServices, ...overrides.keys()])) {
     const runtime = socketServices.includes(name) ? "RuntimeDirectory=\n" : "";
     const action = overrides.get(name);
+    const locks = action ? "ReadWritePaths=/opt/latex-renderer/generation-locks\n" : "";
     await write(
       `latex-renderer-${name}.service.d/30-host-mutation.conf`,
-      `[Unit]\nRequires=${unit}\nAfter=${unit}\n[Service]\n${runtime}${action ? start(action) : ""}`,
+      `[Unit]\nRequires=${unit}\nAfter=${unit}\n[Service]\n${runtime}${locks}${action ? start(action) : ""}`,
     );
   }
   // Preserve LATEX_RENDERER_RECOVERY_RELEASE from the queued unit.
@@ -302,6 +304,8 @@ export async function installHostMutationPolicy(
   const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
   await slots.initialize();
   await policyDirectory(policyRoot);
+  await policyDirectory("/opt/latex-renderer/generation-locks");
+  await chmod("/opt/latex-renderer/generation-locks", 0o755);
   return withHostMutationPolicyLock(async () => {
     const bootstrap = await installUpdaterBootstrap(
       release,
@@ -366,6 +370,12 @@ async function installHostTools(slots, release) {
   const bundled = dirname(release) === join(slots.root, "slots")
     ? await readHostToolBundle(await checked("host-tools.mjs"))
     : null;
+  // Fresh setup, standalone activation and retries publish the entry before
+  // the matching guard and the host tools completion record.
+  const entry = await checked("updater-slot-entry.mjs");
+  if ((await lstat(entry)).nlink !== 1)
+    throw new Error("Expected a dedicated Updater host entry");
+  await slots.atomic(join(hostToolDirectory, "latex-renderer-updater-slot-entry.mjs"), await readFile(entry));
   for (const name of hostToolNames) {
     const bytes = bundled ? bundled[name] : await readFile(await checked(name));
     await slots.atomic(join(hostToolDirectory, name), bytes, 0o755);

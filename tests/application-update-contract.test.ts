@@ -152,7 +152,7 @@ describe("release-based application updates", () => {
     expect(manager).toContain("manifest?.requiredNodeMajor !== 24");
     const worker = read("deploy/scripts/release-build-worker.mjs");
     expect(manager).toContain("packageManager");
-    expect(worker).toContain('const corepack = "/usr/local/bin/corepack"');
+    expect(worker).toContain('const corepack = process.env.LATEX_RENDERER_COREPACK');
     expect(worker).toContain('"--install-directory", pnpmBin, "pnpm"');
     expect(worker).toContain('execFileSync(join(pnpmBin, "pnpm"),');
     expect(worker).not.toContain('"--global"');
@@ -247,7 +247,8 @@ describe("release-based application updates", () => {
     );
     expect(manager).not.toContain("chown(stage");
     expect(manager).toContain('const verified = join(stage, "verified")');
-    expect(helper).toContain("DynamicUser=yes");
+    expect(helper).toContain('"isolated-build"');
+    expect(read("deploy/scripts/privileged-runtime.py")).toContain("DynamicUser=yes");
     expect(helper).toContain('const assembly = join(rootStage, "assembly")');
     expect(helper).toContain(
       "Privileged release metadata does not match GitHub",
@@ -263,7 +264,7 @@ describe("release-based application updates", () => {
       "Build output contains a special filesystem entry",
     );
     expect(installHost).toContain("id latex-renderer-update");
-    expect(installHost).toContain("/usr/local/bin/corepack --version");
+    expect(installHost).toContain("corepack-check");
     expect(prepareHost).toContain("id latex-renderer-update");
     expect(manager).toContain("await cleanupStagingRoot()");
     expect(manager).toContain("24 * 60 * 60 * 1000");
@@ -304,7 +305,8 @@ describe("release-based application updates", () => {
     expect(helper).toContain(
       "Legacy transition requires the explicit root bootstrap launcher",
     );
-    expect(helper).toContain("DynamicUser=yes");
+    expect(helper).toContain('"isolated-build"');
+    expect(read("deploy/scripts/privileged-runtime.py")).toContain("DynamicUser=yes");
     expect(helper).toContain("verifiedSource: source");
     expect(helper).toContain(
       "Bootstrap control files do not match the attested immutable release",

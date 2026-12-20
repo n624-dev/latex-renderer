@@ -152,13 +152,13 @@ export async function assembleBuildArtifacts({
     "--no-specials",
     "--chmod=D700,Fu-s,Fg-s",
   ];
-  await runCommand("rsync", [
+  await runCommand("/usr/bin/rsync", [
     ...privateCopy,
     `${verifiedSource}/`,
     `${assembly}/`,
   ]);
   // Preserve existing source entries and import only generated directories.
-  await runCommand("rsync", [
+  await runCommand("/usr/bin/rsync", [
     ...privateCopy,
     "--ignore-existing",
     "--prune-empty-dirs",

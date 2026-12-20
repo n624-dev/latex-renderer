@@ -140,6 +140,7 @@ try {
     "release-attestation.mjs",
     "release-version.mjs",
     "release-archive.mjs",
+    "updater-slot-entry.mjs",
     "privileged-runtime.py",
     "install-github-cli.py",
     "mutation-lock.mjs",

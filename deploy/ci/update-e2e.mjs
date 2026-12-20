@@ -1,3 +1,4 @@
+import { registerCiRuntime } from "./host-runtime.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -185,7 +186,7 @@ async function completeDeferredRuntimeRebuild() {
     }),
   );
 }
-const root = await mkdtemp("/opt/latex-renderer/update-staging/ci-");
+const root = await mkdtemp("/opt/latex-renderer/update-staging/bootstrap-");
 const run = (cmd, args, options = {}) =>
   execFileSync(cmd, args, { stdio: "inherit", timeout: 5_400_000, ...options });
 function mcpbSignatureDigest(bytes) {
@@ -276,7 +277,7 @@ try {
   ) => {
     const manifest = await deployer.verifyExtractedRelease(release, source);
     const stage = await mkdtemp(
-      "/opt/latex-renderer/update-staging/ci-deploy-",
+      "/opt/latex-renderer/update-staging/initial-",
     );
     try {
       const assembly = await deployer.buildBootstrapRelease(
@@ -1549,6 +1550,7 @@ try {
     "/usr/local/bin/.latex-renderer-ci-node.next",
     "/usr/local/bin/node",
   );
+  await registerCiRuntime("26.13.0");
   if (
     run("/usr/local/bin/node", ["-p", 'process.versions.node.split(".")[0]'], {
       encoding: "utf8",

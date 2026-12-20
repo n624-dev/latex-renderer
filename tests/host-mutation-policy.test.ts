@@ -187,6 +187,23 @@ it("verifies the selected tools before starting each boot and refresh service", 
   }
 });
 
+it("checks all Updater and backup service commands including privileged prefixes", async () => {
+  const guard = "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py";
+  for (const [name, commands] of Object.entries({
+    "update-manager": [`ExecStartPre=+${guard} updater-prepare`, `ExecStart=!${guard} updater-controller`],
+    "update-recovery-gc": [`ExecStart=${guard} recovery-point gc`],
+    "updater-recovery": [`ExecStart=${guard} updater-recover`],
+    "updater-activate": [`ExecStart=${guard} updater-activation`, `ExecStopPost=${guard} updater-recover`, `ExecStopPost=${guard} updater-resume`],
+    "backup-control@": [`ExecStart=${guard} backup request`],
+    "backup-verify": [`ExecStart=${guard} backup verify-latest`],
+    backup: ["ExecStart=/usr/local/bin/node deploy/scripts/backup.mjs --create-only", `ExecStartPost=!${guard} backup --retention-only`],
+  })) {
+    const text = await readFile(`deploy/systemd/latex-renderer-${name}.service`, "utf8");
+    expect(text.match(/^Exec.*$/gm)).toEqual(commands);
+    expect(text).toMatch(/^UnsetEnvironment=.*LD_PRELOAD.*PYTHONPATH.*NODE_OPTIONS/m);
+  }
+});
+
 it("installs the host tools before publishing units in both setup paths", async () => {
   const before = (source: string, first: string, second: string) => {
     expect(source.indexOf(first)).toBeGreaterThanOrEqual(0);
@@ -195,8 +212,13 @@ it("installs the host tools before publishing units in both setup paths", async 
   const policy = await readFile("deploy/scripts/host-mutation-policy.mjs", "utf8");
   before(policy, "await installHostTools(slots, release)", "await prepareHostMutationPolicy(slots,");
   expect(policy).toContain("slots.atomic(join(hostToolDirectory, name), bytes, 0o755)");
+  const installer = await readFile("deploy/scripts/install-updater.mjs", "utf8");
+  before(installer, '"deploy/scripts/updater-slot-entry.mjs"', "const bootstrap = await installHostMutationPolicy");
+  before(policy, "await policyDirectory(hostToolDirectory)", 'slots.atomic(join(hostToolDirectory, "latex-renderer-updater-slot-entry.mjs")');
+  before(policy, '"latex-renderer-updater-slot-entry.mjs"', "slots.atomic(join(hostToolDirectory, name)");
+  before(installer, "await slots.atomic(join(gateDirectory, target)", "const bootstrap = await installHostMutationPolicy");
   const initial = await readFile("deploy/scripts/server-setup-prepare.mjs", "utf8");
-  before(initial, "/deploy/scripts/install-updater.mjs", "of entries)");
+  before(initial, "/deploy/scripts/privileged-runtime.py", "of entries)");
   const prepare = await readFile("deploy/scripts/prepare-host.sh", "utf8");
-  before(prepare, "/deploy/scripts/install-updater.mjs", "/deploy/systemd/*.service");
+  before(prepare, "/deploy/scripts/privileged-runtime.py", "/deploy/systemd/*.service");
 });

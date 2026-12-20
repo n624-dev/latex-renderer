@@ -63,5 +63,5 @@
   "deploy/scripts/activation-socket.mjs",
   "deploy/scripts/updater-socket-v1.mjs",
   "deploy/scripts/updater-transport.mjs",
-  "deploy/scripts/updater-controller-entry.mjs"
+  "deploy/scripts/updater-slot-entry.mjs"
 ]

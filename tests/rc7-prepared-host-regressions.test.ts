@@ -106,12 +106,12 @@ describe("prepared-host deployment wiring regressions", () => {
       expect(source.indexOf(first)).toBeLessThan(source.indexOf(second));
     };
     before("command -v unzip", "web_service=");
-    before("sync_uid=$(id", 'runuser -u "$sync_user" -- mkdir');
+    before("sync_uid=$(id", 'run_deployment_pnpm prepare');
     before(
-      'corepack prepare "$sync_package_manager"',
+      'run_deployment_pnpm prepare',
       "deployment_checkpoint quiesce-and-prepare-host",
     );
-    expect(source).toContain('COREPACK_HOME="$sync_corepack_home"');
+    expect(source).toContain('deployment-run "$sync_user" "$build_root" "$source_root"');
     expect(source).not.toContain('sync_pnpm_bin="$sync_home/');
     expect(read("deploy/scripts/install-host.sh")).toContain(
       "libarchive-tools unzip",

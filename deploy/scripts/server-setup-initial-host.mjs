@@ -406,7 +406,9 @@ export async function prepareServerSetupDirectory(path, gid, mode, uid = 0) {
 }
 export const supportsRecoveryRoot = true;
 export async function controlledServerSetupRelease(recoveryRoot) {
-  const release = recoveryRoot ?? (await realpath("/opt/latex-renderer/current"));
+  const selected = dirname(dirname(import.meta.dirname));
+  const release = recoveryRoot ?? (selected.startsWith("/opt/latex-renderer/releases/")
+    ? selected : await realpath("/opt/latex-renderer/current"));
   if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(release))
     throw new Error("Verified prepared release required");
   for (const suffix of [

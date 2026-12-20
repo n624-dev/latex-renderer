@@ -1,27 +1,56 @@
 #!/bin/sh
 # Managed LaTeX Renderer server launcher
 set -eu
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
 
 if [ "${1-}" = server ]; then
   shift
-  if [ "$(id -u)" -ne 0 ] && [ "${1-}" != config ] && [ "${1-}" != auth ]; then
+  case "${1-}" in
+    setup|chatgpt|config|auth|recovery) ;;
+    *) exit 64 ;;
+  esac
+  guard=/usr/local/libexec/privileged-runtime.py
+  require_guard() {
+    if [ ! -f "$guard" ]; then
+      echo "Install the verified LaTeX Renderer host guard at $guard before running this command." >&2
+      exit 69
+    fi
+  }
+  uid=$(/usr/bin/id -u)
+  if [ "$uid" -ne 0 ] && [ "${1-}" != config ] && [ "${1-}" != auth ]; then
     echo 'Use sudo for n624-latex server commands.' >&2
     exit 77
   fi
+  if [ "${1-}" = recovery ]; then
+    shift
+    case "${1-}:$#" in
+      status:1|acknowledge:2)
+        if [ "$1" = acknowledge ]; then
+          [ "${#2}" -eq 29 ] && printf '%s\n' "$2" | LC_ALL=C /usr/bin/grep -Eq '^rp-[0-9]{13}-[a-f0-9]{12}$' || exit 64
+        fi
+        require_guard
+        exec /usr/bin/env -i PATH="$PATH" NODE_USE_SYSTEM_CA=1 \
+          /usr/bin/python3 -I -B -S "$guard" recovery-point "$@"
+        ;;
+      *) exit 64 ;;
+    esac
+  fi
   if [ ! -f /opt/latex-renderer/current/deploy/scripts/n624-latex-server.mjs ]; then
     if [ -x /usr/bin/n624-latex ]; then exec /usr/bin/n624-latex server "$@"; fi
-    if [ "$*" = 'recovery status' ]; then
-      exec /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
-        NODE_USE_SYSTEM_CA=1 \
-        /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
-    fi
     echo 'This application release uses the legacy server setup guide.' >&2
     exit 69
   fi
-  exec /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
+  if [ "$uid" -eq 0 ]; then
+    require_guard
+    set -- /usr/bin/python3 -I -B -S "$guard" setup-server "$@"
+  else
+    # Only unprivileged config and auth requests reach this branch.
+    set -- /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/n624-latex-server.mjs "$@"
+  fi
+  exec /usr/bin/env -i PATH="$PATH" \
     NODE_USE_SYSTEM_CA=1 \
     TERM="${TERM:-dumb}" SUDO_USER="${SUDO_USER:-}" SUDO_UID="${SUDO_UID:-}" \
-    /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/n624-latex-server.mjs "$@"
+    "$@"
 fi
 if [ -x /usr/bin/n624-latex ]; then
   exec /usr/bin/n624-latex "$@"

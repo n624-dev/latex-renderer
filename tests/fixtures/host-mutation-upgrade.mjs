@@ -116,6 +116,7 @@ esac
     "privileged-runtime.py",
     "install-github-cli.py",
     "install-updater-bootstrap.mjs",
+    "updater-slot-entry.mjs",
     "legacy-mutation-holder.mjs",
   ]) {
     let contents = await readFile(join("deploy/scripts", name), "utf8");
@@ -123,6 +124,7 @@ esac
     if (["host-mutation-boot.mjs", "host-mutation-policy.mjs", "mutation-lock.mjs"].includes(name))
       contents = contents
         .replaceAll("/opt/latex-renderer/updater", root)
+        .replaceAll("/opt/latex-renderer/generation-locks", join(root, "generation-locks"))
         .replace('directory !== "/"', `directory !== ${JSON.stringify(root)}`)
         .replaceAll("/usr/local/libexec", libexec)
         .replaceAll("/etc/systemd/system", join(root, "units"))
@@ -210,6 +212,9 @@ if (action === "standalone") {
     assert.equal((await lstat(installed)).mode & 0o7777, 0o755);
     assert.deepEqual(await readFile(installed), await readFile(join(scripts, name)));
   }
+  const entry = join(libexec, "latex-renderer-updater-slot-entry.mjs");
+  assert.equal((await lstat(entry)).mode & 0o7777, 0o644);
+  assert.deepEqual(await readFile(entry), await readFile(join(scripts, "updater-slot-entry.mjs")));
   const guard = join(libexec, "privileged-runtime.py");
   for (const directory of [join(root, "usr"), dirname(libexec), libexec]) {
     await chmod(directory, 0o775);

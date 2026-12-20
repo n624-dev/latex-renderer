@@ -118,7 +118,8 @@ export async function openGitHubCli(candidate, { allowLink = true } = {}) {
   });
   try {
     await checkPackage(path, file);
-    return { path, fd: file.fd, close: () => file.close() };
+    const release = globalThis[Symbol.for("latex-renderer.githubCli")]?.(file.fd);
+    return { path, fd: file.fd, close() { release?.(); return file.close(); } };
   } catch (error) {
     await file.close();
     throw error;

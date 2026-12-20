@@ -125,6 +125,7 @@ it.each(["deploy/apt/launcher.sh", "deploy/scripts/n624-latex-launcher.sh"])(
           "/usr/bin/env -i ",
           '/usr/bin/env -i SSL_CERT_FILE="$FIXTURE_CA" ',
         )
+        .replace("/usr/bin/id -u", "echo 1000")
         .replace("root=/usr/lib/n624-latex", 'root="$FIXTURE_ROOT"')
         .replaceAll(
           "/opt/latex-renderer/current/deploy/scripts/n624-latex-server.mjs",

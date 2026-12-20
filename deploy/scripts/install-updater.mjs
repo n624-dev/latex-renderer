@@ -2,6 +2,8 @@ import { readFile, lstat, mkdir, realpath, readlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { coordinateCollection } from "./updater-slot-entry.mjs";
+import { verifyPolicyDirectory } from "./host-mutation-boot.mjs";
 import { UpdaterSlots } from "./updater-slots.mjs";
 import {
   installedUpdaterEnvelope,
@@ -71,40 +73,14 @@ async function prepareUpdater() {
     }
   }
 
-  const bootstrap = await installHostMutationPolicy(source, {
-    direct: process.env.LATEX_RENDERER_DIRECT_MUTATION_LOCK === "true",
-  });
-  // Syntax check all entry points before service configuration is changed.
-  for (const script of ["updater-entry.mjs", "updater-bootstrap.mjs"])
-    execFileSync("/usr/local/bin/node", ["--check", join(bootstrap, script)]);
-  // This gate can evolve without rewriting the immutable bootstrap protocol.
-  // The old controller must also use it when applying this release for the first
-  // time, so install it outside the selected slot, from the sealed release.
-  const gate = "updater-activation.mjs";
-  const gateInput = join(source, "deploy/scripts", gate);
-  const gateInfo = await lstat(gateInput);
-  if (!gateInfo.isFile() || gateInfo.uid !== 0 || gateInfo.mode & 0o022)
-    throw new Error("Unsealed Updater activation gate");
-  execFileSync("/usr/local/bin/node", ["--check", gateInput]);
+  // The policy installer publishes this entry atomically on every setup path.
+  execFileSync("/proc/self/exe", ["--check", join(source, "deploy/scripts/updater-slot-entry.mjs")]);
   const gateDirectory = "/usr/local/libexec";
+  await verifyPolicyDirectory(dirname(gateDirectory));
   await mkdir(gateDirectory, { recursive: true, mode: 0o755 });
-  const gateDirectoryInfo = await lstat(gateDirectory);
-  if (
-    !gateDirectoryInfo.isDirectory() ||
-    gateDirectoryInfo.uid !== 0 ||
-    gateDirectoryInfo.mode & 0o022 ||
-    (await realpath(gateDirectory)) !== gateDirectory
-  )
-    throw new Error("Unsafe Updater activation directory");
-  await slots.atomic(
-    join(gateDirectory, "latex-renderer-updater-activation.mjs"),
-    await readFile(gateInput),
-  );
-  // Evolving transport adapters remain outside application releases and slots.
-  // They verify the selected slot through bootstrap-v1 and can start either a
-  // historical plain controller or a controller accepting the inherited socket.
+  await verifyPolicyDirectory(gateDirectory);
   for (const [name, target] of [
-    ["updater-controller-entry.mjs", "latex-renderer-updater-controller.mjs"],
+    ["updater-activation.mjs", "latex-renderer-updater-activation.mjs"],
     ["updater-transport.mjs", "latex-renderer-updater-transport.mjs"],
   ]) {
     const path = join(source, "deploy/scripts", name),
@@ -116,10 +92,17 @@ async function prepareUpdater() {
       info.nlink !== 1
     )
       throw new Error("Unsealed Updater transport adapter");
-    execFileSync("/usr/local/bin/node", ["--check", path]);
+    execFileSync("/proc/self/exe", ["--check", path]);
     await slots.atomic(join(gateDirectory, target), await readFile(path));
   }
+  const bootstrap = await installHostMutationPolicy(source, {
+    direct: process.env.LATEX_RENDERER_DIRECT_MUTATION_LOCK === "true",
+  });
+  // Syntax check all entry points before service configuration is changed.
+  for (const script of ["updater-entry.mjs", "updater-bootstrap.mjs"])
+    execFileSync("/proc/self/exe", ["--check", join(bootstrap, script)]);
   await slots.nominate(id);
+  coordinateCollection("/opt/latex-renderer/updater/slots");
   await slots.collect();
   console.log(`Prepared independent Updater ${envelope.version}`);
 }

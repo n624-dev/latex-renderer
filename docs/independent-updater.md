@@ -83,9 +83,42 @@ The application continues to use /opt/latex-renderer/current. Separately,
 slots/<sha256> (immutable controller/helper files), state.json (atomic activation
 journal), and controller-state-backup.json (root-only controller recovery data).
 
-The controller still runs as latex-renderer-update. Its only sudo permission is
-the fixed argument-free helper. Entry points verify slot hashes/ownership and
-never load executable code through the application current pointer. Node.js 26 LTS
+The controller runs as `latex-renderer-update`. Its only sudo permission is
+the fixed argument-free `/usr/local/libexec/latex-renderer-update-helper`.
+The installer publishes the root-owned `latex-renderer-updater-slot-entry.mjs`
+atomically under `/usr/local/libexec`, outside the seven frozen bootstrap-v1
+modules. Both the controller service and the transient helper use the isolated
+Python guard and this entry. Each checks the selected slot independently,
+compares the current identity with the locked selection, calls
+`UpdaterSlots.verify()`, checks the module snapshot against the envelope and
+sets the working directory to the slot. The checked Node process imports the
+controller or helper directly. The recovery CLI and its GC timer use the same
+slot checks. GC waits for a slot supporting generation locks. A socket-capable
+controller keeps the inherited listener. A classic controller binds its own
+listener. The privileged pre-start command deposits the generation locks
+in systemd's file descriptor store. The main guard checks the returned
+descriptors against its selections and closes its copies before dropping
+credentials. The controller inherits only the activation sockets.
+
+Two root monitors in the unit watch the original controller and one another
+through pidfds. They ignore group `SIGTERM` during graceful shutdown. A
+surviving monitor kills the controller if its peer dies. Systemd then applies
+`Restart=on-failure`. If both monitors die together, even during startup,
+the controller can continue. PID 1 retains the locks until service shutdown.
+A subsequent start replaces the previous invocation's stored descriptors
+while holding the new locks. An absent store or a selection mismatch stops
+startup before controller code runs. Boot recovery uses the confirmed runtime
+even during a trial.
+
+With the guarded entry, the published v1.7.2, v1.7.4 and v1.7.5 through v1.7.8
+controllers can start and answer the authenticated `/v1/state` health check
+on their supported runtime. This does not establish application-update
+compatibility. Their verification flow calls `/usr/local/bin/gh` directly and
+uses `find` through PATH. The guard rejects both calls. Application verification
+requires an updated controller that pins the GitHub CLI descriptor and uses
+the system find executable. The explicit-tag transition belongs to Stage 4.
+
+Node.js 26 LTS
 is recommended; Node.js 24 LTS remains supported. The envelope retains Node 24
 as the minimum so existing controllers can stage the migration release. Install
 the updated controller before switching a host from 24 to 26: historical
@@ -113,10 +146,33 @@ sudo /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-service
 sudo /bin/sh /opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh
 ```
 
-Collection retains active, previous and prepared candidate slots (normally two,
-at most three) and reclaims interrupted staging. Identical payload/envelope data
-reuse a slot. Corrupt state, unsafe paths, symlinks or mount points stop cleanup.
-Application/TeX/GHCR retention is unrelated to this collection.
+### Generation retention
+
+Collection retains the active, previous and prepared candidate slots and
+reclaims interrupted staging. Identical payload and envelope data reuse a slot.
+A running process can keep an additional generation until a later collection.
+Cleanup requires valid state, sealed paths and a single filesystem.
+
+The host keeps one lock file per canonical generation path under the sealed,
+root-owned `/opt/latex-renderer/generation-locks` directory. The filename is
+the SHA-256 of the path followed by `.lock`. Keep those files outside all
+collection roots and preserve their inodes across cleanup. A guarded launch
+takes a shared lock for each selected release, Updater slot and managed
+runtime, then checks the selected identities again. The service retains the
+locks for its lifetime so later imports use the same generation.
+
+Release retirement takes a nonblocking exclusive lock before renaming a
+generation and holds it through deletion and the ledger checkpoint. A retry
+uses the original path recorded by the journal even if only trash remains
+or deletion already finished. If that lock is busy after the rename, the
+journal keeps the trash name until a later collection can finish. Runtime
+and slot collection take the corresponding exclusive lock before removal.
+These guarded collectors defer busy generations. The direct manual bootstrap
+below bypasses this coordination. Its frozen slot collector can delete a busy
+slot. Until Stage 4 supplies the guarded explicit-tag entry, the slot retention
+guarantee excludes direct bootstrap runs. These locks are independent of the host
+mutation lock, so a deployment can start services while it holds that lock.
+TeX and GHCR retention have their own policies.
 
 ## Release publication I/O and runtime dependencies
 
@@ -281,6 +337,10 @@ selecting the previous application release.
 
 ## Upgrade only the Updater
 
+**Retention limitation.** The direct upgrade command below runs the frozen
+collector without the host entry’s generation locks. Avoid concurrent slot
+users during this operation. See [Generation retention](#generation-retention).
+
 After this layout is installed, an administrator can update the Updater before
 asking it to handle a breaking application/database release:
 
@@ -344,8 +404,8 @@ that data restoration is unnecessary. Keep its protection if restoration is
 needed. See [update recovery points](update-recovery.md#failure-inspection-and-recovery).
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo n624-latex server recovery status
+sudo n624-latex server recovery acknowledge POINT_ID
 ```
 
 For a configured MCPB signer, set `MCPB_SIGNING_CERT_FILE` and
@@ -408,14 +468,147 @@ in `/usr/local/libexec` before installing the service definitions. The APT copy
 stays under `/usr/lib/n624-latex` until explicit server setup. Published
 Updater versions through v1.7.4 still require the shell installer in the release.
 
-The installed launcher follows the selected application. Protocol 2 requires
+Ordinary launches select the active runtime. Boot recovery and its children
+use the confirmed runtime. On hosts with independently installed Node.js
+and Corepack, **verified registration is a host requirement for setup,
+boot recovery, deployment and Updater startup**. Earlier installations
+may have working local commands without this record. Complete registration
+before enabling guarded units or rebooting. Missing or mismatched records
+stop the operation.
+
+For a first manual installation with the guarded `install-host.sh`, keep the
+verified server archive beside its extracted directory as in the
+[manual procedure](public/en/self-hosting.md). The installer checks the archive
+against the immutable release digest fetched from GitHub and runs the driver
+from a private root-owned extraction. If both local launchers are absent, it
+installs a managed runtime using the Node.js and Corepack archive pins in
+`deploy/apt/node-runtime.json`. It can register preinstalled tools automatically
+only when the executable and complete Corepack package match those archives.
+For other supported versions, register the verified packages before running
+the installer. The installer never replaces an existing registration.
+
+1. As administrator, obtain Node.js 24 or 26 and Corepack from authenticated
+   distribution packages or verify the upstream archives against trusted
+   release digests. Record the package identities or archive digests. If
+   provenance is unknown, provision fresh copies from these verified sources.
+2. Install the executable and Corepack tree under root-owned directories.
+   Remove group and other write access throughout, including ancestors.
+   `/usr/local/bin/node` can be the executable or a direct link to it.
+   Point `/usr/local/bin/corepack` directly at the package's declared
+   `bin.corepack` entry. Keep the package tree free of symlinks.
+3. Prepare a JSON object with `node` and `corepack` records. Each needs
+   a nonempty `source` identifying the verified package or archive, the
+   exact `version` without a leading `v`, and a canonical absolute `path`.
+   Use the executable path for Node and the directory containing
+   `package.json` for Corepack. Set `node.sha256` to the executable digest.
+   Set `corepack.files` to an object mapping every regular file's relative
+   path, including `package.json`, to its digest. Compute lowercase hex
+   SHA-256 digests from the verified payloads and compare the installed
+   files with them. Hashing an unknown local installation cannot establish
+   provenance.
+4. Atomically rename a root-owned, mode 0644 file in the sealed
+   `/usr/local/libexec` directory to `latex-renderer-runtime.json`.
+   Run `sudo /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py corepack-check`
+   and check the reported version. Repeat verification and registration
+   when changing either package.
+
+The guard checks the Node alias and digest, then runs `--version` on the
+verified descriptor. Its result must match the exact registered version.
+Resolution and version errors identify the registration file.
+
+### Generation lock lifetime
+
+For every selected release, Updater slot and managed runtime the guard
+takes a shared `flock` under `/opt/latex-renderer/generation-locks` and
+rechecks identity. Collectors need an exclusive lock on that same file.
+Linux retains the shared lock until the last reference to its open file
+description closes. A waiting parent can die at any time, so each execution
+path keeps a reference for the lifetime of the code that can use it.
+
+The descriptor handoff requires **systemd 246 or later** for
+[`BARRIER=1` and `FDPOLL=0`](https://man7.org/linux/man-pages/man3/sd_notify.3.html).
+The unit must allow pre-start notifications with `NotifyAccess=exec`.
+If startup reports `Missing systemd generation store` or
+`Missing systemd generation descriptors`, check the systemd version
+and the installed Update Manager unit. Re-run `prepare-host.sh` for the
+verified release or repeat the sudo deployment to install the matching
+guard and unit definitions and reload systemd.
+
+- Privileged Node commands inherit the descriptors listed in
+  `LATEX_RENDERER_GENERATION_FDS`. Recovery passes them explicitly to
+  nested root commands. Deployment and setup guards exec the shell in
+  place with the verified Node inode on descriptor 3 and pins on 4 through
+  7 as needed. Root descendants use `/proc/self/fd/3` even if the shell
+  exits. Account switches close these descriptors. Mutation descriptors
+  8 and 9 keep their separate handoff rules.
+- For the controller, isolated build and deployment package commands,
+  the privileged pre-start stores the shared descriptions with PID 1
+  using `FDSTORE=1`. A barrier orders delivery before pre-start exits.
+  The isolated guard checks the descriptors returned to the service and
+  closes them before application or package code runs. The service's
+  mount namespace hides the manager notification socket. The controller
+  still execs Node in place with its original PID, activation descriptors
+  starting at 3 and corresponding `LISTEN_*` values.
+  If a task remains in uninterruptible sleep (D state) past the final
+  `SIGKILL` timeout, the unit can fail while that task still exists.
+  With no restart pending, [systemd releases the store](https://man7.org/linux/man-pages/man5/systemd.service.5.html).
+  Check for surviving processes and resolve the blocked I/O before
+  collecting generations. The host policy cannot assume systemd 254,
+  which introduced `FileDescriptorStorePreserve=yes`.
+- The `lr-build-*` DynamicUser worker retains its existing `After=` and
+  `BindsTo=` relationship to `lr-pins-*`. Losing that holder triggers a
+  group kill. The worker unit's own store excludes collection throughout
+  the delay between holder death and worker termination. Deployment
+  package commands keep the `runuser` handoff. Their filtered environment
+  travels over a private pipe to avoid exposing credentials in unit metadata.
+  Each pinned command runs in its own `lr-deploy-*.service`. On `SIGINT`,
+  `SIGTERM`, `SIGHUP` or a failed wait, the guard asks systemd to stop
+  that unit and waits for the stop job before returning to the driver.
+- The transient Runtime recovery service starts isolated Python and
+  independently pins the queued release and confirmed runtime. It compares
+  the executable identity and rebuilt manifest with the boot selection
+  before descriptor execution. A missing generation or changed snapshot
+  fails the job. The restore shell uses the checked descriptor on both
+  managed and independently registered hosts.
+
+The controller, helper, installer, activation gate and privileged backup
+commands accept only the defined host operations and argument lists.
+Nested Node verification uses the checked executable and module snapshot.
+The helper starts isolated builds with the selected runtime and uses
+absolute system commands for service management, files and archives.
+
+The signed APT launcher can provision an empty host with its bundled tools.
+For an installed host it enters the guard for root commands and forwards
+unprivileged `server config` and `server auth` requests to the managed
+`/usr/local/bin/n624-latex` launcher.
+When config apply publishes the first release, the package passes the reviewed
+request over stdin to a guarded continuation with both trees snapshotted.
+Interactive compact setup checks transport through `updater-check`.
+
+Both launchers dispatch recovery before consulting `current`. Acknowledgement
+requires `rp-`, 13 decimal digits, a hyphen and 12 lowercase hexadecimal digits.
+
+| Exit | Meaning |
+| --- | --- |
+| 64 | Invalid server verb, recovery argument count or point ID. Correct the request. |
+| 69 | Required host guard or managed launcher unavailable. Restore the verified file named in the diagnostic. |
+| 75 | Temporary generation contention. Retry after collection completes. |
+| 1 | Validation or execution failure. Check the diagnostic before retrying. |
+
+The server entry preserves child exit codes, including temporary failures.
+Privileged setup pins the release and runtime for the server entry, wizard
+and Image Manager. Deployment restoration reads allowlisted renderer settings
+after Node starts. For v1.7.4 through v1.7.8 rollback, the driver adapts
+the two known restore scripts in memory by hash to keep their original
+arguments and use the same settings loader and pinned Node.
+
+Protocol 2 requires
 the sealed recovery modules and a compressed, base64-encoded manifest within
 the host launch limit. Publication reserves 64 KiB of the 1 MiB manifest
 budget for installed modules. Hosts with smaller argument limits also reserve
 128 KiB for arguments and the service environment. For v1.7.5 through v1.7.8
 the guard supplies private probe directories for the released GitHub CLI
-interface. On independent Node installations it adapts the verified restore
-script in memory to accept the checked executable on descriptor 3.
+interface. It adapts the verified restore script in memory to accept the checked executable on descriptor 3.
 Runtime refresh leaves independently installed Node launchers unchanged.
 
 The guard accepts earlier recovery commands only from v1.7.2 and v1.7.4.
@@ -459,7 +652,11 @@ checks for incompatible installation journals still apply.
 
 The host must preserve the recovery manifest socket on descriptor 3 and the
 selected Node executable on descriptor 4 through `runuser -u`. The systemd
-container lane checks both after switching to the application account.
+container lane checks both after switching to the application account. With
+systemd as PID 1 it also sends a manifest through `systemd-run --pipe`,
+requires a matching import in the transient job, checks rejection of a
+different digest and compares the selected runtime in `ExecStartPre`,
+`ExecStart` and `ExecStartPost`.
 
 Protocol 1 also fixes the controller/helper entry filenames, authenticated
 /v1/state health endpoint, and the bounded controller state.json recovery file.

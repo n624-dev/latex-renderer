@@ -32,7 +32,7 @@ async function resolveIdentity(
       return Promise.resolve(configuration);
     },
     runCapture: (program: string, args: string[]) => {
-      expect(program).toBe("id");
+      expect(program).toBe("/usr/bin/id");
       users.push(args[1] ?? "");
       return Promise.resolve(`${id}\n`);
     },
