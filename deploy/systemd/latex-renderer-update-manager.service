@@ -26,6 +26,8 @@ ExecStartPre=+/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py
 # The privileged pre-start deposits pins in PID 1. The main guard checks
 # and closes its copies before dropping credentials. Hide the notify socket.
 NotifyAccess=exec
+# If even SIGKILL times out (e.g. uninterruptible I/O), a final failed
+# state with no pending restart releases the store despite surviving tasks.
 FileDescriptorStoreMax=4
 InaccessiblePaths=-/run/systemd/notify
 ExecStart=!/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py updater-controller

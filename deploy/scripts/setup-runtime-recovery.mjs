@@ -80,7 +80,9 @@ export function runSetupRecoveryCommand(command, args, options) {
     validateRecoveryRequest(mode, action, image);
     if (entry !== scripts + "setup-runtime-recovery.mjs" || extra.length)
       throw new Error("Unsupported transient setup request");
-    args = [...args.slice(0, index), "/usr/bin/env", "-i", "PATH=/usr/bin:/usr/sbin:/bin:/sbin",
+    // The transient guard may need the first lock for the confirmed runtime.
+    args = [...args.slice(0, index), "--property=ReadWritePaths=/opt/latex-renderer/generation-locks",
+      "/usr/bin/env", "-i", "PATH=/usr/bin:/usr/sbin:/bin:/sbin",
       "/usr/bin/python3", "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py",
       "setup", "runtime", release, ...args.slice(index + 2)];
   } else if (command === "/usr/local/bin/node" ||

@@ -511,6 +511,15 @@ Linux retains the shared lock until the last reference to its open file
 description closes. A waiting parent can die at any time, so each execution
 path keeps a reference for the lifetime of the code that can use it.
 
+The descriptor handoff requires **systemd 246 or later** for
+[`BARRIER=1` and `FDPOLL=0`](https://man7.org/linux/man-pages/man3/sd_notify.3.html).
+The unit must allow pre-start notifications with `NotifyAccess=exec`.
+If startup reports `Missing systemd generation store` or
+`Missing systemd generation descriptors`, check the systemd version
+and the installed Update Manager unit. Re-run `prepare-host.sh` for the
+verified release or repeat the sudo deployment to install the matching
+guard and unit definitions and reload systemd.
+
 - Privileged Node commands inherit the descriptors listed in
   `LATEX_RENDERER_GENERATION_FDS`. Recovery passes them explicitly to
   nested root commands. Deployment and setup guards exec the shell in
@@ -525,14 +534,22 @@ path keeps a reference for the lifetime of the code that can use it.
   closes them before application or package code runs. The service's
   mount namespace hides the manager notification socket. The controller
   still execs Node in place with its original PID, activation descriptors
-  starting at 3 and corresponding `LISTEN_*` values. These units require
-  systemd's descriptor store and the matching guard and unit definitions.
+  starting at 3 and corresponding `LISTEN_*` values.
+  If a task remains in uninterruptible sleep (D state) past the final
+  `SIGKILL` timeout, the unit can fail while that task still exists.
+  With no restart pending, [systemd releases the store](https://man7.org/linux/man-pages/man5/systemd.service.5.html).
+  Check for surviving processes and resolve the blocked I/O before
+  collecting generations. The host policy cannot assume systemd 254,
+  which introduced `FileDescriptorStorePreserve=yes`.
 - The `lr-build-*` DynamicUser worker retains its existing `After=` and
   `BindsTo=` relationship to `lr-pins-*`. Losing that holder triggers a
   group kill. The worker unit's own store excludes collection throughout
   the delay between holder death and worker termination. Deployment
   package commands keep the `runuser` handoff. Their filtered environment
   travels over a private pipe to avoid exposing credentials in unit metadata.
+  Each pinned command runs in its own `lr-deploy-*.service`. On `SIGINT`,
+  `SIGTERM`, `SIGHUP` or a failed wait, the guard asks systemd to stop
+  that unit and waits for the stop job before returning to the driver.
 - The transient Runtime recovery service starts isolated Python and
   independently pins the queued release and confirmed runtime. It compares
   the executable identity and rebuilt manifest with the boot selection
@@ -547,7 +564,9 @@ The helper starts isolated builds with the selected runtime and uses
 absolute system commands for service management, files and archives.
 
 The signed APT launcher can provision an empty host with its bundled tools.
-For an installed host it enters the guard before importing release modules.
+For an installed host it enters the guard for root commands and forwards
+unprivileged `server config` and `server auth` requests to the managed
+`/usr/local/bin/n624-latex` launcher.
 When config apply publishes the first release, the package passes the reviewed
 request over stdin to a guarded continuation with both trees snapshotted.
 Interactive compact setup checks transport through `updater-check`.
@@ -557,8 +576,8 @@ requires `rp-`, 13 decimal digits, a hyphen and 12 lowercase hexadecimal digits.
 
 | Exit | Meaning |
 | --- | --- |
-| 64 | Invalid recovery verb, argument count or point ID. Correct the request. |
-| 69 | Required host guard unavailable. Install the verified guard at `/usr/local/libexec/privileged-runtime.py`. |
+| 64 | Invalid server verb, recovery argument count or point ID. Correct the request. |
+| 69 | Required host guard or managed launcher unavailable. Restore the verified file named in the diagnostic. |
 | 75 | Temporary generation contention. Retry after collection completes. |
 | 1 | Validation or execution failure. Check the diagnostic before retrying. |
 

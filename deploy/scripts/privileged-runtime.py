@@ -15,6 +15,7 @@ import json
 import os
 import pwd
 import re
+import signal
 import socket
 import stat
 import subprocess
@@ -49,6 +50,7 @@ REPAIR = (
     "Use root-owned, sealed host directories and verified Node.js, Corepack "
     "and GitHub CLI packages before retrying."
 )
+STORE_REPAIR = "Re-run prepare-host.sh or the sudo deployment to install matching host units and guard"
 VERSION_PART = r"(?:0|[1-9][0-9]*)"
 VERSION = rf"{VERSION_PART}\.{VERSION_PART}\.{VERSION_PART}"
 NODE_VERSION = rf"(?:24|26)\.{VERSION_PART}\.{VERSION_PART}"
@@ -856,12 +858,12 @@ if (recovery) {
       if (argv0 !== options.file) deny();
       checkExec(options.file, args, options);
     }
-    // Node has already serialized the environment by this boundary.
-    const env = safeEnvironment(options.env);
-    const envPairs = Object.entries(env).filter(([, value]) => value !== undefined)
-      .map(([key, value]) => key + '=' + value);
-    return withShellPins(options.file, options, pinned =>
-      originalSpawn.call(this, {...pinned, args: [argv0, ...args], env, envPairs}));
+    return withShellPins(options.file, options, pinned => {
+      // Node serialized the environment before the descriptor remap.
+      const envPairs = Object.entries(pinned.env).filter(([, value]) => value !== undefined)
+        .map(([key, value]) => key + '=' + value);
+      return originalSpawn.call(this, {...pinned, args: [argv0, ...args], envPairs});
+    });
   };
   for (const [name, original] of Object.entries({execFileSync, spawnSync})) {
     childProcess[name] = (file, args, options) => {
@@ -874,8 +876,7 @@ if (recovery) {
           return runRecovery.probeVersion(file, args);
       }
       checkExec(file, args, options);
-      return withShellPins(file, options, pinned =>
-        original(file, args, {...pinned, env: safeEnvironment(options?.env)}));
+      return withShellPins(file, options, pinned => original(file, args, pinned));
     };
   }
   childProcess.execSync = deny;
@@ -907,16 +908,21 @@ if (recovery) {
   // The Image Manager spawns the checked shell tuples asynchronously.
   // Bind their node() function to the running executable through fd 3.
   function withShellPins(file, options, run) {
-    if (file !== '/bin/sh') return run(options);
+    const env = safeEnvironment(options?.env);
+    if (file !== '/bin/sh') return run({...options, env});
     const stdio = options?.stdio ?? 'pipe';
     const io = Array.isArray(stdio) ? stdio : [stdio, stdio, stdio];
     if (io.length !== 3) deny();
     const fd = openSync('/proc/self/exe', constants.O_RDONLY);
-    try { return run({...options, stdio: [...io, fd, ...generationFds()]}); }
+    try { return run({...options, env, stdio: pinnedStdio(env, [...io, fd])}); }
     finally { closeSync(fd); }
   }
-  function generationFds() {
-    return process.env.LATEX_RENDERER_GENERATION_FDS?.split(',').map(Number) ?? [];
+  // Node closes extra descriptors by default. Carry the generation
+  // descriptions explicitly through root recovery execs, never runuser.
+  function pinnedStdio(env, stdio) {
+    const locks = process.env.LATEX_RENDERER_GENERATION_FDS?.split(',').map(Number) ?? [];
+    if (locks.length) env.LATEX_RENDERER_GENERATION_FDS = locks.map((_, i) => stdio.length + i).join(',');
+    return [...stdio, ...locks];
   }
   function rejectIncludes(source) {
     // Keep comments and check both physical and joined lines since # can also be part of a word.
@@ -933,14 +939,6 @@ if (recovery) {
     const outputs = Array.isArray(stdio) ? stdio.slice(1) : [stdio, stdio];
     const env = safeEnvironment(options.env);
     selectedNode();
-    // Node closes extra descriptors by default. Carry the generation
-    // descriptions explicitly through root recovery execs, never runuser.
-    function pinnedStdio(...extra) {
-      const locks = generationFds();
-      const stdio = ['pipe', ...outputs, ...extra];
-      if (locks.length) env.LATEX_RENDERER_GENERATION_FDS = locks.map((_, i) => stdio.length + i).join(',');
-      return [...stdio, ...locks];
-    }
     let argv;
     if (command === '/bin/sh') {
       const [script, ...flags] = args;
@@ -969,7 +967,7 @@ if (recovery) {
         const onlyCheck = flags[0] === '--check-initial-image';
         if (!onlyCheck) check(release + '/deploy/scripts/image-manager.mjs');
         return execFileSync(command, ['-c', source, preload + '#recovery', ...(legacy ? [] : ['/proc/self/fd/3']), ...flags], {
-          ...rest, env, input: onlyCheck ? undefined : manifest, stdio: pinnedStdio(fd),
+          ...rest, env, input: onlyCheck ? undefined : manifest, stdio: pinnedStdio(env, ['pipe', ...outputs, fd]),
         });
       } finally { closeSync(fd); }
     } else if (command === '/usr/bin/systemd-run') {
@@ -977,7 +975,8 @@ if (recovery) {
       // PID 1 starts a new trust boundary. Bind the fresh snapshot to
       // this boot command, without taking executable code from stdin.
       return execFileSync(command, [
-        ...args.slice(0, index), unsetEnvironment, ...clean, '/usr/bin/python3', '-I', '-B', '-S', guard,
+        ...args.slice(0, index), '--property=ReadWritePaths=/opt/latex-renderer/generation-locks',
+        unsetEnvironment, ...clean, '/usr/bin/python3', '-I', '-B', '-S', guard,
         'recovery-runtime', release, nodeIdentity, createHash('sha256').update(manifest).digest('hex'),
         ...args.slice(index + 2),
       ], {...options, env});
@@ -988,7 +987,7 @@ if (recovery) {
       argv = [preload + '#recovery', ...args];
     }
     return execFileSync(command, argv, {
-      ...rest, env, input: manifest, stdio: pinnedStdio(),
+      ...rest, env, input: manifest, stdio: pinnedStdio(env, ['pipe', ...outputs]),
     });
   }
   runRecovery.queueFinish = (source) => {
@@ -1369,7 +1368,7 @@ class GenerationPins(ExitStack):
         """Give PID 1 the shared open descriptions for the whole service."""
         address = os.environ.get("NOTIFY_SOCKET")
         if not address or not self.locks:
-            raise ValueError("Missing systemd generation store")
+            raise ValueError(f"Missing systemd generation store. {STORE_REPAIR}")
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
             notify.settimeout(10)
             notify.connect("\0" + address[1:] if address.startswith("@") else address)
@@ -1394,7 +1393,7 @@ class GenerationPins(ExitStack):
         if (not count or os.environ.get("LISTEN_PID") != str(os.getpid())
                 or os.environ.get("LISTEN_FDS") != str(len(names))
                 or "generation" in names[:-count] or names[-count:] != ["generation"] * count):
-            raise ValueError("Missing systemd generation descriptors")
+            raise ValueError(f"Missing systemd generation descriptors. {STORE_REPAIR}")
         remaining = len(names) - count
         returned = range(3 + remaining, 3 + len(names))
         if {identity(os.fstat(fd)) for fd in returned} != {identity(os.fstat(fd)) for fd in self.locks.values()}:
@@ -1898,6 +1897,45 @@ def isolated_build(pins, unit, directory, version, digest, credentials):
             raise SystemExit(status)
 
 
+def run_deployment_unit(pins, command, env, stdout):
+    """Stop the separate command cgroup before the driver can roll back."""
+    unit = "lr-deploy-" + os.urandom(16).hex() + ".service"
+    invocation = pinned_unit(pins, [
+        "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--same-dir",
+        "--unit=" + unit, "--service-type=exec", BUILD_UNSET,
+        "--property=KillMode=control-group", "--property=TimeoutStopSec=15s",
+    ], command)
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+    def interrupt(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    with ExitStack() as handlers:
+        for sig in signals:
+            previous = signal.signal(sig, interrupt)
+            handlers.callback(signal.signal, sig, previous)
+        try:
+            result = subprocess.run(invocation, env=clean_environment(), input=json.dumps(env),
+                                    close_fds=True, text=True, stdout=stdout)
+            if result.returncode:
+                raise SystemExit(result.returncode)
+            return result.stdout
+        except BaseException:
+            # subprocess.run has reaped systemd-run. Losing that client
+            # does not cancel the unit. Keep waiting even on a second ^C.
+            for sig in signals:
+                signal.signal(sig, signal.SIG_IGN)
+            stopped = subprocess.run(
+                ["/usr/bin/systemctl", "--quiet", "stop", unit], cwd="/", env=clean_environment(),
+                stderr=subprocess.PIPE, text=True,
+            )
+            # --collect can already have unloaded a failed command.
+            if stopped.returncode not in (0, 5):
+                print(stopped.stderr, end="", file=sys.stderr)
+                print(f"Could not stop {unit}. Check its state before retrying.", file=sys.stderr)
+            raise
+
+
 def run_deployment(user, build, source, args):
     components(build)
     components(source)
@@ -1938,15 +1976,10 @@ def run_deployment(user, build, source, args):
 
         def run(*argv, capture=False):
             invocation = [*command, *argv]
-            options = {"env": env}
+            stdout = subprocess.PIPE if capture else None
             if pins.locks:
-                invocation = pinned_unit(pins, [
-                    "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--same-dir",
-                    "--service-type=exec", BUILD_UNSET, "--property=KillMode=control-group",
-                ], invocation)
-                options = {"env": clean_environment(), "input": json.dumps(env)}
-            result = subprocess.run(invocation, **options, close_fds=True, text=True,
-                                    stdout=subprocess.PIPE if capture else None)
+                return run_deployment_unit(pins, invocation, env, stdout)
+            result = subprocess.run(invocation, env=env, close_fds=True, text=True, stdout=stdout)
             if result.returncode:
                 raise SystemExit(result.returncode)
             return result.stdout

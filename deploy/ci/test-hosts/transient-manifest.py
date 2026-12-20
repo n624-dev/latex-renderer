@@ -248,3 +248,34 @@ print('deployment ready')
     }), stdout=subprocess.PIPE, check=True)
     assert result.stdout.strip() == "deployment ready"
 print("Verified the deployment account handoff under systemd.")
+
+# Interrupt the waiting guard while its deployment account is still running.
+# A dead systemd-run client alone would leave the command alive in its unit.
+reader, writer = os.pipe()
+waiter = os.fork()
+if not waiter:
+    os.close(reader)
+    with runtime.GenerationPins() as pins:
+        pins.pin(str(generation), str(release))
+        runtime.run_deployment_unit(pins, [
+            "/usr/sbin/runuser", "-u", "latex-renderer", "--", "/usr/bin/python3", "-I", "-B", "-S", "-c",
+            "import os, time; assert os.getuid(); print(os.getpid(), flush=True); time.sleep(60)",
+        ], runtime.clean_environment(), writer)
+    os._exit(0)
+os.close(writer)
+with os.fdopen(reader) as output:
+    try:
+        assert select.select([output], [], [], 15)[0], "Deployment did not start"
+        pid = int(output.readline())
+        worker = os.pidfd_open(pid)
+        group = Path(f"/proc/{pid}/cgroup").read_text()
+        unit = next(line.rsplit("/", 1)[-1] for line in group.splitlines() if "/lr-deploy-" in line)
+        assert unit.endswith(".service")
+    finally:
+        os.kill(waiter, signal.SIGTERM)
+        _, status = os.waitpid(waiter, 0)
+    assert os.waitstatus_to_exitcode(status) == 128 + signal.SIGTERM
+    assert select.select([worker], [], [], 0)[0], "Deployment survived guard termination"
+    os.close(worker)
+    assert runtime.build_state(unit.removesuffix(".service")) in ("inactive", "failed", "collected")
+print("Verified interrupted deployment stops its transient unit before guard exit.")

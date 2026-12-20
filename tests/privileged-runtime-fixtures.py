@@ -1173,7 +1173,9 @@ await rm(slot, {recursive:true});
         active = self.updater()[0]
         with runtime.GenerationPins() as pins, patch.dict(os.environ, clear=True):
             pins.pin(str(active))
-            with self.assertRaisesRegex(ValueError, "Missing systemd"):
+            with self.assertRaisesRegex(ValueError, "Missing systemd generation store.*prepare-host"):
+                pins.store()
+            with self.assertRaisesRegex(ValueError, "Missing systemd generation descriptors.*prepare-host"):
                 runtime.retain_controller(pins)
             os.environ.update(LISTEN_PID=str(os.getpid()), LISTEN_FDS="1", LISTEN_FDNAMES="generation")
             with patch.object(self.host, "fstat", side_effect=lambda fd: self.root.stat() if fd == 3 else os.fstat(fd)):
@@ -1341,6 +1343,10 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
         self.write("server/deploy/scripts/privileged-runtime.py", guard.read_text())
         (self.root / "current").rename(self.root / "release")
         (self.root / "current").symlink_to("release")
+        for invalid in ([], ["--help"], ["unknown"], ["setup --plan"]):
+            result = package(*invalid)
+            self.assertEqual(result.returncode, 64)
+            self.assertIn("Usage: n624-latex server", result.stderr)
         self.assertEqual(json.loads(package("config", "status").stdout),
                          [runtime.SYSTEM_PATH, "setup-server", "config", "status"])
         guard.unlink()
@@ -1351,6 +1357,44 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
         missing = run("status")
         self.assertEqual(missing.returncode, 69)
         self.assertIn("Install the verified", missing.stderr)
+
+    def test_apt_delegates_unprivileged_installed_config_and_auth(self):
+        entry = self.write("release/deploy/scripts/n624-latex-server.mjs",
+                           "console.log(JSON.stringify(process.argv.slice(2)))")
+        (self.root / "current").symlink_to("release")
+        managed = self.root / "local/n624-latex"
+        apt = (SCRIPTS.parent / "apt/launcher.sh").read_text()
+        apt = apt.replace("/usr/bin/id -u", "echo 1000").replace("/opt/latex-renderer", str(self.root))
+        apt = apt.replace("/usr/local/bin/n624-latex", str(managed)).replace("= 0:755", f"= {os.getuid()}:755")
+        launcher = (SCRIPTS / "n624-latex-launcher.sh").read_text()
+        launcher = launcher.replace("/usr/bin/id -u", "echo 1000").replace("/opt/latex-renderer", str(self.root))
+        launcher = launcher.replace("/usr/local/bin/node", os.environ["FIXTURE_NODE"])
+
+        def package(*args):
+            return subprocess.run(["/bin/sh", "-c", apt, "n624-latex", "server", *args],
+                                  env={"NODE_OPTIONS": "--invalid"}, capture_output=True, text=True, timeout=5)
+
+        def unavailable():
+            result = package("config", "status")
+            self.assertEqual(result.returncode, 69, result.stderr)
+            self.assertIn(str(managed), result.stderr)
+            self.assertNotIn("Retry", result.stderr)
+
+        unavailable()
+        self.write(managed, "#!/bin/sh\nexit 88\n", 0o755)
+        unavailable()
+        self.write(managed, launcher, 0o755)
+        for verb in ("config", "auth"):
+            result = package(verb, "--help")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), [verb, "--help"])
+        managed.rename(managed.with_suffix(".sh"))
+        managed.symlink_to("n624-latex.sh")
+        unavailable()
+        managed.unlink()
+        self.write(managed, launcher, 0o755)
+        entry.unlink()
+        unavailable()  # Avoid a loop through the managed launcher's APT fallback.
 
     def test_recovery_point_commands_require_the_selected_slot(self):
         launch = self.capture_launch()
@@ -1383,6 +1427,8 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
         def run(argv, **options):
             self.assertEqual(argv[0], "/usr/bin/systemd-run")
             self.assertIn("--property=FileDescriptorStoreMax=2", argv)
+            self.assertRegex(next(arg for arg in argv if arg.startswith("--unit=")),
+                             r"^--unit=lr-deploy-[0-9a-f]{32}\.service$")
             self.assertIn("build-store " + str(base) + " " + str(source), " ".join(argv))
             self.assertEqual(options["env"], runtime.clean_environment())
             self.assertEqual(json.loads(options["input"])["PATH"], runtime.SYSTEM_PATH)
@@ -2667,6 +2713,7 @@ const exec = childProcess.execFileSync;
 childProcess.execFileSync = (command, args, options) => {{
   if (command !== '/usr/bin/systemd-run') return exec(command, args, options);
   assert(args.includes('--pipe'));
+  assert(args.includes('--property=ReadWritePaths=/opt/latex-renderer/generation-locks'));
   assert(!args.includes('/usr/local/bin/node'));
   assert(!args.includes('{selected}'));
   assert.deepEqual(args.slice(args.indexOf('/usr/bin/python3'), args.indexOf('recovery-runtime')+2),
@@ -3321,7 +3368,13 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
         for name in ("server-setup-child", "setup-runtime-recovery", "is-main-module", "on-demand-engine",
                      "runtime-mode", "environment"):
             self.write(scripts / (name + ".mjs"), (SCRIPTS / (name + ".mjs")).read_text())
-        self.write(scripts / "build-language-runtime.sh", "printf checked")
+        self.write(scripts / "build-language-runtime.sh", """
+[ "$LATEX_RENDERER_GENERATION_FDS" = 4,5 ] || exit 1
+for fd in 4 5; do
+  case "$(readlink /proc/$$/fd/$fd)" in */generation-locks/*.lock) ;; *) exit 2 ;; esac
+done
+printf checked
+""")
         self.write(scripts / "generate-texlive-profile.sh", "true;'.'\t/missing")
         self.write(scripts / "resolve-texlive-snapshot.sh", "true&&'source'\t/missing")
         self.write(scripts / "wait-rootless-docker.sh", '# comment \\\n"." /dev/null')
@@ -3559,6 +3612,7 @@ for (const name of ['resolve-texlive-snapshot', 'generate-texlive-profile',
   assert.throws(() => guarded.shellArgs(['{scripts}/' + name + '.sh']), /shell include/);
 const args = guarded.shellArgs(['{scripts}/build-language-runtime.sh']);
 assert.equal(execFileSync('/bin/sh', args).toString(), 'checked');
+assert.equal((await once(spawn('/bin/sh', args, {{env: {{}}}}), 'close'))[0], 0);
 // Exercise path scanning independently of the system tool option allowlists.
 for (const path of ['/opt//latex-renderer/current', '/opt/x/../latex-renderer/updater',
                     '/usr/local/./bin/node', '/proc//self/./exe', '{self.root}/node-link']) {{

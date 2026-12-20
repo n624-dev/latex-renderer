@@ -544,7 +544,7 @@ const configContext = {
   async applyPublished(release, request) {
     const output = await setupCommand(["setup", "apply-published", release], {
       input: JSON.stringify(request),
-      stdio: ["pipe", "pipe", "ignore"],
+      stdio: ["pipe", "pipe", "inherit"],
       encoding: "utf8",
     });
     return JSON.parse(output);
