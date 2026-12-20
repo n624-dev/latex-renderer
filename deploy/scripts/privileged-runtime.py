@@ -1344,18 +1344,33 @@ class GenerationPins(ExitStack):
                 self.locks[root] = self.enter_context(generation_lock(root))
 
 
-# A separate root process in the controller unit holds only the locks and
-# a pidfd for the original ExecStart process. It must survive group SIGTERM
-# during graceful stop. Neither an inherited pipe nor a recycled PID can
-# extend or shorten the lifetime. The controller itself still execs in place.
+# Only the isolated holder forks. The ExecStart PID still execs Node in
+# place. Both root processes keep the same open lock descriptions, ignore
+# group SIGTERM during drain and watch each other as well as the controller.
 CONTROLLER_HOLDER = """
 import os, select, signal
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
+parent = os.pidfd_open(os.getpid())
+child = os.fork()
+if child:
+    os.close(parent)
+    peer = os.pidfd_open(child)
+else:
+    peer = parent
 poll = select.poll()
 poll.register(0, select.POLLIN)
+poll.register(peer, select.POLLIN)
 os.write(1, b"1")
 os.close(1)
-poll.poll()
+if all(fd != 0 for fd, _ in poll.poll()):
+    # Peer died first. Retain the pins until even a stopped controller
+    # has actually exited. pidfd_send_signal cannot target a recycled PID.
+    poll.unregister(peer)
+    try:
+        signal.pidfd_send_signal(0, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    poll.poll()
 """
 
 
@@ -1368,7 +1383,7 @@ def retain_controller(pins):
             pass_fds=tuple(pins.locks.values()), cwd="/", env=clean_environment(),
         )
         with holder.stdout:
-            if holder.stdout.read(1) != b"1":
+            if holder.stdout.read(2) != b"11":
                 raise ValueError("Controller generation holder failed to start")
     finally:
         os.close(pidfd)
@@ -1409,7 +1424,7 @@ def prepare_exec(environment, preserve_fds):
 
 def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_fds=(),
               expected_sha256=None, trees=(), controller=False, recovery=False, legacy_release=None,
-              action=None, policy_path=None, settings=None, pins=None):
+              action=None, policy_path=None, settings=None, pins=None, setup=False):
     """Start Node with the checked script and working directory."""
     if any(not re.fullmatch(r"--max-old-space-size=[1-9][0-9]*", flag) for flag in flags):
         raise ValueError("Unsupported privileged Node option")
@@ -1421,8 +1436,9 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
             open_sealed(script, **policy) as (entry, entry_fd),
             ExitStack() as stack,
         ):
-            if expected_sha256 is not None and sha256(node_fd) != expected_sha256:
-                raise ValueError("Node.js does not match the registered package")
+            check_node_digest(node_fd, expected_sha256)
+            if setup:
+                check_setup_node(node_fd)
             os.fchdir(directory_fd)
             environment = controller_environment() if controller else service_environment()
             if legacy_release and args and args[0] == "finish":
@@ -1485,7 +1501,24 @@ def drop_controller_credentials():
     os.setuid(uid)
 
 
+def check_node_digest(fd, expected):
+    if expected is not None and sha256(fd) != expected:
+        raise ValueError("Node.js does not match the registered package. Verify independent runtime "
+                         f"registration at {LIBEXEC}/latex-renderer-runtime.json")
+
+
 def registered_tools(pins, record, local_bin):
+    try:
+        return read_registered_tools(pins, record, local_bin)
+    except FileNotFoundError as error:
+        raise FileNotFoundError(f"Missing independent Node.js/Corepack registration or package at {record}. "
+                                "Register verified packages before setup or boot") from error
+    except (OSError, ValueError) as error:
+        raise ValueError(f"Invalid independent Node.js/Corepack registration at {record}. "
+                         f"Recheck against verified packages. {error}") from error
+
+
+def read_registered_tools(pins, record, local_bin):
     """Check Corepack using a sealed host registration."""
     with open_sealed(record) as (_, fd):
         with os.fdopen(fd, encoding="utf-8", closefd=False) as source:
@@ -1549,8 +1582,7 @@ def deployment_tools(pins, source=None):
         with open_sealed(node, executable=True) as (_, checked):
             if file_version(os.fstat(checked)) != file_version(os.fstat(fd)):
                 raise ValueError("Deployment Node.js selection changed")
-        if digest is not None and sha256(fd) != digest:
-            raise ValueError("Node.js does not match the registered package")
+        check_node_digest(fd, digest)
         selected.tree.revalidate()
         if any(re.search(r"[\r\n:]", path) for path in (node, selected.entry)):
             raise ValueError("Expected canonical deployment tool paths")
@@ -1659,40 +1691,44 @@ def retain_build(pins, unit, roots):
     if not BUILD_UNIT.fullmatch(unit) or not roots or roots != generations(roots):
         raise ValueError("Invalid build generation request")
     pins.pin(*roots)
-    # The worker is blocked on stdin. systemd-run returns to the launcher
-    # only after READY, so the old and new shared locks always overlap.
-    while build_state(unit) != "active":
-        time.sleep(0.1)
+    # Start first. After= prevents entry until READY and orders normal
+    # shutdown so that systemd drains the entire worker cgroup first.
     address = os.environ["NOTIFY_SOCKET"]
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
         notify.sendto(b"READY=1", "\0" + address[1:] if address.startswith("@") else address)
+    # Bound orphan retention if the launcher dies before submitting the
+    # worker, or a short build finishes between polls.
+    deadline = time.monotonic() + 30
+    started = False
     while True:
-        time.sleep(2)
         try:
             if build_state(unit) in ("inactive", "failed", "collected"):
-                return
+                if started or time.monotonic() >= deadline:
+                    return
+            else:
+                started = True
         except (OSError, ValueError, subprocess.SubprocessError):
             # A lost manager connection is not proof of termination.
-            continue
+            pass
+        time.sleep(2 if started else 0.1)
 
 
 def run_build(pins, unit, command, worker_args):
-    if not pins.locks:
-        return subprocess.run([*command, *worker_args], cwd="/", env=clean_environment()).returncode
-    gate = ["/bin/sh", "-ec", 'read -r ready && [ "$ready" = ready ] || exit 75; exec "$@"', "build"]
-    with subprocess.Popen([*command, *gate, *worker_args], stdin=subprocess.PIPE,
-                          cwd="/", env=clean_environment()) as worker:
-        with worker.stdin:
-            holder = subprocess.run([
-                "/usr/bin/systemd-run", "--quiet", "--collect", "--service-type=notify",
-                "--unit=lr-pins-" + unit.removeprefix("lr-build-"), "--property=TimeoutStartSec=30s",
-                BUILD_UNSET, "/usr/bin/python3", "-I", "-B", "-S", LIBEXEC + "/privileged-runtime.py",
-                "build-pins", unit, *sorted(pins.locks),
-            ], cwd="/", env=clean_environment())
-            if holder.returncode:
-                return holder.returncode
-            worker.stdin.write(b"ready\n")
-        return worker.wait()
+    if pins.locks:
+        name = "lr-pins-" + unit.removeprefix("lr-build-") + ".service"
+        holder = subprocess.run([
+            "/usr/bin/systemd-run", "--quiet", "--collect", "--service-type=notify",
+            "--unit=" + name, "--property=TimeoutStartSec=30s",
+            BUILD_UNSET, "/usr/bin/python3", "-I", "-B", "-S", LIBEXEC + "/privileged-runtime.py",
+            "build-pins", unit, *sorted(pins.locks),
+        ], cwd="/", env=clean_environment())
+        if holder.returncode:
+            return holder.returncode
+        # The manager enforces the dependency even if both systemd-run and
+        # the waiting guard disappear. Never let a worker ignore the stop.
+        command = [*command, "--property=BindsTo=" + name, "--property=After=" + name,
+                   "--property=KillSignal=SIGKILL"]
+    return subprocess.run([*command, *worker_args], cwd="/", env=clean_environment()).returncode
 
 
 def isolated_build(pins, unit, directory, version, digest, credentials):
@@ -1941,8 +1977,7 @@ def active_node(pins, *, confirmed=False):
         return node, None
     alias, _, links, digest = registered_tools(pins, LIBEXEC + "/latex-renderer-runtime.json", LOCAL_BIN)
     with open_sealed(alias, links=links, executable=True) as (node, fd):
-        if sha256(fd) != digest:
-            raise ValueError("Node.js does not match the registered package")
+        check_node_digest(fd, digest)
         return node, digest
 
 
@@ -2032,6 +2067,80 @@ def launch_backup(pins, action):
                   pins=pins, trees=(tree, host_modules("slot-entry")), action="backup", policy_path=slot_policy())
 
 
+def setup_shell(pins, release, script, args):
+    with deployment_tools(pins) as (_, _, fd):
+        check_setup_node(fd)
+        tree = check_code_tree(release, release=True)
+        tree.revalidate()
+        node = f"/proc/{os.getpid()}/fd/{fd}"
+        env = service_environment() | {"LATEX_RENDERER_DEPLOY_NODE": node}
+        if script == "restore-managed-runtime.sh":
+            args = ["--deployment-node", node, *args]
+            env.update(IMAGE_MANAGER_REPO_ROOT=release, LATEX_RENDERER_RESTORE_LOCK_HELD="1")
+        result = subprocess.run(["/bin/sh", release + "/deploy/scripts/" + script, *args],
+                                cwd=release, env=env)
+        if result.returncode:
+            raise SystemExit(result.returncode)
+
+
+def check_setup_node(fd):
+    version = subprocess.check_output(
+        [f"/proc/self/fd/{fd}", "--version"], pass_fds=(fd,), cwd="/", env=clean_environment(),
+    ).decode().strip()
+    if not re.fullmatch("v" + NODE_VERSION, version):
+        raise ValueError("The service Node.js is incompatible")
+
+
+def launch_setup(pins, operation, expected, args):
+    with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
+        if expected is not None and expected != release:
+            raise ValueError("Setup release changed")
+        pins.pin(release)
+        scripts = "deploy/scripts/"
+        settings = {}
+        allowed = ["TERM"]
+        image = r"sha256:[a-f0-9]{64}"
+        match operation, args:
+            case "server", [verb, *_] if verb in ("setup", "chatgpt", "config", "auth"):
+                entry = scripts + "n624-latex-server.mjs"
+                allowed += ["SUDO_USER", "SUDO_UID"]
+            case "prepare", []:
+                entry = scripts + "server-setup-prepare.mjs"
+            case "wizard", [frontend, scope] if (frontend in ("--web", "--cui") and
+                                                scope in ("--existing", "--initial", "--ingress")):
+                entry = scripts + "server-setup.mjs"
+                allowed += ["UPDATE_DEPLOY_USER", "N624_INITIAL_RUNTIME"]
+            case "existing", [verb] if verb in ("--inspect", "--setup-apply", "--recover"):
+                entry = scripts + "server-setup.mjs"
+                args = ["--existing-operation", verb]
+            case "image", [] | [_] if not args or re.fullmatch(image, args[0]):
+                entry = scripts + "image-manager.mjs"
+                settings["IMAGE_MANAGER_REPO_ROOT"] = release
+                if args:
+                    settings["LATEX_RENDERER_RESTORE_LOCK_HELD"] = "1"
+                allowed += [key for key in os.environ if re.fullmatch(r"(?:https?|ftp|all|no)_proxy", key, re.I)]
+                args = ["--prepare-initial-runtime", *args]
+            case "output", []:
+                entry = scripts + "prepare-renderer-output.mjs"
+                args = ["--install-tools"]
+            case "agent", ["--retire-key"] | ["--connect", _] | ["--connect", _, "--rotate-agent-key"]:
+                entry = "apps/public-mcp-agent/dist/setup.js"
+                args.insert(1 if len(args) == 1 else 2, "/etc/latex-renderer/chatgpt")
+            case "restore", ["--cold"] | ["--confirm-initial-image", _] | ["--check-initial-image", _] if (
+                    len(args) == 1 or re.fullmatch(image, args[1])):
+                return setup_shell(pins, release, "restore-managed-runtime.sh", args)
+            case "docker", []:
+                return setup_shell(pins, release, "configure-rootless-docker.sh", args)
+            case _:
+                raise ValueError("Unsupported setup operation")
+        settings.update({name: os.environ[name] for name in allowed if name in os.environ})
+        alias, package, links, digest = build_tools(pins)
+        package.tree.revalidate()
+        tree = check_code_tree(release, release=True)
+        _run_node(alias, entry, args, links=links, cwd=release, expected_sha256=digest,
+                  trees=(tree,), settings=settings, pins=pins, setup=True)
+
+
 def main(args):
     """Dispatch fixed host operations with their supported arguments."""
     with GenerationPins() as pins:
@@ -2048,14 +2157,13 @@ def dispatch(args, pins):
             isolated_build(pins, unit, directory, version, digest, credentials)
         case ["deployment-run", user, build, source, *command] if command:
             run_deployment(user, build, source, command)
-        case ["setup-node"]:
-            with deployment_tools(pins) as (node, _, fd):
-                version = subprocess.check_output(
-                    [f"/proc/self/fd/{fd}", "--version"], pass_fds=(fd,), cwd="/", env=clean_environment(),
-                ).decode().strip()
-                if not re.fullmatch("v" + NODE_VERSION, version):
-                    raise ValueError("The service Node.js is incompatible")
-                print(node)
+        case ["setup-check"]:
+            with deployment_tools(pins) as (_, _, fd):
+                check_setup_node(fd)
+        case ["setup-server", *arguments]:
+            launch_setup(pins, "server", None, arguments)
+        case ["setup", operation, release, *arguments]:
+            launch_setup(pins, operation, release, arguments)
         case ["corepack-check"]:
             check_managed_corepack(pins)
         case ["runtime-refresh"] | ["runtime-refresh", "--recover"]:

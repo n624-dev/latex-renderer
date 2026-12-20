@@ -125,6 +125,8 @@ async function secureDirectory(path, mode) {
 }
 
 async function installedRelease() {
+  const selected = scriptRoot.replace(/\/$/, "");
+  if (selected.startsWith(root + "/releases/")) return selected;
   const link = await optional(current);
   if (!link) return undefined;
   if (!link.isSymbolicLink() || link.uid !== 0)
@@ -223,11 +225,11 @@ async function readState(path) {
   }
 }
 
-async function serviceNode() {
+async function setupCommand(args, options) {
   const guard = scriptRoot.replace(/\/$/, "") === bootstrapRoot
     ? join(bootstrapRoot, "deploy/scripts/privileged-runtime.py")
     : recovery;
-  return read("/usr/bin/python3", ["-I", "-B", "-S", await controlled(guard), "setup-node"]);
+  return run("/usr/bin/python3", ["-I", "-B", "-S", await controlled(guard), ...args], options);
 }
 
 async function ensureLocalRuntime() {
@@ -245,7 +247,7 @@ async function ensureLocalRuntime() {
       await secureDirectory(target, 0o755);
       await secureDirectory(join(target, "bin"), 0o755);
     }
-    await serviceNode();
+    await setupCommand(["setup-check"]);
     return;
   }
   const library = "/usr/lib/n624-latex/runtime";
@@ -286,7 +288,7 @@ async function ensureLocalRuntime() {
     if (!(await optional(path)))
       await symlink(await controlled(join(target, relative)), path);
   }
-  await serviceNode();
+  await setupCommand(["setup-check"]);
 }
 
 async function downloadSetupRelease(version, stage, quiet) {
@@ -464,27 +466,12 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
 }
 
 async function prepareInitialApplication(
-  scripts,
-  node,
+  release,
   { announce = false, rendererImage } = {},
 ) {
   const options = announce ? {} : { stdio: "ignore" };
-  run(
-    "/bin/sh",
-    [await controlled(join(scripts, "configure-rootless-docker.sh"))],
-    options,
-  );
-  run(
-    node,
-    [
-      "--input-type=module",
-      "-e",
-      "import(process.argv[1]).then((value) => value.prepareServerApplication())",
-      pathToFileURL(await controlled(join(scripts, "server-setup-prepare.mjs")))
-        .href,
-    ],
-    options,
-  );
+  await setupCommand(["setup", "docker", release], options);
+  await setupCommand(["setup", "prepare", release], options);
   if (rendererImage) return rendererImage;
   if (announce)
     console.log(
@@ -492,18 +479,11 @@ async function prepareInitialApplication(
     );
   const proxyEnvironment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     /^(?:HTTPS?|FTP|ALL|NO)_PROXY$|^(?:https?|ftp|all|no)_proxy$/.test(key)));
-  const image = run(
-    node,
-    [
-      await controlled(join(scripts, "image-manager.mjs")),
-      "--prepare-initial-runtime",
-    ],
-    {
-      env: { ...environment, ...proxyEnvironment },
-      stdio: ["ignore", "pipe", announce ? "inherit" : "ignore"],
-      encoding: "utf8",
-    },
-  ).trim();
+  const image = (await setupCommand(["setup", "image", release], {
+    env: { ...environment, ...proxyEnvironment },
+    stdio: ["ignore", "pipe", announce ? "inherit" : "ignore"],
+    encoding: "utf8",
+  })).trim();
   if (!/^sha256:[a-f0-9]{64}$/.test(image))
     throw new Error("Invalid prepared TeX Runtime identity");
   return image;
@@ -639,8 +619,7 @@ const configContext = {
     }
     const image = candidate.runtime.rendererImage;
     const rendererImage = await prepareInitialApplication(
-      join(release, "deploy/scripts"),
-      await serviceNode(),
+      release,
       {
         rendererImage: image === `sha256:${"0".repeat(64)}` ? undefined : image,
       },
@@ -704,11 +683,7 @@ async function main() {
     if (args.length === 2 && action === "--retire-key") {
       const release = await installedRelease();
       if (!release) throw new Error("Complete Renderer setup first.");
-      run(await serviceNode(), [
-        await controlled(join(release, "apps/public-mcp-agent/dist/setup.js")),
-        action,
-        "/etc/latex-renderer/chatgpt",
-      ]);
+      await setupCommand(["setup", "agent", release, action]);
       run("/usr/bin/systemctl", ["disable", "--now", unit]);
       return;
     }
@@ -720,13 +695,8 @@ async function main() {
       );
     const release = await installedRelease();
     if (!release) throw new Error("Complete Renderer setup first.");
-    run(await serviceNode(), [
-      await controlled(join(release, "apps/public-mcp-agent/dist/setup.js")),
-      "--connect",
-      origin,
-      "/etc/latex-renderer/chatgpt",
-      ...(rotate ? ["--rotate-agent-key"] : []),
-    ]);
+    await setupCommand(["setup", "agent", release, "--connect", origin,
+      ...(rotate ? ["--rotate-agent-key"] : [])]);
     return;
   }
   if (args[0] !== "setup") throw new Error(usage);
@@ -870,21 +840,15 @@ async function main() {
   } finally {
     prompt.close();
   }
-  const node = await serviceNode();
-  const scripts = join(release, "deploy/scripts");
   const env = {
     ...environment,
     UPDATE_DEPLOY_USER: process.env.SUDO_USER ?? "",
   };
   if (scope === "--initial" && !pending)
-    env.N624_INITIAL_RUNTIME = await prepareInitialApplication(scripts, node, {
+    env.N624_INITIAL_RUNTIME = await prepareInitialApplication(release, {
       announce: true,
     });
-  run(
-    node,
-    [await controlled(join(scripts, "server-setup.mjs")), frontend, scope],
-    { env },
-  );
+  await setupCommand(["setup", "wizard", release, frontend, scope], { env });
   await finishSetup(release);
 }
 

@@ -70,3 +70,54 @@ subprocess.run(["/usr/bin/systemctl", "start", "stage0-generations"], check=True
 assert active.resolve() == trial
 assert Path("/run/stage0-generations").read_text().splitlines() == [str(generation / "bin/node")] * 3
 print("Verified the selected generation in all three service commands.")
+
+# Kill the waiting guard first, then the separate root holder. The real
+# manager must stop even a DynamicUser worker which ignores SIGTERM.
+import fcntl
+import os
+import select
+import signal
+
+runtime.LIBEXEC = str(guard.parent)
+unit = "lr-build-" + "a" * 22
+reader, writer = os.pipe()
+waiter = os.fork()
+if not waiter:
+    os.close(reader)
+    os.dup2(writer, 1)
+    os.close(writer)
+    with runtime.GenerationPins() as pins:
+        pins.pin(str(generation))
+        status = runtime.run_build(pins, unit, [
+            "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--service-type=exec",
+            runtime.BUILD_UNSET, "--unit=" + unit, "--property=DynamicUser=yes", "--property=KillMode=control-group",
+            "--property=RuntimeMaxSec=30s",
+        ], ["/usr/bin/python3", "-I", "-B", "-S", "-c", """
+import os, signal
+assert os.getuid() != 0
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+print(os.getpid(), flush=True)
+signal.pause()
+"""])
+    os._exit(status)
+os.close(writer)
+with os.fdopen(reader) as output:
+    assert select.select([output], [], [], 15)[0], "Build did not start"
+    worker = os.pidfd_open(int(output.readline()))
+    os.kill(waiter, signal.SIGKILL)
+    os.waitpid(waiter, 0)
+    with runtime.generation_lock(str(generation)) as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            pass
+        else:
+            raise AssertionError("Lost build lock with waiter")
+    assert not select.select([worker], [], [], 0)[0]
+    subprocess.run(["/usr/bin/systemctl", "kill", "--signal=KILL", unit.replace("lr-build-", "lr-pins-") + ".service"],
+                   check=True)
+    assert select.select([worker], [], [], 5)[0], "Build survived holder death"
+    os.close(worker)
+with runtime.generation_lock(str(generation)) as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+print("Verified holder-first build termination under systemd.")

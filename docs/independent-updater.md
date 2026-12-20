@@ -95,9 +95,15 @@ sets the working directory to the slot. The checked Node process imports the
 controller or helper directly. The recovery CLI and its GC timer use the same
 slot checks. GC waits for a slot supporting generation locks. A socket-capable
 controller keeps the inherited listener. A classic controller binds its own
-listener. The root pre-start step creates the private generation locks. The
-service guard opens them read-only and drops to the controller account before
-executing Node. Boot recovery uses the confirmed runtime even during a trial.
+listener. The root pre-start step creates the private generation locks.
+The service guard hands the shared locks to two small root processes in
+the controller unit before dropping to the controller account and executing
+Node. The controller receives no lock descriptors. Each holder watches the
+other and the original service PID through pidfds. Both ignore group
+`SIGTERM` during graceful shutdown and release the locks when Node exits.
+If either holder exits first, the survivor kills the controller through its
+pidfd and retains the locks until exit. The unit's normal restart policy
+then applies. Boot recovery uses the confirmed runtime even during a trial.
 
 With the guarded entry, the published v1.7.2, v1.7.4 and v1.7.5 through v1.7.8
 controllers can start and answer the authenticated `/v1/state` health check
@@ -455,12 +461,44 @@ stays under `/usr/lib/n624-latex` until explicit server setup. Published
 Updater versions through v1.7.4 still require the shell installer in the release.
 
 Ordinary launches select the active runtime. Boot recovery and its children
-use the confirmed runtime. Independent installations require the verified
-Node and Corepack package identities in the sealed host registration
-`/usr/local/libexec/latex-renderer-runtime.json` for deployment and Updater
-startup. The guard checks the package-declared Corepack entry and its full
-tree. It keeps the generation locked while the deployment account prepares
-Corepack and runs pnpm. Isolated release builds use a systemd dynamic user.
+use the confirmed runtime. On hosts with independently installed Node.js
+and Corepack, **verified registration is a host requirement for setup,
+boot recovery, deployment and Updater startup**. Earlier installations
+may have working local commands without this record. Complete registration
+before enabling guarded units or rebooting. Missing or mismatched records
+stop the operation.
+
+1. As administrator, obtain Node.js 24 or 26 and Corepack from authenticated
+   distribution packages or verify the upstream archives against trusted
+   release digests. Record the package identities or archive digests. If
+   provenance is unknown, provision fresh copies from these verified sources.
+2. Install the executable and Corepack tree under root-owned directories.
+   Remove group and other write access throughout, including ancestors.
+   `/usr/local/bin/node` can be the executable or a direct link to it.
+   Point `/usr/local/bin/corepack` directly at the package's declared
+   `bin.corepack` entry. Keep the package tree free of symlinks.
+3. Prepare a JSON object with `node` and `corepack` records. Each needs
+   a nonempty `source` identifying the verified package or archive, the
+   exact `version` without a leading `v`, and a canonical absolute `path`.
+   Use the executable path for Node and the directory containing
+   `package.json` for Corepack. Set `node.sha256` to the executable digest.
+   Set `corepack.files` to an object mapping every regular file's relative
+   path, including `package.json`, to its digest. Compute lowercase hex
+   SHA-256 digests from the verified payloads and compare the installed
+   files with them. Hashing an unknown local installation cannot establish
+   provenance.
+4. Atomically rename a root-owned, mode 0644 file in the sealed
+   `/usr/local/libexec` directory to `latex-renderer-runtime.json`.
+   Run `sudo /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py corepack-check`
+   and check the reported version. Repeat verification and registration
+   when changing either package.
+
+The guard keeps the generation locked while the deployment account prepares
+Corepack and runs pnpm. For an isolated build, a separate root
+`lr-pins-*` unit acquires the locks before signaling readiness. The
+`lr-build-*` worker runs as a systemd dynamic user with `After=` and
+`BindsTo=` on that holder. The holder waits for worker shutdown even if
+the launcher exits. If the holder fails, systemd kills the worker group.
 
 The guard replaces itself with the checked Node executable using
 `os.execve`. Each systemd command checks its own selection, including
@@ -477,7 +515,18 @@ Nested Node verification uses the checked executable and module snapshot.
 The helper starts isolated builds with the selected runtime and uses
 absolute system commands for service management, files and archives.
 
-The installed launcher follows the selected application. Protocol 2 requires
+The installed launcher dispatches recovery status and acknowledgement to
+`/usr/local/libexec/privileged-runtime.py` before inspecting the application
+selection. Install the guard from verified host tools. If it is missing,
+recovery exits with an installation diagnostic. Privileged setup uses the
+guard for the server entry, wizard and Image Manager. Each operation pins
+the release and runtime and uses the checked Node executable for the probe
+and execution. Deployment restoration reads allowlisted renderer settings
+after Node starts. For v1.7.4 through v1.7.8 rollback, the driver adapts
+the two known restore scripts in memory by hash to keep their original
+arguments and use the same settings loader and pinned Node.
+
+Protocol 2 requires
 the sealed recovery modules and a compressed, base64-encoded manifest within
 the host launch limit. Publication reserves 64 KiB of the 1 MiB manifest
 budget for installed modules. Hosts with smaller argument limits also reserve

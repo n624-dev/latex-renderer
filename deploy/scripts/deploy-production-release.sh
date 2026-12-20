@@ -546,7 +546,22 @@ NODE
       set -- --cold --bootstrap-initial-runtime
     fi
   fi
-  LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --deployment-node "$LATEX_RENDERER_DEPLOY_NODE" "$@" 8<&- 9<&-
+  restore_script="$source_root/deploy/scripts/restore-managed-runtime.sh"
+  restore_hash=$(sha256sum "$restore_script")
+  case "${restore_hash%% *}" in
+    a42c7a3289fbefbad9db9ef3e92cf887f345e97f2ab5a11eb1ab765106e5f4ae|a23991e06523902df5ba7ae7de35083e7e92b24ac8b1aa7a4205b488b8d8cfd1)
+      # v1.7.4 and v1.7.5–v1.7.8 predate --deployment-node. Adapt only
+      # these sealed scripts in memory. Keep their flag parsers intact.
+      restore_body=$(sed 's|/usr/local/bin/node|"$LATEX_RENDERER_DEPLOY_NODE"|g
+        s|--env-file-if-exists="$renderer_env"|"$restore_option"|g' "$restore_script")
+      LATEX_RENDERER_RESTORE_LOCK_HELD=1 \
+        restore_option="--import=data:text/javascript,await(await%20import('file://$tools_root/deploy/scripts/environment.mjs')).loadRestoreSettings()" \
+        sh -eu -c "$restore_body" "$restore_script" "$@" 8<&- 9<&-
+      ;;
+    *)
+      LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --deployment-node "$LATEX_RENDERER_DEPLOY_NODE" "$@" 8<&- 9<&-
+      ;;
+  esac
 else
   echo "Preserving the configured TeX Runtime for the legacy application release."
 fi

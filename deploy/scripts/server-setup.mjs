@@ -92,8 +92,8 @@ export async function createPreparedServerSetupHost() {
     try {
       const request = JSON.stringify(input);
       const operation = command(
-        process.execPath,
-        [entry, "--existing-operation", action],
+        "/usr/bin/python3",
+        ["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "setup", "existing", release, action],
         {
           // Recovery uses the same Worker drain/readiness budget as apply.
           timeout: ["--setup-apply", "--recover"].includes(action)

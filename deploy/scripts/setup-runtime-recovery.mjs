@@ -70,6 +70,23 @@ export function runSetupRecoveryCommand(command, args, options) {
       return guarded(args, options, command);
     return guarded.execSystem(command, args, options);
   }
+  // Interactive setup has no boot preload. Re-enter the guard with the
+  // selected release and fixed verbs, including shell-launched restores.
+  const release = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+  const scripts = release + "/deploy/scripts/";
+  if (command === "/usr/local/bin/node" ||
+      (command === "/bin/sh" && args[0] === scripts + "restore-managed-runtime.sh")) {
+    let request;
+    if (command === "/bin/sh") request = ["restore", release, ...args.slice(1)];
+    else if (args[0] === scripts + "image-manager.mjs" && args[1] === "--prepare-initial-runtime")
+      request = ["image", release, ...args.slice(2)];
+    else if (args[0] === scripts + "prepare-renderer-output.mjs" &&
+             args[1] === "--install-tools" && args.length === 2)
+      request = ["output", release];
+    else throw new Error("Unsupported setup command");
+    command = "/usr/bin/python3";
+    args = ["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "setup", ...request];
+  }
   return execFileSync(command, args, { ...options, shell: false });
 }
 

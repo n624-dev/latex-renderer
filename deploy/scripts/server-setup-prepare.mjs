@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { mkdir, lstat, mkdtemp, open, realpath, rm } from "node:fs/promises";
+import { isMainModule } from "./is-main-module.mjs";
 import { githubCliEnvironment, resolveGitHubCli } from "./github-cli.mjs";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import { controlledServerSetupRelease } from "./server-setup-initial-host.mjs";
@@ -416,3 +417,5 @@ export async function prepareServerApplication() {
     await lock.release();
   }
 }
+
+if (isMainModule(import.meta.url)) await prepareServerApplication();
