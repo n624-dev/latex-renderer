@@ -247,7 +247,8 @@ describe("release-based application updates", () => {
     );
     expect(manager).not.toContain("chown(stage");
     expect(manager).toContain('const verified = join(stage, "verified")');
-    expect(helper).toContain("DynamicUser=yes");
+    expect(helper).toContain('"isolated-build"');
+    expect(read("deploy/scripts/privileged-runtime.py")).toContain("DynamicUser=yes");
     expect(helper).toContain('const assembly = join(rootStage, "assembly")');
     expect(helper).toContain(
       "Privileged release metadata does not match GitHub",
@@ -304,7 +305,8 @@ describe("release-based application updates", () => {
     expect(helper).toContain(
       "Legacy transition requires the explicit root bootstrap launcher",
     );
-    expect(helper).toContain("DynamicUser=yes");
+    expect(helper).toContain('"isolated-build"');
+    expect(read("deploy/scripts/privileged-runtime.py")).toContain("DynamicUser=yes");
     expect(helper).toContain("verifiedSource: source");
     expect(helper).toContain(
       "Bootstrap control files do not match the attested immutable release",

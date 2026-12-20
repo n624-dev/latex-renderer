@@ -21,7 +21,19 @@ const corepack = join(libexec, "ci-corepack");
 const node = "/usr/local/bin/node";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+function assertCiHost() {
+  if (
+    process.getuid() !== 0 ||
+    process.env.GITHUB_ACTIONS !== "true" ||
+    process.env.RUNNER_ENVIRONMENT !== "github-hosted" ||
+    !/^\d+$/.test(process.env.GITHUB_RUN_ID ?? "") ||
+    !import.meta.filename.startsWith("/home/runner/work/")
+  )
+    throw new Error("Runtime registration requires a disposable GitHub-hosted runner");
+}
+
 export async function registerCiRuntime(version) {
+  assertCiHost();
   const reference =
     "/usr/local/bin/latex-renderer-ci-node" + version.split(".")[0];
   const digest = hash(await readFile(reference));
@@ -47,6 +59,7 @@ export async function registerCiRuntime(version) {
 }
 
 export async function provisionCiRuntime(source, version) {
+  assertCiHost();
   const { corepack: expected } = JSON.parse(
     await readFile(join(source, "deploy/apt/node-runtime.json"), "utf8"),
   );

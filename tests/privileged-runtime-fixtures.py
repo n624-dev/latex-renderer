@@ -87,6 +87,8 @@ class RuntimeFixture(FilesystemTest):
                                          LOCAL_BIN=str(self.root / "local"), LIBEXEC=str(self.root / "libexec")))
 
     def capture_launch(self):
+        self.enterContext(patch.object(runtime, "retain_controller"))
+        self.enterContext(patch.object(runtime, "drop_controller_credentials"))
         self.enterContext(patch.object(self.host, "fchdir"))
         self.enterContext(patch.object(self.host, "set_inheritable"))
         return self.enterContext(patch.object(self.host, "execve"))
@@ -187,6 +189,23 @@ class RuntimeFixture(FilesystemTest):
         return entry
 
 
+    def register_node(self, node):
+        corepack = self.root / "corepack"
+        entry = self.package()
+        alias = self.root / "local/corepack"
+        if not alias.exists():
+            alias.symlink_to(entry)
+        files = {str(path.relative_to(corepack)): hashlib.sha256(path.read_bytes()).hexdigest()
+                 for path in corepack.rglob("*") if path.is_file()}
+        registration = {
+            "node": {"source": "fixture", "version": "24.20.0", "path": str(node),
+                     "sha256": hashlib.sha256(node.read_bytes()).hexdigest()},
+            "corepack": {"source": "fixture", "version": "0.34.6", "path": str(corepack), "files": files},
+        }
+        self.write("libexec/latex-renderer-runtime.json", json.dumps(registration))
+        return registration
+
+
 class HostTools(RuntimeFixture):
     def test_ci_registration_passes_the_production_guard(self):
         # Relocate the disposable host and supply a local, integrity-pinned
@@ -213,6 +232,14 @@ class HostTools(RuntimeFixture):
         os.link(node, node.with_name("latex-renderer-ci-node" + version.split(".")[0]))
         curl = self.write("curl", f"#!/bin/sh\ncat '{self.root}/archive.tgz'\n", 0o755)
         ci = (SCRIPTS.parent / "ci/host-runtime.mjs").read_text()
+        denied = self.write("denied.mjs", ci + """
+for (const fn of [registerCiRuntime, provisionCiRuntime])
+  await (await import('node:assert/strict')).rejects(fn(), /disposable GitHub-hosted/);
+""")
+        subprocess.run([binary, denied], check=True, env={})
+        ci = ci.replace("/home/runner/work/", str(self.root) + "/").replace("process.getuid() !== 0", "false")
+        self.enterContext(patch.dict(os.environ, GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted",
+                                     GITHUB_RUN_ID="123"))
         module = self.write("ci.mjs", ci.replace("/usr/local/bin/", str(node.parent) + "/")
                             .replace("/usr/local/libexec", runtime.LIBEXEC).replace("/opt/latex-renderer", runtime.APP)
                             .replace("/usr/bin/curl", str(curl)) +
@@ -260,11 +287,12 @@ class HostTools(RuntimeFixture):
                 runtime.main(args)
         launch.assert_not_called()
 
-    def test_setup_preserves_independent_node_with_or_without_packaged_corepack(self):
+    def test_setup_and_boot_require_registered_independent_node(self):
         launch = self.capture_launch()
         local = self.write("local/node", mode=0o755)
         self.write("libexec/latex-renderer-updater-slot-entry.mjs", (SCRIPTS / "updater-slot-entry.mjs").read_text())
         boot = self.write("updater/host-mutation-v1/host-mutation-boot.mjs")
+        record = self.root / "libexec/latex-renderer-runtime.json"
         for linked in (False, True):
             if linked:
                 local.unlink()
@@ -272,12 +300,31 @@ class HostTools(RuntimeFixture):
                 local.symlink_to("../independent/bin/node")
             else:
                 node = local
+            shutil.copyfile(os.environ["FIXTURE_NODE"], node)
+            registration = self.register_node(node)
+            digest = registration["node"]["sha256"]
             for packaged in (False, True):
                 with self.subTest(linked=linked, packaged=packaged):
                     if packaged:
                         self.write("host-runtime/bin/node", mode=0o755)
                         self.package(self.root / "host-runtime")
-                    self.assertEqual(runtime.boot_node(), str(node))
+                    record.unlink(missing_ok=True)
+                    with patch.object(subprocess, "check_output") as probe:
+                        for error in (FileNotFoundError, ValueError):
+                            for action in (["host-boot", "provision"], ["setup-node"]):
+                                with self.assertRaises(error):
+                                    runtime.main(action)
+                            record.write_text(json.dumps(registration | {
+                                "node": registration["node"] | {"sha256": "0" * 64},
+                            }))
+                        probe.assert_not_called()
+                        launch.assert_not_called()
+                    record.write_text(json.dumps(registration))
+                    with patch.object(sys, "stdout", io.StringIO()) as output:
+                        runtime.main(["setup-node"])
+                        self.assertEqual(output.getvalue().strip(), str(node))
+                    with runtime.GenerationPins() as pins:
+                        self.assertEqual(runtime.boot_node(pins), (str(node), digest))
                     runtime.main(["host-boot", "provision"])
                     argv = launch.call_args.args[1]
                     self.assertEqual(argv[0], str(node))
@@ -288,12 +335,12 @@ class HostTools(RuntimeFixture):
                     launch.assert_not_called()
                     node.chmod(0o775)
                     with self.assertRaises(ValueError):
-                        runtime.boot_node()
+                        runtime.main(["host-boot", "provision"])
                     node.chmod(0o755)
                     for path in (node, node.parent, local):
                         self.host.owners[str(path)] = 1000
                         with self.assertRaises(ValueError):
-                            runtime.boot_node()
+                            runtime.main(["host-boot", "provision"])
                         del self.host.owners[str(path)]
             shutil.rmtree(self.root / "host-runtime")
 
@@ -306,7 +353,7 @@ class HostTools(RuntimeFixture):
                 selector.symlink_to(target)
                 for refresh in (False, True):
                     with self.assertRaises((OSError, ValueError)):
-                        runtime.boot_node(refresh=refresh)
+                        runtime.main(["runtime-refresh"] if refresh else ["host-boot", "provision"])
                 selector.unlink()
 
     def test_refresh_absent_application_or_runtime_and_invalid_layout(self):
@@ -499,7 +546,15 @@ if (process.argv[1] === 'install') {
             subprocess.run([*result.args[:-1], "backup", verb], check=True)
 
     def test_controller_drops_privileges_after_opening_private_locks(self):
-        launch = self.capture_launch()
+        self.enterContext(patch.object(self.host, "fchdir"))
+        self.enterContext(patch.object(self.host, "set_inheritable"))
+        launch = self.enterContext(patch.object(self.host, "execve"))
+        def retain(pins):
+            self.assertEqual(len(pins.locks), 2)
+            self.assertTrue(all(not os.get_inheritable(fd) for fd in pins.locks.values()))
+            pins.close()
+            events.append("handoff")
+        self.enterContext(patch.object(runtime, "retain_controller", side_effect=retain))
         self.updater()
         events = []
         with patch.object(self.host, "geteuid", return_value=0), \
@@ -511,7 +566,7 @@ if (process.argv[1] === 'install') {
             group.return_value.gr_gid = 113
             launch.side_effect = lambda *_: events.append("exec")
             runtime.main(["updater-controller"])
-            self.assertEqual(events, [[], 113, 112, "exec"])
+            self.assertEqual(events, ["handoff", [], 113, 112, "exec"])
             account.assert_called_with("latex-renderer-update")
             group.assert_called_with("latex-renderer")
 
@@ -696,8 +751,12 @@ assert.throws(() => spawnSync('/usr/bin/systemctl',['stop','latex-renderer-backu
         lock = self.root / "generation-locks" / (hashlib.sha256(os.fsencode(slot)).hexdigest() + ".lock")
         with lock.open() as stream, patch.object(runtime.time, "monotonic", side_effect=[0, 0, 6]):
             fcntl.flock(stream, fcntl.LOCK_EX)
-            with self.assertRaisesRegex(ValueError, "Timed out"):
-                runtime.main(["updater-controller"])
+            with patch.object(sys, "stderr", io.StringIO()) as output, self.assertRaises(SystemExit) as exit_status:
+                runtime.cli(["updater-controller"])
+            self.assertEqual(exit_status.exception.code, 75)
+            self.assertIn(str(slot), output.getvalue())
+            self.assertIn("Retry", output.getvalue())
+            self.assertNotIn(runtime.REPAIR, output.getvalue())
         original = fcntl.flock
         def collect(fd, operation):
             if os.readlink(f"/proc/self/fd/{fd}") == str(lock):
@@ -722,19 +781,20 @@ assert.throws(() => spawnSync('/usr/bin/systemctl',['stop','latex-renderer-backu
         worker = self.write(directory / "release-build-worker.mjs")
         archive = self.write(directory / "source.tar.gz", "verified")
         lock = self.root / "generation-locks" / (hashlib.sha256(os.fsencode(base)).hexdigest() + ".lock")
-        def run(argv, **options):
+        def run(pins, unit, argv, worker_args):
+            self.assertEqual(list(pins.locks), [str(base)])
             self.assertEqual(argv[0], "/usr/bin/systemd-run")
             self.assertIn("--wait", argv)
             self.assertIn("--property=DynamicUser=yes", argv)
             self.assertIn("--setenv=LATEX_RENDERER_COREPACK=" + str(corepack), argv)
-            self.assertEqual(argv[-5:-2], [str(node), str(worker), str(archive)])
-            self.assertEqual(options["env"], runtime.clean_environment())
+            self.assertEqual(worker_args[:3], [str(node), str(worker), str(archive)])
+            self.assertIn(runtime.BUILD_UNSET, argv)
             with lock.open() as stream, self.assertRaises(BlockingIOError):
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return subprocess.CompletedProcess(argv, 0)
+            return 0
         args = ["isolated-build", "lr-build-" + "a"*22, str(directory), "1.7.9",
                 hashlib.sha256(archive.read_bytes()).hexdigest()]
-        with patch.object(subprocess, "run", side_effect=run) as command:
+        with patch.object(runtime, "run_build", side_effect=run) as command:
             runtime.main(args)
             command.assert_called_once()
             with self.assertRaises(ValueError):
@@ -758,6 +818,63 @@ test -z "${{NODE_OPTIONS:-}}"
         with self.assertRaisesRegex(ValueError, "sealed"):
             runtime.main(["deployment-driver", "install-host", str(release)])
 
+    def test_interrupted_build_wait_leaves_pins_until_unit_stops(self):
+        base = self.updater()[0].parent.parent
+        lock = self.root / "generation-locks" / (hashlib.sha256(os.fsencode(base)).hexdigest() + ".lock")
+        unit = "lr-build-" + "a"*22
+        state = self.write("unit-state", "active")
+        notify = self.enterContext(socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM))
+        notify.bind("")
+        notify.settimeout(5)
+        address = "@" + notify.getsockname()[1:].decode()
+        # Model the two manager requests. Use real independent processes for
+        # the worker and holder, and interrupt the launcher after readiness.
+        popen = subprocess.Popen
+        def start_holder(argv, **options):
+            self.assertIn("--service-type=notify", argv)
+            self.assertIn(runtime.BUILD_UNSET, argv)
+            self.assertEqual(argv[-8:], ["/usr/bin/python3", "-I", "-B", "-S", runtime.LIBEXEC +
+                                         "/privileged-runtime.py", "build-pins", unit, str(base)])
+            self.holder = popen([*argv[-8:-4], __file__, "exec-build-pins", str(self.root), *argv[-3:]],
+                                env={"NOTIFY_SOCKET": address})
+            self.addCleanup(self.holder.wait, 5)
+            self.addCleanup(self.holder.kill)
+            self.assertEqual(notify.recv(32), b"READY=1")
+            return subprocess.CompletedProcess(argv, 0)
+
+        def start_worker(argv, **options):
+            self.assertEqual(argv[0], "/usr/bin/systemd-run")
+            self.worker = popen(argv[1:], stdout=subprocess.PIPE, **options)
+            self.addCleanup(self.worker.stdout.close)
+            self.addCleanup(self.worker.wait, 5)
+            self.addCleanup(self.worker.kill)
+            # systemd-run can disappear while the service keeps running.
+            from unittest.mock import MagicMock
+            waiter = MagicMock()
+            waiter.__enter__.return_value = waiter
+            waiter.stdin = self.worker.stdin
+            waiter.wait.side_effect = InterruptedError()
+            return waiter
+
+        with patch.object(subprocess, "Popen", side_effect=start_worker), \
+                patch.object(subprocess, "run", side_effect=start_holder), self.assertRaises(InterruptedError), \
+                runtime.GenerationPins() as pins:
+            pins.pin(str(base))
+            runtime.run_build(pins, unit, ["/usr/bin/systemd-run"],
+                              ["/bin/sh", "-c", "echo running; exec /usr/bin/sleep 30"])
+        import select
+        self.assertTrue(select.select([self.worker.stdout], [], [], 3)[0])
+        self.assertEqual(self.worker.stdout.readline(), b"running\n")
+        state.write_text("deactivating")
+        with lock.open() as stream, self.assertRaises(BlockingIOError):
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.worker.terminate()
+        self.worker.wait(5)
+        state.write_text("inactive")
+        self.assertEqual(self.holder.wait(6), 0)
+        with lock.open() as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
     def test_service_locks_last_until_exit_for_both_transports_and_helper(self):
         node, _, policy = self.updater()
         shutil.copyfile(os.environ["FIXTURE_NODE"], node)
@@ -777,9 +894,18 @@ import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {closeSync, fstatSync, openSync, readdirSync, readlinkSync} from 'node:fs';
 import {once} from 'node:events';
 assert.equal(process.cwd() + '/deploy/scripts', import.meta.dirname);
-const fds = process.env.LATEX_RENDERER_GENERATION_FDS.split(',').map(Number);
-assert.equal(fds.length, process.env.LATEX_RENDERER_UPDATER_RELEASE ? 3 : 2);
-for (const fd of fds) assert(fstatSync(fd).isFile());
+const fds = process.env.LATEX_RENDERER_GENERATION_FDS?.split(',').map(Number);
+if (process.env.LATEX_RENDERER_UPDATER_RELEASE) {
+  assert.equal(fds.length, 3);
+  for (const fd of fds) assert(fstatSync(fd).isFile());
+} else {
+  assert.equal(fds, undefined);
+  assert.notEqual(process.getuid(), 0);
+  for (const fd of readdirSync('/proc/self/fd')) {
+    try { assert(!readlinkSync('/proc/self/fd/' + fd).includes('/generation-locks/')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+}
 for (const run of [execFileSync, spawnSync, spawn])
   assert.throws(() => run('/usr/bin/true', []), /supported host/);
 assert.throws(() => spawn('/usr/bin/mount', ['--bind','--no-canonicalize','/a','/b']), /supported host/);
@@ -788,11 +914,13 @@ assert.throws(() => spawn('/usr/bin/systemctl', ['stop','--now','latex-renderer-
 assert.throws(() => spawn('/usr/bin/systemd-run', ['--wait','/usr/bin/true']), /supported host/);
 assert.throws(() => spawn('/usr/bin/flock', ['3','/bin/true']), /supported host/);
 assert.throws(() => spawn('/usr/bin/tar', ['-tzf','/archive','--verbose']), /supported host/);
-const independent = openSync(readlinkSync('/proc/self/fd/' + fds[0]), 'r');
-const child = spawn('/usr/bin/flock', ['--exclusive','--nonblock','--conflict-exit-code','75','3'],
-                    {stdio:['ignore','ignore','ignore',independent]});
-assert.deepEqual(await once(child,'exit'), [75,null]);
-closeSync(independent);
+if (fds) {
+  const independent = openSync(readlinkSync('/proc/self/fd/' + fds[0]), 'r');
+  const child = spawn('/usr/bin/flock', ['--exclusive','--nonblock','--conflict-exit-code','75','3'],
+                      {stdio:['ignore','ignore','ignore',independent]});
+  assert.deepEqual(await once(child,'exit'), [75,null]);
+  closeSync(independent);
+}
 const result = execFileSync('/usr/bin/id', ['-u','root'], {encoding:'utf8'});
 assert.equal(result.trim(), '0');
 const listen = process.env.LISTEN_PID;
@@ -801,13 +929,16 @@ console.log(JSON.stringify([process.pid, process.execPath, process.argv[1],
   listen, listen && fstatSync(3).ino]));
 for await (const chunk of process.stdin) break;
 """
-        # Model the two host identities without requiring a root test runner.
+        # Root runners exercise setgroups/setgid/setuid to nobody. A normal
+        # developer checkout already executes the controller as a non-root UID.
+        self.root.chmod(0o755)
         original = policy.read_text()
         for mode in ("socket", "classic", "helper"):
             with self.subTest(mode=mode), socket.socket(socket.AF_UNIX) as sock:
                 slot = self.slot_fixture(contents, socket_capable=mode != "classic")
-                policy.write_text(original.replace('join(app, "updater"), 0', f'join(app, "updater"), {os.getuid()}')
-                                  .replace('process.getuid() === 0', str(mode == "helper").lower()))
+                if os.geteuid() != 0:
+                    policy.write_text(original.replace('join(app, "updater"), 0', f'join(app, "updater"), {os.getuid()}')
+                                      .replace('process.getuid() === 0', str(mode == "helper").lower()))
                 with subprocess.Popen(
                     ["/usr/bin/python3", "-I", "-B", "-S", __file__, "exec-slot", str(self.root), mode, str(sock.fileno())],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(sock.fileno(),),
@@ -842,8 +973,36 @@ await rm(slot, {recursive:true});
                         _, stderr = child.communicate(input=b"x", timeout=10)
                     self.assertEqual(child.returncode, 0, stderr[-1000:])
                     for lock in (self.root / "generation-locks").glob("*.lock"):
-                        with lock.open() as stream:
-                            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        subprocess.run(["/usr/bin/flock", "--timeout", "3", str(lock), "/usr/bin/true"], check=True)
+
+    def test_installed_launcher_dispatches_recovery_before_current(self):
+        current = self.write("current/deploy/scripts/n624-latex-server.mjs", "process.exit(88)")
+        self.write("id", "#!/bin/sh\nexit 89\n", 0o755)
+        alias = self.write("node", "#!/bin/sh\nexit 90\n", 0o755)
+        guard = self.write("guard.py", """
+import json, os, sys
+assert sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site
+assert "NODE_OPTIONS" not in os.environ
+print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
+""")
+        launcher = (SCRIPTS / "n624-latex-launcher.sh").read_text()
+        self.assertLess(launcher.index("export PATH=" + runtime.SYSTEM_PATH), launcher.index("/usr/bin/id"))
+        launcher = launcher.replace("/usr/bin/id -u", "echo 0").replace("/usr/local/bin/node", str(alias))
+        launcher = launcher.replace("/opt/latex-renderer", str(self.root)).replace(
+            "/usr/local/libexec/privileged-runtime.py", str(guard))
+        def run(*args):
+            return subprocess.run(["/bin/sh", "-c", launcher, "n624-latex", "server", "recovery", *args],
+                                  env={"PATH": str(self.root), "NODE_OPTIONS": "--invalid"},
+                                  capture_output=True, text=True)
+        for installed in (True, False):
+            if not installed:
+                current.unlink()
+            for args in (["status"], ["acknowledge", "rp-1234567890000-012345abcdef"]):
+                result = run(*args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), [runtime.SYSTEM_PATH, "recovery-point", *args])
+            for args in ([], ["gc"], ["status", "extra"], ["acknowledge"]):
+                self.assertEqual(run(*args).returncode, 64)
 
     def test_recovery_point_commands_require_the_selected_slot(self):
         launch = self.capture_launch()
@@ -955,12 +1114,26 @@ console.log(value);
                 self.fail("Expected lock directory validation")
 
 
+def exec_build_pins(root, *args):
+    runtime.APP = root
+    runtime.os = HostFixture(root)
+    runtime.build_state = lambda _: Path(root, "unit-state").read_text()
+    runtime.main(list(args))
+
+
 def exec_slot(root, mode, socket_fd):
     runtime.APP = root
     runtime.LIBEXEC = root + "/libexec"
     runtime.LOCAL_BIN = root + "/local"
     runtime.os = HostFixture(root)
     if mode != "helper":
+        if os.geteuid() == 0:
+            user = runtime.pwd.getpwnam("nobody")
+            group = runtime.grp.getgrgid(user.pw_gid)
+            runtime.pwd.getpwnam = lambda _: user
+            runtime.grp.getgrnam = lambda _: group
+        else:
+            runtime.drop_controller_credentials = lambda: None
         os.dup2(int(socket_fd), 3, inheritable=True)
         os.environ.update(LISTEN_PID=str(os.getpid()), LISTEN_FDS="1", LISTEN_FDNAMES="manager")
     runtime.main(["updater-helper" if mode == "helper" else "updater-controller"])
@@ -1073,6 +1246,7 @@ console.log('verified candidate');
         launch = self.capture_launch()
         boot, release, _ = self.boot_fixture(None)
         self.selected = self.selected.replace(self.root / "local/node")
+        self.register_node(self.selected)
         scripts = release / "deploy/scripts"
         sock = self.enterContext(socket.socket(socket.AF_UNIX))
         sock.bind(os.path.relpath(self.root / "docker.sock"))
@@ -1646,6 +1820,7 @@ queueSetupRecoveryActivation('ingress');
         local = self.root / "local/node"
         local.unlink()
         self.selected.rename(local)
+        self.register_node(local)
         self.selected = local
         (self.root / "host-runtime").rename(self.root / "removed")
         gh = self.write("gh", f"""#!/bin/sh
@@ -2506,6 +2681,7 @@ console.log(output.toString().trim());
         local = self.root / "local/node"
         local.unlink()
         self.selected.rename(local)
+        self.register_node(local)
         (self.root / "host-runtime").rename(self.root / "removed")
         manager = scripts / "image-manager.mjs"
         manager.write_text(manager.read_text().replace(str(self.selected), str(local)) + """
@@ -2519,6 +2695,29 @@ assert.ok(!fd || fd.dev !== exe.dev || fd.ino !== exe.ino);
         self.selected = local
         runtime.main(["host-boot", "auth"])
         self.assertEqual(launch.call_count, 3)
+
+    def test_deployment_restore_does_not_load_renderer_options(self):
+        renderer = self.write("renderer.env", "NODE_OPTIONS=--bad-option\nNODE_PATH=/bad\n")
+        self.write("deploy/scripts/image-manager.mjs", """
+import assert from 'node:assert/strict';
+assert.equal(process.env.NODE_OPTIONS, undefined);
+assert.equal(process.env.NODE_PATH, undefined);
+assert.deepEqual(process.argv.slice(2), ['--restore-runtime', '--cold']);
+console.log('checked');
+""")
+        source = (SCRIPTS / "restore-managed-runtime.sh").read_text()
+        with open(os.environ["FIXTURE_NODE"], "rb") as node:
+            selected = f"/proc/{os.getpid()}/fd/{node.fileno()}"
+            result = subprocess.run(["/bin/sh", "-c", """
+id() { echo 0; }
+getent() { echo user; }
+chown() { :; }
+""" + source, "restore", "--deployment-node", selected, "--cold"], capture_output=True, text=True,
+                                    env={"IMAGE_MANAGER_REPO_ROOT": str(self.root), "RENDERER_ENV_FILE": str(renderer),
+                                         "NODE_OPTIONS": "--invalid", "NODE_PATH": "/untrusted",
+                                         "TMPDIR": str(self.root / "restore")})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Restored managed TeX runtime: checked", result.stdout)
 
     def test_unguarded_restore_passes_renderer_env_to_snapshot_resolver(self):
         renderer = self.write("renderer.env", "HTTPS_PROXY=http://proxy.test:8080\n")
@@ -2670,7 +2869,7 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
                                     and line.endswith("<<'NODE'"), line)
                 if '"$node"' in line:
                     self.assertTrue(line in ('case "$node" in', '"$node" --input-type=module - "$renderer_env" <<\'NODE\'')
-                                    or '"$node" "$node_option"' in line, line)
+                                    or '"$node" ${node_option:+"$node_option"}' in line, line)
         self.assertEqual(data, {"deploy/security/seccomp.json", "tests/fixtures/runtime-basic/."})
 
     def test_restore_setting_inventory(self):
@@ -4007,6 +4206,8 @@ install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
 if __name__ == "__main__":
     if sys.argv[1:2] == ["exec-slot"]:
         exec_slot(*sys.argv[2:])
+    elif sys.argv[1:2] == ["exec-build-pins"]:
+        exec_build_pins(*sys.argv[2:])
     elif sys.argv[1:2] == ["exec-boot"]:
         exec_boot(*sys.argv[2:])
     elif sys.argv[1:2] == ["exec-node"]:

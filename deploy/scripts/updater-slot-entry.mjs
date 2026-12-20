@@ -426,54 +426,6 @@ function checkHelper(file, args, app) {
         ])
       )
         return;
-      const name = args[5]?.slice(7);
-      if (
-        !/^lr-build-[a-f0-9]{22}$/.test(name) ||
-        !within(args.at(-4)) ||
-        !args.at(-4).endsWith("/build-input/release-build-worker.mjs") ||
-        !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?$/.test(args.at(-2)) ||
-        !/^[a-f0-9]{64}$/.test(args.at(-1))
-      )
-        deny();
-      const base = dirname(args.at(-4));
-      const credentials = args.slice(18, -5);
-      if (
-        !credentials.every((value) =>
-          ["build-proxy.json", "build-extra-ca.pem"].some(
-            (key) => value === "--property=LoadCredential=" + key + ":" + join(base, key),
-          ),
-        )
-      )
-        deny();
-      if (
-        same(args, [
-          "--quiet",
-          "--wait",
-          "--pipe",
-          "--collect",
-          "--service-type=exec",
-          "--unit=" + name,
-          "--property=DynamicUser=yes",
-          "--property=StateDirectory=" + name,
-          "--property=StateDirectoryMode=0700",
-          "--property=ExecPaths=/var/lib/private/" + name,
-          "--property=ProtectSystem=strict",
-          "--property=ProtectHome=yes",
-          "--property=PrivateTmp=yes",
-          "--property=PrivateDevices=yes",
-          "--property=NoNewPrivileges=yes",
-          "--property=KillMode=control-group",
-          "--property=RuntimeMaxSec=90min",
-          "--setenv=LATEX_RENDERER_COREPACK=" + process.env.LATEX_RENDERER_COREPACK,
-          ...credentials,
-          process.execPath,
-          join(base, "release-build-worker.mjs"),
-          join(base, "source.tar.gz"),
-          args.at(-2),
-          args.at(-1),
-        ])
-      )
-        return;
       break;
     }
   }
@@ -558,6 +510,25 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       )
         return;
       if (action === "helper" && same(args.slice(4), ["updater-check"])) return;
+      if (action === "helper" && args[4] === "isolated-build") {
+        const [unit, input, version, digest, ...credentials] = args.slice(5);
+        const staging = app + "/update-staging/";
+        if (
+          /^lr-build-[a-f0-9]{22}$/.test(unit) &&
+          input?.startsWith(staging) &&
+          /^(?:bootstrap|privileged)-[A-Za-z0-9]{6}\/build-input$/.test(input.slice(staging.length)) &&
+          /^[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?$/.test(version) &&
+          /^[a-f0-9]{64}$/.test(digest) &&
+          credentials.length <= 2 &&
+          new Set(credentials).size === credentials.length &&
+          credentials.every((value) =>
+            ["build-proxy.json", "build-extra-ca.pem"].some(
+              (key) => value === "--property=LoadCredential=" + key + ":" + join(input, key),
+            ),
+          )
+        )
+          return;
+      }
     }
     if (action === "install" || action === "helper") {
       if (

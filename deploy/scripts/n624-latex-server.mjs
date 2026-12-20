@@ -223,6 +223,13 @@ async function readState(path) {
   }
 }
 
+async function serviceNode() {
+  const guard = scriptRoot.replace(/\/$/, "") === bootstrapRoot
+    ? join(bootstrapRoot, "deploy/scripts/privileged-runtime.py")
+    : recovery;
+  return read("/usr/bin/python3", ["-I", "-B", "-S", await controlled(guard), "setup-node"]);
+}
+
 async function ensureLocalRuntime() {
   const target = join(root, "host-runtime");
   if (
@@ -238,9 +245,7 @@ async function ensureLocalRuntime() {
       await secureDirectory(target, 0o755);
       await secureDirectory(join(target, "bin"), 0o755);
     }
-    const version = read(node, ["--version"]);
-    if (!/^v(?:24|26)\./.test(version))
-      throw new Error("The existing service Node.js is incompatible");
+    await serviceNode();
     return;
   }
   const library = "/usr/lib/n624-latex/runtime";
@@ -281,9 +286,7 @@ async function ensureLocalRuntime() {
     if (!(await optional(path)))
       await symlink(await controlled(join(target, relative)), path);
   }
-  if (!/^v(?:24|26)\./.test(read(await controlled(localNode), ["--version"])))
-    throw new Error("The service Node.js is incompatible");
-  await controlled("/usr/local/bin/corepack");
+  await serviceNode();
 }
 
 async function downloadSetupRelease(version, stage, quiet) {
@@ -637,7 +640,7 @@ const configContext = {
     const image = candidate.runtime.rendererImage;
     const rendererImage = await prepareInitialApplication(
       join(release, "deploy/scripts"),
-      await controlled(localNode),
+      await serviceNode(),
       {
         rendererImage: image === `sha256:${"0".repeat(64)}` ? undefined : image,
       },
@@ -656,7 +659,7 @@ const configContext = {
 async function main() {
   const args = process.argv.slice(2);
   const usage =
-    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server config --help | server auth --help | server recovery status";
+    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server config --help | server auth --help | server recovery status | server recovery acknowledge POINT_ID";
   if (args.join(" ") === "setup --help") {
     console.log([usage, "", ...rendererOutputModeHelp, tmpfsOutputWarning].join("\n"));
     return;
@@ -672,8 +675,11 @@ async function main() {
     throw new Error(
       "Run server commands from the system installation with sudo on Debian or Ubuntu",
     );
-  if (args.join(" ") === "recovery status") {
-    run("/usr/bin/python3", ["-I", "-B", "-S", await controlled(recovery), "recovery-point", "status"]);
+  if (args[0] === "recovery" && (
+    (args.length === 2 && args[1] === "status") ||
+    (args.length === 3 && args[1] === "acknowledge")
+  )) {
+    run("/usr/bin/python3", ["-I", "-B", "-S", await controlled(recovery), "recovery-point", ...args.slice(1)]);
     return;
   }
   if (args[0] === "chatgpt") {
@@ -698,7 +704,7 @@ async function main() {
     if (args.length === 2 && action === "--retire-key") {
       const release = await installedRelease();
       if (!release) throw new Error("Complete Renderer setup first.");
-      run(await controlled(localNode), [
+      run(await serviceNode(), [
         await controlled(join(release, "apps/public-mcp-agent/dist/setup.js")),
         action,
         "/etc/latex-renderer/chatgpt",
@@ -714,7 +720,7 @@ async function main() {
       );
     const release = await installedRelease();
     if (!release) throw new Error("Complete Renderer setup first.");
-    run(await controlled(localNode), [
+    run(await serviceNode(), [
       await controlled(join(release, "apps/public-mcp-agent/dist/setup.js")),
       "--connect",
       origin,
@@ -864,7 +870,7 @@ async function main() {
   } finally {
     prompt.close();
   }
-  const node = await controlled(localNode);
+  const node = await serviceNode();
   const scripts = join(release, "deploy/scripts");
   const env = {
     ...environment,

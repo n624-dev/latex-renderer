@@ -15,6 +15,7 @@ import json
 import os
 import pwd
 import re
+import socket
 import stat
 import subprocess
 import time
@@ -197,10 +198,9 @@ def managed_runtime(*, confirmed=False, app=APP, selections=None):
         return path + "/bin/node", path + "/corepack", version
 
 
-def boot_node(*, refresh=False):
+def boot_node(pins, *, refresh=False):
     """Resolve the confirmed generation or setup's independent Node launcher."""
     root = APP + "/host-runtime"
-    alias = LOCAL_BIN + "/node"
     with open_sealed(APP, stat.S_ISDIR) as (_, fd):
         installed = has_entry(fd, "host-runtime")
     if installed:
@@ -209,21 +209,12 @@ def boot_node(*, refresh=False):
                 # Verify active when it exists, then refresh from the confirmed runtime.
                 if has_entry(fd, "active"):
                     managed_runtime(app=APP)
-                return managed_runtime(confirmed=True, app=APP)[0]
-    elif refresh:
+                node = managed_runtime(confirmed=True, app=APP)[0]
+                pins.pin(node)
+                return node, None
+    if refresh and (not installed or os.path.realpath(LOCAL_BIN + "/node") != root + "/bin/node"):
         return None
-
-    with open_sealed(LOCAL_BIN, stat.S_ISDIR) as (_, fd):
-        info = os.stat("node", dir_fd=fd, follow_symlinks=False)
-        links = {}
-        if stat.S_ISLNK(info.st_mode):
-            links[alias] = lambda target: os.path.realpath(os.path.join(LOCAL_BIN, target), strict=True)
-        with open_sealed(alias, links=links, executable=True) as (node, opened):
-            if identity(os.stat(alias)) != identity(os.fstat(opened)):
-                raise ValueError("Node launcher changed during validation")
-            if node.startswith(root + "/"):
-                return managed_runtime(confirmed=True, app=APP)[0]
-            return None if refresh else node
+    return active_node(pins, confirmed=True)
 
 
 def initial_corepack_version(root):
@@ -1275,6 +1266,10 @@ def snapshot_option(trees, *, action=None, policy_path=None, guarded_node=None, 
     yield ["--import=data:text/javascript;base64," + base64.b64encode(source.encode()).decode()]
 
 
+class GenerationBusy(Exception):
+    """A collector holds the generation. Retrying needs no host repair."""
+
+
 @contextmanager
 def generation_lock(path):
     """Pin one canonical generation independently of host mutation."""
@@ -1311,7 +1306,7 @@ def generation_lock(path):
                     break
                 except BlockingIOError:
                     if time.monotonic() >= deadline:
-                        raise ValueError("Timed out waiting for generation lock")
+                        raise GenerationBusy(f"Timed out waiting for generation lock on {path}. Retry the operation.")
                     time.sleep(0.05)
             with open_sealed(path, stat.S_ISDIR) as (_, current):
                 if identity(os.fstat(current)) != identity(os.fstat(generation)):
@@ -1347,6 +1342,37 @@ class GenerationPins(ExitStack):
         for root in generations(paths):
             if root not in self.locks:
                 self.locks[root] = self.enter_context(generation_lock(root))
+
+
+# A separate root process in the controller unit holds only the locks and
+# a pidfd for the original ExecStart process. It must survive group SIGTERM
+# during graceful stop. Neither an inherited pipe nor a recycled PID can
+# extend or shorten the lifetime. The controller itself still execs in place.
+CONTROLLER_HOLDER = """
+import os, select, signal
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+poll = select.poll()
+poll.register(0, select.POLLIN)
+os.write(1, b"1")
+os.close(1)
+poll.poll()
+"""
+
+
+def retain_controller(pins):
+    pidfd = os.pidfd_open(os.getpid())
+    try:
+        holder = subprocess.Popen(
+            ["/usr/bin/python3", "-I", "-B", "-S", "-c", CONTROLLER_HOLDER],
+            stdin=pidfd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            pass_fds=tuple(pins.locks.values()), cwd="/", env=clean_environment(),
+        )
+        with holder.stdout:
+            if holder.stdout.read(1) != b"1":
+                raise ValueError("Controller generation holder failed to start")
+    finally:
+        os.close(pidfd)
+    pins.close()
 
 
 def prepare_exec(environment, preserve_fds):
@@ -1414,10 +1440,11 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                 if pins is None:
                     pins = stack.enter_context(GenerationPins())
                 pins.pin(*roots)
-                locks = list(pins.locks.values())
-                for fd in locks:
-                    os.set_inheritable(fd, True)
-                environment["LATEX_RENDERER_GENERATION_FDS"] = ",".join(map(str, locks))
+                if not controller:
+                    locks = list(pins.locks.values())
+                    for fd in locks:
+                        os.set_inheritable(fd, True)
+                    environment["LATEX_RENDERER_GENERATION_FDS"] = ",".join(map(str, locks))
                 for path, fd, kind in identities:
                     with open_sealed(path, kind) as (_, checked):
                         if identity(os.fstat(fd)) != identity(os.fstat(checked)):
@@ -1438,17 +1465,24 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                     strings = argv + [f"{key}={value}" for key, value in environment.items()]
                     if sum(len(os.fsencode(value)) + 9 for value in strings) > os.sysconf("SC_ARG_MAX") - 16384:
                         raise ValueError("Recovery manifest exceeds the host launch size limit")
-                if controller and os.geteuid() == 0:
-                    # systemd ! leaves credentials to this guard. Only the guard
-                    # opens root-private locks. Node always starts unprivileged.
-                    uid = pwd.getpwnam("latex-renderer-update").pw_uid
-                    gid = grp.getgrnam("latex-renderer").gr_gid
-                    if not uid or not gid:
-                        raise ValueError("Expected an unprivileged controller")
-                    os.setgroups([])
-                    os.setgid(gid)
-                    os.setuid(uid)
+                if controller:
+                    retain_controller(pins)
+                    drop_controller_credentials()
                 os.execve(node_fd, argv, environment)
+
+
+def drop_controller_credentials():
+    if os.geteuid() != 0:
+        raise ValueError("Expected the privileged controller guard")
+    # systemd ! leaves credentials to this guard. Only the guard
+    # opens root-private locks. Node always starts unprivileged.
+    uid = pwd.getpwnam("latex-renderer-update").pw_uid
+    gid = grp.getgrnam("latex-renderer").gr_gid
+    if not uid or not gid:
+        raise ValueError("Expected an unprivileged controller")
+    os.setgroups([])
+    os.setgid(gid)
+    os.setuid(uid)
 
 
 def registered_tools(pins, record, local_bin):
@@ -1596,8 +1630,73 @@ def deployment_driver(pins, driver, root, args):
             raise SystemExit(result.returncode)
 
 
+BUILD_UNIT = re.compile(r"lr-build-[a-f0-9]{22}")
+BUILD_UNSET = (
+    "--property=UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT "
+    "LD_BIND_NOW LD_BIND_NOT LD_DYNAMIC_WEAK LD_HWCAP_MASK LD_ORIGIN_PATH LD_PROFILE LD_SHOW_AUXV "
+    "LD_TRACE_LOADED_OBJECTS LD_USE_LOAD_BIAS GLIBC_TUNABLES GCONV_PATH MALLOC_CHECK_ MALLOC_PERTURB_ "
+    "MALLOC_TRACE MALLOC_ARENA_MAX MALLOC_ARENA_TEST MALLOC_MMAP_MAX_ MALLOC_MMAP_THRESHOLD_ "
+    "MALLOC_TOP_PAD_ MALLOC_TRIM_THRESHOLD_ BASH_ENV ENV PYTHONHOME PYTHONPATH PYTHONSTARTUP "
+    "PYTHONUSERBASE PYTHONINSPECT PYTHONWARNINGS PYTHONBREAKPOINT PYTHONPLATLIBDIR PYTHONPYCACHEPREFIX "
+    "NODE_OPTIONS NODE_PATH"
+)
+
+
+def build_state(unit):
+    result = subprocess.run([
+        "/usr/bin/systemctl", "list-units", "--all", "--no-legend", "--no-pager", "--plain", unit + ".service",
+    ], cwd="/", env=clean_environment(), capture_output=True, text=True, timeout=10, check=True)
+    if not result.stdout.strip():
+        return "collected"
+    fields = result.stdout.split()
+    if len(fields) < 3 or fields[0] != unit + ".service":
+        raise ValueError("Unexpected build unit status")
+    return fields[2]
+
+
+def retain_build(pins, unit, roots):
+    """Run in a separate root unit. Never give the DynamicUser the locks."""
+    if not BUILD_UNIT.fullmatch(unit) or not roots or roots != generations(roots):
+        raise ValueError("Invalid build generation request")
+    pins.pin(*roots)
+    # The worker is blocked on stdin. systemd-run returns to the launcher
+    # only after READY, so the old and new shared locks always overlap.
+    while build_state(unit) != "active":
+        time.sleep(0.1)
+    address = os.environ["NOTIFY_SOCKET"]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
+        notify.sendto(b"READY=1", "\0" + address[1:] if address.startswith("@") else address)
+    while True:
+        time.sleep(2)
+        try:
+            if build_state(unit) in ("inactive", "failed", "collected"):
+                return
+        except (OSError, ValueError, subprocess.SubprocessError):
+            # A lost manager connection is not proof of termination.
+            continue
+
+
+def run_build(pins, unit, command, worker_args):
+    if not pins.locks:
+        return subprocess.run([*command, *worker_args], cwd="/", env=clean_environment()).returncode
+    gate = ["/bin/sh", "-ec", 'read -r ready && [ "$ready" = ready ] || exit 75; exec "$@"', "build"]
+    with subprocess.Popen([*command, *gate, *worker_args], stdin=subprocess.PIPE,
+                          cwd="/", env=clean_environment()) as worker:
+        with worker.stdin:
+            holder = subprocess.run([
+                "/usr/bin/systemd-run", "--quiet", "--collect", "--service-type=notify",
+                "--unit=lr-pins-" + unit.removeprefix("lr-build-"), "--property=TimeoutStartSec=30s",
+                BUILD_UNSET, "/usr/bin/python3", "-I", "-B", "-S", LIBEXEC + "/privileged-runtime.py",
+                "build-pins", unit, *sorted(pins.locks),
+            ], cwd="/", env=clean_environment())
+            if holder.returncode:
+                return holder.returncode
+            worker.stdin.write(b"ready\n")
+        return worker.wait()
+
+
 def isolated_build(pins, unit, directory, version, digest, credentials):
-    if (not re.fullmatch(r"lr-build-[a-f0-9]{22}", unit)
+    if (not BUILD_UNIT.fullmatch(unit)
             or not re.fullmatch(re.escape(APP) + r"/update-staging/(?:n624-initial|initial|bootstrap|privileged)-[A-Za-z0-9]{6}/build-input", directory)
             or not re.fullmatch(VERSION + r"(?:-rc\.[1-9][0-9]*)?", version)
             or not re.fullmatch("[a-f0-9]{64}", digest)):
@@ -1613,17 +1712,17 @@ def isolated_build(pins, unit, directory, version, digest, credentials):
         raise ValueError("Invalid isolated build inputs")
     with deployment_tools(pins) as (node, corepack, _):
         tree.revalidate()
-        result = subprocess.run([
+        status = run_build(pins, unit, [
             "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--service-type=exec",
-            "--unit=" + unit, "--property=DynamicUser=yes", "--property=StateDirectory=" + unit,
+            BUILD_UNSET, "--unit=" + unit, "--property=DynamicUser=yes", "--property=StateDirectory=" + unit,
             "--property=StateDirectoryMode=0700", "--property=ExecPaths=/var/lib/private/" + unit,
             "--property=ProtectSystem=strict", "--property=ProtectHome=yes", "--property=PrivateTmp=yes",
             "--property=PrivateDevices=yes", "--property=NoNewPrivileges=yes",
             "--property=KillMode=control-group", "--property=RuntimeMaxSec=90min",
-            "--setenv=LATEX_RENDERER_COREPACK=" + corepack, *credentials, node, worker, archive, version, digest,
-        ], cwd="/", env=clean_environment())
-        if result.returncode:
-            raise SystemExit(result.returncode)
+            "--setenv=LATEX_RENDERER_COREPACK=" + corepack, *credentials,
+        ], [node, worker, archive, version, digest])
+        if status:
+            raise SystemExit(status)
 
 
 def run_deployment(user, build, source, args):
@@ -1791,15 +1890,16 @@ def launch_recovery(args, pins):
             os.stat(APP, follow_symlinks=False)
         except FileNotFoundError:
             return
-    node = boot_node(refresh=refresh)
-    if node is None:
+    selection = boot_node(pins, refresh=refresh)
+    if selection is None:
         return
-    pins.pin(node)
+    node, digest = selection
     policy = APP + "/updater/host-mutation-v1"
     action = None if refresh else args[1]
     trees = () if refresh else (check_code_tree(policy),)
     if action == "provision":
-        return _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=trees, pins=pins, recovery=True)
+        return _run_node(node, "host-mutation-boot.mjs", (action,), cwd=policy, trees=trees, pins=pins,
+                         expected_sha256=digest, recovery=True)
 
     selected = APP + "/current"
     queued = os.environ.get("LATEX_RENDERER_RECOVERY_RELEASE")
@@ -1818,14 +1918,14 @@ def launch_recovery(args, pins):
             if old:
                 trees += (host_modules("slot-entry"),)
             return _run_node(node, "deploy/scripts/refresh-host-runtime.mjs", args[1:], cwd=release, pins=pins,
-                             trees=(*trees, application), recovery=True, legacy_release=legacy_release,
+                             trees=(*trees, application), expected_sha256=digest, recovery=True, legacy_release=legacy_release,
                              action="legacy-refresh" if old else None, policy_path=slot_policy())
         trees += (application,)
         # Compact activation's transport check imports the installed slots module.
         if release + "/deploy/scripts/updater-socket-v1.mjs" in application.digests:
             trees += (check_code_tree(APP + "/updater/bootstrap-v1", BOOTSTRAP_V1),)
         _run_node(node, "host-mutation-boot.mjs", (action, release), cwd=policy, pins=pins,
-                  trees=trees, recovery=True, legacy_release=legacy_release)
+                  trees=trees, expected_sha256=digest, recovery=True, legacy_release=legacy_release)
 
 
 def slot_policy():
@@ -1840,7 +1940,9 @@ def active_node(pins, *, confirmed=False):
         pins.pin(node)
         return node, None
     alias, _, links, digest = registered_tools(pins, LIBEXEC + "/latex-renderer-runtime.json", LOCAL_BIN)
-    with open_sealed(alias, links=links, executable=True) as (node, _):
+    with open_sealed(alias, links=links, executable=True) as (node, fd):
+        if sha256(fd) != digest:
+            raise ValueError("Node.js does not match the registered package")
         return node, digest
 
 
@@ -1940,10 +2042,20 @@ def dispatch(args, pins):
     match args:
         case ["deployment-driver", driver, root, *arguments]:
             deployment_driver(pins, driver, root, arguments)
+        case ["build-pins", unit, *roots]:
+            retain_build(pins, unit, roots)
         case ["isolated-build", unit, directory, version, digest, *credentials]:
             isolated_build(pins, unit, directory, version, digest, credentials)
         case ["deployment-run", user, build, source, *command] if command:
             run_deployment(user, build, source, command)
+        case ["setup-node"]:
+            with deployment_tools(pins) as (node, _, fd):
+                version = subprocess.check_output(
+                    [f"/proc/self/fd/{fd}", "--version"], pass_fds=(fd,), cwd="/", env=clean_environment(),
+                ).decode().strip()
+                if not re.fullmatch("v" + NODE_VERSION, version):
+                    raise ValueError("The service Node.js is incompatible")
+                print(node)
         case ["corepack-check"]:
             check_managed_corepack(pins)
         case ["runtime-refresh"] | ["runtime-refresh", "--recover"]:
@@ -1978,8 +2090,15 @@ def dispatch(args, pins):
             raise ValueError("Expected a supported host runtime operation and arguments")
 
 
-if __name__ == "__main__":
+def cli(args):
     try:
-        main(sys.argv[1:])
+        main(args)
+    except GenerationBusy as error:
+        print(error, file=sys.stderr)
+        sys.exit(os.EX_TEMPFAIL)
     except (OSError, ValueError) as error:
         sys.exit(f"{error}. {REPAIR}")
+
+
+if __name__ == "__main__":
+    cli(sys.argv[1:])

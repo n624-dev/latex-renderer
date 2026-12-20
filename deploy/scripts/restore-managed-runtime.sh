@@ -21,12 +21,14 @@ bootstrap=
 # Only the verified sh -c invocation sets $0 to the preload. Its manifest
 # arrives on stdin. Never accept a Node option from the restore arguments.
 node=/usr/local/bin/node
+node_option=--env-file-if-exists="$renderer_env"
 if [ "${1-}" = --deployment-node ]; then
   printf '%s\n' "$2" | grep -Eq '^/proc/[1-9][0-9]*/fd/[0-9]+$' || exit 64
   node=$2
+  node_option=
+  unset NODE_OPTIONS NODE_PATH
   shift 2
 fi
-node_option=--env-file-if-exists="$renderer_env"
 case "$0" in
   '--import=data:text/javascript;base64,'*'#recovery') node_option=$0
     node=${1-}
@@ -114,7 +116,7 @@ restore_runtime() {
   IMAGE_MANAGER_STATE_ROOT="$state_root" IMAGE_MANAGER_STATE_FILE="$state_file" \
     IMAGE_MANAGER_REPO_ROOT="$repo_root" RENDERER_ENV_FILE="$renderer_env" \
     RENDERER_ENVIRONMENT_ROOT="$environment_root" RENDERER_WORKER_USER="$worker_user" \
-    TMPDIR="$tmp_root" "$node" "$node_option" \
+    TMPDIR="$tmp_root" "$node" ${node_option:+"$node_option"} \
     "$repo_root/deploy/scripts/image-manager.mjs" "$@"
 }
 
