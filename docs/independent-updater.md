@@ -95,15 +95,20 @@ sets the working directory to the slot. The checked Node process imports the
 controller or helper directly. The recovery CLI and its GC timer use the same
 slot checks. GC waits for a slot supporting generation locks. A socket-capable
 controller keeps the inherited listener. A classic controller binds its own
-listener. The root pre-start step creates the private generation locks.
-The service guard hands the shared locks to two small root processes in
-the controller unit before dropping to the controller account and executing
-Node. The controller receives no lock descriptors. Each holder watches the
-other and the original service PID through pidfds. Both ignore group
-`SIGTERM` during graceful shutdown and release the locks when Node exits.
-If either holder exits first, the survivor kills the controller through its
-pidfd and retains the locks until exit. The unit's normal restart policy
-then applies. Boot recovery uses the confirmed runtime even during a trial.
+listener. The privileged pre-start command deposits the generation locks
+in systemd's file descriptor store. The main guard checks the returned
+descriptors against its selections and closes its copies before dropping
+credentials. The controller inherits only the activation sockets.
+
+Two root monitors in the unit watch the original controller and one another
+through pidfds. They ignore group `SIGTERM` during graceful shutdown. A
+surviving monitor kills the controller if its peer dies. Systemd then applies
+`Restart=on-failure`. If both monitors die together, even during startup,
+the controller can continue. PID 1 retains the locks until service shutdown.
+A subsequent start replaces the previous invocation's stored descriptors
+while holding the new locks. An absent store or a selection mismatch stops
+startup before controller code runs. Boot recovery uses the confirmed runtime
+even during a trial.
 
 With the guarded entry, the published v1.7.2, v1.7.4 and v1.7.5 through v1.7.8
 controllers can start and answer the authenticated `/v1/state` health check
@@ -396,8 +401,8 @@ that data restoration is unnecessary. Keep its protection if restoration is
 needed. See [update recovery points](update-recovery.md#failure-inspection-and-recovery).
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo n624-latex server recovery status
+sudo n624-latex server recovery acknowledge POINT_ID
 ```
 
 For a configured MCPB signer, set `MCPB_SIGNING_CERT_FILE` and
@@ -493,21 +498,47 @@ stop the operation.
    and check the reported version. Repeat verification and registration
    when changing either package.
 
-The guard keeps the generation locked while the deployment account prepares
-Corepack and runs pnpm. For an isolated build, a separate root
-`lr-pins-*` unit acquires the locks before signaling readiness. The
-`lr-build-*` worker runs as a systemd dynamic user with `After=` and
-`BindsTo=` on that holder. The holder waits for worker shutdown even if
-the launcher exits. If the holder fails, systemd kills the worker group.
+The guard checks the Node alias and digest, then runs `--version` on the
+verified descriptor. Its result must match the exact registered version.
+Resolution and version errors identify the registration file.
 
-The guard replaces itself with the checked Node executable using
-`os.execve`. Each systemd command checks its own selection, including
-privileged pre-start and post-start commands. Socket activation preserves
-the PID, `LISTEN_*` values and the original descriptor range beginning at 3.
-`LATEX_RENDERER_GENERATION_FDS` lists only the generation locks carried into
-the service. The service keeps these open for imports and omits them from
-children. Other guard-opened descriptors close on exec. Explicit mutation
-descriptors retain their existing handoff rules.
+### Generation lock lifetime
+
+For every selected release, Updater slot and managed runtime the guard
+takes a shared `flock` under `/opt/latex-renderer/generation-locks` and
+rechecks identity. Collectors need an exclusive lock on that same file.
+Linux retains the shared lock until the last reference to its open file
+description closes. A waiting parent can die at any time, so each execution
+path keeps a reference for the lifetime of the code that can use it.
+
+- Privileged Node commands inherit the descriptors listed in
+  `LATEX_RENDERER_GENERATION_FDS`. Recovery passes them explicitly to
+  nested root commands. Deployment and setup guards exec the shell in
+  place with the verified Node inode on descriptor 3 and pins on 4 through
+  7 as needed. Root descendants use `/proc/self/fd/3` even if the shell
+  exits. Account switches close these descriptors. Mutation descriptors
+  8 and 9 keep their separate handoff rules.
+- For the controller, isolated build and deployment package commands,
+  the privileged pre-start stores the shared descriptions with PID 1
+  using `FDSTORE=1`. A barrier orders delivery before pre-start exits.
+  The isolated guard checks the descriptors returned to the service and
+  closes them before application or package code runs. The service's
+  mount namespace hides the manager notification socket. The controller
+  still execs Node in place with its original PID, activation descriptors
+  starting at 3 and corresponding `LISTEN_*` values. These units require
+  systemd's descriptor store and the matching guard and unit definitions.
+- The `lr-build-*` DynamicUser worker retains its existing `After=` and
+  `BindsTo=` relationship to `lr-pins-*`. Losing that holder triggers a
+  group kill. The worker unit's own store excludes collection throughout
+  the delay between holder death and worker termination. Deployment
+  package commands keep the `runuser` handoff. Their filtered environment
+  travels over a private pipe to avoid exposing credentials in unit metadata.
+- The transient Runtime recovery service starts isolated Python and
+  independently pins the queued release and confirmed runtime. It compares
+  the executable identity and rebuilt manifest with the boot selection
+  before descriptor execution. A missing generation or changed snapshot
+  fails the job. The restore shell uses the checked descriptor on both
+  managed and independently registered hosts.
 
 The controller, helper, installer, activation gate and privileged backup
 commands accept only the defined host operations and argument lists.
@@ -515,13 +546,25 @@ Nested Node verification uses the checked executable and module snapshot.
 The helper starts isolated builds with the selected runtime and uses
 absolute system commands for service management, files and archives.
 
-The installed launcher dispatches recovery status and acknowledgement to
-`/usr/local/libexec/privileged-runtime.py` before inspecting the application
-selection. Install the guard from verified host tools. If it is missing,
-recovery exits with an installation diagnostic. Privileged setup uses the
-guard for the server entry, wizard and Image Manager. Each operation pins
-the release and runtime and uses the checked Node executable for the probe
-and execution. Deployment restoration reads allowlisted renderer settings
+The signed APT launcher can provision an empty host with its bundled tools.
+For an installed host it enters the guard before importing release modules.
+When config apply publishes the first release, the package passes the reviewed
+request over stdin to a guarded continuation with both trees snapshotted.
+Interactive compact setup checks transport through `updater-check`.
+
+Both launchers dispatch recovery before consulting `current`. Acknowledgement
+requires `rp-`, 13 decimal digits, a hyphen and 12 lowercase hexadecimal digits.
+
+| Exit | Meaning |
+| --- | --- |
+| 64 | Invalid recovery verb, argument count or point ID. Correct the request. |
+| 69 | Required host guard unavailable. Install the verified guard at `/usr/local/libexec/privileged-runtime.py`. |
+| 75 | Temporary generation contention. Retry after collection completes. |
+| 1 | Validation or execution failure. Check the diagnostic before retrying. |
+
+The server entry preserves child exit codes, including temporary failures.
+Privileged setup pins the release and runtime for the server entry, wizard
+and Image Manager. Deployment restoration reads allowlisted renderer settings
 after Node starts. For v1.7.4 through v1.7.8 rollback, the driver adapts
 the two known restore scripts in memory by hash to keep their original
 arguments and use the same settings loader and pinned Node.
@@ -532,8 +575,7 @@ the host launch limit. Publication reserves 64 KiB of the 1 MiB manifest
 budget for installed modules. Hosts with smaller argument limits also reserve
 128 KiB for arguments and the service environment. For v1.7.5 through v1.7.8
 the guard supplies private probe directories for the released GitHub CLI
-interface. On independent Node installations it adapts the verified restore
-script in memory to accept the checked executable on descriptor 3.
+interface. It adapts the verified restore script in memory to accept the checked executable on descriptor 3.
 Runtime refresh leaves independently installed Node launchers unchanged.
 
 The guard accepts earlier recovery commands only from v1.7.2 and v1.7.4.

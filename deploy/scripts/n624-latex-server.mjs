@@ -29,7 +29,7 @@ import {
   rendererOutputStatus,
   tmpfsOutputWarning,
 } from "./renderer-output-settings.mjs";
-import { runServerConfigCommand } from "./server-config-cli.mjs";
+import { applyPreparedInitial, runServerConfigCommand } from "./server-config-cli.mjs";
 import {
   assertFreshInstallationBinding,
   freshInstallationBinding,
@@ -129,6 +129,9 @@ async function installedRelease() {
   if (selected.startsWith(root + "/releases/")) return selected;
   const link = await optional(current);
   if (!link) return undefined;
+  // A concurrent first setup may have published current after package dispatch.
+  if (selected === bootstrapRoot)
+    throw new Error("The installed release changed. Retry through the guarded server launcher.");
   if (!link.isSymbolicLink() || link.uid !== 0)
     throw new Error("Invalid current release link");
   const path = await realpath(current);
@@ -500,11 +503,7 @@ async function finishSetup(release, quiet = false) {
       "deploy/scripts/install-n624-latex.sh",
     );
     if (await optional(launcherInstaller)) {
-      run(
-        "/bin/sh",
-        [await controlled(launcherInstaller)],
-        quiet ? { stdio: "ignore" } : {},
-      );
+      await setupCommand(["setup", "install-launcher", release], quiet ? { stdio: "ignore" } : {});
     }
     await rm(preparationJournal, {
       force: true,
@@ -540,7 +539,19 @@ const configContext = {
       preparation: (await readState(preparationJournal)) ?? null,
     };
   },
+  // Provisioning can publish current during a config apply. Continue in a
+  // new guarded process so the original package process never imports it.
+  async applyPublished(release, request) {
+    const output = await setupCommand(["setup", "apply-published", release], {
+      input: JSON.stringify(request),
+      stdio: ["pipe", "pipe", "ignore"],
+      encoding: "utf8",
+    });
+    return JSON.parse(output);
+  },
   async installed(release) {
+    if (release !== scriptRoot.replace(/\/$/, "") && release !== process.env.LATEX_RENDERER_PREPARED_RELEASE)
+      throw new Error("Expected a guarded application release");
     return import(
       pathToFileURL(
         await controlled(
@@ -637,6 +648,14 @@ const configContext = {
 
 async function main() {
   const args = process.argv.slice(2);
+  const published = process.env.LATEX_RENDERER_PREPARED_RELEASE;
+  if (published && args.length === 0 && configContext.authorized) {
+    const api = await configContext.installed(published);
+    const request = JSON.parse(await text(process.stdin));
+    const result = await applyPreparedInitial(configContext, api, published, request);
+    process.stdout.write(JSON.stringify(result));
+    return;
+  }
   const usage =
     "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server config --help | server auth --help | server recovery status | server recovery acknowledge POINT_ID";
   if (args.join(" ") === "setup --help") {
@@ -856,5 +875,7 @@ try {
   await main();
 } catch (error) {
   console.error(`n624-latex: ${error.message}`);
-  process.exitCode = 1;
+  process.exitCode = Number.isInteger(error.status) && error.status > 0 && error.status <= 255
+    ? error.status
+    : 1;
 }

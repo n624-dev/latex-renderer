@@ -20,7 +20,7 @@ key_id=
 service_account_id=
 
 run_smoke_admin() {
-  runuser -u "$smoke_user" -- env \
+  3<&- 4<&- 5<&- 6<&- 7<&- runuser -u "$smoke_user" -- env \
     LATEX_RENDERER_ADMIN_GID="$smoke_gid" \
     DATABASE_PATH="$database" API_KEY_PEPPER_ID=v1 API_KEY_PEPPER_FILE="$smoke_pepper" \
     "${LATEX_RENDERER_USER_NODE:-/usr/local/bin/node}" "$admin_cli" smoke-key "$@"
@@ -60,7 +60,7 @@ if [ -z "$public_origin" ]; then
 fi
 
 run_smoke_render() {
-  runuser -u "$smoke_user" -- env \
+  3<&- 4<&- 5<&- 6<&- 7<&- runuser -u "$smoke_user" -- env \
     -u LATEX_RENDER_API_KEY -u LATEX_RENDER_PROFILE \
     XDG_CONFIG_HOME="$temporary_root/config" \
     LATEX_RENDER_BASE_URL="$public_origin" \

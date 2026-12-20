@@ -114,10 +114,137 @@ with os.fdopen(reader) as output:
         else:
             raise AssertionError("Lost build lock with waiter")
     assert not select.select([worker], [], [], 0)[0]
-    subprocess.run(["/usr/bin/systemctl", "kill", "--signal=KILL", unit.replace("lr-build-", "lr-pins-") + ".service"],
-                   check=True)
-    assert select.select([worker], [], [], 5)[0], "Build survived holder death"
+    # Contend continuously, including the manager's BindsTo transition.
+    # pidfds become readable after the kernel closes a task's own fds.
+    import time
+    with runtime.generation_lock(str(generation)) as lock:
+        kill = subprocess.Popen(["/usr/bin/systemctl", "kill", "--signal=KILL",
+                                 unit.replace("lr-build-", "lr-pins-") + ".service"])
+        deadline = time.monotonic() + 10
+        while not select.select([worker], [], [], 0)[0]:
+            assert time.monotonic() < deadline, "Build survived holder death"
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            assert select.select([worker], [], [], 0)[0], "Unpinned live build during stop"
+        assert kill.wait(timeout=10) == 0
     os.close(worker)
 with runtime.generation_lock(str(generation)) as lock:
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+print("Verified continuous lock contention through build termination under systemd.")
+
+# Use the actual pre-start store and controller handoff with a long-running
+# stand-in for the application. Systemd must keep the lock by itself.
+probe = Path("/usr/local/lib/stage0-controller.py")
+probe.write_text(f"""
+import os, runpy, socket
+from pathlib import Path
+ns = runpy.run_path('{guard}')
+def child(pid):
+    return int(Path(f'/proc/{{pid}}/task/{{pid}}/children').read_text())
+with ns['GenerationPins']() as pins:
+    pins.pin('{generation}')
+    ns['retain_controller'](pins)
+    assert os.environ["LISTEN_PID"] == str(os.getpid())
+    assert os.environ["LISTEN_FDNAMES"] == "http" and os.environ["LISTEN_FDS"] == "1"
+    with socket.fromfd(3, socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.setblocking(False)
+        try:
+            listener.accept()[0].close()
+        except BlockingIOError:
+            pass
+    parent = child(os.getpid())
+    Path('/run/stage0-holders').write_text(f'{{os.getpid()}} {{parent}} {{child(parent)}}')
+    os.setgroups([])
+    os.setgid(65534)
+    os.setuid(65534)
+    os.execv('/usr/bin/sleep', ['sleep', '120'])
+""")
+service = "stage0-controller.service"
+Path("/run/systemd/system", service).write_text(
+    "[Service]\nNotifyAccess=exec\nFileDescriptorStoreMax=4\nInaccessiblePaths=-/run/systemd/notify\n"
+    f"ExecStartPre=+/usr/bin/python3 -I -B -S {guard} build-store {generation}\n"
+    f"ExecStart=!/usr/bin/python3 -I -B -S {probe}\nRestart=on-failure\nRestartSec=1\n")
+listener = "stage0-controller.socket"
+Path("/run/systemd/system", listener).write_text(
+    "[Socket]\nListenStream=/run/stage0.sock\nFileDescriptorName=http\n")
+
+
+def ctl(*args):
+    subprocess.run(["/usr/bin/systemctl", *args], check=True, timeout=30)
+
+ctl("daemon-reload")
+ctl("start", listener)
+
+
+def activate():
+    import socket
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.connect("/run/stage0.sock")
+
+
+def running(previous=None):
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        try:
+            pid, parent, peer = map(int, Path("/run/stage0-holders").read_text().split())
+            if pid != previous and Path(f"/proc/{pid}/comm").read_text().strip() == "sleep":
+                return pid, parent, peer
+        except (FileNotFoundError, ValueError):
+            pass
+        time.sleep(0.1)
+    raise AssertionError("Controller failed to start")
+
+activate()
+pid, parent, peer = running()
+os.kill(parent, signal.SIGKILL)
+pid, parent, peer = running(pid)
+for victim in (parent, peer):
+    os.kill(victim, signal.SIGSTOP)
+for victim in (parent, peer):
+    os.kill(victim, signal.SIGKILL)
+time.sleep(0.3)
+assert Path(f"/proc/{pid}/comm").read_text().strip() == "sleep"
+with runtime.generation_lock(str(generation)) as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        pass
+    else:
+        raise AssertionError("Simultaneous holder loss released a live controller generation")
+    ctl("stop", service)
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-print("Verified holder-first build termination under systemd.")
+activate()
+running(pid)
+ctl("stop", listener, service)
+print("Verified controller restart, simultaneous holder loss, socket reactivation and stop under systemd.")
+# The direct deployment path passes private settings through the pipe.
+with runtime.GenerationPins() as pins:
+    pins.pin(str(generation), str(release))
+    account_command = runtime.pinned_unit(pins, [
+        "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--same-dir",
+        "--service-type=exec", runtime.BUILD_UNSET, "--property=KillMode=control-group",
+    ], ["/usr/sbin/runuser", "-u", "latex-renderer", "--", "/usr/bin/python3", "-I", "-B", "-S", "-c", """
+import os
+assert os.getuid() and os.environ['DEPLOY_FIXTURE'].split() == ['passed', 'privately']
+for name in os.listdir('/proc/self/fd'):
+    try:
+        assert 'generation-locks' not in os.readlink('/proc/self/fd/' + name)
+    except FileNotFoundError:
+        pass
+print('deployment ready')
+"""])
+    assert 'passed privately' not in str(account_command)
+    result = subprocess.run(account_command, text=True, input=json.dumps(runtime.clean_environment() | {
+        'DEPLOY_FIXTURE': 'passed privately',
+    }), stdout=subprocess.PIPE, check=True)
+    assert result.stdout.strip() == "deployment ready"
+print("Verified the deployment account handoff under systemd.")

@@ -25,6 +25,9 @@ if [ "${1-}" = server ]; then
     shift
     case "${1-}:$#" in
       status:1|acknowledge:2)
+        if [ "$1" = acknowledge ]; then
+          [ "${#2}" -eq 29 ] && printf '%s\n' "$2" | LC_ALL=C /usr/bin/grep -Eq '^rp-[0-9]{13}-[a-f0-9]{12}$' || exit 64
+        fi
         require_guard
         exec /usr/bin/env -i PATH="$PATH" NODE_USE_SYSTEM_CA=1 \
           /usr/bin/python3 -I -B -S "$guard" recovery-point "$@"

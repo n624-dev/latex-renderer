@@ -23,7 +23,7 @@ bootstrap=
 node=/usr/local/bin/node
 node_option=--env-file-if-exists="$renderer_env"
 if [ "${1-}" = --deployment-node ]; then
-  printf '%s\n' "$2" | grep -Eq '^/proc/[1-9][0-9]*/fd/[0-9]+$' || exit 64
+  [ "${2-}" = /proc/self/fd/3 ] || exit 64
   node=$2
   node_option=
   unset NODE_OPTIONS NODE_PATH
@@ -31,19 +31,8 @@ if [ "${1-}" = --deployment-node ]; then
 fi
 case "$0" in
   '--import=data:text/javascript;base64,'*'#recovery') node_option=$0
-    node=${1-}
-    case "$node" in
-      # managed_runtime selects the root for both direct and confirmed -> .
-      /opt/latex-renderer/host-runtime/bin/node|/proc/self/fd/3) ;;
-      /opt/latex-renderer/host-runtime/node-*/bin/node)
-        generation=${node#/opt/latex-renderer/host-runtime/node-}
-        generation=${generation%/bin/node}
-        case "$generation" in *[!0-9a-z.-]*) exit 64 ;; esac
-        part='(0|[1-9][0-9]*)'
-        printf '%s\n' "$generation" | grep -Eq "^(24|26)[.]${part}[.]${part}-corepack-${part}[.]${part}[.]${part}$" || exit 64
-        ;;
-      *) exit 64 ;;
-    esac
+    [ "${1-}" = /proc/self/fd/3 ] || exit 64
+    node=$1
     shift
     unset NODE_OPTIONS
     ;;
@@ -73,7 +62,7 @@ prepare_root_directory() {
 prepare_root_directory "$tmp_root"
 
 rootless_docker() {
-  /usr/sbin/runuser -u "$worker_user" -- env \
+  3<&- 4<&- 5<&- 6<&- 7<&- /usr/sbin/runuser -u "$worker_user" -- env \
     HOME="$worker_home" \
     XDG_RUNTIME_DIR="$runtime_dir" \
     DOCKER_HOST="$docker_host" \

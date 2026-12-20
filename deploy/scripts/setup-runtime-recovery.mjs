@@ -74,7 +74,16 @@ export function runSetupRecoveryCommand(command, args, options) {
   // selected release and fixed verbs, including shell-launched restores.
   const release = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
   const scripts = release + "/deploy/scripts/";
-  if (command === "/usr/local/bin/node" ||
+  if (command === "/usr/bin/systemd-run" && args.includes("/usr/local/bin/node")) {
+    const index = args.indexOf("/usr/local/bin/node");
+    const [, entry, mode, action, image, ...extra] = args.slice(index);
+    validateRecoveryRequest(mode, action, image);
+    if (entry !== scripts + "setup-runtime-recovery.mjs" || extra.length)
+      throw new Error("Unsupported transient setup request");
+    args = [...args.slice(0, index), "/usr/bin/env", "-i", "PATH=/usr/bin:/usr/sbin:/bin:/sbin",
+      "/usr/bin/python3", "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py",
+      "setup", "runtime", release, ...args.slice(index + 2)];
+  } else if (command === "/usr/local/bin/node" ||
       (command === "/bin/sh" && args[0] === scripts + "restore-managed-runtime.sh")) {
     let request;
     if (command === "/bin/sh") request = ["restore", release, ...args.slice(1)];

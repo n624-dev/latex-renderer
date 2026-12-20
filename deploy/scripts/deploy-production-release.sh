@@ -504,7 +504,7 @@ chmod 0700 "$admin_local_root"
 install -o latex-renderer -g latex-renderer -m 0400 \
   /etc/latex-renderer/secrets/api-key-pepper \
   "$admin_local_root/api-key-pepper"
-runuser -u latex-renderer -- env \
+3<&- 4<&- 5<&- 6<&- 7<&- runuser -u latex-renderer -- env \
   DATABASE_PATH=/var/lib/latex-renderer/renderer.sqlite3 \
   RENDERER_ENV_FILE="$environment_file" \
   API_KEY_PEPPER_ID=v1 \
@@ -527,7 +527,7 @@ if [ "$runtime_mode" = compact ]; then
   sh "$source_root/deploy/scripts/configure-rootless-docker.sh" 8<&- 9<&-
 fi
 if [ "$runtime_restore" = gated ] || [ "$runtime_mode" = compact ] || [ "$parent_mutation_lock" = application-update ]; then
-  sh "$source_root/deploy/scripts/wait-rootless-docker.sh" 8<&- 9<&-
+  sh "$source_root/deploy/scripts/wait-rootless-docker.sh" 3<&- 4<&- 5<&- 6<&- 7<&- 8<&- 9<&-
 fi
 if [ "$runtime_restore" = gated ]; then
   # Every deployment path, including the Update Manager, queues migration of a
@@ -552,7 +552,8 @@ NODE
     a42c7a3289fbefbad9db9ef3e92cf887f345e97f2ab5a11eb1ab765106e5f4ae|a23991e06523902df5ba7ae7de35083e7e92b24ac8b1aa7a4205b488b8d8cfd1)
       # v1.7.4 and v1.7.5–v1.7.8 predate --deployment-node. Adapt only
       # these sealed scripts in memory. Keep their flag parsers intact.
-      restore_body=$(sed 's|/usr/local/bin/node|"$LATEX_RENDERER_DEPLOY_NODE"|g
+      restore_body=$(sed 's|runuser -u |runuser 3<\&- 4<\&- 5<\&- 6<\&- 7<\&- -u |g
+        s|/usr/local/bin/node|"$LATEX_RENDERER_DEPLOY_NODE"|g
         s|--env-file-if-exists="$renderer_env"|"$restore_option"|g' "$restore_script")
       LATEX_RENDERER_RESTORE_LOCK_HELD=1 \
         restore_option="--import=data:text/javascript,await(await%20import('file://$tools_root/deploy/scripts/environment.mjs')).loadRestoreSettings()" \
@@ -664,7 +665,7 @@ install -o "$sync_user" -g "$sync_group" -m 0600 \
   "$mcpb_verify_root/latex-renderer-local.mcpb"
 install -o "$sync_user" -g "$sync_group" -m 0600 \
   "$local_mcpb_manifest_path" "$mcpb_verify_root/mcpb.json"
-runuser -u "$sync_user" -- "$LATEX_RENDERER_USER_NODE" \
+3<&- 4<&- 5<&- 6<&- 7<&- runuser -u "$sync_user" -- "$LATEX_RENDERER_USER_NODE" \
   "$source_root/client/verify-mcpb.mjs" \
   "$mcpb_verify_root/latex-renderer-local.mcpb" \
   "$mcpb_verify_root/mcpb.json" 8<&- 9<&-

@@ -64,7 +64,6 @@
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
     ["execFile", "\"/usr/bin/systemctl\"", "snapshotQuery"],
     ["execFileSync", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"updater-check\", ]"],
-    ["execFileSync", "\"/usr/local/bin/node\"", "args"],
     ["execFileSync", "\"/usr/bin/journalctl\"", "args"]
   ],
   "deploy/scripts/image-manager.mjs": [

@@ -85,7 +85,9 @@ describe("deployment prerequisite failure boundary", () => {
         symlinkSync("/usr/bin/dirname", join(bin, "dirname"));
         const driver = readFileSync("deploy/scripts/" + script, "utf8");
         expect(driver).toContain("export PATH=/usr/bin:/usr/sbin:/bin:/sbin");
-        expect(driver).not.toContain("/usr/local/bin/node");
+        // Only the two digest-pinned restore bodies contain the old alias.
+        const launches = driver.replace('s|/usr/local/bin/node|"$LATEX_RENDERER_DEPLOY_NODE"|g', "");
+        expect(launches).not.toContain("/usr/local/bin/node");
         const body = driver.split("# Guarded driver body\n")[1];
         if (!body) throw new Error("Missing guarded driver body");
         const preflight = spawnSync(

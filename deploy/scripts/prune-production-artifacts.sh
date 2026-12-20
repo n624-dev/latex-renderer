@@ -41,7 +41,7 @@ case "$configured_image" in
 esac
 
 rootless_docker() {
-  runuser -u "$worker_user" -- env \
+  3<&- 4<&- 5<&- 6<&- 7<&- runuser -u "$worker_user" -- env \
     HOME="$worker_home" \
     XDG_RUNTIME_DIR="$runtime_dir" \
     DOCKER_HOST="$rootless_socket" \
