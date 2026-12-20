@@ -511,6 +511,29 @@ for (const fn of [registerCiRuntime, provisionCiRuntime])
                         del self.host.owners[str(path)]
             shutil.rmtree(self.root / "host-runtime")
 
+    def test_guarded_setup_wizard_imports(self):
+        release = self.root / "release"
+        repo = SCRIPTS.parents[1]
+        for directory in ("deploy/scripts", "deploy/lan-https", "packages/server-setup-core/src",
+                          "packages/auth/src", "packages/shared/src", "packages/database/src"):
+            for source in (repo / directory).rglob("*"):
+                if source.suffix in (".mjs", ".ts", ".js", ".json") and source.is_file():
+                    self.write(release / source.relative_to(repo), source.read_text())
+        # Browser bundle is read as data, never imported by Node.
+        self.write(release / "packages/setup-web/dist/browser-assets/server-setup.js")
+        tree = runtime.check_code_tree(str(release), release=True)
+        environment = {}
+        with runtime.snapshot_option([tree], environment=environment) as preload:
+            # The CUI is a static dependency. The web frontend loads on demand.
+            result = subprocess.run([os.environ["FIXTURE_NODE"], *preload,
+                                     "--stack-trace-limit=0", "--input-type=module", "-e", """
+await import('./deploy/scripts/server-setup.mjs');
+await import('./deploy/scripts/server-setup-web.mjs');
+process.argv = ['node', 'server', 'setup', '--help'];
+await import('./deploy/scripts/n624-latex-server.mjs');
+"""], cwd=release, env=environment, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+
     def test_published_config_continuation_snapshots_both_trees(self):
         launch = self.capture_launch()
         node = self.updater()[0]

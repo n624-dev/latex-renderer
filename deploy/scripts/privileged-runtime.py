@@ -1236,7 +1236,8 @@ def module_manifest(trees):
             # Release archives and build artifacts are checked by revalidate,
             # but must neither consume Node heap nor be importable as code.
             if tree.release and not path.startswith(tree.root + "/renderer/") and not path.endswith((
-                ".mjs", ".cjs", ".js", ".json", "/packages/database/src/storage-file.ts", ".sh", "/deploy/scripts/renderer-project-quota.py",
+                ".mjs", ".cjs", ".js", ".json", "/packages/database/src/storage-file.ts", "/packages/shared/src/locale.ts",
+                ".sh", "/deploy/scripts/renderer-project-quota.py",
                 "/deploy/lan-https/bin/lan-https-linux-amd64", "/deploy/lan-https/bin/lan-https-linux-arm64",
             )):
                 continue
