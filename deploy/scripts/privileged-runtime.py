@@ -206,6 +206,9 @@ def managed_runtime(*, confirmed=False, app=APP, selections=None):
 def boot_node(pins, *, refresh=False):
     """Resolve the confirmed generation or setup's independent Node launcher."""
     root = APP + "/host-runtime"
+    tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
+    if tools and not refresh and tools in pins.locks and not os.path.lexists(root + "/confirmed"):
+        return tools + "/node", None
     with open_sealed(APP, stat.S_ISDIR) as (_, fd):
         installed = has_entry(fd, "host-runtime")
     if installed:
@@ -1345,7 +1348,9 @@ def generations(paths):
         if not path or not path.startswith(APP + "/"):
             continue
         parts = path[len(APP)+1:].split("/")
-        if parts[0] == "host-runtime":
+        if parts[0] == "legacy-tools" and len(parts) >= 2:
+            size = 2
+        elif parts[0] == "host-runtime":
             size = 2 if len(parts) > 1 and GENERATION.fullmatch(parts[1]) else 1
         elif parts[0] == "releases" and len(parts) >= 2:
             size = 2
@@ -2408,10 +2413,18 @@ def launch_updater(pins, action, arguments=()):
             settings["LATEX_RENDERER_COREPACK"] = package.entry
         trees.append(package.tree)
     else:
-        node, digest = active_node(pins, confirmed=action == "recover")
+        if action == "recover" and os.environ.get("LATEX_RENDERER_TOOL_GENERATION") in pins.locks:
+            node, digest = boot_node(pins)
+        else:
+            node, digest = active_node(pins, confirmed=action == "recover")
     trees.append(check_code_tree(bootstrap, BOOTSTRAP_V1))
     if action in ("controller", "helper", "points", "prepare", "resume", "check"):
         slot = selected_slot(pins)
+        if action == "helper" and (record := preflight_record()):
+            if record.get("phase") != "complete":
+                raise GenerationBusy("Update preflight paused. Retry sudo /usr/bin/n624-latex server update-preflight.")
+            if slot.root + "/deploy/scripts/updater-slot-entry.mjs" not in slot.digests:
+                raise ValueError("Upgrade the independent Updater before applying application updates")
         trees.extend([slot, host_modules("slot-entry", "transport")])
         settings["LATEX_RENDERER_UPDATER_SLOT"] = os.path.basename(slot.root)
         if action in ("controller", "helper", "points"):
@@ -2459,7 +2472,8 @@ def launch_installer(pins, source, rollback):
 def launch_backup(pins, action):
     with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
         pins.pin(release)
-        node, digest = active_node(pins)
+        tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
+        node, digest = (tools + "/node", None) if tools and tools in pins.locks else active_node(pins)
         tree = check_code_tree(release, release=True)
         settings = {key: os.environ[key] for key in ("BACKUP_DIRECTORY", "DATABASE_PATH", "CREDENTIALS_DIRECTORY")
                     if key in os.environ}
@@ -2555,6 +2569,116 @@ def launch_setup(pins, operation, expected, args):
                   trees=(tree,), settings=settings, pins=pins, setup=True)
 
 
+def mutation_permissions():
+    """Retain the published 0440 ABI with read access for the Updater only."""
+    import struct
+    path = "/run/latex-renderer-mutation/mutation.lock"
+    uid = pwd.getpwnam("latex-renderer-update").pw_uid
+    with open_sealed(path) as (_, fd):
+        info = os.fstat(fd)
+        if (not uid or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o440 or
+                info.st_gid != grp.getgrnam("latex-renderer").gr_gid or
+                not os.path.samestat(info, os.lstat("/run/latex-renderer/mutation.lock"))):
+            raise ValueError("Expected the prepared host mutation layout")
+        # Linux POSIX access ACL v2. Owner and named user read, group and
+        # other have no access. The read mask preserves predecessor mode checks.
+        entries = [(1, 4, -1), (2, 4, uid), (4, 0, -1), (16, 4, -1), (32, 0, -1)]
+        acl = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", tag, bits, user & 0xffffffff)
+                                            for tag, bits, user in entries)
+        os.setxattr(fd, "system.posix_acl_access", acl)
+        if os.getxattr(fd, "system.posix_acl_access") != acl:
+            raise ValueError("Expected Updater-only mutation access")
+
+
+def preflight_record():
+    try:
+        with open_sealed(APP + "/updater/host-mutation-v1/preflight.json") as (_, fd):
+            with os.fdopen(fd, "rb", closefd=False) as source:
+                record = json.load(source)
+    except FileNotFoundError:
+        return None
+    if record.get("policyVersion") != 1:
+        raise ValueError("A matching host policy version is required")
+    return record
+
+
+def check_tool_generation(root, pins, *, mounted=True):
+    if not re.fullmatch(re.escape(APP) + "/legacy-tools/[a-f0-9]{64}", root):
+        raise ValueError("Expected a verified host tool generation")
+    pins.pin(root)
+    tree = check_code_tree(root)
+    files = {path[len(root)+1:]: value for path, value in tree.digests.items()}
+    data = (json.dumps(files, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    if hashlib.sha256(data).hexdigest() != os.path.basename(root):
+        raise ValueError("Verify the selected tools before starting the service")
+    for name in ("node", "gh", "corepack"):
+        with open_sealed(root + "/" + name, executable=True):
+            pass
+    if mounted:
+        with open_sealed(LOCAL_BIN, stat.S_ISDIR) as (_, fd):
+            if (not os.path.samestat(os.fstat(fd), os.lstat(root)) or
+                    not os.fstatvfs(fd).f_flag & os.ST_RDONLY):
+                raise ValueError("Expected the private read-only tool directory")
+    tree.revalidate()
+
+
+def legacy_unit(pins, command):
+    tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
+    if not tools:
+        raise ValueError("Expected the installed legacy unit policy")
+    with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links()) as (release, _):
+        pins.pin(release)
+        tree, _ = check_recovery_release(release)
+        env = service_environment()
+        for key in (
+            "RENDERER_RUNTIME_MODE", "HTTP_IDLE_ENABLED", "WORKER_IDLE_ENABLED", "MANAGER_IDLE_TIMEOUT_SECONDS",
+            "ALLOW_ROOTFUL_DOCKER", "DATABASE_PATH", "IMAGE_CLEANUP_INTERVAL_HOURS", "IMAGE_CLEANUP_RETENTION_HOURS",
+            "IMAGE_BUILD_CACHE_MAX_GIB", "IMAGE_MANAGER_FETCH_TIMEOUT_MS", "IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS",
+            "IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS", "IMAGE_MANAGER_MAX_OPERATION_LOG_BYTES", "TEXLIVE_IMAGE_REPOSITORY",
+            "TEXLIVE_ARCHIVE_ROOT", "TEXLIVE_SNAPSHOT_LOOKBACK_DAYS", "TEXLIVE_CURL_CONNECT_TIMEOUT_SECONDS",
+            "TEXLIVE_CURL_MAX_TIME_SECONDS", "TEXLIVE_PROFILE_CURL_MAX_TIME_SECONDS", "RUNTIME_FORMAT_JOBS",
+            "NOTIFY_SOCKET", "CREDENTIALS_DIRECTORY", "IMAGE_MANAGER_TOKEN_FILE", "IMAGE_MANAGER_PORT",
+            "IMAGE_MANAGER_HOST", "IMAGE_MANAGER_URL", "TMPDIR", "HOME", "DOCKER_CONFIG", "IMAGE_REFRESH_MAX_WAIT_MS",
+            "IMAGE_OPERATION_MAX_AGE_MS",
+        ):
+            if key in os.environ:
+                env[key] = os.environ[key]
+        env["IMAGE_MANAGER_REPO_ROOT"] = release
+        node = tools + "/node"
+        if command == "start-image-manager" and env.get("IMAGE_MANAGER_HOST", "127.0.0.1") not in ("127.0.0.1", "::1"):
+            raise ValueError("Image Manager requires a loopback address")
+        if command in ("start-image-manager", "run-image-refresh", "watch-image-manager-operation", "idle-container-engine"):
+            script = command.removeprefix("start-") + ".mjs"
+            return _run_node(node, "deploy/scripts/" + script, cwd=release, settings=env, trees=(tree,), pins=pins)
+        if command not in ("wait-rootless-docker", "restore-managed-runtime", "wait-image-manager-http"):
+            raise ValueError("Expected a supported legacy unit command")
+        if command != "wait-image-manager-http" and env.get("RENDERER_RUNTIME_MODE") == "compact":
+            return
+        script = release + "/deploy/scripts/" + command + ".sh"
+        with open_sealed(script) as (_, fd), os.fdopen(fd, "rb", closefd=False) as source:
+            body = source.read()
+        if hashlib.sha256(body).hexdigest() != tree.digests[script]:
+            raise ValueError("Selected service script changed")
+        # The service receives its settings above before starting Node.
+        body = body.replace(b'--env-file-if-exists="$renderer_env"', b'')
+        # Keep the generation descriptors in the root shell during worker calls.
+        body = body.replace(b'runuser -u ', b'runuser 3<&- 4<&- 5<&- 6<&- 7<&- -u ')
+        flags = ["--cold", "--defer-rebuild"] if command == "restore-managed-runtime" else []
+        with open_sealed(node, executable=True) as (_, fd):
+            tree.revalidate()
+            exec_shell(pins, fd, release, ["-eu", "-c", body.decode(), script, *flags], env)
+
+
+def run_preflight():
+    if os.geteuid() != 0:
+        raise ValueError("Run update preflight as root")
+    path = SERVER + "/deploy/scripts/prepare-legacy-upgrade.py"
+    with open_sealed(path) as (_, fd), os.fdopen(fd, "rb", closefd=False) as source:
+        module = {"__name__": "preflight", "__file__": path}
+        exec(compile(source.read(), path, "exec"), module)
+    module["main"](sys.modules[__name__])
+
+
 def main(args):
     """Dispatch fixed host operations with their supported arguments."""
     with GenerationPins() as pins:
@@ -2562,7 +2686,20 @@ def main(args):
 
 
 def dispatch(args, pins):
+    tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
+    if tools and args and args[0] in ("legacy-unit", "backup", "host-boot", "updater-recover"):
+        check_tool_generation(tools, pins)
     match args:
+        case ["update-preflight"]:
+            run_preflight()
+        case ["legacy-unit", command]:
+            legacy_unit(pins, command)
+        case ["mutation-permissions"]:
+            mutation_permissions()
+        case ["recovery-allowed"]:
+            record = preflight_record()
+            if record and record.get("phase") != "complete":
+                sys.exit(1)
         case ["deployment-driver", driver, root, *arguments]:
             deployment_driver(pins, driver, root, arguments)
         case ["build-store", *roots] if roots and generations(roots) == roots:

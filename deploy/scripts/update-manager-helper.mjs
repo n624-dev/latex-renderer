@@ -53,7 +53,7 @@ import {
   prepareReleaseExtraction,
 } from "./release-extraction.mjs";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
-import { githubCliEnvironment, resolveGitHubCli } from "./github-cli.mjs";
+import { githubCliEnvironment, requireRollbackVerifier, resolveGitHubCli } from "./github-cli.mjs";
 import { buildFileDigest, buildTreeDigest } from "./release-build-digest.mjs";
 import {
   collectBuildWorkspaces,
@@ -1183,6 +1183,7 @@ async function rollback(request) {
   await assertRollbackPublication(target, releaseId);
   const proof = await assertTrustedBuild(target, releaseId);
   await verifyPublishedRelease(target, releaseId);
+  await requireRollbackVerifier(target, privilegedStagingRoot);
   const rootStage = await createRootStage("privileged-rollback-");
   try {
     const verified = join(rootStage, "verified");

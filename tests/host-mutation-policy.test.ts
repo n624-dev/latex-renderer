@@ -80,6 +80,7 @@ async function runFixture(action: string, ...args: string[]) {
       "unshare",
       [
         ...isolate,
+        ...(args[0] === "legacy-with-protected" ? ["--pid", "--fork", "--mount-proc"] : []),
         process.execPath,
         "tests/fixtures/host-mutation-upgrade.mjs",
         action,
@@ -221,4 +222,38 @@ it("installs the host tools before publishing units in both setup paths", async 
   before(initial, "/deploy/scripts/privileged-runtime.py", "of entries)");
   const prepare = await readFile("deploy/scripts/prepare-host.sh", "utf8");
   before(prepare, "/deploy/scripts/privileged-runtime.py", "/deploy/systemd/*.service");
+});
+
+it("requires matching protected and compatibility identities on transition retry", async () => {
+  const { chmod, mkdir, symlink } = await import("node:fs/promises");
+  const { acquireRootControllerMutationLock } = await import("../deploy/scripts/host-mutation-policy.mjs");
+  const { prepareRuntimeMutationLockForPath } = await import("../deploy/scripts/mutation-lock.mjs");
+  const root = await mkdtemp(join(tmpdir(), "root-retry-"));
+  const directory = join(root, "protected"), socketDirectory = join(root, "socket");
+  const paths = { directory, socketDirectory, rootUid: (process.getuid?.() ?? 0), gid: (process.getgid?.() ?? 0) };
+  try {
+    await prepareRuntimeMutationLockForPath(directory, paths);
+    await mkdir(socketDirectory);
+    await chmod(socketDirectory, 0o1770);
+    await symlink(join(directory, "mutation.lock"), join(socketDirectory, "mutation.lock"));
+    await expect(acquireRootControllerMutationLock(paths)).rejects.toThrow(/layout/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("pins the same checked tool view across legacy unit commands", async () => {
+  const { stageLegacyUnitPolicy } = await import("../deploy/scripts/host-mutation-policy.mjs");
+  const units = new Map<string, string>();
+  await stageLegacyUnitPolicy((path: string, body: string) => units.set(path, body));
+  const policy = (unit: string) => units.get("latex-renderer-" + unit + ".service.d/zz-host-policy.conf");
+  for (const name of ["image-refresh", "image-manager", "backup-verify", "backup-control@", "authentication-recovery"]) {
+    expect(policy(name)).toContain("BindReadOnlyPaths=@TOOLS@:/usr/local/bin");
+    expect(policy(name)).toContain("Environment=LATEX_RENDERER_TOOL_GENERATION=@TOOLS@");
+  }
+  expect(policy("updater-recovery")).toMatch(/ExecCondition=.+ -I -B -S .+ recovery-allowed/);
+  expect(policy("update-manager")).toContain("FileDescriptorStoreMax=4");
+  expect(policy("updater-activate")).toMatch(/ExecStopPost=.+ updater-recover\nExecStopPost=.+ updater-resume/);
+  expect(policy("image-manager")).toMatch(/ExecStartPre=.+ legacy-unit restore-managed-runtime/);
+  expect(policy("image-manager")).toMatch(/ExecStartPost=.+ legacy-unit wait-image-manager-http/);
 });

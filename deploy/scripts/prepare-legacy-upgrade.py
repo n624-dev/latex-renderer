@@ -1,0 +1,606 @@
+"""Durable installed-host preflight, loaded by the signed package guard."""
+from contextlib import ExitStack
+import fcntl
+import grp
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import pwd
+import shlex
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import tempfile
+import time
+
+APP = Path("/opt/latex-renderer")
+POLICY = APP / "updater/host-mutation-v1"
+RECORD = POLICY / "preflight.json"
+SOURCE = Path("/usr/lib/n624-latex/server/deploy/scripts")
+SYSTEM = Path("/etc/systemd/system")
+LIB = Path("/usr/local/libexec")
+MUTATION = Path("/run/latex-renderer-mutation/mutation.lock")
+COMPAT = Path("/run/latex-renderer/mutation.lock")
+HELPER = APP / "update-staging/update-helper.lock"
+SOCKET = "/run/latex-renderer/update-manager.sock"
+USER = "latex-renderer-update"
+RETRY = "Retry sudo /usr/bin/n624-latex server update-preflight."
+PREFIX = "latex-renderer-"
+MANAGER = PREFIX + "update-manager.service"
+LISTENER = PREFIX + "update-manager.socket"
+IMAGE = PREFIX + "image-manager.service"
+TRANSPORT = (LISTENER, MANAGER)
+RECOVERY = tuple(PREFIX + name + ".service" for name in (
+    "updater-recovery", "authentication-recovery", "host-runtime-recovery",
+))
+TRIGGERS = tuple(PREFIX + name for name in (
+    "update-refresh.timer", "update-recovery-gc.timer", "host-runtime-refresh.timer",
+    "host-runtime-refresh.path", "image-refresh.timer", "image-operation-watchdog.timer",
+    "engine-idle.timer", "backup.timer", "backup-control.socket", "image-manager.socket",
+))
+WORK = tuple(PREFIX + name + ".service" for name in (
+    "update-refresh", "updater-activate", "update-recovery-gc", "host-runtime-refresh",
+    "image-refresh", "image-operation-watchdog", "engine-idle", "backup", "backup-verify",
+    "authentication-recovery-finish",
+))
+DEPENDENTS = tuple(PREFIX + name + ".service" for name in ("internal-api", "remote-mcp"))
+UNITS = TRIGGERS + WORK + TRANSPORT + (IMAGE,) + DEPENDENTS
+# Publish the refresh and controller conditions first on the initial pass.
+FENCED = WORK + TRANSPORT + TRIGGERS + (IMAGE,) + DEPENDENTS + RECOVERY
+PHASES = ("started", "fenced", "quiesced", "installed", "notify", "complete")
+FENCE = b"[Unit]\nConditionPathExists=/run/latex-renderer-preflight-paused/allow-start\n"
+LIMIT = 1024 * 1024
+
+
+class Busy(Exception):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise Busy(message)
+
+
+def encode(value):
+    return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def sync(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic(path, data, mode):
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".preflight-", delete=False) as stage:
+        try:
+            stage.write(data)
+            stage.flush()
+            os.fchmod(stage.fileno(), mode)
+            os.fsync(stage.fileno())
+            os.replace(stage.name, path)
+            sync(path.parent)
+        finally:
+            Path(stage.name).unlink(missing_ok=True)
+
+
+# The controller owns both the operation journal and state. Keep all access to
+# those files under its service identity, including temporary file creation.
+STATE_PROGRAM = r"""
+import json, os, re, stat, sys, tempfile
+os.chdir('/var/lib/latex-renderer/update-manager')
+def read(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as f:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 1048576:
+            raise ValueError('Expected bounded controller state')
+        return json.loads(f.read(1048577))
+s = read('state.json')
+if s['version'] != 1 or s.get('lastError') is not None or s['policy']['channel'] != 'stable' or s['policy']['mode'] not in ('notify','automatic'):
+    sys.exit(75)
+op = s.get('lastOperationId')
+if op is not None:
+    if not re.fullmatch('updop_[A-Za-z0-9_-]+', op):
+        sys.exit(75)
+    try:
+        if read('operations/' + op + '.json')['status'] != 'succeeded':
+            sys.exit(75)
+    except FileNotFoundError:
+        pass
+if sys.argv[1] == 'notify':
+    s['policy']['mode'] = 'notify'
+    with tempfile.NamedTemporaryFile(dir='.', delete=False) as f:
+        f.write((json.dumps(s, indent=2)+'\n').encode())
+        f.flush()
+        os.fchmod(f.fileno(), 0o640)
+        os.fsync(f.fileno())
+    os.replace(f.name, 'state.json')
+    os.fsync(os.open('.', os.O_DIRECTORY))
+print(json.dumps(s['policy']))
+"""
+
+
+class Preflight:
+    def __init__(self, runtime):
+        self.rt = runtime
+        self.package = json.loads(self.read(SOURCE / "preflight.json"))
+        self.user = pwd.getpwnam(USER)
+        self.gid = grp.getgrnam("latex-renderer").gr_gid
+        require(self.user.pw_uid and self.user.pw_gid == self.gid and self.gid, "Check the Updater service account.")
+        self.record = None
+        version = POLICY / "policy-version"
+        if version.exists():
+            require(self.read(version) == b"1\n", "Use a compatible host policy package.")
+
+    def read(self, path):
+        with self.rt.open_sealed(str(path)) as (_, fd), os.fdopen(fd, "rb", closefd=False) as source:
+            return source.read()
+
+    def directory(self, path):
+        with self.rt.open_sealed(str(path.parent), stat.S_ISDIR):
+            path.mkdir(mode=0o755, exist_ok=True)
+            sync(path.parent)
+        with self.rt.open_sealed(str(path), stat.S_ISDIR):
+            pass
+
+    def run(self, *command, timeout=15, **options):
+        return subprocess.run(command, env=self.rt.clean_environment(), cwd="/", timeout=timeout,
+                              stdout=subprocess.PIPE, check=True, text=True, **options).stdout
+
+    def ctl(self, *args, timeout=20):
+        return self.run("/usr/bin/systemctl", *args, timeout=timeout)
+
+    def state(self, action="read"):
+        try:
+            return json.loads(self.run("/usr/bin/python3", "-I", "-B", "-S", "-c", STATE_PROGRAM, action,
+                                       user=self.user.pw_uid, group=self.gid, extra_groups=[], timeout=5))
+        except subprocess.CalledProcessError:
+            raise Busy("Resolve the controller state or unfinished operation first.") from None
+
+    def lock(self, stack, path):
+        _, fd = stack.enter_context(self.rt.open_sealed(str(path)))
+        info = os.fstat(fd)
+        require(info.st_nlink == 1, "Check the host lock layout.")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Busy("Host operation in progress.") from None
+        require(os.path.samestat(info, path.lstat()), "Host lock changed.")
+        return info
+
+    def admission(self, stack):
+        info = self.lock(stack, MUTATION)
+        parent, compat = MUTATION.parent.lstat(), COMPAT.parent.lstat()
+        require(all(stat.S_ISDIR(entry.st_mode) and entry.st_uid == 0 and entry.st_gid == self.gid
+                    and stat.S_IMODE(entry.st_mode) == mode for entry, mode in ((parent, 0o750), (compat, 0o1770)))
+                and stat.S_IMODE(info.st_mode) == 0o440 and info.st_gid == self.gid
+                and os.path.samestat(info, COMPAT.lstat()), "Restore the protected host mutation layout first.")
+        # An unused helper may have no lock yet. Check busy hosts before creation.
+        self.record = self.load()
+        self.idle()
+        if self.record is None or self.record["phase"] == "complete":
+            self.pending = self.snapshot()
+        with self.rt.open_sealed(str(HELPER.parent), stat.S_ISDIR):
+            try:
+                os.close(os.open(HELPER, os.O_CREAT | os.O_EXCL | os.O_RDONLY, 0o600))
+            except FileExistsError:
+                pass
+        helper = self.lock(stack, HELPER)
+        self.idle()
+        return {"device": helper.st_dev, "inode": helper.st_ino, "cgroup": "idle"}
+
+    def load(self):
+        try:
+            record = json.loads(self.read(RECORD))
+        except FileNotFoundError:
+            return None
+        require(record["policyVersion"] == 1 and record["phase"] in PHASES and
+                record["package"] == self.package["version"], "Use the matching signed preflight package.")
+        return record
+
+    def idle(self):
+        require(not os.path.lexists("/var/lib/latex-renderer-image-manager/activation-journal.json"),
+                "Complete Image Manager recovery first.")
+        require(not os.path.lexists("/var/lib/latex-renderer-update-recovery/operation.json"),
+                "Complete application recovery first.")
+        for name in ("installation", "authentication"):
+            require(not os.path.lexists(f"/etc/latex-renderer/{name}-transaction/journal.json"),
+                    "Complete setup and authentication recovery first.")
+        patterns = ("latex-renderer-update-manager-restart-*", "latex-renderer-backup-control@*.service",
+                    "lr-build-*", "latex-renderer-authentication-recovery-finish.service")
+        require(not self.ctl("list-units", "--no-legend", "--plain", "--state=activating,active,deactivating",
+                             *patterns).strip(), "Wait for the current host job to finish.")
+        require(not self.ctl("list-jobs", "--no-legend", "--no-pager", *patterns, *UNITS).strip(),
+                "Wait for queued host jobs to finish.")
+        # Released helpers use unnamed transient services. Check their cgroups
+        # even when only a descendant of the original process remains.
+        services = self.ctl("list-units", "--no-legend", "--plain",
+                            "--state=activating,active,deactivating", "run-*.service")
+        if services.strip():
+            names = [line.split()[0] for line in services.splitlines() if line.strip()]
+            command = self.ctl("show", "--property=ExecStart,ControlGroup", *names)
+            require(str(HELPER) not in command, "Wait for the Updater helper service to finish.")
+        for process in Path("/proc").glob("[0-9]*"):
+            try:
+                if process.stat().st_uid:
+                    continue
+                args = (process / "cmdline").read_bytes().split(b"\0")
+                if os.fsencode(HELPER) in args or b"updater-helper" in args:
+                    raise Busy("Wait for the Updater helper service to finish.")
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+
+    def selection(self):
+        self.rt.check_code_tree(str(APP / "updater/bootstrap-v1"), self.rt.BOOTSTRAP_V1)
+        program = """
+          import { UpdaterSlots } from '/opt/latex-renderer/updater/bootstrap-v1/updater-slots.mjs';
+          const slots = new UpdaterSlots('/opt/latex-renderer/updater', 0);
+          const state = await slots.state();
+          await slots.verify(state.current);
+          console.log(JSON.stringify(state));
+        """
+        state = json.loads(self.run("/usr/lib/n624-latex/runtime/bin/node", "--input-type=module", "-e", program))
+        require(state["candidate"] is None and state["pending"] is None,
+                "Finish independent Updater activation or recovery first.")
+        if self.record and self.record["phase"] != "complete":
+            require(state == self.record["slot"], "Restore the recorded Updater selection first.")
+        return state
+
+    def units(self, names=UNITS):
+        result = {}
+        retry = self.record and self.record["phase"] != "complete"
+        output = self.ctl("show", "--all", "--property=Id,ActiveState,LoadState,UnitFileState,MainPID", *names)
+        for block in output.strip().split("\n\n"):
+            fields = dict(line.split("=", 1) for line in block.splitlines())
+            name = fields["Id"]
+            require(fields["LoadState"] in ("loaded", "not-found") and
+                    (fields["ActiveState"] in ("active", "inactive") or
+                     (retry and fields["ActiveState"] == "failed")), f"Check {name} before retrying.")
+            result[name] = {"active": fields["ActiveState"] == "active", "enabled": fields.get("UnitFileState"),
+                            "loaded": fields["LoadState"] == "loaded", "pid": int(fields.get("MainPID", 0))}
+        require(set(result) == set(names), "Incomplete unit state.")
+        return result
+
+    def query(self, slot, pid, ready=False):
+        # Bound the entire response, including incremental reads.
+        def expired(*_):
+            raise TimeoutError("Controller state request timed out.")
+        previous = signal.signal(signal.SIGALRM, expired)
+        try:
+            signal.alarm(12)
+            return self.controller(slot, pid, ready)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+
+    def controller(self, slot, pid, ready):
+        token = self.read(Path("/etc/latex-renderer/secrets/update-manager-token")).decode().strip()
+        require(len(token) >= 32, "Check the Update Manager credential.")
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(10)
+            client.connect(SOCKET)
+            client.sendall(f"GET /v1/state HTTP/1.0\r\nAuthorization: Bearer {token}\r\n\r\n".encode())
+            response = http.client.HTTPResponse(client)
+            response.begin()
+            require(response.status == 200, "Controller state is unavailable.")
+            data = response.read(LIMIT + 1)
+            require(len(data) <= LIMIT, "Controller state exceeds the service limit.")
+            state = json.loads(data)
+        updater = state["updater"]
+        require(pid > 0 and state["activeOperationId"] is None and state["persistenceError"] is None
+                and state["lastError"] is None and updater["status"] == "ready" and not updater["pending"]
+                and updater["running"]["slotId"] == updater["selectedSlotId"] == slot
+                and (not ready or state["policy"]["mode"] == "notify"), "Wait for a ready, idle controller.")
+        process = Path("/proc") / str(pid)
+        require(process.stat().st_uid == self.user.pw_uid and
+                self.units([MANAGER])[MANAGER]["pid"] == pid, "Controller identity changed.")
+        if ready:
+            require(os.readlink(process / "cwd") == str(APP / "updater/slots" / slot),
+                    "Expected the selected controller process.")
+        return state["policy"]
+
+    def snapshot(self):
+        units = self.units()
+        require(units[MANAGER]["loaded"] and not any(units[name]["active"] for name in WORK),
+                "Wait for refresh, activation and maintenance to finish.")
+        slot = self.selection()
+        policy = self.state()
+        if units[MANAGER]["active"]:
+            require(policy == self.query(slot["current"], units[MANAGER]["pid"]), "Controller state changed.")
+        with self.rt.open_sealed(str(APP / "current"), stat.S_ISDIR, links=self.rt.release_links(str(APP))) as (root, _):
+            require(self.record or json.loads(self.read(Path(root) / ".latex-renderer-release.json"))["version"] == "1.7.4",
+                    "This preflight requires the installed v1.7.4 application.")
+            self.rt.check_recovery_release(root)
+        self.idle()
+        return {"policyVersion": 1, "package": self.package["version"], "units": units, "slot": slot,
+                "policy": policy, "release": root, "files": {}}
+
+    def save(self, phase=None):
+        record = self.record if phase is None else dict(self.record, phase=phase)
+        atomic(RECORD, encode(record), 0o600)
+        self.record = record
+
+    def fence(self, names, install):
+        for name in names:
+            path = SYSTEM / (name + ".d") / "90-update-preflight.conf"
+            if install:
+                self.directory(path.parent)
+                if os.path.lexists(path):
+                    require(self.read(path) == FENCE, "Check the preflight unit override.")
+                else:
+                    atomic(path, FENCE, 0o644)
+            elif path.exists():
+                require(self.read(path) == FENCE, "Check the preflight unit override.")
+                path.unlink()
+                sync(path.parent)
+        self.ctl("daemon-reload")
+
+    def stop(self, names):
+        loaded = [name for name in names if self.record["units"][name]["loaded"]]
+        if loaded:
+            self.ctl("stop", *loaded, timeout=45)
+
+    def drain(self):
+        self.stop(TRIGGERS + (LISTENER,))
+        self.stop(WORK + (MANAGER, IMAGE) + DEPENDENTS)
+        self.idle()
+        require(not any(unit["active"] for unit in self.units().values()), "Host services are still draining.")
+
+    def host_tools_current(self):
+        try:
+            with self.rt.GenerationPins() as pins:
+                tools = self.record["tools"]
+                self.rt.check_tool_generation(tools, pins, mounted=False)
+                alias, package, links, expected = self.rt.build_tools(pins)
+                with self.rt.open_sealed(alias, links=links, executable=True) as (_, fd):
+                    self.rt.check_node_digest(fd, expected)
+                    node = self.rt.sha256(fd)
+                if node != digest(self.read(Path(tools) / "node")):
+                    return False
+                if any(digest(self.read(Path(tools) / "package" / Path(path).relative_to(package.tree.root))) != value
+                       for path, value in package.tree.digests.items()):
+                    return False
+                gh = Path(self.rt.GH)
+                return (stat.S_IMODE(gh.lstat().st_mode) == 0o755 and
+                        digest(self.read(gh)) == self.record["files"][str(gh)] and
+                        all(self.read(path) == data for path, data in self.bindings(tools).items()))
+        except (FileNotFoundError, ValueError):
+            return False
+
+    def tools(self):
+        with self.rt.GenerationPins() as pins:
+            alias, package, links, expected = self.rt.build_tools(pins)
+            with self.rt.open_sealed(alias, links=links, executable=True) as (_, fd):
+                self.rt.check_node_digest(fd, expected)
+                self.rt.check_setup_node(fd, pins)
+                node = self.rt.sha256(fd)
+            files = {"node": node, "gh": digest(self.read(Path(self.rt.GH)))}
+            require(files["gh"] == self.package["verifier"][os.uname().machine],
+                    "Reinstall the regular GitHub CLI verifier from the signed package.")
+            for path, checksum in package.tree.digests.items():
+                files["package/" + str(Path(path).relative_to(package.tree.root))] = checksum
+            entry = "package/" + str(Path(package.entry).relative_to(package.tree.root))
+            argument = shlex.quote("/usr/local/bin/" + entry)
+            wrapper = f'#!/bin/sh\nexec /usr/local/bin/node {argument} "$@"\n'.encode()
+            files["corepack"] = digest(wrapper)
+            root = APP / "legacy-tools"
+            self.directory(root)
+            target = root / digest(encode(files))
+            if not target.exists():
+                with tempfile.TemporaryDirectory(dir=root) as temp:
+                    stage = Path(temp) / "tools"
+                    stage.mkdir()
+                    shutil.copytree(package.tree.root, stage / "package")
+                    with self.rt.open_sealed(alias, links=links, executable=True) as (_, fd):
+                        shutil.copyfile(f"/proc/self/fd/{fd}", stage / "node")
+                    shutil.copyfile(self.rt.GH, stage / "gh")
+                    atomic(stage / "corepack", wrapper, 0o755)
+                    for name, checksum in files.items():
+                        path = stage / name
+                        path.chmod(0o644 if name.startswith("package/") else 0o755)
+                        with self.rt.open_sealed(str(path)) as (_, fd):
+                            require(self.rt.sha256(fd) == checksum, "Host tools changed during publication.")
+                            os.fsync(fd)
+                    for directory, _, _ in os.walk(stage, topdown=False):
+                        os.chmod(directory, 0o755)
+                        sync(directory)
+                    stage.rename(target)
+                    sync(root)
+            self.rt.check_tool_generation(str(target), pins, mounted=False)
+            with self.rt.open_sealed(str(target / "node"), executable=True) as (_, fd):
+                self.run(f"/proc/self/fd/{fd}", str(target / entry), "--version", pass_fds=(fd,))
+            return str(target)
+
+    def installed(self):
+        # An installed or notify retry can use the durable publication. Check
+        # every journal entry, including modes, before skipping the installer.
+        if not self.record["files"] or not self.host_tools_current():
+            return False
+        try:
+            for name, expected in self.record["files"].items():
+                path = Path(name)
+                if (digest(self.read(path)) != expected or
+                        stat.S_IMODE(path.lstat().st_mode) != self.file_mode(path)):
+                    return False
+        except FileNotFoundError:
+            return False
+        self.rt.mutation_permissions()
+        self.ctl("daemon-reload")
+        return True
+
+    def file_mode(self, path):
+        executable = str(path) == self.rt.GH or path.suffix in (".py", ".sh") or path.name.endswith("-helper")
+        return 0o755 if executable else 0o644
+
+    def publish(self):
+        self.record["verifier"] = "installing"
+        self.save()
+        self.run("/usr/bin/python3", "-I", "-B", "-S", str(SOURCE / "install-github-cli.py"), timeout=180)
+        self.record["verifier"] = "verified"
+        tools = self.tools()
+        self.record["tools"] = tools
+        self.record["files"][self.rt.GH] = digest(self.read(Path(tools) / "gh"))
+        self.rt.mutation_permissions()
+        self.directory(APP / "generation-locks")
+        self.directory(LIB)
+        inputs = {
+            LIB / "privileged-runtime.py": "privileged-runtime.py",
+            LIB / "install-github-cli.py": "install-github-cli.py",
+            LIB / "latex-renderer-update-helper": "update-manager-helper-launcher.sh",
+            POLICY / "host-mutation-boot.mjs": "host-mutation-boot.mjs",
+            POLICY / "mutation-lock.mjs": "mutation-lock.mjs",
+            APP / "updater/bootstrap-v1/mutation-lock.mjs": "mutation-lock.mjs",
+        }
+        for name in ("activation", "transport", "slot-entry"):
+            inputs[LIB / f"latex-renderer-updater-{name}.mjs"] = f"updater-{name}.mjs"
+        files = {path: self.read(SOURCE / name) for path, name in inputs.items()}
+        files[POLICY / "host-mutation-boot.sh"] = (
+            b'#!/bin/sh\nexec /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py host-boot "$@"\n')
+        files.update({SYSTEM / name: content.replace("@TOOLS@", tools).encode()
+                      for name, content in self.package["units"].items()})
+        files[POLICY / "policy-version"] = b"1\n"
+        files[POLICY / "host-tools-v1-ready"] = b"1\n"
+        if self.record.get("previousTools"):
+            # A tool refresh cannot replace a later guard or Updater installation.
+            files = self.bindings(tools)
+        for path, data in files.items():
+            self.directory(path.parent)
+            mode = self.file_mode(path)
+            self.record["files"][str(path)] = digest(data)
+            self.save()
+            if not path.exists() or self.read(path) != data or stat.S_IMODE(path.lstat().st_mode) != mode:
+                atomic(path, data, mode)
+        for path, expected in self.record["files"].items():
+            require(digest(self.read(Path(path))) == expected, "Verify installed host policy files.")
+        self.ctl("daemon-reload")
+
+    def bindings(self, tools):
+        return {SYSTEM / name: content.replace("@TOOLS@", tools).encode()
+                for name, content in self.package["units"].items() if "@TOOLS@" in content}
+
+    def restore_policy(self):
+        previous = self.record.get("previousTools")
+        if previous:
+            for path, data in self.bindings(previous).items():
+                atomic(path, data, 0o644)
+            self.ctl("daemon-reload")
+
+    def ready(self):
+        original = self.record["units"]
+        self.selection()
+        self.fence(TRANSPORT + RECOVERY, False)
+        self.selection()
+        self.ctl("start", LISTENER if original[LISTENER]["active"] else MANAGER, timeout=45)
+        if original[LISTENER]["active"]:
+            self.ctl("start", MANAGER, timeout=45)
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                pid = self.units([MANAGER])[MANAGER]["pid"]
+                self.query(self.record["slot"]["current"], pid, True)
+                break
+            except (ConnectionError, FileNotFoundError):
+                if time.monotonic() >= deadline:
+                    raise Busy("Controller readiness timed out.") from None
+                time.sleep(0.25)
+        self.selection()
+        if not original[MANAGER]["active"]:
+            self.stop((MANAGER,))
+
+    def restore(self):
+        original = self.record["units"]
+        self.fence((IMAGE,) + DEPENDENTS + (PREFIX + "image-manager.socket",), False)
+        current = self.units()
+        for name in UNITS:
+            enabled = original[name]["enabled"]
+            if enabled in ("enabled", "disabled") and current[name]["enabled"] != enabled:
+                self.ctl("enable" if enabled == "enabled" else "disable", name)
+        # A running socket-activated Image Manager needs its listener first.
+        listener = PREFIX + "image-manager.socket"
+        for group in ((listener,), (IMAGE,), DEPENDENTS):
+            active = [name for name in group if original[name]["active"]]
+            if active:
+                self.ctl("start", *active, timeout=90)
+        remaining = tuple(name for name in TRIGGERS if name != listener)
+        self.fence(remaining + WORK, False)
+        active = [name for name in remaining if original[name]["active"]]
+        if active:
+            self.ctl("start", *active, timeout=30)
+        restored = self.units(TRIGGERS + TRANSPORT)
+        for name in TRIGGERS + TRANSPORT:
+            require(restored[name]["enabled"] == original[name]["enabled"] and
+                    restored[name]["active"] == original[name]["active"],
+                    f"Check the restored state of {name}.")
+
+    def execute(self):
+        with ExitStack() as stack:
+            helper = self.admission(stack)
+            if self.record is None or self.record["phase"] == "complete":
+                if self.record and self.record.get("tools"):
+                    if self.host_tools_current():
+                        return
+                    self.pending["previousTools"] = self.record["tools"]
+                    atomic(POLICY / "last-verified.json", encode(self.record), 0o600)
+                self.record = self.pending
+                self.record["helper"] = helper
+                self.save("started")
+            else:
+                print("Update preflight paused at", self.record["phase"], RETRY, flush=True)
+            phase = PHASES.index(self.record["phase"])
+            self.fence(FENCED, True)
+            if phase == 0:
+                self.save("fenced")
+            try:
+                # Replay the physical barriers even after reboot or a partial restore.
+                # Check again after reload before stopping a controller that
+                # may have been active during the first fence publication.
+                current = self.units()
+                require(not any(current[name]["active"] for name in WORK), "Wait for host maintenance to finish.")
+                if current[MANAGER]["active"]:
+                    self.query(self.record["slot"]["current"], current[MANAGER]["pid"])
+                self.drain()
+                with self.rt.open_sealed(str(APP / "current"), stat.S_ISDIR, links=self.rt.release_links(str(APP))) as (root, _):
+                    require(root == self.record["release"], "Restore the recorded application release first.")
+                if phase < 2:
+                    self.save("quiesced")
+                self.selection()
+                if phase < 3 or not self.installed():
+                    self.publish()
+                if phase < 3:
+                    self.save("installed")
+                self.state("notify")
+                self.save("notify")
+                self.ready()
+                self.restore()
+                self.save("complete")
+            except Exception:
+                try:
+                    self.fence(FENCED, True)
+                finally:
+                    try:
+                        if self.record["phase"] == "notify":
+                            self.stop(TRIGGERS + TRANSPORT + (IMAGE,) + DEPENDENTS)
+                    finally:
+                        self.restore_policy()
+                raise
+
+
+def main(runtime):
+    try:
+        Preflight(runtime).execute()
+    except (Busy, TimeoutError, subprocess.TimeoutExpired, runtime.GenerationBusy) as error:
+        raise runtime.GenerationBusy(f"Update preflight paused. {error} {RETRY}") from None
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, http.client.HTTPException) as error:
+        raise ValueError(f"Update preflight paused. {error} {RETRY}") from None
+    print("Update preflight complete. Keep updates in Check and notify only until cutover.")

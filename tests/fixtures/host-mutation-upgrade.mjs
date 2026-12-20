@@ -131,6 +131,7 @@ esac
         .replaceAll("/etc/tmpfiles.d", join(root, "tmpfiles.d"))
         .replaceAll("/etc/latex-renderer", join(root, "etc"))
         .replaceAll("/usr/bin/systemctl", "/usr/bin/true")
+        .replace('execFileSync("/usr/bin/python3", [', 'execFileSync("/usr/bin/true", [')
         .replaceAll("/usr/bin/getent", getent)
         .replaceAll("/run/latex-renderer-mutation", paths.directory)
         .replaceAll("/run/latex-renderer", paths.socketDirectory);
@@ -310,6 +311,13 @@ if (action === "standalone") {
     }
   }
   if (layout === "legacy-with-protected") {
+    const reader = await open(protectedPath, "r");
+    try {
+      assert.equal(await run("reader"), 0);
+      assert(sameInode(await reader.stat({ bigint: true }), await lstat(protectedPath, { bigint: true })));
+    } finally {
+      await reader.close();
+    }
     const held = await acquireMutationLockOnHandle(await open(protectedPath, "r"));
     try {
       assert.equal(await run(), 75);
@@ -341,6 +349,10 @@ if (action === "standalone") {
       await held.release();
     }
   } else assert.equal(await run(), 0);
+  const { acquireRootControllerMutationLock } = await import("../../deploy/scripts/host-mutation-policy.mjs");
+  const retry = await acquireRootControllerMutationLock(paths);
+  probe(legacyPath, 75);
+  await retry.release();
   probe(protectedPath, 0);
   probe(legacyPath, 0);
 } else if (action === "direct-install" || action === "managed-install") {
@@ -352,12 +364,19 @@ if (action === "standalone") {
     assert.equal(Boolean(legacy), layout.startsWith("legacy"));
     assert.equal(Boolean(protectedLock), !legacy || layout === "legacy-with-protected");
     if (protectedLock) probe(protectedPath, 75);
+    if (legacy) {
+      assert.equal((await lstat(paths.socketDirectory)).mode & 0o7777, 0o1770);
+      assert.equal((await lstat(legacyPath)).uid, 0);
+    }
     if (layout === "fresh") await assert.rejects(lstat(legacyPath), { code: "ENOENT" });
     else probe(legacyPath, 75);
     assert.equal(await runWithDirectMutationLocks("/usr/bin/false", [], paths), 75);
     holder = legacy ?? protectedLock;
   } else holder = await heldMutationIdentity("self", 3);
-  if (failure) process.exitCode = 78;
+  if (failure === "reader") {
+    const { installHostMutationPolicy } = await import(join(root, "candidate/deploy/scripts/host-mutation-policy.mjs"));
+    await assert.rejects(installHostMutationPolicy(join(root, "candidate"), { direct }), { code: "MUTATION_LOCK_BUSY" });
+  } else if (failure) process.exitCode = 78;
   else {
     const { installHostMutationPolicy } = await import(
       join(root, "candidate/deploy/scripts/host-mutation-policy.mjs")
@@ -372,6 +391,10 @@ if (action === "standalone") {
     }
     assert.equal(await readFile(marker, "utf8"), "1\n");
     await verifyHostMutationLayout(paths);
+    if (direct) {
+      const { acquireRootControllerMutationLock } = await import("../../deploy/scripts/host-mutation-policy.mjs");
+      await assert.rejects(acquireRootControllerMutationLock(paths), { code: "MUTATION_LOCK_BUSY" });
+    }
     assert(sameInode(await lstat(protectedPath, { bigint: true }), holder));
     probe(protectedPath, 75);
     probe(legacyPath, 75);

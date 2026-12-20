@@ -52,6 +52,7 @@
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
     ["execFileSync", "\"/usr/bin/getent\"", "[\"passwd\", updater]"],
     ["execFileSync", "\"/usr/sbin/useradd\"", "[ \"--system\", \"--gid\", \"latex-renderer\", \"--home-dir\", \"/var/lib/latex-renderer/update-manager\", \"--shell\", \"/usr/sbin/nologin\", updater, ]"],
+    ["execFileSync", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", join(hostToolDirectory, \"privileged-runtime.py\"), \"mutation-permissions\", ]"],
     ["execFileSync", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/install-github-cli.py\", ]"]
   ],
   "deploy/scripts/host-runtime-generation.mjs": [

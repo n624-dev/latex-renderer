@@ -1649,6 +1649,10 @@ console.log(value);
 
         launch.side_effect = check_snapshot
         runtime.main(["backup", "verify-latest"])
+        script = release / "deploy/scripts/backup-control.mjs"
+        script.write_text(script.read_text().replace("'/proc/self/exe', [import.meta.dirname + '/restore-test.mjs'",
+                                                   "'/usr/local/bin/node', ['deploy/scripts/restore-test.mjs'"))
+        runtime.main(["backup", "verify-latest"])
 
     def test_generation_lock_checks_selection_and_directory(self):
         base = self.root / "releases/first"
@@ -4409,6 +4413,258 @@ def exec_node(root, activation, peer, extra):
     tree = runtime.check_code_tree(root + "/releases/first")
     runtime._run_node(node, root + "/current/tool.mjs", ("fixture",),
                       cwd=root + "/current", links=runtime.release_links(root), preserve_fds=(99,), trees=(tree,))
+
+
+class Preflight(RuntimeFixture):
+    def setUp(self):
+        super().setUp()
+        pf = self.pf = load("prepare-legacy-upgrade")
+        self.policy = self.root / "updater/host-mutation-v1"
+        self.policy.mkdir(parents=True)
+        self.units = self.root / "units"
+        self.units.mkdir()
+        (self.root / "updater/bootstrap-v1").mkdir()
+        self.enterContext(patch.multiple(pf, POLICY=self.policy, RECORD=self.policy / "preflight.json",
+                                         APP=self.root, SYSTEM=self.units, LIB=self.root / "libexec"))
+        self.write("releases/legacy/.latex-renderer-release.json", '{"version":"1.7.4"}')
+        (self.root / "current").symlink_to("releases/legacy")
+        self.enterContext(patch.object(runtime, "check_recovery_release"))
+        self.enterContext(patch.object(runtime, "mutation_permissions"))
+        self.enterContext(patch.object(runtime, "GH", str(self.write("local/gh", "verified"))))
+        self.timer, self.inactive = pf.TRIGGERS[:2]
+        self.reset()
+        test = self
+
+        class Host(pf.Preflight):
+            def __init__(self):
+                self.rt = runtime
+                self.record = None
+                self.package = {"version": "fixture", "units": {"test.service.d/policy.conf": "@TOOLS@"}}
+
+            def selection(self):
+                if test.problem == "activation":
+                    raise pf.Busy("activation")
+                return {"current": "verified", "pending": None}
+
+            def idle(self):
+                pass
+
+            def admission(self, stack):
+                self.record = self.load()
+                if not self.record or self.record["phase"] == "complete":
+                    self.pending = self.snapshot()
+                return {"cgroup": "idle"}
+
+            def units(self, names=pf.UNITS):
+                return {name: dict(test.live[name]) for name in names}
+
+            def query(self, slot, pid, ready=False):
+                if test.problem == "pending":
+                    raise pf.Busy("controller")
+                if ready:
+                    test.hit("readiness")
+                    test.assertEqual(test.mode, "notify")
+                    if test.problem == "timeout":
+                        raise TimeoutError()
+                return self.state()
+
+            def state(self, action="read"):
+                if action == "notify":
+                    test.mode = "notify"
+                    test.hit("state")
+                return {"mode": test.mode, "channel": "stable"}
+
+            def tools(self):
+                return str(test.root / "local")
+
+            def run(self, *args, **options):
+                pass
+
+            def read(self, path):
+                if path.parent == pf.SOURCE:
+                    return (SCRIPTS / path.name).read_bytes()
+                return super().read(path)
+
+            def ctl(self, action, *names, **options):
+                if action in ("start", "stop"):
+                    for name in names:
+                        if action == "start":
+                            test.assertFalse((test.units / (name + ".d/90-update-preflight.conf")).exists())
+                        test.live[name]["active"] = action == "start"
+                        test.hit("partial-stop" if action == "stop" else "start-" + name)
+
+        self.host_class = Host
+        self.atomic = pf.atomic
+        self.enterContext(patch.object(pf, "atomic", self.publish))
+
+    def reset(self):
+        pf = self.pf
+        self.live = {name: {"active": name in (pf.MANAGER, self.timer), "loaded": True,
+                            "enabled": "enabled" if name == self.inactive else "disabled", "pid": 42}
+                     for name in pf.UNITS}
+        self.mode = "automatic"
+        self.crash = self.problem = None
+        pf.RECORD.unlink(missing_ok=True)
+
+    def hit(self, point):
+        if self.crash == point:
+            self.crash = None
+            raise SystemExit("interrupted")
+
+    def publish(self, path, data, mode):
+        self.atomic(path, data, mode)
+        if path == self.pf.RECORD:
+            self.hit(json.loads(data)["phase"])
+        if path.name == "90-update-preflight.conf":
+            self.hit("fence")
+        if path.name == "policy.conf":
+            self.hit("publish")
+
+    def test_crash_retry_restores_snapshot_at_every_boundary(self):
+        pf = self.pf
+        for point in (*pf.PHASES, "fence", "partial-stop", "publish", "state", "readiness",
+                      "start-" + pf.MANAGER, "start-" + self.timer):
+            with self.subTest(point=point):
+                self.reset()
+                self.crash = point
+                expected = self.host_class().units()
+                override = self.units / "test.service.d/policy.conf"
+                override.unlink(missing_ok=True)
+                with self.assertRaises(SystemExit):
+                    self.host_class().execute()
+                if point in ("publish", "installed"):
+                    override.write_text("incomplete")
+                with patch.object(self.host_class, "host_tools_current", return_value=True):
+                    self.host_class().execute()
+                record = json.loads(pf.RECORD.read_text())
+                self.assertEqual(record["phase"], "complete")
+                self.assertEqual(record["policy"]["mode"], "automatic")
+                self.assertEqual(record["units"], expected)
+                self.assertEqual(self.live, expected)
+                self.assertEqual(self.mode, "notify")
+                self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
+                self.assertEqual(override.read_text(), str(self.root / "local"))
+
+    def test_busy_hosts_preserve_live_configuration(self):
+        for problem in ("pending", "activation", "refresh"):
+            self.reset()
+            self.problem = problem
+            if problem == "refresh":
+                self.live[self.pf.WORK[0]]["active"] = True
+            expected = self.host_class().units()
+            with self.assertRaises(self.pf.Busy):
+                self.host_class().execute()
+            self.assertFalse(self.pf.RECORD.exists())
+            self.assertEqual(self.live, expected)
+            self.assertFalse(list(self.units.iterdir()))
+            self.assertEqual(self.mode, "automatic")
+        path = self.write("lock")
+        with path.open() as held, runtime.ExitStack() as stack:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            with self.assertRaises(self.pf.Busy):
+                self.host_class().lock(stack, path)
+
+    def test_retry_reuses_verified_publication(self):
+        self.crash = "installed"
+        Path(runtime.GH).chmod(0o755)
+        with self.assertRaises(SystemExit):
+            self.host_class().execute()
+        with patch.object(self.host_class, "host_tools_current", return_value=True), \
+                patch.object(self.host_class, "publish", side_effect=AssertionError("Already installed")):
+            self.host_class().execute()
+        self.assertEqual(json.loads(self.pf.RECORD.read_text())["phase"], "complete")
+
+    def test_activation_change_during_readiness_pauses_before_timer_restore(self):
+        pf = self.pf
+        expected = self.host_class().units()
+        host = self.host_class()
+        query = host.query
+
+        def changed(slot, pid, ready=False):
+            if ready:
+                self.problem = "activation"
+            return query(slot, pid, ready)
+
+        host.query = changed
+        with self.assertRaises(pf.Busy):
+            host.execute()
+        self.assertFalse(any(unit["active"] for unit in self.live.values()))
+        self.assertEqual(len(list(self.units.glob("*/90-update-preflight.conf"))), len(pf.FENCED))
+        self.problem = None
+        self.host_class().execute()
+        self.assertEqual(self.live, expected)
+
+    def test_timeout_keeps_fence_then_restores_socket(self):
+        pf = self.pf
+        self.live[pf.LISTENER]["active"] = True
+        self.live[pf.MANAGER]["active"] = False
+        expected = self.host_class().units()
+        self.problem = "timeout"
+        with self.assertRaises(TimeoutError):
+            self.host_class().execute()
+        self.assertEqual(len(list(self.units.glob("*/90-update-preflight.conf"))), len(pf.UNITS + pf.RECOVERY))
+        self.assertFalse(any(unit["active"] for unit in self.live.values()))
+        with self.assertRaises(SystemExit):
+            runtime.main(["recovery-allowed"])
+        self.problem = None
+        self.host_class().execute()
+        runtime.main(["recovery-allowed"])
+        self.assertEqual(self.live, expected)
+
+    def test_keeps_previous_binding_on_failed_tool_refresh(self):
+        pf = self.pf
+        self.host_class().execute()
+        record = json.loads(pf.RECORD.read_text())
+        previous = record["tools"]
+        self.problem = "timeout"
+        replacement = self.write("replacement/gh", "verified")
+        with patch.object(self.host_class, "host_tools_current", return_value=False), \
+                patch.object(self.host_class, "tools", return_value=str(replacement.parent)):
+            with self.assertRaises(TimeoutError):
+                self.host_class().execute()
+            self.assertEqual((self.units / "test.service.d/policy.conf").read_text(), previous)
+            self.assertEqual(json.loads((pf.POLICY / "last-verified.json").read_text()), record)
+            self.problem = None
+            self.host_class().execute()
+        self.assertEqual((self.units / "test.service.d/policy.conf").read_text(), str(replacement.parent))
+
+    def test_published_generation_uses_declared_corepack_and_regular_verifier(self):
+        pf = self.pf
+        node = self.write("node", "node", 0o755)
+        package = self.root / "corepack"
+        self.write(package / "package.json", json.dumps({
+            "name": "corepack", "version": "0.34.6", "bin": {"corepack": "dist/entry.cjs"},
+        }))
+        self.write(package / "dist/entry.cjs", "entry")
+        selected = runtime.select_corepack(str(package), "0.34.6")
+        host = self.host_class()
+        host.package["verifier"] = {os.uname().machine: pf.digest(b"verified")}
+        with patch.object(runtime, "build_tools", return_value=(str(node), selected, {}, None)), \
+                patch.object(runtime, "check_setup_node"):
+            target = Path(pf.Preflight.tools(host))
+            self.assertEqual((target / "node").read_bytes(), b"node")
+            self.assertIn("package/dist/entry.cjs", (target / "corepack").read_text())
+            self.assertEqual((target / "gh").read_bytes(), b"verified")
+            self.assertFalse((target / "gh").is_symlink())
+            self.write("local/gh", "different")
+            with self.assertRaises(pf.Busy):
+                pf.Preflight.tools(host)
+            self.assertEqual((target / "gh").read_bytes(), b"verified")
+
+    def test_tool_generation_stays_pinned_and_checks_contents(self):
+        files = {"node": "node", "gh": "gh", "corepack": "corepack"}
+        identity = self.pf.digest(self.pf.encode({key: self.pf.digest(value.encode()) for key, value in files.items()}))
+        root = self.root / "legacy-tools" / identity
+        for name, data in files.items():
+            self.write(root / name, data, 0o755)
+        with runtime.GenerationPins() as pins:
+            runtime.check_tool_generation(str(root), pins, mounted=False)
+            self.assertIn(str(root), pins.locks)
+            self.write("local/gh", "replacement")
+            self.assertEqual((root / "gh").read_text(), "gh")
+            (root / "gh").write_text("other")
+            with self.assertRaises(ValueError):
+                runtime.check_tool_generation(str(root), pins, mounted=False)
 
 
 class Isolation(FilesystemTest):

@@ -53,6 +53,25 @@ export function heldMutationIdentity(pid, fd) {
   });
 }
 
+// Called while the protected directory is private and both locks are held.
+// The only references that may remain are the driver's inherited descriptions.
+export async function requireDrainedMutationReaders(identity) {
+  for (const pid of await readdir("/proc")) {
+    if (!/^\d+$/.test(pid)) continue;
+    const directory = "/proc/" + pid + "/fd";
+    const descriptors = await processEntry(() => readdir(directory));
+    for (const fd of descriptors ?? []) {
+      const info = await processEntry(() => stat(join(directory, fd), bits));
+      if (!info || !sameInode(info, identity)) continue;
+      const held = await heldMutationIdentity(pid, fd);
+      if (!held || !sameInode(held, identity))
+        throw Object.assign(new Error("Wait for existing mutation readers to finish"), {
+          code: "MUTATION_LOCK_BUSY",
+        });
+    }
+  }
+}
+
 export async function openLegacyLock(directory, entry, rootUid) {
   await checkRuntimeParent(directory, rootUid);
   const socket = await lstat(directory, bits);

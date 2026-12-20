@@ -465,7 +465,7 @@ The release builder packages the two Python sources listed in
 bootstrap-v1 envelope. Worker ID preparation uses the application release copy.
 The host installer publishes the original Python files as root-owned executables
 in `/usr/local/libexec` before installing the service definitions. The APT copy
-stays under `/usr/lib/n624-latex` until explicit server setup. Published
+stays under `/usr/lib/n624-latex` until explicit setup or update preflight. Published
 Updater versions through v1.7.4 still require the shell installer in the release.
 
 Ordinary launches select the active runtime. Boot recovery and its children
@@ -631,24 +631,81 @@ systemd override has not yet loaded. The previous shell launcher can call the
 new boot module during installation. The module sends that call back through
 the already installed Python guard for release selection.
 
-The installed boot module rejects legacy installation journals when the
-setup host cannot pin the selected release. Even if the v1.7.4 restore
-launcher reaches Image Manager, the following operations remain unsupported
-and fail closed under the guard.
+### Installed v1.7.4 update preflight
 
-- Language discovery and inventory collection use Docker with `/bin/sh`
-  as the entrypoint. A cold restore that needs fresh inventory stops there.
-- Advisory verification runs `/usr/local/bin/gh` from a staging directory.
-- Runtime validation passes smoke scripts to `/bin/sh` by pathname.
+Install the matching `n624-latex` package from the signed APT repository.
+Allow maintenance time for the Update Manager, Image Manager and dependent
+services. Finish any setup, authentication, application recovery or independent
+Updater activation first. Check the Node.js and Corepack registration below
+for independently installed tools. Then run
 
-The guard denies these launches. It cannot complete a restore, confirmation
-or replacement that depends on them.
+```sh
+sudo /usr/bin/n624-latex server update-preflight
+```
 
-The guard cannot identify the generation of a finish queued by an earlier,
-unguarded process. It rejects a missing selection and leaves the journal for
-recovery. Stage 3 preflight on v1.7.4 must account for outstanding legacy
-jobs and units that still bypass the guard before switching releases. Existing
-checks for incompatible installation journals still apply.
+The command checks the selected slot, helper, queued jobs and saved policy.
+It queries an active controller over its authenticated local socket. A sleeping
+controller stays asleep during admission. A busy host returns 75. Wait for
+the operation to finish and retry. Resolve a reported recovery requirement
+before retrying. The command needs Linux access ACLs on `/run`. Root and
+`latex-renderer-update` can open the mutation lock through either name.
+Preflight takes the mutation lock, then the helper lock, then any generation
+pins. Status queries and idle Updater recovery require no admission lock.
+
+The durable record is
+`/opt/latex-renderer/updater/host-mutation-v1/preflight.json`. Its phases are
+`started`, `fenced`, `quiesced`, `installed`, `notify` and `complete`.
+An incomplete record means preflight is paused. After an interruption,
+timeout or reboot, rerun the same command with the matching package.
+Keep the record and the systemd drop-ins intact. Retry uses the original
+snapshot, checks the published files and repeats the readiness check.
+The controller state is written as the Updater account. The original
+transport and active timers return after readiness. A persistent timer
+may catch up in **Check and notify only** mode. An inactive timer stays
+inactive even if enabled. Preflight leaves the application and slot selected.
+Upgrade the independent Updater before the first application apply and keep
+automatic apply off until cutover.
+
+The versioned host policy includes the private read-only `/usr/local/bin`
+view for retained services. The unit names a specific checked directory under
+`/opt/latex-renderer/legacy-tools` for all its commands. After changing host
+tools, rerun preflight to verify and publish the replacement. Existing tool
+generations remain on disk. Failed refresh keeps the previous verified
+bindings and records the pause. Use trusted packages to repair the listed
+host requirement and retry. Rollback to v1.7.4 requires a supported, root-owned
+`/usr/local/bin/gh` regular executable. Check advisory refresh and backup
+verification after rollback and confirm the independent Updater and transport.
+
+Application and Updater rollback retain this policy. Installing, reinstalling,
+downgrading or removing the CLI package leaves the installed guard, policy
+and record in place. For permanent host retirement, first complete any
+pending recovery, take a verified backup, disable and stop the server units
+and remove their definitions and sudoers entry. Remove the corresponding
+host-policy overrides, helper and guard files listed in the record only after
+retiring all their consumers. Reload systemd and remove the retained tool
+generations and policy directory last. Do not use retirement for a retry.
+
+#### Retained recovery requirements
+
+Preflight waits for an idle host. It defers migration if a legacy installation
+journal remains or an earlier finish is queued or running. The older setup
+host cannot pin its installation journal to the selected release. A finish
+queued without a selected release cannot establish which generation to use.
+Complete both with their original setup or authentication recovery procedure.
+The installed finish entry still requires the recorded release. The startup
+fence covers existing units while their command overrides are installed.
+
+The v1.7.4 Image Manager service can use the checked verifier in its private
+view for advisory refresh. The normal service and its cold-start script run
+from the verified release. A separate, transient legacy setup recovery still
+requires the restricted command set. Its Docker inventory and language probes
+need shell entrypoints, its advisory call needs a staging working directory
+and a fixed verifier, and its smoke checks need scripts by pathname. That
+transient job has no service tool view or checked command contract for those
+forms. Restore, confirmation or replacement requiring any of them remains
+unavailable through that entry. Complete the original recovery before
+preflight. The retained backup entry maps the published restore-test command
+to the selected Node executable and carries the verified module snapshot.
 
 The host must preserve the recovery manifest socket on descriptor 3 and the
 selected Node executable on descriptor 4 through `runuser -u`. The systemd

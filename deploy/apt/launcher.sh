@@ -7,13 +7,21 @@ case "${0##*/}" in
     if [ "${1-}" = server ]; then
       shift
       case "${1-}" in
-        setup|chatgpt|config|auth|recovery) ;;
+        setup|chatgpt|config|auth|recovery|update-preflight) ;;
         *)
-          echo 'Usage: n624-latex server {setup|chatgpt|config|auth|recovery} ...' >&2
+          echo 'Usage: n624-latex server {setup|chatgpt|config|auth|recovery|update-preflight} ...' >&2
           exit 64
           ;;
       esac
       uid=$(/usr/bin/id -u)
+      if [ "$1" = update-preflight ]; then
+        [ "$#" -eq 1 ] || exit 64
+        [ "$uid" -eq 0 ] || exit 77
+        guard=$root/server/deploy/scripts/privileged-runtime.py
+        [ -f "$guard" ] && [ -f "$root/server/deploy/scripts/prepare-legacy-upgrade.py" ] || exit 69
+        exec /usr/bin/env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin \
+          /usr/bin/python3 -I -B -S "$guard" update-preflight
+      fi
       if [ "${1-}" = recovery ]; then
         shift
         case "${1-}:$#" in

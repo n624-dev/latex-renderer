@@ -42,6 +42,7 @@ import {
 import {
   findLegacyMutationHolder,
   heldMutationIdentity,
+  requireDrainedMutationReaders,
   verifyDirectMutationLocks,
 } from "./legacy-mutation-holder.mjs";
 import { UpdaterSlots, updaterEnvelope } from "./updater-slots.mjs";
@@ -156,6 +157,7 @@ Type=oneshot
 RemainAfterExit=yes
 ${unsetEnvironment}
 ExecStart=${guard} host-boot provision
+ExecStartPost=${guard} mutation-permissions
 `,
   );
   const overrides = new Map([
@@ -181,15 +183,75 @@ ExecStart=${guard} host-boot provision
   );
 }
 
-export async function acquireRootControllerMutationLock() {
-  const directory = await lstat(HOST_SOCKET_DIRECTORY, bits);
+// The package renders these alongside the normal boot overrides. Every command
+// of a legacy unit receives the same immutable directory from PID 1.
+export async function stageLegacyUnitPolicy(write) {
+  await stageHostMutationBoot(write);
+  const reset = (name, ...commands) =>
+    [name + "=", ...commands.map(command => name + "=" + command)].join("\n");
+  const start = command => reset("ExecStart", guard + " " + command);
+  const tools = [
+    "BindReadOnlyPaths=@TOOLS@:/usr/local/bin",
+    "Environment=LATEX_RENDERER_TOOL_GENERATION=@TOOLS@",
+  ];
+  const commands = {
+    "update-manager": [
+      "NotifyAccess=exec", "FileDescriptorStoreMax=4", "InaccessiblePaths=-/run/systemd/notify",
+      reset("ExecStartPre", "+" + guard + " updater-prepare"),
+      reset("ExecStart", "!" + guard + " updater-controller"),
+    ],
+    "updater-recovery": [
+      ...tools, "ExecCondition=" + guard + " recovery-allowed", start("updater-recover"),
+    ],
+    "updater-activate": [
+      start("updater-activation"),
+      reset("ExecStopPost", guard + " updater-recover", guard + " updater-resume"),
+    ],
+    "update-recovery-gc": [start("recovery-point gc")],
+    "backup-control@": [...tools, start("backup request")],
+    "backup-verify": [...tools, start("backup verify-latest")],
+    backup: [...tools, reset("ExecStartPost", "!" + guard + " backup --retention-only")],
+    "image-manager": [
+      ...tools,
+      reset("ExecStartPre", guard + " legacy-unit wait-rootless-docker", guard + " legacy-unit restore-managed-runtime"),
+      start("legacy-unit start-image-manager"),
+      reset("ExecStartPost", guard + " legacy-unit wait-image-manager-http"),
+    ],
+    "image-refresh": [...tools, start("legacy-unit run-image-refresh")],
+    "image-operation-watchdog": [...tools, start("legacy-unit watch-image-manager-operation")],
+    "engine-idle": [...tools, start("legacy-unit idle-container-engine")],
+    "authentication-recovery": tools,
+    "authentication-recovery-finish": tools,
+  };
+  for (const [name, directives] of Object.entries(commands))
+    await write(`latex-renderer-${name}.service.d/zz-host-policy.conf`,
+      ["[Service]", unsetEnvironment, "ReadWritePaths=/opt/latex-renderer/generation-locks", ...directives, ""].join("\n"));
+}
+
+export async function acquireRootControllerMutationLock({
+  socketDirectory = HOST_SOCKET_DIRECTORY, directory: protectedDirectory = HOST_MUTATION_DIRECTORY,
+  rootUid = 0, gid = applicationRuntimeGroup(),
+} = {}) {
+  const directory = await lstat(socketDirectory, bits);
+  if ((directory.mode & 0o7777n) === 0o1770n) {
+    const paths = { directory: protectedDirectory, socketDirectory, rootUid, gid };
+    await verifyHostMutationLayout(paths);
+    const lock = await acquireMutationLockOnHandle(await openHostMutationLockForPath(protectedDirectory, rootUid));
+    try {
+      await verifyHostMutationLayout(paths);
+      return lock;
+    } catch (error) {
+      await lock.release();
+      throw error;
+    }
+  }
   if (
     !directory.isDirectory() ||
     directory.uid !== 0n ||
     directory.mode & 0o022n
   )
     throw new Error("Root-controller mutation directory must be root managed");
-  const path = join(HOST_SOCKET_DIRECTORY, "mutation.lock");
+  const path = join(socketDirectory, "mutation.lock");
   const handle = await open(
     path,
     constants.O_RDONLY | constants.O_CREAT | noFollow,
@@ -261,19 +323,23 @@ export async function adoptLegacyMutationLock({
         if (parent.uid !== BigInt(rootUid) || parent.mode & 0o022n)
           throw new Error("Invalid protected mutation directory");
         await protectedDirectory.chown(rootUid, gid);
-        await protectedDirectory.chmod(0o750);
+        if (replaced) {
+          await protectedDirectory.chmod(0o700);
+          await requireDrainedMutationReaders(replaced);
+        }
+        await handle.chown(rootUid, gid);
+        await handle.chmod(0o440);
+        await bindLockEntry(
+          path,
+          join(directory, "mutation.lock"),
+          await handle.stat(bits),
+          bind,
+          replaced,
+        );
       } finally {
+        await protectedDirectory.chmod(0o750);
         await protectedDirectory.close();
       }
-      await handle.chown(rootUid, gid);
-      await handle.chmod(0o440);
-      await bindLockEntry(
-        path,
-        join(directory, "mutation.lock"),
-        await handle.stat(bits),
-        bind,
-        replaced,
-      );
       mounted = true;
     } finally {
       await handle.close();
@@ -307,6 +373,9 @@ export async function installHostMutationPolicy(
   await policyDirectory("/opt/latex-renderer/generation-locks");
   await chmod("/opt/latex-renderer/generation-locks", 0o755);
   return withHostMutationPolicyLock(async () => {
+    const version = join(policyRoot, "policy-version");
+    if (await optionalStat(version) && (await readFile(version, "utf8")) !== "1\n")
+      throw new Error("Use an Updater compatible with the installed host policy");
     const bootstrap = await installUpdaterBootstrap(
       release,
       slots,
@@ -328,11 +397,15 @@ export async function installHostMutationPolicy(
           updaterUid,
         });
         await verifyHostMutationLayout({ gid });
+        execFileSync("/usr/bin/python3", [
+          "-I", "-B", "-S", join(hostToolDirectory, "privileged-runtime.py"), "mutation-permissions",
+        ], { timeout: 10_000 });
         // Boot must be able to provision the protected lock before the frozen
         // accessor starts using it. Candidate health also needs the final marker.
         await slots.atomic(policyLayoutReady, policyReadyContents);
       },
     );
+    await slots.atomic(version, policyReadyContents);
     await slots.atomic(hostToolsReady, policyReadyContents);
     await slots.atomic(policyReady, policyReadyContents);
     return bootstrap;

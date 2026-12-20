@@ -510,6 +510,7 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       )
         return;
       if (action === "helper" && same(args.slice(4), ["updater-check"])) return;
+      if (["install", "helper"].includes(action) && same(args.slice(4), ["mutation-permissions"])) return;
       if (action === "helper" && args[4] === "isolated-build") {
         const [unit, input, version, digest, ...credentials] = args.slice(5);
         const staging = app + "/update-staging/";
@@ -679,7 +680,8 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     const [argv0, ...args] = options.args;
     if (argv0 !== options.file) deny();
     // Archive listing is part of the fixed bootstrap-v1 interface.
-    const file = options.file === "tar" ? "/usr/bin/tar" : options.file;
+    const file = options.file === "tar" ? "/usr/bin/tar"
+      : action === "backup" && options.file === "age" ? "/usr/bin/age" : options.file;
     check(file, args, options);
     const env = clean(options.env);
     const envPairs = Object.entries(env)
@@ -695,6 +697,11 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
   };
   for (const [name, run] of Object.entries({ execFileSync, spawnSync })) {
     childProcess[name] = (file, args, options) => {
+      if (action === "backup" && file === "/usr/local/bin/node" &&
+          args[0] === "deploy/scripts/restore-test.mjs") {
+        file = "/proc/self/exe";
+        args = [join(process.cwd(), args[0]), ...args.slice(1)];
+      }
       check(file, args, options);
       const env = clean(options?.env);
       if (action === "backup" && file === "/proc/self/exe") {
