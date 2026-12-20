@@ -224,6 +224,138 @@ guard.cli(sys.argv[1:])
 
 
 class HostTools(RuntimeFixture):
+    def test_manual_install_from_extracted_release(self):
+        import base64
+        deploy = self.root / "tmp" / "work"
+        app = self.root / "opt" / "latex-renderer"
+        app.parent.mkdir()
+        version = "1.7.9"
+        bundle = deploy / ("latex-renderer-server-" + version)
+        self.enterContext(patch.object(runtime, "APP", str(app)))
+        self.enterContext(patch.dict(os.environ, SUDO_USER="deploy", NODE_OPTIONS="--bad"))
+        (self.root / "local").mkdir()
+        binary = os.environ["FIXTURE_NODE"]
+        node_version = subprocess.check_output([binary, "-p", "process.versions.node"], env={}, text=True).strip()
+        cpu = {"x86_64": "x64", "aarch64": "arm64"}[os.uname().machine]
+        node_name = f"node-v{node_version}-linux-{cpu}"
+        # Use the real Node executable without spending time compressing it.
+        node_archive = self.root / "node.tar.xz"
+        with tarfile.open(node_archive, "w") as archive:
+            archive.add(binary, arcname=node_name + "/bin/node", recursive=False)
+        entry = self.package()
+        corepack = self.root / "corepack.tgz"
+        with tarfile.open(corepack, "w:gz") as archive:
+            archive.add(self.root / "corepack", arcname="package")
+        with node_archive.open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        self.write(bundle / "deploy/apt/node-runtime.json", json.dumps({
+            "version": node_version, "sha256": {"amd64": digest, "arm64": digest},
+            "corepack": {"version": "0.34.6", "sha512": base64.b64encode(
+                hashlib.sha512(corepack.read_bytes()).digest()).decode()},
+        }))
+        self.write(bundle / ".latex-renderer-release.json", json.dumps({
+            "schemaVersion": 1, "version": version, "tag": "v" + version,
+            "repository": "n624-dev/latex-renderer", "commit": "a"*40,
+        }))
+        for name in ("install-host.sh", "privileged-runtime.py"):
+            self.write(bundle / "deploy/scripts" / name, (SCRIPTS / name).read_text())
+        guard = bundle / "deploy/scripts/privileged-runtime.py"
+        self.enterContext(patch.object(runtime, "__file__", str(guard)))
+        artifact = bundle.with_name(bundle.name + ".tar.gz")
+        with tarfile.open(artifact, "w:gz") as archive:
+            archive.add(bundle, arcname=bundle.name)
+        metadata = self.write("release.json", json.dumps({
+            "immutable": True, "draft": False, "tag_name": "v" + version,
+            "assets": [{"name": artifact.name, "size": artifact.stat().st_size,
+                        "digest": "sha256:" + hashlib.sha256(artifact.read_bytes()).hexdigest()}],
+        }))
+        # Never dispatch the mutable extracted copy after verification.
+        self.write(bundle / "deploy/scripts/install-host.sh", "exit 99")
+        self.host.owners[str(bundle)] = 1000
+        self.host.owners[str(artifact)] = 1000
+        args = ["deployment-driver", "install-host", str(bundle)]
+
+        def download(url, target, limit):
+            source = {"api.github.com": metadata, "nodejs.org": node_archive,
+                      "registry.npmjs.org": corepack}[url.split("/")[2]]
+            shutil.copyfile(source, target)
+
+        def launch(pins, fd, directory, argv, env, inherited):
+            self.assertTrue(directory.startswith(str(app / "update-staging/initial-")))
+            self.assertIn("apt-get update", argv[2])
+            self.assertEqual(env["SUDO_USER"], "deploy")
+            self.assertNotIn("NODE_OPTIONS", env)
+            self.assertEqual(runtime.check_setup_node(fd, pins), node_version)
+            managed = app / "host-runtime"
+            self.assertEqual(list(pins.locks), [str(managed)] if managed.exists() else [])
+            self.assertTrue(Path(directory, "deploy/scripts/install-host.sh").is_file())
+
+        run = subprocess.run
+
+        def dispatch(argv, **options):
+            if argv[5:7] == ["deployment-driver", "install-host"]:
+                self.assertEqual(argv[:4], ["/usr/bin/python3", "-I", "-B", "-S"])
+                self.assertEqual(argv[4], argv[7] + "/deploy/scripts/privileged-runtime.py")
+                runtime.main(argv[5:])
+                return subprocess.CompletedProcess(argv, 42)
+            return run(argv, **options)
+
+        def install():
+            with self.assertRaises(SystemExit) as exit_code:
+                runtime.main(args)
+            self.assertEqual(exit_code.exception.code, 42)
+
+        with patch.object(runtime, "bootstrap_download", side_effect=download) as fetch, \
+                patch.object(runtime.subprocess, "run", side_effect=dispatch), \
+                patch.object(runtime, "exec_shell", side_effect=launch) as shell:
+            guard.write_text("changed")
+            with self.assertRaisesRegex(ValueError, "guard differs"):
+                runtime.main(args)
+            self.assertFalse((app / "host-runtime").exists())
+            shutil.copyfile(SCRIPTS / guard.name, guard)
+
+            # Empty host. No pre-existing registration or managed runtime.
+            install()
+            shell.assert_called_once()
+            self.assertFalse(Path(shell.call_args.args[2]).exists())
+            self.assertTrue((app / "host-runtime/bin/node").is_file())
+
+            # Simulate the documented preinstalled tools on a second host.
+            shutil.rmtree(app)
+            node, shim = self.root / "local/node", self.root / "local/corepack"
+            node.unlink()
+            shim.unlink()
+            shutil.copyfile(binary, node)
+            node.chmod(0o755)
+            shim.symlink_to(entry)
+            record = self.root / "libexec/latex-renderer-runtime.json"
+            entry.write_text("changed")
+            with self.assertRaisesRegex(ValueError, "Corepack file"):
+                runtime.main(args)
+            self.assertFalse(record.exists())
+            entry.write_text("")
+            install()
+            self.assertEqual(json.loads(record.read_text())["node"]["version"], node_version)
+            self.assertEqual(shell.call_count, 2)
+            shell.reset_mock()
+
+            # Invalid existing registrations must not trigger provisioning.
+            record.write_text("{}")
+            fetch.reset_mock()
+            with self.assertRaisesRegex(ValueError, "registration"):
+                runtime.main(args)
+            fetch.assert_called_once()
+            with artifact.open("r+b") as source:
+                source.write(b"changed")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                runtime.main(args)
+            fetch.reset_mock()
+            (app / "current").symlink_to("missing")
+            with self.assertRaisesRegex(ValueError, "existing host"):
+                runtime.main(args)
+            fetch.assert_not_called()
+            shell.assert_not_called()
+
     def test_ci_registration_passes_the_production_guard(self):
         # Relocate the disposable host and supply a local, integrity-pinned
         # package archive instead of accessing the registry.

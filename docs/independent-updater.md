@@ -162,7 +162,10 @@ runtime, then checks the selected identities again. The service retains the
 locks for its lifetime so later imports use the same generation.
 
 Release retirement takes a nonblocking exclusive lock before renaming a
-generation and holds it through deletion and the ledger checkpoint. Runtime
+generation and holds it through deletion and the ledger checkpoint. A retry
+uses the original path recorded by the journal even if only trash remains
+or deletion already finished. If that lock is busy after the rename, the
+journal keeps the trash name until a later collection can finish. Runtime
 and slot collection take the corresponding exclusive lock before removal.
 These guarded collectors defer busy generations. The direct manual bootstrap
 below bypasses this coordination. Its frozen slot collector can delete a busy
@@ -472,6 +475,17 @@ boot recovery, deployment and Updater startup**. Earlier installations
 may have working local commands without this record. Complete registration
 before enabling guarded units or rebooting. Missing or mismatched records
 stop the operation.
+
+For a first manual installation with the guarded `install-host.sh`, keep the
+verified server archive beside its extracted directory as in the
+[manual procedure](public/en/self-hosting.md). The installer checks the archive
+against the immutable release digest fetched from GitHub and runs the driver
+from a private root-owned extraction. If both local launchers are absent, it
+installs a managed runtime using the Node.js and Corepack archive pins in
+`deploy/apt/node-runtime.json`. It can register preinstalled tools automatically
+only when the executable and complete Corepack package match those archives.
+For other supported versions, register the verified packages before running
+the installer. The installer never replaces an existing registration.
 
 1. As administrator, obtain Node.js 24 or 26 and Corepack from authenticated
    distribution packages or verify the upstream archives against trusted

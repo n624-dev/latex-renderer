@@ -268,17 +268,24 @@ export async function collectReleases({
   await checkpoint("deletion-recorded");
   let removed = 0;
   for (const entry of [...remove]) {
-    const lock = await tryCollectionLock(join(releasesRoot, entry.id), dirname(releasesRoot), uid);
+    // The original name identifies the lock even after rename or removal.
+    const original = join(releasesRoot, entry.id),
+      trash = join(releasesRoot, entry.trash);
+    const lock = await tryCollectionLock(original, dirname(releasesRoot), uid);
     if (!lock) {
       keep.add(entry.id);
-      nextLedger.deleting = nextLedger.deleting.filter(e => e.id !== entry.id);
+      // Only cancel an unstarted deletion. After rename the journal is
+      // the sole record authorizing cleanup of this trash on a later run.
+      if (!(await optional(original, lstat)) || (await optional(trash, lstat)))
+        continue;
+      nextLedger.deleting = nextLedger.deleting.filter((e) => e.id !== entry.id);
       await atomic(statePath, nextLedger, uid);
       continue;
     }
     try {
-      const original = join(releasesRoot, entry.id),
-        trash = join(releasesRoot, entry.trash);
       if (await optional(original, lstat)) {
+        if (await optional(trash, lstat))
+          throw new Error("Ambiguous release deletion state");
         await rename(original, trash);
         await sync(releasesRoot);
       }

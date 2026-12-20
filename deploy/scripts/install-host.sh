@@ -72,4 +72,4 @@ fi
 chown root:root /etc/latex-renderer/update-manager.env
 chmod 0600 /etc/latex-renderer/update-manager.env
 "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/install-manager-tmpfiles.mjs"
-echo "Host users and directories created. Install Node.js 26 LTS and rootless Docker for latex-render-worker before enabling services; cloudflared is required only for the cloudflare profile."
+echo "Host users and directories created. Configure rootless Docker for latex-render-worker before enabling services; cloudflared is required only for the cloudflare profile."

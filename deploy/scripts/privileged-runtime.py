@@ -15,12 +15,15 @@ import json
 import os
 import pwd
 import re
+import shutil
 import signal
 import socket
 import stat
 import subprocess
+import tarfile
 import time
 import zlib
+from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 APP = "/opt/latex-renderer"
@@ -1714,6 +1717,209 @@ def exec_shell(pins, node_fd, directory, argv, env, inherited=()):
     os.execve("/bin/sh", ["/bin/sh", *argv], env)
 
 
+def bootstrap_download(url, target, limit):
+    try:
+        subprocess.run([
+            "/usr/bin/curl", "-q", "--proto", "=https", "--proto-redir", "=https",
+            "--fail", "--silent", "--show-error", "--location", "--max-filesize", str(limit),
+            "--output", target, "--", url,
+        ], env=clean_environment(), cwd="/", stdin=subprocess.DEVNULL, timeout=180, check=True)
+    except subprocess.SubprocessError:
+        raise ValueError("Could not download verified host installation inputs") from None
+
+
+def bootstrap_directory(path, mode):
+    parent, name = os.path.split(path)
+    with open_sealed(parent, stat.S_ISDIR) as (_, fd):
+        if not has_entry(fd, name):
+            os.mkdir(name, mode, dir_fd=fd)
+            os.chmod(name, mode, dir_fd=fd)
+    with open_sealed(path, stat.S_ISDIR):
+        pass
+
+
+@contextmanager
+def bootstrap_input(path):
+    """Read an external input as data only. Its contents need independent verification."""
+    *parents, name = components(path)
+    with ExitStack() as stack:
+        parent = os.open("/", DIRECTORY_FLAGS)
+        stack.callback(os.close, parent)
+        for part in parents:
+            parent = os.open(part, DIRECTORY_FLAGS, dir_fd=parent)
+            stack.callback(os.close, parent)
+        with os.fdopen(os.open(name, FILE_FLAGS, dir_fd=parent), "rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise ValueError("Expected a regular bootstrap input")
+            yield source
+
+
+def bootstrap_archive(root, stage, version):
+    """Use the verified download beside the extraction, never its mutable imports."""
+    tag = "v" + version
+    name = os.path.basename(root) + ".tar.gz"
+    # The operator verified the attestation before sudo. Obtain the digest
+    # independently of the writable release.json in the same directory.
+    metadata = stage + "/release.json"
+    bootstrap_download("https://api.github.com/repos/n624-dev/latex-renderer/releases/tags/" + tag,
+                       metadata, 8 * 1024**2)
+    with open(metadata, "rb") as source:
+        release = json.load(source)
+    assets = [a for a in release.get("assets", []) if a.get("name") == name]
+    if (release.get("immutable") is not True or release.get("draft") is not False
+            or release.get("tag_name") != tag or len(assets) != 1
+            or type(assets[0].get("size")) is not int or not 0 < assets[0]["size"] <= 1024**3
+            or not re.fullmatch("sha256:[a-f0-9]{64}", assets[0].get("digest", ""))):
+        raise ValueError("Expected an immutable server release")
+    asset = assets[0]
+    archive = stage + "/" + name
+    with bootstrap_input(root + ".tar.gz") as source, open(archive, "xb") as output:
+        if os.fstat(source.fileno()).st_size != asset["size"]:
+            raise ValueError("Release checksum mismatch")
+        remaining = asset["size"]
+        while remaining:
+            chunk = source.read(min(remaining, 1024**2))
+            if not chunk:
+                raise ValueError("Incomplete server release")
+            output.write(chunk)
+            remaining -= len(chunk)
+    with open(archive, "rb") as source:
+        if "sha256:" + sha256(source.fileno()) != asset["digest"]:
+            raise ValueError("Release checksum mismatch")
+    return archive
+
+
+def unpack_bootstrap(archive, prefix, target, *, member=None):
+    # Never restore archive owners, permissions or links. Node archives
+    # contain unrelated npm links, so select only the pinned executable.
+    total = 0
+    seen = set()
+    with tarfile.open(archive) as bundle:
+        for entry in bundle:
+            if member and entry.name != prefix + "/" + member:
+                continue
+            parts = entry.name.split("/")
+            if (parts[0] != prefix or any(p in ("", ".", "..") for p in parts)
+                    or len(os.fsencode(entry.name)) > 512 or entry.name in seen
+                    or not (entry.isdir() or entry.isreg()) or len(seen) >= 50_000):
+                raise ValueError("Unexpected bootstrap archive member")
+            seen.add(entry.name)
+            total += entry.size
+            if not 0 <= entry.size <= 256 * 1024**2 or total > 2 * 1024**3:
+                raise ValueError("Oversized bootstrap archive")
+            path = os.path.join(target, *parts[1:])
+            os.makedirs(path if entry.isdir() else os.path.dirname(path), mode=0o755, exist_ok=True)
+            if entry.isreg():
+                with bundle.extractfile(entry) as source, open(path, "xb") as output:
+                    shutil.copyfileobj(source, output)
+                    os.fchmod(output.fileno(), 0o755 if entry.mode & 0o111 else 0o644)
+
+
+def bootstrap_runtime(stage, source):
+    record = LIBEXEC + "/latex-renderer-runtime.json"
+    runtime = APP + "/host-runtime"
+    if os.path.lexists(record) or os.path.lexists(runtime):
+        return  # The normal guard must validate even a partial installation.
+    with open_sealed(source + "/deploy/apt/node-runtime.json") as (_, fd):
+        with os.fdopen(fd, "rb", closefd=False) as metadata:
+            policy = json.load(metadata)
+    cpu = {"x86_64": ("amd64", "x64"), "aarch64": ("arm64", "arm64")}.get(os.uname().machine)
+    version, package = policy["version"], policy["corepack"]
+    if not cpu or not re.fullmatch(NODE_VERSION, version) or not re.fullmatch(VERSION, package["version"]):
+        raise ValueError("Unsupported bootstrap runtime")
+    name = "node-v" + version + "-linux-" + cpu[1]
+    node, corepack = stage + "/node.tar.xz", stage + "/corepack.tgz"
+    bootstrap_download(f"https://nodejs.org/dist/v{version}/{name}.tar.xz", node, 80 * 1024**2)
+    bootstrap_download("https://registry.npmjs.org/corepack/-/corepack-" + package["version"] + ".tgz",
+                       corepack, 8 * 1024**2)
+    digest = policy["sha256"][cpu[0]]
+    with open(node, "rb") as binary, open(corepack, "rb") as archive:
+        if (sha256(binary.fileno()) != digest or
+                base64.b64encode(hashlib.file_digest(archive, "sha512").digest()).decode() != package["sha512"]):
+            raise ValueError("Bootstrap runtime archive checksum mismatch")
+    tools = stage + "/runtime"
+    unpack_bootstrap(node, name, tools, member="bin/node")
+    unpack_bootstrap(corepack, "package", tools + "/corepack")
+    selected = select_corepack(tools + "/corepack", package["version"])
+    entry = selected.entry[len(tools + "/corepack/"):]
+    with open_sealed(tools + "/bin/node", executable=True) as (_, fd):
+        binary_hash = sha256(fd)
+    bootstrap_directory(LOCAL_BIN, 0o755)
+    alias, shim = LOCAL_BIN + "/node", LOCAL_BIN + "/corepack"
+    if not os.path.lexists(alias) and not os.path.lexists(shim):
+        # Same initial managed layout as package setup.
+        with open(tools + "/node-runtime.json", "x") as output:
+            json.dump(policy, output)
+        os.rename(tools, runtime)
+        os.symlink(runtime + "/bin/node", alias)
+        os.symlink(runtime + "/corepack/" + entry, shim)
+        return
+
+    # Independently installed tools must match the pinned archives exactly.
+    # Build the registration from verified bytes, never the local installation.
+    installed = os.path.realpath(shim)
+    if not installed.endswith("/" + entry):
+        raise ValueError("Register verified independent Node.js and Corepack packages before setup")
+    registration = {
+        "node": {"version": version, "source": "sha256-" + digest,
+                 "path": os.path.realpath(alias), "sha256": binary_hash},
+        "corepack": {"version": package["version"], "source": "sha512-" + package["sha512"],
+                     "path": installed.removesuffix("/" + entry),
+                     "files": {p[len(tools + "/corepack/"):]: h for p, h in selected.tree.digests.items()}},
+    }
+    bootstrap_directory(LIBEXEC, 0o755)
+    with TemporaryDirectory(dir=LIBEXEC) as private:
+        candidate = private + "/registration"
+        with open(candidate, "x") as output:
+            json.dump(registration, output)
+            os.fchmod(output.fileno(), 0o644)
+        with GenerationPins() as pins:
+            registered_tools(pins, candidate, LOCAL_BIN)
+        os.link(candidate, record)
+
+
+def bootstrap_install(root, env):
+    components(root)
+    top = os.path.basename(root)
+    match = re.fullmatch(r"latex-renderer-server-(" + VERSION + r"(?:-rc\.[1-9][0-9]*)?)", top)
+    if not match:
+        raise ValueError("Expected a verified external installation bundle")
+    if any(os.path.lexists(path) for path in (
+            APP + "/current", APP + "/updater", APP + "/releases",
+            "/etc/latex-renderer", "/var/lib/latex-renderer")):
+        raise ValueError("Use the authenticated updater for an existing host")
+    # The stage is private, but the installed runtime must be traversable.
+    os.umask(0o022)
+    bootstrap_directory(APP, 0o755)
+    staging = APP + "/update-staging"
+    bootstrap_directory(staging, 0o711)
+    stage = subprocess.check_output(["/usr/bin/mktemp", "-d", staging + "/initial-XXXXXX"],
+                                    cwd="/", env=clean_environment(), text=True).strip()
+    try:
+        source = stage + "/" + top
+        unpack_bootstrap(bootstrap_archive(root, stage, match[1]), top, source)
+        with open_sealed(source + "/.latex-renderer-release.json") as (_, fd):
+            with os.fdopen(fd, "rb", closefd=False) as metadata:
+                manifest = json.load(metadata)
+        if (manifest.get("version") != match[1] or manifest.get("tag") != "v" + match[1]
+                or manifest.get("repository") != "n624-dev/latex-renderer" or manifest.get("schemaVersion") != 1
+                or not re.fullmatch("[a-f0-9]{40}", manifest.get("commit", ""))):
+            raise ValueError("Unexpected bootstrap release identity")
+        guard = source + "/deploy/scripts/privileged-runtime.py"
+        with open_sealed(guard) as (_, fd), bootstrap_input(__file__) as caller:
+            if sha256(fd) != hashlib.sha256(caller.read(os.fstat(fd).st_size + 1)).hexdigest():
+                raise ValueError("Installation guard differs from the verified release")
+        bootstrap_runtime(stage, source)
+        # Keep the private stage until the guarded driver and its children exit.
+        result = subprocess.run(["/usr/bin/python3", "-I", "-B", "-S", guard,
+                                 "deployment-driver", "install-host", source], cwd=source, env=env)
+        sys.exit(result.returncode if result.returncode >= 0 else 128 - result.returncode)
+    except tarfile.TarError as error:
+        raise ValueError("Invalid bootstrap archive") from error
+    finally:
+        shutil.rmtree(stage)
+
+
 def deployment_driver(pins, driver, root, args):
     if driver not in ("install-host", "prepare-host", "deploy-production-release"):
         raise ValueError("Unsupported deployment driver")
@@ -1737,6 +1943,8 @@ def deployment_driver(pins, driver, root, args):
                         "LATEX_RENDERER_DEPLOYMENT_ENV_FILE", "GATEWAY_WORKER_CONFIG_FILE"]
             roots.add(os.environ.get("LATEX_RENDERER_DEPLOY_TOOLS_ROOT", root))
     env = service_environment() | {name: os.environ[name] for name in allowed if name in os.environ}
+    if driver == "install-host" and not root.startswith(APP + "/"):
+        return bootstrap_install(root, env)
     direct = args[1:] == ["--direct-mutation-lock-held"] or env.get("LATEX_RENDERER_DIRECT_MUTATION_LOCK") == "true"
     inherited = tuple(fd for fd in (8, 9) if os.path.exists(f"/proc/self/fd/{fd}") and os.get_inheritable(fd)) if direct else ()
     pins.pin(*roots)
