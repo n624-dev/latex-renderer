@@ -1547,7 +1547,7 @@ describe("numbered SQL application lifecycle", () => {
       "utf8",
     );
     const command = driver.match(
-      /^runuser -u latex-renderer -- env [\s\S]+?^ {2}web-principals ensure --yes$/m,
+      /^(?:\d<&- )*runuser -u latex-renderer -- env [\s\S]+?^ {2}web-principals ensure --yes$/m,
     )?.[0];
     if (!command) throw new Error("Production migration command not found");
     const invocation = command
