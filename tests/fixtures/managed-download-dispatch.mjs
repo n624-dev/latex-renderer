@@ -62,7 +62,7 @@ try {
   await assert.rejects(import(script("bootstrap-published-host")), /fixture metadata/);
 
   const { runBootstrap } = await import(script("upgrade-updater"));
-  const options = { check: async () => {}, systemctl() {}, prepare: async () => {} };
+  const options = { check: async () => {}, systemctl() {}, async watch() {}, prepare: async () => {} };
   const slots = {
     root: stage,
     state: () => ({ current: "previous" }),

@@ -47,6 +47,16 @@ const settings = {
   MAX_QUEUE_LENGTH: "107",
 };
 
+// The disposable host must retain the baseline through receipt, policy and
+// managed application upgrades. Every published helper reads this private file.
+export async function configurePredecessorRecovery(directory = "/etc/latex-renderer") {
+  const policy = { retainCount: 3 };
+  await writeFile(join(directory, "update-recovery.json"), JSON.stringify(policy), {
+    mode: 0o600, flag: "wx",
+  });
+  return policy;
+}
+
 export async function seedPredecessorSettings() {
   const lines = (await readFile(settingsPath, "utf8"))
     .trimEnd()

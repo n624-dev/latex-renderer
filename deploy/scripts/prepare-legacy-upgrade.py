@@ -278,6 +278,7 @@ class Preflight:
                 and stat.S_IMODE(info.st_mode) == 0o440 and info.st_gid == self.gid
                 and os.path.samestat(info, COMPAT.lstat()), "Restore the protected host mutation layout first.")
         # An unused helper may have no lock yet. Check busy hosts before creation.
+        require(not (POLICY.parent / "host-policy-bootstrap.json").exists(), "Finish Updater bootstrap first.")
         require(not (POLICY.parent / "host-policy-installer.json").exists(),
                 "Finish the interrupted host policy installation first.")
         self.record = self.load()

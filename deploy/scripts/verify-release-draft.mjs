@@ -97,14 +97,8 @@ function readServerManifest(artifact, version) {
   return JSON.parse(result.stdout);
 }
 
-export async function verifyReleaseDraft(
-  tag,
-  { gh = runGh, report = console.log, readManifest = readServerManifest } = {},
-) {
-  if (!tag?.startsWith("v"))
-    throw new Error("Expected a vX.Y.Z or vX.Y.Z-rc.N tag");
-  const version = validReleaseVersion(tag.slice(1));
-  const assets = [
+export function draftAssetNames(version) {
+  return [
     serverArchive(version),
     `latex-renderer-client-${version}.zip`,
     `latex-renderer-local-${version}.mcpb`,
@@ -113,8 +107,19 @@ export async function verifyReleaseDraft(
     `latex-renderer-claude-plugin-${version}.zip`,
     `n624-latex-${version}-windows-x64.zip`,
     `n624-latex-${version}-windows-arm64.zip`,
+    manifest,
   ];
-  const expected = [...assets, manifest];
+}
+
+export async function verifyReleaseDraft(
+  tag,
+  { gh = runGh, report = console.log, readManifest = readServerManifest } = {},
+) {
+  if (!tag?.startsWith("v"))
+    throw new Error("Expected a vX.Y.Z or vX.Y.Z-rc.N tag");
+  const version = validReleaseVersion(tag.slice(1));
+  const expected = draftAssetNames(version);
+  const assets = expected.slice(0, -1);
   const work = await mkdtemp(resolve(tmpdir(), "release-draft-"));
   const run = (args) => gh(args, work);
   const release = (command, args) =>

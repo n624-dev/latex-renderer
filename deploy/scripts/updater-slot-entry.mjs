@@ -1,7 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import childProcess from "node:child_process";
-import { closeSync, constants, fstatSync, readlinkSync } from "node:fs";
+import { closeSync, constants, fstatSync, readFileSync, readlinkSync } from "node:fs";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
@@ -182,6 +182,10 @@ function systemctl(action, operation, args) {
   if (["activate", "activation", "resume", "bootstrap"].includes(action) && matches(["stop", manager], ["start", manager]))
     return;
   if (["activate", "resume", "bootstrap"].includes(action) && matches(managerPid)) return;
+  if (action === "bootstrap" && matches(
+    ["daemon-reload"], ["start", "latex-renderer-updater-bootstrap.path"],
+    ["start", "latex-renderer-host-mutation.service"],
+  )) return;
   if (action === "activation" && matches(["stop", listener])) return;
   if (["prepare", "resume"].includes(action) && matches(["disable", "--now", listener], ["enable", manager]))
     return;
@@ -437,20 +441,21 @@ function checkHelper(file, args, app) {
 export function manualTransport(run) {
   const state = (key) => run("show", listener, "--property=" + key, "--value").trim();
   const listening = () => state("ActiveState") === "active";
-  const compact = listening() || ["enabled", "enabled-runtime"].includes(state("UnitFileState"));
-  return (verb) => {
+  const transport = (verb) => {
     if (verb === "stop") run("stop", listener);
-    else if (compact && !listening()) {
-      // A retry can find a service that started without socket activation.
-      run("stop", listener);
-      run("stop", manager);
+    else if (transport.compact && !listening()) {
+      // A running controller must pass authenticated admission before any stop.
+      if (run(...managerPid).trim() !== "0") return;
       run("start", listener);
     }
     const result = run(verb, manager);
-    if (listening() !== (compact && verb === "start"))
+    if (listening() !== (transport.compact && verb === "start"))
       throw new Error("Check the Update Manager socket transport");
     return result;
   };
+  transport.listening = listening;
+  transport.compact = listening() || ["enabled", "enabled-runtime"].includes(state("UnitFileState"));
+  return transport;
 }
 
 export async function installDispatch(action, app, libexec, sources, manifest) {
@@ -473,6 +478,7 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       encoding: "utf8", timeout: 120_000, env: { PATH: systemPath },
     }),
   );
+  if (transport) globalThis[Symbol.for("latex-renderer.transport")] = transport;
   const candidates = new Map();
   const identity = (fd) => {
     const { dev, ino } = fstatSync(fd, { bigint: true });
@@ -754,7 +760,14 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       }
       check(file, args, options);
       if (transport && file === "/usr/bin/systemctl" && args[1] === manager &&
-          ["start", "stop"].includes(args[0])) return transport(args[0]);
+          ["start", "stop"].includes(args[0])) {
+        // Bootstrap-v1 restores the slot before its fallback start. The package
+        // must first restore the paired policy, including the transport entry.
+        if (transport.activating && args[0] === "start" &&
+            !JSON.parse(readFileSync(join(app, "updater/state.json"), "utf8")).pending)
+          return;
+        return transport(args[0]);
+      }
       const env = clean(options?.env);
       if (action === "backup" && file === "/proc/self/exe") {
         const compressed = deflateSync(manifest).toString("base64");

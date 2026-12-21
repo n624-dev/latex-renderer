@@ -1,0 +1,163 @@
+import process from "node:process";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
+import { join } from "node:path";
+import {
+  UpdaterSlots,
+  updaterEnvelope,
+} from "../../deploy/scripts/updater-slots.mjs";
+import { manualTransport } from "../../deploy/scripts/updater-slot-entry.mjs";
+
+process.umask(0o022);
+const [root, phase] = process.argv.slice(2);
+const policy = join(root, "host-mutation-v1");
+const tools = join(root, "tools");
+const version = "1.7.9";
+const commit = "a".repeat(40);
+const source = join(root, "source");
+const live = join(root, "units.json");
+const slotEntry = join(tools, "latex-renderer-updater-slot-entry.mjs");
+const verified = join(root, "host-policy-verified.json");
+const slots = new UpdaterSlots(root);
+function interrupt(name) {
+  if (name === phase) process.kill(process.pid, "SIGKILL");
+}
+
+// Run the package publisher and its physical writes in a private host tree.
+registerHooks({
+  load(url, context, next) {
+    const result = next(url, context);
+    if (url.endsWith("/host-mutation-boot.mjs"))
+      result.source = result.source
+        .toString()
+        .replaceAll("/opt/latex-renderer/updater", root)
+        .replaceAll("/usr/local/libexec", tools)
+        .replaceAll("uid = 0", "uid = process.getuid()")
+        .replace('directory !== "/"', "directory !== " + JSON.stringify(root))
+        .replace(
+          "await rename(temporary, path);",
+          `await rename(temporary, path);
+          if (path === ${JSON.stringify(slotEntry)}) globalThis.interruptBootstrap?.("partial");
+          if (path === ${JSON.stringify(verified)}) globalThis.interruptBootstrap?.("commit");`,
+        );
+    return result;
+  },
+});
+const { runBootstrap } =
+  await import("../../deploy/scripts/upgrade-updater.mjs");
+const { hostPolicyJournal } =
+  await import("../../deploy/scripts/host-mutation-boot.mjs");
+const retry = phase.startsWith("bootstrap-");
+if (!retry) {
+  await slots.initialize();
+  await mkdir(policy);
+  await mkdir(tools);
+  const journal = await hostPolicyJournal();
+  await journal.begin("installer", []);
+  await journal.publish(slotEntry, "previous");
+  await journal.publish(
+    join(tools, "privileged-runtime.py"),
+    "previous",
+    0o755,
+  );
+  await journal.commit();
+  await writeFile(
+    join(policy, "policy-version"),
+    phase === "future" ? "2\n" : "1\n",
+  );
+  const bundle = {
+    "privileged-runtime.py": "target",
+    "install-github-cli.py": "target",
+  };
+  const files = [];
+  await mkdir(join(source, "deploy/scripts"), { recursive: true });
+  for (const name of [
+    "update-manager",
+    "update-manager-helper",
+    "updater-slot-entry",
+    "updater-transport",
+    "updater-activation",
+    "host-tools",
+  ]) {
+    const file = "deploy/scripts/" + name + ".mjs";
+    files.push(file);
+    await writeFile(
+      join(source, file),
+      name === "host-tools"
+        ? "export default " + JSON.stringify(bundle) + ";\n"
+        : "target",
+    );
+  }
+  await writeFile(
+    join(source, "deploy/updater-files.json"),
+    JSON.stringify(files),
+  );
+  const envelope = await updaterEnvelope(source, { version, commit });
+  await writeFile(
+    join(source, ".latex-renderer-updater.json"),
+    JSON.stringify(envelope),
+  );
+  await slots.nominate(
+    await slots.stage(source, { ...envelope, version: "1.7.8" }),
+  );
+  await writeFile(live, JSON.stringify({ socket: true, service: true }));
+}
+globalThis.interruptBootstrap = interrupt;
+const units = JSON.parse(await readFile(live));
+const transport = manualTransport((verb, unit, property) => {
+  const key = unit.split(".").at(-1);
+  if (verb === "show") {
+    if (property === "--property=MainPID") return units.service ? "42" : "0";
+    if (property === "--property=UnitFileState") return "disabled";
+    return units[key] ? "active" : "inactive";
+  }
+  if (verb === "start" && key === "service") {
+    const state = JSON.parse(readFileSync(join(root, "state.json")));
+    assert(!state.pending || transport.activating);
+    assert(units.socket);
+  }
+  units[key] = verb === "start";
+  writeFileSync(live, JSON.stringify(units));
+  if (verb === "stop") interrupt(key);
+});
+const activation = () =>
+  runBootstrap(slots, retry ? [phase] : ["upgrade", version], {
+    transport,
+    watch: async () => {},
+    systemctl(verb) {
+      if (verb === "show") return "0";
+      transport(verb);
+    },
+    download: async () => ({ version, commit, source }),
+    check: async (id) => {
+      const selected = (await slots.verify(id)).envelope.version;
+      assert.equal(
+        await readFile(slotEntry, "utf8"),
+        selected === version ? "target" : "previous",
+      );
+      assert.deepEqual(units, { socket: true, service: true });
+    },
+    run: async (verb) => {
+      if (verb === "recover") return slots.recover();
+      interrupt("published");
+      await slots.begin();
+      interrupt("begin");
+      transport("start");
+      interrupt("startup");
+      await slots.finish();
+      interrupt("finish");
+    },
+  });
+if (phase === "future") {
+  const original = await readFile(verified);
+  await assert.rejects(
+    activation(),
+    /compatible with the installed host policy/,
+  );
+  assert.deepEqual(await readFile(verified), original);
+  assert.equal(await readFile(slotEntry, "utf8"), "previous");
+  assert.equal(await readFile(join(policy, "policy-version"), "utf8"), "2\n");
+  assert.deepEqual(units, { socket: true, service: true });
+} else await activation();

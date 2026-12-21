@@ -304,6 +304,7 @@ if (action === "standalone") {
     await runBootstrap(slots, ["upgrade", target.version], {
       download: async () => ({ ...target, source: candidate }),
       systemctl() {},
+      watch: async () => {},
       check: async () => {},
       run: async (verb) => {
         assert.equal(verb, "activate");

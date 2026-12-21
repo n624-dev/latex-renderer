@@ -2518,6 +2518,8 @@ def admission_locks(stack, args):
     # All installed mutators take mutation, then helper (if used), then pins.
     # Clean boot recovery and controller readiness do not require admission.
     helper = args[:1] in (["updater-helper"], ["recovery-point"])
+    if args in (["bootstrap-boot"], ["bootstrap-resume"]):
+        helper = True
     if args[:1] == ["updater-bootstrap"]:
         if os.geteuid() != 0:
             raise SystemExit(77)
@@ -2539,6 +2541,10 @@ def admission_locks(stack, args):
         if args != ["updater-helper"] or not activation_preparation(mutation):
             raise
         mutation = None
+    if (args in (["updater-activation-step"], ["updater-activate"], ["updater-resume"],
+                 ["updater-recover"], ["updater-helper"], ["recovery-point"])
+            and os.path.lexists(APP + "/updater/host-policy-bootstrap.json")):
+        raise GenerationBusy("Finish Updater bootstrap first.")
     if not helper:
         return (mutation,)
     serial = lock_helper(stack, APP + "/update-staging/update-helper.lock", grp.getgrnam("latex-renderer").gr_gid)
@@ -2615,7 +2621,7 @@ def launch_updater(pins, action, arguments=()):
         if action == "recover" and os.environ.get("LATEX_RENDERER_TOOL_GENERATION") in pins.locks:
             node, digest = boot_node(pins)
         else:
-            recovering = action == "recover" or (action == "bootstrap" and list(arguments) == ["recover"])
+            recovering = action == "recover" or (action == "bootstrap" and arguments[0] != "upgrade")
             node, digest = active_node(pins, confirmed=recovering)
     trees.append(check_code_tree(bootstrap, BOOTSTRAP_V1))
     if action in ("controller", "helper", "points", "prepare", "resume", "check"):
@@ -2934,17 +2940,25 @@ def run_preflight():
 
 def main(args):
     """Dispatch fixed host operations with their supported arguments."""
-    with ExitStack() as stack:
-        try:
-            locks = admission_locks(stack, args)
-        except GenerationBusy:
-            if args == ["recovery-point", "gc"]:
-                print("Recovery GC deferred: update in progress")
+    # The path unit observes publication while the manual owner still holds
+    # admission. Drop every descriptor between bounded attempts.
+    for attempt in range(120):
+        with ExitStack() as stack:
+            if args == ["bootstrap-resume"] and not os.path.lexists(APP + "/updater/host-policy-bootstrap.json"):
                 return
-            raise
-        with GenerationPins() as pins:
-            pins.admission = locks
-            dispatch(args, pins)
+            try:
+                locks = admission_locks(stack, args)
+            except GenerationBusy:
+                if args == ["recovery-point", "gc"]:
+                    print("Recovery GC deferred: update in progress")
+                    return
+                if args != ["bootstrap-resume"] or attempt == 119:
+                    raise
+            else:
+                with GenerationPins() as pins:
+                    pins.admission = locks
+                    return dispatch(args, pins)
+        time.sleep(1)
 
 
 def dispatch(args, pins):
@@ -2956,6 +2970,8 @@ def dispatch(args, pins):
             activation()
         case ["updater-activation-step"]:
             launch_updater(pins, "activation")
+        case ["bootstrap-boot" | "bootstrap-resume" as action]:
+            launch_updater(pins, "bootstrap", [action])
         case ["updater-bootstrap", *arguments]:
             launch_updater(pins, "bootstrap", arguments)
         case ["update-preflight"]:

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,7 +12,10 @@ import {
 } from "../deploy/scripts/release-build-policy.mjs";
 import * as versions from "../deploy/scripts/release-version.mjs";
 import { downloadPublishedRelease } from "../deploy/scripts/managed-release.mjs";
-import { runBootstrap } from "../deploy/scripts/upgrade-updater.mjs";
+import {
+  controller,
+  runBootstrap,
+} from "../deploy/scripts/upgrade-updater.mjs";
 import {
   UpdaterSlots,
   updaterEnvelope,
@@ -210,8 +213,9 @@ async function fixture() {
   const options = {
     download: vi.fn(() => Promise.resolve({ source, version, commit })),
     check: vi.fn(() => Promise.resolve()),
-    systemctl: vi.fn(),
+    systemctl: vi.fn<(verb: string) => string>(() => "0"),
     prepare: vi.fn(async () => {}),
+    watch: vi.fn(async () => {}),
     run: vi.fn(async (verb: string) => {
       if (verb === "recover") await slots.recover();
       else {
@@ -245,8 +249,7 @@ it("requires the signed envelope identity and payload before nomination", async 
 
 it("reports the exact nominated retry while the download is unavailable", async () => {
   const f = await fixture();
-  f.options.run.mockRejectedValueOnce(new Error("interrupted"));
-  await expect(f.upgrade()).rejects.toThrow("interrupted");
+  await f.slots.nominate(await f.slots.stage(f.source, f.envelope));
   const state = await f.slots.state();
   f.options.download.mockRejectedValueOnce(new Error("unavailable"));
   await expect(f.upgrade()).rejects.toThrow("unavailable");
@@ -260,28 +263,22 @@ it("reports the exact nominated retry while the download is unavailable", async 
 
 it("resumes nomination, requires recovery for pending activation and converges on the healthy target", async () => {
   const f = await fixture();
-  f.options.run.mockRejectedValueOnce(new Error("interrupted"));
-  await expect(f.upgrade()).rejects.toThrow("interrupted");
-  const target = (await f.slots.state()).candidate;
-  expect(target).toBeTruthy();
-  f.options.run.mockImplementationOnce(async () => {
-    await f.slots.begin();
-    throw new Error("interrupted");
-  });
-  await expect(f.upgrade()).rejects.toThrow("interrupted");
+  const target = await f.slots.stage(f.source, f.envelope);
+  await f.slots.nominate(target);
+  await f.slots.begin();
   await expect(f.upgrade()).rejects.toThrow("recover first");
-  expect(f.options.download).toHaveBeenCalledTimes(2);
+  expect(f.options.download).not.toHaveBeenCalled();
   await expect(runBootstrap(f.slots, ["recover"], f.options)).resolves.toBe(
     f.previous,
   );
   await expect(f.upgrade()).resolves.toBe(target);
   await expect(f.upgrade()).resolves.toBe(target);
   expect(f.options.check).toHaveBeenLastCalledWith(target, null);
-  expect(f.options.run).toHaveBeenCalledTimes(4);
+  expect(f.options.run).toHaveBeenCalledTimes(2);
   const status = () =>
     updaterStatus({
       slots: f.slots,
-      runningRoot: join(f.slots.root, "slots", String(target)),
+      runningRoot: join(f.slots.root, "slots", target),
     });
   const apply = () => requireTargetUpdater("1.7.4", version, f.source, status);
   await expect(apply()).resolves.toBeUndefined();
@@ -384,39 +381,164 @@ it.each(["1.7.4", version])(
   },
 );
 
-it.each([true, false])("pairs service stops and starts during recovery and activation failures (compact %s)", async (compact) => {
-  const { manualTransport } = await import("../deploy/scripts/updater-slot-entry.mjs");
-  const f = await fixture();
-  const listener = "latex-renderer-update-manager.socket";
-  const service = "latex-renderer-update-manager.service";
-  const active = new Set(compact ? [listener, service] : [service]);
-  const history: string[] = [];
-  const control = manualTransport((verb: string, unit: string, property: string) => {
-    if (verb === "show") {
-      if (property === "--property=ActiveState") return active.has(unit) ? "active" : "inactive";
-      return compact ? "enabled" : "disabled";
+it.each([true, false])(
+  "pairs service stops and starts during recovery and activation failures (compact %s)",
+  async (compact) => {
+    const { manualTransport } =
+      await import("../deploy/scripts/updater-slot-entry.mjs");
+    const f = await fixture();
+    const listener = "latex-renderer-update-manager.socket";
+    const service = "latex-renderer-update-manager.service";
+    const active = new Set(compact ? [listener, service] : [service]);
+    const history: string[] = [];
+    const control = manualTransport(
+      (verb: string, unit: string, property: string) => {
+        if (verb === "show") {
+          if (property === "--property=MainPID")
+            return active.has(service) ? "42" : "0";
+          if (property === "--property=ActiveState")
+            return active.has(unit) ? "active" : "inactive";
+          return compact ? "enabled" : "disabled";
+        }
+        if (unit === service && verb === "stop") {
+          expect(active.has(listener)).toBe(false);
+          expect(history.at(-1)).toBe("stop " + listener);
+        }
+        if (unit === service && verb === "start")
+          expect(active.has(listener)).toBe(compact);
+        history.push(verb + " " + unit);
+        if (verb === "stop") active.delete(unit);
+        else active.add(unit);
+        return "";
+      },
+    );
+    f.options.systemctl.mockImplementation((verb: string) => {
+      if (verb !== "show") control(verb);
+      return "0";
+    });
+    f.options.run.mockImplementationOnce(() => {
+      expect(active.size).toBe(0);
+      return Promise.reject(new Error("activation failed"));
+    });
+    await expect(f.upgrade()).rejects.toThrow("activation failed");
+    expect(active.has(listener)).toBe(compact);
+    expect(active.has(service)).toBe(true);
+    expect((await f.slots.state()).candidate).toBeNull();
+    await f.slots.nominate(await f.slots.stage(f.source, f.envelope));
+    await f.slots.begin();
+    await runBootstrap(f.slots, ["recover"], f.options);
+    expect(active.has(listener)).toBe(compact);
+    expect(active.has(service)).toBe(true);
+    expect(f.options.check).toHaveBeenLastCalledWith(f.previous, null);
+  },
+);
+
+it
+  .skipIf(process.platform !== "linux")
+  .each([
+    "socket",
+    "service",
+    "partial",
+    "published",
+    "begin",
+    "startup",
+    "finish",
+    "commit",
+    "future",
+  ])(
+  "preserves the guarded policy and transport at %s",
+  async (point) => {
+    const root = await temporary();
+    const execute = (phase: string) =>
+      spawnSync(
+        process.execPath,
+        ["tests/fixtures/bootstrap-interruption.mjs", root, phase],
+        { encoding: "utf8", timeout: 15_000 },
+      );
+    const result = execute(point);
+    if (point === "future") {
+      expect(result.status, result.stderr).toBe(0);
+      return;
     }
-    if (unit === service && verb === "stop") {
-      expect(active.has(listener)).toBe(false);
-      expect(history.at(-1)).toBe("stop " + listener);
+    expect(result.signal, result.stderr).toBe("SIGKILL");
+    for (const phase of ["bootstrap-boot", "bootstrap-resume"]) {
+      const recovered = execute(phase);
+      expect(recovered.status, recovered.stderr).toBe(0);
     }
-    if (unit === service && verb === "start") expect(active.has(listener)).toBe(compact);
-    history.push(verb + " " + unit);
-    if (verb === "stop") active.delete(unit);
-    else active.add(unit);
-    return "";
-  });
-  f.options.systemctl.mockImplementation((verb: string) => { control(verb); });
-  f.options.run.mockImplementationOnce(() => {
-    expect(active.size).toBe(0);
-    return Promise.reject(new Error("activation interrupted"));
-  });
-  await expect(f.upgrade()).rejects.toThrow("activation interrupted");
-  expect(active.has(listener)).toBe(compact);
-  expect(active.has(service)).toBe(true);
-  await f.slots.begin();
-  await runBootstrap(f.slots, ["recover"], f.options);
-  expect(active.has(listener)).toBe(compact);
-  expect(active.has(service)).toBe(true);
-  expect(f.options.check).toHaveBeenLastCalledWith(f.previous, null);
+    const slots = new UpdaterSlots(root);
+    const state = await slots.state();
+    expect(state.pending).toBeNull();
+    expect(state.candidate).toBeNull();
+    const target = ["finish", "commit"].includes(point);
+    expect((await slots.verify(state.current)).envelope.version).toBe(
+      target ? "1.7.9" : "1.7.8",
+    );
+    expect(
+      await readFile(join(root, "tools/privileged-runtime.py"), "utf8"),
+    ).toBe(target ? "target" : "previous");
+    await expect(
+      readFile(join(root, "host-policy-bootstrap.json")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  },
+  50_000,
+);
+
+it("rechecks authenticated identity and operation state after idle PID turnover", async () => {
+  const slot = "a".repeat(64);
+  const state = {
+    activeOperationId: null,
+    persistenceError: null,
+    lastError: null,
+    installed: { version: "1.7.4" },
+    policy: { mode: "notify" },
+    updater: {
+      running: { slotId: slot },
+      selectedSlotId: slot,
+      candidateSlotId: null,
+      pending: false,
+      status: "ready",
+    },
+  };
+  const read = vi.fn(() => Promise.resolve(state));
+  const pid = vi
+    .fn(() => "42")
+    .mockReturnValueOnce("0")
+    .mockReturnValueOnce("41");
+  const cwd = vi.fn(() => Promise.resolve("/opt/latex-renderer/updater/slots/" + slot));
+  await controller(slot, null, read, pid, cwd);
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(read).toHaveBeenLastCalledWith({ full: true });
+  expect(cwd).toHaveBeenCalledWith("/proc/42/cwd");
+  for (const change of [
+    { activeOperationId: "busy" },
+    { persistenceError: "busy" },
+    { lastError: "failed" },
+    { updater: { ...state.updater, pending: true } },
+    { policy: { mode: "automatic" } },
+  ])
+    await expect(
+      controller(slot, null, () => Promise.resolve({ ...state, ...change }), pid, cwd),
+    ).rejects.toThrow();
+  await expect(
+    controller(
+      slot,
+      null,
+      () => Promise.reject(new Error("authentication")),
+      pid,
+      cwd,
+    ),
+  ).rejects.toThrow("authentication");
+});
+
+it("keeps a running controller for the initial authenticated idle check", async () => {
+  const { manualTransport } =
+    await import("../deploy/scripts/updater-slot-entry.mjs");
+  const transport = manualTransport(
+    (verb: string, _unit: string, property: string) => {
+      expect(verb).toBe("show");
+      if (property === "--property=MainPID") return "42";
+      return property === "--property=UnitFileState" ? "enabled" : "inactive";
+    },
+  );
+  transport("start");
 });

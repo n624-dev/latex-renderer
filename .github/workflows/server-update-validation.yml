@@ -125,6 +125,7 @@ jobs:
             "latex-renderer-client-$version.zip"
             "latex-renderer-local-$version.mcpb"
           )
+          [[ "$(printf '%s\n' latex-renderer-server-*.tar.gz)" == "${assets[0]}" ]]
           [[ -f SHA256SUMS && ! -L SHA256SUMS && $(stat -c %s -- SHA256SUMS) -le 4096 ]]
           for asset in "${assets[@]}"; do
             [[ -f "$asset" && ! -L "$asset" ]] || exit 65
@@ -183,8 +184,11 @@ jobs:
           merge-multiple: true
           digest-mismatch: error
       - name: Check assets and attach the transferred provenance bundle
+        env:
+          VERSION_TAG: ${{ needs.build.outputs.version-tag }}
         run: |
           set -euo pipefail
+          [[ "$(printf '%s\n' "$RUNNER_TEMP/validation-assets/latex-renderer-server-"*.tar.gz)" == "$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}-managed.tar.gz" ]]
           (cd "$RUNNER_TEMP/validation-assets" && sha256sum --strict --check SHA256SUMS)
           cp "$RUNNER_TEMP/provenance/PROVENANCE.jsonl" "$RUNNER_TEMP/validation-assets/PROVENANCE.jsonl"
       - name: Verify branch workflow and exact source digest
@@ -237,7 +241,7 @@ jobs:
       matrix:
         baseline: >-
           ${{ fromJSON(inputs.baseline == 'previous-stable' && '["previous-stable"]' ||
-          inputs.baseline == 'predecessor' && '["predecessor","managed-predecessor","policy-predecessor"]' ||
+          inputs.baseline == 'predecessor' && '["previous-stable","predecessor","managed-predecessor","policy-predecessor"]' ||
           format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}]',
           vars.SERVER_UPDATE_PREDECESSOR_TAG != '' && ',"configured-predecessor"' || '')) }}
         architecture: [amd64]
@@ -294,6 +298,7 @@ jobs:
         run: |
           set -euo pipefail
           artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}-managed.tar.gz"
+          [[ "$(printf '%s\n' "$RUNNER_TEMP/validation-assets/latex-renderer-server-"*.tar.gz)" == "$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}-managed.tar.gz" ]]
           (cd "$RUNNER_TEMP/validation-assets" && sha256sum --strict --check SHA256SUMS)
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           sudo --preserve-env=CI_RELEASE_GITHUB_TOKEN env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \

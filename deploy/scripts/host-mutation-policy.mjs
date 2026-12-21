@@ -25,6 +25,8 @@ import {
 } from "./mutation-lock.mjs";
 import {
   bindLockEntry,
+  checkPolicyVersion,
+  unsetEnvironment,
   hostPolicyJournal,
   hostToolDirectory,
   hostToolNames,
@@ -57,7 +59,6 @@ const source = dirname(fileURLToPath(import.meta.url));
 const updater = "latex-renderer-update";
 const unit = "latex-renderer-host-mutation.service";
 const guard = "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py";
-const unsetEnvironment = "UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT LD_BIND_NOW LD_BIND_NOT LD_DYNAMIC_WEAK LD_HWCAP_MASK LD_ORIGIN_PATH LD_PROFILE LD_SHOW_AUXV LD_TRACE_LOADED_OBJECTS LD_USE_LOAD_BIAS GLIBC_TUNABLES GCONV_PATH MALLOC_CHECK_ MALLOC_PERTURB_ MALLOC_TRACE MALLOC_ARENA_MAX MALLOC_ARENA_TEST MALLOC_MMAP_MAX_ MALLOC_MMAP_THRESHOLD_ MALLOC_TOP_PAD_ MALLOC_TRIM_THRESHOLD_ BASH_ENV ENV PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONUSERBASE PYTHONINSPECT PYTHONWARNINGS PYTHONBREAKPOINT PYTHONPLATLIBDIR PYTHONPYCACHEPREFIX NODE_OPTIONS NODE_PATH";
 const systemctl = (...args) =>
   execFileSync("/usr/bin/systemctl", args, {
     encoding: "utf8",
@@ -382,13 +383,13 @@ export async function installHostMutationPolicy(
   await chmod("/opt/latex-renderer/generation-locks", 0o755);
   return withHostMutationPolicyLock(async () => {
     const version = join(policyRoot, "policy-version");
-    if (await optionalStat(version) && (await readFile(version, "utf8")) !== "1\n")
-      throw new Error("Use an Updater compatible with the installed host policy");
+    await checkPolicyVersion();
     const preflight = join(policyRoot, "preflight.json");
     if ((await optionalStat(preflight) && JSON.parse(await readFile(preflight, "utf8")).phase !== "complete") ||
         await optionalStat(join(policyRoot, "intent.json")) || await optionalStat(join(policyRoot, "completing")))
       throw new Error("Complete update preflight before installing host policy");
     const journal = await hostPolicyJournal();
+    if (journal.activation) throw new Error("Finish Updater bootstrap first");
     if (journal.owner === "preflight") throw new Error("Complete host policy preflight first");
     if (journal.owner) {
       await journal.restore();

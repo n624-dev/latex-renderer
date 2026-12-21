@@ -6,7 +6,15 @@ export function runBootstrap(
   options?: {
     download?: typeof downloadPublishedRelease;
     check?: (slot: string, candidate: string | null) => Promise<void>;
-    systemctl?: (...args: string[]) => void;
+    systemctl?: (...args: string[]) => string;
     run?: (verb: string) => Promise<void>;
   },
 ): Promise<string>;
+
+export function controller(
+  slot: string,
+  candidate: string | null,
+  read?: (options: { full: true }) => Promise<unknown>,
+  systemctl?: (...args: string[]) => string,
+  cwd?: (path: string) => Promise<string>,
+): Promise<void>;

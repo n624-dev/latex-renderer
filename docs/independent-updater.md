@@ -348,8 +348,9 @@ after v1.7.8 use `latex-renderer-server-VERSION-managed.tar.gz`. Historical
 downloads through v1.7.8 use `latex-renderer-server-VERSION.tar.gz`. Both
 extract into `latex-renderer-server-VERSION`. A release must have exactly one
 server archive. The upload check and guarded clients reject drafts or releases
-with both names. Remove any stale server archive from a reused draft and rerun
-the upload check before publication.
+with both names. The uploaded draft must contain all nine expected assets.
+Remove stale assets from a reused draft and rerun the upload check before
+publication.
 
 Allow 4 GiB free on the Updater filesystem. The package stages the signed
 Updater envelope and its declared files under the host mutation and helper
@@ -361,9 +362,14 @@ authenticated controller state. Wait for the ready target slot with no
 pending activation before applying the same application version. Application
 data and migrations are separate from this command.
 
-After interruption, run
-`sudo /usr/bin/n624-latex server updater-bootstrap recover`.
-A pending switch returns to the previous slot. If the command reports a
+The shared host policy journal retains the last verified guarded policy,
+the slot identities and the controller transport until activation succeeds.
+After interruption, systemd restores the previous slot and policy or completes
+the healthy target selection. Boot recovery reconciles the selection before
+controller startup. The listener returns to service with its existing enablement.
+
+To check recovery manually, run
+`sudo /usr/bin/n624-latex server updater-bootstrap recover`. If the command reports a
 nomination without a pending switch, the current controller stays selected.
 Retry the exact `updater-bootstrap upgrade VERSION` command printed by recovery
 when that release is available for download again. Check the running slot in

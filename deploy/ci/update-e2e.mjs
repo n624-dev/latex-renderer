@@ -35,6 +35,7 @@ import {
 } from "./update-baseline.mjs";
 import {
   capturePredecessorHost,
+  configurePredecessorRecovery,
   expectedSchema,
   readPredecessorFixture,
   readRecoveryDatabase,
@@ -750,7 +751,8 @@ try {
   const { RecoveryStore } = await import(
     pathToFileURL(join(candidate, "deploy/scripts/update-recovery.mjs"))
   );
-  const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
+  const retention = fixture ? await configurePredecessorRecovery() : undefined;
+  const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery", retention);
   const fromLegacyController = (release) =>
     release.version === historical?.version;
   let firstRecovery;
@@ -1116,14 +1118,25 @@ try {
   }
   const firstManaged = installedApply && managedRelease(candidateRelease.version) &&
     !managedRelease(previousRelease.version);
+  let barrierPassed = false;
   if (firstManaged) {
     const { state } = await verifySelectedUpdater(slots, candidateRelease);
     if (state.candidate) throw new Error("Standalone Updater was nominated again");
   } else {
     // The direct deployment lanes and later installed updates nominate
     // a different target. Require the full delayed-commit rehearsal there.
-    await verifyActivationCommitBarrier(slots, candidateRelease);
+    try {
+      await verifyActivationCommitBarrier(slots, candidateRelease);
+      barrierPassed = true;
+    } finally {
+      console.log(JSON.stringify({
+        event: "ci.updater_activation_rehearsal", baseline: variant,
+        outcome: barrierPassed ? "passed" : "failed",
+      }));
+    }
   }
+  if (variant === "previous-stable" && !barrierPassed)
+    throw new Error("The previous stable lane requires a nomination rehearsal");
   const active = await slots.state(),
     installed = await slots.verify(active.current);
   if (
@@ -1848,8 +1861,10 @@ try {
       storagePreserved: true,
       pdfPng: true,
       updaterRecovery: true,
-      updaterActivationCommitBarrier: true,
-      updaterActivationCleanup: true,
+      baseline: variant,
+      updaterActivationRehearsal: barrierPassed ? "passed" : "skipped",
+      updaterActivationCommitBarrier: barrierPassed,
+      updaterActivationCleanup: barrierPassed,
       updaterStartupFailureRecovery: true,
       tmpfilesMigration: true,
       fullRecoveryPoint: true,

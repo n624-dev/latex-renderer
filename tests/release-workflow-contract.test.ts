@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { draftAssetNames } from "../deploy/scripts/verify-release-draft.mjs";
 import { expect, it } from "vitest";
 
 it("verifies the predecessor tag locally after ARM64 checkout", async () => {
@@ -40,21 +41,76 @@ it("keeps the manifest prerequisite in existing drafts and verifies the final st
   );
 });
 
+it("requires one correctly named candidate or transition archive", async () => {
+  const workflow = await readFile(
+    ".github/workflows/server-release.yml",
+    "utf8",
+  );
+  const source = workflow.match(
+    /server_asset\(\) \{([\s\S]*?)\n\s+\}/,
+  )?.[1];
+  if (!source) throw new Error("Missing workflow archive check");
+  for (const version of ["1.7.8", "1.7.9-rc.1"]) {
+    const expected = draftAssetNames(version)[0];
+    if (!expected) throw new Error("Missing archive");
+    const check = (...names: string[]) =>
+      spawnSync("bash", ["-ec", source, "server_asset", version], {
+        input: JSON.stringify({
+          assets: names.map((name) => ({
+            name,
+            digest: "sha256:" + "a".repeat(64),
+          })),
+        }),
+      }).status;
+    expect(check(expected, "SHA256SUMS")).toBe(0);
+    expect(check(expected, expected)).toBe(65);
+    expect(
+      check(
+        expected,
+        expected.replace(
+          /(-managed)?\.tar\.gz$/,
+          version === "1.7.8" ? "-managed.tar.gz" : ".tar.gz",
+        ),
+      ),
+    ).toBe(65);
+  }
+});
+
 it.skipIf(spawnSync("jq", ["--version"]).status !== 0)(
-  "checks the server archive after uploading to a reused release draft",
+  "requires the complete asset list on the uploaded draft",
   async () => {
-    const workflow = await readFile(".github/workflows/server-release.yml", "utf8");
+    const workflow = await readFile(
+      ".github/workflows/server-release.yml",
+      "utf8",
+    );
     const afterUpload = workflow.slice(workflow.indexOf("gh release upload"));
-    const filter = afterUpload.match(/--json isDraft,assets \|\s+jq -e --arg archive "[^"]+" '([^']+)'/)?.[1];
+    const filter = afterUpload.match(
+      /--json isDraft,assets \|\s+jq -e --argjson expected "[^"]+" '([^']+)'/,
+    )?.[1];
     expect(filter).toBeTruthy();
-    const name = "latex-renderer-server-1.7.9-managed.tar.gz";
-    const check = (isDraft: boolean, ...assets: string[]) => spawnSync("jq", [
-      "-e", "--arg", "archive", name, filter ?? "",
-    ], { input: JSON.stringify({ isDraft, assets: assets.map((name) => ({ name })) }) }).status;
-    expect(check(true, name, "SHA256SUMS")).toBe(0);
-    expect(check(true, name, name.replace("-managed", ""))).toBe(1);
-    expect(check(true, name, name)).toBe(1);
-    expect(check(false, name)).toBe(1);
-    expect(check(true, "SHA256SUMS")).toBe(1);
+    const names = draftAssetNames("1.7.9");
+    expect(names).toHaveLength(9);
+    const [archive] = names;
+    if (!archive) throw new Error("Missing archive");
+    const check = (isDraft: boolean, assets: string[]) =>
+      spawnSync(
+        "jq",
+        ["-e", "--argjson", "expected", JSON.stringify(names), filter ?? ""],
+        {
+          input: JSON.stringify({
+            isDraft,
+            assets: assets.map((name) => ({ name })),
+          }),
+        },
+      ).status;
+    expect(check(true, [...names].reverse())).toBe(0);
+    expect(check(false, names)).toBe(1);
+    expect(check(true, [archive, "SHA256SUMS"])).toBe(1);
+    for (const extra of [
+      archive,
+      archive.replace("-managed", ""),
+      "obsolete-client.zip",
+    ])
+      expect(check(true, [...names, extra])).toBe(1);
   },
 );

@@ -1,3 +1,4 @@
+export function draftAssetNames(version: string): string[];
 export function verifyReleaseDraft(
   tag: string,
   options?: {
