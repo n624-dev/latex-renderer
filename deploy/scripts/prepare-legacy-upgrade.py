@@ -38,6 +38,7 @@ PREFIX = "latex-renderer-"
 MANAGER = PREFIX + "update-manager.service"
 LISTENER = PREFIX + "update-manager.socket"
 IMAGE = PREFIX + "image-manager.service"
+OUTPUT = PREFIX + "output.service"
 TRANSPORT = (LISTENER, MANAGER)
 RECOVERY = tuple(PREFIX + name + ".service" for name in (
     "updater-recovery", "authentication-recovery", "host-runtime-recovery",
@@ -59,9 +60,9 @@ DEPENDENTS = tuple(PREFIX + name + ".service" for name in (
     "internal-api", "remote-mcp", "worker", "standalone-gateway", "public-mcp-agent",
 ))
 INSTANCES = ("latex-renderer-output-quota@*.service", "latex-renderer-backup-control@*.service")
-UNITS = TRIGGERS + WORK + TRANSPORT + (IMAGE,) + DEPENDENTS
+UNITS = TRIGGERS + WORK + TRANSPORT + (IMAGE, OUTPUT) + DEPENDENTS
 # Publish the refresh and controller conditions first on the initial pass.
-FENCED = WORK + TRANSPORT + TRIGGERS + (IMAGE,) + DEPENDENTS + RECOVERY
+FENCED = WORK + TRANSPORT + TRIGGERS + (IMAGE, OUTPUT) + DEPENDENTS + RECOVERY
 PHASES = ("started", "fenced", "quiesced", "installed", "notify", "complete")
 FENCE = b"[Unit]\nConditionPathExists=/run/latex-renderer-preflight-paused/allow-start\n"
 LIMIT = 1024 * 1024
@@ -311,7 +312,7 @@ class Preflight:
 
         require(record["policyVersion"] == 1 and record["phase"] in PHASES,
                 "Use a compatible host policy package.")
-        if record["phase"] != "complete" and record["package"] != self.package["version"]:
+        if record["package"] != self.package["version"]:
             require(version(self.package["version"]) > version(record["package"]),
                     "Use the recorded signed preflight package or a newer compatible version.")
 
@@ -552,7 +553,7 @@ class Preflight:
         instances = self.ctl("list-units", "--no-legend", "--plain", "--state=active,activating,deactivating", *INSTANCES)
         if instances:
             self.ctl("stop", *(line.split()[0] for line in instances.splitlines() if line.strip()), timeout=45)
-        self.stop(WORK + (MANAGER, IMAGE) + DEPENDENTS)
+        self.stop(WORK + (MANAGER, IMAGE, OUTPUT) + DEPENDENTS)
         self.idle()
         require(not any(unit["active"] for unit in self.units(self.selected(UNITS)).values()), "Host services are still draining.")
 
@@ -695,7 +696,8 @@ class Preflight:
                       for name, content in self.package["units"].items()})
         files[POLICY / "policy-version"] = b"1\n"
         files[POLICY / "host-tools-v1-ready"] = b"1\n"
-        if self.record.get("previousTools"):
+        if (self.record.get("previousTools") and
+                json.loads(self.read(POLICY / "last-verified.json"))["package"] == self.package["version"]):
             # A tool refresh cannot replace a later guard or Updater installation.
             files = self.bindings(tools)
         for path, data in files.items():
@@ -755,14 +757,14 @@ class Preflight:
     def restore(self):
         original = self.record["units"]
         self.selection()
-        self.fence((IMAGE,) + DEPENDENTS + SOCKETS, False)
+        self.fence((IMAGE, OUTPUT) + DEPENDENTS + SOCKETS, False)
         current = self.units()
         for name in self.selected(UNITS):
             enabled = original[name]["enabled"]
             if enabled in ("enabled", "disabled") and current[name]["enabled"] != enabled:
                 self.ctl("enable" if enabled == "enabled" else "disable", name)
         # A running socket-activated Image Manager needs its listener first.
-        for group in (SOCKETS, (IMAGE,), DEPENDENTS):
+        for group in (SOCKETS, (IMAGE, OUTPUT), DEPENDENTS):
             active = [name for name in self.selected(group) if original[name]["active"]]
             if active:
                 self.start(*active, timeout=90)
@@ -773,7 +775,7 @@ class Preflight:
         if active:
             self.start(*active, timeout=30)
         self.selection()
-        names = self.selected(TRIGGERS + TRANSPORT + (IMAGE,) + DEPENDENTS)
+        names = self.selected(TRIGGERS + TRANSPORT + (IMAGE, OUTPUT) + DEPENDENTS)
         try:
             restored = self.units(names)
         except Busy as error:
@@ -797,7 +799,8 @@ class Preflight:
             self.check_backup_upload()
             if self.record is None or self.record["phase"] == "complete":
                 if self.record and self.record.get("tools"):
-                    if (not (POLICY / "intent.json").exists() and self.installed()
+                    if (self.record["package"] == self.package["version"]
+                            and not (POLICY / "intent.json").exists() and self.installed()
                             and not any(SYSTEM.glob("*/90-update-preflight.conf"))):
                         return
                     self.pending["previousTools"] = self.record["tools"]

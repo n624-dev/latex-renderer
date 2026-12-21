@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { acquireDirectMutationLocks } from "../deploy/scripts/direct-mutation-lock.mjs";
+import * as legacy from "../deploy/scripts/legacy-mutation-holder.mjs";
 import { stageHostMutationBoot } from "../deploy/scripts/host-mutation-policy.mjs";
 import { selectedBootRelease } from "../deploy/scripts/host-mutation-boot.mjs";
 import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-activation.mjs";
@@ -38,6 +40,27 @@ it.each(["ingress", "authentication"] as const)(
     expect(() => queueSetupRecoveryActivation(kind, run, "/opt/latex-renderer/current")).toThrow();
   },
 );
+
+it.skipIf(process.platform !== "linux")("restores socket permissions when reopening the legacy lock fails", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hm-"));
+  const socketDirectory = join(root, "socket");
+  const openLegacyLock = legacy.openLegacyLock;
+  const reopen = vi.spyOn(legacy, "openLegacyLock");
+  try {
+    await mkdir(socketDirectory);
+    await chmod(socketDirectory, 0o770);
+    await writeFile(join(socketDirectory, "mutation.lock"), "");
+    const { uid, gid, mode } = await lstat(socketDirectory);
+    reopen.mockImplementationOnce(openLegacyLock).mockRejectedValueOnce(new Error("reopen"));
+    await expect(acquireDirectMutationLocks({
+      directory: join(root, "protected"), socketDirectory, rootUid: uid, gid,
+    })).rejects.toThrow("reopen");
+    expect(await lstat(socketDirectory)).toMatchObject({ uid, gid, mode });
+  } finally {
+    reopen.mockRestore();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 const history =
   spawnSync(

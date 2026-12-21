@@ -67,19 +67,31 @@ export async function acquireDirectMutationLocks({
             !sameInode(compat, await lstat(entry, { bigint: true })))
           throw new Error("Legacy mutation lock identity changed");
         // Pin the compatibility name for the entire driver, including retries.
-        await parent.chown(rootUid, gid);
-        await parent.chmod(0o750);
-        const held = (legacy ?? primary).fd;
-        const lock = await openLegacyLock(socketDirectory, compat, rootUid);
+        let adopted = false;
         try {
-          if (!sameInode(await stat("/proc/self/fd/" + held, { bigint: true }), compat))
-            throw new Error("Legacy mutation lock identity changed");
-          await lock.chown(rootUid, gid);
-          restrictMutationAccess(lock);
+          await parent.chown(rootUid, gid);
+          await parent.chmod(0o750);
+          const held = (legacy ?? primary).fd;
+          const lock = await openLegacyLock(socketDirectory, compat, rootUid);
+          try {
+            if (!sameInode(await stat("/proc/self/fd/" + held, { bigint: true }), compat))
+              throw new Error("Legacy mutation lock identity changed");
+            await lock.chown(rootUid, gid);
+            restrictMutationAccess(lock);
+          } finally {
+            await lock.close();
+          }
+          await parent.chmod(0o1770);
+          adopted = true;
         } finally {
-          await lock.close();
+          if (!adopted) {
+            try {
+              await parent.chown(Number(info.uid), Number(info.gid));
+            } finally {
+              await parent.chmod(Number(info.mode & 0o7777n));
+            }
+          }
         }
-        await parent.chmod(0o1770);
       } finally {
         await parent.close();
       }

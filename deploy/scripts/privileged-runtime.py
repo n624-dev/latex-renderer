@@ -15,6 +15,7 @@ import json
 import os
 import pwd
 import re
+import select
 import shutil
 import signal
 import socket
@@ -2482,8 +2483,21 @@ def activation_preparation(mutation):
         return False
     request = b'{"verb":"prepare-host-mutation"}\n'
     os.set_blocking(0, False)
-    if os.read(0, len(request) + 1) != request:
-        return False
+    poll = select.poll()
+    poll.register(0, select.POLLIN)
+    deadline = time.monotonic() + 5
+    received = b""
+    while received != request:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not poll.poll(int(remaining * 1000)):
+            return False
+        try:
+            chunk = os.read(0, len(request) + 1 - len(received))
+        except BlockingIOError:
+            continue
+        received += chunk
+        if not chunk or not request.startswith(received):
+            return False
     reader, writer = os.pipe()
     try:
         os.write(writer, request)

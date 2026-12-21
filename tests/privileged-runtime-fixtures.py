@@ -864,6 +864,22 @@ class SlotProcess(RuntimeFixture):
             runtime.activation()
         self.assertEqual([call.args[0] for call in sleep.call_args_list], [3, 6, 12, 24, 30, 30])
 
+    def test_chunked_activation_preparation(self):
+        request = b'{"verb":"prepare-host-mutation"}\n'
+        saved = os.dup(0)
+        try:
+            with subprocess.Popen([sys.executable, "-I", "-B", "-S", "-c",
+                    "import os,time; time.sleep(.05); os.write(1, %r); time.sleep(.05); os.write(1, %r)"
+                    % (request[:8], request[8:])], stdout=subprocess.PIPE) as writer, \
+                    patch.object(runtime, "updater_state", return_value={"pending": True}), \
+                    patch.object(runtime, "bootstrap_owns_mutation", return_value=True):
+                os.dup2(writer.stdout.fileno(), 0)
+                self.assertTrue(runtime.activation_preparation(42))
+                self.assertEqual(os.read(0, 1024), request)
+        finally:
+            os.dup2(saved, 0)
+            os.close(saved)
+
     def test_installed_admission_precedes_every_generation(self):
         self.updater()
         helper = self.root / "update-staging/update-helper.lock"
@@ -4687,6 +4703,35 @@ class Preflight(RuntimeFixture):
             fcntl.flock(held, fcntl.LOCK_EX)
             with self.assertRaises(self.pf.Busy):
                 self.host_class().lock(stack, path)
+
+    def test_new_package_republishes_completed_guard(self):
+        pf = self.pf
+        self.host_class().execute()
+        host = self.host_class()
+        host.package["version"] = "1.8.0"
+        guard = pf.LIB / "privileged-runtime.py"
+        updated = guard.read_bytes() + b"\n# updated guard\n"
+        read = host.read
+        with patch.object(host, "host_tools_current", return_value=True), \
+                patch.object(host, "read", side_effect=lambda path: updated if path == pf.SOURCE / guard.name else read(path)):
+            host.execute()
+        self.assertEqual(guard.read_bytes(), updated)
+        self.assertEqual(json.loads(pf.RECORD.read_text())["package"], "1.8.0")
+
+    def test_output_is_fenced_and_drained_before_publication(self):
+        pf = self.pf
+        self.live[pf.OUTPUT]["active"] = True
+        host = self.host_class()
+        publish = host.publish
+
+        def checked_publish():
+            self.assertTrue((self.units / (pf.OUTPUT + ".d/90-update-preflight.conf")).exists())
+            self.assertFalse(self.live[pf.OUTPUT]["active"])
+            publish()
+
+        with patch.object(host, "publish", checked_publish):
+            host.execute()
+        self.assertTrue(self.live[pf.OUTPUT]["active"])
 
     def test_retry_reuses_verified_publication(self):
         self.crash = "installed"
