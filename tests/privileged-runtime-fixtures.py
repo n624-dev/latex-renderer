@@ -857,6 +857,13 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
 
 
 class SlotProcess(RuntimeFixture):
+    def test_activation_backs_off_between_busy_attempts(self):
+        attempts = [subprocess.CompletedProcess([], code) for code in [os.EX_TEMPFAIL] * 6 + [0]]
+        with (patch.object(runtime.subprocess, "run", side_effect=attempts),
+              patch.object(runtime.time, "sleep") as sleep):
+            runtime.activation()
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [3, 6, 12, 24, 30, 30])
+
     def test_installed_admission_precedes_every_generation(self):
         self.updater()
         helper = self.root / "update-staging/update-helper.lock"
@@ -892,7 +899,7 @@ class SlotProcess(RuntimeFixture):
         self.write(Path(tools) / "node", mode=0o755)
         for script, uid, groups in (("backup", 1236, [1236]), ("run-update-refresh", 1234, [])):
             self.write(release / "deploy/scripts" / (script + ".mjs"))
-            with (patch.dict(os.environ, LATEX_RENDERER_TOOL_GENERATION=tools),
+            with (patch.dict(os.environ, LATEX_RENDERER_TOOL_GENERATION=tools, UPDATE_REFRESH_POLL_MS="1500"),
                   patch.object(runtime.pwd, "getpwnam") as user, patch.object(runtime.grp, "getgrnam") as group,
                   patch.object(self.host, "setuid") as setuid, patch.object(self.host, "setgid") as setgid,
                   patch.object(self.host, "setgroups") as setgroups, runtime.GenerationPins() as pins):
@@ -909,6 +916,8 @@ class SlotProcess(RuntimeFixture):
                 _, args, env = launch.call_args.args
                 self.assertEqual(args[0], tools + "/node")
                 self.assertEqual("--create-only" in args, bool(groups))
+                if not groups:
+                    self.assertEqual(env["UPDATE_REFRESH_POLL_MS"], "1500")
                 self.assertIn(str(release), pins.locks)
                 self.assertGreaterEqual(len(env["LATEX_RENDERER_GENERATION_FDS"].split(",")), 2)
 
@@ -1784,6 +1793,26 @@ class PublishedRecovery(RuntimeFixture):
                     shell.assert_not_called()
                 else:
                     self.assertEqual(shell.call_args.args[3][-2:], ["--cold", "--defer-rebuild"])
+
+    def test_tagged_image_settings_and_output_entry(self):
+        _, release, _ = self.boot_fixture()
+        self.legacy_release(release, "1.7.4")
+        tools = str(self.selected.parent)
+        settings = {}
+        for script in ("restore-managed-runtime", "wait-rootless-docker", "wait-image-manager-http"):
+            for name in re.findall(r"\$\{([A-Z_]+):-", predecessor(script + ".sh")):
+                if name != "IMAGE_MANAGER_REPO_ROOT":
+                    settings[name] = "configured"
+        self.assertIn("RENDERER_ENV_FILE", settings)
+        with (patch.dict(os.environ, settings, LATEX_RENDERER_TOOL_GENERATION=tools, NODE_OPTIONS="ignored"),
+              patch.object(runtime, "_run_node") as launch, runtime.GenerationPins() as pins):
+            runtime.legacy_unit(pins, "start-image-manager")
+            env = launch.call_args.kwargs["settings"]
+            self.assertEqual({key: env[key] for key in settings}, settings)
+            self.assertNotIn("NODE_OPTIONS", env)
+            runtime.legacy_unit(pins, "prepare-renderer-output")
+            self.assertEqual(launch.call_args.args, (tools + "/node", "deploy/scripts/prepare-renderer-output.mjs"))
+            self.assertIn(str(release), pins.locks)
 
     def test_tagged_candidate_probes(self):
         launch = self.capture_launch()
@@ -4503,7 +4532,8 @@ class Preflight(RuntimeFixture):
         self.units.mkdir()
         (self.root / "updater/bootstrap-v1").mkdir()
         self.enterContext(patch.multiple(pf, POLICY=self.policy, RECORD=self.policy / "preflight.json",
-                                         APP=self.root, SYSTEM=self.units, LIB=self.root / "libexec"))
+                                         APP=self.root, SYSTEM=self.units, LIB=self.root / "libexec",
+                                         BACKUP_ENV=self.root / "backup.env"))
         self.write("releases/legacy/.latex-renderer-release.json", '{"version":"1.7.4"}')
         (self.root / "current").symlink_to("releases/legacy")
         self.enterContext(patch.object(runtime, "check_recovery_release"))
@@ -4520,7 +4550,7 @@ class Preflight(RuntimeFixture):
             def __init__(self):
                 self.rt = runtime
                 self.record = None
-                self.package = {"version": "fixture", "units": {"test.service.d/policy.conf": "@TOOLS@"}}
+                self.package = {"version": "1.8.0-rc.2", "units": {"test.service.d/policy.conf": "@TOOLS@"}}
 
             def selection(self):
                 if test.problem == "activation":
@@ -4792,6 +4822,133 @@ class Preflight(RuntimeFixture):
         self.assertEqual(started, [pf.LISTENER])
         self.assertFalse(any(unit["active"] for unit in self.live.values()))
 
+    def test_socket_query_and_timer_catch_up_preserve_services(self):
+        pf = self.pf
+        for trigger, services in (
+            (pf.LISTENER, (pf.MANAGER,)),
+            (pf.PREFIX + "image-refresh.timer", (pf.PREFIX + "image-refresh.service", pf.IMAGE)),
+            (self.timer, (pf.WORK[0], pf.IMAGE, pf.MANAGER)),
+            (pf.PREFIX + "image-operation-watchdog.timer", (pf.PREFIX + "image-operation-watchdog.service", pf.IMAGE)),
+        ):
+            with self.subTest(trigger=trigger):
+                self.reset()
+                self.live[self.timer]["active"] = self.live[pf.MANAGER]["active"] = False
+                self.live[trigger]["active"] = True
+                self.live[pf.SOCKETS[1]]["active"] = True
+                self.live[pf.PREFIX + "worker.service"]["active"] = True
+                host = self.host_class()
+                ctl = host.ctl
+                woke = False
+
+                def wake(action, *names, **options):
+                    nonlocal woke
+                    if woke:
+                        self.assertNotEqual(action, "stop")
+                    ctl(action, *names, **options)
+                    if action != "start":
+                        return
+                    if trigger == pf.LISTENER and pf.SOCKETS[1] in names:
+                        # The readiness process went idle. A status query on the
+                        # restored listener now starts another controller.
+                        self.live[pf.MANAGER]["active"] = False
+                        self.assertTrue(self.live[pf.LISTENER]["active"])
+                        self.live[pf.MANAGER].update(active=True, pid=43)
+                        host.query("verified", 43)
+                    elif trigger != pf.LISTENER and trigger in names:
+                        for service in services:
+                            self.live[service]["active"] = True
+                    else:
+                        return
+                    woke = True
+                    self.live[pf.DEPENDENTS[0]]["active"] = True
+
+                host.ctl = wake
+                host.execute()
+                self.assertTrue(woke)
+                self.assertEqual(host.record["phase"], "complete")
+                self.assertTrue(all(self.live[name]["active"] for name in (trigger, *services)))
+
+    def test_transient_units_settle_during_restoration(self):
+        pf = self.pf
+        host = self.host_class()
+        ctl = host.ctl
+        transitions = iter(["activating", "deactivating", "active"])
+
+        def show(action, *args, **options):
+            result = ctl(action, *args, **options)
+            if action == "start" and self.timer in args:
+                host.units = pf.Preflight.units.__get__(host)
+            if action == "show":
+                return "\n\n".join(f"Id={name}\nLoadState=loaded\nUnitFileState={unit['enabled']}\nActiveState=" +
+                                    (next(transitions) if name == pf.MANAGER else 'active' if unit['active'] else 'inactive')
+                                    for name in args[2:] for unit in [self.live[name]])
+            return result
+
+        host.ctl = show
+        host.execute()
+        self.assertEqual(list(transitions), [])
+        self.assertEqual(host.record["phase"], "complete")
+        self.assertTrue(self.live[pf.MANAGER]["active"])
+
+    def test_timer_mismatch_keeps_verified_services_running(self):
+        pf = self.pf
+        host = self.host_class()
+        ctl = host.ctl
+
+        def mismatch(action, *names, **options):
+            ctl(action, *names, **options)
+            if action == "start" and self.timer in names:
+                self.live[self.timer]["active"] = False
+
+        host.ctl = mismatch
+        with self.assertRaises(pf.RestoreMismatch):
+            host.execute()
+        self.assertEqual(host.record["phase"], "notify")
+        self.assertTrue(self.live[pf.MANAGER]["active"])
+        self.assertTrue((self.units / "test.service.d/policy.conf").exists())
+
+    def test_backup_upload_requires_accessible_executable_before_preflight(self):
+        pf = self.pf
+        host = self.host_class()
+        for setting in ('"/usr/local/bin/aws"', '/usr/local/other/../bin/aws'):
+            self.write(pf.BACKUP_ENV, f"BACKUP_UPLOAD_EXECUTABLE={setting}\n")
+            with self.assertRaisesRegex(pf.Busy, "BACKUP_UPLOAD_EXECUTABLE"):
+                host.execute()
+            self.assertFalse(pf.RECORD.exists())
+            self.assertEqual(self.mode, "automatic")
+        self.write(pf.BACKUP_ENV, "BACKUP_UPLOAD_EXECUTABLE=/usr/bin/aws\n")
+        host.check_backup_upload()
+
+    def test_finished_legacy_apply_before_deployment(self):
+        pf = self.pf
+        op = "updop_123_abc"
+        message = ("Release v1.8.0 has no latex-renderer-server-1.8.0.tar.gz asset; "
+                   "refusing a privileged installation")
+        entry = dict(id=op, type="apply", status="failed", finishedAt="2026-12-12T10:00:00Z",
+                     requestedVersion="1.8.0", expectedUpdater=None, error=message)
+        journal = self.write("manager/operations/" + op + ".json", json.dumps(entry))
+        state = self.root / "manager/state.json"
+        program = pf.STATE_PROGRAM.replace("/var/lib/latex-renderer/update-manager", str(state.parent))
+
+        def read(action="read"):
+            return subprocess.run(["/usr/bin/python3", "-I", "-B", "-S", "-c", program, action],
+                                  input=json.dumps([op, message]), capture_output=True, text=True)
+
+        for error in (message, None):
+            state.write_text(json.dumps(dict(version=1, policy=dict(mode="automatic", channel="stable"),
+                                             lastOperationId=op, lastError=error)))
+            self.assertEqual(read("compare").returncode, 0 if error else 75)
+            self.assertEqual(read("notify").returncode, 0)
+            self.assertEqual(json.loads(state.read_text())["lastOperationId"], op)
+            self.assertEqual(json.loads(journal.read_text()), entry)
+        journal.write_text(json.dumps({**entry, "type": "automatic-apply", "error": "Release bundle download failed"}))
+        self.assertEqual(read().returncode, 0)
+        for change in (dict(status="running"), dict(status="unconfirmed"), dict(interrupted=True),
+                       dict(finishedAt=None), dict(expectedUpdater={"slotId": "candidate"}),
+                       dict(error="RECOVERY_REVIEW_REQUIRED"), dict(error="Deployment requires operator review")):
+            journal.write_text(json.dumps({**entry, **change}))
+            self.assertEqual(read().returncode, 75, change)
+
     def test_timer_timeout_cancels_jobs_and_drains_new_work(self):
         pf = self.pf
         host = self.host_class()
@@ -4815,19 +4972,53 @@ class Preflight(RuntimeFixture):
         self.assertFalse(any(unit["active"] for unit in self.live.values()))
         self.assertEqual(len(list(self.units.glob("*/90-update-preflight.conf"))), len(pf.FENCED))
 
-    def test_package_upgrade_refresh_only_after_completion(self):
-        self.crash = "fenced"
-        with self.assertRaises(SystemExit):
-            self.host_class().execute()
-        newer = self.host_class()
-        newer.package["version"] = "newer"
-        with self.assertRaisesRegex(self.pf.Busy, "matching"):
-            newer.execute()
-        self.host_class().execute()
-        with patch.object(self.host_class, "host_tools_current", return_value=False):
-            newer.execute()
-        record = json.loads(self.pf.RECORD.read_text())
-        self.assertEqual((record["phase"], record["package"]), ("complete", "newer"))
+    def test_compatible_package_resumes_original_snapshot(self):
+        pf = self.pf
+        for point in ("state", "fenced", "installed"):
+            with self.subTest(point=point):
+                self.reset()
+                self.crash = point
+                expected = self.host_class().units()
+                with self.assertRaises(SystemExit):
+                    self.host_class().execute()
+                older = self.host_class()
+                older.package["version"] = "1.8.0-rc.1"
+                with self.assertRaisesRegex(pf.Busy, "newer compatible"):
+                    older.execute()
+                newer = self.host_class()
+                newer.package["version"] = "1.8.0"
+                newer.package["units"]["test.service.d/policy.conf"] = "new @TOOLS@"
+                with patch.object(newer, "host_tools_current", return_value=True):
+                    newer.execute()
+                record = json.loads(pf.RECORD.read_text())
+                self.assertEqual((record["phase"], record["package"]), ("complete", "1.8.0"))
+                self.assertEqual(record["units"], expected)
+                self.assertEqual(record["policy"]["mode"], "automatic")
+                self.assertTrue((self.units / "test.service.d/policy.conf").read_text().startswith("new "))
+
+    def test_sleeping_controller_uses_policy_endpoint(self):
+        pf = self.pf
+        self.live[pf.MANAGER]["active"] = self.live[self.timer]["active"] = False
+        self.live[pf.LISTENER]["active"] = True
+        host = self.host_class()
+        host.record = host.snapshot()
+        with patch.object(host, "query", wraps=host.query) as query:
+            host.close_admission()
+        self.assertTrue(self.live[pf.MANAGER]["active"])
+        query.assert_any_call("verified", 42, False, notify=True)
+        self.assertEqual(self.mode, "notify")
+
+    def test_additional_host_dependents_require_operator_action(self):
+        pf = self.pf
+        for prop, name in (("BoundBy", "proxy.service"), ("ConsistsOf", "gateway@local.service")):
+            host = self.host_class()
+            with patch.object(host, "ctl", return_value=(
+                    f"Id={pf.IMAGE}\nActiveState=active\nLoadState=loaded\n{prop}={name}")):
+                self.live.update(pf.Preflight.units(host, [pf.IMAGE]))
+            with self.assertRaisesRegex(pf.Busy, name):
+                host.execute()
+            self.assertFalse(pf.RECORD.exists())
+            self.assertEqual(self.mode, "automatic")
 
     def test_gc_created_helper_inode_is_normalized_under_exclusion(self):
         path = self.write("staging/update-helper.lock", mode=0o660)
@@ -4858,6 +5049,7 @@ class Preflight(RuntimeFixture):
         self.problem = None
         self.host_class().execute()
         runtime.main(["recovery-allowed"])
+        expected[pf.MANAGER]["active"] = True
         self.assertEqual(self.live, expected)
 
     def test_keeps_previous_binding_on_failed_tool_refresh(self):

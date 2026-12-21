@@ -2522,10 +2522,12 @@ def activation():
         return subprocess.run(["/usr/bin/python3", "-I", "-B", "-S", LIBEXEC + "/privileged-runtime.py", action],
                               env=clean_environment(), cwd="/", timeout=timeout)
     deadline = time.monotonic() + 7200
+    delay = 3
     while time.monotonic() < deadline:
         result = run("updater-activation-step", 300)
         if result.returncode == os.EX_TEMPFAIL:
-            time.sleep(3)
+            time.sleep(min(delay, max(0, deadline - time.monotonic())))
+            delay = min(delay * 2, 30)
             continue
         if result.returncode == 76:
             try:
@@ -2789,7 +2791,8 @@ def launch_account_command(pins, command):
         tree = check_code_tree(release, release=True)
         # Keep the original unit's application settings and credentials.
         env = {k: v for k, v in os.environ.items() if k.startswith(("BACKUP_", "UPDATE_MANAGER_"))
-               or k in ("DATABASE_PATH", "STORAGE_ROOT", "CREDENTIALS_DIRECTORY")}
+               or k in ("DATABASE_PATH", "STORAGE_ROOT", "CREDENTIALS_DIRECTORY",
+                        "UPDATE_REFRESH_MAX_WAIT_MS", "UPDATE_REFRESH_POLL_MS")}
         _run_node(tools + "/node", "deploy/scripts/" + command + ".mjs",
                   ("--create-only",) if backup else (), cwd=release, trees=(tree,), settings=env,
                   pins=pins, credentials=(user.pw_uid, group, groups))
@@ -2804,9 +2807,17 @@ def legacy_unit(pins, command):
     with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
         pins.pin(release)
         tree, _ = check_recovery_release(release)
+        node = tools + "/node"
+        if command == "prepare-renderer-output":
+            return _run_node(node, "deploy/scripts/prepare-renderer-output.mjs", cwd=release, trees=(tree,), pins=pins)
         env = service_environment()
+        # renderer.env settings consumed by the image unit and its pre/post
+        # scripts, the watchdog, refresh and engine idle commands.
         for key in (
             "RENDERER_RUNTIME_MODE", "HTTP_IDLE_ENABLED", "WORKER_IDLE_ENABLED", "MANAGER_IDLE_TIMEOUT_SECONDS",
+            "HTTP_IDLE_TIMEOUT_SECONDS", "WORKER_IDLE_TIMEOUT_SECONDS", "RENDERER_ENV_FILE",
+            "RENDERER_ENVIRONMENT_ROOT", "RENDERER_WORKER_USER", "IMAGE_MANAGER_STATE_ROOT", "IMAGE_MANAGER_STATE_FILE",
+            "ROOTLESS_DOCKER_WAIT_ATTEMPTS", "ROOTLESS_DOCKER_WAIT_SECONDS", "IMAGE_MANAGER_READY_ATTEMPTS",
             "ALLOW_ROOTFUL_DOCKER", "DATABASE_PATH", "IMAGE_CLEANUP_INTERVAL_HOURS", "IMAGE_CLEANUP_RETENTION_HOURS",
             "IMAGE_BUILD_CACHE_MAX_GIB", "IMAGE_MANAGER_FETCH_TIMEOUT_MS", "IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS",
             "IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS", "IMAGE_MANAGER_MAX_OPERATION_LOG_BYTES", "TEXLIVE_IMAGE_REPOSITORY",
@@ -2814,12 +2825,11 @@ def legacy_unit(pins, command):
             "TEXLIVE_CURL_MAX_TIME_SECONDS", "TEXLIVE_PROFILE_CURL_MAX_TIME_SECONDS", "RUNTIME_FORMAT_JOBS",
             "NOTIFY_SOCKET", "CREDENTIALS_DIRECTORY", "IMAGE_MANAGER_TOKEN_FILE", "IMAGE_MANAGER_PORT",
             "IMAGE_MANAGER_HOST", "IMAGE_MANAGER_URL", "TMPDIR", "HOME", "DOCKER_CONFIG", "IMAGE_REFRESH_MAX_WAIT_MS",
-            "IMAGE_OPERATION_MAX_AGE_MS",
+            "IMAGE_REFRESH_POLL_MS", "IMAGE_OPERATION_MAX_AGE_MS",
         ):
             if key in os.environ:
                 env[key] = os.environ[key]
         env["IMAGE_MANAGER_REPO_ROOT"] = release
-        node = tools + "/node"
         if command == "start-image-manager" and env.get("IMAGE_MANAGER_HOST", "127.0.0.1") not in ("127.0.0.1", "::1"):
             raise ValueError("Image Manager requires a loopback address")
         if command in ("start-image-manager", "run-image-refresh", "watch-image-manager-operation", "idle-container-engine"):

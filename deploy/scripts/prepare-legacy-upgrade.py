@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 import base64
 import fcntl
+import fnmatch
 import grp
 import hashlib
 import http.client
@@ -9,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import shlex
 import shutil
 import signal
@@ -28,6 +30,7 @@ LIB = Path("/usr/local/libexec")
 MUTATION = Path("/run/latex-renderer-mutation/mutation.lock")
 COMPAT = Path("/run/latex-renderer/mutation.lock")
 HELPER = APP / "update-staging/update-helper.lock"
+BACKUP_ENV = Path("/etc/latex-renderer/backup.env")
 SOCKET = "/run/latex-renderer/update-manager.sock"
 USER = "latex-renderer-update"
 RETRY = "Retry sudo /usr/bin/n624-latex server update-preflight."
@@ -66,6 +69,10 @@ LIMIT = 1024 * 1024
 
 class Busy(Exception):
     pass
+
+
+class RestoreMismatch(Busy):
+    """Readiness passed, but systemd did not retain the requested configuration."""
 
 
 def require(condition, message):
@@ -125,7 +132,7 @@ def atomic(path, data, mode):
 # The controller owns both the operation journal and state. Keep all access to
 # those files under its service identity, including temporary file creation.
 STATE_PROGRAM = r"""
-import json, os, re, stat, sys, tempfile
+import json, os, re, stat, sys
 os.chdir('/var/lib/latex-renderer/update-manager')
 def read(path):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -135,30 +142,58 @@ def read(path):
             raise ValueError('Expected bounded controller state')
         return json.loads(f.read(1048577))
 s = read('state.json')
-if s['version'] != 1 or s.get('lastError') is not None or s['policy']['channel'] != 'stable' or s['policy']['mode'] not in ('notify','automatic'):
+if s['version'] != 1 or s['policy']['channel'] != 'stable' or s['policy']['mode'] not in ('notify','automatic'):
     sys.exit(75)
 op = s.get('lastOperationId')
+error = s.get('lastError')
+if sys.argv[1] == 'compare' and json.load(sys.stdin) != [op, error]:
+    sys.exit(75)
 if op is not None:
     if not re.fullmatch('updop_[A-Za-z0-9_-]+', op):
         sys.exit(75)
     try:
-        if read('operations/' + op + '.json')['status'] != 'succeeded':
-            sys.exit(75)
+        entry = read('operations/' + op + '.json')
     except FileNotFoundError:
         pass
+    else:
+        # v1.7.4 records expectedUpdater before invoking apply or rollback.
+        # A release check can clear lastError while retaining this journal.
+        if entry['id'] != op or not entry.get('finishedAt') or entry.get('interrupted'):
+            sys.exit(75)
+        if entry['status'] == 'failed':
+            message = entry['error']
+            if (entry['type'] not in ('apply', 'automatic-apply', 'rollback') or
+                    entry['expectedUpdater'] is not None or not isinstance(message, str) or not message or
+                    error not in (None, message) or
+                    re.search('recovery|operator review|unconfirmed|inspect the active release', message, re.I)):
+                sys.exit(75)
+            error = None
+        elif entry['status'] != 'succeeded':
+            sys.exit(75)
+if error is not None:
+    sys.exit(75)
 if sys.argv[1] == 'notify':
     s['policy']['mode'] = 'notify'
-    with tempfile.NamedTemporaryFile(dir='.', delete=False) as f:
+    temp = '.preflight-state.tmp'
+    try:
+        os.unlink(temp)
+    except FileNotFoundError:
+        pass
+    with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as f:
         f.write((json.dumps(s, indent=2)+'\n').encode())
         f.flush()
         os.fchmod(f.fileno(), 0o640)
         os.fsync(f.fileno())
-    os.replace(f.name, 'state.json')
-if sys.argv[1] != 'read':
+    os.replace(temp, 'state.json')
+if sys.argv[1] in ('notify', 'confirm'):
     if read('state.json')['policy']['mode'] != 'notify':
         sys.exit(75)
-    os.fsync(os.open('state.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK))
-    os.fsync(os.open('.', os.O_DIRECTORY))
+    for path, flags in [('state.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), ('.', os.O_DIRECTORY)]:
+        fd = os.open(path, flags)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 print(json.dumps(s['policy']))
 """
 
@@ -193,10 +228,33 @@ class Preflight:
     def ctl(self, *args, timeout=20):
         return self.run("/usr/bin/systemctl", *args, timeout=timeout)
 
-    def state(self, action="read"):
+    def check_backup_upload(self):
+        # EnvironmentFile overrides Environment in the tagged backup unit.
+        key = "BACKUP_UPLOAD_EXECUTABLE"
+        settings = self.ctl("show", "--property=Environment", "--value", PREFIX + "backup.service")
+        executable = next((item.split("=", 1)[1] for item in shlex.split(settings or "")
+                           if item.startswith(key + "=")), "")
+        try:
+            contents = self.read(BACKUP_ENV).decode()
+        except FileNotFoundError:
+            contents = ""
+        for line in contents.replace("\\\n", "").splitlines():
+            name, sep, value = line.partition("=")
+            if sep and name.strip() == key:
+                executable = " ".join(shlex.split(value))
+        if executable:
+            path = Path(os.path.normpath(executable))
+            local = Path("/usr/local/bin")
+            if "/" not in executable and (local / executable).exists():
+                path = local / executable
+            require(not path.is_relative_to(local) and not path.resolve().is_relative_to(local),
+                    "Set BACKUP_UPLOAD_EXECUTABLE to a trusted program outside /usr/local/bin before preflight.")
+
+    def state(self, action="read", observed=None):
         try:
             return json.loads(self.run("/usr/bin/python3", "-I", "-B", "-S", "-c", STATE_PROGRAM, action,
-                                       user=self.user.pw_uid, group=self.gid, extra_groups=[], timeout=5))
+                                       user=self.user.pw_uid, group=self.gid, extra_groups=[], timeout=5,
+                                       input=json.dumps(observed)))
         except subprocess.CalledProcessError:
             raise Busy("Resolve the controller state or unfinished operation first.") from None
 
@@ -241,9 +299,21 @@ class Preflight:
             return None
         if record["phase"] == "complete" and (POLICY / "completing").exists():
             record["phase"] = "notify"
-        require(record["policyVersion"] == 1 and record["phase"] in PHASES and
-                (record["phase"] == "complete" or record["package"] == self.package["version"]), "Use the matching signed preflight package.")
+        self.check_package(record)
         return record
+
+    def check_package(self, record):
+        def version(value):
+            match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-rc\.([1-9]\d*))?", value)
+            require(match, "Check the recorded package version.")
+            major, minor, patch, rc = match.groups()
+            return int(major), int(minor), int(patch), rc is None, int(rc or 0)
+
+        require(record["policyVersion"] == 1 and record["phase"] in PHASES,
+                "Use a compatible host policy package.")
+        if record["phase"] != "complete" and record["package"] != self.package["version"]:
+            require(version(self.package["version"]) > version(record["package"]),
+                    "Use the recorded signed preflight package or a newer compatible version.")
 
     def idle(self):
         require(not os.path.lexists("/var/lib/latex-renderer-image-manager/activation-journal.json"),
@@ -257,8 +327,12 @@ class Preflight:
                                 "latex-renderer-authentication-recovery-finish.service")
         require(not self.ctl("list-units", "--no-legend", "--plain", "--state=activating,active,deactivating",
                              *patterns).strip(), "Wait for the current host job to finish.")
-        require(not self.ctl("list-jobs", "--no-legend", "--no-pager", *patterns, *UNITS).strip(),
-                "Wait for queued host jobs to finish.")
+        for attempt in range(6):
+            if not self.ctl("list-jobs", "--no-legend", "--no-pager", *patterns, *UNITS).strip():
+                break
+            if attempt == 5:
+                raise Busy("Wait for queued host jobs to finish.")
+            time.sleep(0.2)
         # Released helpers use unnamed transient services. Check their cgroups
         # even when only a descendant of the original process remains.
         services = self.ctl("list-units", "--no-legend", "--plain",
@@ -294,10 +368,14 @@ class Preflight:
         return state
 
     def units(self, names=UNITS):
+        for attempt in range(6):
+            output = self.ctl("show", "--all", "--property=Id,ActiveState,LoadState,UnitFileState,MainPID,"
+                              "RequiredBy,BoundBy,ConsistsOf,TriggeredBy", *names)
+            if attempt == 5 or not {"ActiveState=activating", "ActiveState=deactivating"}.intersection(output.splitlines()):
+                break
+            time.sleep(0.2)
         result = {}
         retry = self.record and self.record["phase"] != "complete"
-        properties = "Id,ActiveState,LoadState,UnitFileState,MainPID,RequiredBy,BoundBy,ConsistsOf,TriggeredBy"
-        output = self.ctl("show", "--all", "--property=" + properties, *names)
         for block in output.strip().split("\n\n"):
             fields = dict(line.split("=", 1) for line in block.splitlines())
             name = fields["Id"]
@@ -305,8 +383,10 @@ class Preflight:
                     (fields["ActiveState"] in ("active", "inactive") or
                      (retry and fields["ActiveState"] == "failed")), f"Check {name} before retrying.")
             edges = sorted({unit for key in ("RequiredBy", "BoundBy", "ConsistsOf", "TriggeredBy")
-                            for unit in fields.get(key, "").split() if unit.startswith(PREFIX) and "@" not in unit})
+                            for unit in fields.get(key, "").split()
+                            if not any(fnmatch.fnmatchcase(unit, pattern) for pattern in INSTANCES)})
             result[name] = {"active": fields["ActiveState"] == "active", "enabled": fields.get("UnitFileState"),
+                            "failed": fields["ActiveState"] == "failed",
                             "edges": edges,
                             "loaded": fields["LoadState"] == "loaded", "pid": int(fields.get("MainPID", 0))}
         require(set(result) == set(names), "Incomplete unit state.")
@@ -359,9 +439,11 @@ class Preflight:
             return state
         updater = state["updater"]
         require(pid > 0 and state["activeOperationId"] is None and state["persistenceError"] is None
-                and state["lastError"] is None and updater["status"] == "ready" and not updater["pending"]
+                and updater["status"] == "ready" and not updater["pending"]
                 and updater["running"]["slotId"] == updater["selectedSlotId"] == slot
                 and (not ready or state["policy"]["mode"] == "notify"), "Wait for a ready, idle controller.")
+        if state["lastError"] is not None:
+            self.state("compare", [state["lastOperationId"], state["lastError"]])
         process = Path("/proc") / str(pid)
         require(process.stat().st_uid == self.user.pw_uid and
                 self.units([MANAGER])[MANAGER]["pid"] == pid, "Controller identity changed.")
@@ -374,9 +456,12 @@ class Preflight:
         # Released controllers serialize /v1/policy with startOperation. Commit
         # through the running owner before exposing the first incomplete phase.
         slot = self.record["slot"]["current"]
-        current = self.units([MANAGER])[MANAGER]
-        if current["active"]:
-            self.query(slot, current["pid"], notify=True)
+        refresh = PREFIX + "update-refresh.timer"
+        current = self.units((*TRANSPORT, refresh))
+        if any(unit["active"] for unit in current.values()):
+            if not current[MANAGER]["active"]:
+                self.start(MANAGER)
+            self.wait_controller(notify=True)
         else:
             self.state("notify")
         self.state("confirm")
@@ -616,6 +701,7 @@ class Preflight:
         for path, data in files.items():
             self.directory(path.parent)
             self.record["files"][str(path)] = digest(data)
+        self.record["package"] = self.package["version"]
         self.save()
         self.policy_batch("publish", files)
         for path, expected in self.record["files"].items():
@@ -641,25 +727,29 @@ class Preflight:
         self.selection()
         self.ctl("start", *names, timeout=timeout)
 
-    def ready(self):
-        original = self.record["units"]
-        self.selection()
-        self.fence(TRANSPORT + RECOVERY, False)
-        self.start(LISTENER if original[LISTENER]["active"] else MANAGER)
-        if original[LISTENER]["active"]:
-            self.start(MANAGER)
+    def wait_controller(self, *, notify=False):
         deadline = time.monotonic() + 30
         while True:
             try:
                 pid = self.units([MANAGER])[MANAGER]["pid"]
-                self.query(self.record["slot"]["current"], pid, True)
-                break
+                require(pid > 0, "Wait for the controller process.")
+                self.query(self.record["slot"]["current"], pid, not notify, notify=notify)
+                return
             except (ConnectionError, FileNotFoundError):
                 if time.monotonic() >= deadline:
                     raise Busy("Controller readiness timed out.") from None
                 time.sleep(0.25)
+
+    def ready(self):
+        original = self.record["units"]
         self.selection()
-        if not original[MANAGER]["active"]:
+        self.fence(TRANSPORT + RECOVERY, False)
+        if original[LISTENER]["active"]:
+            self.start(LISTENER)
+        self.start(MANAGER)
+        self.wait_controller()
+        self.selection()
+        if not any(original[name]["active"] for name in TRANSPORT):
             self.stop((MANAGER,))
 
     def restore(self):
@@ -684,15 +774,27 @@ class Preflight:
             self.start(*active, timeout=30)
         self.selection()
         names = self.selected(TRIGGERS + TRANSPORT + (IMAGE,) + DEPENDENTS)
-        restored = self.units(names)
+        try:
+            restored = self.units(names)
+        except Busy as error:
+            raise RestoreMismatch(str(error)) from error
+        # A request or a persistent timer can wake an idle service immediately.
+        # Verify its trigger and enablement even when the process comes and goes.
+        demand = {name.removesuffix(".socket") + ".service" for name in names
+                  if name.endswith(".socket") and original[name]["active"]}
+        if original[PREFIX + "update-refresh.timer"]["active"]:
+            demand.update((MANAGER, IMAGE))
+        if any(original[PREFIX + timer]["active"] for timer in ("image-refresh.timer", "image-operation-watchdog.timer")):
+            demand.add(IMAGE)
         for name in names:
-            require(restored[name]["enabled"] == original[name]["enabled"] and
-                    restored[name]["active"] == original[name]["active"],
-                    f"Check the restored state of {name}.")
+            if (restored[name].get("failed") or restored[name]["enabled"] != original[name]["enabled"] or
+                    (name not in demand and restored[name]["active"] != original[name]["active"])):
+                raise RestoreMismatch(f"Check the restored state of {name}.")
 
     def execute(self):
         with ExitStack() as stack:
             helper = self.admission(stack)
+            self.check_backup_upload()
             if self.record is None or self.record["phase"] == "complete":
                 if self.record and self.record.get("tools"):
                     if (not (POLICY / "intent.json").exists() and self.installed()
@@ -708,9 +810,9 @@ class Preflight:
                 intent = POLICY / "intent.json"
                 if intent.exists():
                     self.record = json.loads(self.read(intent))
+                    self.check_package(self.record)
                     require(self.record["slot"] == self.pending["slot"] and
-                            self.record["release"] == self.pending["release"] and
-                            self.record["package"] == self.package["version"], "Check preflight intent.")
+                            self.record["release"] == self.pending["release"], "Check preflight intent.")
                 else:
                     self.record = dict(self.pending, helper=helper, phase="started")
                     atomic(intent, encode(self.record), 0o600)
@@ -718,6 +820,8 @@ class Preflight:
                 self.save("started")
             else:
                 print("Resuming update preflight at", self.record["phase"], flush=True)
+                require(set(self.affected(self.units())).issubset(self.record["affected"]),
+                        "Check changed host dependencies before retrying.")
             remove(POLICY / "intent.json")
             phase = PHASES.index(self.record["phase"])
             self.fence(FENCED, True)
@@ -737,7 +841,7 @@ class Preflight:
                 if phase < 2:
                     self.save("quiesced")
                 self.selection()
-                if phase < 3 or not self.installed():
+                if phase < 3 or self.record["package"] != self.package["version"] or not self.installed():
                     self.publish()
                 if phase < 3:
                     self.save("installed")
@@ -749,6 +853,11 @@ class Preflight:
                 self.save("complete")
                 self.policy_batch("commit")
 
+            except RestoreMismatch:
+                # Keep the verified policy and running services. Block new
+                # maintenance until retry reconciles the original snapshot.
+                self.fence(WORK + TRANSPORT, True)
+                raise
             except Exception:
                 try:
                     self.fence(FENCED, True)

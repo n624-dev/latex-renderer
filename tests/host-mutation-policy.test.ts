@@ -248,13 +248,14 @@ it("pins the same checked tool view across legacy unit commands", async () => {
   const units = new Map<string, string>();
   await stageLegacyUnitPolicy((path: string, body: string) => units.set(path, body));
   const policy = (unit: string) => units.get("latex-renderer-" + unit + ".service.d/zz-host-policy.conf");
-  for (const name of ["image-refresh", "image-manager", "backup", "backup-verify", "backup-control@", "update-refresh", "authentication-recovery"]) {
+  for (const name of ["image-refresh", "image-manager", "backup", "backup-verify", "backup-control@", "update-refresh", "authentication-recovery", "output"]) {
     expect(policy(name)).toContain("BindReadOnlyPaths=@TOOLS@:/usr/local/bin");
     expect(policy(name)).toContain("Environment=LATEX_RENDERER_TOOL_GENERATION=@TOOLS@");
   }
   expect(policy("backup")).toMatch(/ExecStart=\nExecStart=!.* -I -B -S .+ backup --create-only\n/);
   expect(policy("backup")).toMatch(/ExecStartPost=\nExecStartPost=!.* backup --retention-only\n/);
   expect(policy("update-refresh")).toMatch(/ExecStart=\nExecStart=!.* legacy-unit run-update-refresh\n/);
+  expect(policy("output")).toMatch(/ExecStart=\nExecStart=.* -I -B -S .+ legacy-unit prepare-renderer-output\n/);
   expect(policy("updater-recovery")).toMatch(/ExecCondition=.+ -I -B -S .+ recovery-allowed/);
   expect(policy("update-manager")).toContain("FileDescriptorStoreMax=4");
   expect(policy("updater-activate")).toMatch(/ExecStopPost=.+ updater-recover\nExecStopPost=.+ updater-resume/);

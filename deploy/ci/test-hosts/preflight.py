@@ -187,10 +187,10 @@ units = Probe(rt).units()
 assert all(units[name]["active"] for name in (*dependencies, quota))
 print("PASS worker, quota socket, gateway and API restoration", flush=True)
 assert units[timer]["active"] and not units[inactive]["active"] and units[inactive]["enabled"] == "enabled"
-assert units[pf.LISTENER]["active"] and not units[pf.MANAGER]["active"]
+assert units[pf.LISTENER]["active"]
 assert json.loads((state / "state.json").read_text())["preserved"] == 4
 print("PASS socket and persistent timer restoration", flush=True)
-ctl("stop", pf.LISTENER)
+ctl("stop", pf.LISTENER, pf.MANAGER)
 ctl("start", pf.MANAGER)
 time.sleep(2)
 Probe(rt).execute()

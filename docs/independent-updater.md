@@ -637,15 +637,30 @@ Install the matching `n624-latex` package from the signed APT repository.
 Allow maintenance time for the Update Manager, Image Manager and dependent
 services. Finish any setup, authentication, application recovery or independent
 Updater activation first. Check the Node.js and Corepack registration below
-for independently installed tools. Then run
+for independently installed tools. If you use a backup upload hook, set
+`BACKUP_UPLOAD_EXECUTABLE` in `/etc/latex-renderer/backup.env` to a trusted
+executable outside `/usr/local/bin`. The backup unit's private tool directory
+hides other programs at that path. Check that the backup account can run
+the upload command.
+
+If an explicit Apply on v1.7.4 reported that the release has no
+`latex-renderer-server-X.tar.gz` asset, run a successful update check in
+Admin Web to clear the displayed error. Leave the operation history intact.
+Preflight accepts a finished failure before deployment, including this
+missing asset, even if the error is still displayed. Complete the check
+before Updater activation. For an interrupted deployment or a request for
+operator review, follow [update recovery](update-recovery.md) first.
+
+Run
 
 ```sh
 sudo /usr/bin/n624-latex server update-preflight
 ```
 
 The command checks the selected slot, helper, queued jobs and saved policy.
-It queries an active controller over its authenticated local socket. A sleeping
-controller stays asleep during admission. A busy host returns 75. Wait for
+It queries an active controller over its authenticated local socket. If it
+reports an additional dependent unit, review its systemd dependencies and
+arrange for it to be managed separately during maintenance. A busy host returns 75. Wait for
 the operation to finish and retry. Resolve a reported recovery requirement
 before retrying. The command needs Linux access ACLs on `/run`. Root and
 `latex-renderer-update` can open the mutation lock through either name.
@@ -666,16 +681,20 @@ The durable record is
 Preflight first records the original snapshot in `intent.json` and switches
 the controller to **Check and notify only** before recording `started`.
 A running controller commits the change through its authenticated policy
-endpoint. For a sleeping controller the Updater account writes the state.
+endpoint. Preflight starts a sleeping controller for this exchange when
+its listener or refresh timer is active. With both triggers and the
+controller inactive, the Updater account writes the state.
 Both paths verify the saved setting.
 
 After an interruption, timeout or reboot, rerun the same command with the
-matching package. Keep the records and the systemd drop-ins intact. A
+recorded package or a newer signed package supporting the same host policy
+version. Keep the records and the systemd drop-ins intact. A
 remaining `completing` marker requires a retry even if the record says
 `complete`. Retry uses the original snapshot, checks the published files
 and repeats the readiness check. The original transport, affected services
-including workers and ingress, sockets and active timers return after readiness. A persistent timer
-may catch up in **Check and notify only** mode. An inactive timer stays
+including workers and ingress, sockets and active timers return after readiness.
+Socket requests and persistent timers may wake idle services immediately
+in **Check and notify only** mode. An inactive timer stays
 inactive even if enabled. Preflight leaves the application and slot selected.
 Upgrade the independent Updater before the first application apply and keep
 automatic apply off until cutover.

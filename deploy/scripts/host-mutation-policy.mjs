@@ -226,6 +226,7 @@ export async function stageLegacyUnitPolicy(write) {
     "image-refresh": [...tools, start("legacy-unit run-image-refresh")],
     "image-operation-watchdog": [...tools, start("legacy-unit watch-image-manager-operation")],
     "engine-idle": [...tools, start("legacy-unit idle-container-engine")],
+    output: [...tools, start("legacy-unit prepare-renderer-output")],
     "authentication-recovery": tools,
     "authentication-recovery-finish": tools,
   };
