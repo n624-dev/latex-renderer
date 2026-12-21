@@ -17,6 +17,8 @@ import struct
 import subprocess
 import sys
 import tarfile
+import threading
+import time
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -4609,7 +4611,7 @@ class Preflight(RuntimeFixture):
             def run(self, *args, **options):
                 if "--input-type=module" in args:
                     program = args[-1].replace(str(pf.SOURCE / module.name), str(module)).replace(
-                        "await hostPolicyJournal()", f"await hostPolicyJournal('{pf.POLICY}', {os.getuid()})")
+                        "const [root, uid] = [policyRoot, 0];", f"const [root, uid] = ['{pf.POLICY}', {os.getuid()}];")
                     subprocess.run([os.environ["FIXTURE_NODE"], *args[1:-1], program], check=True, text=True, **options)
                     if json.loads(options["input"])["action"] == "publish":
                         test.hit("publish")
@@ -4822,6 +4824,51 @@ class Preflight(RuntimeFixture):
             with patch.object(pf, "reconcile", wraps=reconcile) as replay:
                 host.fence(pf.FENCED, install)
                 self.assertEqual(replay.call_count, len(pf.FENCED))
+
+    def test_policy_publication_waits_for_the_installer_provisioning_lock(self):
+        pf = self.pf
+        host = self.host_class()
+        host.execute()
+        manifest = json.loads((pf.POLICY.parent / "host-policy-verified.json").read_text())
+        files = {Path(name): b"new policy" for name in manifest}
+        pending = pf.POLICY.parent / "host-policy-pending.json"
+        lock = pf.POLICY / "provision.lock"
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            worker = threading.Thread(target=host.policy_batch, args=("publish", files))
+            worker.start()
+            time.sleep(1.5)
+            # The installer still owns the provisioning lock: no preflight
+            # journal entry or publication may appear meanwhile.
+            self.assertFalse(pending.exists())
+            self.assertTrue(worker.is_alive())
+        finally:
+            os.close(fd)
+        worker.join(30)
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(pending.exists())
+        self.assertTrue(all(path.read_bytes() == b"new policy" for path in files))
+        host.policy_batch("restore")
+
+    def test_journal_restores_the_previous_sealed_verifier(self):
+        pf = self.pf
+        host = self.host_class()
+        gh = Path(runtime.GH)
+        original = gh.read_bytes()
+        self.assertEqual(host.restorable_verifier(), (str(gh),))
+        host.policy_batch("begin", capture=host.restorable_verifier())
+        gh.write_bytes(b"replacement")
+        host.policy_batch("restore")
+        self.assertEqual(gh.read_bytes(), original)
+        # An unchecked link is not restored; the verified replacement stays.
+        link = gh.with_name("gh-link-target")
+        link.write_bytes(b"unchecked")
+        gh.unlink()
+        gh.symlink_to(link)
+        self.assertEqual(host.restorable_verifier(), ())
+        self.assertFalse((pf.POLICY.parent / "host-policy-pending.json").exists())
 
     def test_crash_before_policy_directory_sync_replays_or_restores_every_entry(self):
         pf = self.pf

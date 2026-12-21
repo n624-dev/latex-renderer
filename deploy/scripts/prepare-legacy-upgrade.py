@@ -647,28 +647,49 @@ class Preflight:
         executable = str(path) == self.rt.GH or path.suffix in (".py", ".sh") or path.name.endswith("-helper")
         return 0o755 if executable else 0o644
 
-    def policy_batch(self, action, files=None):
+    def policy_batch(self, action, files=None, capture=()):
+        # The installer holds the same provisioning lock from its preflight and
+        # journal checks through commit, so the two publishers never interleave.
         program = """
-          import {hostPolicyJournal} from '/usr/lib/n624-latex/server/deploy/scripts/host-mutation-boot.mjs';
+          import {hostPolicyJournal, policyRoot, withHostMutationPolicyLock} from '/usr/lib/n624-latex/server/deploy/scripts/host-mutation-boot.mjs';
           import {readFileSync} from 'node:fs';
-          const journal = await hostPolicyJournal();
-          const {action, files} = JSON.parse(readFileSync(0, 'utf8'));
-          if (journal.owner && journal.owner !== 'preflight')
-            throw new Error('Resume the host policy installer first');
-          if (action === 'restore') await journal.restore();
-          else if (action === 'commit') await journal.commit();
-          else {
-            if (!journal.owner) await journal.begin('preflight', Object.keys(files));
-            for (const [path, {data, mode}] of Object.entries(files))
-              await journal.publish(path, Buffer.from(data, 'base64'), mode);
-          }
+          const [root, uid] = [policyRoot, 0];
+          const {action, files, capture} = JSON.parse(readFileSync(0, 'utf8'));
+          await withHostMutationPolicyLock(async () => {
+            const journal = await hostPolicyJournal(root, uid);
+            if (journal.owner && journal.owner !== 'preflight')
+              throw new Error('Resume the host policy installer first');
+            if (action === 'restore') await journal.restore();
+            else if (action === 'commit') await journal.commit();
+            else {
+              if (!journal.owner) await journal.begin('preflight', [...capture, ...Object.keys(files)]);
+              for (const [path, {data, mode}] of Object.entries(files))
+                await journal.publish(path, Buffer.from(data, 'base64'), mode);
+            }
+          }, root, uid);
         """
         plan = {str(path): {"data": base64.b64encode(data).decode(), "mode": self.file_mode(path)}
                 for path, data in (files or {}).items()}
         self.run("/usr/lib/n624-latex/runtime/bin/node", "--input-type=module", "-e", program,
-                 input=json.dumps({"action": action, "files": plan}), timeout=120)
+                 input=json.dumps({"action": action, "files": plan, "capture": [str(path) for path in capture]}),
+                 timeout=120)
+
+    def restorable_verifier(self):
+        """Record the previous GitHub CLI only when it is a sealed regular file."""
+        try:
+            info = os.lstat(self.rt.GH)
+        except FileNotFoundError:
+            return (self.rt.GH,)
+        if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1 and not info.st_mode & 0o022:
+            return (self.rt.GH,)
+        # An unchecked link or file is not restored. Failure keeps the
+        # verified replacement and the paused record, and retry converges.
+        return ()
 
     def publish(self):
+        # Start the shared journal before replacing the verifier, so a later
+        # failure restores the previous sealed GitHub CLI with the policy.
+        self.policy_batch("begin", capture=self.restorable_verifier())
         self.record["verifier"] = "installing"
         self.save()
         self.run("/usr/bin/python3", "-I", "-B", "-S", str(SOURCE / "install-github-cli.py"), timeout=180)

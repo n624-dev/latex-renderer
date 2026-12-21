@@ -27,8 +27,8 @@ const entry = fileURLToPath(import.meta.url);
 const bits = { bigint: true };
 const noFollow = constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
-export async function withHostMutationPolicyLock(action) {
-  const path = join(policyRoot, "provision.lock");
+export async function withHostMutationPolicyLock(action, root = policyRoot, uid = 0) {
+  const path = join(root, "provision.lock");
   let lock;
   for (let attempts = 0; !lock; attempts++) {
     const handle = await open(
@@ -39,7 +39,7 @@ export async function withHostMutationPolicyLock(action) {
     const info = await handle.stat(bits);
     if (
       !info.isFile() ||
-      info.uid !== 0n ||
+      info.uid !== BigInt(uid) ||
       info.nlink !== 1n ||
       (info.mode & 0o7777n) !== 0o600n ||
       !sameInode(info, await lstat(path, bits))
