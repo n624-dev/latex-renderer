@@ -1,5 +1,5 @@
 import { githubCliEnvironment, resolveGitHubCli } from "./github-cli.mjs";
-import { serverArchive, serverDirectory } from "./release-build-policy.mjs";
+import { serverArchive, serverAsset, serverDirectory } from "./release-build-policy.mjs";
 import { createHash } from "node:crypto";
 import { open, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
@@ -45,15 +45,16 @@ export async function downloadPublishedRelease(
     tag = `v${version}`;
   const release = await github(`releases/tags/${tag}`);
   if (
-    release?.draft !== false ||
+    !Number.isSafeInteger(release?.id) ||
+    release.id < 1 ||
+    release.draft !== false ||
     release.immutable !== true ||
     release.tag_name !== tag ||
     release.prerelease !== isReleaseCandidate(version)
   )
     throw new Error("Bootstrap accepts only immutable published releases");
   const name = serverArchive(version);
-  const assets = release.assets?.filter((a) => a.name === name);
-  const asset = assets?.length === 1 ? assets[0] : null;
+  const asset = serverAsset(release.assets, name);
   const url = `https://github.com/${repo}/releases/download/${tag}/${name}`;
   if (
     !asset ||
@@ -147,5 +148,5 @@ export async function downloadPublishedRelease(
     ["-xzf", artifact, "--no-same-owner", "--no-same-permissions", "-C", stage],
     { timeout: 120_000 },
   );
-  return { source: join(stage, topLevel), version, commit: object.sha };
+  return { source: join(stage, topLevel), version, commit: object.sha, releaseId: release.id };
 }

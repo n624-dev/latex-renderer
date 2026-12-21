@@ -7,6 +7,7 @@ import { runInNewContext } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   serverArchive,
+  serverAsset,
   serverDirectory,
 } from "../deploy/scripts/release-build-policy.mjs";
 import * as versions from "../deploy/scripts/release-version.mjs";
@@ -68,6 +69,7 @@ it.each(["1.7.4", version])(
       digest: "sha256:" + "0".repeat(64),
     };
     const release = {
+      id: 0,
       draft: false,
       immutable: true,
       prerelease: versions.isReleaseCandidate(target),
@@ -87,6 +89,8 @@ it.each(["1.7.4", version])(
     });
     vi.stubGlobal("fetch", fetch);
     const download = () => downloadPublishedRelease(target, stage);
+    await expect(download()).rejects.toThrow("immutable");
+    release.id = 123;
     release.tag_name = "v1.2.3";
     await expect(download()).rejects.toThrow("immutable");
     release.tag_name = "v" + target;
@@ -98,7 +102,10 @@ it.each(["1.7.4", version])(
         ? serverDirectory(target) + ".tar.gz"
         : serverDirectory(target) + "-managed.tar.gz";
     await expect(download()).rejects.toThrow("Invalid immutable release asset");
+    release.assets.push({ ...asset });
     asset.name = name;
+    await expect(download()).rejects.toThrow("Invalid immutable release asset");
+    release.assets[1] = { ...asset, name: "SHA256SUMS" };
     await expect(download()).rejects.toThrow("checksum mismatch");
     await rm(join(stage, name));
     asset.digest =
@@ -119,9 +126,11 @@ it("defers automatic Apply on the published v1.7.4 controller and selects the ma
   const tag = "v1.7.9";
   const name = serverArchive(tag.slice(1));
   const startOperation = vi.fn();
+  const extras: { name: string }[] = [];
   const context = {
     ...versions,
     serverArchive,
+    serverAsset,
     repository,
     maxBundleBytes: 1024,
     startOperation,
@@ -135,6 +144,7 @@ it("defers automatic Apply on the published v1.7.4 controller and selects the ma
       prerelease: false,
       immutable: true,
       assets: [
+        ...extras,
         {
           name,
           size: 50,
@@ -167,8 +177,12 @@ it("defers automatic Apply on the published v1.7.4 controller and selects the ma
       section(await readFile(file, "utf8"), "fetchRelease", end) +
         "fetchRelease",
       context,
-    ) as (target: string) => Promise<unknown>;
+    ) as (target: string, required?: boolean) => Promise<unknown>;
+    extras.push({ name: "SHA256SUMS" });
     await expect(fetch(tag.slice(1))).resolves.toMatchObject({ name, commit });
+    extras.push({ name: serverDirectory(tag.slice(1)) + ".tar.gz" });
+    await expect(fetch(tag.slice(1), true)).rejects.toThrow(/asset/);
+    extras.length = 0;
   }
 });
 
@@ -197,6 +211,7 @@ async function fixture() {
     download: vi.fn(() => Promise.resolve({ source, version, commit })),
     check: vi.fn(() => Promise.resolve()),
     systemctl: vi.fn(),
+    prepare: vi.fn(async () => {}),
     run: vi.fn(async (verb: string) => {
       if (verb === "recover") await slots.recover();
       else {
@@ -226,6 +241,21 @@ it("requires the signed envelope identity and payload before nomination", async 
   await expect(f.upgrade()).rejects.toThrow("payload checksum");
   expect(f.options.run).not.toHaveBeenCalled();
   expect((await f.slots.state()).candidate).toBeNull();
+});
+
+it("reports the exact nominated retry while the download is unavailable", async () => {
+  const f = await fixture();
+  f.options.run.mockRejectedValueOnce(new Error("interrupted"));
+  await expect(f.upgrade()).rejects.toThrow("interrupted");
+  const state = await f.slots.state();
+  f.options.download.mockRejectedValueOnce(new Error("unavailable"));
+  await expect(f.upgrade()).rejects.toThrow("unavailable");
+  await expect(runBootstrap(f.slots, ["recover"], f.options)).rejects.toThrow(
+    "sudo /usr/bin/n624-latex server updater-bootstrap upgrade " + version,
+  );
+  expect(await f.slots.state()).toEqual(state);
+  expect(f.options.check).toHaveBeenLastCalledWith(f.previous, state.candidate);
+  await expect(f.upgrade()).resolves.toBe(state.candidate);
 });
 
 it("resumes nomination, requires recovery for pending activation and converges on the healthy target", async () => {
@@ -287,6 +317,7 @@ it.each(["1.7.4", version])(
       if (address === url) return new Response(new Uint8Array(bytes));
       if (address === api + "/releases/tags/v" + target)
         return Response.json({
+          id: 123,
           draft: false,
           immutable: true,
           prerelease: versions.isReleaseCandidate(target),
@@ -322,6 +353,7 @@ it.each(["1.7.4", version])(
     });
     await expect(downloadPublishedRelease(target, stage)).resolves.toEqual({
       version: target,
+      releaseId: 123,
       commit,
       source: join(stage, top),
     });
@@ -351,3 +383,40 @@ it.each(["1.7.4", version])(
     );
   },
 );
+
+it.each([true, false])("pairs service stops and starts during recovery and activation failures (compact %s)", async (compact) => {
+  const { manualTransport } = await import("../deploy/scripts/updater-slot-entry.mjs");
+  const f = await fixture();
+  const listener = "latex-renderer-update-manager.socket";
+  const service = "latex-renderer-update-manager.service";
+  const active = new Set(compact ? [listener, service] : [service]);
+  const history: string[] = [];
+  const control = manualTransport((verb: string, unit: string, property: string) => {
+    if (verb === "show") {
+      if (property === "--property=ActiveState") return active.has(unit) ? "active" : "inactive";
+      return compact ? "enabled" : "disabled";
+    }
+    if (unit === service && verb === "stop") {
+      expect(active.has(listener)).toBe(false);
+      expect(history.at(-1)).toBe("stop " + listener);
+    }
+    if (unit === service && verb === "start") expect(active.has(listener)).toBe(compact);
+    history.push(verb + " " + unit);
+    if (verb === "stop") active.delete(unit);
+    else active.add(unit);
+    return "";
+  });
+  f.options.systemctl.mockImplementation((verb: string) => { control(verb); });
+  f.options.run.mockImplementationOnce(() => {
+    expect(active.size).toBe(0);
+    return Promise.reject(new Error("activation interrupted"));
+  });
+  await expect(f.upgrade()).rejects.toThrow("activation interrupted");
+  expect(active.has(listener)).toBe(compact);
+  expect(active.has(service)).toBe(true);
+  await f.slots.begin();
+  await runBootstrap(f.slots, ["recover"], f.options);
+  expect(active.has(listener)).toBe(compact);
+  expect(active.has(service)).toBe(true);
+  expect(f.options.check).toHaveBeenLastCalledWith(f.previous, null);
+});

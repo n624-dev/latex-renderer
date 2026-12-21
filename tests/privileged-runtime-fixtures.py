@@ -242,11 +242,20 @@ class HostTools(RuntimeFixture):
                 stage = self.root / version
                 stage.mkdir()
                 asset = {"name": name, "size": 6, "digest": "sha256:" + hashlib.sha256(b"signed").hexdigest()}
-                metadata = {"tag_name": "v" + version, "immutable": True, "draft": False, "assets": [asset]}
+                metadata = {"tag_name": "v" + version, "immutable": True, "draft": False, "prerelease": "-rc." in version, "assets": [asset]}
                 (stage / "release.json").write_text(json.dumps(metadata))
                 with patch.object(runtime, "bootstrap_download"):
                     def verify():
                         return Path(runtime.bootstrap_archive(str(artifact.parent / top), str(stage), version))
+                    (stage / "release.json").write_text(json.dumps({**metadata, "prerelease": not metadata["prerelease"]}))
+                    with self.assertRaisesRegex(ValueError, "immutable"):
+                        verify()
+                    alternate = top + (".tar.gz" if name.endswith("-managed.tar.gz") else "-managed.tar.gz")
+                    (stage / "release.json").write_text(json.dumps({**metadata, "assets": [asset, {"name": alternate}]}))
+                    with self.assertRaisesRegex(ValueError, "immutable"):
+                        verify()
+                    metadata["assets"].append({"name": "SHA256SUMS"})
+                    (stage / "release.json").write_text(json.dumps(metadata))
                     self.assertEqual(verify().read_bytes(), b"signed")
                     (stage / name).unlink()
                     artifact.write_bytes(b"change")
@@ -294,7 +303,7 @@ class HostTools(RuntimeFixture):
         with tarfile.open(artifact, "w:gz") as archive:
             archive.add(bundle, arcname=bundle.name)
         metadata = self.write("release.json", json.dumps({
-            "immutable": True, "draft": False, "tag_name": "v" + version,
+            "immutable": True, "draft": False, "prerelease": "-rc." in version, "tag_name": "v" + version,
             "assets": [{"name": artifact.name, "size": artifact.stat().st_size,
                         "digest": "sha256:" + hashlib.sha256(artifact.read_bytes()).hexdigest()}],
         }))
@@ -4621,6 +4630,7 @@ class Preflight(RuntimeFixture):
                                          BACKUP_ENV=self.root / "backup.env"))
         self.write("releases/legacy/.latex-renderer-release.json", '{"version":"1.7.4"}')
         (self.root / "current").symlink_to("releases/legacy")
+        self.check_release = runtime.check_recovery_release
         self.enterContext(patch.object(runtime, "check_recovery_release"))
         self.enterContext(patch.object(runtime, "mutation_permissions"))
         self.enterContext(patch.object(runtime, "GH", str(self.write("local/gh", "verified", 0o755))))
@@ -4728,6 +4738,29 @@ class Preflight(RuntimeFixture):
             self.hit("fence")
         if path.name == "policy.conf":
             self.hit("publish")
+
+    def test_published_policy_migration(self):
+        release = self.root / "releases/legacy"
+        (release / "deploy").mkdir()
+        for version in ("1.7.5", "1.7.6", "1.7.7", "1.7.8"):
+            with self.subTest(version=version):
+                self.reset()
+                self.legacy_release(release, version)
+                scripts = release / "deploy/scripts"
+                self.assertNotIn("host-tools-v1-ready", (scripts / "host-mutation-policy.mjs").read_text())
+                for name in ("mutation-lock.mjs", "host-mutation-boot.mjs"):
+                    self.write(self.policy / name, (scripts / name).read_text())
+                for name in ("ready", "layout-ready"):
+                    self.write(self.policy / name, "1\n")
+                (self.policy / "host-tools-v1-ready").unlink(missing_ok=True)
+                (self.root / "libexec/privileged-runtime.py").unlink(missing_ok=True)
+                with runtime.GenerationPins() as pins:
+                    with self.assertRaisesRegex(ValueError, "update-preflight"):
+                        runtime.check_bootstrap_host(pins)
+                    with patch.object(runtime, "check_recovery_release", self.check_release):
+                        self.host_class().execute()
+                    self.assertEqual(self.mode, "notify")
+                    runtime.check_bootstrap_host(pins)
 
     def test_crash_retry_restores_snapshot_at_every_boundary(self):
         pf = self.pf

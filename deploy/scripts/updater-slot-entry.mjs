@@ -432,6 +432,27 @@ function checkHelper(file, args, app) {
   deny();
 }
 
+// Pair every service command, including bootstrap-v1's own rollback, with
+// the selected listener. An enabled listener may already be stopped on retry.
+export function manualTransport(run) {
+  const state = (key) => run("show", listener, "--property=" + key, "--value").trim();
+  const listening = () => state("ActiveState") === "active";
+  const compact = listening() || ["enabled", "enabled-runtime"].includes(state("UnitFileState"));
+  return (verb) => {
+    if (verb === "stop") run("stop", listener);
+    else if (compact && !listening()) {
+      // A retry can find a service that started without socket activation.
+      run("stop", listener);
+      run("stop", manager);
+      run("start", listener);
+    }
+    const result = run(verb, manager);
+    if (listening() !== (compact && verb === "start"))
+      throw new Error("Check the Update Manager socket transport");
+    return result;
+  };
+}
+
 export async function installDispatch(action, app, libexec, sources, manifest) {
   if (action === "legacy-refresh") {
     coordinateCollection(join(app, "host-runtime"), app);
@@ -447,6 +468,11 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
   const guard = join(libexec, "privileged-runtime.py");
   const { ChildProcess, execFileSync, spawnSync } = childProcess;
   const original = ChildProcess.prototype.spawn;
+  const transport = action === "bootstrap" && manualTransport((...args) =>
+    execFileSync("/usr/bin/systemctl", args, {
+      encoding: "utf8", timeout: 120_000, env: { PATH: systemPath },
+    }),
+  );
   const candidates = new Map();
   const identity = (fd) => {
     const { dev, ino } = fstatSync(fd, { bigint: true });
@@ -727,6 +753,8 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
         args = [join(process.cwd(), args[0]), ...args.slice(1)];
       }
       check(file, args, options);
+      if (transport && file === "/usr/bin/systemctl" && args[1] === manager &&
+          ["start", "stop"].includes(args[0])) return transport(args[0]);
       const env = clean(options?.env);
       if (action === "backup" && file === "/proc/self/exe") {
         const compressed = deflateSync(manifest).toString("base64");

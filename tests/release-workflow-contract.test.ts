@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
 
@@ -38,3 +39,22 @@ it("keeps the manifest prerequisite in existing drafts and verifies the final st
     /manifest-derived rollout note[\s\S]*After the final notes edit,\s+run `pnpm verify:release-draft vX\.Y\.Z`/,
   );
 });
+
+it.skipIf(spawnSync("jq", ["--version"]).status !== 0)(
+  "checks the server archive after uploading to a reused release draft",
+  async () => {
+    const workflow = await readFile(".github/workflows/server-release.yml", "utf8");
+    const afterUpload = workflow.slice(workflow.indexOf("gh release upload"));
+    const filter = afterUpload.match(/--json isDraft,assets \|\s+jq -e --arg archive "[^"]+" '([^']+)'/)?.[1];
+    expect(filter).toBeTruthy();
+    const name = "latex-renderer-server-1.7.9-managed.tar.gz";
+    const check = (isDraft: boolean, ...assets: string[]) => spawnSync("jq", [
+      "-e", "--arg", "archive", name, filter ?? "",
+    ], { input: JSON.stringify({ isDraft, assets: assets.map((name) => ({ name })) }) }).status;
+    expect(check(true, name, "SHA256SUMS")).toBe(0);
+    expect(check(true, name, name.replace("-managed", ""))).toBe(1);
+    expect(check(true, name, name)).toBe(1);
+    expect(check(false, name)).toBe(1);
+    expect(check(true, "SHA256SUMS")).toBe(1);
+  },
+);

@@ -13,8 +13,14 @@ function runFixtures(...suites: string[]) {
 }
 
 it.skipIf(process.platform !== "linux")(
+  "checks privileged runtime preflight",
+  () => runFixtures("Preflight"),
+  120_000,
+);
+
+it.skipIf(process.platform !== "linux")(
   "checks sealed runtime paths, Corepack layouts, and the process activation contract",
-  () => runFixtures("Preflight", "HostTools", "Runtime", "Isolation", "SlotProcess"),
+  () => runFixtures("HostTools", "Runtime", "Isolation", "SlotProcess"),
   120_000,
 );
 

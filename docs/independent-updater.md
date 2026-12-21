@@ -335,7 +335,7 @@ selecting the previous application release.
 
 ## Upgrade only the Updater
 
-Install the matching signed APT package. On v1.7.4, complete the
+Install the matching signed APT package. On v1.7.4 through v1.7.8, complete the
 [installed host preflight](#installed-v174-update-preflight) first. Then run
 
 ```sh
@@ -343,22 +343,31 @@ sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION
 ```
 
 Use an explicit published version, with an optional `v` prefix. The package
-checks the immutable tag, commit, archive digest and provenance. Releases
+checks the release ID, immutable tag, commit, archive digest and provenance. Releases
 after v1.7.8 use `latex-renderer-server-VERSION-managed.tar.gz`. Historical
 downloads through v1.7.8 use `latex-renderer-server-VERSION.tar.gz`. Both
-extract into `latex-renderer-server-VERSION`.
+extract into `latex-renderer-server-VERSION`. A release must have exactly one
+server archive. The upload check and guarded clients reject drafts or releases
+with both names. Remove any stale server archive from a reused draft and rerun
+the upload check before publication.
 
 Allow 4 GiB free on the Updater filesystem. The package stages the signed
 Updater envelope and its declared files under the host mutation and helper
-locks. The installed bootstrap handles activation and recovery. Both use
-the guarded slot collector. The command verifies the selected process and
+locks. It publishes the target host tools through the host policy journal.
+During activation and recovery the guarded entry stops the compact listener
+before the controller, restores the selected transport and coordinates slot
+collection. The command verifies the selected process and
 authenticated controller state. Wait for the ready target slot with no
 pending activation before applying the same application version. Application
 data and migrations are separate from this command.
 
-After interruption, retry the same command. If an activation is pending,
-run `sudo /usr/bin/n624-latex server updater-bootstrap recover` first.
-Check the running slot in the Update Manager and retry the upgrade. Keep
+After interruption, run
+`sudo /usr/bin/n624-latex server updater-bootstrap recover`.
+A pending switch returns to the previous slot. If the command reports a
+nomination without a pending switch, the current controller stays selected.
+Retry the exact `updater-bootstrap upgrade VERSION` command printed by recovery
+when that release is available for download again. Check the running slot in
+the Update Manager before applying the application. Keep
 updates in **Check and notify only** until application cutover. A rollback
 also returns updates to this mode.
 
@@ -634,6 +643,11 @@ the already installed Python guard for release selection.
 
 ### Installed v1.7.4 update preflight
 
+The same preflight transaction prepares published v1.7.5 through v1.7.8
+installations for the guarded Updater. Their protocol 2 recovery support
+remains in place. On v1.7.3, apply v1.7.4 explicitly and wait for its Updater
+activation before starting preflight.
+
 Install the matching `n624-latex` package from the signed APT repository.
 Allow maintenance time for the Update Manager, Image Manager and dependent
 services. Finish any setup, authentication, application recovery or independent
@@ -852,10 +866,10 @@ Inspect latex-renderer-updater-activate.service and its journal before retrying.
 The status command shows current/previous/candidate IDs and any pending switch.
 Do not edit the journal, delete protected slots, or remove a busy lock file.
 
-For a known interrupted activation outside boot recovery, stop the controller,
-run the bootstrap with recover, then start the controller. For a prepared
-candidate with no pending transition, start latex-renderer-updater-activate.service
-after the previous operation finishes. Unknown/corrupt state requires restoring
+For an interrupted standalone upgrade, follow [Updater recovery and retry](#upgrade-only-the-updater).
+For a candidate nominated by a completed application Apply with no pending
+switch, start `latex-renderer-updater-activate.service` after the operation
+finishes. Unknown/corrupt state requires restoring
 verified control state under administrator supervision. A failed application
 database migration needs that release's recovery procedure and encrypted backup,
 not merely an old code symlink.

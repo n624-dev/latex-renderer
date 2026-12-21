@@ -45,16 +45,10 @@ it.each(Object.entries(frozen))(
 );
 
 it("uses the shared managed verifier for package, bootstrap and CI downloads", () => {
-  for (const path of [
-    "scripts/n624-latex-server", "scripts/bootstrap-published-host",
-    "scripts/upgrade-updater", "ci/published-release",
-  ]) {
-    const source = readFileSync(`deploy/${path}.mjs`, "utf8");
-    expect(source).toContain("managed-release.mjs");
-    expect(source).not.toContain("published-release.mjs");
-  }
-  expect(readFileSync("deploy/apt/build-package.mjs", "utf8")).not.toContain("published-release.mjs");
-  expect(readFileSync("deploy/scripts/managed-release.mjs", "utf8")).not.toContain("published-release.mjs");
+  execFileSync(process.execPath, ["tests/fixtures/managed-download-dispatch.mjs"]);
+});
+
+it("runs the historical baseline lanes", () => {
   const entry = readFileSync("deploy/ci/update-e2e.mjs", "utf8");
   expect(entry).toContain('from "./update-baseline.mjs"');
   const baseline = readFileSync("deploy/ci/update-baseline.mjs", "utf8");

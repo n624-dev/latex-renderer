@@ -1,8 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, realpath, rm, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import {
+  hostPolicyJournal,
+  hostToolDirectory,
+  hostToolNames,
+  withHostMutationPolicyLock,
+} from "./host-mutation-boot.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { downloadPublishedRelease } from "./managed-release.mjs";
 import { managedRelease } from "./release-build-policy.mjs";
@@ -99,6 +105,46 @@ async function bootstrap(verb) {
   await import(path);
 }
 
+// The package guard already owns mutation and helper admission. Publish the
+// verified slot's policy before starting its controller, under provision.lock.
+export async function prepareBootstrapPolicy(slot) {
+  await withHostMutationPolicyLock(async () => {
+    const journal = await hostPolicyJournal();
+    if (journal.owner === "bootstrap") await journal.restore();
+    if (journal.owner) throw new Error("Finish host policy installation first");
+    if (!slot) return;
+    const source = async (name) => {
+      const file = "deploy/scripts/" + name + ".mjs";
+      const expected = slot.envelope.files[file];
+      if (!expected) throw new Error("Incomplete Updater host policy");
+      const bytes = await readFile(join(slot.root, file));
+      if (createHash("sha256").update(bytes).digest("hex") !== expected.sha256)
+        throw new Error("Updater host policy changed during preparation");
+      return bytes;
+    };
+    // packageUpdaterTools emits a single JSON literal. Read it as data.
+    const bundle = await source("host-tools");
+    const match = /^export default (.+);\n$/.exec(bundle.toString("utf8"));
+    if (!match) throw new Error("Expected the packaged Updater host tools");
+    const tools = JSON.parse(match[1]);
+    await journal.begin("bootstrap", []);
+    try {
+      for (const name of ["slot-entry", "activation", "transport"])
+        await journal.publish(join(hostToolDirectory, "latex-renderer-updater-" + name + ".mjs"),
+          await source("updater-" + name));
+      for (const name of hostToolNames) {
+        if (typeof tools[name] !== "string" || !tools[name])
+          throw new Error("Incomplete Updater host tool bundle");
+        await journal.publish(join(hostToolDirectory, name), tools[name], 0o755);
+      }
+      await journal.commit();
+    } catch (error) {
+      await journal.restore();
+      throw error;
+    }
+  });
+}
+
 export async function runBootstrap(
   slots,
   [verb, requested],
@@ -107,22 +153,37 @@ export async function runBootstrap(
     check = controller,
     run = bootstrap,
     systemctl = control,
+    prepare = prepareBootstrapPolicy,
   } = {},
 ) {
   const state = await slots.state();
-  const { envelope } = await slots.verify(state.pending?.from ?? state.current);
-  let target;
-  if (verb === "recover") {
-    target = state.pending?.from ?? state.current;
-    if (state.pending) {
-      systemctl("stop", manager);
-      await run("recover");
+  const previous = state.pending?.from ?? state.current;
+  const { envelope } = await slots.verify(previous);
+  if (state.pending && verb !== "recover")
+    throw new Error(
+      "Run sudo /usr/bin/n624-latex server updater-bootstrap recover first",
+    );
+  await prepare();
+  const ready = async () => {
+    const selected = await slots.state();
+    if (selected.pending)
+      throw new Error("Run sudo /usr/bin/n624-latex server updater-bootstrap recover first");
+    await slots.verify(selected.current);
+    systemctl("start", manager);
+    await check(selected.current, selected.candidate);
+    return selected;
+  };
+  let target = previous;
+  if (!state.pending) {
+    await ready();
+    if (state.candidate) {
+      const nominated = (await slots.verify(state.candidate)).envelope.version;
+      if (verb === "recover" || requested.replace(/^v/, "") !== nominated)
+        throw new Error(
+          `Updater v${nominated} is nominated. When the download is available, retry sudo /usr/bin/n624-latex server updater-bootstrap upgrade ${nominated}`,
+        );
     }
-  } else {
-    if (state.pending)
-      throw new Error(
-        "Run sudo /usr/bin/n624-latex server updater-bootstrap recover first",
-      );
+    if (verb === "recover") return previous;
     const version = validReleaseVersion(requested.replace(/^v/, ""));
     if (
       !managedRelease(version) ||
@@ -131,23 +192,22 @@ export async function runBootstrap(
       throw new Error("Select a current or newer guarded Updater version");
     target = await stageRelease(slots, version, download);
     if (state.candidate && state.candidate !== target)
-      throw new Error("Finish the nominated Updater activation first");
-    // A retry may find a stopped service or an already nominated target.
-    systemctl("start", manager);
+      throw new Error("Release differs from the nominated Updater");
+    if (target === state.current) return target;
     await check(state.current, state.candidate);
-    if (target !== state.current) {
-      await slots.nominate(target);
-      await run("activate");
-    }
+    await slots.nominate(target);
   }
-  systemctl("start", manager);
-  const selected = await slots.state();
-  if (selected.pending || selected.candidate || selected.current !== target)
-    throw new Error(
-      "Finish Updater activation before applying the application",
-    );
-  await slots.verify(target);
-  await check(target, null);
+  let selected;
+  try {
+    systemctl("stop", manager);
+    if (!state.pending) await prepare(await slots.verify(target));
+    await run(state.pending ? "recover" : "activate");
+  } finally {
+    // Never start an uncommitted selection if restoration itself failed.
+    if (!(await slots.state()).pending) selected = await ready();
+  }
+  if (!selected || selected.candidate || selected.current !== target)
+    throw new Error("Finish Updater activation before applying the application");
   return target;
 }
 

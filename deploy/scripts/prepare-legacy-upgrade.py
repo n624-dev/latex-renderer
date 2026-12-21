@@ -497,8 +497,9 @@ class Preflight:
         if units[MANAGER]["active"]:
             require(policy == self.query(slot["current"], units[MANAGER]["pid"]), "Controller state changed.")
         with self.rt.open_sealed(str(APP / "current"), stat.S_ISDIR, links=self.rt.release_links(str(APP))) as (root, _):
-            require(self.record or json.loads(self.read(Path(root) / ".latex-renderer-release.json"))["version"] == "1.7.4",
-                    "This preflight requires the installed v1.7.4 application.")
+            version = json.loads(self.read(Path(root) / ".latex-renderer-release.json"))["version"]
+            require(self.record or version in self.rt.PREFLIGHT_VERSIONS,
+                    "This preflight requires an installed v1.7.4 through v1.7.8 application.")
             self.rt.check_recovery_release(root)
         self.idle()
         return {"policyVersion": 1, "package": self.package["version"], "units": units, "slot": slot,

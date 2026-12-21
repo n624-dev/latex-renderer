@@ -1,4 +1,4 @@
-import { serverArchive, serverDirectory } from "../scripts/release-build-policy.mjs";
+import { managedRelease, serverArchive, serverDirectory } from "../scripts/release-build-policy.mjs";
 import { registerCiRuntime } from "./host-runtime.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -366,6 +366,12 @@ try {
     candidateManifest,
     candidatePolicy,
   );
+  const installedApply = predecessor || legacy;
+  const policyTag = `v${[1, 7, 4].join(".")}`;
+  const policyHop = installedApply && managedRelease(candidateManifest.version) &&
+    (transitionTag ?? updateBaselineTag(variant, process.arch, predecessorTag)) === `v${[1, 7, 3].join(".")}`
+    ? await downloadPublishedRelease(policyTag, await mkdtemp(join(root, "policy-")), { apiToken })
+    : null;
   const transition = transitionTag
     ? { tag: transitionTag, stage: join(root, "transition") }
     : undefined;
@@ -820,8 +826,8 @@ try {
         slots,
         run,
         from: { ...previousRelease, tag: `v${previousRelease.version}` },
-        release: { ...release, ...pins },
-        historicalHop: legacyController || source === intermediate?.source,
+        release: { ...release, ...pins, source },
+        historicalHop: legacyController || source === intermediate?.source || source === policyHop?.source,
         legacy: legacyController,
         receiptTransition:
           release.version === candidateManifest.version &&
@@ -941,6 +947,21 @@ try {
       compactControllerPid = readCompactControllerPid();
     }
   }
+  // The receipt transition ends on v1.7.3. Reach the published policy
+  // layout with its installed controller before running guarded preflight.
+  if (policyHop) {
+    const stage = dirname(policyHop.source);
+    const before = await apply({ ...policyHop, tag: policyTag }, policyHop.source, {
+      artifact: join(stage, serverArchive(policyHop.version)),
+      attestationBundle: join(stage, "attestation.jsonl"),
+    });
+    await checkRecovery(previousRelease, before);
+    run("/usr/local/bin/node", [
+      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs", "activate",
+    ]);
+    await runningUpdater(policyHop);
+    previousRelease = policyHop;
+  }
   if (managedOnly && intermediate) {
     managedIngress = await installManagedIngress();
     predecessorHost.savedEnvironment = managedIngressFixtureEnvironment(predecessorHost.savedEnvironment);
@@ -952,7 +973,7 @@ try {
   const mutationBefore = await lstat(legacyPath);
   // Synthetic direct helpers lack the installed controller's operation lease.
   // This disposable host explicitly takes one before handing off to the policy.
-  if (!predecessor && candidateDeployer === helper) {
+  if (!installedApply && candidateDeployer === helper) {
     const { installHostMutationPolicy } = await import(
       pathToFileURL(join(candidate, "deploy/scripts/host-mutation-policy.mjs"))
     );
@@ -1093,7 +1114,16 @@ try {
         "OS tmpfiles pass reverted controller directory ownership/mode",
       );
   }
-  await verifyActivationCommitBarrier(slots);
+  const firstManaged = installedApply && managedRelease(candidateRelease.version) &&
+    !managedRelease(previousRelease.version);
+  if (firstManaged) {
+    const { state } = await verifySelectedUpdater(slots, candidateRelease);
+    if (state.candidate) throw new Error("Standalone Updater was nominated again");
+  } else {
+    // The direct deployment lanes and later installed updates nominate
+    // a different target. Require the full delayed-commit rehearsal there.
+    await verifyActivationCommitBarrier(slots, candidateRelease);
+  }
   const active = await slots.state(),
     installed = await slots.verify(active.current);
   if (

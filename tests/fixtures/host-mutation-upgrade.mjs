@@ -288,6 +288,41 @@ if (action === "standalone") {
   assert.equal(preparations, 5);
   assert.equal(await readFile(guard, "utf8"), original);
   assert((await slots.state()).pending);
+  await slots.finish();
+
+  // A manual upgrade publishes both revised tools under the existing admission.
+  for (const name of ["upgrade-updater", "is-main-module", "managed-release"])
+    await writeFile(join(scripts, name + ".mjs"), await readFile("deploy/scripts/" + name + ".mjs"));
+  await writeFile(join(scripts, "updater-slot-entry.mjs"), "// Revised host entry\n");
+  const target = { version: "9.9.11", commit: "d".repeat(40) };
+  const envelope = await updaterEnvelope(candidate, target);
+  await writeFile(join(candidate, ".latex-renderer-updater.json"), JSON.stringify(envelope));
+  const { runBootstrap } = await import(join(scripts, "upgrade-updater.mjs"));
+  const held = await acquireMutationLockOnHandle(await open(protectedPath, "r"));
+  const helper = await acquireMutationLockOnHandle(await open(join(root, "helper.lock"), "a+"));
+  try {
+    await runBootstrap(slots, ["upgrade", target.version], {
+      download: async () => ({ ...target, source: candidate }),
+      systemctl() {},
+      check: async () => {},
+      run: async (verb) => {
+        assert.equal(verb, "activate");
+        probe(protectedPath, 75);
+        probe(join(root, "helper.lock"), 75);
+        probe(join(dirname(marker), "provision.lock"), 0);
+        assert.equal(await readFile(guard, "utf8"), updated);
+        assert.equal(await readFile(entry, "utf8"), "// Revised host entry\n");
+        assert(await slots.begin());
+        const selected = await slots.verify((await slots.state()).current);
+        const boot = await import(join(selected.root, "deploy/scripts/host-mutation-boot.mjs"));
+        await boot.ensureHostMutationReady(assert.fail, { ...paths, marker });
+        await slots.finish();
+      },
+    });
+  } finally {
+    await helper.release();
+    await held.release();
+  }
 } else if (action === "direct") {
   const [layout] = args;
   await stagePolicyInstaller();

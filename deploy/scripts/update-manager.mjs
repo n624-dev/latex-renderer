@@ -50,7 +50,7 @@ import {
   positiveBytesEnvironment,
 } from "./environment.mjs";
 import { validateReleaseArchive } from "./release-archive.mjs";
-import { assertApplicationUpdatePath, managedRelease, serverArchive, serverDirectory, releaseBuildPolicy } from "./release-build-policy.mjs";
+import { assertApplicationUpdatePath, managedRelease, serverArchive, serverAsset, serverDirectory, releaseBuildPolicy } from "./release-build-policy.mjs";
 import {
   assertReleaseExtractor,
   prepareReleaseExtraction,
@@ -696,9 +696,7 @@ async function fetchRelease(
   }
   const commit = await resolveTagCommit(tag);
   const assetName = serverArchive(releaseVersion);
-  const asset = Array.isArray(release.assets)
-    ? release.assets.find((entry) => entry?.name === assetName)
-    : null;
+  const asset = serverAsset(release.assets, assetName);
   const expectedUrl = `https://github.com/${repository}/releases/download/v${releaseVersion}/${assetName}`;
   let unavailableReason = null;
   if (release?.immutable !== true)
@@ -1233,6 +1231,8 @@ async function startOperation(type, requestedVersion, task) {
       await cleanupOperationLogs();
       return { lastOperationId: operation.id, lastError: null };
     });
+    // The admitted operation now owns the lock through task cleanup.
+    mutationLock = undefined;
   } catch (error) {
     if (operation) {
       if (managerState.current.lastOperationId === operation.id) {
@@ -1244,10 +1244,11 @@ async function startOperation(type, requestedVersion, task) {
         }).catch(() => {});
         await rm(operation.logPath, { force: true }).catch(() => {});
       }
-      await mutationLock.release().catch(() => {});
       activeOperation = null;
     }
     throw error;
+  } finally {
+    await mutationLock?.release().catch(() => {});
   }
   void activity.track(() =>
     task(operation)
@@ -1282,7 +1283,7 @@ async function startOperation(type, requestedVersion, task) {
           }
         }
         await operation.logWrite?.catch(() => {});
-        await mutationLock.release().catch(() => {});
+        await operation.mutationLock.release().catch(() => {});
         activeOperation = null;
         await cleanupOperationLogs().catch(() => {});
         lastOperationCompleted = Date.now();

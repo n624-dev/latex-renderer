@@ -17,6 +17,7 @@ import { expect, it, vi } from "vitest";
 import {
   assertApplicationUpdatePath,
   serverArchive,
+  serverAsset,
   serverDirectory,
   releaseBuildFields,
   releaseBuildPolicy,
@@ -292,6 +293,7 @@ it.skipIf(!hasPreviousRelease)(
             isReleaseCandidate,
             assertValidatedCandidateTag,
             serverArchive,
+            serverAsset,
             serverDirectory,
             maxBundleBytes: 1024,
             resolveTagCommit: () => commit,

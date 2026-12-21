@@ -17,6 +17,13 @@ export function serverArchive(version) {
   return `${serverDirectory(version)}${managedRelease(version) ? "-managed" : ""}.tar.gz`;
 }
 
+// All consumers require exactly one server archive, even on a reused draft.
+export function serverAsset(assets, expected) {
+  if (!Array.isArray(assets)) return null;
+  const archives = assets.filter((item) => /^latex-renderer-server-.*\.tar\.gz$/.test(item?.name));
+  return archives.length === 1 && archives[0].name === expected ? archives[0] : null;
+}
+
 function releaseCore(version) {
   return validReleaseVersion(version).split("-rc.")[0];
 }

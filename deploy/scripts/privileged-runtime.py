@@ -55,6 +55,7 @@ REPAIR = (
     "and GitHub CLI packages before retrying."
 )
 STORE_REPAIR = "Re-run prepare-host.sh or the sudo deployment to install matching host units and guard"
+PREFLIGHT_VERSIONS = ("1.7.4", "1.7.5", "1.7.6", "1.7.7", "1.7.8")
 VERSION_PART = r"(?:0|[1-9][0-9]*)"
 VERSION = rf"{VERSION_PART}\.{VERSION_PART}\.{VERSION_PART}"
 NODE_VERSION = rf"(?:24|26)\.{VERSION_PART}\.{VERSION_PART}"
@@ -1782,9 +1783,11 @@ def bootstrap_archive(root, stage, version):
                        metadata, 8 * 1024**2)
     with open(metadata, "rb") as source:
         release = json.load(source)
-    assets = [a for a in release.get("assets", []) if a.get("name") == name]
+    assets = [a for a in release.get("assets", []) if isinstance(a, dict)
+              and re.fullmatch(r"latex-renderer-server-.*\.tar\.gz", str(a.get("name", "")))]
     if (release.get("immutable") is not True or release.get("draft") is not False
-            or release.get("tag_name") != tag or len(assets) != 1
+            or release.get("prerelease") is not ("-rc." in version)
+            or release.get("tag_name") != tag or len(assets) != 1 or assets[0]["name"] != name
             or type(assets[0].get("size")) is not int or not 0 < assets[0]["size"] <= 1024**3
             or not re.fullmatch("sha256:[a-f0-9]{64}", assets[0].get("digest", ""))):
         raise ValueError("Expected an immutable server release")
@@ -2578,11 +2581,15 @@ def check_bootstrap_host(pins):
                 version = json.load(source).get("version")
     if not isinstance(version, str) or not re.fullmatch(VERSION + r"(?:-rc\.[1-9][0-9]*)?", version):
         raise ValueError("Check the installed application release")
-    if ((record is None and version == "1.7.4") or (record is not None and record["phase"] != "complete")
+    if ((record is None and version in PREFLIGHT_VERSIONS)
+            or (record is not None and record["phase"] != "complete")
             or os.path.lexists(policy + "/intent.json") or os.path.lexists(policy + "/completing")):
         raise ValueError("Complete sudo /usr/bin/n624-latex server update-preflight first")
-    if os.path.lexists(APP + "/updater/host-policy-installer.json"):
-        raise ValueError("Finish the interrupted host policy installation first")
+    installer = APP + "/updater/host-policy-installer.json"
+    if os.path.lexists(installer):
+        with open_sealed(installer) as (_, fd), os.fdopen(fd, "rb", closefd=False) as source:
+            if json.load(source).get("owner") != "bootstrap":
+                raise ValueError("Finish the interrupted host policy installation first")
     for name in ("ready", "host-tools-v1-ready"):
         with open_sealed(policy + "/" + name) as (_, fd):
             if os.read(fd, 3) != b"1\n":

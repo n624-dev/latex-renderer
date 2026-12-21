@@ -122,9 +122,14 @@ async function managerFixture() {
       };
     },
   }));
+  const { acquireMutationLockOnHandle } = await vi.importActual<
+    typeof import("../deploy/scripts/mutation-lock.mjs")
+  >("../deploy/scripts/mutation-lock.mjs");
+  const acquire = async () =>
+    acquireMutationLockOnHandle(await fs.open(join(root, "mutation.lock"), "a+"));
   vi.doMock("../deploy/scripts/mutation-lock.mjs", async (original) => ({
     ...(await original<typeof import("../deploy/scripts/mutation-lock.mjs")>()),
-    acquireMutationLock: () => ({ release: () => Promise.resolve() }),
+    acquireMutationLock: acquire,
   }));
   vi.doMock("../deploy/scripts/host-mutation-boot.mjs", () => ({
     ensureHostMutationReady: () => Promise.resolve(),
@@ -193,6 +198,7 @@ async function managerFixture() {
   };
   return {
     root,
+    acquire,
     start,
     rename,
     sync,
@@ -708,6 +714,7 @@ it("requires a ready target before admitting the first managed Apply", async () 
     await f.start();
     for (const result of [await f.request("policy", automatic), await f.request("apply", { version })])
       expect(result).toMatchObject({ status: 409, body: { error: { code: "UPDATE_ACTIVATION_REQUIRED" } } });
+    await (await f.acquire()).release();
     expect(await f.disk()).toMatchObject({ policy: notify, lastOperationId: null });
     expect(await fs.readdir(join(f.root, "operations"))).toEqual([]);
   } finally {

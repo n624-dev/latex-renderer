@@ -234,7 +234,7 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
     restore,
     async begin(owner, paths) {
       if (transaction) throw new Error("Resume the pending host policy first");
-      pending = owner === "installer" ? installer : preflight;
+      pending = ["installer", "bootstrap"].includes(owner) ? installer : preflight;
       const previous = await read(verified);
       const before = { ...previous };
       for (const path of paths)

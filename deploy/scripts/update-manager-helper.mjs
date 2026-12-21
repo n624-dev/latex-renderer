@@ -62,7 +62,7 @@ import {
 } from "./release-build-host.mjs";
 import {
   assertApplicationUpdatePath,
-  serverArchive, serverDirectory, releaseBuildPolicy,
+  serverArchive, serverAsset, serverDirectory, releaseBuildPolicy,
 } from "./release-build-policy.mjs";
 import {
   configuredMcpbSigner,
@@ -403,9 +403,7 @@ async function fetchRelease(requestedVersion) {
     throw new Error("Release is not an immutable published release");
   const name = serverArchive(version);
   const expectedUrl = `https://github.com/${repository}/releases/download/${tag}/${name}`;
-  const asset = Array.isArray(release.assets)
-    ? release.assets.find((entry) => entry?.name === name)
-    : null;
+  const asset = serverAsset(release.assets, name);
   if (
     !asset ||
     asset.browser_download_url !== expectedUrl ||

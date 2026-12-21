@@ -726,9 +726,11 @@ jobs:
             --clobber
           gh release view "$RELEASE_TAG" \
             --repo n624-dev/latex-renderer \
-            --json isDraft \
-            --jq 'select(.isDraft == true) | .isDraft' \
-            | grep -qx true
+            --json isDraft,assets |
+            jq -e --arg archive "latex-renderer-server-$version-managed.tar.gz" '
+              .isDraft == true and
+              ([.assets[].name | select(startswith("latex-renderer-server-") and endswith(".tar.gz"))] == [$archive])
+            '
           if [[ "${{ inputs.release_kind }}" == candidate ]]; then
             echo "Review every asset, then publish as an immutable prerelease with latest disabled. Apply it explicitly to the validation host before creating the stable tag."
           else
