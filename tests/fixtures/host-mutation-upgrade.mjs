@@ -117,6 +117,9 @@ esac
     "install-github-cli.py",
     "install-updater-bootstrap.mjs",
     "updater-slot-entry.mjs",
+    "updater-transport.mjs",
+    "updater-activation.mjs",
+    "update-manager-helper-launcher.sh",
     "legacy-mutation-holder.mjs",
   ]) {
     let contents = await readFile(join("deploy/scripts", name), "utf8");
@@ -132,6 +135,9 @@ esac
         .replaceAll("/etc/latex-renderer", join(root, "etc"))
         .replaceAll("/usr/bin/systemctl", "/usr/bin/true")
         .replace('execFileSync("/usr/bin/python3", [', 'execFileSync("/usr/bin/true", [')
+        .replace("restrictMutationAccess(file, updaterUid);", "restrictMutationAccess(file, 0);")
+        .replace("restrictMutationAccess(existing, updaterUid);", "restrictMutationAccess(existing, 0);")
+        .replace("restrictMutationAccess(handle, updaterUid);", "restrictMutationAccess(handle, 0);")
         .replaceAll("/usr/bin/getent", getent)
         .replaceAll("/run/latex-renderer-mutation", paths.directory)
         .replaceAll("/run/latex-renderer", paths.socketDirectory);
@@ -311,6 +317,15 @@ if (action === "standalone") {
     }
   }
   if (layout === "legacy-with-protected") {
+    const provisioning = await acquireMutationLockOnHandle(await open(paths.directory, "r"));
+    try {
+      await chmod(paths.directory, 0o700);
+      await assert.rejects(prepareRuntimeMutationLockForPath(paths.directory, paths), { code: "MUTATION_LOCK_BUSY" });
+      assert.equal((await lstat(paths.directory)).mode & 0o777, 0o700);
+    } finally {
+      await chmod(paths.directory, 0o750);
+      await provisioning.release();
+    }
     const reader = await open(protectedPath, "r");
     try {
       assert.equal(await run("reader"), 0);
@@ -627,7 +642,8 @@ if (action === "standalone") {
       runInstaller("resume");
     };
     await ensureHostMutationReady(prepare, { ...paths, marker });
-    assert.equal(preparations, side === "before" ? 1 : 0);
+    assert.equal(preparations, 1);
+    await assert.rejects(lstat(join(root, "host-policy-installer.json")), { code: "ENOENT" });
     assert.equal(await readFile(marker, "utf8"), "1\n");
     assert(sameInode(original, await lstat(protectedPath, { bigint: true })));
     assert.equal(

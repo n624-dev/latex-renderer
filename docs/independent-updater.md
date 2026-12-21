@@ -649,18 +649,32 @@ controller stays asleep during admission. A busy host returns 75. Wait for
 the operation to finish and retry. Resolve a reported recovery requirement
 before retrying. The command needs Linux access ACLs on `/run`. Root and
 `latex-renderer-update` can open the mutation lock through either name.
-Preflight takes the mutation lock, then the helper lock, then any generation
-pins. Status queries and idle Updater recovery require no admission lock.
+The host must support Linux file leases when adopting a separate predecessor
+lock. Provisioning and adoption share an exclusive lock on the protected
+directory. Wait for existing readers to finish before retrying adoption.
+
+Installed operations take the mutation lock first, then the helper lock when
+needed, then generation pins. This order applies to preflight, the helper,
+the root controller transition and every recovery-point command, including
+`status`. Activation releases its pins between admission attempts. The
+controller's read-only HTTP status queries and idle Updater recovery require
+no admission lock.
 
 The durable record is
 `/opt/latex-renderer/updater/host-mutation-v1/preflight.json`. Its phases are
 `started`, `fenced`, `quiesced`, `installed`, `notify` and `complete`.
-An incomplete record means preflight is paused. After an interruption,
-timeout or reboot, rerun the same command with the matching package.
-Keep the record and the systemd drop-ins intact. Retry uses the original
-snapshot, checks the published files and repeats the readiness check.
-The controller state is written as the Updater account. The original
-transport and active timers return after readiness. A persistent timer
+Preflight first records the original snapshot in `intent.json` and switches
+the controller to **Check and notify only** before recording `started`.
+A running controller commits the change through its authenticated policy
+endpoint. For a sleeping controller the Updater account writes the state.
+Both paths verify the saved setting.
+
+After an interruption, timeout or reboot, rerun the same command with the
+matching package. Keep the records and the systemd drop-ins intact. A
+remaining `completing` marker requires a retry even if the record says
+`complete`. Retry uses the original snapshot, checks the published files
+and repeats the readiness check. The original transport, affected services
+including workers and ingress, sockets and active timers return after readiness. A persistent timer
 may catch up in **Check and notify only** mode. An inactive timer stays
 inactive even if enabled. Preflight leaves the application and slot selected.
 Upgrade the independent Updater before the first application apply and keep
@@ -669,9 +683,14 @@ automatic apply off until cutover.
 The versioned host policy includes the private read-only `/usr/local/bin`
 view for retained services. The unit names a specific checked directory under
 `/opt/latex-renderer/legacy-tools` for all its commands. After changing host
-tools, rerun preflight to verify and publish the replacement. Existing tool
-generations remain on disk. Failed refresh keeps the previous verified
-bindings and records the pause. Use trusted packages to repair the listed
+tools, rerun preflight to verify and publish the replacement. After completion
+a newer CLI supporting the installed policy version can perform this refresh.
+Backup creation and update refresh validate and pin that directory before
+running as their service accounts. Existing tool generations remain on disk.
+Preflight, Updater installation and application rollback share the verified
+policy in `/opt/latex-renderer/updater/host-policy-verified.json`. Keep it
+and any pending policy journal in place. Failed publication restores the
+previous verified files. Use trusted packages to repair the listed
 host requirement and retry. Rollback to v1.7.4 requires a supported, root-owned
 `/usr/local/bin/gh` regular executable. Check advisory refresh and backup
 verification after rollback and confirm the independent Updater and transport.

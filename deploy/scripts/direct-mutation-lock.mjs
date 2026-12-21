@@ -17,6 +17,7 @@ import {
   openHostMutationLockForPath,
   prepareRuntimeMutationLockForPath,
   sameInode,
+  restrictMutationAccess,
 } from "./mutation-lock.mjs";
 
 export async function acquireDirectMutationLocks({
@@ -74,7 +75,7 @@ export async function acquireDirectMutationLocks({
           if (!sameInode(await stat("/proc/self/fd/" + held, { bigint: true }), compat))
             throw new Error("Legacy mutation lock identity changed");
           await lock.chown(rootUid, gid);
-          await lock.chmod(0o440);
+          restrictMutationAccess(lock);
         } finally {
           await lock.close();
         }

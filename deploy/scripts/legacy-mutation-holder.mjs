@@ -56,19 +56,18 @@ export function heldMutationIdentity(pid, fd) {
 // Called while the protected directory is private and both locks are held.
 // The only references that may remain are the driver's inherited descriptions.
 export async function requireDrainedMutationReaders(identity) {
-  for (const pid of await readdir("/proc")) {
-    if (!/^\d+$/.test(pid)) continue;
-    const directory = "/proc/" + pid + "/fd";
-    const descriptors = await processEntry(() => readdir(directory));
-    for (const fd of descriptors ?? []) {
-      const info = await processEntry(() => stat(join(directory, fd), bits));
-      if (!info || !sameInode(info, identity)) continue;
-      const held = await heldMutationIdentity(pid, fd);
-      if (!held || !sameInode(held, identity))
-        throw Object.assign(new Error("Wait for existing mutation readers to finish"), {
-          code: "MUTATION_LOCK_BUSY",
-        });
-    }
+  const held = await heldMutationIdentity("self", 9);
+  if (!held || !sameInode(held, identity)) throw new Error("Expected the held protected lock");
+  // A Linux write lease requires the driver's open description to be the
+  // only open description. Duplicated inherited descriptors are permitted.
+  try {
+    execFileSync("/usr/bin/python3", ["-I", "-B", "-S", "-c",
+      "import fcntl; fcntl.fcntl(3, fcntl.F_SETLEASE, fcntl.F_WRLCK); fcntl.fcntl(3, fcntl.F_SETLEASE, fcntl.F_UNLCK)"],
+      { stdio: ["ignore", "ignore", "pipe", 9], timeout: 5000 });
+  } catch {
+    throw Object.assign(new Error("Wait for existing mutation readers to finish"), {
+      code: "MUTATION_LOCK_BUSY",
+    });
   }
 }
 

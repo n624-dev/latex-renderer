@@ -108,11 +108,11 @@ describe.skipIf(process.platform !== "linux")(
     it("rejects unexpected directory owners/modes instead of repairing them", async () => {
       const f = await fixture();
       await mkdir(f.runtime, { mode: 0o700 });
-      await chmod(f.runtime, 0o700);
+      await chmod(f.runtime, 0o710);
       await expect(
         prepareRuntimeMutationLockForPath(f.runtime, identity),
       ).rejects.toThrow();
-      expect((await lstat(f.runtime)).mode & 0o7777).toBe(0o700);
+      expect((await lstat(f.runtime)).mode & 0o7777).toBe(0o710);
       await chmod(f.runtime, 0o750);
       await expect(
         prepareRuntimeMutationLockForPath(f.runtime, {

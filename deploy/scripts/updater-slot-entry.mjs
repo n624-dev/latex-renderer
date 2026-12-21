@@ -452,6 +452,17 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     const { dev, ino } = fstatSync(fd, { bigint: true });
     return dev + ":" + ino;
   };
+  // The isolated guard has already acquired these descriptions in order.
+  // Match the freshly opened handle, including for older protocol 2 slots.
+  const admission = new Map();
+  for (const value of process.env.LATEX_RENDERER_ADMISSION_FDS?.split(",") ?? []) {
+    const fd = Number(value);
+    if (!Number.isSafeInteger(fd) || fd < 3) deny();
+    admission.set(identity(fd), fd);
+  }
+  delete process.env.LATEX_RENDERER_ADMISSION_FDS;
+  if (admission.size)
+    globalThis[Symbol.for("latex-renderer.admission")] = fd => admission.get(identity(fd));
   if (slot)
     globalThis[Symbol.for("latex-renderer.githubCli")] = (fd) => {
       if (!["/usr/local/bin/gh", "/usr/bin/gh"].includes(readlinkSync("/proc/self/fd/" + fd))) deny();
@@ -532,6 +543,11 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       }
     }
     if (action === "install" || action === "helper") {
+      if (file === "/usr/bin/setfacl" && args.length === 3 && first === "--set" &&
+          /^u::r--,(?:u:\d+:r--,)?g::---,m::r--,o::---$/.test(second) && third === "/proc/self/fd/3") return;
+      if (action === "install" && file === "/usr/bin/python3" && options.stdio?.[3] === 9 &&
+          same(args, ["-I", "-B", "-S", "-c",
+            "import fcntl; fcntl.fcntl(3, fcntl.F_SETLEASE, fcntl.F_WRLCK); fcntl.fcntl(3, fcntl.F_SETLEASE, fcntl.F_UNLCK)"])) return;
       if (
         file === "/usr/bin/mount" &&
         first === "--bind" &&
@@ -561,7 +577,6 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       )
         return;
       if (
-        action === "install" &&
         file === "/proc/self/exe" &&
         first === "--check" &&
         args.length === 2 &&
@@ -683,6 +698,13 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     const file = options.file === "tar" ? "/usr/bin/tar"
       : action === "backup" && options.file === "age" ? "/usr/bin/age" : options.file;
     check(file, args, options);
+    // Released slot modules use their own freshly opened descriptor both
+    // for flock and for inheriting exclusion into the deployment driver.
+    if (admission.size && Number.isInteger(options.stdio?.[3])) {
+      const child = options.stdio[3];
+      const inherited = admission.get(identity(child));
+      if (inherited !== undefined) options.stdio[3] = inherited;
+    }
     const env = clean(options.env);
     const envPairs = Object.entries(env)
       .filter(([, v]) => v !== undefined)

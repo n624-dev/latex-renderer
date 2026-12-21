@@ -21,9 +21,11 @@ import {
   HOST_SOCKET_DIRECTORY,
   openHostMutationLockForPath,
   sameInode,
+  restrictMutationAccess,
 } from "./mutation-lock.mjs";
 import {
   bindLockEntry,
+  hostPolicyJournal,
   hostToolDirectory,
   hostToolNames,
   hostToolsReady,
@@ -133,6 +135,8 @@ async function policyDirectory(directory, uid = 0) {
     }
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
+    const parent = await open(dirname(directory), constants.O_RDONLY | constants.O_DIRECTORY | noFollow);
+    try { await parent.sync(); } finally { await parent.close(); }
   }
   await verifyPolicyDirectory(directory, uid);
 }
@@ -210,7 +214,9 @@ export async function stageLegacyUnitPolicy(write) {
     "update-recovery-gc": [start("recovery-point gc")],
     "backup-control@": [...tools, start("backup request")],
     "backup-verify": [...tools, start("backup verify-latest")],
-    backup: [...tools, reset("ExecStartPost", "!" + guard + " backup --retention-only")],
+    "update-refresh": [...tools, reset("ExecStart", "!" + guard + " legacy-unit run-update-refresh")],
+    backup: [...tools, reset("ExecStart", "!" + guard + " backup --create-only"),
+      reset("ExecStartPost", "!" + guard + " backup --retention-only")],
     "image-manager": [
       ...tools,
       reset("ExecStartPre", guard + " legacy-unit wait-rootless-docker", guard + " legacy-unit restore-managed-runtime"),
@@ -318,6 +324,7 @@ export async function adoptLegacyMutationLock({
         directory,
         constants.O_RDONLY | constants.O_DIRECTORY | noFollow,
       );
+      const provisioning = await acquireMutationLockOnHandle(protectedDirectory);
       try {
         const parent = await protectedDirectory.stat(bits);
         if (parent.uid !== BigInt(rootUid) || parent.mode & 0o022n)
@@ -328,7 +335,7 @@ export async function adoptLegacyMutationLock({
           await requireDrainedMutationReaders(replaced);
         }
         await handle.chown(rootUid, gid);
-        await handle.chmod(0o440);
+        restrictMutationAccess(handle, updaterUid);
         await bindLockEntry(
           path,
           join(directory, "mutation.lock"),
@@ -338,7 +345,7 @@ export async function adoptLegacyMutationLock({
         );
       } finally {
         await protectedDirectory.chmod(0o750);
-        await protectedDirectory.close();
+        await provisioning.release();
       }
       mounted = true;
     } finally {
@@ -361,7 +368,7 @@ export async function adoptLegacyMutationLock({
 
 export async function installHostMutationPolicy(
   release,
-  { activation = false, direct = false, fd } = {},
+  { activation = false, direct = false, rollback = false, fd } = {},
 ) {
   if (process.getuid() !== 0)
     throw new Error("Host mutation policy installation requires root");
@@ -376,39 +383,66 @@ export async function installHostMutationPolicy(
     const version = join(policyRoot, "policy-version");
     if (await optionalStat(version) && (await readFile(version, "utf8")) !== "1\n")
       throw new Error("Use an Updater compatible with the installed host policy");
-    const bootstrap = await installUpdaterBootstrap(
-      release,
-      slots,
-      async () => {
-        await installHostTools(slots, release);
-        if (activation) {
-          const stage = await mkdtemp(join(slots.root, ".gh-check-"));
-          try {
-            await ensureActivationVerifier(await githubCliEnvironment(stage));
-          } finally {
-            await rm(stage, { recursive: true, force: true });
-          }
-        }
-        await prepareHostMutationPolicy(slots, {
-          activation,
-          direct,
-          fd,
-          gid,
-          updaterUid,
-        });
+    const preflight = join(policyRoot, "preflight.json");
+    if ((await optionalStat(preflight) && JSON.parse(await readFile(preflight, "utf8")).phase !== "complete") ||
+        await optionalStat(join(policyRoot, "intent.json")) || await optionalStat(join(policyRoot, "completing")))
+      throw new Error("Complete update preflight before installing host policy");
+    const journal = await hostPolicyJournal();
+    if (journal.owner === "preflight") throw new Error("Complete host policy preflight first");
+    if (journal.owner) {
+      await journal.restore();
+      systemctl("daemon-reload");
+    }
+    const atomic = slots.atomic.bind(slots);
+    await journal.begin("installer", []);
+    slots.atomic = (path, bytes, mode) => journal.publish(path, bytes, mode, atomic);
+    try {
+      if (rollback && await optionalStat(join(slots.root, "host-policy-verified.json"))) {
         await verifyHostMutationLayout({ gid });
-        execFileSync("/usr/bin/python3", [
-          "-I", "-B", "-S", join(hostToolDirectory, "privileged-runtime.py"), "mutation-permissions",
-        ], { timeout: 10_000 });
-        // Boot must be able to provision the protected lock before the frozen
-        // accessor starts using it. Candidate health also needs the final marker.
-        await slots.atomic(policyLayoutReady, policyReadyContents);
-      },
-    );
-    await slots.atomic(version, policyReadyContents);
-    await slots.atomic(hostToolsReady, policyReadyContents);
-    await slots.atomic(policyReady, policyReadyContents);
-    return bootstrap;
+        await journal.commit();
+        systemctl("daemon-reload");
+        return join(slots.root, "bootstrap-v1");
+      }
+      const bootstrap = await installUpdaterBootstrap(
+        release,
+        slots,
+        async () => {
+          await installHostTools(slots, release);
+          if (activation) {
+            const stage = await mkdtemp(join(slots.root, ".gh-check-"));
+            try {
+              await ensureActivationVerifier(await githubCliEnvironment(stage));
+            } finally {
+              await rm(stage, { recursive: true, force: true });
+            }
+          }
+          await prepareHostMutationPolicy(slots, {
+            activation,
+            direct,
+            fd,
+            gid,
+            updaterUid,
+          });
+          await verifyHostMutationLayout({ gid });
+          execFileSync("/usr/bin/python3", [
+            "-I", "-B", "-S", join(hostToolDirectory, "privileged-runtime.py"), "mutation-permissions",
+          ], { timeout: 10_000 });
+          // Boot must be able to provision the protected lock before the frozen
+          // accessor starts using it. Candidate health also needs the final marker.
+          await slots.atomic(policyLayoutReady, policyReadyContents);
+        },
+      );
+      systemctl("daemon-reload");
+      await slots.atomic(version, policyReadyContents);
+      await slots.atomic(hostToolsReady, policyReadyContents);
+      await slots.atomic(policyReady, policyReadyContents);
+      await journal.commit();
+      return bootstrap;
+    } catch (error) {
+      await journal.restore();
+      systemctl("daemon-reload");
+      throw error;
+    }
   });
 }
 
@@ -449,6 +483,15 @@ async function installHostTools(slots, release) {
   if ((await lstat(entry)).nlink !== 1)
     throw new Error("Expected a dedicated Updater host entry");
   await slots.atomic(join(hostToolDirectory, "latex-renderer-updater-slot-entry.mjs"), await readFile(entry));
+  for (const name of ["activation", "transport"]) {
+    const input = await checked("updater-" + name + ".mjs");
+    if ((await lstat(input)).nlink !== 1) throw new Error("Expected a dedicated transport adapter");
+    execFileSync("/proc/self/exe", ["--check", input]);
+    await slots.atomic(join(hostToolDirectory, "latex-renderer-updater-" + name + ".mjs"), await readFile(input));
+  }
+  if (!bundled)
+    await slots.atomic(join(hostToolDirectory, "latex-renderer-update-helper"),
+      await readFile(await checked("update-manager-helper-launcher.sh")), 0o755);
   for (const name of hostToolNames) {
     const bytes = bundled ? bundled[name] : await readFile(await checked(name));
     await slots.atomic(join(hostToolDirectory, name), bytes, 0o755);
@@ -485,7 +528,6 @@ async function prepareHostMutationPolicy(
       "# Runtime is prepared by latex-renderer-host-mutation.service.\n",
     );
 
-  systemctl("daemon-reload");
   const directory = HOST_MUTATION_DIRECTORY;
   const socketDirectory = HOST_SOCKET_DIRECTORY;
   const paths = { directory, socketDirectory, rootUid: 0, gid, updaterUid };

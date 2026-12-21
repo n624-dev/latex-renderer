@@ -30,12 +30,17 @@ if len(sys.argv) == 2 and sys.argv[1] == "serve":
     while True:
         client, _ = server.accept()
         with client:
-            assert b"Authorization: Bearer " + b"a" * 32 in client.recv(4096)
+            request = client.recv(4096)
+            assert b"Authorization: Bearer " + b"a" * 32 in request
             state = json.loads(Path("/var/lib/latex-renderer/update-manager/state.json").read_text())
             state.update(activeOperationId=None, persistenceError=None, updater={
                 "status": "ready", "running": {"slotId": "test"}, "pending": False, "selectedSlotId": "test"})
             if Path("/run/pending-controller-state").exists():
                 state["persistenceError"] = "Waiting for final state"
+            if request.startswith(b"POST /v1/policy "):
+                state["policy"]["mode"] = "notify"
+                Path("/var/lib/latex-renderer/update-manager/state.json").write_text(json.dumps(state))
+                state = state["policy"]
             client.sendall(b"HTTP/1.0 200 OK\r\n\r\n" + json.dumps(state).encode())
 
 assert Path("/run/disposable-preflight-guest").exists()
@@ -45,11 +50,22 @@ ctl = lambda *args: subprocess.check_output(["/usr/bin/systemctl", *args], text=
 timer = pf.TRIGGERS[0]
 inactive = pf.TRIGGERS[1]
 first = not pf.RECORD.exists()
+dependencies = {
+    pf.IMAGE: "",
+    pf.PREFIX + "internal-api.service": "Requires=" + pf.IMAGE,
+    pf.PREFIX + "standalone-gateway.service": "Requires=latex-renderer-internal-api.service",
+    pf.PREFIX + "worker.service": "PartOf=" + pf.IMAGE,
+    pf.PREFIX + "remote-mcp.service": "BindsTo=" + pf.IMAGE,
+}
+quota = pf.PREFIX + "output-quota.socket"
 
 
 class Probe(pf.Preflight):
     def selection(self):
         return {"current": "test"}
+
+    def policy_batch(self, action, files=None):
+        assert action in ("commit", "restore")
 
     def publish(self):
         rt.mutation_permissions()
@@ -117,7 +133,14 @@ Persistent=yes
 WantedBy=timers.target
 """)
         (pf.SYSTEM / name.replace(".timer", ".service")).write_text("[Service]\nExecStart=/bin/sleep 120\n")
+    for name, edge in dependencies.items():
+        (pf.SYSTEM / name).write_text(f"[Unit]\n{edge}\n[Service]\nExecStart=/bin/sleep 600\n")
+    (pf.SYSTEM / quota).write_text("[Unit]\nPartOf=latex-renderer-worker.service\n"
+                                   "[Socket]\nListenStream=/run/quota.sock\nAccept=yes\n")
+    (pf.SYSTEM / "latex-renderer-output-quota@.service").write_text(
+        "[Unit]\nPartOf=latex-renderer-output-quota.socket\n[Service]\nExecStart=/bin/sleep 5\n")
     ctl("daemon-reload")
+    ctl("start", *dependencies, quota)
     ctl("enable", inactive)
     ctl("start", timer, pf.LISTENER)
 
@@ -161,6 +184,8 @@ else:
     print("PASS reboot fence", flush=True)
 Probe(rt).execute()
 units = Probe(rt).units()
+assert all(units[name]["active"] for name in (*dependencies, quota))
+print("PASS worker, quota socket, gateway and API restoration", flush=True)
 assert units[timer]["active"] and not units[inactive]["active"] and units[inactive]["enabled"] == "enabled"
 assert units[pf.LISTENER]["active"] and not units[pf.MANAGER]["active"]
 assert json.loads((state / "state.json").read_text())["preserved"] == 4

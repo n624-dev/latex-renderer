@@ -1074,8 +1074,10 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
   const rootStage = await createRootStage("bootstrap-");
   let managerStopped = false;
   let deploymentSucceeded = false;
-  let mutationLock;
+  let mutationLock, serial;
   try {
+    mutationLock = await acquireRootControllerMutationLock();
+    serial = await acquireInheritedMutationLockForPath("/opt/latex-renderer/update-staging/update-helper.lock");
     const release = await fetchRelease(requestedVersion);
     const trustedBundle = join(rootStage, release.name);
     await downloadReleaseBundle(release, trustedBundle);
@@ -1117,7 +1119,6 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
     const releaseId = `v${release.version}-${prepared.manifest.commit.slice(0, 12)}`;
 
     createUpdaterAccount();
-    mutationLock = await acquireRootControllerMutationLock();
     await installHostMutationPolicy(prepared.source, { fd: mutationLock.fd });
     helperMutationLock = mutationLock;
     const current = await installedRelease();
@@ -1165,6 +1166,7 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
       }
     }
     await rm(rootStage, { recursive: true, force: true });
+    await serial?.release();
     await mutationLock?.release();
     helperMutationLock = null;
   }

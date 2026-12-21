@@ -1,9 +1,8 @@
-import { readFile, lstat, mkdir, realpath, readlink } from "node:fs/promises";
+import { readFile, lstat, realpath, readlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { coordinateCollection } from "./updater-slot-entry.mjs";
-import { verifyPolicyDirectory } from "./host-mutation-boot.mjs";
 import { UpdaterSlots } from "./updater-slots.mjs";
 import {
   installedUpdaterEnvelope,
@@ -23,7 +22,7 @@ if (rollback) {
     throw new Error(
       "Application rollback requires the active Updater installer",
     );
-  await installHostMutationPolicy(source);
+  await installHostMutationPolicy(source, { rollback: true });
   // A failed deployment may already have nominated an Updater.
   await slots.nominate(state.current);
 } else await prepareUpdater();
@@ -75,26 +74,6 @@ async function prepareUpdater() {
 
   // The policy installer publishes this entry atomically on every setup path.
   execFileSync("/proc/self/exe", ["--check", join(source, "deploy/scripts/updater-slot-entry.mjs")]);
-  const gateDirectory = "/usr/local/libexec";
-  await verifyPolicyDirectory(dirname(gateDirectory));
-  await mkdir(gateDirectory, { recursive: true, mode: 0o755 });
-  await verifyPolicyDirectory(gateDirectory);
-  for (const [name, target] of [
-    ["updater-activation.mjs", "latex-renderer-updater-activation.mjs"],
-    ["updater-transport.mjs", "latex-renderer-updater-transport.mjs"],
-  ]) {
-    const path = join(source, "deploy/scripts", name),
-      info = await lstat(path);
-    if (
-      !info.isFile() ||
-      info.uid !== 0 ||
-      info.mode & 0o022 ||
-      info.nlink !== 1
-    )
-      throw new Error("Unsealed Updater transport adapter");
-    execFileSync("/proc/self/exe", ["--check", path]);
-    await slots.atomic(join(gateDirectory, target), await readFile(path));
-  }
   const bootstrap = await installHostMutationPolicy(source, {
     direct: process.env.LATEX_RENDERER_DIRECT_MUTATION_LOCK === "true",
   });

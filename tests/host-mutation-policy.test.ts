@@ -217,7 +217,8 @@ it("installs the host tools before publishing units in both setup paths", async 
   before(installer, '"deploy/scripts/updater-slot-entry.mjs"', "const bootstrap = await installHostMutationPolicy");
   before(policy, "await policyDirectory(hostToolDirectory)", 'slots.atomic(join(hostToolDirectory, "latex-renderer-updater-slot-entry.mjs")');
   before(policy, '"latex-renderer-updater-slot-entry.mjs"', "slots.atomic(join(hostToolDirectory, name)");
-  before(installer, "await slots.atomic(join(gateDirectory, target)", "const bootstrap = await installHostMutationPolicy");
+  expect(installer).not.toContain("slots.atomic(");
+  expect(policy).toContain("journal.publish(path, bytes, mode, atomic)");
   const initial = await readFile("deploy/scripts/server-setup-prepare.mjs", "utf8");
   before(initial, "/deploy/scripts/privileged-runtime.py", "of entries)");
   const prepare = await readFile("deploy/scripts/prepare-host.sh", "utf8");
@@ -247,10 +248,13 @@ it("pins the same checked tool view across legacy unit commands", async () => {
   const units = new Map<string, string>();
   await stageLegacyUnitPolicy((path: string, body: string) => units.set(path, body));
   const policy = (unit: string) => units.get("latex-renderer-" + unit + ".service.d/zz-host-policy.conf");
-  for (const name of ["image-refresh", "image-manager", "backup-verify", "backup-control@", "authentication-recovery"]) {
+  for (const name of ["image-refresh", "image-manager", "backup", "backup-verify", "backup-control@", "update-refresh", "authentication-recovery"]) {
     expect(policy(name)).toContain("BindReadOnlyPaths=@TOOLS@:/usr/local/bin");
     expect(policy(name)).toContain("Environment=LATEX_RENDERER_TOOL_GENERATION=@TOOLS@");
   }
+  expect(policy("backup")).toMatch(/ExecStart=\nExecStart=!.* -I -B -S .+ backup --create-only\n/);
+  expect(policy("backup")).toMatch(/ExecStartPost=\nExecStartPost=!.* backup --retention-only\n/);
+  expect(policy("update-refresh")).toMatch(/ExecStart=\nExecStart=!.* legacy-unit run-update-refresh\n/);
   expect(policy("updater-recovery")).toMatch(/ExecCondition=.+ -I -B -S .+ recovery-allowed/);
   expect(policy("update-manager")).toContain("FileDescriptorStoreMax=4");
   expect(policy("updater-activate")).toMatch(/ExecStopPost=.+ updater-recover\nExecStopPost=.+ updater-resume/);
