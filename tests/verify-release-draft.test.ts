@@ -13,7 +13,7 @@ const manifest = "SHA256SUMS";
 function fixture(tag = "v2.3.4-rc.1") {
   const version = tag.slice(1);
   const assets = [
-    `latex-renderer-server-${version}.tar.gz`,
+    `latex-renderer-server-${version}${["v1.7.4", "v1.7.8"].includes(tag) ? "" : "-managed"}.tar.gz`,
     `latex-renderer-client-${version}.zip`,
     `latex-renderer-local-${version}.mcpb`,
     `latex-renderer-authoring-plugin-${version}.zip`,
@@ -120,7 +120,7 @@ function fixture(tag = "v2.3.4-rc.1") {
 }
 
 describe("draft release verification", () => {
-  it.each(["v2.3.4-rc.1", "v2.3.4"])(
+  it.each(["v1.7.8", "v1.7.9-rc.1", "v2.3.4-rc.1", "v2.3.4"])(
     "verifies all workflow assets for %s and cleans up",
     async (tag) => {
       const f = fixture(tag);
@@ -187,6 +187,20 @@ describe("draft release verification", () => {
       expect(existsSync(work)).toBe(false);
     },
   );
+
+  it("requires the managed archive as the sole server asset on the first guarded draft", async () => {
+    const f = fixture("v1.7.9");
+    const name = "latex-renderer-server-1.7.9.tar.gz";
+    f.draft.assets.push({ name, id: "historical" });
+    await expect(f.verify()).resolves.toBe(false);
+    expect(f.report).toHaveBeenCalledWith(`FAIL Draft and asset list: unexpected "${name}"`);
+    f.draft.assets.shift();
+    await expect(f.verify()).resolves.toBe(false);
+    expect(f.report).toHaveBeenCalledWith(
+      expect.stringContaining("missing latex-renderer-server-1.7.9-managed.tar.gz"),
+    );
+    expect(f.gh.mock.calls.some(([args]) => args[1] === "download")).toBe(false);
+  });
 
   it("rejects stable notes when the final edit removes the verified prerequisite", async () => {
     const f = fixture("v1.7.4");

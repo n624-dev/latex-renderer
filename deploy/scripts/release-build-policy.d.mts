@@ -23,3 +23,6 @@ export function assertApplicationUpdatePath(
   manifest: ReleaseBuildManifest,
   installedVersion?: string,
 ): void;
+export function serverDirectory(version: string): string;
+export function managedRelease(version: string): boolean;
+export function serverArchive(version: string): string;

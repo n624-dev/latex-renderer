@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdtemp, open, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -44,7 +44,8 @@ try {
   await access(runtime, constants.X_OK);
   const contents = command("dpkg-deb", ["--contents", deb]).split("\n");
   for (const tool of ["privileged-runtime.py", "install-github-cli.py", "updater-slot-entry.mjs",
-    "prepare-legacy-upgrade.py", "host-mutation-boot.mjs", "update-manager-helper-launcher.sh",
+    "prepare-legacy-upgrade.py", "managed-release.mjs", "release-build-policy.mjs",
+    "github-cli.mjs", "upgrade-updater.sh", "upgrade-updater.mjs", "host-mutation-boot.mjs", "update-manager-helper-launcher.sh",
     "updater-activation.mjs", "updater-transport.mjs", "mutation-lock.mjs"]) {
     const mode = tool.endsWith(".py") ? "-rwxr-xr-x" : "-rw-r--r--";
     const path = `./usr/lib/n624-latex/server/deploy/scripts/${tool}`;
@@ -53,6 +54,12 @@ try {
     const source = new URL(`../scripts/${tool}`, import.meta.url);
     if (!(await readFile(join(server, tool))).equals(await readFile(source)))
       throw new Error(`Unexpected package contents for ${tool}`);
+  }
+  command("/bin/sh", ["-n", join(server, "upgrade-updater.sh")]);
+  const launcher = join(work, "usr/bin/n624-latex");
+  for (const args of [["upgrade", "latest"], ["upgrade"], ["recover", "extra"]]) {
+    const result = spawnSync(launcher, ["server", "updater-bootstrap", ...args]);
+    if (result.status !== 64) throw new Error("Expected explicit Updater bootstrap arguments");
   }
   const policy = JSON.parse(await readFile(join(server, "preflight.json"), "utf8"));
   if (policy.version !== version.value || !policy.units?.["latex-renderer-update-manager.service.d/zz-host-policy.conf"]

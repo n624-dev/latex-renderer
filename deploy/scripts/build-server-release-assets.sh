@@ -67,6 +67,10 @@ cleanup() { rm -rf -- "$work_directory"; }
 trap cleanup EXIT INT TERM HUP
 
 top="latex-renderer-server-$version"
+archive=$(node --input-type=module -e '
+  const { serverArchive } = await import(process.argv[1]);
+  console.log(serverArchive(process.argv[2]));
+' "$repository_root/deploy/scripts/release-build-policy.mjs" "$version")
 stage="$work_directory/$top"
 mkdir -p "$stage" "$output_directory"
 if [ -n "$(find "$output_directory" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
@@ -139,14 +143,14 @@ tar \
   --sort=name \
   --mtime='UTC 1970-01-01' \
   --owner=0 --group=0 --numeric-owner \
-  -czf "$output_directory/$top.tar.gz" \
+  -czf "$output_directory/$archive" \
   -C "$work_directory" "$top"
 cp "$repository_root/client-dist/latex-renderer-client-$version.zip" "$output_directory/"
 cp "$repository_root/client-dist/latex-renderer-local-$version.mcpb" "$output_directory/"
 (
   cd "$output_directory"
   sha256sum \
-    "$top.tar.gz" \
+    "$archive" \
     "latex-renderer-client-$version.zip" \
     "latex-renderer-local-$version.mcpb" \
     > SHA256SUMS

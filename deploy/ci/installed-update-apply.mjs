@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { managedRelease, serverArchive } from "../scripts/release-build-policy.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
@@ -78,7 +79,7 @@ export async function pinnedReleaseFixture({
     sourceRef,
   };
   const releaseArgs = releaseAttestationArgs(pin);
-  const name = `latex-renderer-server-${version}.tar.gz`;
+  const name = serverArchive(version);
   const assetUrl = `https://github.com/${repository}/releases/download/${tag}/${name}`;
   const api = `https://api.github.com/repos/${repository}`;
   return {
@@ -523,7 +524,7 @@ export function verifyControllerIdentity(
   state,
   release,
   slotId,
-  { legacy = false } = {},
+  { legacy = false, expectedUpdater = release } = {},
 ) {
   assert.equal(state.installed?.version, release.version);
   assert.equal(
@@ -535,8 +536,8 @@ export function verifyControllerIdentity(
   assert.equal(state.updater?.status, "ready");
   assert.equal(state.updater.selectedSlotId, slotId);
   assert.equal(state.updater.running?.slotId, slotId);
-  assert.equal(state.updater.running?.version, release.version);
-  assert.equal(state.updater.running?.commit, release.commit);
+  assert.equal(state.updater.running?.version, expectedUpdater.version);
+  assert.equal(state.updater.running?.commit, expectedUpdater.commit);
 }
 
 export async function applyWithInstalledController({
@@ -548,7 +549,13 @@ export async function applyWithInstalledController({
   historicalHop = false,
   legacy = false,
 }) {
-  const { state: before, updater } = await verifySelectedUpdater(slots, from);
+  const firstManaged = managedRelease(release.version) && !managedRelease(from.version);
+  const expectedUpdater = firstManaged ? release : from;
+  const { state: before, updater } = await verifySelectedUpdater(slots, expectedUpdater);
+  if (firstManaged) {
+    assert.equal(before.candidate, null);
+    assert(Object.hasOwn(updater.envelope.files, "deploy/scripts/updater-slot-entry.mjs"));
+  }
   const legacyVerifier = !Object.hasOwn(updater.envelope.files, "deploy/scripts/host-tools.mjs");
   await withReleaseFixture(release, run, historicalHop, legacyVerifier, async (fixture) => {
     const call = await installedController();
@@ -556,7 +563,7 @@ export async function applyWithInstalledController({
       await waitForInstalledController(call),
       from,
       before.current,
-      { legacy },
+      { legacy: legacy && !firstManaged, expectedUpdater },
     );
     const { operation, state: committed } = await requireAppliedOperation({
       call,
@@ -576,12 +583,14 @@ export async function applyWithInstalledController({
       "Updater activated before the CI barrier",
     );
     assert.equal(after.pending, null);
-    assert(after.candidate, "Apply did not nominate an Updater");
-    const { envelope } = await slots.verify(after.candidate);
+    if (firstManaged) assert.equal(after.candidate, null);
+    const target = firstManaged ? after.current : after.candidate;
+    assert(target, "Apply did not nominate an Updater");
+    const { envelope } = await slots.verify(target);
     assert.equal(envelope.version, release.version);
     assert.equal(envelope.commit, release.commit);
-    if (!legacy) {
-      assert.equal(operation.expectedUpdater?.slotId, after.candidate);
+    if (!legacy || firstManaged) {
+      assert.equal(operation.expectedUpdater?.slotId, target);
       assert.equal(operation.expectedUpdater?.version, release.version);
       assert.equal(operation.expectedUpdater?.commit, release.commit);
     }

@@ -44,16 +44,17 @@ it.each(Object.entries(frozen))(
   },
 );
 
-it("keeps CI download verification identical after its transport boundary", () => {
-  const production = readFileSync(
-    "deploy/scripts/published-release.mjs",
-    "utf8",
-  );
-  const ci = readFileSync("deploy/ci/published-release.mjs", "utf8");
-  const marker = "  const version = validReleaseVersion";
-  expect(ci.slice(ci.indexOf(marker))).toBe(
-    production.slice(production.indexOf(marker)),
-  );
+it("uses the shared managed verifier for package, bootstrap and CI downloads", () => {
+  for (const path of [
+    "scripts/n624-latex-server", "scripts/bootstrap-published-host",
+    "scripts/upgrade-updater", "ci/published-release",
+  ]) {
+    const source = readFileSync(`deploy/${path}.mjs`, "utf8");
+    expect(source).toContain("managed-release.mjs");
+    expect(source).not.toContain("published-release.mjs");
+  }
+  expect(readFileSync("deploy/apt/build-package.mjs", "utf8")).not.toContain("published-release.mjs");
+  expect(readFileSync("deploy/scripts/managed-release.mjs", "utf8")).not.toContain("published-release.mjs");
   const entry = readFileSync("deploy/ci/update-e2e.mjs", "utf8");
   expect(entry).toContain('from "./update-baseline.mjs"');
   const baseline = readFileSync("deploy/ci/update-baseline.mjs", "utf8");

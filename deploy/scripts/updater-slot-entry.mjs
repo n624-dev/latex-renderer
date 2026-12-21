@@ -179,9 +179,9 @@ function systemctl(action, operation, args) {
   )
     return;
   if (["install", "helper"].includes(action) && matches(["daemon-reload"], managerPid)) return;
-  if (["activate", "activation", "resume"].includes(action) && matches(["stop", manager], ["start", manager]))
+  if (["activate", "activation", "resume", "bootstrap"].includes(action) && matches(["stop", manager], ["start", manager]))
     return;
-  if (["activate", "resume"].includes(action) && matches(managerPid)) return;
+  if (["activate", "resume", "bootstrap"].includes(action) && matches(managerPid)) return;
   if (action === "activation" && matches(["stop", listener])) return;
   if (["prepare", "resume"].includes(action) && matches(["disable", "--now", listener], ["enable", manager]))
     return;
@@ -442,7 +442,7 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
   // Capture the validated verb before startSlot rewrites argv for the entry.
   const operation = process.argv[action === "points" ? 3 : 2];
   const slot = ["controller", "helper", "points"].includes(action);
-  const bootstrap = action === "activate" || action === "recover";
+  const bootstrap = action === "bootstrap" || action === "activate" || action === "recover";
   if (bootstrap) coordinateCollection(join(app, "updater/slots"), app);
   const guard = join(libexec, "privileged-runtime.py");
   const { ChildProcess, execFileSync, spawnSync } = childProcess;
@@ -463,7 +463,7 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
   delete process.env.LATEX_RENDERER_ADMISSION_FDS;
   if (admission.size)
     globalThis[Symbol.for("latex-renderer.admission")] = fd => admission.get(identity(fd));
-  if (slot)
+  if (slot || action === "bootstrap")
     globalThis[Symbol.for("latex-renderer.githubCli")] = (fd) => {
       if (!["/usr/local/bin/gh", "/usr/bin/gh"].includes(readlinkSync("/proc/self/fd/" + fd))) deny();
       candidates.set(fd, identity(fd));
@@ -635,7 +635,9 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
         return checkHelper(file, args, app);
       deny();
     }
-    if (slot) {
+    if (action === "bootstrap" && file === "/usr/bin/tar" && absolute(second) && absolute(args[5]) &&
+        same(args, ["-xzf", second, "--no-same-owner", "--no-same-permissions", "-C", args[5]])) return;
+    if (slot || action === "bootstrap") {
       if (
         file === "/usr/bin/sudo" &&
         action === "controller" &&
@@ -643,7 +645,7 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       )
         return;
       if (
-        file === "/usr/bin/find" &&
+        slot && file === "/usr/bin/find" &&
         first.startsWith("/") &&
         (same(args.slice(1), ["-type", "l", "-print"]) ||
           same(args.slice(1), ["-xdev", "-type", "l", "-print", "-quit"]))
@@ -657,7 +659,7 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       )
         return;
       if (
-        file === "/usr/bin/bsdtar" &&
+        slot && file === "/usr/bin/bsdtar" &&
         first === "-xf" &&
         third === "--directory" &&
         absolute(second) &&

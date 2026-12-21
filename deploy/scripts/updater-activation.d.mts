@@ -1,5 +1,6 @@
 export function controllerIdle(state: unknown): boolean;
 export function readControllerState(options?: {
+  full?: boolean;
   tokenFile?: string;
   socketPath?: string;
   timeoutMs?: number;

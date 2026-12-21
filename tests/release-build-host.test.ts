@@ -1,3 +1,4 @@
+import { serverDirectory } from "../deploy/scripts/release-build-policy.mjs";
 import { constants } from "node:fs";
 import {
   access,
@@ -96,6 +97,7 @@ it("supplies validated proxy and trust settings to the isolated package commands
     await runInNewContext(
       `(async () => { ${worker.replace(/^import .*;\n/gm, "")} })()`,
       {
+        serverDirectory,
         process: {
           argv: ["node", "worker", "/archive", "1.7.4", "digest"],
           getuid: () => 1000,

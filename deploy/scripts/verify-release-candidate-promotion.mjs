@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { serverArchive } from "./release-build-policy.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
@@ -43,6 +44,14 @@ export function verifyPromotionContent({
     validStableVersion(documentedStableVersion);
     if (compareReleaseVersions(documentedStableVersion, stableVersion) >= 0)
       throw new Error("Documented Stable must precede the promotion target");
+    if (selfHostingGuides.includes(path)) {
+      // Keep both download pins aligned when the Stable pointer crosses v1.7.8.
+      const oldName = serverArchive(documentedStableVersion);
+      const newName = serverArchive(stableVersion);
+      normalized = normalized
+        .replaceAll(oldName, newName)
+        .replaceAll(oldName.replace(documentedStableVersion, "$version"), newName.replace(stableVersion, "$version"));
+    }
     normalized = normalized.split(documentedStableVersion).join(stableVersion);
   }
   if (normalized !== stableContent)

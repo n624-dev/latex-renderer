@@ -1,3 +1,4 @@
+import { serverArchive, serverDirectory } from "../scripts/release-build-policy.mjs";
 import { registerCiRuntime } from "./host-runtime.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -242,7 +243,7 @@ try {
     "-C",
     root,
   ]);
-  const candidate = join(root, `latex-renderer-server-${tag.slice(1)}`);
+  const candidate = join(root, serverDirectory(tag.slice(1)));
   // Use the signed candidate's actual publication code on a tiny private
   // tmpfs. This never fills the runner filesystem or changes a live release.
   run("/usr/local/bin/node", [
@@ -292,7 +293,7 @@ try {
               ? artifact
               : join(
                   dirname(source),
-                  `latex-renderer-server-${release.version}.tar.gz`,
+                  serverArchive(release.version),
                 ),
         },
       );
@@ -449,7 +450,7 @@ try {
       release: {
         ...baseline,
         tag: baselineTag,
-        artifact: join(oldStage, `latex-renderer-server-${baseline.version}.tar.gz`),
+        artifact: join(oldStage, serverArchive(baseline.version)),
         attestationBundle: join(oldStage, "attestation.jsonl"),
       },
       // v1.7.2 verifies its published client assets over the CI HTTPS host.
@@ -908,7 +909,7 @@ try {
       {
         artifact: join(
           transition.stage,
-          `latex-renderer-server-${intermediate.version}.tar.gz`,
+          serverArchive(intermediate.version),
         ),
         attestationBundle: join(transition.stage, "attestation.jsonl"),
       },

@@ -108,7 +108,7 @@ describe("public supply-chain controls", () => {
       }
 `;
       const names = [
-        `latex-renderer-server-${version}.tar.gz`,
+        `latex-renderer-server-${version}-managed.tar.gz`,
         `latex-renderer-client-${version}.zip`,
         `latex-renderer-local-${version}.mcpb`,
       ];

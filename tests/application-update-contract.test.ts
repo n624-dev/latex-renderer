@@ -645,7 +645,7 @@ describe("release-based application updates", () => {
     expect(workflow).toContain("--verify-tag");
     expect(workflow).toContain("--draft");
     expect(workflow).not.toContain("--draft=false");
-    expect(workflow).toContain("latex-renderer-server-$version.tar.gz");
+    expect(workflow).toContain("latex-renderer-server-$version-managed.tar.gz");
     expect(workflow).toContain("latex-renderer-client-$version.zip");
     expect(workflow).toContain("latex-renderer-local-$version.mcpb");
     expect(workflow).toContain("SHA256SUMS");

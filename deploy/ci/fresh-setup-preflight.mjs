@@ -1,3 +1,4 @@
+import { serverDirectory } from "../scripts/release-build-policy.mjs";
 import { provisionCiRuntime } from "./host-runtime.mjs";
 // Installs prerequisites only on an empty GitHub-hosted runner. Never invoke
 // this CI fixture as a production setup or recovery tool.
@@ -202,7 +203,7 @@ try {
   ]);
   await mkdir(release);
   await assembleBuildArtifacts({
-    verifiedSource: join(work, `latex-renderer-server-${tag.slice(1)}`),
+    verifiedSource: join(work, serverDirectory(tag.slice(1))),
     buildSource: source,
     assembly: release,
     runCommand: run,

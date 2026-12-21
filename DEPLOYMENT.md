@@ -670,7 +670,7 @@ missing/mismatched assets, invalid upgrade paths, or an already active update.
 
 An apply accepts only `n624-dev/latex-renderer` semantic-version releases. It
 requires GitHub to report the release as immutable, resolves the locked tag to
-its commit, requires the exact `latex-renderer-server-<version>.tar.gz` asset,
+its commit, requires the exact `latex-renderer-server-<version>-managed.tar.gz` asset,
 and verifies the API-provided SHA-256 digest and embedded version/tag/commit
 metadata, Node/pnpm requirements, renderer fingerprint, and available staging
 and release filesystem capacity. Caller-supplied URLs, paths, repositories,
@@ -856,7 +856,7 @@ verification, run it again
 before publishing.
 
 Both workflow modes upload nine files to a draft first: the server bundle
-(`latex-renderer-server-X.Y.Z.tar.gz`), the client ZIP
+(`latex-renderer-server-X.Y.Z-managed.tar.gz`), the client ZIP
 (`latex-renderer-client-X.Y.Z.zip`), the signed MCPB
 (`latex-renderer-local-X.Y.Z.mcpb`), the authoring, ChatGPT and Claude plugin
 ZIPs (`latex-renderer-{authoring,chatgpt,claude}-plugin-X.Y.Z.zip`), the

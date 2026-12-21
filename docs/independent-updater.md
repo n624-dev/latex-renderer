@@ -116,7 +116,7 @@ on their supported runtime. This does not establish application-update
 compatibility. Their verification flow calls `/usr/local/bin/gh` directly and
 uses `find` through PATH. The guard rejects both calls. Application verification
 requires an updated controller that pins the GitHub CLI descriptor and uses
-the system find executable. The explicit-tag transition belongs to Stage 4.
+the system find executable. Use the explicit-tag upgrade below before the first managed application update.
 
 Node.js 26 LTS
 is recommended; Node.js 24 LTS remains supported. The envelope retains Node 24
@@ -167,10 +167,8 @@ uses the original path recorded by the journal even if only trash remains
 or deletion already finished. If that lock is busy after the rename, the
 journal keeps the trash name until a later collection can finish. Runtime
 and slot collection take the corresponding exclusive lock before removal.
-These guarded collectors defer busy generations. The direct manual bootstrap
-below bypasses this coordination. Its frozen slot collector can delete a busy
-slot. Until Stage 4 supplies the guarded explicit-tag entry, the slot retention
-guarantee excludes direct bootstrap runs. These locks are independent of the host
+The guarded collectors defer busy generations, including during a manual
+Updater upgrade or recovery. These locks are independent of the host
 mutation lock, so a deployment can start services while it holds that lock.
 TeX and GHCR retention have their own policies.
 
@@ -337,33 +335,36 @@ selecting the previous application release.
 
 ## Upgrade only the Updater
 
-**Retention limitation.** The direct upgrade command below runs the frozen
-collector without the host entry’s generation locks. Avoid concurrent slot
-users during this operation. See [Generation retention](#generation-retention).
+Install the matching signed APT package. On v1.7.4, complete the
+[installed host preflight](#installed-v174-update-preflight) first. Then run
 
-After this layout is installed, an administrator can update the Updater before
-asking it to handle a breaking application/database release:
+```sh
+sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION
+```
 
-    sudo /usr/local/bin/node /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs status
-    sudo /usr/local/bin/node /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade VERSION
+Use an explicit published version, with an optional `v` prefix. The package
+checks the immutable tag, commit, archive digest and provenance. Releases
+after v1.7.8 use `latex-renderer-server-VERSION-managed.tar.gz`. Historical
+downloads through v1.7.8 use `latex-renderer-server-VERSION.tar.gz`. Both
+extract into `latex-renderer-server-VERSION`.
 
-Replace VERSION with an explicit published version (optional v prefix). This
-does not deploy/migrate the application. It verifies the immutable server
-artifact, then uses only .latex-renderer-updater.json and declared Updater files;
-application manifest/DB format is not the bootstrap contract. There is no URL
-override, Draft flag or verification-disable option. Downloads are temporary;
-interrupted bootstrap downloads are collected under the shared lock on activation or
-the next bootstrap mutation. Upgrade requires 4 GiB free for its bounded peak.
+Allow 4 GiB free on the Updater filesystem. The package stages the signed
+Updater envelope and its declared files under the host mutation and helper
+locks. The installed bootstrap handles activation and recovery. Both use
+the guarded slot collector. The command verifies the selected process and
+authenticated controller state. Wait for the ready target slot with no
+pending activation before applying the same application version. Application
+data and migrations are separate from this command.
 
-Before opening its listener, the selected Updater checks the host lock and
-the separate `host-tools-v1-ready` marker. Standalone activation installs the
-verified host tools when needed and checks for a supported GitHub CLI package.
-If neither supported location provides one, activation installs the pinned
-verifier and repeats the check before committing the slot.
+After interruption, retry the same command. If an activation is pending,
+run `sudo /usr/bin/n624-latex server updater-bootstrap recover` first.
+Check the running slot in the Update Manager and retry the upgrade. Keep
+updates in **Check and notify only** until application cutover. A rollback
+also returns updates to this mode.
 
 On split-manager hosts that predate `bootstrap-v1`, including `v1.3.3`, use the
 installed Update Manager to apply published `v1.3.4` explicitly and wait for its
-Updater activation. Confirm `v1.3.4` is running with `status` above. This installs
+Updater activation. Confirm `v1.3.4` is running in the Update Manager. This installs
 the bootstrap through the historical controller and helper.
 
 ### Application rollout
@@ -1006,8 +1007,9 @@ entry point removes it from the environment before spawning children. It is
 passed explicitly to GitHub API requests, never to release asset downloads or
 the isolated provenance verifier. API redirects fail closed. Production
 bootstrap does not consume ambient GitHub credentials.
-The authenticated downloader lives only in `deploy/ci/published-release.mjs`.
-Its verification tail is checked against the frozen production implementation.
+Only `deploy/ci/published-release.mjs` supplies authenticated API transport.
+It calls the same `deploy/scripts/managed-release.mjs` verifier as package
+setup and the guarded bootstrap.
 On the first download, the CI helper wraps the process's current `fetch` and
 leaves the wrapper installed for the life of the process. `AsyncLocalStorage`
 limits retries to the matching asset request in each active download. Metadata

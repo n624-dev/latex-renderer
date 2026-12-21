@@ -1,0 +1,353 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runInNewContext } from "node:vm";
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  serverArchive,
+  serverDirectory,
+} from "../deploy/scripts/release-build-policy.mjs";
+import * as versions from "../deploy/scripts/release-version.mjs";
+import { downloadPublishedRelease } from "../deploy/scripts/managed-release.mjs";
+import { runBootstrap } from "../deploy/scripts/upgrade-updater.mjs";
+import {
+  UpdaterSlots,
+  updaterEnvelope,
+} from "../deploy/scripts/updater-slots.mjs";
+import {
+  requireTargetUpdater,
+  updaterStatus,
+} from "../deploy/scripts/updater-status.mjs";
+
+const version = "1.7.9-rc.1";
+const commit = "a".repeat(40);
+const repository = "n624-dev/latex-renderer";
+const roots: string[] = [];
+async function temporary() {
+  const root = await mkdtemp(join(tmpdir(), "managed-release-"));
+  roots.push(root);
+  return root;
+}
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  for (const path of roots.splice(0))
+    await rm(path, { recursive: true, force: true });
+});
+
+it.each([
+  ["1.7.2", ""],
+  ["1.7.4", ""],
+  ["1.7.8-rc.2", ""],
+  ["1.7.8", ""],
+  [version, "-managed"],
+  ["1.7.10", "-managed"],
+  ["2.0.0", "-managed"],
+])(
+  "selects the published archive and original directory for %s",
+  (target, suffix) => {
+    expect(serverArchive(target)).toBe(
+      `latex-renderer-server-${target}${suffix}.tar.gz`,
+    );
+    expect(serverDirectory(target)).toBe(`latex-renderer-server-${target}`);
+  },
+);
+
+it.each(["1.7.4", version])(
+  "requires an immutable explicit tag and matching archive digest for %s",
+  async (target) => {
+    const stage = await temporary();
+    const name = serverArchive(target);
+    const url = `https://github.com/${repository}/releases/download/v${target}/${name}`;
+    const asset = {
+      name,
+      size: 4,
+      browser_download_url: url,
+      digest: "sha256:" + "0".repeat(64),
+    };
+    const release = {
+      draft: false,
+      immutable: true,
+      prerelease: versions.isReleaseCandidate(target),
+      tag_name: "v" + target,
+      assets: [asset],
+    };
+    const fetch = vi.fn((address: string) => {
+      if (address === url) return new Response("test");
+      const api = "https://api.github.com/repos/" + repository;
+      if (address === api + "/releases/tags/v" + target)
+        return Response.json(release);
+      if (address === api + "/git/ref/tags/v" + target)
+        return Response.json({ object: { type: "commit", sha: commit } });
+      if (address.startsWith(api + "/attestations/"))
+        return Response.json({ attestations: [] });
+      throw new Error("Unexpected release endpoint");
+    });
+    vi.stubGlobal("fetch", fetch);
+    const download = () => downloadPublishedRelease(target, stage);
+    release.tag_name = "v1.2.3";
+    await expect(download()).rejects.toThrow("immutable");
+    release.tag_name = "v" + target;
+    release.immutable = false;
+    await expect(download()).rejects.toThrow("immutable");
+    release.immutable = true;
+    asset.name =
+      target === version
+        ? serverDirectory(target) + ".tar.gz"
+        : serverDirectory(target) + "-managed.tar.gz";
+    await expect(download()).rejects.toThrow("Invalid immutable release asset");
+    asset.name = name;
+    await expect(download()).rejects.toThrow("checksum mismatch");
+    await rm(join(stage, name));
+    asset.digest =
+      "sha256:" + createHash("sha256").update("test").digest("hex");
+    await expect(download()).rejects.toThrow("attestation missing");
+  },
+);
+
+function section(source: string, start: string, end: string) {
+  const first = source.indexOf("async function " + start + "(");
+  const last = source.indexOf("async function " + end + "(", first);
+  expect(first).toBeGreaterThan(-1);
+  expect(last).toBeGreaterThan(first);
+  return source.slice(first, last);
+}
+
+it("defers automatic Apply on the published v1.7.4 controller and selects the managed asset in both guarded processes", async () => {
+  const tag = "v1.7.9";
+  const name = serverArchive(tag.slice(1));
+  const startOperation = vi.fn();
+  const context = {
+    ...versions,
+    serverArchive,
+    repository,
+    maxBundleBytes: 1024,
+    startOperation,
+    compareVersions: versions.compareReleaseVersions,
+    resolveTagCommit: () => commit,
+    installedRelease: () => ({ version: "1.7.4" }),
+    managerState: { current: { policy: { mode: "automatic" } } },
+    githubJson: () => ({
+      tag_name: tag,
+      draft: false,
+      prerelease: false,
+      immutable: true,
+      assets: [
+        {
+          name,
+          size: 50,
+          digest: "sha256:" + "b".repeat(64),
+          browser_download_url: `https://github.com/${repository}/releases/download/${tag}/${name}`,
+        },
+      ],
+    }),
+  };
+  const path = "deploy/scripts/update-manager.mjs";
+  const legacy = execFileSync("git", ["show", "v1.7.4:" + path], {
+    encoding: "utf8",
+  });
+  const refresh = runInNewContext(
+    section(legacy, "fetchRelease", "githubJson") +
+      section(legacy, "refreshPolicy", "startOperation") +
+      "const checkRelease = fetchRelease; refreshPolicy",
+    context,
+  ) as () => Promise<unknown>;
+  await expect(refresh()).resolves.toMatchObject({
+    status: "unavailable",
+    reason: "Release v1.7.9 has no latex-renderer-server-1.7.9.tar.gz asset",
+  });
+  expect(startOperation).not.toHaveBeenCalled();
+  for (const [file, end] of [
+    [path, "githubJson"],
+    ["deploy/scripts/update-manager-helper.mjs", "hashFile"],
+  ] as const) {
+    const fetch = runInNewContext(
+      section(await readFile(file, "utf8"), "fetchRelease", end) +
+        "fetchRelease",
+      context,
+    ) as (target: string) => Promise<unknown>;
+    await expect(fetch(tag.slice(1))).resolves.toMatchObject({ name, commit });
+  }
+});
+
+async function fixture() {
+  const root = await temporary();
+  const slots = new UpdaterSlots(join(root, "updater"));
+  const source = join(root, "source");
+  await mkdir(join(source, "deploy/scripts"), { recursive: true, mode: 0o755 });
+  const files = [
+    "update-manager",
+    "update-manager-helper",
+    "updater-slot-entry",
+  ].map((name) => "deploy/scripts/" + name + ".mjs");
+  for (const file of files)
+    await writeFile(join(source, file), "export {};", { mode: 0o644 });
+  await writeFile(
+    join(source, "deploy/updater-files.json"),
+    JSON.stringify(files),
+  );
+  const envelope = await updaterEnvelope(source, { version, commit });
+  const previous = await slots.stage(source, { ...envelope, version: "1.7.4" });
+  await slots.nominate(previous);
+  const path = join(source, ".latex-renderer-updater.json");
+  await writeFile(path, JSON.stringify(envelope));
+  const options = {
+    download: vi.fn(() => Promise.resolve({ source, version, commit })),
+    check: vi.fn(() => Promise.resolve()),
+    systemctl: vi.fn(),
+    run: vi.fn(async (verb: string) => {
+      if (verb === "recover") await slots.recover();
+      else {
+        expect(verb).toBe("activate");
+        await slots.begin();
+        await slots.finish();
+      }
+    }),
+  };
+  const upgrade = () =>
+    runBootstrap(slots, ["upgrade", "v" + version], options);
+  return { slots, source, previous, path, envelope, options, upgrade };
+}
+
+it("requires the signed envelope identity and payload before nomination", async () => {
+  const f = await fixture();
+  await writeFile(
+    f.path,
+    JSON.stringify({ ...f.envelope, commit: "c".repeat(40) }),
+  );
+  await expect(f.upgrade()).rejects.toThrow("signed release");
+  await writeFile(f.path, JSON.stringify(f.envelope));
+  await writeFile(
+    join(f.source, "deploy/scripts/update-manager.mjs"),
+    "changed",
+  );
+  await expect(f.upgrade()).rejects.toThrow("payload checksum");
+  expect(f.options.run).not.toHaveBeenCalled();
+  expect((await f.slots.state()).candidate).toBeNull();
+});
+
+it("resumes nomination, requires recovery for pending activation and converges on the healthy target", async () => {
+  const f = await fixture();
+  f.options.run.mockRejectedValueOnce(new Error("interrupted"));
+  await expect(f.upgrade()).rejects.toThrow("interrupted");
+  const target = (await f.slots.state()).candidate;
+  expect(target).toBeTruthy();
+  f.options.run.mockImplementationOnce(async () => {
+    await f.slots.begin();
+    throw new Error("interrupted");
+  });
+  await expect(f.upgrade()).rejects.toThrow("interrupted");
+  await expect(f.upgrade()).rejects.toThrow("recover first");
+  expect(f.options.download).toHaveBeenCalledTimes(2);
+  await expect(runBootstrap(f.slots, ["recover"], f.options)).resolves.toBe(
+    f.previous,
+  );
+  await expect(f.upgrade()).resolves.toBe(target);
+  await expect(f.upgrade()).resolves.toBe(target);
+  expect(f.options.check).toHaveBeenLastCalledWith(target, null);
+  expect(f.options.run).toHaveBeenCalledTimes(4);
+  const status = () =>
+    updaterStatus({
+      slots: f.slots,
+      runningRoot: join(f.slots.root, "slots", String(target)),
+    });
+  const apply = () => requireTargetUpdater("1.7.4", version, f.source, status);
+  await expect(apply()).resolves.toBeUndefined();
+  await writeFile(
+    f.path,
+    JSON.stringify({ ...f.envelope, commit: "b".repeat(40) }),
+  );
+  await expect(apply()).rejects.toThrow("before Apply");
+  await f.slots.nominate(f.previous);
+  await expect(apply()).rejects.toThrow("before Apply");
+  await f.slots.begin();
+  await expect(apply()).rejects.toThrow("before Apply");
+});
+
+it.each(["1.7.4", version])(
+  "pins the verifier arguments and checks the extracted directory for %s",
+  async (target) => {
+    const stage = await temporary();
+    const input = await temporary();
+    const top = serverDirectory(target);
+    const name = serverArchive(target);
+    await mkdir(join(input, top));
+    await writeFile(
+      join(input, top, "package.json"),
+      JSON.stringify({ version: target }),
+    );
+    const bytes = execFileSync("/usr/bin/tar", ["-czf", "-", "-C", input, top]);
+    const url = `https://github.com/${repository}/releases/download/v${target}/${name}`;
+    const digest = "sha256:" + createHash("sha256").update(bytes).digest("hex");
+    const api = "https://api.github.com/repos/" + repository;
+    const annotated = "c".repeat(40);
+    vi.stubGlobal("fetch", (address: string) => {
+      if (address === url) return new Response(new Uint8Array(bytes));
+      if (address === api + "/releases/tags/v" + target)
+        return Response.json({
+          draft: false,
+          immutable: true,
+          prerelease: versions.isReleaseCandidate(target),
+          tag_name: "v" + target,
+          assets: [
+            { name, size: bytes.length, digest, browser_download_url: url },
+          ],
+        });
+      if (address === api + "/git/ref/tags/v" + target)
+        return Response.json({ object: { type: "tag", sha: annotated } });
+      if (address === api + "/git/tags/" + annotated)
+        return Response.json({ object: { type: "commit", sha: commit } });
+      if (address === api + "/attestations/" + encodeURIComponent(digest))
+        return Response.json({
+          attestations: [{ bundle: { proof: "fixture" } }],
+        });
+      throw new Error("Unexpected endpoint");
+    });
+    const cli = await import("../deploy/scripts/github-cli.mjs");
+    const verifier = join(input, "verifier");
+    await writeFile(
+      verifier,
+      '#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/args"\n',
+      { mode: 0o755 },
+    );
+    const { open } = await import("node:fs/promises");
+    const handle = await open(verifier, "r");
+    const close = vi.fn(() => handle.close());
+    vi.spyOn(cli, "resolveGitHubCli").mockResolvedValue({
+      path: verifier,
+      fd: handle.fd,
+      close,
+    });
+    await expect(downloadPublishedRelease(target, stage)).resolves.toEqual({
+      version: target,
+      commit,
+      source: join(stage, top),
+    });
+    expect(close).toHaveBeenCalledOnce();
+    expect(
+      (await readFile(join(stage, "gh-home/args"), "utf8")).trim().split("\n"),
+    ).toEqual([
+      "attestation",
+      "verify",
+      join(stage, name),
+      "--bundle",
+      join(stage, "attestation.jsonl"),
+      "--repo",
+      repository,
+      "--signer-workflow",
+      repository + "/.github/workflows/server-release.yml",
+      "--source-ref",
+      "refs/tags/v" + target,
+      "--source-digest",
+      commit,
+      "--predicate-type",
+      "https://slsa.dev/provenance/v1",
+      "--deny-self-hosted-runners",
+    ]);
+    expect(await readFile(join(stage, top, "package.json"), "utf8")).toBe(
+      JSON.stringify({ version: target }),
+    );
+  },
+);

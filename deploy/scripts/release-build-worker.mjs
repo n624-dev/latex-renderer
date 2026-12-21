@@ -1,3 +1,4 @@
+import { serverDirectory } from "./release-build-policy.mjs";
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdir, readFile } from "node:fs/promises";
@@ -14,7 +15,7 @@ if (archiveSha256 !== expectedDigest)
   throw new Error("Build archive digest differs");
 
 const extracted = join(state, "extracted");
-const source = join(extracted, `latex-renderer-server-${version}`);
+const source = join(extracted, serverDirectory(version));
 const buildSource = join(state, "build");
 for (const path of [extracted, buildSource]) await mkdir(path, { mode: 0o700 });
 const run = (command, args, options = {}) => {

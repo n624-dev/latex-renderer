@@ -43,13 +43,14 @@ import {
   updaterStatus,
   updateOutcome,
   readExpectedUpdater,
+  requireTargetUpdater,
 } from "./updater-status.mjs";
 import {
   boundedIntegerEnvironment,
   positiveBytesEnvironment,
 } from "./environment.mjs";
 import { validateReleaseArchive } from "./release-archive.mjs";
-import { assertApplicationUpdatePath, releaseBuildPolicy } from "./release-build-policy.mjs";
+import { assertApplicationUpdatePath, managedRelease, serverArchive, serverDirectory, releaseBuildPolicy } from "./release-build-policy.mjs";
 import {
   assertReleaseExtractor,
   prepareReleaseExtraction,
@@ -694,7 +695,7 @@ async function fetchRelease(
     );
   }
   const commit = await resolveTagCommit(tag);
-  const assetName = `latex-renderer-server-${releaseVersion}.tar.gz`;
+  const assetName = serverArchive(releaseVersion);
   const asset = Array.isArray(release.assets)
     ? release.assets.find((entry) => entry?.name === assetName)
     : null;
@@ -884,7 +885,7 @@ async function prepareRelease(operation, release) {
   await assertReleaseExtractor();
   const stage = await mkdtemp(join(stagingRoot, `v${release.version}-`));
   const bundle = join(stage, release.name);
-  const topLevel = `latex-renderer-server-${release.version}`;
+  const topLevel = serverDirectory(release.version);
   try {
     await chmod(stage, 0o700);
     await downloadBundle(operation, release, bundle);
@@ -982,6 +983,7 @@ async function deployPrepared(operation, release, prepared) {
     (await rollbackTargetAvailable(before?.releaseId));
   const releaseId = `v${release.version}-${prepared.manifest.commit.slice(0, 12)}`;
   const stage = prepared.stage.slice(stagingRoot.length + 1);
+  await requireTargetUpdater(before?.version, release.version, prepared.source);
   operation.expectedUpdater = await readExpectedUpdater(prepared.source);
   await saveOperation(operation);
   try {
@@ -1134,7 +1136,7 @@ async function setPolicy(input) {
       "INVALID_UPDATE_MODE",
       "Update mode must be notify or automatic",
     );
-  const applied = await managerState.update(() => {
+  const applied = await managerState.update(async () => {
     requireWritableState();
     if (activeOperationId())
       throw httpError(
@@ -1142,6 +1144,11 @@ async function setPolicy(input) {
         "UPDATE_OPERATION_ACTIVE",
         "Update policy cannot change while an operation is running",
       );
+    if (mode === "automatic") {
+      const installed = await installedRelease();
+      if (installed && !managedRelease(installed.version))
+        throw httpError(409, "UPDATE_ACTIVATION_REQUIRED", "Finish the managed application update before enabling automatic updates");
+    }
     return { policy: { channel, mode } };
   });
   return applied.policy;
@@ -1199,6 +1206,16 @@ async function startOperation(type, requestedVersion, task) {
         if (error?.code === "MUTATION_LOCK_BUSY")
           throw httpError(409, "MUTATION_LOCK_BUSY", error.message);
         throw error;
+      }
+      if (type === "apply" || type === "automatic-apply") {
+        const installed = await installedRelease();
+        if (installed && !managedRelease(installed.version)) {
+          try {
+            await requireTargetUpdater(installed.version, requestedVersion?.replace(/^v/, ""));
+          } catch (error) {
+            throw httpError(409, "UPDATE_ACTIVATION_REQUIRED", error.message);
+          }
+        }
       }
       operation = {
         id: `updop_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
@@ -1395,11 +1412,16 @@ const server = createServer(
       }
       if (request.method === "POST" && url.pathname === "/v1/apply") {
         const body = await readJson(request);
-        const version =
+        let version =
           body.version == null || body.version === ""
             ? null
             : String(body.version);
         if (version !== null) validReleaseVersion(version.replace(/^v/, ""));
+        else {
+          const installed = await installedRelease();
+          if (installed && !managedRelease(installed.version))
+            version = (await fetchRelease(null, true)).version;
+        }
         return send(
           response,
           202,

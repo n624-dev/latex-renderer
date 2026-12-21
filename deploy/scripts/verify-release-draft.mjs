@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isMainModule } from "./is-main-module.mjs";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
-import { releaseBuildPolicy } from "./release-build-policy.mjs";
+import { serverArchive, serverDirectory, releaseBuildPolicy } from "./release-build-policy.mjs";
 import { isReleaseCandidate, validReleaseVersion } from "./release-version.mjs";
 
 const repository = "n624-dev/latex-renderer";
@@ -85,7 +85,7 @@ function tagCommit(api, tag) {
 }
 
 function readServerManifest(artifact, version) {
-  const top = `latex-renderer-server-${version}`;
+  const top = serverDirectory(version);
   const result = spawnSync(
     "tar",
     ["-xOzf", artifact, `${top}/.latex-renderer-release.json`],
@@ -105,7 +105,7 @@ export async function verifyReleaseDraft(
     throw new Error("Expected a vX.Y.Z or vX.Y.Z-rc.N tag");
   const version = validReleaseVersion(tag.slice(1));
   const assets = [
-    `latex-renderer-server-${version}.tar.gz`,
+    serverArchive(version),
     `latex-renderer-client-${version}.zip`,
     `latex-renderer-local-${version}.mcpb`,
     `latex-renderer-authoring-plugin-${version}.zip`,

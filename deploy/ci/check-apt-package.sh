@@ -14,6 +14,10 @@ status=0
 sudo /usr/bin/n624-latex server update-preflight --unsupported || status=$?
 [ "$status" -eq 64 ]
 printf '%s\n' 'PASS Installed update preflight argument check'
+status=0
+sudo /usr/bin/n624-latex server updater-bootstrap upgrade latest || status=$?
+[ "$status" -eq 64 ]
+printf '%s\n' 'PASS Installed Updater bootstrap argument check'
 sudo /usr/bin/n624-latex server config schema > "$package_dir/schema.json"
 node -e '
   const { ok, settings } = JSON.parse(require("node:fs").readFileSync(process.argv[1]));

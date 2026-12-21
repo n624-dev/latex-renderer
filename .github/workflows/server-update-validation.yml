@@ -121,7 +121,7 @@ jobs:
             -H 'Accept: application/vnd.github.raw+json' | jq -er '.version | strings')
           [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$ ]]
           assets=(
-            "latex-renderer-server-$version.tar.gz"
+            "latex-renderer-server-$version-managed.tar.gz"
             "latex-renderer-client-$version.zip"
             "latex-renderer-local-$version.mcpb"
           )
@@ -193,7 +193,7 @@ jobs:
           VERSION_TAG: ${{ needs.build.outputs.version-tag }}
         run: |
           set -euo pipefail
-          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}.tar.gz"
+          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}-managed.tar.gz"
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           node deploy/ci/verify-validation-artifact.mjs \
             "$artifact" "$VERSION_TAG" "$GITHUB_SHA" "$digest" "$RUNNER_TEMP/validation-assets/PROVENANCE.jsonl" "$GITHUB_REF"
@@ -213,7 +213,7 @@ jobs:
           set -euo pipefail
           sudo install -o root -g root -m 0755 "$(command -v node)" /usr/local/bin/latex-renderer-ci-node26
           sudo install -o root -g root -m 0755 /usr/local/bin/latex-renderer-ci-node26 /usr/local/bin/node
-          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${RELEASE_TAG#v}.tar.gz"
+          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${RELEASE_TAG#v}-managed.tar.gz"
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           sudo --preserve-env=GH_TOKEN env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
@@ -293,7 +293,7 @@ jobs:
           SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           set -euo pipefail
-          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}.tar.gz"
+          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}-managed.tar.gz"
           (cd "$RUNNER_TEMP/validation-assets" && sha256sum --strict --check SHA256SUMS)
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           sudo --preserve-env=CI_RELEASE_GITHUB_TOKEN env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \

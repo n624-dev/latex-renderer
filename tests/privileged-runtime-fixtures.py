@@ -232,6 +232,27 @@ guard.cli(sys.argv[1:])
 
 
 class HostTools(RuntimeFixture):
+    def test_manual_archive_uses_the_tag_specific_name_and_digest(self):
+        for version, suffix in (("1.7.8", ".tar.gz"), ("1.7.9-rc.1", "-managed.tar.gz"),
+                                ("1.7.10", "-managed.tar.gz")):
+            with self.subTest(version=version):
+                top = "latex-renderer-server-" + version
+                name = top + suffix
+                artifact = self.write("work/" + name, "signed")
+                stage = self.root / version
+                stage.mkdir()
+                asset = {"name": name, "size": 6, "digest": "sha256:" + hashlib.sha256(b"signed").hexdigest()}
+                metadata = {"tag_name": "v" + version, "immutable": True, "draft": False, "assets": [asset]}
+                (stage / "release.json").write_text(json.dumps(metadata))
+                with patch.object(runtime, "bootstrap_download"):
+                    def verify():
+                        return Path(runtime.bootstrap_archive(str(artifact.parent / top), str(stage), version))
+                    self.assertEqual(verify().read_bytes(), b"signed")
+                    (stage / name).unlink()
+                    artifact.write_bytes(b"change")
+                    with self.assertRaisesRegex(ValueError, "checksum"):
+                        verify()
+
     def test_manual_install_from_extracted_release(self):
         import base64
         deploy = self.root / "tmp" / "work"
@@ -269,7 +290,7 @@ class HostTools(RuntimeFixture):
             self.write(bundle / "deploy/scripts" / name, (SCRIPTS / name).read_text())
         guard = bundle / "deploy/scripts/privileged-runtime.py"
         self.enterContext(patch.object(runtime, "__file__", str(guard)))
-        artifact = bundle.with_name(bundle.name + ".tar.gz")
+        artifact = bundle.with_name(bundle.name + "-managed.tar.gz")
         with tarfile.open(artifact, "w:gz") as archive:
             archive.add(bundle, arcname=bundle.name)
         metadata = self.write("release.json", json.dumps({
@@ -722,6 +743,42 @@ done
         with self.assertRaises(ValueError):
             runtime.main(["runtime-refresh", "--recover"])
         launch.assert_not_called()
+
+    def test_bootstrap_requires_completed_preflight_and_both_admission_locks(self):
+        launch = self.capture_launch()
+        active, _, _ = self.updater()
+        confirmed = self.write("host-runtime/bin/node", mode=0o755)
+        (self.root / "host-runtime/confirmed").symlink_to(".")
+        self.enterContext(patch.object(self.host, "geteuid", return_value=0))
+        policy = self.root / "updater/host-mutation-v1"
+        self.write("releases/old/.latex-renderer-release.json", '{"version":"1.7.4"}')
+        (self.root / "current").symlink_to("releases/old")
+        self.write("libexec/privileged-runtime.py", mode=0o755)
+        entry = self.write("server/deploy/scripts/upgrade-updater.mjs")
+        self.write("server/deploy/scripts/updater-slot-entry.mjs")
+        for marker in ("ready", "host-tools-v1-ready"):
+            self.write(policy / marker, "1\n")
+        args = ["updater-bootstrap", "upgrade", "1.7.9"]
+        for phase in (None, "notify", "complete"):
+            if phase:
+                self.write(policy / "preflight.json", json.dumps({"policyVersion": 1, "phase": phase}), 0o600)
+            if phase == "complete":
+                self.write(policy / "completing")
+            with self.assertRaisesRegex(ValueError, "update-preflight"):
+                runtime.main(args)
+        (policy / "completing").unlink()
+        for name in ("mutation.lock", "update-staging/update-helper.lock"):
+            with (self.root / name).open() as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                with self.assertRaises(runtime.GenerationBusy):
+                    runtime.main(args)
+        launch.assert_not_called()
+        for command in (args, ["updater-bootstrap", "recover"]):
+            runtime.main(command)
+            _, argv, env = launch.call_args.args
+            self.assertEqual(argv[0], str(active if command == args else confirmed))
+            self.assertEqual(argv[-len(command):], [str(entry), *command[1:]])
+            self.assertEqual(len(env["LATEX_RENDERER_ADMISSION_FDS"].split(",")), 2)
 
     def test_dispatch_uses_selected_release_and_installed_entries(self):
         launch = self.capture_launch()
@@ -1591,6 +1648,16 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
             result = package(*invalid)
             self.assertEqual(result.returncode, 64)
             self.assertIn("Usage: n624-latex server", result.stderr)
+        for args in ([], ["upgrade"], ["upgrade", "latest"], ["upgrade", "1.7.9\n"],
+                     ["upgrade", "1.07.9"], ["upgrade", "1.7.9", "extra"], ["recover", "1.7.9"]):
+            self.assertEqual(package("updater-bootstrap", *args).returncode, 64)
+        self.assertEqual(package("updater-bootstrap", "upgrade", "1.7.9").returncode, 69)
+        self.write("server/deploy/scripts/upgrade-updater.sh",
+                   (SCRIPTS / "upgrade-updater.sh").read_text().replace("/usr/lib/n624-latex", str(self.root)))
+        self.write("server/deploy/scripts/upgrade-updater.mjs")
+        for args in (["upgrade", "v1.7.9-rc.1"], ["recover"]):
+            self.assertEqual(json.loads(package("updater-bootstrap", *args).stdout),
+                             [runtime.SYSTEM_PATH, "updater-bootstrap", *args])
         self.assertEqual(json.loads(package("config", "status").stdout),
                          [runtime.SYSTEM_PATH, "setup-server", "config", "status"])
         guard.unlink()
@@ -3503,7 +3570,7 @@ chown() { :; }
             "host-mutation-boot", "configure-authentication", "server-setup-recovery", "server-setup-initial-host",
             "setup-runtime-recovery", "image-manager", "prepare-renderer-output", "updater-transport",
             "server-setup-owner", "refresh-host-runtime", "update-manager", "update-manager-helper",
-            "install-updater", "updater-slot-entry", "updater-activation", "updater-bootstrap", "release-build-worker",
+            "install-updater", "updater-slot-entry", "updater-activation", "updater-bootstrap", "upgrade-updater", "release-build-worker",
             "backup-control", "restore-test", "backup", "release-retention", "update-recovery-entry", "n624-latex-server",
         )] + [SCRIPTS.parent / "lan-https/cli.mjs"]
         seen = set()

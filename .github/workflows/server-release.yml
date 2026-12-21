@@ -96,7 +96,7 @@ jobs:
                 .prerelease == true and
                 .immutable == true
               ' <<<"$candidate_json" >/dev/null
-              candidate_asset="latex-renderer-server-$candidate_version.tar.gz"
+              candidate_asset="latex-renderer-server-$candidate_version-managed.tar.gz"
               jq -e --arg asset "$candidate_asset" \
                 '[.assets[].name] | any(. == $asset)' \
                 <<<"$candidate_json" >/dev/null
@@ -132,8 +132,12 @@ jobs:
             if (fields.minimumApplicationVersion) console.log(`v${fields.buildReceiptTransitionVersion}`);
           ' "$version")
           if [[ -n "$transition" ]]; then
+            transition_asset=$(node --input-type=module -e '
+              import { serverArchive } from "./deploy/scripts/release-build-policy.mjs";
+              console.log(serverArchive(process.argv[1]));
+            ' "${transition#v}")
             gh api "repos/n624-dev/latex-renderer/releases/tags/$transition" |
-              jq -e --arg tag "$transition" --arg asset "latex-renderer-server-${transition#v}.tar.gz" '
+              jq -e --arg tag "$transition" --arg asset "$transition_asset" '
                 .tag_name == $tag and .draft == false and .prerelease == false and .immutable == true and
                 any(.assets[]; .name == $asset and (.digest | test("^sha256:[0-9a-f]{64}$")))
               ' >/dev/null || { echo "Publish $transition before preparing this release." >&2; exit 65; }
@@ -203,7 +207,7 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]]
           version=${RELEASE_TAG#v}
           assets=(
-            "latex-renderer-server-$version.tar.gz"
+            "latex-renderer-server-$version-managed.tar.gz"
             "latex-renderer-client-$version.zip"
             "latex-renderer-local-$version.mcpb"
             "latex-renderer-authoring-plugin-$version.zip"
@@ -283,7 +287,7 @@ jobs:
           set -euo pipefail
           version=${RELEASE_TAG#v}
           for asset in \
-            "$RUNNER_TEMP/release-assets/latex-renderer-server-$version.tar.gz" \
+            "$RUNNER_TEMP/release-assets/latex-renderer-server-$version-managed.tar.gz" \
             "$RUNNER_TEMP/release-assets/latex-renderer-client-$version.zip" \
             "$RUNNER_TEMP/release-assets/latex-renderer-local-$version.mcpb" \
             "$RUNNER_TEMP/release-assets/latex-renderer-authoring-plugin-$version.zip" \
@@ -305,7 +309,7 @@ jobs:
           SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           set -euo pipefail
-          artifact="$RUNNER_TEMP/release-assets/latex-renderer-server-${RELEASE_TAG#v}.tar.gz"
+          artifact="$RUNNER_TEMP/release-assets/latex-renderer-server-${RELEASE_TAG#v}-managed.tar.gz"
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           node deploy/scripts/ci-release-artifact.mjs \
             "$artifact" "$RELEASE_TAG" "$SOURCE_COMMIT" "$digest" "$RUNNER_TEMP/release-assets/PROVENANCE.jsonl"
@@ -326,7 +330,7 @@ jobs:
           set -euo pipefail
           sudo install -o root -g root -m 0755 "$(command -v node)" /usr/local/bin/latex-renderer-ci-node26
           sudo install -o root -g root -m 0755 /usr/local/bin/latex-renderer-ci-node26 /usr/local/bin/node
-          artifact="$RUNNER_TEMP/release-assets/latex-renderer-server-${RELEASE_TAG#v}.tar.gz"
+          artifact="$RUNNER_TEMP/release-assets/latex-renderer-server-${RELEASE_TAG#v}-managed.tar.gz"
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           sudo --preserve-env=GH_TOKEN env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
@@ -414,7 +418,7 @@ jobs:
           RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           set -euo pipefail
-          artifact="$RUNNER_TEMP/release-assets/latex-renderer-server-${RELEASE_TAG#v}.tar.gz"
+          artifact="$RUNNER_TEMP/release-assets/latex-renderer-server-${RELEASE_TAG#v}-managed.tar.gz"
           (cd "$RUNNER_TEMP/release-assets" && sha256sum --strict --check VERIFIED-SHA256SUMS)
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           sudo --preserve-env=CI_RELEASE_GITHUB_TOKEN env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
@@ -679,7 +683,7 @@ jobs:
           # Upload precisely the verified bytes. Never rebuild after this gate.
           (cd "$RUNNER_TEMP/release-assets" && sha256sum --strict --check VERIFIED-SHA256SUMS)
           cmp "$RUNNER_TEMP/release-assets/VERIFIED-SHA256SUMS" "$RUNNER_TEMP/release-assets/SHA256SUMS"
-          rollout_note=$(tar -xOzf "$RUNNER_TEMP/release-assets/latex-renderer-server-$version.tar.gz" \
+          rollout_note=$(tar -xOzf "$RUNNER_TEMP/release-assets/latex-renderer-server-$version-managed.tar.gz" \
             "latex-renderer-server-$version/.latex-renderer-release.json" | jq -r '
               if .minimumApplicationVersion then
                 "Apply v\(.buildReceiptTransitionVersion) first and wait for its Updater to activate before applying \(.tag)."
@@ -709,7 +713,7 @@ jobs:
           fi
           echo "Keep this rollout note in the final draft: $rollout_note"
           gh release upload "$RELEASE_TAG" \
-            "$RUNNER_TEMP/release-assets/latex-renderer-server-$version.tar.gz" \
+            "$RUNNER_TEMP/release-assets/latex-renderer-server-$version-managed.tar.gz" \
             "$RUNNER_TEMP/release-assets/latex-renderer-client-$version.zip" \
             "$RUNNER_TEMP/release-assets/latex-renderer-local-$version.mcpb" \
             "$RUNNER_TEMP/release-assets/latex-renderer-authoring-plugin-$version.zip" \

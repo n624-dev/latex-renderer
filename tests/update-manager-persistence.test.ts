@@ -113,10 +113,10 @@ async function managerFixture() {
         tag_name: `v${version}`,
         assets: [
           {
-            name: `latex-renderer-server-${version}.tar.gz`,
+            name: `latex-renderer-server-${version}-managed.tar.gz`,
             size: 4096,
             digest: `sha256:${"a".repeat(64)}`,
-            browser_download_url: `https://github.com/n624-dev/latex-renderer/releases/download/v${version}/latex-renderer-server-${version}.tar.gz`,
+            browser_download_url: `https://github.com/n624-dev/latex-renderer/releases/download/v${version}/latex-renderer-server-${version}-managed.tar.gz`,
           },
         ],
       };
@@ -696,6 +696,20 @@ it("preserves the operation ID when its terminal journal write fails", async () 
     expect(await f.request("state")).toMatchObject({
       body: { lastOperationId: id, persistenceError: null, lastOperationOutcome: "interrupted" },
     });
+  } finally {
+    await f.close();
+  }
+});
+
+it("requires a ready target before admitting the first managed Apply", async () => {
+  const f = await managerFixture();
+  try {
+    await fs.writeFile(join(f.root, "releases/fixture/package.json"), JSON.stringify({ version: "1.7.4" }));
+    await f.start();
+    for (const result of [await f.request("policy", automatic), await f.request("apply", { version })])
+      expect(result).toMatchObject({ status: 409, body: { error: { code: "UPDATE_ACTIVATION_REQUIRED" } } });
+    expect(await f.disk()).toMatchObject({ policy: notify, lastOperationId: null });
+    expect(await fs.readdir(join(f.root, "operations"))).toEqual([]);
   } finally {
     await f.close();
   }

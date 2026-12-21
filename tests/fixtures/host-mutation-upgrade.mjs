@@ -175,7 +175,7 @@ if (action === "standalone") {
   await mkdir(dirname(marker));
   await writeFile(marker, "1\n");
   await provisionHostMutationBoot({ ...paths, ready: true });
-  for (const name of ["update-manager.mjs", "update-manager-helper.mjs", "updater-status.mjs"])
+  for (const name of ["update-manager.mjs", "update-manager-helper.mjs", "updater-status.mjs", "release-build-policy.mjs"])
     await writeFile(join(scripts, name), await readFile(join("deploy/scripts", name)));
   // Supply a local verifier probe for the private mount fixture.
   await writeFile(join(scripts, "github-cli.mjs"), `

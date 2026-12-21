@@ -33,3 +33,9 @@ export function updateOutcome(
   updater: UpdaterStatus,
   now?: number,
 ): { application: string; updater: string; complete: boolean };
+export function requireTargetUpdater(
+  installed: string,
+  version: string,
+  source?: string,
+  status?: () => Promise<UpdaterStatus>,
+): Promise<void>;

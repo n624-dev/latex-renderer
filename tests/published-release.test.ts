@@ -803,7 +803,7 @@ it("keeps verifier output out of setup JSON and propagates download failures", a
      console.log(JSON.stringify(release));`,
   );
   await writeFile(
-    join(stage, "published-release.mjs"),
+    join(stage, "managed-release.mjs"),
     `import { execFileSync } from "node:child_process";
      import { join } from "node:path";
      export async function downloadPublishedRelease(version, stage) {

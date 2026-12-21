@@ -1771,7 +1771,10 @@ def bootstrap_input(path):
 def bootstrap_archive(root, stage, version):
     """Use the verified download beside the extraction, never its mutable imports."""
     tag = "v" + version
-    name = os.path.basename(root) + ".tar.gz"
+    # Match serverArchive in release-build-policy.mjs before Node is installed.
+    core = tuple(map(int, version.split("-rc.")[0].split(".")))
+    suffix = "-managed.tar.gz" if core > (1, 7, 8) else ".tar.gz"
+    name = os.path.basename(root) + suffix
     # The operator verified the attestation before sudo. Obtain the digest
     # independently of the writable release.json in the same directory.
     metadata = stage + "/release.json"
@@ -1787,7 +1790,7 @@ def bootstrap_archive(root, stage, version):
         raise ValueError("Expected an immutable server release")
     asset = assets[0]
     archive = stage + "/" + name
-    with bootstrap_input(root + ".tar.gz") as source, open(archive, "xb") as output:
+    with bootstrap_input(root + suffix) as source, open(archive, "xb") as output:
         if os.fstat(source.fileno()).st_size != asset["size"]:
             raise ValueError("Release checksum mismatch")
         remaining = asset["size"]
@@ -2512,6 +2515,15 @@ def admission_locks(stack, args):
     # All installed mutators take mutation, then helper (if used), then pins.
     # Clean boot recovery and controller readiness do not require admission.
     helper = args[:1] in (["updater-helper"], ["recovery-point"])
+    if args[:1] == ["updater-bootstrap"]:
+        if os.geteuid() != 0:
+            raise SystemExit(77)
+        if args != ["updater-bootstrap", "recover"]:
+            if (len(args) != 3 or args[1] != "upgrade"
+                    or not re.fullmatch(r"v?" + VERSION + r"(?:-rc\.[1-9][0-9]*)?", args[2])
+                    or any(len(n) > 16 or int(n) > 2**53 - 1 for n in re.findall("[0-9]+", args[2]))):
+                raise SystemExit(64)
+        helper = True
     if args == ["updater-recover"]:
         if updater_state()["pending"] is None:
             return ()
@@ -2556,12 +2568,37 @@ def activation():
     raise GenerationBusy("Timed out waiting for Updater activation")
 
 
+def check_bootstrap_host(pins):
+    policy = APP + "/updater/host-mutation-v1"
+    record = preflight_record()
+    with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (root, _):
+        pins.pin(root)
+        with open_sealed(root + "/.latex-renderer-release.json") as (_, fd):
+            with os.fdopen(fd, "rb", closefd=False) as source:
+                version = json.load(source).get("version")
+    if not isinstance(version, str) or not re.fullmatch(VERSION + r"(?:-rc\.[1-9][0-9]*)?", version):
+        raise ValueError("Check the installed application release")
+    if ((record is None and version == "1.7.4") or (record is not None and record["phase"] != "complete")
+            or os.path.lexists(policy + "/intent.json") or os.path.lexists(policy + "/completing")):
+        raise ValueError("Complete sudo /usr/bin/n624-latex server update-preflight first")
+    if os.path.lexists(APP + "/updater/host-policy-installer.json"):
+        raise ValueError("Finish the interrupted host policy installation first")
+    for name in ("ready", "host-tools-v1-ready"):
+        with open_sealed(policy + "/" + name) as (_, fd):
+            if os.read(fd, 3) != b"1\n":
+                raise ValueError("Check the installed host policy")
+    with open_sealed(LIBEXEC + "/privileged-runtime.py", executable=True):
+        pass
+
+
 def launch_updater(pins, action, arguments=()):
     bootstrap = APP + "/updater/bootstrap-v1"
     trees = []
     settings = {}
     flags = ()
     cwd = LIBEXEC
+    if action == "bootstrap":
+        check_bootstrap_host(pins)
     if action == "helper":
         alias, package, links, digest = build_tools(pins)
         with open_sealed(alias, links=links, executable=True) as (node, _):
@@ -2571,7 +2608,8 @@ def launch_updater(pins, action, arguments=()):
         if action == "recover" and os.environ.get("LATEX_RENDERER_TOOL_GENERATION") in pins.locks:
             node, digest = boot_node(pins)
         else:
-            node, digest = active_node(pins, confirmed=action == "recover")
+            recovering = action == "recover" or (action == "bootstrap" and list(arguments) == ["recover"])
+            node, digest = active_node(pins, confirmed=recovering)
     trees.append(check_code_tree(bootstrap, BOOTSTRAP_V1))
     if action in ("controller", "helper", "points", "prepare", "resume", "check"):
         slot = selected_slot(pins)
@@ -2592,6 +2630,10 @@ def launch_updater(pins, action, arguments=()):
             if action == "resume":
                 trees.append(host_modules("activation"))
             entry, args = "latex-renderer-updater-transport.mjs", (action,)
+    elif action == "bootstrap":
+        cwd = SERVER + "/deploy/scripts"
+        trees.append(check_code_tree(cwd))
+        entry, args = "upgrade-updater.mjs", arguments
     elif action == "activation":
         trees.append(host_modules("slot-entry", "activation"))
         entry, args = "latex-renderer-updater-activation.mjs", ()
@@ -2605,7 +2647,8 @@ def launch_updater(pins, action, arguments=()):
             os.set_inheritable(fd, True)
         settings["LATEX_RENDERER_ADMISSION_FDS"] = ",".join(map(str, admission))
     _run_node(node, entry, args, cwd=cwd, flags=flags, preserve_fds=admission, trees=trees, controller=action == "controller",
-              action=action, policy_path=slot_policy(), pins=pins, settings=settings, expected_sha256=digest)
+              action=action, policy_path=(cwd + "/updater-slot-entry.mjs" if action == "bootstrap" else slot_policy()),
+              pins=pins, settings=settings, expected_sha256=digest)
 
 
 def launch_installer(pins, source, rollback):
@@ -2906,6 +2949,8 @@ def dispatch(args, pins):
             activation()
         case ["updater-activation-step"]:
             launch_updater(pins, "activation")
+        case ["updater-bootstrap", *arguments]:
+            launch_updater(pins, "bootstrap", arguments)
         case ["update-preflight"]:
             run_preflight()
         case ["legacy-unit", command]:

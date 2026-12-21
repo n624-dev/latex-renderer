@@ -4,6 +4,19 @@ import {
   validStableVersion,
 } from "./release-version.mjs";
 
+// v1.7.8 is the last published release using the original archive name.
+export function managedRelease(version) {
+  return compareReleaseVersions(version, "1.7.8") > 0;
+}
+
+export function serverDirectory(version) {
+  return `latex-renderer-server-${validReleaseVersion(version)}`;
+}
+
+export function serverArchive(version) {
+  return `${serverDirectory(version)}${managedRelease(version) ? "-managed" : ""}.tar.gz`;
+}
+
 function releaseCore(version) {
   return validReleaseVersion(version).split("-rc.")[0];
 }

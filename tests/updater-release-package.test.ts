@@ -34,7 +34,7 @@ const suffix = `-rc.${candidate ?? 1}`;
 const transition = `${policy.buildReceiptTransitionVersion}${suffix}`;
 const following = `${major}.${minor}.${patch + 1}${suffix}`;
 
-it.each([policy.buildReceiptTransitionVersion, transition, following])(
+it.each([policy.buildReceiptTransitionVersion, transition, following, "1.7.9-rc.1"])(
   "builds a deterministic release fixture with the expected manifest and Updater payload (%s)",
   async (version) => {
     const root = await mkdtemp(join(tmpdir(), "updater-release-fixture-"));
@@ -114,7 +114,7 @@ it.each([policy.buildReceiptTransitionVersion, transition, following])(
           ],
           { stdio: "pipe" },
         );
-      const name = `latex-renderer-server-${version}.tar.gz`,
+      const name = `latex-renderer-server-${version}${version === "1.7.9-rc.1" ? "-managed" : ""}.tar.gz`,
         first = join(root, "one", name);
       expect(await readFile(first)).toEqual(
         await readFile(join(root, "two", name)),
@@ -140,7 +140,7 @@ it.each([policy.buildReceiptTransitionVersion, transition, following])(
       expect(manifest.buildReceiptTransitionVersion).toBe(
         bundledPolicy.buildReceiptTransitionVersion,
       );
-      if (version !== following) {
+      if (stable || version === transition) {
         expect(manifest.minimumSourceVersion).toBe(policy.minimumSourceVersion);
         expect(manifest).not.toHaveProperty("minimumApplicationVersion");
       } else {

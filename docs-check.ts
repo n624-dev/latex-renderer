@@ -21,6 +21,7 @@ import {
   validStableVersion,
   compareReleaseVersions,
 } from "./deploy/scripts/release-version.mjs";
+import { serverArchive } from "./deploy/scripts/release-build-policy.mjs";
 import { selfHostingGuides } from "./deploy/scripts/verify-release-candidate-promotion.mjs";
 
 const repositoryRoot = dirname(fileURLToPath(import.meta.url));
@@ -117,9 +118,9 @@ export function validateSelfHostingVersion(
     ].map((match) => match[0]);
     const archives = [
       ...text.matchAll(
-        /latex-renderer-server-([0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?)\.tar\.gz/g,
+        /latex-renderer-server-([0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?)(?:-managed)?\.tar\.gz/g,
       ),
-    ].map((match) => match[1]);
+    ].map((match) => match[0]);
     const guideBody = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
     const guideVersions = [
       ...guideBody.matchAll(/\bv(\d+\.\d+\.\d+(?:-[\w-]+(?:\.[\w-]+)*)?)/g),
@@ -127,7 +128,8 @@ export function validateSelfHostingVersion(
     if (
       tags.length === 0 ||
       tags.some((tag) => tag !== `${releaseTagUrl}${stable}`) ||
-      [...archives, ...guideVersions].some((version) => version !== stable) ||
+      archives.some((archive) => archive !== serverArchive(stable)) ||
+      guideVersions.some((version) => version !== stable) ||
       (path !== "README.md" && archives.length === 0) ||
       (selfHostingGuides.includes(path) && !pinsDownloadBlock(guideBody, stable))
     )
@@ -158,7 +160,7 @@ function pinsDownloadBlock(guide: string, stable: string): boolean {
 function selfHostingDownloadBlock(stable: string): string {
   return `version=${stable}
 repository=n624-dev/latex-renderer
-asset="latex-renderer-server-$version.tar.gz"
+asset="${serverArchive(stable).replace(stable, "$version")}"
 unset bundle_root
 work_dir=$(mktemp -d) &&
 bash -euo pipefail -s -- "$version" "$repository" "$asset" "$work_dir" <<'BASH' && bundle_root="$work_dir/latex-renderer-server-$version"

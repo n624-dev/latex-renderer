@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { managedRelease } from "./release-build-policy.mjs";
 import { UpdaterSlots } from "./updater-slots.mjs";
 
 export async function hasPendingUpdaterActivation() {
@@ -64,6 +65,18 @@ export async function updaterStatus({
       pending: false,
     };
   }
+}
+
+// On the first managed application update, both processes must already
+// be running from the target Updater. Subsequent releases can nominate as usual.
+export async function requireTargetUpdater(installed, version, source, status = updaterStatus) {
+  if (!installed || managedRelease(installed) || !managedRelease(version)) return;
+  const active = await status();
+  if (active.status !== "ready" || active.pending ||
+      active.candidateSlotId !== null || active.running?.version !== version ||
+      active.selectedSlotId !== active.running.slotId ||
+      (source && active.running.slotId !== (await readExpectedUpdater(source)).slotId))
+    throw new Error("Complete the independent Updater upgrade to the requested version before Apply");
 }
 
 export function applicationOutcome(operation) {

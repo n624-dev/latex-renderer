@@ -1,3 +1,4 @@
+import { serverArchive } from "../deploy/scripts/release-build-policy.mjs";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -85,7 +86,7 @@ describe("Markdown public documentation", () => {
     ) as { version: string };
     expect(selfHosting).toBeDefined();
     expect(selfHosting?.html).toContain(
-      `latex-renderer-server-${version}.tar.gz`,
+      serverArchive(version),
     );
     expect(selfHosting?.html).toContain("/opt/latex-renderer/update-staging");
     expect(selfHosting?.html).toContain("bootstrap-published-host.mjs");
