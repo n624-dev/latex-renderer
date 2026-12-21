@@ -225,20 +225,11 @@ async function main() {
     },
     readController: readControllerState,
     stopController: () => stopUpdaterForActivation(systemctl),
-    recover: () =>
-      execute(
-        "/usr/bin/python3",
-        ["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-recover"],
-        { timeout: 120_000 },
-      ),
-    startController: () =>
-      systemctl("start", "latex-renderer-update-manager.service"),
-    activate: () =>
-      execute(
-        "/usr/bin/python3",
-        ["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-activate"],
-        { timeout: 240_000 },
-      ),
+    // The isolated host parent owns retry and the next bootstrap step.
+    wait: () => process.exit(75),
+    activate: () => process.exit(76),
+    recover: async () => {},
+    startController: async () => {},
   });
 }
 if (

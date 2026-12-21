@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readlink } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readFile, readlink, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { compareReleaseVersions } from "./release-version.mjs";
 
@@ -9,7 +9,7 @@ const localGitHubCli = "/usr/local/bin/gh";
 const systemGitHubCli = "/usr/bin/gh";
 const candidates = [localGitHubCli, systemGitHubCli];
 // SHA-256 of bin/gh in the two verified install-github-cli.py archives.
-const upstream = new Map([
+export const upstream = new Map([
   ["x64", "62885b97de6a0cd85e616cdd94bcda908bf5cf1018094385892b05cea3537163"],
   ["arm64", "4077aa6d52198268c228121ca125a92a6e9e319fdd72ac425040bc668b6916f2"],
 ]);
@@ -238,4 +238,19 @@ export async function githubCliEnvironment(root) {
     XDG_STATE_HOME: join(root, "gh-state"),
     XDG_DATA_HOME: join(root, "gh-data"),
   };
+}
+
+// Check the target's fixed verifier requirement before scheduling rollback.
+export async function requireRollbackVerifier(target, staging, resolve = resolveGitHubCli) {
+  const manifest = JSON.parse(await readFile(join(target, ".latex-renderer-release.json"), "utf8"));
+  if (manifest.version !== "1.7.4") return;
+  const stage = await mkdtemp(join(staging, ".gh-check-"));
+  try {
+    const candidate = await resolve(await githubCliEnvironment(stage), { bootstrap: true });
+    await candidate.close();
+  } catch {
+    throw new Error("Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable.");
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
 }

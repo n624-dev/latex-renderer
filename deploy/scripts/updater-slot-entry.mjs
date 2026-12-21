@@ -452,6 +452,17 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     const { dev, ino } = fstatSync(fd, { bigint: true });
     return dev + ":" + ino;
   };
+  // The isolated guard has already acquired these descriptions in order.
+  // Match the freshly opened handle, including for older protocol 2 slots.
+  const admission = new Map();
+  for (const value of process.env.LATEX_RENDERER_ADMISSION_FDS?.split(",") ?? []) {
+    const fd = Number(value);
+    if (!Number.isSafeInteger(fd) || fd < 3) deny();
+    admission.set(identity(fd), fd);
+  }
+  delete process.env.LATEX_RENDERER_ADMISSION_FDS;
+  if (admission.size)
+    globalThis[Symbol.for("latex-renderer.admission")] = fd => admission.get(identity(fd));
   if (slot)
     globalThis[Symbol.for("latex-renderer.githubCli")] = (fd) => {
       if (!["/usr/local/bin/gh", "/usr/bin/gh"].includes(readlinkSync("/proc/self/fd/" + fd))) deny();
@@ -510,6 +521,7 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       )
         return;
       if (action === "helper" && same(args.slice(4), ["updater-check"])) return;
+      if (["install", "helper"].includes(action) && same(args.slice(4), ["mutation-permissions"])) return;
       if (action === "helper" && args[4] === "isolated-build") {
         const [unit, input, version, digest, ...credentials] = args.slice(5);
         const staging = app + "/update-staging/";
@@ -531,6 +543,11 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       }
     }
     if (action === "install" || action === "helper") {
+      if (file === "/usr/bin/setfacl" && args.length === 3 && first === "--set" &&
+          /^u::r--,(?:u:\d+:r--,)?g::---,m::r--,o::---$/.test(second) && third === "/proc/self/fd/3") return;
+      if (action === "install" && file === "/usr/bin/python3" && options.stdio?.[3] === 9 &&
+          same(args, ["-I", "-B", "-S", "-c",
+            "import fcntl; fcntl.fcntl(3, fcntl.F_SETLEASE, fcntl.F_WRLCK); fcntl.fcntl(3, fcntl.F_SETLEASE, fcntl.F_UNLCK)"])) return;
       if (
         file === "/usr/bin/mount" &&
         first === "--bind" &&
@@ -560,7 +577,6 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       )
         return;
       if (
-        action === "install" &&
         file === "/proc/self/exe" &&
         first === "--check" &&
         args.length === 2 &&
@@ -679,8 +695,16 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     const [argv0, ...args] = options.args;
     if (argv0 !== options.file) deny();
     // Archive listing is part of the fixed bootstrap-v1 interface.
-    const file = options.file === "tar" ? "/usr/bin/tar" : options.file;
+    const file = options.file === "tar" ? "/usr/bin/tar"
+      : action === "backup" && options.file === "age" ? "/usr/bin/age" : options.file;
     check(file, args, options);
+    // Released slot modules use their own freshly opened descriptor both
+    // for flock and for inheriting exclusion into the deployment driver.
+    if (admission.size && Number.isInteger(options.stdio?.[3])) {
+      const child = options.stdio[3];
+      const inherited = admission.get(identity(child));
+      if (inherited !== undefined) options.stdio[3] = inherited;
+    }
     const env = clean(options.env);
     const envPairs = Object.entries(env)
       .filter(([, v]) => v !== undefined)
@@ -695,6 +719,11 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
   };
   for (const [name, run] of Object.entries({ execFileSync, spawnSync })) {
     childProcess[name] = (file, args, options) => {
+      if (action === "backup" && file === "/usr/local/bin/node" &&
+          args[0] === "deploy/scripts/restore-test.mjs") {
+        file = "/proc/self/exe";
+        args = [join(process.cwd(), args[0]), ...args.slice(1)];
+      }
       check(file, args, options);
       const env = clean(options?.env);
       if (action === "backup" && file === "/proc/self/exe") {

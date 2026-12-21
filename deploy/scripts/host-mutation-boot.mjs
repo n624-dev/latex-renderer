@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, realpath } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, open, readFile, realpath, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -26,8 +27,8 @@ const entry = fileURLToPath(import.meta.url);
 const bits = { bigint: true };
 const noFollow = constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
-export async function withHostMutationPolicyLock(action) {
-  const path = join(policyRoot, "provision.lock");
+export async function withHostMutationPolicyLock(action, root = policyRoot, uid = 0) {
+  const path = join(root, "provision.lock");
   let lock;
   for (let attempts = 0; !lock; attempts++) {
     const handle = await open(
@@ -38,7 +39,7 @@ export async function withHostMutationPolicyLock(action) {
     const info = await handle.stat(bits);
     if (
       !info.isFile() ||
-      info.uid !== 0n ||
+      info.uid !== BigInt(uid) ||
       info.nlink !== 1n ||
       (info.mode & 0o7777n) !== 0o600n ||
       !sameInode(info, await lstat(path, bits))
@@ -86,6 +87,7 @@ export async function readHostMutationReady(marker = policyReady, rootUid = 0) {
       (await handle.readFile("utf8")) !== policyReadyContents
     )
       throw new Error("Invalid host mutation policy marker");
+    await handle.sync();
     // A restart can observe the marker rename before the writer syncs it.
     const parent = await open(
       dirname(marker),
@@ -148,6 +150,117 @@ export async function verifyPolicyDirectory(directory, uid = 0) {
     throw new Error("Invalid host mutation policy directory");
 }
 
+// One verified image and one write-ahead undo record cover all host publishers.
+// Keep both outside the boot module tree and independent of application slots.
+export async function hostPolicyJournal(root = policyRoot, uid = 0) {
+  const directory = dirname(root);
+  const verified = join(directory, "host-policy-verified.json");
+  // The controller can check installer admission without reading root-only
+  // undo data. Preflight deliberately starts the controller before commit.
+  const installer = join(directory, "host-policy-installer.json");
+  const preflight = join(directory, "host-policy-pending.json");
+  let pending = (await optionalStat(installer)) ? installer : preflight;
+  const sync = async path => {
+    const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | noFollow);
+    try { await handle.sync(); } finally { await handle.close(); }
+  };
+  const capture = async path => {
+    await verifyPolicyDirectory(dirname(path), uid);
+    const file = await open(path, constants.O_RDONLY | noFollow).catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    try {
+      if (!file) return null;
+      const info = await file.stat();
+      if (!info.isFile() || info.nlink !== 1 || info.uid !== uid || info.mode & 0o022)
+        throw new Error("Expected a sealed host policy entry");
+      const bytes = await file.readFile();
+      await file.sync();
+      if (!sameInode(info, await lstat(path))) throw new Error("Host policy identity changed");
+      return { mode: info.mode & 0o777, data: bytes.toString("base64") };
+    } finally {
+      await file?.close();
+      await sync(dirname(path));
+    }
+  };
+  const read = async path => {
+    const entry = await capture(path);
+    return entry && JSON.parse(Buffer.from(entry.data, "base64"));
+  };
+  const write = async (path, data, mode) => {
+    const temporary = join(dirname(path), ".host-" + randomUUID());
+    const handle = await open(temporary, "wx", 0o600);
+    try {
+      await handle.writeFile(data);
+      await handle.chmod(mode);
+      await handle.sync();
+      await rename(temporary, path);
+      await sync(dirname(path));
+    } finally {
+      await handle.close();
+      await rm(temporary, { force: true });
+    }
+  };
+  const save = async (path, value) => {
+    if (value) await write(path, JSON.stringify(value), 0o600);
+    else {
+      await rm(path, { force: true });
+      await sync(directory);
+    }
+  };
+  const reconcile = async (path, entry, publish = write) => {
+    const matches = async () => {
+      const current = await capture(path);
+      return current?.data === entry?.data && current?.mode === entry?.mode;
+    };
+    if (!(await matches())) {
+      if (entry) await publish(path, Buffer.from(entry.data, "base64"), entry.mode);
+      else await rm(path, { force: true });
+      if (!(await matches())) throw new Error("Check the installed host policy");
+    }
+  };
+  let transaction = await read(pending);
+  const restore = async () => {
+    if (!transaction) return;
+    for (const [path, entry] of Object.entries(transaction.before).reverse())
+      await reconcile(path, entry);
+    await save(verified, transaction.previous);
+    await save(pending, null);
+    transaction = null;
+  };
+  return {
+    get owner() { return transaction?.owner; },
+    restore,
+    async begin(owner, paths) {
+      if (transaction) throw new Error("Resume the pending host policy first");
+      pending = owner === "installer" ? installer : preflight;
+      const previous = await read(verified);
+      const before = { ...previous };
+      for (const path of paths)
+        if (!Object.hasOwn(before, path)) before[path] = await capture(path);
+      transaction = { owner, previous, before, after: { ...previous } };
+      await save(pending, transaction);
+    },
+    async publish(path, bytes, mode = 0o644, publish = write) {
+      if (!Object.hasOwn(transaction.before, path))
+        transaction.before[path] = await capture(path);
+      const entry = { mode, data: Buffer.from(bytes).toString("base64") };
+      transaction.after[path] = entry;
+      await save(pending, transaction);
+      await reconcile(path, entry, publish);
+    },
+    async commit() {
+      if (!transaction) return;
+      for (const [path, entry] of Object.entries(transaction.after))
+        await reconcile(path, entry);
+      await save(verified, transaction.after);
+      await save(pending, null);
+      transaction = null;
+    },
+  };
+}
+
 export async function readHostToolBundle(path) {
   const { default: tools } = await import(pathToFileURL(path));
   for (const name of hostToolNames) {
@@ -206,6 +319,7 @@ export async function ensureHostMutationReady(prepare, paths) {
   const marker = paths?.marker ?? policyReady;
   const tools = paths?.toolsMarker ?? hostToolsReady;
   const ready = async () =>
+    !(await optionalStat(join(dirname(dirname(marker)), "host-policy-installer.json"))) &&
     (await readHostMutationReady(marker, paths?.rootUid)) &&
     (await readHostMutationReady(tools, paths?.rootUid)) &&
     (await installedHostToolsMatch(paths?.rootUid)) &&
@@ -315,7 +429,7 @@ export async function provisionHostMutationBoot({
       return;
     }
     await socket.handle.chmod(0o750);
-    await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
+    await prepareRuntimeMutationLockForPath(directory, { rootUid, gid, updaterUid });
     const handle = await openHostMutationLockForPath(directory, rootUid);
     try {
       await bindLockEntry(

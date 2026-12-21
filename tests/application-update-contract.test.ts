@@ -327,9 +327,8 @@ describe("release-based application updates", () => {
     expect(transition).toContain("must run through sudo");
     expect(transition).toContain('"verb":"bootstrap"');
     expect(transition).toContain("LATEX_RENDERER_LEGACY_BOOTSTRAP=1");
-    expect(transition).toContain(
-      "/opt/latex-renderer/update-staging/update-helper.lock",
-    );
+    expect(transition).not.toContain("flock");
+    expect(helper).toMatch(/mutationLock = await acquireRootControllerMutationLock\(\);\s+serial = await acquireInheritedMutationLockForPath/);
     expect(transition).not.toContain("deploy-production-release.sh");
   });
 

@@ -16,6 +16,7 @@ const legacy = {
     "42fd0585b0f066fb607e0785fc739776464d0accad74a3ab2a819f264f5d9579",
   ],
   "mutation-lock.mjs": [
+    "cf9ee94ff3847f6b01c985cb50fb64ac7437b46b57cbde9df8bcf14b084af7bd",
     "1376510c771ec79d3abd93d21c28c8099417b64a8a67bf426af5ee0031afac8e",
     "5510f7ddbab0eb865dbe329ccd494b1b2d85f73440dad6676e894325bdfde791",
     "25c57cfa8eb31cbdb6c55dd93f475dff753bb28cd8f169fa0bee1feaa1a5f515",

@@ -10,6 +10,10 @@ set -- "$package_dir"/*.deb
 node deploy/apt/check-package.mjs "$1" "$tag"
 
 sudo apt-get install --no-install-recommends --yes "$1"
+status=0
+sudo /usr/bin/n624-latex server update-preflight --unsupported || status=$?
+[ "$status" -eq 64 ]
+printf '%s\n' 'PASS Installed update preflight argument check'
 sudo /usr/bin/n624-latex server config schema > "$package_dir/schema.json"
 node -e '
   const { ok, settings } = JSON.parse(require("node:fs").readFileSync(process.argv[1]));

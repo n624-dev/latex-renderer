@@ -15,6 +15,7 @@ import json
 import os
 import pwd
 import re
+import select
 import shutil
 import signal
 import socket
@@ -206,6 +207,9 @@ def managed_runtime(*, confirmed=False, app=APP, selections=None):
 def boot_node(pins, *, refresh=False):
     """Resolve the confirmed generation or setup's independent Node launcher."""
     root = APP + "/host-runtime"
+    tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
+    if tools and not refresh and tools in pins.locks and not os.path.lexists(root + "/confirmed"):
+        return tools + "/node", None
     with open_sealed(APP, stat.S_ISDIR) as (_, fd):
         installed = has_entry(fd, "host-runtime")
     if installed:
@@ -822,6 +826,8 @@ if (recovery) {
       selectedNode();
       return;
     }
+    if (file === '/usr/bin/setfacl' && args.length === 3 && args[0] === '--set' &&
+        /^u::r--,(?:u:\d+:r--,)?g::---,m::r--,o::---$/.test(args[1]) && args[2] === '/proc/self/fd/3') return;
     if (file === '/usr/bin/python3') {
       if (args.slice(0, 4).join(' ') !== '-I -B -S -c' ||
           args[4] !== check(release + '/deploy/scripts/renderer-project-quota.py').toString()) deny();
@@ -1345,7 +1351,9 @@ def generations(paths):
         if not path or not path.startswith(APP + "/"):
             continue
         parts = path[len(APP)+1:].split("/")
-        if parts[0] == "host-runtime":
+        if parts[0] == "legacy-tools" and len(parts) >= 2:
+            size = 2
+        elif parts[0] == "host-runtime":
             size = 2 if len(parts) > 1 and GENERATION.fullmatch(parts[1]) else 1
         elif parts[0] == "releases" and len(parts) >= 2:
             size = 2
@@ -1496,7 +1504,7 @@ def close_on_exec_except(keep):
 
 def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_fds=(),
               expected_sha256=None, trees=(), controller=False, recovery=False, legacy_release=None,
-              action=None, policy_path=None, settings=None, pins=None, setup=False, expected_node=None):
+              action=None, policy_path=None, settings=None, pins=None, setup=False, expected_node=None, credentials=None):
     """Start Node with the checked script and working directory."""
     if any(not re.fullmatch(r"--max-old-space-size=[1-9][0-9]*", flag) for flag in flags):
         raise ValueError("Unsupported privileged Node option")
@@ -1563,6 +1571,11 @@ def _run_node(node, script, args=(), *, cwd="/", flags=(), links=None, preserve_
                     retain_controller(pins)
                     environment = prepare_exec(environment, preserve_fds)
                     drop_controller_credentials()
+                if credentials:
+                    uid, gid, groups = credentials
+                    os.setgroups(groups)
+                    os.setgid(gid)
+                    os.setuid(uid)
                 os.execve(node_fd, argv, environment)
 
 
@@ -2396,6 +2409,153 @@ def selected_slot(pins):
     return tree
 
 
+MUTATION_PATH = "/run/latex-renderer-mutation/mutation.lock"
+
+
+def exclude(fd, path):
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise GenerationBusy("Host operation in progress.") from None
+    info = os.fstat(fd)
+    if info.st_nlink != 1 or not os.path.samestat(info, os.lstat(path)):
+        raise ValueError("Host lock identity changed")
+    return info
+
+
+def lock_helper(stack, path, gid):
+    with open_sealed(os.path.dirname(path), stat.S_ISDIR) as (_, parent):
+        fd = os.open(os.path.basename(path), FILE_FLAGS | os.O_CREAT, 0o600, dir_fd=parent)
+    stack.callback(os.close, fd)
+    info = os.fstat(fd)
+    mode = stat.S_IMODE(info.st_mode)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or
+            mode not in (0o600, 0o640, 0o644, 0o660) or (mode == 0o660 and info.st_gid != gid)):
+        raise ValueError("Expected the root-owned Updater helper lock")
+    exclude(fd, path)
+    os.fchmod(fd, 0o600)
+    os.fsync(fd)
+    return fd
+
+
+def updater_state():
+    with open_sealed(APP + "/updater/state.json") as (_, fd):
+        with os.fdopen(fd, "rb", closefd=False) as source:
+            return json.load(source)
+
+
+def bootstrap_owns_mutation(mutation):
+    # A direct upgrade uses a short-lived flock subprocess. The PID in
+    # /proc/locks may already be gone. Check the live description instead.
+    info = os.fstat(mutation)
+    entry = os.fsencode(APP + "/updater/bootstrap-v1/updater-bootstrap.mjs")
+    for pid in os.listdir("/proc"):
+        if not pid.isdecimal():
+            continue
+        proc = "/proc/" + pid
+        try:
+            if os.stat(proc).st_uid:
+                continue
+            with open(proc + "/cmdline", "rb") as source:
+                args = source.read().split(b"\0")
+            if entry not in args:
+                continue
+            command = args[args.index(entry) + 1:-1]
+            if command != [b"activate"] and not (len(command) == 2 and command[0] == b"upgrade"):
+                continue
+            for fd in os.listdir(proc + "/fd"):
+                path = proc + "/fd/" + fd
+                if not os.path.samestat(info, os.stat(path)):
+                    continue
+                with open(proc + "/fdinfo/" + fd, encoding="ascii") as status:
+                    if any(line.split()[2:5] == ["FLOCK", "ADVISORY", "WRITE"]
+                           for line in status if line.startswith("lock:")) and os.path.samestat(info, os.stat(path)):
+                        return True
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return False
+
+
+def activation_preparation(mutation):
+    # Only the pending controller's fixed preparation request belongs to
+    # the active bootstrap job. Other helpers must take their own lock.
+    if not updater_state()["pending"] or not bootstrap_owns_mutation(mutation):
+        return False
+    request = b'{"verb":"prepare-host-mutation"}\n'
+    os.set_blocking(0, False)
+    poll = select.poll()
+    poll.register(0, select.POLLIN)
+    deadline = time.monotonic() + 5
+    received = b""
+    while received != request:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not poll.poll(int(remaining * 1000)):
+            return False
+        try:
+            chunk = os.read(0, len(request) + 1 - len(received))
+        except BlockingIOError:
+            continue
+        received += chunk
+        if not chunk or not request.startswith(received):
+            return False
+    reader, writer = os.pipe()
+    try:
+        os.write(writer, request)
+        os.dup2(reader, 0)
+    finally:
+        os.close(reader)
+        os.close(writer)
+    return True
+
+
+def admission_locks(stack, args):
+    # All installed mutators take mutation, then helper (if used), then pins.
+    # Clean boot recovery and controller readiness do not require admission.
+    helper = args[:1] in (["updater-helper"], ["recovery-point"])
+    if args == ["updater-recover"]:
+        if updater_state()["pending"] is None:
+            return ()
+    elif not helper and args not in (["updater-activation-step"], ["updater-activate"], ["updater-resume"]):
+        return ()
+    _, mutation = stack.enter_context(open_sealed(MUTATION_PATH))
+    try:
+        exclude(mutation, MUTATION_PATH)
+    except GenerationBusy:
+        if args != ["updater-helper"] or not activation_preparation(mutation):
+            raise
+        mutation = None
+    if not helper:
+        return (mutation,)
+    serial = lock_helper(stack, APP + "/update-staging/update-helper.lock", grp.getgrnam("latex-renderer").gr_gid)
+    return (mutation, serial) if mutation is not None else (serial,)
+
+
+def activation():
+    # Each attempt exits (including its pins) before waiting for admission.
+    def run(action, timeout):
+        return subprocess.run(["/usr/bin/python3", "-I", "-B", "-S", LIBEXEC + "/privileged-runtime.py", action],
+                              env=clean_environment(), cwd="/", timeout=timeout)
+    deadline = time.monotonic() + 7200
+    delay = 3
+    while time.monotonic() < deadline:
+        result = run("updater-activation-step", 300)
+        if result.returncode == os.EX_TEMPFAIL:
+            time.sleep(min(delay, max(0, deadline - time.monotonic())))
+            delay = min(delay * 2, 30)
+            continue
+        if result.returncode == 76:
+            try:
+                run("updater-activate", 240).check_returncode()
+            finally:
+                run("updater-recover", 120).check_returncode()
+                subprocess.run(["/usr/bin/systemctl", "start", "latex-renderer-update-manager.service"],
+                               check=True, env=clean_environment(), timeout=120)
+        else:
+            result.check_returncode()
+        return
+    raise GenerationBusy("Timed out waiting for Updater activation")
+
+
 def launch_updater(pins, action, arguments=()):
     bootstrap = APP + "/updater/bootstrap-v1"
     trees = []
@@ -2408,10 +2568,22 @@ def launch_updater(pins, action, arguments=()):
             settings["LATEX_RENDERER_COREPACK"] = package.entry
         trees.append(package.tree)
     else:
-        node, digest = active_node(pins, confirmed=action == "recover")
+        if action == "recover" and os.environ.get("LATEX_RENDERER_TOOL_GENERATION") in pins.locks:
+            node, digest = boot_node(pins)
+        else:
+            node, digest = active_node(pins, confirmed=action == "recover")
     trees.append(check_code_tree(bootstrap, BOOTSTRAP_V1))
     if action in ("controller", "helper", "points", "prepare", "resume", "check"):
         slot = selected_slot(pins)
+        if action in ("controller", "prepare") and (record := preflight_record()):
+            if record.get("phase") != "complete" and (
+                    record.get("phase") != "notify" or updater_state() != record["slot"]):
+                raise GenerationBusy("Check the preflight Updater selection before startup.")
+        if action == "helper" and (record := preflight_record()):
+            if record.get("phase") != "complete":
+                raise GenerationBusy("Update preflight paused. Retry sudo /usr/bin/n624-latex server update-preflight.")
+            if slot.root + "/deploy/scripts/updater-slot-entry.mjs" not in slot.digests:
+                raise ValueError("Upgrade the independent Updater before applying application updates")
         trees.extend([slot, host_modules("slot-entry", "transport")])
         settings["LATEX_RENDERER_UPDATER_SLOT"] = os.path.basename(slot.root)
         if action in ("controller", "helper", "points"):
@@ -2427,7 +2599,12 @@ def launch_updater(pins, action, arguments=()):
     else:
         trees.append(host_modules("slot-entry"))
         cwd, entry, args = bootstrap, "updater-bootstrap.mjs", (action,)
-    _run_node(node, entry, args, cwd=cwd, flags=flags, trees=trees, controller=action == "controller",
+    admission = getattr(pins, "admission", ())
+    if admission:
+        for fd in admission:
+            os.set_inheritable(fd, True)
+        settings["LATEX_RENDERER_ADMISSION_FDS"] = ",".join(map(str, admission))
+    _run_node(node, entry, args, cwd=cwd, flags=flags, preserve_fds=admission, trees=trees, controller=action == "controller",
               action=action, policy_path=slot_policy(), pins=pins, settings=settings, expected_sha256=digest)
 
 
@@ -2457,9 +2634,12 @@ def launch_installer(pins, source, rollback):
 
 
 def launch_backup(pins, action):
+    if action == "--create-only":
+        return launch_account_command(pins, "backup")
     with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
         pins.pin(release)
-        node, digest = active_node(pins)
+        tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
+        node, digest = (tools + "/node", None) if tools and tools in pins.locks else active_node(pins)
         tree = check_code_tree(release, release=True)
         settings = {key: os.environ[key] for key in ("BACKUP_DIRECTORY", "DATABASE_PATH", "CREDENTIALS_DIRECTORY")
                     if key in os.environ}
@@ -2555,14 +2735,187 @@ def launch_setup(pins, operation, expected, args):
                   trees=(tree,), settings=settings, pins=pins, setup=True)
 
 
+def mutation_permissions():
+    """Retain the published 0440 ABI with read access for the Updater only."""
+    import struct
+    path = "/run/latex-renderer-mutation/mutation.lock"
+    uid = pwd.getpwnam("latex-renderer-update").pw_uid
+    with open_sealed(path) as (_, fd):
+        info = os.fstat(fd)
+        if (not uid or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o440 or
+                info.st_gid != grp.getgrnam("latex-renderer").gr_gid or
+                not os.path.samestat(info, os.lstat("/run/latex-renderer/mutation.lock"))):
+            raise ValueError("Expected the prepared host mutation layout")
+        # Linux POSIX access ACL v2. Owner and named user read, group and
+        # other have no access. The read mask preserves predecessor mode checks.
+        entries = [(1, 4, -1), (2, 4, uid), (4, 0, -1), (16, 4, -1), (32, 0, -1)]
+        acl = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", tag, bits, user & 0xffffffff)
+                                            for tag, bits, user in entries)
+        os.setxattr(fd, "system.posix_acl_access", acl)
+        if os.getxattr(fd, "system.posix_acl_access") != acl:
+            raise ValueError("Expected Updater-only mutation access")
+
+
+def preflight_record():
+    try:
+        with open_sealed(APP + "/updater/host-mutation-v1/preflight.json") as (_, fd):
+            with os.fdopen(fd, "rb", closefd=False) as source:
+                record = json.load(source)
+    except FileNotFoundError:
+        return None
+    if record.get("phase") == "complete" and os.path.exists(APP + "/updater/host-mutation-v1/completing"):
+        record["phase"] = "notify"
+    if record.get("policyVersion") != 1:
+        raise ValueError("A matching host policy version is required")
+    return record
+
+
+def check_tool_generation(root, pins, *, mounted=True):
+    if not re.fullmatch(re.escape(APP) + "/legacy-tools/[a-f0-9]{64}", root):
+        raise ValueError("Expected a verified host tool generation")
+    pins.pin(root)
+    tree = check_code_tree(root)
+    files = {path[len(root)+1:]: value for path, value in tree.digests.items()}
+    data = (json.dumps(files, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    if hashlib.sha256(data).hexdigest() != os.path.basename(root):
+        raise ValueError("Verify the selected tools before starting the service")
+    for name in ("node", "gh", "corepack"):
+        with open_sealed(root + "/" + name, executable=True):
+            pass
+    if mounted:
+        with open_sealed(LOCAL_BIN, stat.S_ISDIR) as (_, fd):
+            if (not os.path.samestat(os.fstat(fd), os.lstat(root)) or
+                    not os.fstatvfs(fd).f_flag & os.ST_RDONLY):
+                raise ValueError("Expected the private read-only tool directory")
+    tree.revalidate()
+
+
+def launch_account_command(pins, command):
+    tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
+    if not tools or tools not in pins.locks:
+        raise ValueError("Expected the checked service tool generation")
+    backup = command == "backup"
+    user = pwd.getpwnam("latex-renderer-backup" if backup else "latex-renderer")
+    group = grp.getgrnam("latex-renderer").gr_gid
+    if not user.pw_uid or not group:
+        raise ValueError("Expected an unprivileged service account")
+    groups = [grp.getgrnam("latex-renderer-backup").gr_gid] if backup else []
+    with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
+        pins.pin(release)
+        tree = check_code_tree(release, release=True)
+        # Keep the original unit's application settings and credentials.
+        env = {k: v for k, v in os.environ.items() if k.startswith(("BACKUP_", "UPDATE_MANAGER_"))
+               or k in ("DATABASE_PATH", "STORAGE_ROOT", "CREDENTIALS_DIRECTORY",
+                        "UPDATE_REFRESH_MAX_WAIT_MS", "UPDATE_REFRESH_POLL_MS")}
+        _run_node(tools + "/node", "deploy/scripts/" + command + ".mjs",
+                  ("--create-only",) if backup else (), cwd=release, trees=(tree,), settings=env,
+                  pins=pins, credentials=(user.pw_uid, group, groups))
+
+
+def legacy_unit(pins, command):
+    if command == "run-update-refresh":
+        return launch_account_command(pins, command)
+    tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
+    if not tools:
+        raise ValueError("Expected the installed legacy unit policy")
+    with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
+        pins.pin(release)
+        tree, _ = check_recovery_release(release)
+        node = tools + "/node"
+        if command == "prepare-renderer-output":
+            return _run_node(node, "deploy/scripts/prepare-renderer-output.mjs", cwd=release, trees=(tree,), pins=pins)
+        env = service_environment()
+        # renderer.env settings consumed by the image unit and its pre/post
+        # scripts, the watchdog, refresh and engine idle commands.
+        for key in (
+            "RENDERER_RUNTIME_MODE", "HTTP_IDLE_ENABLED", "WORKER_IDLE_ENABLED", "MANAGER_IDLE_TIMEOUT_SECONDS",
+            "HTTP_IDLE_TIMEOUT_SECONDS", "WORKER_IDLE_TIMEOUT_SECONDS", "RENDERER_ENV_FILE",
+            "RENDERER_ENVIRONMENT_ROOT", "RENDERER_WORKER_USER", "IMAGE_MANAGER_STATE_ROOT", "IMAGE_MANAGER_STATE_FILE",
+            "ROOTLESS_DOCKER_WAIT_ATTEMPTS", "ROOTLESS_DOCKER_WAIT_SECONDS", "IMAGE_MANAGER_READY_ATTEMPTS",
+            "ALLOW_ROOTFUL_DOCKER", "DATABASE_PATH", "IMAGE_CLEANUP_INTERVAL_HOURS", "IMAGE_CLEANUP_RETENTION_HOURS",
+            "IMAGE_BUILD_CACHE_MAX_GIB", "IMAGE_MANAGER_FETCH_TIMEOUT_MS", "IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS",
+            "IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS", "IMAGE_MANAGER_MAX_OPERATION_LOG_BYTES", "TEXLIVE_IMAGE_REPOSITORY",
+            "TEXLIVE_ARCHIVE_ROOT", "TEXLIVE_SNAPSHOT_LOOKBACK_DAYS", "TEXLIVE_CURL_CONNECT_TIMEOUT_SECONDS",
+            "TEXLIVE_CURL_MAX_TIME_SECONDS", "TEXLIVE_PROFILE_CURL_MAX_TIME_SECONDS", "RUNTIME_FORMAT_JOBS",
+            "NOTIFY_SOCKET", "CREDENTIALS_DIRECTORY", "IMAGE_MANAGER_TOKEN_FILE", "IMAGE_MANAGER_PORT",
+            "IMAGE_MANAGER_HOST", "IMAGE_MANAGER_URL", "TMPDIR", "HOME", "DOCKER_CONFIG", "IMAGE_REFRESH_MAX_WAIT_MS",
+            "IMAGE_REFRESH_POLL_MS", "IMAGE_OPERATION_MAX_AGE_MS",
+        ):
+            if key in os.environ:
+                env[key] = os.environ[key]
+        env["IMAGE_MANAGER_REPO_ROOT"] = release
+        if command == "start-image-manager" and env.get("IMAGE_MANAGER_HOST", "127.0.0.1") not in ("127.0.0.1", "::1"):
+            raise ValueError("Image Manager requires a loopback address")
+        if command in ("start-image-manager", "run-image-refresh", "watch-image-manager-operation", "idle-container-engine"):
+            script = command.removeprefix("start-") + ".mjs"
+            return _run_node(node, "deploy/scripts/" + script, cwd=release, settings=env, trees=(tree,), pins=pins)
+        if command not in ("wait-rootless-docker", "restore-managed-runtime", "wait-image-manager-http"):
+            raise ValueError("Expected a supported legacy unit command")
+        if command != "wait-image-manager-http" and env.get("RENDERER_RUNTIME_MODE") == "compact":
+            return
+        if (command == "restore-managed-runtime" and
+                release + "/deploy/scripts/security-advisories.mjs" not in tree.digests):
+            # Preserve the published runtime on the v1.7.2 compatibility path.
+            return
+        script = release + "/deploy/scripts/" + command + ".sh"
+        with open_sealed(script) as (_, fd), os.fdopen(fd, "rb", closefd=False) as source:
+            body = source.read()
+        if hashlib.sha256(body).hexdigest() != tree.digests[script]:
+            raise ValueError("Selected service script changed")
+        # The service receives its settings above before starting Node.
+        body = body.replace(b'--env-file-if-exists="$renderer_env"', b'')
+        # Keep the generation descriptors in the root shell during worker calls.
+        body = body.replace(b'runuser -u ', b'runuser 3<&- 4<&- 5<&- 6<&- 7<&- -u ')
+        flags = ["--cold", "--defer-rebuild"] if command == "restore-managed-runtime" else []
+        with open_sealed(node, executable=True) as (_, fd):
+            tree.revalidate()
+            exec_shell(pins, fd, release, ["-eu", "-c", body.decode(), script, *flags], env)
+
+
+def run_preflight():
+    if os.geteuid() != 0:
+        raise ValueError("Run update preflight as root")
+    path = SERVER + "/deploy/scripts/prepare-legacy-upgrade.py"
+    with open_sealed(path) as (_, fd), os.fdopen(fd, "rb", closefd=False) as source:
+        module = {"__name__": "preflight", "__file__": path}
+        exec(compile(source.read(), path, "exec"), module)
+    module["main"](sys.modules[__name__])
+
+
 def main(args):
     """Dispatch fixed host operations with their supported arguments."""
-    with GenerationPins() as pins:
-        dispatch(args, pins)
+    with ExitStack() as stack:
+        try:
+            locks = admission_locks(stack, args)
+        except GenerationBusy:
+            if args == ["recovery-point", "gc"]:
+                print("Recovery GC deferred: update in progress")
+                return
+            raise
+        with GenerationPins() as pins:
+            pins.admission = locks
+            dispatch(args, pins)
 
 
 def dispatch(args, pins):
+    tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
+    if tools and args and args[0] in ("legacy-unit", "backup", "host-boot", "updater-recover"):
+        check_tool_generation(tools, pins)
     match args:
+        case ["updater-activation"]:
+            activation()
+        case ["updater-activation-step"]:
+            launch_updater(pins, "activation")
+        case ["update-preflight"]:
+            run_preflight()
+        case ["legacy-unit", command]:
+            legacy_unit(pins, command)
+        case ["mutation-permissions"]:
+            mutation_permissions()
+        case ["recovery-allowed"]:
+            record = preflight_record()
+            if record and record.get("phase") != "complete":
+                sys.exit(1)
         case ["deployment-driver", driver, root, *arguments]:
             deployment_driver(pins, driver, root, arguments)
         case ["build-store", *roots] if roots and generations(roots) == roots:
@@ -2601,13 +2954,13 @@ def dispatch(args, pins):
         case ["recovery-point", "acknowledge", point] if re.fullmatch(r"rp-[0-9]{13}-[a-f0-9]{12}", point):
             launch_updater(pins, "points", args[1:])
         case [verb] if verb in {"updater-" + name for name in (
-                "status", "controller", "helper", "prepare", "resume", "check", "activation", "activate", "recover")}:
+                "status", "controller", "helper", "prepare", "resume", "check", "activate", "recover")}:
             launch_updater(pins, verb.removeprefix("updater-"))
         case ["install-updater", source]:
             launch_installer(pins, source, False)
         case ["rollback-updater"]:
             launch_installer(pins, None, True)
-        case ["backup", action] if action in ("request", "verify-latest", "--retention-only"):
+        case ["backup", action] if action in ("request", "verify-latest", "--retention-only", "--create-only"):
             launch_backup(pins, action)
         case ["server-help"]:
             server = check_code_tree(SERVER)
