@@ -30,6 +30,13 @@ jobs:
         architecture: ${{ fromJSON(inputs.cell == 'all' && '["amd64","arm64"]' || contains(inputs.cell, '-arm64-') && '["arm64"]' || '["amd64"]') }}
         mode: ${{ fromJSON(inputs.cell == 'all' && '["classic","compact"]' || endsWith(inputs.cell, '-compact') && '["compact"]' || '["classic"]') }}
         image: ${{ fromJSON(inputs.cell == 'all' && '["debian","ubuntu"]' || startsWith(inputs.cell, 'ubuntu-') && '["ubuntu"]' || '["debian"]') }}
+        baseline: [earliest]
+        # A full run also starts twice from the latest release that needs this path.
+        include: >-
+          ${{ fromJSON(inputs.cell == 'all' && '[
+          {"architecture":"amd64","mode":"classic","image":"debian","baseline":"latest"},
+          {"architecture":"arm64","mode":"compact","image":"ubuntu","baseline":"latest"}
+          ]' || '[]') }}
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     env:
@@ -39,6 +46,7 @@ jobs:
       HOST_LABEL: ${{ matrix.image }}
       BASE_IMAGE: ${{ matrix.image == 'debian' && 'debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0' || 'ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391' }}
       TRANSITION_MODE: ${{ matrix.mode }}
+      TRANSITION_BASELINE: ${{ matrix.baseline }}
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -86,7 +94,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: transition-${{ inputs.commit }}-${{ matrix.image }}-${{ matrix.architecture }}-${{ matrix.mode }}-${{ github.run_attempt }}
+          name: transition-${{ inputs.commit }}-${{ matrix.image }}-${{ matrix.architecture }}-${{ matrix.mode }}-${{ matrix.baseline }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/transition.jsonl
           retention-days: 7
           if-no-files-found: error

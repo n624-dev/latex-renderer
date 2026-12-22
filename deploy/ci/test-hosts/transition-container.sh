@@ -43,6 +43,7 @@ for phase in pause apply recovered; do
     if [[ $phase == pause ]]; then token=(-e CI_RELEASE_GITHUB_TOKEN); fi
     run_docker 4200s "${driver[@]}" "${token[@]}" -e CI_UPDATE_BASELINE=transition \
         -e "TRANSITION_PHASE=$phase" -e "TRANSITION_MODE=$mode" \
+        -e "TRANSITION_BASELINE=${TRANSITION_BASELINE:-earliest}" \
         "$name" /usr/local/bin/node --use-system-ca deploy/ci/update-e2e.mjs \
         "$artifact" "$RELEASE_TAG" "$SOURCE_COMMIT" "sha256:${digest%% *}" \
         /assets/PROVENANCE.jsonl "${ref[@]}"

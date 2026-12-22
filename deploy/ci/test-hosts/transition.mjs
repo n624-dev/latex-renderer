@@ -15,6 +15,7 @@ import {
   restorePredecessor, verifyPredecessorFixture, verifyUpdateRecoveryPoint,
 } from "../predecessor-recovery.mjs";
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
+import { transitionBaselineTag } from "../update-baseline.mjs";
 import { listBackupArchives, verificationReceiptPath } from "../../scripts/backup-retention.mjs";
 import { UpdaterSlots } from "../../scripts/updater-slots.mjs";
 import { RecoveryStore } from "../../scripts/update-recovery.mjs";
@@ -33,10 +34,16 @@ const system = "/usr/bin/gh";
 const sentinel = "/var/lib/latex-renderer/storage/update-e2e-sentinel";
 export const stage = (name) => writeFile("/run/transition-stage", name);
 const mode = process.env.TRANSITION_MODE;
+const tag = transitionBaselineTag();
 export const baseline = {
-  tag: "v1.7.4", version: "1.7.4",
-  commit: "9cffd2e562f564c2e256123cdddd612b3cf60b6a",
-  digest: "sha256:e47c99612a7ed8035b81f286504f0c02383610992c1cd88499867ab2e872bbeb",
+  tag, version: tag.slice(1),
+  ...(tag === transitionBaselineTag("earliest") ? {
+    commit: "9cffd2e562f564c2e256123cdddd612b3cf60b6a",
+    digest: "sha256:e47c99612a7ed8035b81f286504f0c02383610992c1cd88499867ab2e872bbeb",
+  } : {
+    commit: "5b3d6773d831a720e6380b3192e5d8bd619f19f5",
+    digest: "sha256:ba0c6f878c717f496325bb73dc4e7fe0ddf9ef87c6f6fa6736d89e94cff14ef6",
+  }),
 };
 const baselineRoot = app + "/releases/" + baseline.tag + "-" + baseline.commit.slice(0, 12);
 const json = async (path) => JSON.parse(await readFile(path, "utf8"));
