@@ -49,6 +49,10 @@ transition_failure() {
             '{phase:"failed", $stage, $status, units:[], journal:[]}')
     fi
     printf '%s\n' "$failure" >> "$evidence"
+    # The guest renders only the fixed smoke document, so its log can be shown.
+    guest find /var/lib/latex-renderer /var/lib/latex-render-worker \
+        -path '*/docker' -prune -o -type f \( -name compile.log -o -name errors.json \) \
+        -mmin -10 -exec tail -c 6000 -v {} + >&2 || true
 }
 
 cleanup() {
