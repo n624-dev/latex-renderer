@@ -183,7 +183,7 @@ export function createRemoteMcpApp(
     });
   app.use("*", secureHeaders());
   app.use("*", async (c, next) => {
-    c.header("Cache-Control", "private, no-store, no-cache, max-age=0");
+    c.header("Cache-Control", "private, no-store, no-cache, max-age=0, no-transform");
     c.header("Cloudflare-CDN-Cache-Control", "no-store");
     c.header("CDN-Cache-Control", "no-store");
     await next();

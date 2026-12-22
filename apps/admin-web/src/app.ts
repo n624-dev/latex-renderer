@@ -1,3 +1,4 @@
+import { assetHash } from "./asset-url.js";
 import { randomBytes } from "node:crypto";
 import {
   displayLocales,
@@ -91,17 +92,34 @@ export function createWebApp(
     await next();
   });
 
+  const staticRequests = new WeakMap<Request, boolean>();
+  function asset(c: Context, content: string) {
+    const version = c.req.query("v");
+    // Earlier HTML can still load the current bundle during a rollout.
+    staticRequests.set(c.req.raw, version !== undefined && version === assetHash(content));
+    return c.body(content);
+  }
+
   app.use("*", async (c, next) => {
     await next();
+    const isAsset = c.res.status === 200 && (
+      staticRequests.has(c.req.raw) ||
+      c.req.path === "/favicon.svg" ||
+      c.req.path.startsWith("/assets/fonts/") ||
+      c.req.path.startsWith("/app/assets/")
+    );
     const immutable =
       c.res.status === 200 &&
-      ((editorPrefix && c.req.path.startsWith(editorPrefix)) ||
+      (staticRequests.get(c.req.raw) ||
+        (editorPrefix && c.req.path.startsWith(editorPrefix)) ||
         isVersionedWebFont(c.req.path));
     c.header(
       "Cache-Control",
       immutable
         ? "public, max-age=31536000, immutable"
-        : "private, no-store, no-cache, max-age=0, must-revalidate, no-transform",
+        : isAsset
+          ? "public, max-age=0, must-revalidate"
+          : "private, no-store, no-cache, max-age=0, must-revalidate, no-transform",
     );
     c.header("Cloudflare-CDN-Cache-Control", "no-store");
     c.header("CDN-Cache-Control", "no-store");
@@ -132,41 +150,38 @@ export function createWebApp(
     c.header("Content-Type", "image/svg+xml");
     return c.body(favicon);
   });
-  app.get("/assets/styles.css", (c) => {
-    c.header("Content-Type", "text/css; charset=utf-8");
-    return c.body(styles);
-  });
+  function publicAsset(path: string, type: string, read: () => string) {
+    app.get(path, (c) => {
+      c.header("Content-Type", type + "; charset=utf-8");
+      return asset(c, read());
+    });
+  }
+  publicAsset("/assets/styles.css", "text/css", () => styles);
+  publicAsset("/assets/site.js", "text/javascript", () => readBrowserAsset("site"));
+  publicAsset("/assets/docs-search.json", "application/json", () => publicDocsSearchJson());
   app.get(
     "/assets/fonts/:name",
     async (c) =>
       (await webFontAsset(c.req.param("name"), c.req.method === "HEAD")) ??
       c.notFound(),
   );
-  app.get("/assets/site.js", (c) => {
-    c.header("Content-Type", "text/javascript; charset=utf-8");
-    return c.body(readBrowserAsset("site"));
-  });
   app.get("/assets/login.js", (c) => {
     c.header("Content-Type", "text/javascript; charset=utf-8");
-    return c.body(readBrowserAsset("login"));
-  });
-  app.get("/assets/docs-search.json", (c) => {
-    c.header("Content-Type", "application/json; charset=utf-8");
-    return c.body(publicDocsSearchJson());
+    return asset(c, readBrowserAsset("login"));
   });
   for (const locale of displayLocales) {
     app.get(`/${locale}`, (c) => c.redirect(`/${locale}/`, 308));
     app.get(`/${locale}/downloads`, (c) =>
       c.redirect(`/${locale}/downloads/`, 308),
     );
-    app.get(`/${locale}/assets/docs-search.json`, (c) => {
-      c.header("Content-Type", "application/json; charset=utf-8");
-      return c.body(publicDocsSearchJson(locale));
-    });
+    publicAsset(`/${locale}/assets/docs-search.json`, "application/json", () =>
+      publicDocsSearchJson(locale),
+    );
   }
   app.get("/admin/assets/admin.js", (c) => {
     c.header("Content-Type", "text/javascript; charset=utf-8");
-    return c.body(
+    return asset(
+      c,
       localizedAdminScript(
         resolveDisplayLocale({
           selected: c.req.query("locale") ?? "ja",
@@ -177,15 +192,16 @@ export function createWebApp(
   });
   app.get("/admin/assets/site.js", (c) => {
     c.header("Content-Type", "text/javascript; charset=utf-8");
-    return c.body(readBrowserAsset("site"));
+    return asset(c, readBrowserAsset("site"));
   });
   app.get("/admin/assets/styles.css", (c) => {
     c.header("Content-Type", "text/css; charset=utf-8");
-    return c.body(styles);
+    return asset(c, styles);
   });
   app.get("/admin/assets/render.js", (c) => {
     c.header("Content-Type", "text/javascript; charset=utf-8");
-    return c.body(
+    return asset(
+      c,
       localizedAdminRenderScript(
         resolveDisplayLocale({ selected: c.req.query("locale") ?? "ja" }),
       ),
@@ -194,15 +210,15 @@ export function createWebApp(
   app.get("/app/assets/app.js", (c) => {
     const locale = resolveDisplayLocale({ selected: c.req.query("locale") });
     c.header("Content-Type", "text/javascript; charset=utf-8");
-    return c.body(localizedAppScript(locale, appBrowserPages.find((page) => page === c.req.query("page"))));
+    return asset(c, localizedAppScript(locale, appBrowserPages.find((page) => page === c.req.query("page"))));
   });
   app.get("/app/assets/site.js", (c) => {
     c.header("Content-Type", "text/javascript; charset=utf-8");
-    return c.body(readBrowserAsset("site"));
+    return asset(c, readBrowserAsset("site"));
   });
   app.get("/app/assets/styles.css", (c) => {
     c.header("Content-Type", "text/css; charset=utf-8");
-    return c.body(styles);
+    return asset(c, styles);
   });
   app.get("/app/assets/editor.js", (c) =>
     editorAssets.serve("editor.js", c.req.raw),

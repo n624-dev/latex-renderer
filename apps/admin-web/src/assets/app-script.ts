@@ -1199,33 +1199,66 @@ function installRender(
         });
     };
   }
+  // Earlier render pages have only the selector and the name field.
+  const more = document.querySelector<HTMLButtonElement>("#app-project-more") ??
+    document.createElement("button");
+  if (!more.id) {
+    more.type = "button";
+    more.id = "app-project-more";
+    more.className = "secondary";
+    more.setAttribute("aria-controls", projectSelect.id);
+    more.textContent = appMessage("loadMoreProjects");
+    more.hidden = true;
+    projectNameField.before(more);
+  }
+  const count = document.querySelector<HTMLElement>("#app-project-count") ??
+    document.createElement("span");
+  if (!count.id) {
+    count.id = "app-project-count";
+    count.setAttribute("role", "status");
+    more.after(count);
+  }
   projectSelect.onchange = () => {
     projectNameField.hidden = projectSelect.value !== "";
   };
-  void (async () => {
-    let cursor: string | null = null;
-    const seen = new Set<string>();
-    do {
-      const query = new URLSearchParams({ pageSize: "100" });
+  type Project = { id: string; displayName: string };
+  const projects = new Set<string>();
+  const appendProject = (project: Project) => {
+    if (projects.has(project.id)) return;
+    projects.add(project.id);
+    projectSelect.add(new Option(project.displayName, project.id));
+  };
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  const loadProjects = async () => {
+    if (more.ariaDisabled === "true") return;
+    more.ariaDisabled = "true";
+    count.textContent = appMessage("loading");
+    try {
+      const query = new URLSearchParams({ pageSize: "50" });
       if (cursor) query.set("cursor", cursor);
       const value = (await json(fetcher, `/app/api/v1/projects?${query}`)) as {
-        items: Array<{ id: string; displayName: string }>;
+        items: Project[];
         hasMore: boolean;
         nextCursor: string | null;
       };
-      for (const project of value.items) {
-        const option = document.createElement("option");
-        option.value = project.id;
-        option.textContent = project.displayName;
-        projectSelect.append(option);
-      }
-      if (!value.hasMore) break;
-      if (!value.nextCursor || seen.has(value.nextCursor))
+      if (value.hasMore && (!value.nextCursor || seen.has(value.nextCursor)))
         throw new Error("Project pagination did not advance");
-      cursor = value.nextCursor;
-      seen.add(cursor);
-    } while (cursor);
-  })().catch(showError);
+      value.items.forEach(appendProject);
+      cursor = value.hasMore ? value.nextCursor : null;
+      if (cursor) seen.add(cursor);
+      if (!cursor && document.activeElement === more) projectSelect.focus();
+      more.hidden = !cursor;
+      count.textContent = appMessage("projectsLoaded", { count: projects.size });
+    } catch (error) {
+      more.hidden = false;
+      count.replaceChildren(...errorNodes(error));
+    } finally {
+      more.ariaDisabled = "false";
+    }
+  };
+  more.onclick = () => void loadProjects();
+  void loadProjects();
   if (drop) {
     drop.ondragover = (event) => event.preventDefault();
     drop.ondrop = (event) => {

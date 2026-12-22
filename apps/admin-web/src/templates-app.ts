@@ -1,3 +1,8 @@
+import { readBrowserAsset } from "./browser-assets.js";
+import { styles } from "./assets/styles.js";
+import { assetHash } from "./asset-url.js";
+import { localizedAppScript } from "./assets/localized-app-script.js";
+import type { AppBrowserPage } from "./browser-pages.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { appLabels } from "./app-messages.js";
 import {
@@ -27,7 +32,7 @@ function appHeader(page: string, locale: DisplayLocale): string {
 }
 
 function shell(
-  page: string,
+  page: AppBrowserPage,
   title: string,
   content: string,
   locale: DisplayLocale,
@@ -42,7 +47,7 @@ function shell(
     nonce === undefined
       ? ""
       : ` id="app-editor-script" nonce="${escapeHtml(nonce)}"${editorAssets ? ` data-editor-entrypoint="${editorAssets}editor.js"` : ""}`;
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale, page === "editor")}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title><link rel="stylesheet" href="${editorAssets ? editorAssets + "styles.css" : "/app/assets/styles.css"}"><script data-cfasync="false" src="/app/assets/site.js"></script></head><body data-app-page="${escapeHtml(page)}"><a class="skip-link" href="#main-content" data-editor-message="skipContent">${escapeHtml(t("skipToContent"))}</a>${page === "editor" ? "" : appHeader(page, locale)}<main id="main-content"><p id="app-error" role="alert"></p><p id="app-status" role="status" aria-live="polite"></p>${content}</main><script${editorNonce} data-cfasync="false" type="module" src="/app/assets/app.js?locale=${locale}&amp;page=${escapeHtml(page)}"></script></body></html>`;
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale, page === "editor")}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title><link rel="stylesheet" href="${editorAssets ? editorAssets + "styles.css" : `/app/assets/styles.css?v=${assetHash(styles)}`}"><script data-cfasync="false" src="/app/assets/site.js?v=${assetHash(readBrowserAsset("site"))}"></script></head><body data-app-page="${escapeHtml(page)}"><a class="skip-link" href="#main-content" data-editor-message="skipContent">${escapeHtml(t("skipToContent"))}</a>${page === "editor" ? "" : appHeader(page, locale)}<main id="main-content"><p id="app-error" role="alert"></p><p id="app-status" role="status" aria-live="polite"></p>${content}</main><script${editorNonce} data-cfasync="false" type="module" src="/app/assets/app.js?locale=${locale}&amp;page=${escapeHtml(page)}&amp;v=${assetHash(localizedAppScript(locale, page))}"></script></body></html>`;
 }
 
 function loadingStatus(message: string): string {
@@ -54,7 +59,7 @@ export function appRenderPage(locale: DisplayLocale = "ja"): string {
   return shell(
     "render",
     t("convertToPdf"),
-    `<div class="hero render-hero"><h1>${escapeHtml(t("convertLatexToPdf"))}</h1></div><section><form id="app-render-form" class="stack"><label class="file-picker drop-zone" id="app-drop-zone" for="app-files"><strong>${escapeHtml(t("dropATexOrZipFile"))}</strong><span>${escapeHtml(t("orClickToSelectFilesMax"))}</span><input id="app-files" type="file" accept=".zip,.tex,application/zip" multiple required></label><div id="app-entrypoints" class="stack" hidden></div><details id="app-render-options"><summary>${escapeHtml(t("destinationAndOutputOptions"))}</summary><label>${escapeHtml(t("destination"))}<select id="app-project-select"><option value="">${escapeHtml(t("newProject"))}</option></select></label><label id="app-project-name-field">${escapeHtml(t("newProjectName"))}<input id="app-project-name" maxlength="200" placeholder="${escapeHtml(t("autoFilledFromFileName"))}"></label><label>${escapeHtml(t("engine"))}<select id="app-render-engine"><option value="lualatex">LuaLaTeX</option></select></label><label><input id="app-render-svg" type="checkbox"> ${escapeHtml(t("alsoExportMathAndTikzAs"))}</label><p id="app-render-engine-notice" hidden>${escapeHtml(t("svgOutputIsUnverifiedForThis"))}</p></details><div class="actions"><button id="app-render-start" type="submit" disabled>${escapeHtml(t("convertToPdf"))}</button></div></form></section><section id="app-render-results" hidden><h2>${escapeHtml(t("conversionStatus"))}</h2><div id="app-render-items" class="stack"></div></section><section><h2>${escapeHtml(t("recentConversions"))}</h2><div id="app-recent-jobs">${escapeHtml(t("loading"))}</div><a href="/app/history/">${escapeHtml(t("allConversionHistory"))}</a></section>`,
+    `<div class="hero render-hero"><h1>${escapeHtml(t("convertLatexToPdf"))}</h1></div><section><form id="app-render-form" class="stack"><label class="file-picker drop-zone" id="app-drop-zone" for="app-files"><strong>${escapeHtml(t("dropATexOrZipFile"))}</strong><span>${escapeHtml(t("orClickToSelectFilesMax"))}</span><input id="app-files" type="file" accept=".zip,.tex,application/zip" multiple required></label><div id="app-entrypoints" class="stack" hidden></div><details id="app-render-options"><summary>${escapeHtml(t("destinationAndOutputOptions"))}</summary><label>${escapeHtml(t("destination"))}<select id="app-project-select"><option value="">${escapeHtml(t("newProject"))}</option></select></label><button type="button" class="secondary" id="app-project-more" aria-controls="app-project-select" hidden>${escapeHtml(t("loadMoreProjects"))}</button><span id="app-project-count" role="status"></span><label id="app-project-name-field">${escapeHtml(t("newProjectName"))}<input id="app-project-name" maxlength="200" placeholder="${escapeHtml(t("autoFilledFromFileName"))}"></label><label>${escapeHtml(t("engine"))}<select id="app-render-engine"><option value="lualatex">LuaLaTeX</option></select></label><label><input id="app-render-svg" type="checkbox"> ${escapeHtml(t("alsoExportMathAndTikzAs"))}</label><p id="app-render-engine-notice" hidden>${escapeHtml(t("svgOutputIsUnverifiedForThis"))}</p></details><div class="actions"><button id="app-render-start" type="submit" disabled>${escapeHtml(t("convertToPdf"))}</button></div></form></section><section id="app-render-results" hidden><h2>${escapeHtml(t("conversionStatus"))}</h2><div id="app-render-items" class="stack"></div></section><section><h2>${escapeHtml(t("recentConversions"))}</h2><div id="app-recent-jobs">${escapeHtml(t("loading"))}</div><a href="/app/history/">${escapeHtml(t("allConversionHistory"))}</a></section>`,
     locale,
   );
 }

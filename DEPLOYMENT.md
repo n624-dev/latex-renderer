@@ -315,6 +315,13 @@ is reported as unknown.
   and preserve host-specific TLS and access controls. Run `nginx -t` and
   reload the proxy.
 
+The v1.8.1 proxy templates enable compression for static assets. Updating
+the application leaves installed proxy files in place. Earlier configurations
+continue to route versioned URLs to Web. To enable compression, review and
+apply the ingress settings as above or merge the static locations and
+server-level `gzip off` from the Nginx example, validate and reload. Keep
+compression scoped to static files, including when using Caddy.
+
 Bootstrap the first owner using the authentication mode already selected in
 `renderer.env`. Email is optional and never links an identity. Read secrets
 interactively rather than placing them in shell history:

@@ -18,8 +18,11 @@ export interface StaticAsset {
 }
 
 function headers(archiveName: string, mcpbName?: string): string {
+  // Workers match paths only. Replace the HTML default for known files.
+  const cache = (paths: string[], policy: string) =>
+    paths.map((path) => `${path}\n  ! Cache-Control\n  Cache-Control: ${policy}`).join("\n\n");
   return `/*
-  Cache-Control: public, max-age=0, must-revalidate, no-transform
+  Cache-Control: no-store, no-transform
   Content-Security-Policy: ${staticContentSecurityPolicy}
   Permissions-Policy: camera=(), geolocation=(), microphone=()
   Referrer-Policy: no-referrer
@@ -27,8 +30,14 @@ function headers(archiveName: string, mcpbName?: string): string {
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
 
+${cache(["/assets/styles.css", "/assets/site.js", "/assets/login.js", "/assets/docs-search.json", "/:locale/assets/docs-search.json"], "public, max-age=60, must-revalidate")}
+
+${cache(["/client", "/client/*", "/downloads", "/assets/fonts/*", "/downloads/client/*", "/downloads/windows/*", "/downloads/mcpb/*", "/openapi/*"], "public, max-age=0, must-revalidate")}
+
 /favicon.svg
   Content-Type: image/svg+xml
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
 
 /downloads/windows/manifest.json
   Content-Type: application/json; charset=utf-8
@@ -101,6 +110,15 @@ function redirects(archiveName: string): string {
 export function createPublicStaticAssets(
   distribution: ClientDistribution,
 ): readonly StaticAsset[] {
+  const assets = [
+    { path: "assets/styles.css", content: styles },
+    { path: "assets/site.js", content: readBrowserAsset("site") },
+    { path: "assets/docs-search.json", content: publicDocsSearchJson() },
+    ...localizedDocumentation.map(({ locale }) => ({
+      path: `${locale}/assets/docs-search.json`,
+      content: publicDocsSearchJson(locale),
+    })),
+  ];
   const docAsset = ({ url, render }: { url: string; render: () => string }) => ({
     path: `${url.slice(1)}index.html`,
     content: render(),
@@ -110,7 +128,6 @@ export function createPublicStaticAssets(
     ...publicDocumentationPages.map(docAsset),
     ...localizedDocumentation.flatMap(({ locale, pages }) => [
       ...pages.map(docAsset),
-      { path: `${locale}/assets/docs-search.json`, content: publicDocsSearchJson(locale) },
       { path: `${locale}/index.html`, content: homePage(locale) },
       { path: `${locale}/downloads/index.html`, content: downloadsPage(
         distribution.version,
@@ -119,7 +136,7 @@ export function createPublicStaticAssets(
         locale,
       ) },
     ]),
-    { path: "assets/docs-search.json", content: publicDocsSearchJson() },
+    ...assets,
     {
       path: "downloads/index.html",
       content: localizedEntry(downloadsPage(
@@ -195,8 +212,6 @@ export function createPublicStaticAssets(
     { path: "404.html", content: publicPage404() },
     { path: "favicon.svg", content: favicon },
     { path: "assets/login.js", content: readBrowserAsset("login") },
-    { path: "assets/styles.css", content: styles },
-    { path: "assets/site.js", content: readBrowserAsset("site") },
     ...publicWebFontFiles.map(({ path, source }) => ({
       path,
       get content() {

@@ -83,6 +83,7 @@ export const english = {
     "Invalid response when starting conversion.",
   japaneseDocument: "Japanese document",
   jobIdId: "Job ID: {id}",
+  loadMoreProjects: "Load more projects",
   loading: "Loading…",
   log: "Log",
   lostConnectionToTheConversionService:
@@ -122,6 +123,7 @@ export const english = {
   project: "Project",
   projectDetails: "Project details",
   projectFinalVersionGuide: "Project final version guide",
+  projectsLoaded: "Projects loaded: {count}",
   projects: "Projects",
   queued: "Queued",
   recentConversions: "Recent conversions",

@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer as httpServer } from "node:http";
 import { createServer as tcpServer } from "node:net";
+import { gunzipSync } from "node:zlib";
 import { request } from "node:https";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
@@ -58,6 +59,7 @@ pid ${root}/pid;
 error_log stderr error;
 events {}
 http {
+  types { text/html html; text/css css; text/javascript js; application/json json; }
   access_log off;
   client_body_temp_path ${root}/body;
   proxy_temp_path ${root}/proxy;
@@ -84,6 +86,13 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
       "proxy_set_header X-Latex-Renderer-Client-IP $realip_remote_addr;",
     );
     expect(config).toContain("ssl_protocols TLSv1.2 TLSv1.3;");
+    expect(config).toContain("gzip off;");
+    const compressed = config.split("  location ").filter((block) => block.includes("gzip on;"));
+    expect(compressed).toHaveLength(2);
+    for (const block of compressed) {
+      expect(block.split("{")[0]).toContain("assets");
+      expect(block).toContain("gzip_types text/css text/javascript application/javascript application/json;");
+    }
     const existing = readFileSync(currentTemplate, "utf8");
     const routes = (value: string) =>
       value
@@ -318,10 +327,15 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         }
         expect(gatewayReady).toBe(true);
         const port = await availablePort();
+        const assetBody = "static content ".repeat(200);
+        const files = ["styles.css", "site.js", "docs-search.json"];
+        mkdirSync(join(root, "assets"));
+        for (const file of files)
+          writeFileSync(join(root, "assets", file), assetBody);
         mkdirSync(join(root, "docs"));
         writeFileSync(
           join(root, "docs", "routing-fixture.html"),
-          "static fixture",
+          assetBody,
         );
         let config = renderServerIngressNginx({
           ...local,
@@ -384,6 +398,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           new Promise<{
             status: number;
             body: string;
+            bytes: Buffer;
             headers: import("node:http").IncomingHttpHeaders;
           }>((resolve, reject) => {
             const call = request(
@@ -400,18 +415,17 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
                 timeout: 2000,
               },
               (response) => {
-                let body = "";
-                response.on(
-                  "data",
-                  (chunk: Buffer) => (body += chunk.toString()),
-                );
-                response.on("end", () =>
+                const chunks: Buffer[] = [];
+                response.on("data", (chunk: Buffer) => chunks.push(chunk));
+                response.on("end", () => {
+                  const body = Buffer.concat(chunks);
                   resolve({
                     status: response.statusCode ?? 0,
-                    body,
+                    body: body.toString(),
+                    bytes: body,
                     headers: response.headers,
-                  }),
-                );
+                  });
+                });
               },
             );
             call.on("error", reject);
@@ -456,9 +470,18 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         const health = await get({}, "/api/v1/health");
         expect(health.status).toBe(200);
         expect(JSON.parse(health.body)).toEqual({ status: "ok" });
+        const gzip = { "Accept-Encoding": "gzip" };
+        for (const file of files) {
+          const response = await get(gzip, "/assets/" + file + "?v=previous");
+          expect(response.status).toBe(200);
+          expect(response.headers["content-encoding"]).toBe("gzip");
+          expect(response.headers.vary).toContain("Accept-Encoding");
+          expect(response.headers["cache-control"]).toBe("public, max-age=0, must-revalidate");
+          expect(gunzipSync(response.bytes).toString()).toBe(assetBody);
+        }
         for (const routing of publicRoutingCases) {
           const { method, path, standalone } = routing;
-          const response = await get({}, path, method);
+          const response = await get(standalone === "static" ? gzip : {}, path, method);
           const label = `${method} ${path}`;
           const target = response.headers["x-fixture-upstream"];
           if (standalone === "redirect") {
@@ -479,9 +502,10 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
                 .toBe(await standaloneGatewayMarker(method, path));
           } else if (standalone === "static") {
             expect(response.status, label).toBe(200);
-            expect(response.body, label).toBe("static fixture");
+            expect(response.body, label).toBe(assetBody);
+            expect(response.headers["content-encoding"], label).toBeUndefined();
             expect(response.headers["cache-control"], label).toContain(
-              "must-revalidate",
+              "no-store, no-transform",
             );
             expect(target, label).toBeUndefined();
           } else {

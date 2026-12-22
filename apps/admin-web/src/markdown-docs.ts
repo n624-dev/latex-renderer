@@ -1,3 +1,4 @@
+import { publicAssetUrl } from "./asset-url.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
@@ -153,7 +154,7 @@ export function renderPublicDoc(
       <aside class="docs-sidebar">
         <div class="docs-search">
           <label for="docs-search">${escapeHtml(t("docsSearch"))}</label>
-          <input id="docs-search" type="search" autocomplete="off" placeholder="${escapeHtml(t("docsExample"))}" aria-controls="docs-search-results" data-index-url="${indexUrl}">
+          <input id="docs-search" type="search" autocomplete="off" placeholder="${escapeHtml(t("docsExample"))}" aria-controls="docs-search-results" data-index-url="${publicAssetUrl(indexUrl, publicDocsSearchJson(language))}">
           <div id="docs-search-results" class="docs-search-results" role="status" aria-live="polite"></div>
         </div>
         <details class="docs-menu"><summary>${escapeHtml(t("docsAll"))}</summary><nav class="docs-nav" aria-label="${escapeHtml(t("docsNavigation"))}">${navigation}</nav></details>
@@ -171,9 +172,13 @@ export function renderPublicDoc(
   );
 }
 
+const searchIndexes = new Map<DisplayLocale | undefined, string>();
+
 export function publicDocsSearchJson(language?: DisplayLocale): string {
+  const cached = searchIndexes.get(language);
+  if (cached !== undefined) return cached;
   const documents = getPublicDocs(language ?? "ja");
-  return `${JSON.stringify(
+  const index = `${JSON.stringify(
     documents.map((document) => ({
       title: document.title,
       description: document.description,
@@ -188,6 +193,8 @@ export function publicDocsSearchJson(language?: DisplayLocale): string {
         .trim(),
     })),
   )}\n`;
+  searchIndexes.set(language, index);
+  return index;
 }
 
 export const docsPage = () => renderPublicDoc("index");

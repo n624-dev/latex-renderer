@@ -83,12 +83,34 @@ server {
   location = /health/status { proxy_pass http://unix:/run/latex-renderer-status/status.sock; }
 
 
+  gzip off;
   location @latex_renderer_web { proxy_pass http://127.0.0.1:3101; }
+  location ~ ^/(?:app|admin)/assets/ {
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_types text/css text/javascript application/javascript application/json;
+    proxy_pass http://127.0.0.1:3101;
+  }
+  location ~ ^/(?:assets/(?:styles\.css|site\.js|login\.js|docs-search\.json)|[a-zA-Z-]+/assets/docs-search\.json)$ {
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_types text/css text/javascript application/javascript application/json;
+    root /opt/latex-renderer/current/apps/public-web/dist;
+    try_files $uri @latex_renderer_web;
+    add_header Strict-Transport-Security "max-age=63072000" always;
+    add_header Cache-Control "public, max-age=0, must-revalidate";
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+  }
   location = / {
     root /opt/latex-renderer/current/apps/public-web/dist;
     try_files /index.html @latex_renderer_web;
     add_header Strict-Transport-Security "max-age=63072000" always;
-    add_header Cache-Control "public, max-age=0, must-revalidate, no-transform" always;
+    add_header Cache-Control "no-store, no-transform";
     add_header X-Content-Type-Options nosniff always;
     add_header X-Frame-Options DENY always;
     add_header Referrer-Policy no-referrer always;
@@ -98,7 +120,7 @@ server {
     root /opt/latex-renderer/current/apps/public-web/dist;
     try_files $uri $uri/index.html @latex_renderer_web;
     add_header Strict-Transport-Security "max-age=63072000" always;
-    add_header Cache-Control "public, max-age=0, must-revalidate, no-transform" always;
+    add_header Cache-Control "no-store, no-transform";
     add_header X-Content-Type-Options nosniff always;
     add_header X-Frame-Options DENY always;
     add_header Referrer-Policy no-referrer always;
