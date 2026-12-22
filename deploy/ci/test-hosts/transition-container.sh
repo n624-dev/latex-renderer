@@ -36,6 +36,9 @@ ref=()
 if [[ $GITHUB_WORKFLOW_REF == */server-update-validation.yml@refs/heads/* ]]; then
     ref=("$GITHUB_REF")
 fi
+# Only the first phase downloads published releases. The later phases resume from
+# the saved state in update-e2e.mjs before it reaches any download. Restarting
+# the container keeps the kernel boot ID that provisioning recorded.
 marker=$(guest /usr/bin/python3 -I -B -S /usr/local/lib/stage0-host-state.py seed)
 for phase in pause apply recovered; do
     stage=$phase

@@ -121,7 +121,9 @@ export function rendererUnits(command = output) {
     "--no-legend", "--no-pager", "latex-renderer-*").split("\n").filter(Boolean);
   const files = list("list-unit-files").sort();
   const names = [...new Set([...files, ...list("list-units")]
-    .map((line) => line.trim().split(/\s+/)[0]).filter((name) => !name.includes("@.")))].sort();
+    .map((line) => line.trim().split(/\s+/)[0])
+    // Each quota query is a short-lived instance for one Worker connection.
+    .filter((name) => !name.includes("@.") && !name.startsWith("latex-renderer-output-quota@")))].sort();
   assert(names.includes(manager) && names.includes(image) && names.includes(timer));
   const states = command("/usr/bin/systemctl", "show", "--all",
     "--property=Id,LoadState,UnitFileState,ActiveState,SubState,InvocationID", ...names);
@@ -366,6 +368,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   run("/usr/bin/systemctl", ["start", recovery]);
   assert.deepEqual(units(), before.units);
   assert.deepEqual(await slots.state(), before.slot);
+  // Preflight published a regular verifier here, whichever layout it found.
   const installed = await lstat(local);
   assert(installed.isFile() && installed.uid === 0 && (installed.mode & 0o777) === 0o755);
   const config = await json("/usr/lib/n624-latex/server/deploy/scripts/preflight.json");
