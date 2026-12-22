@@ -23,4 +23,6 @@ RUN if [ "$TRANSITION" = no ]; then useradd --system --no-create-home --shell /u
 
 ENV container=docker
 STOPSIGNAL SIGRTMIN+4
-CMD ["/lib/systemd/systemd", "--unit=multi-user.target"]
+# systemd shares the root mount only outside containers. Services need it to
+# receive credentials that are mounted while they start.
+CMD ["/bin/sh", "-c", "mount --make-rshared / && exec /lib/systemd/systemd --unit=multi-user.target"]
