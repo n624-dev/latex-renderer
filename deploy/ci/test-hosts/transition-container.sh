@@ -61,4 +61,4 @@ for phase in pause apply recovered; do
 done
 stage=evidence
 jq -se --arg sha "$SOURCE_COMMIT" --arg digest "sha256:${digest%% *}" --arg mode "$mode" \
-    --arg arch "$CI_ARCHITECTURE" -f "$fixture_dir/transition-evidence.jq" "$evidence"
+    --arg arch "$CI_ARCHITECTURE" --arg baseline "${TRANSITION_BASELINE:-earliest}" -f "$fixture_dir/transition-evidence.jq" "$evidence"

@@ -5,7 +5,7 @@ all(.[];
   .commit == $sha and .digest == $digest and .mode == $mode and .architecture == $arch and
   (.boot | test("^[0-9a-f]{32}$")) and
   (.slot | test("^[0-9a-f]{64}$")) and
-  .baseline.tag == "v1.7.4") and
+  .baseline.tag == "v" + ({earliest: [1, 7, 4], latest: [1, 7, 8]}[$baseline] | join("."))) and
 (map(.boot) | unique | length == 3) and
 .[1].boot == .[2].boot and .[2].boot == .[3].boot and
 (.[0] | .policy == "fenced" and .passiveInstall and .lockBusy and .installedLatest == "up-to-date" and .managedLatest == "unavailable") and
