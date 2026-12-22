@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
   chmod,
+  chown,
   copyFile,
   cp,
   link,
@@ -30,9 +31,15 @@ const controller = "latex-renderer-update-manager.service";
 const staging = "/opt/latex-renderer/update-staging";
 const operations = "/var/lib/latex-renderer/update-manager/operations";
 
+// When run as root, copyFile can preserve the source owner.
+export async function copyAsCaller(source, destination) {
+  await copyFile(source, destination);
+  await chown(destination, process.getuid(), process.getgid());
+}
+
 export async function stageCandidateArchive(root, input, tag) {
   const artifact = join(root, serverArchive(tag.slice(1)));
-  await copyFile(input, artifact);
+  await copyAsCaller(input, artifact);
   return artifact;
 }
 
@@ -229,7 +236,7 @@ async function withReleaseFixture(release, run, historicalHop, legacyVerifier, b
       fixture.responses[api + "/releases/latest"] = fixture.responses[api + "/releases/tags/" + release.tag];
     }
     const preload = join(root, "transport.mjs");
-    await copyFile(
+    await copyAsCaller(
       new URL("./update-fixture-transport.mjs", import.meta.url),
       preload,
     );

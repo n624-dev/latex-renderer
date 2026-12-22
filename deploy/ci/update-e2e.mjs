@@ -68,6 +68,7 @@ import {
 import {
   applyWithInstalledController,
   checkAutomaticPolicy,
+  copyAsCaller,
   githubRateLimitGate,
   installedController,
   requireAppliedOperation,
@@ -234,7 +235,7 @@ async function runUpdate() {
   }
   // CI inputs become private root-owned bytes before any verification or use.
   const artifact = await stageCandidateArchive(root, input, tag);
-  await copyFile(proofInput, attestationBundle);
+  await copyAsCaller(proofInput, attestationBundle);
   await (
     validationSourceRef ? verifyCiValidationArtifact : verifyCiReleaseArtifact
   )({

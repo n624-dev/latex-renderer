@@ -5,12 +5,13 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { writeFileSync } from "node:fs";
-import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chown, copyFile, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  copyAsCaller,
   fixtureGuardSource,
   installedController,
   pinnedReleaseFixture,
@@ -24,6 +25,11 @@ import {
   fixtureFetch,
   validationVerifierArgs,
 } from "../deploy/ci/update-fixture-transport.mjs";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, chown: vi.fn(actual.chown) };
+});
 
 const roots: string[] = [];
 const release = {
@@ -145,6 +151,26 @@ it.each(["failed", "succeeded"])(
     }
   },
 );
+
+it("assigns the caller's ownership to the staged archive and attestation copies", async () => {
+  const root = await temporaryDirectory();
+  const input = join(root, "input");
+  const proof = join(root, "proof");
+  const bundle = join(root, "candidate-attestation.jsonl");
+  await writeFile(input, "archive");
+  await writeFile(proof, "{}");
+  const uid = process.getuid?.(), gid = process.getgid?.();
+  vi.mocked(chown).mockClear();
+  const archive = await stageCandidateArchive(root, input, release.tag);
+  await copyAsCaller(proof, bundle);
+  expect(vi.mocked(chown).mock.calls).toEqual([
+    [archive, uid, gid],
+    [bundle, uid, gid],
+  ]);
+  for (const path of [archive, bundle])
+    expect(await lstat(path)).toMatchObject({ uid, gid });
+  expect(await readFile(bundle, "utf8")).toBe("{}");
+});
 
 it("serves only the pinned release metadata, artifact bytes, and Sigstore bundles", async () => {
   const root = await temporaryDirectory();

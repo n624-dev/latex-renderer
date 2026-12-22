@@ -478,12 +478,11 @@ class Preflight:
     def close_admission(self):
         # Released controllers serialize /v1/policy with startOperation. Commit
         # through the running owner before exposing the first incomplete phase.
-        slot = self.record["slot"]["current"]
         refresh = PREFIX + "update-refresh.timer"
         current = self.units((*TRANSPORT, refresh))
         if self.record.pop("restartController", False):
-            self.restart_for_policy()
-        elif any(unit["active"] for unit in current.values()):
+            return self.restart_for_policy()
+        if any(unit["active"] for unit in current.values()):
             if not current[MANAGER]["active"]:
                 self.start(MANAGER)
             try:
@@ -491,13 +490,18 @@ class Preflight:
             except ActivationPending:
                 # The first POST after activation needs the lock we hold.
                 # Retain the original snapshot across a partial transport stop.
+                # v1.8.0-rc.1 was only tagged, so every published preflight understands restartController.
                 atomic(POLICY / "intent.json", encode(dict(self.record, restartController=True)), 0o600)
-                self.restart_for_policy()
+                return self.restart_for_policy()
         else:
             self.state("notify")
+        self.confirm_admission()
+
+    def confirm_admission(self):
         self.state("confirm")
         current = self.units([MANAGER])[MANAGER]
         if current["active"]:
+            slot = self.record["slot"]["current"]
             require(self.query(slot, current["pid"])["mode"] == "notify", "Check controller admission.")
 
     def restart_for_policy(self):
@@ -518,9 +522,12 @@ class Preflight:
             self.start(MANAGER)
             pid = self.wait_controller(ready=False)
             self.query(self.record["slot"]["current"], pid, notify=True)
+            self.confirm_admission()
         except Exception:
-            self.fence(TRANSPORT, True)
-            self.stop(TRANSPORT)
+            try:
+                self.fence(TRANSPORT, True)
+            finally:
+                self.stop(TRANSPORT)
             raise
 
     def affected(self, units):
@@ -887,7 +894,9 @@ class Preflight:
                     atomic(POLICY / "last-verified.json", encode(self.record), 0o600)
                 intent = POLICY / "intent.json"
                 if intent.exists():
-                    self.record = json.loads(self.read(intent))
+                    raw = self.read(intent)
+                    reconcile(intent, digest(raw), 0o600)
+                    self.record = json.loads(raw)
                     self.check_package(self.record)
                     require(self.record["slot"] == self.pending["slot"] and
                             self.record["release"] == self.pending["release"], "Check preflight intent.")

@@ -4954,7 +4954,7 @@ class Preflight(PreflightFixture):
         pf = self.pf
         test = self
         lock = self.write("activation.lock")
-        self.remembered = True
+        activated_pid = self.live[pf.MANAGER]["pid"]
         self.posts = []
         self.stops = []
 
@@ -4968,7 +4968,7 @@ class Preflight(PreflightFixture):
                 test.assertEqual(pid, test.live[pf.MANAGER]["pid"])
                 if notify:
                     test.posts.append(pid)
-                    if operation or test.remembered:
+                    if operation or persistent or pid == activated_pid:
                         with lock.open() as fd, test.assertRaises(BlockingIOError):
                             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                         code = "UPDATE_OPERATION_ACTIVE" if operation else "UPDATE_ACTIVATION_PENDING"
@@ -4982,10 +4982,16 @@ class Preflight(PreflightFixture):
                     test.stops.append(test.live[pf.MANAGER]["pid"])
                     for name in (*pf.WORK, *pf.TRANSPORT):
                         test.assertEqual((test.units / (name + ".d/90-update-preflight.conf")).read_bytes(), pf.FENCE)
-                if action == "start" and pf.MANAGER in names:
-                    test.live[pf.MANAGER]["pid"] += 1
-                    test.remembered = persistent
-                return super().ctl(action, *names, **options)
+                if action == "start":
+                    for name in names:
+                        if name in pf.TRANSPORT and (test.units / (name + ".d/90-update-preflight.conf")).exists():
+                            test.live[name].update(active=False, pid=0)
+                            return
+                    if pf.MANAGER in names:
+                        test.live[pf.MANAGER]["pid"] += 1
+                super().ctl(action, *names, **options)
+                if action == "stop" and names == pf.TRANSPORT:
+                    test.hit("transport-stop")
 
         return Activated
 
@@ -5046,16 +5052,75 @@ class Preflight(PreflightFixture):
         self.assertTrue((self.policy / "intent.json").exists())
         self.assertFalse(self.live[self.pf.MANAGER]["active"])
 
+    def test_restart_intent_sync_precedes_fencing_on_retry(self):
+        pf = self.pf
+        host = self.activated_host()
+        intent = self.policy / "intent.json"
+        reconcile = pf.reconcile
+
+        def interrupt(path, checksum=None, mode=None):
+            if path == intent and json.loads(path.read_bytes()).get("restartController"):
+                self.assertEqual((checksum, mode), (pf.digest(path.read_bytes()), 0o600))
+                raise OSError(errno.EIO, "sync")
+            reconcile(path, checksum, mode)
+
+        with patch.object(pf, "reconcile", interrupt):
+            for _ in range(2):
+                with self.assertRaisesRegex(OSError, "sync"):
+                    host().execute()
+                self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
+        self.assertEqual(self.posts, [42])
+        self.assertEqual(self.stops, [])
+
+    def test_restart_timeout_during_durable_confirmation(self):
+        self.check_restart_timeout("confirm")
+
+    def test_restart_timeout_during_live_confirmation(self):
+        self.check_restart_timeout("read")
+
+    def check_restart_timeout(self, action):
+        pf = self.pf
+        self.live[pf.LISTENER]["active"] = True
+        host = self.activated_host()()
+        state = host.state
+
+        def timeout(request="read"):
+            if self.mode == "notify" and request == action:
+                raise TimeoutError()
+            return state(request)
+
+        with patch.object(host, "state", timeout), self.assertRaises(TimeoutError):
+            host.execute()
+        self.assertEqual(self.posts, [42, 43])
+        self.assertEqual(self.stops, [42, 43])
+        self.assertFalse(pf.RECORD.exists())
+        for name in pf.TRANSPORT:
+            self.assertFalse(self.live[name]["active"])
+            self.assertEqual((self.units / (name + ".d/90-update-preflight.conf")).read_bytes(), pf.FENCE)
+
+    def test_interrupted_transport_stop_resumes_with_active_refresh_timer(self):
+        self.check_interrupted_restart("transport-stop")
+
     def test_interrupted_controller_restart_retains_original_transport_and_policy(self):
+        self.check_interrupted_restart("start-" + self.pf.MANAGER)
+
+    def check_interrupted_restart(self, point):
         pf = self.pf
         self.live[pf.LISTENER]["active"] = True
         host = self.activated_host()
         original = host().units()
-        self.interrupt(host, "start-" + pf.MANAGER)
+        self.interrupt(host, point)
         self.assertEqual(self.mode, "automatic")
         self.assertTrue((self.units / (pf.WORK[0] + ".d/90-update-preflight.conf")).exists())
-        self.live[self.timer]["active"] = False
+        if point == "transport-stop":
+            self.assertTrue(self.live[self.timer]["active"])
+            for name in pf.TRANSPORT:
+                self.assertFalse(self.live[name]["active"])
+                self.assertEqual((self.units / (name + ".d/90-update-preflight.conf")).read_bytes(), pf.FENCE)
+        else:
+            self.live[self.timer]["active"] = False
         host().execute()
+        self.assertEqual(len(self.posts), 1)
         record = json.loads(pf.RECORD.read_text())
         self.assertEqual(record["phase"], "complete")
         self.assertEqual(record["units"], original)
