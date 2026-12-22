@@ -49,14 +49,8 @@ transition_failure() {
             '{phase:"failed", $stage, $status, units:[], journal:[]}')
     fi
     printf '%s\n' "$failure" >> "$evidence"
-    # The guest renders only the fixed smoke document, so its log can be shown.
-    guest find /var/lib/latex-renderer /var/lib/latex-render-worker \
-        -path '*/docker' -prune -o -type f \( -name compile.log -o -name errors.json \) \
-        -mmin -10 -exec tail -c 6000 -v {} + >&2 || true
-    guest find /var/lib/latex-renderer-image-manager/operations -type f -name '*.log' \
-        -exec tail -c 12000 -v {} + >&2 || true
-    guest cat /var/lib/latex-renderer-image-manager/state.json | jq -c \
-        '{desired: .desired.languages, current: (.current | {languages, baseRef, runtimeImageId, legacy})}' >&2 || true
+    run_docker 15s exec -i "$name" /usr/bin/python3 -I -B -S - logs \
+        < "$fixture_dir/transition_failure.py" >&2 || true
 }
 
 cleanup() {
