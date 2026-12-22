@@ -286,7 +286,12 @@ async function downloaded(link: Locator, filename: string, bytes: Buffer) {
     link.page().waitForEvent("download"),
     link.click(),
   ]);
-  expect(download.suggestedFilename().normalize()).toBe(filename.normalize());
+  // Linux WebKit's bundled libsoup replaces spaces in suggested filenames.
+  const expectedFilename =
+    browserSettings().engine === "webkit" && process.platform === "linux"
+      ? filename.replaceAll(" ", "_")
+      : filename;
+  expect(download.suggestedFilename().normalize()).toBe(expectedFilename.normalize());
   expect(await readFile(await download.path())).toEqual(bytes);
   await download.delete();
   return download.url();
