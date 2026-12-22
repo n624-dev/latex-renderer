@@ -10,6 +10,10 @@ if ! printf '%s\n' "$tag" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-
   exit 65
 fi
 version=${tag#v}
+[ "$(jq -er .version "$root/docs/self-hosting-release.json")" = "$version" ] || {
+  echo "Wait for Latest to match the public setup guides before deploying." >&2
+  exit 65
+}
 commit=$(gh api "repos/$repository/commits/$tag" --jq .sha)
 work=$(mktemp -d)
 trap 'find "$work" -xdev -depth -delete' EXIT

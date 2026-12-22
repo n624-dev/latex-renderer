@@ -194,6 +194,7 @@ async function supervise(slots, systemctl, transport, action) {
           throw new Error("Check the retained Updater files");
       }
       await rm(retained, { recursive: true });
+      reload = true;
     }
     if (!reload) return;
   }

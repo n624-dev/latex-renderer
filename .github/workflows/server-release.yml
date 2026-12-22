@@ -136,7 +136,7 @@ jobs:
             import { readFileSync } from "node:fs";
             import { releaseBuildFields } from "./deploy/scripts/release-build-policy.mjs";
             const fields = releaseBuildFields(JSON.parse(readFileSync("deploy/release-policy.json", "utf8")), process.argv[1]);
-            if (fields.minimumApplicationVersion) console.log(`v${fields.buildReceiptTransitionVersion}`);
+            if (fields.minimumApplicationVersion) console.log("v" + fields.buildReceiptTransitionVersion);
           ' "$version")
           if [[ -n "$transition" ]]; then
             gh api "repos/n624-dev/latex-renderer/releases/tags/$transition" |
@@ -741,7 +741,7 @@ jobs:
           if [[ "${{ inputs.release_kind }}" == candidate ]]; then
             echo "Review every asset, then publish as an immutable prerelease with latest disabled. Apply it explicitly to the validation host before creating the stable tag."
           else
-            echo "The immutable candidate and source-equivalence gate passed. Preserve the rollout note and run pnpm verify:release-draft after the final notes edit before publishing the stable draft."
+            echo "The immutable candidate and source-equivalence gate passed. Preserve the rollout note and run pnpm verify:release-draft after the final notes edit before running node deploy/apt/publish-stable.mjs with the Stable tag. Keep Latest unchanged until APT verification. Then run node deploy/apt/promote-stable.mjs with the Stable tag, run ID and attempt on the same maintainer host."
           fi
 
   published-winget:

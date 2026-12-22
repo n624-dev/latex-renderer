@@ -773,10 +773,15 @@ performed by their external administrator or orchestrator.
 Maintainers must enable GitHub **immutable releases** before publishing an
 updater-compatible release. A stable server release is gated by an immutable
 `vX.Y.Z-rc.N` prerelease that has already completed a real update on the
-production validation host. GitHub permits only the title and notes of an
-immutable published release to change, so the RC is never relabelled as stable;
-the stable tag is a separate promotion whose executable source may differ only
-by the exact RC-to-stable version replacement.
+production validation host. Keep the immutable RC and its assets intact. Use a
+separate Stable tag whose executable source may differ only by the exact
+RC-to-Stable version replacement.
+
+Before the first managed release, merge the n624-dev/apt workflow, protect
+its main branch and confirm main-only signing and Pages environments.
+Then merge the latex-renderer tooling. Set `APT_RECOVERY_TOOLS_COMMIT`
+to its reviewed full main SHA before historical recovery. Keep Stable guide
+pins on the reviewed release branch until promotion succeeds.
 
 Use this release order:
 
@@ -807,7 +812,12 @@ Use this release order:
    backup. Record the effective legacy `ARTIFACT_RETENTION_HOURS` value,
    renderer image selection, and backup timer schedule. Keep `reject-new-jobs`
    disabled for the production render smoke. The Update Manager quiesces writers
-   before taking its full recovery point. Apply the exact RC explicitly. A
+   before taking its full recovery point. For the first managed RC on v1.7.4,
+   install the matching guarded RC package after the native `verify_only`
+   checks. Run `sudo /usr/bin/n624-latex server update-preflight`, then
+   `sudo /usr/bin/n624-latex server updater-bootstrap upgrade X.Y.Z-rc.N`.
+   Confirm the new Updater is active and leave automatic apply off.
+   Apply the exact RC explicitly. A
    legacy v1.2.x host uses the one-time
    transition command, while a split-manager host uses
    `latex-render-admin update apply X.Y.Z-rc.N --reason "Validate release candidate" --yes`.
@@ -824,7 +834,8 @@ Use this release order:
    authentication and Admin UI, public/private route boundaries, TeX state
    restoration, and a follow-up stable update check. Do not create the stable
    tag if any check fails.
-5. Promote by replacing `X.Y.Z-rc.N` with `X.Y.Z`. Update the Stable pointer in
+5. On the reviewed release branch, prepare Stable by replacing
+   `X.Y.Z-rc.N` with `X.Y.Z`. Update the Stable pointer in
    `docs/self-hosting-release.json`, the README and setup pins, and all 18
    self-hosting guides. Move the release's notes from **Unreleased** into a
    dated `X.Y.Z` changelog section. Create the protected stable tag and run
@@ -837,10 +848,67 @@ Use this release order:
    manifest-derived rollout note as a separate line. For releases that require
    the build receipt, the note directs operators to apply v1.7.3 and wait for its
    Updater to activate before applying this release. After the final notes edit,
-   run `pnpm verify:release-draft vX.Y.Z`. Publish Stable/Latest after it reports
-   `PASS` for the assets, the rollout notes and the immutable-release setting.
-   The server bundle records `validatedCandidateTag` in
-   `.latex-renderer-release.json`.
+   run `pnpm verify:release-draft vX.Y.Z`. Require `PASS` for the assets, the
+   rollout notes and the immutable-release setting. The server bundle records
+   `validatedCandidateTag` in `.latex-renderer-release.json`.
+7. Use one trusted Debian host and account with a full reviewed checkout
+   (including the v1.7.4 commit), Node.js, Git, flock, curl, GnuPG, APT,
+   dpkg and a current authenticated GitHub CLI. Export
+   `N624_APT_FINGERPRINT` with the independently confirmed primary fingerprint.
+   Reserve release operations through promotion. Change Latest only through
+   these commands on this host. They share `/run/user/$UID/n624-latex-stable.lock`
+   in the account's private runtime directory. Run both from a clean repository
+   root with GitHub origin. Publication requires HEAD at the fetched Stable tag
+   (detached or on the reviewed release branch at that commit). Promotion
+   requires HEAD at freshly fetched `origin/main`.
+   GitHub offers no atomic conditional update or authorization dry run.
+   The commands check repository write access and both `repo` and `workflow`
+   scopes for publication and restoration. A policy change, expired login
+   or API outage can still prevent either write.
+   Run
+   `node deploy/apt/publish-stable.mjs vX.Y.Z`. It repeats draft verification,
+   publishes with `make_latest=false` and checks that `/releases/latest` still
+   identifies the previous Stable. Record both release IDs, both tags, the
+   resolved commit and server archive SHA-256. On interruption check the draft,
+   published tag and Latest before retrying. Reverify an edited draft. For
+   changes to immutable assets start with a new RC.
+8. Run **publish-apt** on `n624-dev/apt` main for that Stable tag with both
+   switches off. Confirm both native installations and the signed Pages
+   downloads. Save the successful run ID, attempt and attested
+   `apt-evidence.json`. On failure keep the previous Latest, check the signing
+   environment, indexes and Pages. After a failed deployment, start a fresh
+   publication or rerun all jobs including signing. If only evidence failed,
+   rerun verification after propagation. Use the successful attempt number.
+   Use `verify_only` for RC installation checks only.
+9. From reviewed main on the same host run
+   `node deploy/apt/promote-stable.mjs vX.Y.Z RUN_ID ATTEMPT`.
+   It downloads the evidence, checks the successful main workflow attempt,
+   provenance, live repository and legacy controller, then sets Latest and
+   confirms it with three consecutive reads and another admission check.
+   Exit 0 means promoted, 2 means already promoted and verified, 1 means
+   verification or setup failed, 3 means the previous Latest was restored
+   and 4 means unresolved. On failure check Latest and the published tag.
+   For an interrupted or unresolved write, stop all release operations,
+   check for another maintainer's change and reconcile with the recorded IDs.
+   Only for manual recovery, if still appropriate, use the printed
+   `gh api --hostname github.com repos/n624-dev/latex-renderer/releases/PREVIOUS_ID -X PATCH -f make_latest=true`
+   and confirm the previous ID three times via `gh api repos/n624-dev/latex-renderer/releases/latest`.
+   Retry with matching evidence. Republish APT for expired or superseded evidence.
+10. The release event tests Homebrew and WinGet against the explicit tag.
+    Merge the updated setup pins into main after promotion. Then publish
+    the tap and catalog changes and deploy the public
+    guides with the matching Latest client. If an issue appears later, restore
+    the prior Latest separately from package and [application recovery](docs/update-recovery.md).
+    To restore an older APT pair, run **publish-apt** for that tag with
+    `recovery` enabled. The initial APT predecessor is 1.7.2 from run
+    46023193957. The previous GitHub Latest is v1.7.8.
+    `sudo apt install n624-latex=X.Y.Z` selects a version for one install.
+    Persistent pinning needs a separate APT policy. Keep the installed host
+    policy and guarded Updater.
+
+See the [APT operator guide](deploy/apt/README.md) for package checks.
+Complete the installed transition gate and coordinated guide rollout before
+using this sequence for a public release.
 
 Use a current, authenticated GitHub CLI with access to the draft and
 attestations and Administration read permission on `n624-dev/latex-renderer`.
