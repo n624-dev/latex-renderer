@@ -154,7 +154,7 @@ export class RendererDatabase {
     this.security = new SecurityRepository(this.raw);
     this.worker = new WorkerRepository(this.raw);
     this.remoteMcp = new RemoteMcpRepository(this.raw);
-    this.webPrincipals = new WebPrincipalsRepository(this.raw);
+    this.webPrincipals = new WebPrincipalsRepository(this.raw, this.serviceAccounts);
     this.projects = new ProjectsRepository(this.raw);
     this.drafts = new DraftsRepository(this.raw);
     this.browserAuth = new BrowserAuthRepository(this.raw);

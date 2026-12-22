@@ -363,6 +363,14 @@ describe("Remote MCP core", () => {
       expect(database.serviceAccounts.get("sa_user_named_remote")).toEqual(
         before,
       );
+      const name = `Remote MCP (${principal.service_account_id})`;
+      database.serviceAccounts.update(
+        "sa_user_named_remote",
+        { name },
+        new Date().toISOString(),
+      );
+      expect(database.serviceAccounts.get("sa_user_named_remote")?.name).toBe(name);
+      expect(database.remoteMcp.principal("user_test")).toEqual(principal);
     },
   );
 

@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { newId, nowIso } from "@latex-renderer/shared";
+import type { ServiceAccountsRepository } from "./service-accounts.js";
+import { withWriteTransaction } from "../write-transaction.js";
 
 export interface WebPrincipalRow {
   user_id: string;
@@ -9,7 +11,10 @@ export interface WebPrincipalRow {
 }
 
 export class WebPrincipalsRepository {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly accounts: ServiceAccountsRepository,
+  ) {}
 
   get(userId: string): WebPrincipalRow | undefined {
     return this.db
@@ -18,8 +23,13 @@ export class WebPrincipalsRepository {
   }
 
   ensure(userId: string): WebPrincipalRow {
-    const existing = this.get(userId);
-    if (existing !== undefined) return existing;
+    return withWriteTransaction(
+      this.db,
+      () => this.get(userId) ?? this.create(userId),
+    );
+  }
+
+  private create(userId: string): WebPrincipalRow {
     const timestamp = nowIso(),
       principal: WebPrincipalRow = {
         user_id: userId,
@@ -27,13 +37,17 @@ export class WebPrincipalsRepository {
         api_key_id: newId("key"),
         created_at: timestamp,
       };
-    this.db
-      .prepare(
-        `INSERT INTO service_accounts
-        (id,owner_user_id,name,client_type,status,security_version,created_at,updated_at)
-        VALUES (?,?,?,'generic','active',1,?,?)`,
-      )
-      .run(principal.service_account_id, userId, "Web", timestamp, timestamp);
+    this.accounts.insert({
+      id: principal.service_account_id,
+      ownerUserId: userId,
+      name: this.accounts.principalName(
+        userId,
+        "Web",
+        principal.service_account_id,
+      ),
+      clientType: "generic",
+      timestamp,
+    });
     this.db
       .prepare(
         `INSERT INTO api_keys
@@ -66,15 +80,14 @@ export class WebPrincipalsRepository {
   }
 
   ensureAll(): number {
-    const users = this.db
-      .prepare("SELECT id FROM users ORDER BY created_at")
-      .all() as Array<{ id: string }>;
-    let created = 0;
-    for (const user of users) {
-      if (this.get(user.id) !== undefined) continue;
-      this.ensure(user.id);
-      created += 1;
-    }
-    return created;
+    return withWriteTransaction(this.db, () => {
+      const users = this.db
+        .prepare(
+          "SELECT id FROM users WHERE NOT EXISTS (SELECT 1 FROM web_principals WHERE user_id=users.id) ORDER BY created_at",
+        )
+        .all() as Array<{ id: string }>;
+      for (const user of users) this.create(user.id);
+      return users.length;
+    });
   }
 }
