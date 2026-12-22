@@ -315,7 +315,7 @@ it.each([false, true])("initializes direct bootstrap policy under the deployment
   const f = await fixture();
   await writeFile(f.envPath, `RENDERER_IMAGE=${image("0")}\n`);
   if (failed) await writeFile(f.statePath, JSON.stringify({
-    current: null, previous: null, lastOperationId: `imgop_${Date.now()}_failed`,
+    desired: { languages }, current: null, previous: null, lastOperationId: `imgop_${Date.now()}_failed`,
     lastApplyError: "Earlier initial reconciliation failed",
   }));
   await f.publish(false, true);
@@ -336,7 +336,7 @@ it.each([false, true])("initializes direct bootstrap policy under the deployment
     expect(installed.status, installed.stderr).toBe(0);
     expect(await f.state()).toMatchObject({
       desired: { normalAutoUpdateMode: "weekly", securityAutoUpdateEnabled: true },
-      current: { runtimeImageId: built, securityUpdate: { fixedDigest: digest } },
+      current: { runtimeImageId: built, languages: failed ? languages : [], securityUpdate: { fixedDigest: digest } },
       securityCatalog: { confirmedUntil: expect.any(Number) as number },
     });
   } finally {
