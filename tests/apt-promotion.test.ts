@@ -1,5 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { authorize, locked } from "../deploy/apt/stable.mjs";
+import { join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
 import {
   evidenceFrom,
   legacyAdmission,
@@ -16,9 +18,14 @@ const fingerprint = "C".repeat(40);
 const id = "41";
 const attempt = "2";
 
+const pause = async () => {};
+const preflight = () =>
+  authorize(() => "X-OAuth-Scopes: repo, workflow\r\n\r\ntrue\n");
+
 function fixture() {
   const target = {
     tag_name: tag,
+    body: "notes",
     id: 21,
     immutable: true,
     draft: false,
@@ -33,7 +40,14 @@ function fixture() {
     ],
   };
   const previous = { ...target, tag_name: "v1.7.8", id: 20 };
-  const state = { latest: previous, loseReply: false };
+  const state = {
+    latest: previous,
+    loseReply: false,
+    stale: false,
+    refused: false,
+    loseRestoreReply: false,
+    concurrent: 0,
+  };
   const live = {
     fingerprint,
     inReleaseSha256: "a".repeat(64),
@@ -59,17 +73,31 @@ function fixture() {
   };
   const writes: string[] = [];
   const request = vi.fn((path: string, ...args: string[]) => {
-    if (path === "releases/latest") return state.latest;
+    if (path === "releases/latest") {
+      if (writes.length && state.stale) {
+        state.stale = false;
+        return previous;
+      }
+      if (writes.length && writes.length === state.concurrent)
+        return { ...target, id: 22, tag_name: "v99.0.0" };
+      return state.latest;
+    }
     if (path === "releases/tags/" + tag) return target;
     if (path === "git/ref/tags/" + tag)
+      return { object: { type: "tag", sha: "f".repeat(40) } };
+    if (path === "git/tags/" + "f".repeat(40))
       return { object: { type: "commit", sha: commit } };
     if (path === "releases")
       return { ...target, draft: true, immutable: false };
     if (args.includes("PATCH")) {
       writes.push([path, ...args].join(" "));
       if (args.includes("make_latest=true")) {
+        if (state.refused && path === "releases/20") throw new Error("403");
         state.latest = path === "releases/21" ? target : previous;
-        if (state.loseReply) {
+        if (
+          state.loseReply ||
+          (state.loseRestoreReply && path === "releases/20")
+        ) {
           state.loseReply = false;
           throw new Error("Interrupted");
         }
@@ -91,10 +119,10 @@ function fixture() {
     writes,
     evidence,
     request,
-    promote: () =>
+    promote: (auth = preflight) =>
       promote(
         { tag, fingerprint, id, attempt, evidence },
-        { request, check, admit },
+        { request, check, admit, preflight: auth, pause },
       ),
   };
 }
@@ -105,14 +133,14 @@ it("publishes only a verified draft with Latest disabled", async () => {
     publish(tag, f.request, () => Promise.resolve(false)),
   ).rejects.toThrow("draft");
   expect(f.writes).toEqual([]);
-  await publish(tag, f.request, () => Promise.resolve(true));
+  await publish(tag, f.request, () => Promise.resolve(true), preflight, pause);
   expect(f.writes).toEqual([
     "releases/21 -X PATCH -F draft=false -F prerelease=false -f make_latest=false",
   ]);
   expect(f.state.latest).toBe(f.previous);
   expect(
     f.request.mock.calls.filter(([p]) => p === "releases/latest"),
-  ).toHaveLength(4);
+  ).toHaveLength(6);
 });
 
 it("restores the previous Latest if draft publication changes it", async () => {
@@ -122,7 +150,7 @@ it("restores the previous Latest if draft publication changes it", async () => {
     return f.request(path, ...args);
   };
   await expect(
-    publish(tag, request, () => Promise.resolve(true)),
+    publish(tag, request, () => Promise.resolve(true), preflight, pause),
   ).rejects.toThrow("Latest");
   expect(f.state.latest).toBe(f.previous);
   expect(f.writes.at(-1)).toContain("releases/20 -X PATCH -f make_latest=true");
@@ -132,7 +160,7 @@ it("verifies both sides of promotion and rechecks an already promoted tag withou
   const f = fixture();
   await expect(f.promote()).resolves.toBe("Promoted");
   expect(f.admit).toHaveBeenCalledTimes(2);
-  await expect(f.promote()).resolves.toBe("Already Latest");
+  await expect(f.promote()).resolves.toBe("Already promoted");
   expect(f.writes).toEqual(["releases/21 -X PATCH -f make_latest=true"]);
   expect(f.check).toHaveBeenCalledTimes(2);
   expect(f.evidence).toHaveBeenCalledTimes(2);
@@ -165,10 +193,47 @@ it.each([
   expect(f.writes).toEqual([]);
 });
 
-it("requires the exact hosted APT signer and main source", async () => {
-  const f = fixture();
-  const verify = vi.fn((args: string[]) => {
+function proof(
+  change = {},
+  invocation = `https://github.com/n624-dev/apt/actions/runs/${id}/attempts/${attempt}`,
+  reject = false,
+): unknown {
+  const { document } = fixture();
+  const project = { full_name: "n624-dev/apt" };
+  return evidenceFrom(id, attempt, (args: string[]) => {
+    if (args[0] === "api") {
+      expect(args.at(-1)).toBe("repos/n624-dev/apt/actions/runs/41/attempts/2");
+      return JSON.stringify({
+        repository: project,
+        head_repository: project,
+        id: 41,
+        run_attempt: 2,
+        head_branch: "main",
+        head_sha: commit,
+        path: document.run.workflow,
+        event: "workflow_dispatch",
+        conclusion: "success",
+        ...change,
+      });
+    }
+    if (args[0] === "run") {
+      expect(args.slice(1, -1)).toEqual([
+        "download",
+        id,
+        "--repo",
+        "github.com/n624-dev/apt",
+        "--name",
+        "apt-evidence-41-2",
+        "--dir",
+      ]);
+      const dir = args.at(-1);
+      if (!dir) throw new Error("Expected download directory");
+      writeFileSync(join(dir, "apt-evidence.json"), JSON.stringify(document));
+      return "";
+    }
     expect(args.slice(3)).toEqual([
+      "--hostname",
+      "github.com",
       "--repo",
       "n624-dev/apt",
       "--signer-workflow",
@@ -180,15 +245,47 @@ it("requires the exact hosted APT signer and main source", async () => {
       "--predicate-type",
       "https://slsa.dev/provenance/v1",
       "--deny-self-hosted-runners",
+      "--format",
+      "json",
     ]);
-    throw new Error("Foreign signer");
+    if (reject) throw new Error("Foreign signer");
+    // Verified runDetails from gh attestation verify --format json on the v1.7.8 server archive.
+    return readFileSync(
+      "tests/fixtures/gh-v1.7.8-provenance.json",
+      "utf8",
+    ).replace(
+      "https://github.com/n624-dev/latex-renderer/actions/runs/49690557653/attempts/1",
+      invocation,
+    );
   });
+}
+
+it("requires a successful matching hosted APT invocation", async () => {
+  expect(proof()).toEqual(fixture().document);
+  for (const suffix of ["42/attempts/2", "41/attempts/1"])
+    expect(() =>
+      proof({}, "https://github.com/n624-dev/apt/actions/runs/" + suffix),
+    ).toThrow("invocation");
+  const f = fixture();
   f.evidence.mockImplementation(
-    () => evidenceFrom("/fixture", commit, verify) as typeof f.document,
+    () => proof({}, undefined, true) as typeof f.document,
   );
   await expect(f.promote()).rejects.toThrow("Foreign signer");
-  expect(verify).toHaveBeenCalledOnce();
   expect(f.writes).toEqual([]);
+});
+
+it.each([
+  { repository: {} },
+  { head_repository: {} },
+  { id: 40 },
+  { run_attempt: 3 },
+  { path: "other" },
+  { event: "push" },
+  { head_branch: "dev" },
+  { head_sha: "" },
+  { conclusion: "failure" },
+])("checks APT run metadata %j", (change) => {
+  expect(() => proof(change)).toThrow("workflow run");
 });
 
 it("requires a current signed repository, both downloads and a newer version", async () => {
@@ -246,8 +343,8 @@ it("retries a pending Pages deployment and stops on persistent unavailability", 
     throw new Error("Unavailable");
   });
   await expect(observe({}, check, wait)).rejects.toThrow("Unavailable");
-  expect(check).toHaveBeenCalledTimes(4);
-  expect(wait).toHaveBeenCalledTimes(3);
+  expect(check).toHaveBeenCalledTimes(23);
+  expect(wait).toHaveBeenCalledTimes(22);
   const live = fixture().document;
   const ready = vi.fn(() => live).mockImplementationOnce(check);
   await expect(observe({}, ready, wait)).resolves.toBe(live);
@@ -260,22 +357,113 @@ it("retains the preceding pair on retry and requires explicit recovery for an ol
   expect(preceding(["1.10.0", "1.9.0", "1.8.0"], "1.9.0", true)).toBe("1.8.0");
 });
 
-it("runs promotion only from main with a successful, explicit APT attempt", () => {
-  const workflow = readFileSync(".github/workflows/promote-stable.yml", "utf8");
-  for (const required of [
-    "workflow_dispatch:",
-    "github.ref == 'refs/heads/main'",
-    "group: stable-latest",
-    "cancel-in-progress: false",
-    "fetch-depth: 0",
-    "persist-credentials: false",
-    '.conclusion == "success"',
-    "apt-evidence-$APT_RUN-$APT_ATTEMPT",
-    "node deploy/apt/promote-stable.mjs",
-    "vars.APT_SIGNING_FINGERPRINT",
-  ])
-    expect(workflow).toContain(required);
-  expect(workflow).not.toMatch(/uses: [^@]+@(?![a-f0-9]{40}\b)/);
+it.each(["draft", "asset", "notes"])(
+  "rechecks a changed %s before publication",
+  async (change) => {
+    const f = fixture();
+    await expect(
+      publish(
+        tag,
+        f.request,
+        () => {
+          if (change === "draft") f.target.id++;
+          if (change === "asset")
+            f.target.assets = f.target.assets.map((asset) => ({
+              ...asset,
+              id: 2,
+            }));
+          if (change === "notes") f.target.body = "edited";
+          return Promise.resolve(true);
+        },
+        preflight,
+        pause,
+      ),
+    ).rejects.toThrow("identity changed");
+    expect(f.writes).toEqual([]);
+  },
+);
+
+it("requires write access and workflow scope before either write", async () => {
+  const f = fixture();
+  const denied = () => authorize(() => "X-OAuth-Scopes: repo\n\ntrue");
+  await expect(f.promote(denied)).rejects.toThrow("workflow");
+  await expect(
+    publish(tag, f.request, () => Promise.resolve(true), denied, pause),
+  ).rejects.toThrow("workflow");
+  expect(f.writes).toEqual([]);
+});
+
+it("excludes overlapping release operations", async () => {
+  await locked(async () => {
+    await expect(locked(() => {})).rejects.toThrow();
+  });
+});
+
+it("waits through a stale read after promotion", async () => {
+  const f = fixture();
+  f.state.stale = true;
+  await expect(f.promote()).resolves.toBe("Promoted");
+  expect(f.writes).toHaveLength(1);
+});
+
+it("writes the previous designation even after a stale read on interruption", async () => {
+  const f = fixture();
+  f.state.stale = f.state.loseReply = true;
+  await expect(f.promote()).rejects.toMatchObject({ exitCode: 3 });
+  expect(f.state.latest).toBe(f.previous);
+  expect(f.writes).toHaveLength(2);
+});
+
+it("checks repeated observations after an interrupted restore", async () => {
+  const f = fixture();
+  f.state.loseReply = f.state.loseRestoreReply = true;
+  await expect(f.promote()).rejects.toMatchObject({ exitCode: 3 });
+  expect(f.request.mock.calls.slice(-3)).toEqual(
+    Array(3).fill(["releases/latest"]),
+  );
+});
+
+it.each(["denied", "before", "after"])(
+  "reports unresolved restoration when changed or refused (%s)",
+  async (when) => {
+    const f = fixture();
+    f.state.loseReply = true;
+    f.state.refused = when === "denied";
+    f.state.concurrent = when === "before" ? 1 : when === "after" ? 2 : 0;
+    const result = f.promote();
+    await expect(result).rejects.toMatchObject({ exitCode: 4 });
+    await expect(result).rejects.toThrow(
+      "releases/20 -X PATCH -f make_latest=true",
+    );
+    expect(f.writes).toHaveLength(when === "before" ? 1 : 2);
+  },
+);
+
+it("admits a correctly named historical archive under the v1.7.4 automatic policy", async () => {
+  const { target } = fixture();
+  const name = "latex-renderer-server-1.7.8.tar.gz";
+  await expect(
+    legacyAdmission(
+      {
+        ...target,
+        tag_name: "v1.7.8",
+        assets: [
+          {
+            ...target.assets[0],
+            name,
+            size: 12345,
+            browser_download_url:
+              "https://github.com/n624-dev/latex-renderer/releases/download/v1.7.8/" +
+              name,
+          },
+        ],
+      },
+      commit,
+    ),
+  ).rejects.toThrow("automatic policy");
+});
+
+it("keeps the deployed client tied to the guide version", () => {
   expect(
     readFileSync("deploy/scripts/prepare-public-release-client.sh", "utf8"),
   ).toContain('jq -er .version "$root/docs/self-hosting-release.json"');

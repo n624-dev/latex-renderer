@@ -1,5 +1,7 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { runInNewContext } from "node:vm";
@@ -8,6 +10,10 @@ import * as versions from "../scripts/release-version.mjs";
 import { observe } from "./consumer.mjs";
 import {
   api,
+  authorize,
+  command,
+  makeLatest,
+  observeLatest,
   byTag,
   gh,
   identity,
@@ -44,6 +50,7 @@ export async function legacyAdmission(release, commit) {
       "const checkRelease = fetchRelease; refreshPolicy()",
     {
       ...versions,
+      maxBundleBytes: 1024 ** 3,
       repository: "n624-dev/latex-renderer",
       githubJson: () => release,
       resolveTagCommit: () => commit,
@@ -64,32 +71,89 @@ export async function legacyAdmission(release, commit) {
     throw new Error("Check v1.7.4 update admission");
 }
 
-export function evidenceFrom(directory, source, verify = gh) {
-  if (!/^[0-9a-f]{40}$/.test(source))
-    throw new Error("Check APT workflow source");
-  const path = join(directory, "apt-evidence.json");
-  verify([
-    "attestation",
-    "verify",
-    path,
-    "--repo",
-    repository,
-    "--signer-workflow",
-    repository + "/" + workflow,
-    "--source-ref",
-    "refs/heads/main",
-    "--source-digest",
-    source,
-    "--predicate-type",
-    "https://slsa.dev/provenance/v1",
-    "--deny-self-hosted-runners",
-  ]);
-  return JSON.parse(readFileSync(path, "utf8"));
+export function evidenceFrom(id, attempt, run = gh) {
+  if (!/^[1-9]\d*$/.test(id) || !/^[1-9]\d*$/.test(attempt))
+    throw new Error("Expected APT run ID and attempt");
+  const info = JSON.parse(
+    run([
+      "api",
+      "--hostname",
+      "github.com",
+      `repos/${repository}/actions/runs/${id}/attempts/${attempt}`,
+    ]),
+  );
+  if (
+    info.repository?.full_name !== repository ||
+    info.head_repository?.full_name !== repository ||
+    info.id !== Number(id) ||
+    info.run_attempt !== Number(attempt) ||
+    info.path !== workflow ||
+    info.event !== "workflow_dispatch" ||
+    info.head_branch !== "main" ||
+    info.conclusion !== "success" ||
+    !/^[0-9a-f]{40}$/.test(info.head_sha)
+  )
+    throw new Error("Check APT workflow run and attempt");
+  const directory = mkdtempSync(join(tmpdir(), "apt-proof-"));
+  try {
+    run([
+      "run",
+      "download",
+      id,
+      "--repo",
+      "github.com/" + repository,
+      "--name",
+      `apt-evidence-${id}-${attempt}`,
+      "--dir",
+      directory,
+    ]);
+    const path = join(directory, "apt-evidence.json");
+    const verified = JSON.parse(
+      run([
+        "attestation",
+        "verify",
+        path,
+        "--hostname",
+        "github.com",
+        "--repo",
+        repository,
+        "--signer-workflow",
+        repository + "/" + workflow,
+        "--source-ref",
+        "refs/heads/main",
+        "--source-digest",
+        info.head_sha,
+        "--predicate-type",
+        "https://slsa.dev/provenance/v1",
+        "--deny-self-hosted-runners",
+        "--format",
+        "json",
+      ]),
+    );
+    const invocation = `https://github.com/${repository}/actions/runs/${id}/attempts/${attempt}`;
+    if (
+      !verified.some(
+        ({ verificationResult }) =>
+          verificationResult?.statement?.predicate?.runDetails?.metadata
+            ?.invocationId === invocation,
+      )
+    )
+      throw new Error("Check verified APT invocation");
+    return JSON.parse(readFileSync(path, "utf8"));
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
 }
 
 export async function promote(
-  { tag, fingerprint, id, attempt, evidence },
-  { request = api, check = observe, admit = legacyAdmission } = {},
+  { tag, fingerprint, id, attempt, evidence = evidenceFrom },
+  {
+    request = api,
+    check = observe,
+    admit = legacyAdmission,
+    preflight = authorize,
+    pause = (ms) => wait(ms),
+  } = {},
 ) {
   const version = stable(tag);
   const previous = latest(request);
@@ -99,7 +163,7 @@ export async function promote(
     !same(previous, details)
   )
     throw new Error("Latest must advance");
-  const document = evidence();
+  const document = evidence(id, attempt);
   const {
     publishedAt,
     verifiedAt,
@@ -143,6 +207,7 @@ export async function promote(
     throw new Error("Published APT repository differs from evidence");
   await admit(release, details.commit);
   requireIdentity(byTag(request, tag).details, details);
+  if (!same(previous, details)) preflight();
   const before = latest(request);
   if (!same(before, previous))
     throw new Error("Latest changed during verification");
@@ -152,41 +217,23 @@ export async function promote(
   };
   if (same(before, details)) {
     await verifyLatest(before);
-    return "Already Latest";
+    return "Already promoted";
   }
+  console.log("Previous Latest", previous.tag, previous.releaseId);
   try {
-    request(
-      "releases/" + details.releaseId,
-      "-X",
-      "PATCH",
-      "-f",
-      "make_latest=true",
-    );
-    await verifyLatest(latest(request));
+    makeLatest(request, details);
+    await verifyLatest(await observeLatest(request, details, previous, pause));
     return "Promoted";
   } catch (error) {
-    await restore(request, previous, details);
-    throw error;
+    await restore(request, previous, details, error, pause);
   }
 }
 
-if (isMainModule(import.meta.url)) {
-  const {
-    RELEASE_TAG: tag,
-    N624_APT_FINGERPRINT: fingerprint,
-    APT_RUN: id,
-    APT_ATTEMPT: attempt,
-    RUNNER_TEMP,
-    APT_SOURCE,
-  } = process.env;
-  console.log(
-    await promote({
-      tag,
-      fingerprint,
-      id,
-      attempt,
-      evidence: () => evidenceFrom(join(RUNNER_TEMP, "apt-proof"), APT_SOURCE),
-    }),
-    tag,
-  );
-}
+if (isMainModule(import.meta.url))
+  await command(async () => {
+    const [tag, id, attempt] = process.argv.slice(2);
+    const fingerprint = process.env.N624_APT_FINGERPRINT;
+    const result = await promote({ tag, id, attempt, fingerprint });
+    console.log(result, tag);
+    if (result === "Already promoted") process.exitCode = 2;
+  });

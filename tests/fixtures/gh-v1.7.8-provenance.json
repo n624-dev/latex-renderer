@@ -1,0 +1,19 @@
+[
+  {
+    "verificationResult": {
+      "statement": {
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "predicate": {
+          "runDetails": {
+            "builder": {
+              "id": "https://github.com/n624-dev/latex-renderer/.github/workflows/server-release.yml@refs/tags/v1.7.8"
+            },
+            "metadata": {
+              "invocationId": "https://github.com/n624-dev/latex-renderer/actions/runs/49690557653/attempts/1"
+            }
+          }
+        }
+      }
+    }
+  }
+]

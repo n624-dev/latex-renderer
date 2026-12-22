@@ -72,13 +72,14 @@ export function preceding(versions, target, recovery) {
 }
 
 // Use a new keyring, APT state and download directory for each observation.
-/** @param {{ fingerprint: string, version: string, retain?: string, recovery?: boolean, expectedHash?: string, url?: string }} options */
+/** @param {{ fingerprint: string, version: string, retain?: string, recovery?: boolean, expectedHash?: string, previousVersion?: string, url?: string }} options */
 export function consume({
   fingerprint,
   version,
   retain,
   recovery = false,
   expectedHash,
+  previousVersion,
   url = origin,
 }) {
   validStableVersion(version);
@@ -153,10 +154,17 @@ export function consume({
       versions.some((v) => !indexes[1].has(v))
     )
       throw new Error("Require complete APT package pairs");
+    if (retain && (!expectedHash || versions[0] !== previousVersion))
+      throw new Error("Require the last deployed APT version and digest");
     if (!retain && versions[0] !== version)
       throw new Error("The target must be the current APT version");
-    const target = retain ? preceding(versions, version, recovery) : version;
-    if (!target) return;
+    const targets = retain
+      ? [
+          preceding(versions, version, recovery),
+          versions.includes(version) && version,
+        ].filter(Boolean)
+      : [version];
+    if (!targets.length) return;
     mkdirSync(join(root, "lists/partial"), { recursive: true });
     writeFileSync(
       join(root, "apt.list"),
@@ -197,25 +205,27 @@ export function consume({
         "The published APT repository changed during verification",
       );
     const packages = {};
-    for (const [i, arch] of arches.entries()) {
-      apt("download", `n624-latex:${arch}=${target}`);
-      const name = deb(target, arch);
-      const sha256 = digest(readFileSync(join(root, name)));
-      if (
-        sha256 !== indexes[i].get(target) ||
-        run("dpkg-deb", [
-          "--show",
-          "--showformat=${Package} ${Version} ${Architecture}",
-          name,
-        ]).toString() !== `n624-latex ${target} ${arch}`
-      )
-        throw new Error(`Check the downloaded ${arch} package`);
-      packages[arch] = { version: target, sha256 };
-    }
-    if (retain) {
-      for (const arch of arches) {
+    for (const target of targets) {
+      for (const [i, arch] of arches.entries()) {
+        apt("download", `n624-latex:${arch}=${target}`);
         const name = deb(target, arch);
-        copyFileSync(join(root, name), join(retain, name));
+        const sha256 = digest(readFileSync(join(root, name)));
+        if (
+          sha256 !== indexes[i].get(target) ||
+          run("dpkg-deb", [
+            "--show",
+            "--showformat=${Package} ${Version} ${Architecture}",
+            name,
+          ]).toString() !== `n624-latex ${target} ${arch}`
+        )
+          throw new Error(`Check the downloaded ${arch} package`);
+        packages[arch] = { version: target, sha256 };
+      }
+      if (retain) {
+        for (const arch of arches) {
+          const name = deb(target, arch);
+          copyFileSync(join(root, name), join(retain, name));
+        }
       }
     }
     return { fingerprint, inReleaseSha256, packages };
@@ -233,9 +243,9 @@ export async function observe(
     try {
       return check(options);
     } catch (error) {
-      if (attempt >= 4) throw error;
+      if (attempt >= 23) throw error;
       console.log("Retrying APT verification", error.message);
-      await wait(15000);
+      await wait(30000);
     }
   }
 }
@@ -259,6 +269,8 @@ if (isMainModule(import.meta.url)) {
       fingerprint,
       version,
       retain: process.argv[3],
+      previousVersion: process.env.PREVIOUS_VERSION,
+      expectedHash: process.env.PREVIOUS_HASH,
       recovery: RECOVERY === "true",
     });
   } else if (process.argv[2] === "verify") {

@@ -293,7 +293,7 @@ stored as `STANDALONE_TRUST_LOOPBACK_PROXY` in
 assignment on its own line and restart `latex-renderer-api.service`.
 
 When the configured HTTPS origin still uses the shim, the Admin Web dashboard
-and System screen, `n624-latex admin system status`, and Admin API
+and System screen, `/usr/bin/n624-latex admin system status`, and Admin API
 `GET /admin/api/v1/system/status` report **reverse proxy configuration is outdated**.
 The check sends each moved operation with a reserved, non-authenticating
 authorization value. The Renderer shim and current Nginx configurations give
@@ -303,7 +303,7 @@ target for every operation. A TLS error, timeout, or other inconclusive response
 is reported as unknown.
 
 - For setup-managed ingress, including Akebi LAN HTTPS, run
-  `sudo n624-latex server setup --web --ingress` and apply the reviewed settings.
+  `sudo /usr/bin/n624-latex server setup --web --ingress` and apply the reviewed settings.
 - For an operator-owned proxy, merge the matching
   [reverse proxy rules](deploy/reverse-proxy/) for `/api/v1/environment`,
   `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, and
@@ -806,7 +806,12 @@ Use this release order:
    backup. Record the effective legacy `ARTIFACT_RETENTION_HOURS` value,
    renderer image selection, and backup timer schedule. Keep `reject-new-jobs`
    disabled for the production render smoke. The Update Manager quiesces writers
-   before taking its full recovery point. Apply the exact RC explicitly. A
+   before taking its full recovery point. For the first managed RC on v1.7.4,
+   install the matching guarded RC package after the native `verify_only`
+   checks. Run `sudo /usr/bin/n624-latex server update-preflight`, then
+   `sudo /usr/bin/n624-latex server updater-bootstrap upgrade X.Y.Z-rc.N`.
+   Confirm the new Updater is active and leave automatic apply off.
+   Apply the exact RC explicitly. A
    legacy v1.2.x host uses the one-time
    transition command, while a split-manager host uses
    `latex-render-admin update apply X.Y.Z-rc.N --reason "Validate release candidate" --yes`.
@@ -840,7 +845,17 @@ Use this release order:
    run `pnpm verify:release-draft vX.Y.Z`. Require `PASS` for the assets, the
    rollout notes and the immutable-release setting. The server bundle records
    `validatedCandidateTag` in `.latex-renderer-release.json`.
-7. With the same maintainer credentials, run
+7. Use one trusted Debian host and account with a full reviewed checkout
+   (including the v1.7.4 commit), Node.js, Git, flock, curl, GnuPG, APT,
+   dpkg and a current authenticated GitHub CLI. Export
+   `N624_APT_FINGERPRINT` with the independently confirmed primary fingerprint.
+   Reserve release operations through promotion. Change Latest only through
+   these commands on this host. They share `/tmp/n624-latex-stable.lock`.
+   GitHub offers no atomic conditional update or authorization dry run.
+   The commands check repository write access and both `repo` and `workflow`
+   scopes for publication and restoration. A policy change, expired login
+   or API outage can still prevent either write.
+   Run
    `node deploy/apt/publish-stable.mjs vX.Y.Z`. It repeats draft verification,
    publishes with `make_latest=false` and checks that `/releases/latest` still
    identifies the previous Stable. Record both release IDs, both tags, the
@@ -851,29 +866,36 @@ Use this release order:
    switches off. Confirm both native installations and the signed Pages
    downloads. Save the successful run ID, attempt and attested
    `apt-evidence.json`. On failure keep the previous Latest, check the signing
-   environment, both indexes and Pages deployment, then retry verification
-   or republish the pair. Use `verify_only` for RC installation checks only.
-9. Run **promote-stable** on main with `tag`, `apt_run` and `apt_attempt`.
-   It verifies provenance and the live repository, sets Latest and checks
-   Latest and v1.7.4 automatic update admission again. Rerunning for the current
-   Latest repeats verification without a write. If the gate fails, confirm
-   the previous Latest. The job attempts restoration after a failed change.
-   After cancellation or API failure, check the designation manually and
-   restore the recorded previous Stable if necessary. Retry with the matching
-   successful APT run. Refresh expired or superseded evidence by publishing
-   APT again. Keep other publication and recovery operations paused throughout.
+   environment, indexes and Pages. After a failed deployment, start a fresh
+   publication or rerun all jobs including signing. If only evidence failed,
+   rerun verification after propagation. Use the successful attempt number.
+   Use `verify_only` for RC installation checks only.
+9. From reviewed main on the same host run
+   `node deploy/apt/promote-stable.mjs vX.Y.Z RUN_ID ATTEMPT`.
+   It downloads the evidence, checks the successful main workflow attempt,
+   provenance, live repository and legacy controller, then sets Latest and
+   confirms it with three consecutive reads and another admission check.
+   Exit 0 means promoted, 2 means already promoted and verified, 1 means
+   verification or setup failed, 3 means the previous Latest was restored
+   and 4 means unresolved. On failure check Latest and the published tag.
+   For an interrupted or unresolved write, stop all release operations,
+   check for another maintainer's change and reconcile with the recorded IDs.
+   Only for manual recovery, if still appropriate, use the printed
+   `gh api --hostname github.com repos/n624-dev/latex-renderer/releases/PREVIOUS_ID -X PATCH -f make_latest=true`
+   and confirm the previous ID three times via `gh api repos/n624-dev/latex-renderer/releases/latest`.
+   Retry with matching evidence. Republish APT for expired or superseded evidence.
 10. The release event tests Homebrew and WinGet against the explicit tag.
     Merge the updated setup pins into main after promotion. Then publish
     the tap and catalog changes and deploy the public
     guides with the matching Latest client. If an issue appears later, restore
     the prior Latest separately from package and [application recovery](docs/update-recovery.md).
     To restore an older APT pair, run **publish-apt** for that tag with
-    `recovery` enabled. For pinned installs the preceding version is available
-    as `n624-latex=X.Y.Z`. Keep the installed host policy and guarded Updater.
+    `recovery` enabled. The initial APT predecessor is 1.7.2 from run
+    46023193957. The previous GitHub Latest is v1.7.8.
+    `sudo apt install n624-latex=X.Y.Z` selects a version for one install.
+    Persistent pinning needs a separate APT policy. Keep the installed host
+    policy and guarded Updater.
 
-Configure the protected `stable-promotion` environment for main, with
-`APT_ACTIONS_READ` scoped to Actions read on `n624-dev/apt`. Set
-`APT_SIGNING_FINGERPRINT` to the independently confirmed primary fingerprint.
 See the [APT operator guide](deploy/apt/README.md) for package checks.
 Complete the installed transition gate and coordinated guide rollout before
 using this sequence for a public release.

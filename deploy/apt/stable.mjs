@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { constants, openSync, closeSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout as wait } from "node:timers/promises";
 import {
@@ -42,7 +43,10 @@ export function releaseNumber(release) {
 }
 
 export function latest(request) {
-  const release = request("releases/latest");
+  return checkedLatest(request("releases/latest"));
+}
+
+function checkedLatest(release) {
   stable(release.tag_name);
   if (
     release.draft !== false ||
@@ -96,29 +100,120 @@ export function requireIdentity(actual, wanted) {
     throw new Error("Stable release identity changed");
 }
 
-// Reconcile an interrupted write only while the target is still Latest.
-export async function restore(request, previous, target) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const current = latest(request);
-      if (same(current, previous)) return;
-      if (!same(current, target))
-        throw new Error("Latest changed independently");
-      request(
-        "releases/" + previous.releaseId,
-        "-X",
-        "PATCH",
-        "-f",
-        "make_latest=true",
-      );
-      if (same(latest(request), previous)) return;
-      throw new Error("Check the previous Latest");
-    } catch (error) {
-      if (attempt === 2)
-        throw new Error("Verify Latest manually: " + previous.tag, {
-          cause: error,
-        });
-      await wait(2000);
+export function authorize(run = gh) {
+  const response = run([
+    "api",
+    "--hostname",
+    "github.com",
+    "--include",
+    "repos/n624-dev/latex-renderer",
+    "--jq",
+    ".permissions.push",
+  ]);
+  const scopes = /^x-oauth-scopes: (.*)$/im.exec(response)?.[1].split(/, */);
+  if (
+    !scopes?.includes("repo") ||
+    !scopes.includes("workflow") ||
+    !response.trimEnd().endsWith("\ntrue")
+  )
+    throw new Error(
+      "Require gh login with repo and workflow scopes and repository write access",
+    );
+}
+
+export async function locked(operation) {
+  const fd = openSync(
+    "/tmp/n624-latex-stable.lock",
+    constants.O_CREAT |
+      constants.O_RDWR |
+      constants.O_NOFOLLOW |
+      constants.O_NONBLOCK,
+    0o600,
+  );
+  try {
+    // flock holds the shared open file description until the parent closes it.
+    execFileSync("flock", ["-n", "3"], {
+      stdio: ["ignore", "ignore", "inherit", fd],
+    });
+    return await operation();
+  } finally {
+    closeSync(fd);
+  }
+}
+
+class IndependentChange extends Error {}
+
+function readDuringChange(request, wanted, other) {
+  let release;
+  try {
+    release = request("releases/latest");
+  } catch {
+    return;
+  }
+  if (release?.id !== wanted.releaseId && release?.id !== other.releaseId)
+    throw new IndependentChange(
+      "Latest changed independently to " + release?.tag_name,
+    );
+  return checkedLatest(release);
+}
+
+export async function observeLatest(request, wanted, other, pause = wait) {
+  let consecutive = 0;
+  for (let i = 0; i < 8; i++) {
+    if (i) await pause(2000);
+    const current = readDuringChange(request, wanted, other);
+    consecutive = current && same(current, wanted) ? consecutive + 1 : 0;
+    if (consecutive === 3) return current;
+  }
+  throw new Error("Could not confirm Latest " + wanted.tag);
+}
+
+export function makeLatest(request, release) {
+  request(
+    "releases/" + release.releaseId,
+    "-X",
+    "PATCH",
+    "-f",
+    "make_latest=true",
+  );
+}
+
+export async function restore(request, previous, target, cause, pause = wait) {
+  try {
+    if (cause instanceof IndependentChange) throw cause;
+    // Even a read of the old designation may predate an interrupted PATCH.
+    for (let i = 0; i < 3; i++) {
+      if (i) await pause(2000);
+      readDuringChange(request, previous, target);
     }
+    try {
+      makeLatest(request, previous);
+    } catch (error) {
+      console.error("Restore write unconfirmed", error.message);
+    }
+    await observeLatest(request, previous, target, pause);
+  } catch (error) {
+    throw Object.assign(
+      new Error(
+        `Unresolved Latest (${error.message}). Stop and check for independent changes. ` +
+          `Only if restoring ${previous.tag} is still appropriate, run ` +
+          `gh api --hostname github.com repos/n624-dev/latex-renderer/releases/${previous.releaseId} -X PATCH -f make_latest=true`,
+        { cause },
+      ),
+      { exitCode: 4 },
+    );
+  }
+  throw Object.assign(
+    new Error("Restored previous Latest " + previous.tag, { cause }),
+    { exitCode: 3 },
+  );
+}
+
+export async function command(operation) {
+  try {
+    await locked(operation);
+  } catch (error) {
+    console.error(error);
+    process.exitCode = error.exitCode ?? 1;
   }
 }
