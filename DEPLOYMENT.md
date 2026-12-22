@@ -643,6 +643,33 @@ consumers.
 Credentials, `/etc/latex-renderer`, Image Manager state, databases, and
 host-specific Worker/Tunnel configuration remain outside Git.
 
+### Checking a direct deployment
+
+If the launcher exits or another attempt reports a busy lock (exit 75), run
+this from the trusted release tree on the host:
+
+```sh
+sudo /usr/local/bin/node deploy/scripts/direct-mutation-lock.mjs --status
+```
+
+The driver keeps the lock and can finish after its launcher exits. The latest
+direct run replaces `/run/latex-renderer-direct-deployment.json` (root, 0600).
+It contains the release ID, UTC start, PID, process start ticks, phase and
+exit code. Reboot clears it. If the driver cannot publish the initial record,
+it removes the previous record and continues deployment. Status can be
+**unavailable** until a later phase is recorded.
+
+- **running** means the PID and start ticks match a live driver. Wait and
+  check again, including during recovery. Leave the lock and driver alone.
+- **finished** with exit code 0 means deployment succeeded. For a nonzero
+  code, check the active release, service health and journal before retrying.
+- **unfinished** means no live driver matches. The last phase may predate a
+  service change. Inspect the current release and systemd units, restore
+  affected services and verify health before retrying.
+- **unavailable** means there is no readable record. Check host processes
+  and the Update Manager. Other operations can hold the same lock. Always
+  wait for the lock to clear before retrying.
+
 ### Updating the application
 
 System installations use a non-root Update Manager controller over a
