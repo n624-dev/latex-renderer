@@ -46,6 +46,37 @@ const show = (unit, key) => output("/usr/bin/systemctl", "show", "-p", key, "--v
 const active = (unit) => show(unit, "ActiveState") === "active";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+// The product reads public GitHub data without credentials. Hosted runners
+// share that hourly allowance, so wait for it instead of failing a cell.
+export async function awaitPublicQuota({
+  request = () => globalThis.fetch("https://api.github.com/rate_limit", {
+    signal: globalThis.AbortSignal.timeout(30_000),
+  }),
+  wait = (ms) => delay(ms), now = Date.now, limitMs = 20 * 60_000,
+} = {}) {
+  const deadline = now() + limitMs;
+  while (now() < deadline) {
+    const reply = await request().then((response) => response.json()).catch(() => null);
+    const core = reply?.resources?.core;
+    if (core?.remaining >= 15) return true;
+    console.log(JSON.stringify({ event: "ci.public_quota.waiting", remaining: core?.remaining ?? null }));
+    const reset = core ? core.reset * 1000 + 5_000 - now() : 60_000;
+    await wait(Math.min(Math.max(reset, 15_000), 120_000));
+  }
+  return false;
+}
+
+export function verifyAdvisoryRefresh(before, after, started) {
+  if (after.securityCatalog) {
+    assert.match(after.securityCatalog.commit, /^[0-9a-f]{40}$/);
+    assert.equal(after.securityCheck.checkpointDigest, after.securityCatalog.digest);
+  } else {
+    // Until the first catalog is published, a refresh records its absence.
+    assert(after.advisoryPublicationAbsentAt >= started);
+  }
+  assert.notEqual(after.securityCheck?.checkedAt, before.securityCheck?.checkedAt);
+}
+
 function units() {
   return [manager, listener, timer].map((unit) => ({
     unit, active: active(unit), enabled: show(unit, "UnitFileState"),
@@ -269,12 +300,11 @@ async function verifyLegacyServices(run) {
       body: JSON.stringify({ securityAutoUpdateEnabled: true }),
     });
     assert.equal(response.status, 200);
-    const before = (await json(path)).securityCheck?.checkedAt;
+    await awaitPublicQuota();
+    const before = await json(path);
+    const started = Date.now();
     run("/usr/bin/systemctl", ["start", "latex-renderer-image-refresh.service"]);
-    const { securityCatalog, securityCheck } = await json(path);
-    assert.match(securityCatalog.commit, /^[0-9a-f]{40}$/);
-    assert.equal(securityCheck.checkpointDigest, securityCatalog.digest);
-    assert.notEqual(securityCheck.checkedAt, before);
+    verifyAdvisoryRefresh(before, await json(path), started);
   } finally {
     await rename(saved, local);
   }
