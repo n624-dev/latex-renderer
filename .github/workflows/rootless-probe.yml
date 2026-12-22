@@ -1,0 +1,53 @@
+name: rootless-probe
+on:
+  push:
+    branches: [rehearsal/v1.8.0-transition]
+    paths: [.github/workflows/rootless-probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        userns: ["keep", "0"]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        image: ["debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0", "ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Probe rootless Docker inside the systemd container
+        env:
+          BASE_IMAGE: ${{ matrix.image }}
+          USERNS: ${{ matrix.userns }}
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces || true
+          lsmod | grep -E "^(tun|ip_tables|nf_tables|overlay|br_netfilter|nf_nat)" || true
+          if [ "$USERNS" = 0 ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+          docker build --build-arg TRANSITION=yes --build-arg "BASE_IMAGE=$BASE_IMAGE" --tag probe deploy/ci/test-hosts >/dev/null
+          docker run -d --name probe --network bridge --privileged --cgroupns private --tmpfs /run:rw,nosuid,nodev,mode=0755 \
+            --mount type=volume,src=p-opt,dst=/opt --mount type=volume,src=p-etc,dst=/etc --mount type=volume,src=p-var,dst=/var probe >/dev/null
+          sleep 5
+          cat > probe.sh <<'IN'
+          set -u
+          . /etc/os-release
+          install -d /etc/apt/keyrings; curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list
+          apt-get update -qq
+          apt-get install -qq -y --no-install-recommends uidmap slirp4netns docker-ce docker-ce-cli docker-buildx-plugin docker-ce-rootless-extras >/dev/null 2>&1; echo "apt rc=$?"
+          useradd --create-home --home-dir /var/lib/latex-render-worker --shell /usr/sbin/nologin latex-render-worker
+          grep latex-render-worker /etc/subuid /etc/subgid; ls -l /usr/bin/newuidmap /dev/net/tun /dev/fuse
+          uid=$(id -u latex-render-worker)
+          loginctl enable-linger latex-render-worker; systemctl start "user@$uid.service"; echo "user manager: $(systemctl is-active user@$uid.service)"
+          w(){ runuser -u latex-render-worker -- env HOME=/var/lib/latex-render-worker XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus "$@"; }
+          w unshare -Ur true; echo "unshare rc=$?"
+          w dockerd-rootless-setuptool.sh install --force 2>&1 | tail -5
+          sleep 8; echo "docker: $(w systemctl --user is-active docker.service)"
+          journalctl --no-pager -n 40 _UID=$uid | cut -c1-300
+          w env DOCKER_HOST=unix:///run/user/$uid/docker.sock docker info 2>&1 | grep -iE "storage|cgroup|rootless|warning|error"
+          w env DOCKER_HOST=unix:///run/user/$uid/docker.sock docker run --rm hello-world 2>&1 | head -4
+          IN
+          docker cp probe.sh probe:/probe.sh; docker exec probe bash /probe.sh
