@@ -47,7 +47,7 @@ n624-latex admin backup status
 ### 別のホストで検証する
 
 1. 作成した `.tar.age` アーカイブを検証用の Linux ホストにコピーします。GNU `tar`、`age`、`node:sqlite` を使える対応 Node.js（24 または 26）、復号鍵を準備します。長期保管時はアーカイブと復号鍵を別々に保管します。
-2. バックアップを作成したアプリの版に対応するサーバー配布物を、[手動でダウンロードして検証する手順](/docs/self-hosting/#v1-6-9をダウンロードして検証)で取得・展開します。先頭の `version=` にその版を指定します。展開先を `release_dir` に設定し、配布物のスクリプトを実行します。
+2. バックアップを作成したアプリの版に対応するサーバー配布物を、[手動でダウンロードして検証する手順](/docs/self-hosting/#v1-6-9をダウンロードして検証)で取得・展開します。`version=` にその版を指定し、`asset=` もその版のファイル名に合わせます。展開先を `release_dir` に設定し、配布物のスクリプトを実行します。
 
 ```bash
 release_dir=/path/to/verified-release
@@ -67,6 +67,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　旧版で状態を確認する
 >
+> 事前確認前 (v1.7.4–v1.7.8)
+>
 > `n624-latex server recovery status` がない環境では、`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status` を実行します。
 
 1. 表示された復旧点 ID（`POINT_ID`）、アプリと Updater の版、DB スキーマ、稼働中サービスを照合します。データ復旧が必要な場合は、先にアーカイブと現在の設定を別領域へ保全してください。
@@ -75,6 +77,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+事前確認が済んでいない旧環境でのみ、上の条件を満たしてから次を使います。 `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` は復旧レビューを終了し、条件に応じてサービスを再開します。データを戻す場合は、復旧点を保護した状態で次の手順へ進みます。
 

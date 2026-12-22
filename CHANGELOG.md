@@ -3,11 +3,11 @@
 ## Unreleased
 
 - Harden privileged setup, update, and recovery. Check host tool ownership and permissions and add a required preflight for upgrades from v1.7.4. Use verified Node.js and Corepack installations, keep tools in use during updates and recovery, and try the next supported GitHub CLI if the first is unavailable (#582).
-- On v1.7.4 through v1.7.8, install the matching `n624-latex` package from the signed APT repository. Installing it alone leaves the server unchanged. Run `sudo /usr/bin/n624-latex server update-preflight`, then `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Wait for the Updater to activate before applying the server release. Updates stay in **Check and notify only** until you choose to restore automatic apply. Rollback to v1.7.4 requires a supported, root-owned `/usr/local/bin/gh` regular executable.
-- Use `latex-renderer-server-X-managed.tar.gz` after v1.7.8. If your update page reports `Release vX has no latex-renderer-server-X.tar.gz asset`, your host needs the update preflight. Follow the [update guide](docs/public/en/updates.md#update-preflight). On v1.7.2 or earlier, apply v1.7.3 first and wait for its Updater. On v1.7.3, explicitly apply v1.7.4 and wait for its Updater before preflight.
+- For v1.7.4–v1.7.8, install the matching `n624-latex` package from the signed APT repository, run `sudo /usr/bin/n624-latex server update-preflight`, then `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Once the Updater is active, apply the same `VERSION` to the application. Returning to an earlier release requires the verified pre-upgrade database and complete storage with the matching application release.
+- Server archives after v1.7.8 use `latex-renderer-server-X-managed.tar.gz`. For older starting points, including the one-time v1.2.x migration and preparation before `bootstrap-v1`, follow the [update guide](https://latex-render.n624.jp/en/docs/updates/#update-preflight).
 - Verify installed upgrades and rollback on Debian and Ubuntu. Make amd64 and arm64 packages available from the signed APT repository before a maintainer marks the server release Latest (#582).
 - Resume interrupted host lock setup, check the lock again after acquisition and wait for earlier operations to finish before switching locks (#581, #590). Allow the transition from the old root Update Manager to be retried after host policy installation (#587).
-- Known limitation (#634). The internal Web account uses the name `Web`. Choose a different service account name for the same owner.
+- Prevent internal Web and Remote MCP accounts from reserving service account names such as `Web` (#634, #701).
 
 ## 1.7.8 - 2026-12-16
 

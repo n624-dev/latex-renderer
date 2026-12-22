@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Copia el archivo `.tar.age` en un host Linux de verificación. Prepara GNU `tar`, `age`, una versión compatible de Node.js (24 o 26) con `node:sqlite` y la clave de descifrado. Para conservarlo a largo plazo, almacena el archivo y la clave por separado.
-3. [Descarga, verifica y extrae la distribución del servidor](/es/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondiente a la versión que creó la copia. Indica esa versión en el primer `version=`, asigna a `release_dir` la carpeta extraída y ejecuta el script de la distribución.
+3. [Descarga, verifica y extrae la distribución del servidor](/es/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondiente a la versión que creó la copia. Ajusta `asset=` según `version=`. Indica esa versión en el primer `version=`, asigna a `release_dir` la carpeta extraída y ejecuta el script de la distribución.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Consultar el estado en versiones anteriores
 >
+> Antes de la comprobación previa (v1.7.4–v1.7.8)
+>
 > Si no existe `n624-latex server recovery status`, ejecuta `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
 
 1. Contrasta el ID del punto (`POINT_ID`), las versiones de la aplicación y del actualizador, el esquema de la base de datos y los servicios en ejecución. Si necesitas restaurar datos, conserva primero el archivo y la configuración actual en otro lugar.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Usa este comando solo en servidores antiguos pendientes de la comprobación previa y una vez cumplidas las condiciones anteriores. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` termina la revisión y reanuda los servicios si se cumplen las condiciones. Si vas a restaurar datos, conserva el punto protegido y continúa con el siguiente procedimiento.
 

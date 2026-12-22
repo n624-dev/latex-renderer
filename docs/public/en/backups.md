@@ -47,7 +47,7 @@ To leave free space for other workloads, open **Capacity and time limits** → *
 ### Verify on a separate host
 
 1. Copy the resulting `.tar.age` archive to a Linux verification host. Prepare GNU `tar`, `age`, a supported Node.js version (24 or 26) with `node:sqlite`, and the decryption key. For long-term storage, keep the archive and key separately.
-2. [Download, verify, and extract the server distribution](/en/docs/self-hosting/#v1-6-9をダウンロードして検証) for the application version that created the backup. Set the initial `version=` to that version. Set `release_dir` to the extracted directory and run the script from the distribution.
+2. [Download, verify, and extract the server distribution](/en/docs/self-hosting/#v1-6-9をダウンロードして検証) for the application version that created the backup. Set `version=` to that version and `asset=` to its archive name. Set `release_dir` to the extracted directory and run the script from the distribution.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -67,6 +67,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Check status on older versions
 >
+> Before preflight (v1.7.4–v1.7.8)
+>
 > If `n624-latex server recovery status` is unavailable, run `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
 
 1. Compare the recovery point ID (`POINT_ID`), application and updater versions, database schema, and running services. If data recovery is needed, first copy the archive and current configuration to separate storage.
@@ -75,6 +77,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Only on older hosts awaiting preflight, use this command once the conditions above are met. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` ends the recovery review and resumes services when conditions allow. If you need to restore data, keep the recovery point protected and follow the steps below.
 

@@ -41,7 +41,7 @@ APT 신규 설치는 `systemd`를 실행하는 단일 호스트에서 지원합�
 
 ## 서버 준비 {#準備するもの}
 
-관리 도구는 신뢰할 수 있는 패키지로 root만 쓸 수 있는 디렉터리에 설치하세요. [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) 구성 요소를 별도로 설치했다면 미리 등록하세요.
+관리 도구는 신뢰할 수 있는 패키지로 root만 쓸 수 있는 디렉터리에 설치하세요. [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) 구성 요소를 별도로 설치했다면 미리 등록하세요. 사전 점검 전에는 서명된 패키지의 도구로 등록을 확인하세요. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
 
 Updater용 여유 공간을 4 GiB 확보하세요. 백업을 업로드한다면 `BACKUP_UPLOAD_EXECUTABLE` 값으로 `/usr/local/bin` 밖에 있는 신뢰할 수 있는 프로그램의 경로를 지정하세요.
 
@@ -190,7 +190,7 @@ APT 패키지와 `sudo /usr/bin/n624-latex server setup`를 쓰는 표준 설치
 >
 > ### v1.7.8 다운로드 및 검증 {#v1-6-9をダウンロードして検証}
 >
-> 1.7.8 이후에는 `latex-renderer-server-$version-managed.tar.gz` 파일을, 1.7.8 이하에서는 `latex-renderer-server-$version.tar.gz` 파일을 사용하세요.
+> `version=`에 맞게 `asset=`도 변경하세요. 1.7.8 이후에는 `latex-renderer-server-$version-managed.tar.gz` 파일을, 1.7.8 이하에서는 `latex-renderer-server-$version.tar.gz` 파일을 사용하세요.
 >
 > `curl`, `jq`, `tar`, `sha256sum` 및 `gh attestation verify`를 지원하는 GitHub CLI를 준비합니다. 서버용 Node.js와 Corepack은 아래 호스트 준비 단계에서 설치합니다.
 >

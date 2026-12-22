@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. `.tar.age` dosyasını doğrulama için bir Linux makinesine kopyalayın. GNU `tar`, `age`, `node:sqlite` destekli bir Node.js sürümü (24 veya 26) ve şifre çözme anahtarını hazırlayın. Uzun süreli saklama için arşivi ve anahtarı ayrı yerlerde tutun.
-3. Yedeği oluşturan sürüme karşılık gelen [sunucu dağıtımını indirin, doğrulayın ve çıkarın](/tr/docs/self-hosting/#v1-6-9をダウンロードして検証). İlk `version=` içinde sürümü belirtin, `release_dir` değerini çıkarılan klasöre ayarlayıp dağıtımın betiğini çalıştırın.
+3. Yedeği oluşturan sürüme karşılık gelen [sunucu dağıtımını indirin, doğrulayın ve çıkarın](/tr/docs/self-hosting/#v1-6-9をダウンロードして検証). `asset=` değerini `version=` ile eşleştirin. İlk `version=` içinde sürümü belirtin, `release_dir` değerini çıkarılan klasöre ayarlayıp dağıtımın betiğini çalıştırın.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Önceki sürümlerde duruma bakma
 >
+> Ön kontrolden önce (v1.7.4–v1.7.8)
+>
 > `n624-latex server recovery status` yoksa `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status` çalıştırın.
 
 1. Nokta kimliğini (`POINT_ID`), uygulama ve güncelleyici sürümlerini, veritabanı şemasını ve çalışan hizmetleri karşılaştırın. Veriler geri yüklenecekse önce arşivi ve geçerli yapılandırmayı başka bir yerde koruyun.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Bu komutu yalnızca ön kontrol bekleyen eski sunucularda yukarıdaki koşullar sağlandıktan sonra kullanın. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` incelemeyi tamamlar ve koşullar karşılanıyorsa hizmetleri sürdürür. Verileri geri yükleyecekseniz noktayı korumalı bırakıp aşağıdaki işleme geçin.
 

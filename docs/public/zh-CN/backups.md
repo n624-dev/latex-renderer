@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. 将生成的 `.tar.age` 归档复制到用于验证的 Linux 主机。准备 GNU `tar`、`age`、支持 `node:sqlite` 的 Node.js（24 或 26）及解密密钥。长期保存时，请将归档和解密密钥分开存放。
-3. 按[手动下载和验证步骤](/zh-CN/docs/self-hosting/#v1-6-9をダウンロードして検証)取得与创建备份的应用版本相符的服务器发行包并解压。先将命令开头的 `version=` 设为该版本，再把 `release_dir` 设为解压目录，并运行发行包中的脚本。
+3. 按[手动下载和验证步骤](/zh-CN/docs/self-hosting/#v1-6-9をダウンロードして検証)取得与创建备份的应用版本相符的服务器发行包并解压。先按该版本设置 `version=` 和 `asset=`，再把 `release_dir` 设为解压目录，并运行发行包中的脚本。
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　在旧版本上查看状态
 >
+> 预检前 (v1.7.4–v1.7.8)
+>
 > 如果没有 `n624-latex server recovery status` 命令，请运行 `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`。
 
 1. 核对恢复点 ID（`POINT_ID`）、应用和更新程序版本、数据库模式以及正在运行的服务。如需恢复数据，请先将归档和当前配置保存在其他位置。
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+仅在尚待预检的旧服务器上，满足上述条件后才可使用以下命令。 `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` 会结束恢复审查，并在条件允许时恢复服务。如需回滚数据，请保留恢复点保护并按下文操作。
 

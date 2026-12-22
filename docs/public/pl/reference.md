@@ -93,7 +93,7 @@ Przy aktualizacji z wersji od v1.7.4 do v1.7.8 najpierw wykonaj kontrolę wstęp
 >
 > Do v1.2.x Update Manager działał jako demon roota. Od v1.3.0 stały kontroler działa jako `latex-renderer-update`, a krótkotrwały pomocnik z uprawnieniami roota akceptuje ustalone operacje. Aktualizacja z przeglądarki starszym aktualizatorem może zatrzymać się z `Application Update Manager must use a separate non-root build tree`. Nie ponawiaj tej samej operacji w przeglądarce.
 >
-> Do tej jednorazowej migracji użyj [dystrybucji serwera v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Jako zwykły użytkownik wykonaj [pobranie i weryfikację dystrybucji](/pl/docs/self-hosting/#v1-6-9をダウンロードして検証), zmieniając pierwszy wiersz `version=` na `version=1.3.6`. Pozostań w tym samym terminalu, aby zachować `bundle_root` otrzymane przy weryfikacji i rozpakowywaniu.
+> Do tej jednorazowej migracji użyj [dystrybucji serwera v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Jako zwykły użytkownik wykonaj [pobranie i weryfikację dystrybucji](/pl/docs/self-hosting/#v1-6-9をダウンロードして検証), zmieniając pierwszy wiersz `version=` na `version=1.3.6`. Dostosuj `asset=` do wartości `version=` (`asset="latex-renderer-server-$version.tar.gz"`). Pozostań w tym samym terminalu, aby zachować `bundle_root` otrzymane przy weryfikacji i rozpakowywaniu.
 >
 > ```bash
 > VERSION=1.3.6
@@ -120,7 +120,7 @@ Przy aktualizacji z wersji od v1.7.4 do v1.7.8 najpierw wykonaj kontrolę wstęp
 >
 > W Ubuntu, jeśli GNU `tar` korzysta z `openat2`, ograniczenie aktualizatora `RestrictSUIDSGID=true` może przerwać rozpakowywanie archiwum z podkatalogami z błędem `ENOSYS` (Function not implemented). Poprawiony aktualizator zachowuje kontrolę przez GNU `tar` i sprawdzanie podpisu. Jedynie rozpakowywanie jest przekazywane do `/usr/bin/bsdtar` w pustym prywatnym katalogu tymczasowym, bez przejmowania właścicieli, ACL i atrybutów rozszerzonych. Ograniczenie `RestrictSUIDSGID` oraz systemowy `tar` pozostają w użyciu.
 >
-> Starszy aktualizator może nie rozpakować również własnej poprawki. Sprawdź, czy nie trwają żadne operacje, aplikacja i baza są sprawne, a zaszyfrowana kopia została zweryfikowana. Użyj zainstalowanego `bootstrap-v1`, aby **najpierw zaktualizować wyłącznie oddzielny aktualizator** do opublikowanej wersji zawierającej poprawkę.
+> Starszy aktualizator może nie rozpakować również własnej poprawki. Sprawdź, czy nie trwają żadne operacje, aplikacja i baza są sprawne, a zaszyfrowana kopia została zweryfikowana. Użyj zainstalowanego `bootstrap-v1`, aby **najpierw zaktualizować wyłącznie oddzielny aktualizator** do opublikowanej wersji zawierającej poprawkę. Ta weryfikacja i dozwolony powrót do v1.7.4 wymagają obsługiwanej wersji `/usr/local/bin/gh` w postaci zwykłego pliku wykonywalnego należącego do użytkownika root.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

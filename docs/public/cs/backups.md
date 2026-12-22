@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Zkopírujte archiv `.tar.age` na ověřovací hostitel s Linuxem. Připravte GNU `tar`, `age`, podporovaný Node.js (24 nebo 26) s `node:sqlite` a dešifrovací klíč. Pro dlouhodobé uchování uložte archiv a klíč odděleně.
-3. [Stáhněte, ověřte a rozbalte distribuci serveru](/cs/docs/self-hosting/#v1-6-9をダウンロードして検証) ve verzi použité k vytvoření zálohy. Uveďte ji v prvním `version=`, nastavte `release_dir` na rozbalenou složku a spusťte skript z distribuce.
+3. [Stáhněte, ověřte a rozbalte distribuci serveru](/cs/docs/self-hosting/#v1-6-9をダウンロードして検証) ve verzi použité k vytvoření zálohy. Přizpůsobte `asset=` hodnotě `version=`. Uveďte ji v prvním `version=`, nastavte `release_dir` na rozbalenou složku a spusťte skript z distribuce.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Kontrola stavu ve starších verzích
 >
+> Před vstupní kontrolou (v1.7.4–v1.7.8)
+>
 > Pokud `n624-latex server recovery status` není k dispozici, spusťte `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
 
 1. Porovnejte ID bodu (`POINT_ID`), verze aplikace a aktualizačního nástroje, schéma databáze a stav služeb. Potřebujete-li obnovit data, nejprve uchovejte archiv a současná nastavení na jiném místě.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Pouze na starších serverech před vstupní kontrolou použijte po splnění výše uvedených podmínek tento příkaz. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` dokončí kontrolu a při splnění podmínek obnoví provoz služeb. Při obnově dat nechte bod chráněný a pokračujte následujícím postupem.
 

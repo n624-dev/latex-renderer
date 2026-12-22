@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Kopieer het archief `.tar.age` naar een Linux-host voor verificatie. Zorg voor GNU `tar`, `age`, een ondersteunde versie van Node.js (24 of 26) met `node:sqlite` en de ontsleutelingssleutel. Bewaar archief en sleutel afzonderlijk voor langdurige opslag.
-3. [Download, verifieer en pak de serverdistributie uit](/nl/docs/self-hosting/#v1-6-9をダウンロードして検証) voor de versie waarmee de back-up is gemaakt. Geef die versie op in de eerste `version=`, stel `release_dir` in op de uitgepakte map en voer het script uit de distributie uit.
+3. [Download, verifieer en pak de serverdistributie uit](/nl/docs/self-hosting/#v1-6-9をダウンロードして検証) voor de versie waarmee de back-up is gemaakt. Stem `asset=` af op `version=`. Geef die versie op in de eerste `version=`, stel `release_dir` in op de uitgepakte map en voer het script uit de distributie uit.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　De status in eerdere versies controleren
 >
+> Vóór de voorafgaande controle (v1.7.4–v1.7.8)
+>
 > Bestaat `n624-latex server recovery status` niet, voer dan `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status` uit.
 
 1. Vergelijk het herstelpunt-ID (`POINT_ID`), de versies van applicatie en updater, het databaseschema en de actieve diensten. Moet je gegevens herstellen, stel dan eerst het archief en de huidige configuratie elders veilig.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Gebruik deze opdracht alleen op oudere hosts die nog op de voorafgaande controle wachten en aan de bovenstaande voorwaarden voldoen. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` voltooit de beoordeling en hervat de diensten als aan de voorwaarden is voldaan. Wil je gegevens herstellen, houd het herstelpunt dan beschermd en volg de procedure hieronder.
 

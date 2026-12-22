@@ -93,7 +93,7 @@ v1.7.4–v1.7.8 sürümlerinden yükseltirken önce ön denetimi çalıştırıp
 >
 > v1.2.x dahil bu sürüme kadar Update Manager root hizmeti olarak çalışıyordu. v1.3.0’dan itibaren sürekli denetleyici `latex-renderer-update` olarak çalışır, kısa ömürlü root yardımcısı sabit işlemleri kabul eder. Eski güncelleyiciden web güncellemesi `Application Update Manager must use a separate non-root build tree` ile durabilir. Aynı web işlemini tekrarlamayın.
 >
-> Bu tek seferlik geçişte [v1.3.6 sunucu dağıtımını](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6) kullanın. Normal kullanıcı olarak [dağıtımı indirme ve doğrulama](/tr/docs/self-hosting/#v1-6-9をダウンロードして検証) adımlarında ilk `version=` satırını `version=1.3.6` olarak değiştirin. Doğrulama ve çıkarma sırasında ayarlanan `bundle_root` değerini korumak için aynı terminalde kalın.
+> Bu tek seferlik geçişte [v1.3.6 sunucu dağıtımını](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6) kullanın. Normal kullanıcı olarak [dağıtımı indirme ve doğrulama](/tr/docs/self-hosting/#v1-6-9をダウンロードして検証) adımlarında ilk `version=` satırını `version=1.3.6` olarak değiştirin. `asset=` değerini `version=` ile eşleştirin (`asset="latex-renderer-server-$version.tar.gz"`). Doğrulama ve çıkarma sırasında ayarlanan `bundle_root` değerini korumak için aynı terminalde kalın.
 >
 > ```bash
 > VERSION=1.3.6
@@ -120,7 +120,7 @@ v1.7.4–v1.7.8 sürümlerinden yükseltirken önce ön denetimi çalıştırıp
 >
 > Ubuntu’da GNU `tar` aracı `openat2` kullanıyorsa güncelleyicideki `RestrictSUIDSGID=true` kısıtlaması alt dizinli arşivlerin çıkarılmasını `ENOSYS` (Function not implemented) ile durdurabilir. Düzeltilen güncelleyici GNU `tar` ile incelemeyi ve imza doğrulamasını korur. Yalnızca çıkarma `/usr/bin/bsdtar` aracına geçer ve boş, özel bir geçici klasörde sahiplik, ACL ve genişletilmiş öznitelikler aktarılmadan yapılır. `RestrictSUIDSGID` korunur, sistemdeki `tar` yerinde kalır.
 >
-> Eski güncelleyici kendi düzeltmesini çıkarırken de hata verebilir. Etkin işlem bulunmadığını, uygulama ve veritabanının sağlam olduğunu, şifrelenmiş bir yedeğin doğrulandığını kontrol edin. Kurulu `bootstrap-v1` ile **önce yalnızca bağımsız güncelleyiciyi** düzeltmeyi içeren yayımlanmış sürüme yükseltin.
+> Eski güncelleyici kendi düzeltmesini çıkarırken de hata verebilir. Etkin işlem bulunmadığını, uygulama ve veritabanının sağlam olduğunu, şifrelenmiş bir yedeğin doğrulandığını kontrol edin. Kurulu `bootstrap-v1` ile **önce yalnızca bağımsız güncelleyiciyi** düzeltmeyi içeren yayımlanmış sürüme yükseltin. Bu doğrulama ve izin verildiğinde v1.7.4 sürümüne dönüş için `/usr/local/bin/gh` desteklenen bir sürümde, root kullanıcısına ait normal bir yürütülebilir dosya olmalıdır.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

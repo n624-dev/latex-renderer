@@ -93,7 +93,7 @@ Bei einem Upgrade von v1.7.4 bis einschließlich v1.7.8 führen Sie zuerst die V
 >
 > Bis einschließlich v1.2.x lief Update Manager als root-Daemon. Seit v1.3.0 läuft der dauerhafte Controller als `latex-renderer-update` und ein kurzlebiger root-Hilfsprozess nimmt festgelegte Operationen an. Ein Webupdate aus dem alten Updater kann mit `Application Update Manager must use a separate non-root build tree` stoppen. Wiederholen Sie denselben Webvorgang nicht.
 >
-> Verwenden Sie für diese einmalige Migration die [Serverdistribution v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Folgen Sie als normaler Benutzer der Anleitung [Distribution herunterladen und prüfen](/de/docs/self-hosting/#v1-6-9をダウンロードして検証) und ändern Sie die erste Zeile `version=` in `version=1.3.6`. Behalten Sie dieselbe Terminalsitzung bei, damit die beim Prüfen und Entpacken gesetzte `bundle_root` erhalten bleibt.
+> Verwenden Sie für diese einmalige Migration die [Serverdistribution v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Folgen Sie als normaler Benutzer der Anleitung [Distribution herunterladen und prüfen](/de/docs/self-hosting/#v1-6-9をダウンロードして検証) und ändern Sie die erste Zeile `version=` in `version=1.3.6`. Passen Sie `asset=` an `version=` an (`asset="latex-renderer-server-$version.tar.gz"`). Behalten Sie dieselbe Terminalsitzung bei, damit die beim Prüfen und Entpacken gesetzte `bundle_root` erhalten bleibt.
 >
 > ```bash
 > VERSION=1.3.6
@@ -120,7 +120,7 @@ Bei einem Upgrade von v1.7.4 bis einschließlich v1.7.8 führen Sie zuerst die V
 >
 > Verwendet GNU `tar` unter Ubuntu `openat2`, kann die Updater-Beschränkung `RestrictSUIDSGID=true` das Entpacken von Archiven mit Unterverzeichnissen mit `ENOSYS` (Function not implemented) stoppen. Der korrigierte Updater behält Archivprüfung mit GNU `tar` und Signaturprüfung bei. Nur die Extraktion erfolgt mit `/usr/bin/bsdtar` in einen leeren privaten temporären Ordner, ohne Übernahme von Eigentümern, ACLs oder erweiterten Attributen. `RestrictSUIDSGID` bleibt aktiv und das systemeigene `tar` erhalten.
 >
-> Der alte Updater kann bereits beim Entpacken seiner eigenen Korrektur scheitern. Prüfen Sie, dass keine Vorgänge laufen, Anwendung und Datenbank intakt sind und ein verschlüsseltes Backup verifiziert wurde. Verwenden Sie die installierte `bootstrap-v1`, um **zuerst nur den eigenständigen Updater** auf eine veröffentlichte Version mit der Korrektur zu aktualisieren.
+> Der alte Updater kann bereits beim Entpacken seiner eigenen Korrektur scheitern. Prüfen Sie, dass keine Vorgänge laufen, Anwendung und Datenbank intakt sind und ein verschlüsseltes Backup verifiziert wurde. Verwenden Sie die installierte `bootstrap-v1`, um **zuerst nur den eigenständigen Updater** auf eine veröffentlichte Version mit der Korrektur zu aktualisieren. Diese Prüfung und eine zulässige Rückkehr zu v1.7.4 erfordern eine unterstützte Version von `/usr/local/bin/gh` als reguläre ausführbare Datei im Besitz von root.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

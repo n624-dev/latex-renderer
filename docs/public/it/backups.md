@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Copia il file `.tar.age` su un host Linux di verifica. Prepara GNU `tar`, `age`, una versione supportata di Node.js (24 o 26) con `node:sqlite` e la chiave di decifratura. Per la conservazione a lungo termine, tieni separati l’archivio e la chiave.
-3. [Scarica, verifica ed estrai la distribuzione del server](/it/docs/self-hosting/#v1-6-9をダウンロードして検証) corrispondente alla versione che ha creato il backup. Indica tale versione nel primo `version=`, assegna a `release_dir` la cartella estratta ed esegui lo script della distribuzione.
+3. [Scarica, verifica ed estrai la distribuzione del server](/it/docs/self-hosting/#v1-6-9をダウンロードして検証) corrispondente alla versione che ha creato il backup. Adegua `asset=` a `version=`. Indica tale versione nel primo `version=`, assegna a `release_dir` la cartella estratta ed esegui lo script della distribuzione.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Consultare lo stato nelle versioni precedenti
 >
+> Prima del controllo preliminare (v1.7.4–v1.7.8)
+>
 > Se `n624-latex server recovery status` non esiste, esegui `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
 
 1. Confronta l’ID del punto (`POINT_ID`), le versioni dell’applicazione e del programma di aggiornamento, lo schema del database e i servizi in esecuzione. Se devi ripristinare i dati, conserva prima l’archivio e la configurazione attuale altrove.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Usa questo comando solo sui vecchi server in attesa del controllo preliminare e una volta soddisfatte le condizioni indicate sopra. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` chiude la verifica e riattiva i servizi se sono soddisfatte le condizioni necessarie. Per ripristinare i dati, mantieni protetto il punto e segui la procedura successiva.
 

@@ -93,7 +93,7 @@ v1.7.4~v1.7.8에서 업그레이드할 때는 먼저 사전 점검을 실행하�
 >
 > v1.2.x까지 Update Manager는 root 데몬이었습니다. v1.3.0부터 상주 컨트롤러는 `latex-renderer-update` 사용자로 분리되고 고정된 작업만 받는 단기 root 헬퍼를 사용합니다. 이전 업데이터로 웹 업데이트 시 `Application Update Manager must use a separate non-root build tree`에서 멈출 수 있습니다. 같은 웹 작업을 반복하지 마세요.
 >
-> 이 일회성 이전에는 [v1.3.6 서버 배포본](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6)을 사용합니다. 일반 사용자로 [다운로드 및 검증](/ko/docs/self-hosting/#v1-6-9をダウンロードして検証) 절차를 열고 첫 `version=` 줄을 `version=1.3.6`으로 바꿔 실행합니다. 검증과 압축 해제 중 설정된 `bundle_root`를 같은 터미널에서 그대로 사용합니다.
+> 이 일회성 이전에는 [v1.3.6 서버 배포본](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6)을 사용합니다. 일반 사용자로 [다운로드 및 검증](/ko/docs/self-hosting/#v1-6-9をダウンロードして検証) 절차를 열고 첫 `version=` 줄을 `version=1.3.6`으로 바꿔 실행합니다. `version=`에 맞게 `asset=`도 변경하세요 (`asset="latex-renderer-server-$version.tar.gz"`). 검증과 압축 해제 중 설정된 `bundle_root`를 같은 터미널에서 그대로 사용합니다.
 >
 > ```bash
 > VERSION=1.3.6
@@ -120,7 +120,7 @@ v1.7.4~v1.7.8에서 업그레이드할 때는 먼저 사전 점검을 실행하�
 >
 > Ubuntu의 GNU `tar`가 `openat2`를 사용하는 환경에서는 업데이터의 `RestrictSUIDSGID=true` 제한 때문에 계층형 아카이브 해제가 `ENOSYS`(Function not implemented)로 중단될 수 있습니다. 수정 버전은 GNU `tar` 검사와 서명 검증을 유지하면서 압축만 `/usr/bin/bsdtar`로 풉니다. 비어 있는 비공개 준비 디렉터리로 풀며 소유권, ACL, 확장 속성은 가져오지 않습니다. `RestrictSUIDSGID`를 끄거나 시스템 `tar`를 교체하지 않습니다.
 >
-> 이전 업데이터는 수정본 자체를 풀 때도 실패할 수 있습니다. 작업이 실행 중이지 않고 앱과 DB가 정상이며 암호화 백업을 검증했는지 확인한 뒤 설치된 `bootstrap-v1`으로 **독립 업데이터만 수정 사항을 포함한 공개 릴리스로 먼저 업데이트**합니다.
+> 이전 업데이터는 수정본 자체를 풀 때도 실패할 수 있습니다. 작업이 실행 중이지 않고 앱과 DB가 정상이며 암호화 백업을 검증했는지 확인한 뒤 설치된 `bootstrap-v1`으로 **독립 업데이터만 수정 사항을 포함한 공개 릴리스로 먼저 업데이트**합니다. 이 검증을 수행하거나 허용된 경우에 v1.7.4로 되돌리려면 `/usr/local/bin/gh`가 root 소유의 지원 버전 일반 실행 파일이어야 합니다.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

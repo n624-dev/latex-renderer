@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Kopier arkivet `.tar.age` til en Linux-vert for verifisering. Ha GNU `tar`, `age`, en støttet versjon av Node.js (24 eller 26) med `node:sqlite` og dekrypteringsnøkkelen tilgjengelig. Ved langtidslagring oppbevarer du arkivet og nøkkelen separat.
-3. [Last ned, verifiser og pakk ut serverdistribusjonen](/no/docs/self-hosting/#v1-6-9をダウンロードして検証) som svarer til versjonen som opprettet kopien. Oppgi versjonen i den første `version=`, sett `release_dir` til den utpakkede mappen og kjør skriptet fra distribusjonen.
+3. [Last ned, verifiser og pakk ut serverdistribusjonen](/no/docs/self-hosting/#v1-6-9をダウンロードして検証) som svarer til versjonen som opprettet kopien. Tilpass `asset=` til `version=`. Oppgi versjonen i den første `version=`, sett `release_dir` til den utpakkede mappen og kjør skriptet fra distribusjonen.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Kontroller status i eldre versjoner
 >
+> Før forhåndskontrollen (v1.7.4–v1.7.8)
+>
 > Hvis `n624-latex server recovery status` ikke finnes, kjør `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
 
 1. Sammenlign punktets ID (`POINT_ID`), versjonene til applikasjonen og oppdateringsverktøyet, databaseskjemaet og kjørende tjenester. Hvis du må gjenopprette data, ta først vare på arkivet og gjeldende konfigurasjon et annet sted.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Bruk denne kommandoen bare på eldre verter som venter på forhåndskontroll, når vilkårene ovenfor er oppfylt. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` avslutter gjennomgangen og gjenopptar tjenestene hvis vilkårene er oppfylt. Skal du gjenopprette data, la punktet være beskyttet og fortsett med neste fremgangsmåte.
 

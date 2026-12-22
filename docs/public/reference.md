@@ -94,7 +94,7 @@ v1.7.4～v1.7.8 から更新する場合は、先に事前確認と Updater の�
 >
 > v1.2.x までの Update Manager は root デーモンでしたが、v1.3.0 以降は常駐 controller を `latex-renderer-update` ユーザーへ分離し、固定 verb のみを受け取る短命 root helper 構成になりました。旧 Updater から Web 更新すると `Application Update Manager must use a separate non-root build tree` で止まる場合があります（同じ Web 操作を繰り返さないでください）。
 >
-> この一度限りの移行には [v1.3.6 のサーバー配布物](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6)を使います。通常ユーザーで [配布物のダウンロードと検証](/docs/self-hosting/#v1-6-9をダウンロードして検証)を開き、コマンドの先頭の `version=` の行を `version=1.3.6` に置き換えてから実行します。検証と展開で設定された `bundle_root` は同じ端末で引き継ぎます。
+> この一度限りの移行には [v1.3.6 のサーバー配布物](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6)を使います。通常ユーザーで [配布物のダウンロードと検証](/docs/self-hosting/#v1-6-9をダウンロードして検証)を開き、`version=1.3.6` と `asset="latex-renderer-server-$version.tar.gz"` を指定してから実行します。検証と展開で設定された `bundle_root` は同じ端末で引き継ぎます。
 >
 > ```bash
 > VERSION=1.3.6
@@ -121,7 +121,7 @@ v1.7.4～v1.7.8 から更新する場合は、先に事前確認と Updater の�
 >
 > Ubuntu の GNU `tar` が `openat2` を使う環境では、Updater の `RestrictSUIDSGID=true` 制限により階層付きアーカイブ展開が `ENOSYS`（Function not implemented）で止まることがあります。修正版 Updater は GNU `tar` による検査と署名検証を維持したまま、展開だけを `/usr/bin/bsdtar`（所有者・ACL・拡張属性を取り込まず私有の空 staging へ展開）へ切り替えています（`RestrictSUIDSGID` の解除やシステム `tar` の差し替えは行いません）。
 >
-> 旧 Updater は修正版自身の展開にも失敗するため、進行中操作がなくアプリ・DB が正常で暗号化バックアップが検証済みであることを確認したうえで、導入済みの `bootstrap-v1` を使って**独立 Updater だけを先に公開済み修正版 Release へ更新**します。
+> 旧 Updater は修正版自身の展開にも失敗するため、進行中操作がなくアプリ・DB が正常で暗号化バックアップが検証済みであることを確認したうえで、導入済みの `bootstrap-v1` を使って**独立 Updater だけを先に公開済み修正版 Release へ更新**します。この検証と、ロールバックが許可されている場合の v1.7.4 への切り戻しには、root 所有で対応版の実行可能な通常ファイル `/usr/local/bin/gh` が必要です。
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

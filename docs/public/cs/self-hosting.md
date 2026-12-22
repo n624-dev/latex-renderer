@@ -41,7 +41,7 @@ APT podporuje novou instalaci na jediném hostiteli s `systemd` v Debianu 12 neb
 
 ## Příprava serveru {#準備するもの}
 
-Nástroje správce instalujte z důvěryhodných balíčků do adresářů, kam může zapisovat pouze root. Samostatně nainstalované [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) předem zaregistrujte.
+Nástroje správce instalujte z důvěryhodných balíčků do adresářů, kam může zapisovat pouze root. Samostatně nainstalované [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) předem zaregistrujte. Před vstupní kontrolou ověřte registraci nástrojem z podepsaného balíčku. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
 
 Pro Updater ponechte 4 GiB volného místa. Pokud odesíláte zálohy, nastavte `BACKUP_UPLOAD_EXECUTABLE` na cestu k důvěryhodnému programu mimo `/usr/local/bin`.
 
@@ -190,7 +190,7 @@ Při použití APT a `sudo /usr/bin/n624-latex server setup` průvodce provede r
 >
 > ### Stažení a ověření v1.7.8 {#v1-6-9をダウンロードして検証}
 >
-> Po verzi 1.7.8 použijte `latex-renderer-server-$version-managed.tar.gz`, do verze 1.7.8 včetně `latex-renderer-server-$version.tar.gz`.
+> Přizpůsobte `asset=` hodnotě `version=`. Po verzi 1.7.8 použijte `latex-renderer-server-$version-managed.tar.gz`, do verze 1.7.8 včetně `latex-renderer-server-$version.tar.gz`.
 >
 > Připravte `curl`, `jq`, `tar`, `sha256sum` a GitHub CLI podporující `gh attestation verify`. Node.js a Corepack se instalují později při přípravě hostitele.
 >

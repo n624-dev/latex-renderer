@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Kopioi `.tar.age`-arkisto tarkistukseen käytettävälle Linux-koneelle. Tarvitset GNU `tar`- ja `age`-työkalut, tuetun Node.js-version (24 tai 26) ominaisuudella `node:sqlite` sekä purkuavaimen. Pidä pitkäaikaissäilytyksessä arkisto ja avain erillään.
-3. [Lataa, tarkista ja pura](/fi/docs/self-hosting/#v1-6-9をダウンロードして検証) sen palvelinversion jakelupaketti, joka loi kopion. Anna kyseinen versio ensimmäisessä `version=`-arvossa, aseta `release_dir` osoittamaan purettuun kansioon ja aja jakelun komentosarja.
+3. [Lataa, tarkista ja pura](/fi/docs/self-hosting/#v1-6-9をダウンロードして検証) sen palvelinversion jakelupaketti, joka loi kopion. Muuta `asset=` vastaamaan arvoa `version=`. Anna kyseinen versio ensimmäisessä `version=`-arvossa, aseta `release_dir` osoittamaan purettuun kansioon ja aja jakelun komentosarja.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Tilan tarkistaminen vanhemmissa versioissa
 >
+> Ennen ennakkotarkistusta (v1.7.4–v1.7.8)
+>
 > Jos komentoa `n624-latex server recovery status` ei ole, suorita `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
 
 1. Vertaa pisteen tunnusta (`POINT_ID`), sovelluksen ja päivitysohjelman versioita, tietokantamallia ja käynnissä olevia palveluja. Jos joudut palauttamaan tietoja, kopioi ensin arkisto ja nykyiset asetukset toiseen paikkaan.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Käytä tätä komentoa vain ennakkotarkistusta odottavilla vanhoilla palvelimilla, kun yllä olevat ehdot täyttyvät. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` päättää tarkistuksen ja jatkaa palvelujen toimintaa, jos tarvittavat ehdot täyttyvät. Jos palautat tietoja, jätä piste suojatuksi ja jatka seuraavaan kohtaan.
 

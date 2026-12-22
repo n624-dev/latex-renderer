@@ -93,7 +93,7 @@ Ved opgradering fra v1.7.4 til og med v1.7.8 skal du først køre forhåndskontr
 >
 > Til og med v1.2.x kørte Update Manager som en root-dæmon. Fra v1.3.0 kører den permanente controller som `latex-renderer-update`, og en kortlivet hjælpeproces med root-rettigheder modtager faste handlinger. En webopdatering fra et gammelt værktøj kan stoppe med `Application Update Manager must use a separate non-root build tree`. Gentag ikke den samme handling fra webgrænsefladen.
 >
-> Brug [serverdistributionen v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6) til denne engangsmigrering. Følg som almindelig bruger [Hent og verificer distributionen](/da/docs/self-hosting/#v1-6-9をダウンロードして検証), og skift den første linje `version=` til `version=1.3.6`. Brug samme terminal for at bevare `bundle_root` fra verificeringen og udpakningen.
+> Brug [serverdistributionen v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6) til denne engangsmigrering. Følg som almindelig bruger [Hent og verificer distributionen](/da/docs/self-hosting/#v1-6-9をダウンロードして検証), og skift den første linje `version=` til `version=1.3.6`. Tilpas `asset=` til `version=` (`asset="latex-renderer-server-$version.tar.gz"`). Brug samme terminal for at bevare `bundle_root` fra verificeringen og udpakningen.
 >
 > ```bash
 > VERSION=1.3.6
@@ -120,7 +120,7 @@ Ved opgradering fra v1.7.4 til og med v1.7.8 skal du først køre forhåndskontr
 >
 > Hvis GNU `tar` på Ubuntu bruger `openat2`, kan opdateringsværktøjets begrænsning `RestrictSUIDSGID=true` stoppe udpakning af arkiver med undermapper med `ENOSYS` (Function not implemented). Det rettede værktøj bevarer kontrollen med GNU `tar` og verifikationen af signaturen. Kun udpakning flyttes til `/usr/bin/bsdtar` i en tom privat, midlertidig mappe uden at overtage ejere, ACL'er eller udvidede attributter. `RestrictSUIDSGID` og systemets `tar` bevares.
 >
-> Det gamle opdateringsværktøj kan også fejle under udpakning af sin egen rettelse. Kontroller, at ingen handlinger er i gang, at applikationen og databasen fungerer, og at en krypteret kopi er verificeret. Brug det installerede `bootstrap-v1` til **først udelukkende at opdatere det separate opdateringsværktøj** til en offentliggjort version med rettelsen.
+> Det gamle opdateringsværktøj kan også fejle under udpakning af sin egen rettelse. Kontroller, at ingen handlinger er i gang, at applikationen og databasen fungerer, og at en krypteret kopi er verificeret. Brug det installerede `bootstrap-v1` til **først udelukkende at opdatere det separate opdateringsværktøj** til en offentliggjort version med rettelsen. Denne kontrol og en eventuel tilladt tilbagerulning til v1.7.4 kræver en understøttet version af `/usr/local/bin/gh` som en almindelig kørbar fil ejet af root.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

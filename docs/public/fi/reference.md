@@ -93,7 +93,7 @@ Jos lähtöversio on v1.7.4–v1.7.8, suorita ensin ennakkotarkistus ja päivit�
 >
 > Versioon v1.2.x asti Update Manager toimi root-taustaprosessina. Versiosta v1.3.0 alkaen pysyvä ohjain toimii käyttäjänä `latex-renderer-update` ja lyhytikäinen root-apuprosessi hyväksyy ennalta määritettyjä toimia. Vanhan päivitysohjelman verkkopäivitys voi pysähtyä virheeseen `Application Update Manager must use a separate non-root build tree`. Älä toista samaa verkkotoimea.
 >
-> Käytä tähän kertaluonteiseen siirtoon [palvelinjakelua v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Noudata tavallisella käyttäjätilillä ohjetta [jakelun lataaminen ja tarkistaminen](/fi/docs/self-hosting/#v1-6-9をダウンロードして検証) ja vaihda ensimmäisen rivin `version=` arvoon `version=1.3.6`. Jatka samassa päätteessä, jotta tarkistuksessa ja purussa saatu `bundle_root` säilyy.
+> Käytä tähän kertaluonteiseen siirtoon [palvelinjakelua v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Noudata tavallisella käyttäjätilillä ohjetta [jakelun lataaminen ja tarkistaminen](/fi/docs/self-hosting/#v1-6-9をダウンロードして検証) ja vaihda ensimmäisen rivin `version=` arvoon `version=1.3.6`. Muuta `asset=` vastaamaan arvoa `version=` (`asset="latex-renderer-server-$version.tar.gz"`). Jatka samassa päätteessä, jotta tarkistuksessa ja purussa saatu `bundle_root` säilyy.
 >
 > ```bash
 > VERSION=1.3.6
@@ -120,7 +120,7 @@ Jos lähtöversio on v1.7.4–v1.7.8, suorita ensin ennakkotarkistus ja päivit�
 >
 > Jos GNU `tar` käyttää Ubuntussa kutsua `openat2`, päivitysohjelman rajoitus `RestrictSUIDSGID=true` voi keskeyttää alihakemistoja sisältävän arkiston purkamisen virheeseen `ENOSYS` (Function not implemented). Korjattu päivitysohjelma säilyttää GNU `tar` -tarkistuksen ja allekirjoituksen tarkistuksen. Vain purku tehdään työkalulla `/usr/bin/bsdtar` tyhjään yksityiseen väliaikaiskansioon tuomatta omistajia, ACL-luetteloita tai laajennettuja määritteitä. Asetus `RestrictSUIDSGID` ja järjestelmän `tar` säilyvät.
 >
-> Vanha päivitysohjelma voi epäonnistua myös oman korjauksensa purkamisessa. Varmista, ettei toimintoja ole kesken, että sovellus ja tietokanta ovat kunnossa ja että salattu varmuuskopio on tarkistettu. Käytä asennettua komentoa `bootstrap-v1` **päivittääksesi ensin vain erillisen päivitysohjelman** julkaistuun versioon, joka sisältää korjauksen.
+> Vanha päivitysohjelma voi epäonnistua myös oman korjauksensa purkamisessa. Varmista, ettei toimintoja ole kesken, että sovellus ja tietokanta ovat kunnossa ja että salattu varmuuskopio on tarkistettu. Käytä asennettua komentoa `bootstrap-v1` **päivittääksesi ensin vain erillisen päivitysohjelman** julkaistuun versioon, joka sisältää korjauksen. Tämä tarkistus ja sallittu paluu versioon v1.7.4 edellyttävät, että `/usr/local/bin/gh` on tuettu, rootin omistama tavallinen suoritettava tiedosto.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

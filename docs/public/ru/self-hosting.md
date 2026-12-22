@@ -41,7 +41,7 @@ since: "v1.2.0"
 
 ## Подготовка сервера {#準備するもの}
 
-Устанавливайте утилиты администрирования из доверенных пакетов в каталоги, доступные для записи только root. Если [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) установлены отдельно, заранее зарегистрируйте их.
+Устанавливайте утилиты администрирования из доверенных пакетов в каталоги, доступные для записи только root. Если [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) установлены отдельно, заранее зарегистрируйте их. До предварительной проверки подтвердите регистрацию с помощью утилиты из подписанного пакета. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
 
 Оставьте 4 ГиБ свободного места для Updater. Если отправляете резервные копии, укажите в `BACKUP_UPLOAD_EXECUTABLE` путь к доверенной программе вне `/usr/local/bin`.
 
@@ -190,7 +190,7 @@ since: "v1.2.0"
 >
 > ### Скачивание и проверка v1.7.8 {#v1-6-9をダウンロードして検証}
 >
-> После версии 1.7.8 используйте `latex-renderer-server-$version-managed.tar.gz`, до 1.7.8 включительно — `latex-renderer-server-$version.tar.gz`.
+> Приведите `asset=` в соответствие с `version=`. После версии 1.7.8 используйте `latex-renderer-server-$version-managed.tar.gz`, до 1.7.8 включительно — `latex-renderer-server-$version.tar.gz`.
 >
 > Подготовьте `curl`, `jq`, `tar`, `sha256sum` и GitHub CLI с поддержкой `gh attestation verify`. Node.js и Corepack устанавливаются позже, при подготовке хоста.
 >

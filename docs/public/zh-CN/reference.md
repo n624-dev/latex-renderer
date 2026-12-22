@@ -93,7 +93,7 @@ since: "v1.0.0"
 >
 > v1.2.x 及更早的 Update Manager 作为 root 守护进程运行。自 v1.3.0 起，常驻控制器以 `latex-renderer-update` 用户运行，短时 root 辅助进程仅接受固定操作。旧更新程序通过 Web 更新时可能报 `Application Update Manager must use a separate non-root build tree`，请勿反复执行同一网页操作。
 >
-> 此一次性迁移使用 [v1.3.6 服务器发行包](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6)。以普通用户按[下载和验证步骤](/zh-CN/docs/self-hosting/#v1-6-9をダウンロードして検証)操作，将开头的 `version=` 行替换为 `version=1.3.6`。在同一终端中继续使用验证和解压时设置的 `bundle_root`。
+> 此一次性迁移使用 [v1.3.6 服务器发行包](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6)。以普通用户按[下载和验证步骤](/zh-CN/docs/self-hosting/#v1-6-9をダウンロードして検証)操作，将开头的 `version=` 行替换为 `version=1.3.6`。请根据 `version=` 调整 `asset=` (`asset="latex-renderer-server-$version.tar.gz"`)。 在同一终端中继续使用验证和解压时设置的 `bundle_root`。
 >
 > ```bash
 > VERSION=1.3.6
@@ -120,7 +120,7 @@ since: "v1.0.0"
 >
 > Ubuntu 的 GNU `tar` 使用 `openat2` 时，更新程序的 `RestrictSUIDSGID=true` 限制可能导致多层归档解压失败，报 `ENOSYS`（Function not implemented）。修复版保留 GNU `tar` 检查和签名验证，仅改用 `/usr/bin/bsdtar` 在空的私有暂存目录中解压，不导入所有者、ACL 或扩展属性。不会关闭 `RestrictSUIDSGID` 或替换系统 `tar`。
 >
-> 旧更新程序也可能无法解压含修复的发行包。确认无进行中操作、应用和数据库正常且加密备份已验证后，使用已安装的 `bootstrap-v1` **先单独将更新程序升级到已发布的修复版**。
+> 旧更新程序也可能无法解压含修复的发行包。确认无进行中操作、应用和数据库正常且加密备份已验证后，使用已安装的 `bootstrap-v1` **先单独将更新程序升级到已发布的修复版**。 执行此验证或在允许的情况下回滚到 v1.7.4 时，`/usr/local/bin/gh` 必须是 root 所有的普通可执行文件，且版本受支持。
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

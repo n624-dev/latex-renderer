@@ -93,7 +93,7 @@ Si vous partez d’une version comprise entre v1.7.4 et v1.7.8, effectuez le con
 >
 > Jusqu’à la v1.2.x, Update Manager s’exécutait en tant que démon root. Depuis la v1.3.0, le contrôleur permanent s’exécute sous `latex-renderer-update` et un auxiliaire root de courte durée accepte des opérations fixes. Une mise à jour web depuis l’ancien programme peut s’arrêter avec `Application Update Manager must use a separate non-root build tree`. Ne répétez pas la même opération web.
 >
-> Pour cette migration unique, utilisez la [distribution serveur v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Avec un compte ordinaire, suivez [Télécharger et vérifier la distribution](/fr/docs/self-hosting/#v1-6-9をダウンロードして検証) en remplaçant la première ligne `version=` par `version=1.3.6`. Gardez le même terminal pour conserver le `bundle_root` obtenu lors de la vérification et de l’extraction.
+> Pour cette migration unique, utilisez la [distribution serveur v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Avec un compte ordinaire, suivez [Télécharger et vérifier la distribution](/fr/docs/self-hosting/#v1-6-9をダウンロードして検証) en remplaçant la première ligne `version=` par `version=1.3.6`. Adaptez `asset=` à `version=` (`asset="latex-renderer-server-$version.tar.gz"`). Gardez le même terminal pour conserver le `bundle_root` obtenu lors de la vérification et de l’extraction.
 >
 > ```bash
 > VERSION=1.3.6
@@ -120,7 +120,7 @@ Si vous partez d’une version comprise entre v1.7.4 et v1.7.8, effectuez le con
 >
 > Sous Ubuntu, lorsque GNU `tar` utilise `openat2`, la restriction `RestrictSUIDSGID=true` du programme de mise à jour peut interrompre l’extraction des archives comportant des sous-répertoires avec `ENOSYS` (Function not implemented). Le programme corrigé conserve l’inspection avec GNU `tar` et la vérification des signatures. Seule l’extraction passe à `/usr/bin/bsdtar` dans un dossier temporaire privé vide, sans importer les propriétaires, ACL ni attributs étendus. `RestrictSUIDSGID` reste en place et le `tar` du système est conservé.
 >
-> L’ancien programme peut également échouer en extrayant sa propre correction. Vérifiez qu’aucune opération n’est en cours, que l’application et sa base sont saines et qu’une sauvegarde chiffrée a été vérifiée. Utilisez le `bootstrap-v1` installé pour **mettre d’abord à jour uniquement le programme de mise à jour indépendant** vers une version publiée contenant le correctif.
+> L’ancien programme peut également échouer en extrayant sa propre correction. Vérifiez qu’aucune opération n’est en cours, que l’application et sa base sont saines et qu’une sauvegarde chiffrée a été vérifiée. Utilisez le `bootstrap-v1` installé pour **mettre d’abord à jour uniquement le programme de mise à jour indépendant** vers une version publiée contenant le correctif. Cette vérification et le retour à v1.7.4 lorsqu’il est autorisé exigent une version compatible de `/usr/local/bin/gh`, fichier exécutable ordinaire appartenant à root.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

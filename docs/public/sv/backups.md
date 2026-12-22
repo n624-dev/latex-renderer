@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Kopiera arkivet `.tar.age` till en Linuxvärd för verifiering. Förbered GNU `tar`, `age`, en version av Node.js som stöds (24 eller 26) med `node:sqlite` samt dekrypteringsnyckeln. Förvara arkiv och nyckel separat vid långtidslagring.
-3. [Hämta, verifiera och packa upp serverdistributionen](/sv/docs/self-hosting/#v1-6-9をダウンロードして検証) som motsvarar versionen som skapade kopian. Ange versionen i det första `version=`, sätt `release_dir` till den uppackade mappen och kör distributionens skript.
+3. [Hämta, verifiera och packa upp serverdistributionen](/sv/docs/self-hosting/#v1-6-9をダウンロードして検証) som motsvarar versionen som skapade kopian. Anpassa `asset=` efter `version=`. Ange versionen i det första `version=`, sätt `release_dir` till den uppackade mappen och kör distributionens skript.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Kontrollera status i tidigare versioner
 >
+> Före förhandskontrollen (v1.7.4–v1.7.8)
+>
 > Om `n624-latex server recovery status` saknas, kör `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
 
 1. Jämför punktens ID (`POINT_ID`), applikationens och uppdaterarens versioner, databasschemat och tjänsterna som körs. Behöver data återställas, spara först arkivet och den nuvarande konfigurationen på en annan plats.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Använd kommandot endast på äldre värdar som väntar på förhandskontroll och när villkoren ovan är uppfyllda. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` avslutar granskningen och återupptar tjänsterna om villkoren är uppfyllda. Ska du återställa data, behåll punktens skydd och fortsätt enligt följande.
 

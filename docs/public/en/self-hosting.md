@@ -41,7 +41,7 @@ APT supports new installations on a single `systemd` host running Debian 12 or 1
 
 ## Prepare the server {#準備するもの}
 
-Install privileged tools from trusted packages in directories writable only by root. Register independently installed [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) before setup or upgrade.
+Install privileged tools from trusted packages in directories writable only by root. Register independently installed [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) before setup or upgrade. Before preflight, verify registration with the signed package’s guard. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
 
 Allow 4 GiB free for the Updater. If you upload backups, set `BACKUP_UPLOAD_EXECUTABLE` to a trusted program outside `/usr/local/bin`.
 
@@ -231,7 +231,7 @@ For a standard APT installation, `sudo /usr/bin/n624-latex server setup` guides 
 >
 > ### Download and verify v1.7.8 {#v1-6-9をダウンロードして検証}
 >
-> Use `latex-renderer-server-$version-managed.tar.gz` after 1.7.8 and `latex-renderer-server-$version.tar.gz` through 1.7.8.
+> Match `asset=` to `version=`. Use `latex-renderer-server-$version-managed.tar.gz` after 1.7.8 and `latex-renderer-server-$version.tar.gz` through 1.7.8.
 >
 > Prepare `curl`, `jq`, `tar`, `sha256sum`, and a GitHub CLI supporting `gh attestation verify`. The host preparation below installs Node.js and Corepack for the server.
 >

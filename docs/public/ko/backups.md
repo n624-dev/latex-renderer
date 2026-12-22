@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. 생성한 `.tar.age` 아카이브를 검증용 Linux 호스트로 복사합니다. GNU `tar`, `age`, `node:sqlite`를 사용할 수 있는 Node.js 24 또는 26, 복호화 키를 준비합니다. 장기 보관 시 아카이브와 키를 따로 보관합니다.
-3. [수동 다운로드 및 검증 절차](/ko/docs/self-hosting/#v1-6-9をダウンロードして検証)로 백업을 만든 애플리케이션 버전에 맞는 서버 배포본을 받아 압축을 풉니다. 첫 줄의 `version=`에 해당 버전을 지정합니다. `release_dir`에 압축을 푼 디렉터리를 지정하고 배포본의 스크립트를 실행합니다.
+3. [수동 다운로드 및 검증 절차](/ko/docs/self-hosting/#v1-6-9をダウンロードして検証)로 백업을 만든 애플리케이션 버전에 맞는 서버 배포본을 받아 압축을 풉니다. 해당 버전에 맞게 `version=`과 `asset=`을 설정합니다. `release_dir`에 압축을 푼 디렉터리를 지정하고 배포본의 스크립트를 실행합니다.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　이전 버전에서 상태 확인
 >
+> 사전 점검 전 (v1.7.4–v1.7.8)
+>
 > `n624-latex server recovery status`를 지원하지 않는 버전에서는 `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`를 실행합니다.
 
 1. 복구 지점 ID(`POINT_ID`), 애플리케이션과 업데이터 버전, DB 스키마, 실행 중인 서비스를 대조합니다. 데이터 복구가 필요하다면 먼저 아카이브와 현재 설정을 별도 위치에 보존합니다.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+사전 점검을 앞둔 이전 서버에서만 위 조건을 충족한 후 다음 명령을 사용하세요. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge`는 복구 검토를 종료하고 조건이 맞으면 서비스를 재개합니다. 데이터를 되돌려야 한다면 복구 지점을 보호한 채 다음 절차를 따릅니다.
 

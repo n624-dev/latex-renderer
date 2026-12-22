@@ -93,7 +93,7 @@ Da v1.7.4 à v1.7.8, faça a verificação prévia e atualize primeiro o Updater
 >
 > Até a v1.2.x, o Update Manager era executado como daemon root. Desde a v1.3.0, o controlador permanente é executado como `latex-renderer-update` e um auxiliar root de curta duração aceita operações fixas. Uma atualização web a partir do atualizador antigo pode parar com `Application Update Manager must use a separate non-root build tree`. Não repita a mesma operação pela web.
 >
-> Para essa migração única, use a [distribuição de servidor v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Como usuário comum, siga [Baixar e verificar a distribuição](/pt/docs/self-hosting/#v1-6-9をダウンロードして検証) trocando a primeira linha `version=` por `version=1.3.6`. Mantenha o mesmo terminal para conservar o `bundle_root` obtido durante a verificação e extração.
+> Para essa migração única, use a [distribuição de servidor v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Como usuário comum, siga [Baixar e verificar a distribuição](/pt/docs/self-hosting/#v1-6-9をダウンロードして検証) trocando a primeira linha `version=` por `version=1.3.6`. Ajuste `asset=` de acordo com `version=` (`asset="latex-renderer-server-$version.tar.gz"`). Mantenha o mesmo terminal para conservar o `bundle_root` obtido durante a verificação e extração.
 >
 > ```bash
 > VERSION=1.3.6
@@ -120,7 +120,7 @@ Da v1.7.4 à v1.7.8, faça a verificação prévia e atualize primeiro o Updater
 >
 > No Ubuntu, se o GNU `tar` usar `openat2`, a restrição `RestrictSUIDSGID=true` do atualizador pode interromper a extração de arquivos com subdiretórios com `ENOSYS` (Function not implemented). O atualizador corrigido mantém a inspeção pelo GNU `tar` e a verificação de assinaturas. Somente a extração passa a usar `/usr/bin/bsdtar`, em um diretório temporário privado vazio, sem importar proprietários, ACLs ou atributos estendidos. Mantém-se `RestrictSUIDSGID` e preserva-se o `tar` do sistema.
 >
-> O atualizador antigo também pode falhar ao extrair a própria correção. Confira se não há operações ativas, se a aplicação e o banco estão íntegros e se um backup criptografado foi verificado. Use o `bootstrap-v1` instalado para **atualizar primeiro apenas o atualizador independente** para uma versão publicada que inclua a correção.
+> O atualizador antigo também pode falhar ao extrair a própria correção. Confira se não há operações ativas, se a aplicação e o banco estão íntegros e se um backup criptografado foi verificado. Use o `bootstrap-v1` instalado para **atualizar primeiro apenas o atualizador independente** para uma versão publicada que inclua a correção. Esta verificação e o retorno à v1.7.4, quando permitido, exigem uma versão compatível de `/usr/local/bin/gh` como arquivo executável comum de propriedade de root.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

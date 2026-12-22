@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Kopieren Sie die Datei `.tar.age` auf einen Linux-Prüfhost. Sie benötigen GNU `tar`, `age`, eine unterstützte Node.js-Version (24 oder 26) mit `node:sqlite` und den Entschlüsselungsschlüssel. Bewahren Sie das Archiv und den Schlüssel langfristig getrennt auf.
-3. [Laden Sie die Serverdistribution in der Version herunter, mit der das Backup erstellt wurde, prüfen Sie sie und entpacken Sie sie](/de/docs/self-hosting/#v1-6-9をダウンロードして検証). Tragen Sie die Version in die erste `version=` ein, setzen Sie `release_dir` auf den entpackten Ordner und führen Sie das Skript der Distribution aus.
+3. [Laden Sie die Serverdistribution in der Version herunter, mit der das Backup erstellt wurde, prüfen Sie sie und entpacken Sie sie](/de/docs/self-hosting/#v1-6-9をダウンロードして検証). Passen Sie `asset=` an `version=` an. Tragen Sie die Version in die erste `version=` ein, setzen Sie `release_dir` auf den entpackten Ordner und führen Sie das Skript der Distribution aus.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Zustand bei älteren Versionen abfragen
 >
+> Vor der Vorabprüfung (v1.7.4–v1.7.8)
+>
 > Fehlt `n624-latex server recovery status`, führen Sie `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status` aus.
 
 1. Gleichen Sie Punkt-ID (`POINT_ID`), Anwendungs- und Updater-Versionen, Datenbankschema und laufende Dienste ab. Ist eine Datenwiederherstellung nötig, sichern Sie zunächst das Archiv und die aktuelle Konfiguration an anderer Stelle.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Nur auf älteren Hosts mit ausstehender Vorabprüfung und unter den oben genannten Bedingungen verwenden Sie diesen Befehl. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` beendet die Prüfung und nimmt die Dienste bei erfüllten Voraussetzungen wieder in Betrieb. Möchten Sie Daten wiederherstellen, lassen Sie den Punkt geschützt und fahren Sie wie folgt fort.
 

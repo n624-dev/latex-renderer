@@ -93,7 +93,7 @@ Voer bij een upgrade vanaf v1.7.4 t/m v1.7.8 eerst de voorcontrole uit en werk d
 >
 > Tot en met v1.2.x draaide Update Manager als rootdaemon. Vanaf v1.3.0 draait de permanente controller als `latex-renderer-update` en voert een kortlevend hulpproces met rootrechten vaste bewerkingen uit. Een webupdate met de oude updater kan stoppen met `Application Update Manager must use a separate non-root build tree`. Herhaal dezelfde webbewerking niet.
 >
-> Gebruik voor deze eenmalige migratie de [serverdistributie van v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Volg als gewone gebruiker [De distributie downloaden en verifiëren](/nl/docs/self-hosting/#v1-6-9をダウンロードして検証) en vervang de eerste regel `version=` door `version=1.3.6`. Blijf in dezelfde terminal zodat de bij verificatie en uitpakken verkregen `bundle_root` behouden blijft.
+> Gebruik voor deze eenmalige migratie de [serverdistributie van v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Volg als gewone gebruiker [De distributie downloaden en verifiëren](/nl/docs/self-hosting/#v1-6-9をダウンロードして検証) en vervang de eerste regel `version=` door `version=1.3.6`. Stem `asset=` af op `version=` (`asset="latex-renderer-server-$version.tar.gz"`). Blijf in dezelfde terminal zodat de bij verificatie en uitpakken verkregen `bundle_root` behouden blijft.
 >
 > ```bash
 > VERSION=1.3.6
@@ -120,7 +120,7 @@ Voer bij een upgrade vanaf v1.7.4 t/m v1.7.8 eerst de voorcontrole uit en werk d
 >
 > Gebruikt GNU `tar` op Ubuntu `openat2`, dan kan de updaterbeperking `RestrictSUIDSGID=true` het uitpakken van archieven met submappen stoppen met `ENOSYS` (Function not implemented). De gecorrigeerde updater behoudt de inspectie door GNU `tar` en de handtekeningcontrole. Alleen het uitpakken gebeurt met `/usr/bin/bsdtar` in een lege afgeschermde tijdelijke map, zonder eigenaar, ACL's of uitgebreide attributen over te nemen. De beperking `RestrictSUIDSGID` en de systeemversie van `tar` blijven behouden.
 >
-> De oude updater kan ook zijn eigen reparatie mogelijk niet uitpakken. Controleer of er geen bewerkingen lopen, de applicatie en database gezond zijn en een versleutelde back-up is geverifieerd. Gebruik de geïnstalleerde `bootstrap-v1` om **eerst uitsluitend de afzonderlijke updater bij te werken** naar een gepubliceerde versie met de reparatie.
+> De oude updater kan ook zijn eigen reparatie mogelijk niet uitpakken. Controleer of er geen bewerkingen lopen, de applicatie en database gezond zijn en een versleutelde back-up is geverifieerd. Gebruik de geïnstalleerde `bootstrap-v1` om **eerst uitsluitend de afzonderlijke updater bij te werken** naar een gepubliceerde versie met de reparatie. Voor deze controle en voor een toegestane terugkeer naar v1.7.4 moet `/usr/local/bin/gh` een ondersteunde versie zijn, als regulier uitvoerbaar bestand van root.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

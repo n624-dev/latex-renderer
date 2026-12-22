@@ -94,7 +94,7 @@ When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater
 >
 > Through v1.2.x the Update Manager ran as a root daemon. Since v1.3.0, its persistent controller runs as `latex-renderer-update` and a short-lived root helper accepts fixed verbs. A web update from the old updater can stop with `Application Update Manager must use a separate non-root build tree`. Do not repeat that web operation.
 >
-> Use the [v1.3.6 server distribution](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6) for this one-time migration. As a regular user, follow [Download and verify the release](/en/docs/self-hosting/#v1-6-9をダウンロードして検証), changing the initial `version=` line to `version=1.3.6`. Stay in the same terminal to reuse the `bundle_root` set during verification and extraction.
+> Use the [v1.3.6 server distribution](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6) for this one-time migration. As a regular user, follow [Download and verify the release](/en/docs/self-hosting/#v1-6-9をダウンロードして検証), setting `version=1.3.6` and `asset="latex-renderer-server-$version.tar.gz"`. Stay in the same terminal to reuse the `bundle_root` set during verification and extraction.
 >
 > ```bash
 > VERSION=1.3.6
@@ -121,7 +121,7 @@ When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater
 >
 > On Ubuntu systems where GNU `tar` uses `openat2`, the updater’s `RestrictSUIDSGID=true` setting can cause nested archive extraction to fail with `ENOSYS` (Function not implemented). The fixed updater retains GNU `tar` inspection and signature verification, then extracts with `/usr/bin/bsdtar` into an empty private staging directory without importing owners, ACLs, or extended attributes. It keeps `RestrictSUIDSGID` enabled and preserves the system `tar`.
 >
-> The old updater can fail while unpacking its own fix. First confirm there are no active operations, the application and database are healthy, and an encrypted backup has been verified. Then use the installed `bootstrap-v1` to **update only the independent updater to a published release containing the fix**.
+> The old updater can fail while unpacking its own fix. First confirm there are no active operations, the application and database are healthy, and an encrypted backup has been verified. Then use the installed `bootstrap-v1` to **update only the independent updater to a published release containing the fix**. This check and any permitted rollback to v1.7.4 require a supported, root-owned regular executable at `/usr/local/bin/gh`.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools

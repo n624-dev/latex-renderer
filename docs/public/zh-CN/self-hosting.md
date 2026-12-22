@@ -41,7 +41,7 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 
 ## 准备服务器 {#準備するもの}
 
-请使用可信软件包将管理工具安装到仅 root 可写的目录。如果单独安装了 [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572)，请先完成注册。
+请使用可信软件包将管理工具安装到仅 root 可写的目录。如果单独安装了 [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572)，请先完成注册。 预检前，请使用签名软件包中的工具验证注册信息。 `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
 
 为 Updater 预留 4 GiB 可用空间。如需上传备份，请将 `BACKUP_UPLOAD_EXECUTABLE` 设为 `/usr/local/bin` 以外的可信程序的路径。
 
@@ -190,7 +190,7 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 >
 > ### 下载并验证 v1.7.8 {#v1-6-9をダウンロードして検証}
 >
-> 1.7.8 之后的版本使用 `latex-renderer-server-$version-managed.tar.gz`，1.7.8 及更早版本使用 `latex-renderer-server-$version.tar.gz`。
+> 请根据 `version=` 调整 `asset=`。 1.7.8 之后的版本使用 `latex-renderer-server-$version-managed.tar.gz`，1.7.8 及更早版本使用 `latex-renderer-server-$version.tar.gz`。
 >
 > 准备 `curl`、`jq`、`tar`、`sha256sum` 及支持 `gh attestation verify` 的 GitHub CLI。服务器所用的 Node.js 和 Corepack 将在下文准备主机时安装。
 >

@@ -41,7 +41,7 @@ APT ile amd64 veya arm64 üzerinde Debian 12/13 ya da Ubuntu 24.04/26.04 çalı�
 
 ## Sunucuyu hazırlama {#準備するもの}
 
-Yönetim araçlarını güvenilir paketlerden yalnızca root kullanıcısının yazabildiği dizinlere kurun. [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) bileşenlerini ayrı kurduysanız önceden kaydedin.
+Yönetim araçlarını güvenilir paketlerden yalnızca root kullanıcısının yazabildiği dizinlere kurun. [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) bileşenlerini ayrı kurduysanız önceden kaydedin. Ön kontrolden önce imzalı paketteki araçla kaydı doğrulayın. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
 
 Updater için 4 GiB boş alan ayırın. Yedekleri yüklüyorsanız `BACKUP_UPLOAD_EXECUTABLE` değerini `/usr/local/bin` dışında güvenilir bir programın yoluna ayarlayın.
 
@@ -190,7 +190,7 @@ APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arş
 >
 > ### v1.7.8 sürümünü indirip doğrulama {#v1-6-9をダウンロードして検証}
 >
-> 1.7.8 sonrasında `latex-renderer-server-$version-managed.tar.gz`, 1.7.8 ve öncesinde `latex-renderer-server-$version.tar.gz` kullanın.
+> `asset=` değerini `version=` ile eşleştirin. 1.7.8 sonrasında `latex-renderer-server-$version-managed.tar.gz`, 1.7.8 ve öncesinde `latex-renderer-server-$version.tar.gz` kullanın.
 >
 > `curl`, `jq`, `tar`, `sha256sum` ve `gh attestation verify` destekleyen GitHub CLI hazırlayın. Node.js ve Corepack daha sonra ana makine hazırlanırken kurulur.
 >

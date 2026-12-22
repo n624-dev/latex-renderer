@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Copie o arquivo `.tar.age` para um host Linux de verificação. Prepare GNU `tar`, `age`, uma versão compatível do Node.js (24 ou 26) com `node:sqlite` e a chave de descriptografia. Para guarda de longo prazo, mantenha o arquivo e a chave separados.
-3. [Baixe, verifique e extraia a distribuição do servidor](/pt/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondente à versão que criou o backup. Informe a versão no primeiro `version=`, configure `release_dir` com o diretório extraído e execute o script da distribuição.
+3. [Baixe, verifique e extraia a distribuição do servidor](/pt/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondente à versão que criou o backup. Ajuste `asset=` de acordo com `version=`. Informe a versão no primeiro `version=`, configure `release_dir` com o diretório extraído e execute o script da distribuição.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Consultar o estado em versões anteriores
 >
+> Antes da verificação prévia (v1.7.4–v1.7.8)
+>
 > Se `n624-latex server recovery status` não existir, execute `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
 
 1. Confira o ID do ponto (`POINT_ID`), as versões da aplicação e do atualizador, o esquema do banco e os serviços em execução. Se precisar restaurar os dados, preserve uma cópia do arquivo e da configuração atual em outro lugar.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Use este comando apenas em servidores antigos que aguardam a verificação prévia e atendem às condições acima. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` encerra a análise e retoma os serviços se as condições forem atendidas. Para restaurar dados, mantenha o ponto protegido e siga o procedimento abaixo.
 

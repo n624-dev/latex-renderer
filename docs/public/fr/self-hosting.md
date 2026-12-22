@@ -41,7 +41,7 @@ APT permet une nouvelle installation sur un seul hôte équipé de `systemd` et 
 
 ## Préparer le serveur {#準備するもの}
 
-Installez les outils privilégiés depuis des paquets de confiance dans des répertoires où seul root peut écrire. Enregistrez au préalable [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) si vous les avez installés séparément.
+Installez les outils privilégiés depuis des paquets de confiance dans des répertoires où seul root peut écrire. Enregistrez au préalable [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) si vous les avez installés séparément. Avant le contrôle préalable, vérifiez l’enregistrement avec l’outil du paquet signé. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
 
 Prévoyez 4 Gio libres pour l’Updater. Pour envoyer les sauvegardes, faites pointer `BACKUP_UPLOAD_EXECUTABLE` vers un programme de confiance situé hors de `/usr/local/bin`.
 
@@ -190,7 +190,7 @@ Avec APT et `sudo /usr/bin/n624-latex server setup`, l’assistant réalise ou g
 >
 > ### Télécharger et vérifier la v1.7.8 {#v1-6-9をダウンロードして検証}
 >
-> Après la version 1.7.8, utilisez `latex-renderer-server-$version-managed.tar.gz`. Jusqu’à la version 1.7.8 incluse, utilisez `latex-renderer-server-$version.tar.gz`.
+> Adaptez `asset=` à `version=`. Après la version 1.7.8, utilisez `latex-renderer-server-$version-managed.tar.gz`. Jusqu’à la version 1.7.8 incluse, utilisez `latex-renderer-server-$version.tar.gz`.
 >
 > Préparez `curl`, `jq`, `tar`, `sha256sum` et une CLI GitHub compatible avec `gh attestation verify`. Node.js et Corepack sont installés plus loin pendant la préparation de l’hôte.
 >

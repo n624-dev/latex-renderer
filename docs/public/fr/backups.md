@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Copiez le fichier `.tar.age` sur un hôte Linux de vérification. Prévoyez GNU `tar`, `age`, une version prise en charge de Node.js (24 ou 26) avec `node:sqlite` et la clé de déchiffrement. Pour un stockage durable, conservez l’archive et la clé séparément.
-3. [Téléchargez, vérifiez et extrayez la distribution du serveur](/fr/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondant à la version ayant créé la sauvegarde. Indiquez cette version dans le premier `version=`, affectez à `release_dir` le dossier extrait et exécutez le script de la distribution.
+3. [Téléchargez, vérifiez et extrayez la distribution du serveur](/fr/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondant à la version ayant créé la sauvegarde. Adaptez `asset=` à `version=`. Indiquez cette version dans le premier `version=`, affectez à `release_dir` le dossier extrait et exécutez le script de la distribution.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -55,6 +55,8 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Consulter l’état avec les anciennes versions
 >
+> Avant le contrôle préalable (v1.7.4–v1.7.8)
+>
 > Si `n624-latex server recovery status` n’existe pas, exécutez `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
 
 1. Recoupez l’identifiant du point (`POINT_ID`), les versions de l’application et du programme de mise à jour, le schéma de la base et l’état des services. Si une restauration des données est nécessaire, préservez d’abord l’archive et la configuration actuelle dans un autre emplacement.
@@ -63,6 +65,8 @@ sudo /usr/bin/n624-latex server recovery status
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+Utilisez cette commande uniquement sur les anciens serveurs en attente du contrôle préalable, une fois les conditions ci-dessus remplies. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` clôt l’examen et redémarre les services si les conditions sont remplies. Pour restaurer les données, gardez le point protégé et suivez la procédure ci-dessous.
 

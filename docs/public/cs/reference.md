@@ -93,7 +93,7 @@ Při přechodu z verzí v1.7.4 až v1.7.8 nejprve spusťte vstupní kontrolu a a
 >
 > Do v1.2.x běžel Update Manager jako démon s právy roota. Od v1.3.0 běží trvalý kontrolér jako `latex-renderer-update` a krátkodobý pomocný proces roota přijímá pevně určené operace. Aktualizace ze starého nástroje na webu se může zastavit s `Application Update Manager must use a separate non-root build tree`. Stejnou operaci na webu neopakujte.
 >
-> Pro tuto jednorázovou migraci použijte [distribuci serveru v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Jako běžný uživatel postupujte podle [stažení a ověření distribuce](/cs/docs/self-hosting/#v1-6-9をダウンロードして検証) a v prvním řádku místo `version=` použijte `version=1.3.6`. Zůstaňte ve stejném terminálu, aby bylo zachováno `bundle_root` z ověření a rozbalení.
+> Pro tuto jednorázovou migraci použijte [distribuci serveru v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Jako běžný uživatel postupujte podle [stažení a ověření distribuce](/cs/docs/self-hosting/#v1-6-9をダウンロードして検証) a v prvním řádku místo `version=` použijte `version=1.3.6`. Přizpůsobte `asset=` hodnotě `version=` (`asset="latex-renderer-server-$version.tar.gz"`). Zůstaňte ve stejném terminálu, aby bylo zachováno `bundle_root` z ověření a rozbalení.
 >
 > ```bash
 > VERSION=1.3.6
@@ -120,7 +120,7 @@ Při přechodu z verzí v1.7.4 až v1.7.8 nejprve spusťte vstupní kontrolu a a
 >
 > Pokud v Ubuntu GNU `tar` používá `openat2`, může omezení aktualizačního nástroje `RestrictSUIDSGID=true` zastavit rozbalení archivu s podadresáři chybou `ENOSYS` (Function not implemented). Opravený nástroj zachovává kontrolu pomocí GNU `tar` i ověření podpisu. Pouze rozbalení přebírá `/usr/bin/bsdtar` v prázdném soukromém dočasném adresáři bez převzetí vlastníků, ACL a rozšířených atributů. Omezení `RestrictSUIDSGID` platí dále a systémový `tar` zůstává zachován.
 >
-> Starší nástroj nemusí umět rozbalit ani vlastní opravu. Zkontrolujte, že neběží žádné operace, aplikace i databáze jsou v pořádku a máte ověřenou šifrovanou zálohu. Pomocí nainstalovaného `bootstrap-v1` **nejprve aktualizujte pouze samostatný aktualizační nástroj** na zveřejněnou verzi s opravou.
+> Starší nástroj nemusí umět rozbalit ani vlastní opravu. Zkontrolujte, že neběží žádné operace, aplikace i databáze jsou v pořádku a máte ověřenou šifrovanou zálohu. Pomocí nainstalovaného `bootstrap-v1` **nejprve aktualizujte pouze samostatný aktualizační nástroj** na zveřejněnou verzi s opravou. Toto ověření i povolený návrat na v1.7.4 vyžadují podporovanou verzi `/usr/local/bin/gh` jako běžný spustitelný soubor ve vlastnictví uživatele root.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
