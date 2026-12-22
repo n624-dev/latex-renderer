@@ -121,7 +121,9 @@ export function rendererUnits(command = output) {
     "--no-legend", "--no-pager", "latex-renderer-*").split("\n").filter(Boolean);
   const files = list("list-unit-files").sort();
   const names = [...new Set([...files, ...list("list-units")]
-    .map((line) => line.trim().split(/\s+/)[0]).filter((name) => !name.includes("@.")))].sort();
+    .map((line) => line.trim().split(/\s+/)[0])
+    // Each quota query is a short-lived instance for one Worker connection.
+    .filter((name) => !name.includes("@.") && !name.startsWith("latex-renderer-output-quota@")))].sort();
   assert(names.includes(manager) && names.includes(image) && names.includes(timer));
   const states = command("/usr/bin/systemctl", "show", "--all",
     "--property=Id,LoadState,UnitFileState,ActiveState,SubState,InvocationID", ...names);

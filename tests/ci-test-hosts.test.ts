@@ -155,10 +155,12 @@ it("compares installed definitions and live renderer instances across package in
     if (verb === "list-unit-files")
       return ["update-manager.service", "image-manager.service", "backup.timer", "update-refresh.timer",
         "status@.service"].map((unit) => "latex-renderer-" + unit + " enabled").join("\n");
-    if (verb === "list-units") return "latex-renderer-status@1.service loaded active running";
+    if (verb === "list-units") return "latex-renderer-status@1.service loaded active running\n" +
+      "latex-renderer-output-quota@5-10-994.service loaded inactive dead";
     expect(args).toEqual(expect.arrayContaining(["latex-renderer-status@1.service",
       "latex-renderer-backup.timer", "latex-renderer-image-manager.service"]));
     expect(args).not.toContain("latex-renderer-status@.service");
+    expect(args.join(" ")).not.toContain("output-quota@");
     expect(args.join(" ")).toContain("InvocationID");
     return "Id=latex-renderer-image-manager.service\nActiveState=active\nInvocationID=" + id;
   });
