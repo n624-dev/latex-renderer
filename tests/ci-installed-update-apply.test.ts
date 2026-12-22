@@ -309,3 +309,23 @@ with guard.snapshot_option([], environment=env) as options:
     expect(result.trim()).toEqual("verified fixture");
   }
 });
+
+it.each(["started", "available"])("requires the automatic policy to start the Latest release (%s)", async (status) => {
+  const root = await temporaryDirectory();
+  const operation = {
+    id: "updop_auto", type: "automatic-apply", requestedVersion: release.version,
+    status: "succeeded", error: null, finishedAt: new Date(0).toISOString(),
+  };
+  await writeFile(join(root, "updop_auto.json"), JSON.stringify(operation));
+  const paths: string[] = [];
+  const call = (path: string) => {
+    paths.push(path);
+    return Promise.resolve(path === "/v1/refresh" ? { status, release, operation }
+      : { lastError: null, activeOperationId: null });
+  };
+  const applied = requireAppliedOperation({ call, release, operationsRoot: root, automatic: true });
+  if (status === "started") {
+    expect((await applied).operation).toEqual(operation);
+    expect(paths).toEqual(["/v1/policy", "/v1/refresh", "/v1/state"]);
+  } else await expect(applied).rejects.toThrow();
+});

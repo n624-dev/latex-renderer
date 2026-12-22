@@ -462,16 +462,27 @@ export function githubRateLimitGate({
   };
 }
 
+// A scheduled check applies the Latest release itself in automatic mode.
+async function startAutomaticApply(call, release) {
+  await call("/v1/policy", { channel: "stable", mode: "automatic" });
+  const { status, release: found, operation } = await call("/v1/refresh", {});
+  assert.equal(status, "started");
+  assert.equal(found.version, release.version);
+  return operation;
+}
+
 /**
  * Repeats only the apply request while the host mutation lock is briefly
  * held, for example by v1.3.3 finishing a failed operation or by a
  * maintenance timer. A refused request starts no operation.
  */
-async function startApply({ call, release, budgetMs, sleep, log }) {
+async function startApply({ call, release, automatic, budgetMs, sleep, log }) {
   let waitedMs = 0;
   for (let attempt = 1; ; attempt++) {
     try {
-      const { id } = await call("/v1/apply", { version: release.version }, 202);
+      const { id } = automatic
+        ? await startAutomaticApply(call, release)
+        : await call("/v1/apply", { version: release.version }, 202);
       assert(
         /^updop_[A-Za-z0-9_-]+$/.test(id),
         "Controller returned an invalid apply operation ID",
@@ -522,7 +533,7 @@ async function requireIdleAfter(call, failedId, wait) {
  * @param {{ call: (path: string, payload?: unknown, status?: number) => Promise<any>,
  *   release: { version: string, tag: string }, operationsRoot?: string,
  *   wait?: () => Promise<unknown>, timeoutMs?: number,
- *   receiptTransitionFrom?: string,
+ *   receiptTransitionFrom?: string, automatic?: boolean,
  *   rateLimit?: ReturnType<typeof githubRateLimitGate> | null,
  *   lockBusyRetryMs?: number, sleep?: (ms: number) => Promise<unknown>,
  *   log?: (entry: Record<string, unknown>) => void }} options
@@ -534,13 +545,14 @@ export async function requireAppliedOperation({
   wait = () => setTimeout(1000),
   timeoutMs = 75 * 60_000,
   receiptTransitionFrom = "",
+  automatic = false,
   rateLimit = null,
   lockBusyRetryMs = 0,
   sleep = (ms) => setTimeout(ms),
   log = rateLimit?.log ?? ((entry) => console.log(JSON.stringify(entry))),
 }) {
   const start = (budgetMs) =>
-    startApply({ call, release, budgetMs, sleep, log });
+    startApply({ call, release, automatic, budgetMs, sleep, log });
   if (rateLimit) await rateLimit.preflight({ tag: release.tag });
   let id = await start(lockBusyRetryMs);
   let retried = false;
@@ -550,7 +562,7 @@ export async function requireAppliedOperation({
       await readFile(join(operationsRoot, `${id}.json`), "utf8"),
     );
     assert.equal(operation.id, id);
-    assert.equal(operation.type, "apply");
+    assert.equal(operation.type, automatic ? "automatic-apply" : "apply");
     assert.equal(operation.requestedVersion, release.version);
     if (
       operation.status === "failed" &&
@@ -651,13 +663,14 @@ export async function applyWithInstalledController({
   historicalHop = false,
   packagedReady = null,
   legacy = false,
+  automatic = false,
 }) {
   const firstManaged = managedRelease(release.version) && !managedRelease(from.version);
   const expectedUpdater = firstManaged ? release : from;
   const { updater: original } = await verifySelectedUpdater(slots, from);
   if (firstManaged && !packagedReady) await prepareInstalledHost(release, run);
   const legacyVerifier = !firstManaged && !Object.hasOwn(original.envelope.files, "deploy/scripts/host-tools.mjs");
-  await withReleaseFixture(release, run, historicalHop, legacyVerifier, packagedReady ? "package" : firstManaged, async (fixture) => {
+  await withReleaseFixture({ ...release, latest: automatic }, run, historicalHop, legacyVerifier, packagedReady ? "package" : firstManaged, async (fixture) => {
     const { state: before, updater } = await verifySelectedUpdater(slots, expectedUpdater);
     if (firstManaged) {
       assert.equal(before.candidate, null);
@@ -675,6 +688,7 @@ export async function applyWithInstalledController({
       call,
       release,
       receiptTransitionFrom: receiptTransition ? from.version : "",
+      ...(automatic ? { automatic, lockBusyRetryMs: 60_000 } : {}),
     });
     assert.equal(committed.lastOperationId, operation.id);
     assert.equal(
