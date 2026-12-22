@@ -377,8 +377,10 @@ has changed. A waiting service rechecks the retained directory after acquiring
 admission and exits if another upgrade has replaced it. The next upgrade or
 recovery collects interrupted staging files. At boot the retained entry prepares
 the lock and reconciles the selection before the normal host provider runs its
-guard. If the selected guard cannot provision the host or set mutation lock
-permissions during this check, recovery restores the previous guarded pair.
+guard. A timeout or launch error gets one shorter retry. If the check still
+cannot run, or the selected guard exits with an error while provisioning the
+host or setting mutation lock permissions, recovery restores the previous
+guarded pair.
 
 An unfinished switch returns to the previous slot. Recovery checks the
 pending process against the recorded target and can stop it before it serves
@@ -387,9 +389,14 @@ Recovery restores changed entries, brings the recorded transport back with
 its original enablement, and checks readiness before retiring the journal
 and temporary definitions. When the controller state already matches the backup
 in content, ownership and mode, recovery syncs the existing file and directory.
-Application operations, including automatic Apply, stay paused until the
-activation journal and host policy intent have both cleared. Authenticated
-status queries remain available while the controller is running.
+Managed controllers pause application operations, including automatic Apply,
+until the activation journal and host policy intent have both cleared.
+A historical controller can still accept Apply during recovery. The helper
+refuses deployment while the intent exists. Recovery can finish if the
+authenticated error matches a terminal failure before deployment in the
+operation journal. It leaves the error visible for the operator. Resolve it
+before starting another upgrade. Authenticated status queries remain
+available while the controller is running.
 
 The independent job retries after 5, 20 and 60 seconds. If recovery remains
 paused, check the system journal, restore free space or repair the reported

@@ -55,12 +55,18 @@ export async function controller(
         (await cwd(`/proc/${pid}/cwd`)) !== join(root, "slots", slot) ||
         state.activeOperationId !== null ||
         state.persistenceError !== null ||
-        state.lastError !== null ||
         updater?.running?.slotId !== slot ||
         updater.selectedSlotId !== slot ||
         updater.pending !== false ||
         updater.candidateSlotId !== candidate ||
-        updater.status !== (candidate || (reconciling && updater.bootstrap) ? "activating" : "ready")
+        updater.status !== (candidate || (reconciling && updater.bootstrap) ? "activating" : "ready") ||
+        (state.lastError !== null &&
+          (!reconciling ||
+            state.lastOperationOutcome !== "failed" ||
+            typeof state.lastError !== "string" ||
+            !globalThis[Symbol.for("latex-renderer.transport")]?.checkFailure(
+              state.lastOperationId, state.lastError,
+            )))
       )
         throw new Error(
           "Check the selected controller and finish any application operation first",
@@ -179,7 +185,7 @@ async function supervise(slots, systemctl, transport, action) {
     const retained = join(slots.root, "bootstrap-recovery");
     if (await optionalStat(retained)) {
       await verifyPolicyDirectory(retained);
-      const module = new RegExp("^(?:[\\w-]+\\.mjs|privileged-runtime\\.py)(?:\\." + uuid + "\\.tmp)?$");
+      const module = new RegExp("^(?:[\\w-]+\\.mjs|privileged-runtime\\.py|prepare-legacy-upgrade\\.py)(?:\\." + uuid + "\\.tmp)?$");
       for (const name of await readdir(retained)) {
         const info = await optionalStat(join(retained, name));
         if (!module.test(name) || !info?.isFile() || info.uid !== 0n || info.nlink !== 1n)
@@ -275,10 +281,14 @@ export async function runBootstrap(
       managedRelease((await slots.verify(pendingSlot)).envelope.version) &&
       (await realpath(`/proc/${pid}/cwd`)) ===
         join(slots.root, "slots", pendingSlot);
+    if (pid !== "0" && !pendingSlot) {
+      const selected = await slots.state();
+      await check(selected.current, selected.candidate, true);
+    }
     if (
       pid !== "0" &&
       (!/^[1-9]\d*$/.test(pid) ||
-        (!pending && !controllerIdle(await readControllerState())) ||
+        (pendingSlot && !pending && !controllerIdle(await readControllerState())) ||
         pid !== mainPid())
     )
       throw new Error("Finish the current application operation first");
@@ -321,12 +331,19 @@ export async function runBootstrap(
     // selection. Re-enter frozen rollback while the undo image is retained.
     if (boot && switched && !current.pending) {
       await slots.verify(intent.previous);
-      try {
-        transport.provision();
-      } catch (error) {
-        console.error("Restoring the previous Updater for boot", error.message);
-        current.pending = { from: intent.previous, previous: null };
-        await slots.save(current);
+      // Keep the normal command timeout. Allow one short retry within
+      // the five-minute boot deadline only if the guard failed to execute.
+      for (const timeout of [60_000, 15_000]) {
+        try {
+          transport.provision(timeout);
+          break;
+        } catch (error) {
+          if (timeout === 60_000 && error.status == null && error.code) continue;
+          console.error("Restoring the previous Updater for boot", error.message);
+          current.pending = { from: intent.previous, previous: null };
+          await slots.save(current);
+          break;
+        }
       }
     }
     const activated = switched && !current.pending;

@@ -1,4 +1,6 @@
 import { managedStable as version } from "./managed-version.ts";
+import { spawnSync } from "node:child_process";
+import { readControllerState } from "../../deploy/scripts/updater-activation.mjs";
 import process from "node:process";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -12,7 +14,7 @@ import {
 import { manualTransport } from "../../deploy/scripts/updater-slot-entry.mjs";
 
 process.umask(0o022);
-const [root, phase] = process.argv.slice(2);
+const [root, phase, pid] = process.argv.slice(2);
 const policy = join(root, "host-mutation-v1");
 const tools = join(root, "tools");
 const commit = "a".repeat(40);
@@ -29,6 +31,10 @@ function interrupt(name) {
 registerHooks({
   load(url, context, next) {
     const result = next(url, context);
+    if (url.endsWith("/upgrade-updater.mjs"))
+      result.source = result.source
+        .toString()
+        .replace("/opt/latex-renderer/updater", root);
     if (url.endsWith("/host-mutation-boot.mjs"))
       result.source = result.source
         .toString()
@@ -45,12 +51,12 @@ registerHooks({
     return result;
   },
 });
-const { runBootstrap } =
+const { controller, runBootstrap } =
   await import("../../deploy/scripts/upgrade-updater.mjs");
 const { hostPolicyJournal } =
   await import("../../deploy/scripts/host-mutation-boot.mjs");
 const retry = phase.startsWith("bootstrap-");
-if (!retry) {
+if (!retry && !pid) {
   await slots.initialize();
   await mkdir(policy);
   await mkdir(tools);
@@ -109,14 +115,16 @@ if (!retry) {
     join(source, ".latex-renderer-updater.json"),
     JSON.stringify(envelope),
   );
-  await slots.nominate(
-    await slots.stage(source, { ...envelope, version: "1.7.8" }),
-  );
+  if (phase !== "historical")
+    await slots.nominate(
+      await slots.stage(source, { ...envelope, version: "1.7.8" }),
+    );
   await writeFile(
     live,
     JSON.stringify({ socket: true, service: phase !== "cold" }),
   );
 }
+if (phase === "historical") process.exit(0);
 globalThis.interruptBootstrap = interrupt;
 const units = JSON.parse(await readFile(live));
 const transport = manualTransport((verb, unit, property) => {
@@ -135,22 +143,57 @@ const transport = manualTransport((verb, unit, property) => {
   writeFileSync(live, JSON.stringify(units));
   if (verb === "stop") interrupt(key);
 });
-transport.provision = () => {
+transport.provision = (timeout) => {
   if (!units.badGuard) return;
+  const failure = units.badGuard;
+  assert.equal(timeout, failure === "retry" ? 15_000 : 60_000);
   delete units.badGuard;
+  if (failure === "transient") units.badGuard = "retry";
   writeFileSync(live, JSON.stringify(units));
-  throw new Error("Check the boot provider");
+  if (failure !== "retry")
+    throw Object.assign(
+      new Error("Check the boot provider"),
+      failure === "guard" ? { status: 1 } : { code: "ETIMEDOUT", status: null },
+    );
 };
+if (pid) {
+  // The test already runs as the owner of the disposable controller state.
+  const reader = readFileSync(
+    "deploy/scripts/prepare-legacy-upgrade.py",
+    "utf8",
+  ).replace("/var/lib/latex-renderer/update-manager", join(root, "manager"));
+  transport.checkFailure = (id, error) =>
+    spawnSync(
+      "/usr/bin/python3",
+      ["-I", "-B", "-S", "-c", reader + "\nexec(STATE_PROGRAM)", "compare"],
+      { input: JSON.stringify([id, error]), timeout: 5_000 },
+    ).status === 0;
+  globalThis[Symbol.for("latex-renderer.transport")] = transport;
+}
 const activation = () =>
   runBootstrap(slots, retry ? [phase] : ["upgrade", version], {
     transport,
     watch: async () => {},
     systemctl(verb) {
-      if (verb === "show") return "0";
+      if (verb === "stop") interrupt("intent");
+      if (verb === "show") return pid || "0";
       transport(verb);
     },
     download: async () => ({ version, commit, source }),
-    check: async (id) => {
+    check: async (id, candidate, reconciling) => {
+      if (pid && pid !== "0")
+        await controller(
+          id,
+          candidate,
+          reconciling,
+          (options) =>
+            readControllerState({
+              ...options,
+              tokenFile: join(root, "token"),
+              socketPath: `/proc/${pid}/cwd/manager.sock`,
+            }),
+          () => pid,
+        );
       if (phase === "cold")
         throw new Error("Resolve the last application error");
       const selected = (await slots.verify(id)).envelope.version;
@@ -168,9 +211,9 @@ const activation = () =>
       transport("start");
       interrupt("startup");
       await slots.finish();
-      if (phase === "guard") {
-        writeFileSync(live, JSON.stringify({ ...units, badGuard: true }));
-        interrupt("guard");
+      if (["guard", "transient"].includes(phase)) {
+        writeFileSync(live, JSON.stringify({ ...units, badGuard: phase }));
+        interrupt(phase);
       }
       interrupt("finish");
     },

@@ -466,7 +466,7 @@ async function recoveryCommands(slots, hooks, unset, sources, execute) {
   const directory = join(slots.root, "bootstrap-recovery");
   const prefix = pathToFileURL("/usr/lib/n624-latex/server/deploy/scripts/").href;
   const files = [...sources.keys()].filter(url => url.startsWith(prefix) &&
-    /^(?:[\w-]+\.mjs|privileged-runtime\.py)$/.test(url.slice(prefix.length))).sort();
+    /^(?:[\w-]+\.mjs|privileged-runtime\.py|prepare-legacy-upgrade\.py)$/.test(url.slice(prefix.length))).sort();
   await fs.mkdir(directory, { mode: 0o700 });
   if (!files.includes(prefix + "privileged-runtime.py") || !files.includes(prefix + "upgrade-updater.mjs"))
     throw new Error("Check the installed Updater recovery entry");
@@ -563,10 +563,21 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     }),
   );
   if (transport) {
-    transport.provision = () => {
+    // Compare the authenticated failure with the on-disk journal as its
+    // owner, using the same pinned reader and classification as preflight.
+    transport.checkFailure = (id, error) => {
+      const preflight = sources.get(new globalThis.URL("./prepare-legacy-upgrade.py", import.meta.url).href);
+      if (!preflight) return false;
+      const result = spawnSync("/usr/sbin/runuser", [
+        "-u", "latex-renderer-update", "--", "/usr/bin/python3", "-I", "-B", "-S",
+        "-c", preflight.toString() + "\nexec(STATE_PROGRAM)", "compare",
+      ], { input: JSON.stringify([id, error]), timeout: 5_000, env: { PATH: systemPath } });
+      return result.status === 0;
+    };
+    transport.provision = (timeout) => {
       for (const args of [["host-boot", "provision"], ["mutation-permissions"]])
         execFileSync("/usr/bin/python3", ["-I", "-B", "-S", guard, ...args],
-          { timeout: 60_000, env: { PATH: systemPath } });
+          { timeout, killSignal: "SIGKILL", env: { PATH: systemPath } });
     };
     transport.arm = (slots, hooks, unset) => recoveryCommands(slots, hooks, unset, sources, execFileSync);
     globalThis[Symbol.for("latex-renderer.transport")] = transport;

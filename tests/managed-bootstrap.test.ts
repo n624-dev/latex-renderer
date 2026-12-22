@@ -453,6 +453,7 @@ it
     "startup",
     "finish",
     "guard",
+    "transient",
     "commit",
     "future",
     "cold",
@@ -482,8 +483,8 @@ it
     const state = await slots.state();
     expect(state.pending).toBeNull();
     expect(state.candidate).toBeNull();
-    const target = ["finish", "commit"].includes(point);
-    if (point !== "finish") expect((await stat(image)).ino).toBe(inode);
+    const target = ["finish", "commit", "transient"].includes(point);
+    if (!target || point === "commit") expect((await stat(image)).ino).toBe(inode);
     expect((await slots.verify(state.current)).envelope.version).toBe(
       target ? managedStable : "1.7.8",
     );
@@ -495,6 +496,20 @@ it
     ).rejects.toMatchObject({ code: "ENOENT" });
   },
   50_000,
+);
+
+it.skipIf(process.platform !== "linux").each(["intent", "begin"])(
+  "recovers after a v1.7.4 Apply following interruption at %s",
+  async (point) => {
+    const root = await temporary();
+    const result = spawnSync(
+      process.execPath,
+      ["tests/fixtures/historical-bootstrap.mjs", root, point],
+      { encoding: "utf8", timeout: 35_000 },
+    );
+    expect(result.status, result.stderr).toBe(0);
+  },
+  40_000,
 );
 
 it.skipIf(process.platform !== "linux")(
