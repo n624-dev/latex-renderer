@@ -8,6 +8,7 @@
 - Verify installed upgrades and rollback on Debian and Ubuntu. Make amd64 and arm64 packages available from the signed APT repository before a maintainer marks the server release Latest (#582).
 - Resume interrupted host lock setup, check the lock again after acquisition and wait for earlier operations to finish before switching locks (#581, #590). Allow the transition from the old root Update Manager to be retried after host policy installation (#587).
 - Prevent internal Web and Remote MCP accounts from reserving service account names such as `Web` (#634, #701).
+- Use the saved TeX languages for the first runtime of a deployment that does not go through server setup.
 
 ## 1.7.8 - 2026-12-16
 
