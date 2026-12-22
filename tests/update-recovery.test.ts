@@ -1,4 +1,5 @@
 import {
+  chmod,
   mkdtemp,
   mkdir,
   writeFile,
@@ -10,7 +11,7 @@ import {
   rename,
   readlink,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { cwd, execPath } from "node:process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -25,6 +26,7 @@ import {
   readPredecessorFixture,
   readRecoveryDatabase,
   restorePredecessorHost,
+  retainUnitPolicy,
   startPredecessorRecovery,
   restorePredecessorUnits,
   verifyPredecessorFixture,
@@ -34,6 +36,7 @@ import {
   verifyRestoredOwnerLogin,
   verifyUpdateRecoveryPoint,
 } from "../deploy/ci/predecessor-recovery.mjs";
+import { stageLegacyUnitPolicy } from "../deploy/scripts/host-mutation-policy.mjs";
 import {
   RecoveryStore,
   recoveryPolicy,
@@ -361,7 +364,6 @@ it("restores predecessor ingress, systemd configuration and active units, client
   );
   const proxyPath = join(root, "latex-renderer-ci.conf");
   const systemdPath = join(root, "systemd");
-  const runtimeSystemdPath = join(root, "runtime-systemd");
   const unitRoot = join(systemdPath, "system");
   const wants = join(unitRoot, "timers.target.wants");
   const timer = "latex-renderer-update-refresh.timer";
@@ -489,6 +491,25 @@ it("restores predecessor ingress, systemd configuration and active units, client
   active.add(service);
   await writeFile(journal, "candidate journal config");
   await writeFile(candidateJournal, "candidate-only journal config");
+  const tools = "/opt/latex-renderer/legacy-tools/" + "a".repeat(64);
+  await stageLegacyUnitPolicy(async (name: string, template: string) => {
+    const path = join(unitRoot, name);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, template.replaceAll("@TOOLS@", tools), { mode: 0o644 });
+  });
+  const { uid } = await lstat(unitRoot);
+  const retain = (generation = tools) =>
+    retainUnitPolicy(host.systemd, generation, unitRoot, uid);
+  await expect(retain(tools.replace(/a{64}$/, "b".repeat(64)))).rejects.toThrow();
+  const binding = join(unitRoot, "latex-renderer-image-manager.service.d/zz-host-policy.conf");
+  const policy = await readFile(binding, "utf8");
+  await writeFile(binding, policy.replace("wait-image-manager-http", "start-image-manager"));
+  await expect(retain()).rejects.toThrow();
+  await writeFile(binding, policy);
+  await chmod(binding, 0o640);
+  await expect(retain()).rejects.toThrow();
+  await chmod(binding, 0o644);
+  await retain();
   await restorePredecessorHost({
     run,
     baselineRoot,
@@ -496,16 +517,15 @@ it("restores predecessor ingress, systemd configuration and active units, client
     managerRoot,
     proxyPath,
     systemdPath,
-    runtimeSystemdPath,
   });
   const recoveryUnit = "latex-renderer-authentication-recovery.service";
   const mutationUnit = "latex-renderer-host-mutation.service";
   await expect(
-    readFile(join(runtimeSystemdPath, mutationUnit), "utf8"),
+    readFile(join(unitRoot, mutationUnit), "utf8"),
   ).resolves.toMatch(/^ExecStart=.*privileged-runtime\.py host-boot provision$/m);
   await expect(
     readFile(
-      join(runtimeSystemdPath, `${recoveryUnit}.d/90-ci-host-mutation.conf`),
+      join(unitRoot, `${recoveryUnit}.d/30-host-mutation.conf`),
       "utf8",
     ),
   ).resolves.toContain(`Requires=${mutationUnit}`);
@@ -521,10 +541,11 @@ it("restores predecessor ingress, systemd configuration and active units, client
         if (args[0] === "show") {
           const unit = args.at(-1);
           if (!unit) throw new Error("Missing systemd unit");
-          return readFileSync(
-            join(runtimeSystemdPath, `${unit}.d/90-ci-host-mutation.conf`),
-            "utf8",
-          );
+          const policy = unit === "latex-renderer-updater-recovery.service" ||
+            unit === "latex-renderer-update-manager.service";
+          const file = policy ? "zz-host-policy.conf" : "30-host-mutation.conf";
+          return readFileSync(unit === mutationUnit ? join(unitRoot, unit) :
+            join(unitRoot, unit + ".d", file), "utf8");
         }
         expect(readFileSync(node, "utf8")).toBe("baseline node");
         starts.push(args);
@@ -539,9 +560,8 @@ it("restores predecessor ingress, systemd configuration and active units, client
     expect(await readFile(node, "utf8")).toBe("baseline node");
     await expect(lstat(hostRuntime)).rejects.toMatchObject({ code: "ENOENT" });
   }
-  await expect(lstat(join(unitRoot, mutationUnit))).rejects.toMatchObject({
-    code: "ENOENT",
-  });
+  expect(await readFile(binding, "utf8")).toBe(policy);
+  expect(policy).toContain("BindReadOnlyPaths=" + tools + ":/usr/local/bin");
   expect(run).toHaveBeenCalledWith("/bin/sh", [
     join(baselineRoot, "deploy/scripts/install-n624-latex.sh"),
   ]);

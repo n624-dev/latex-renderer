@@ -31,6 +31,7 @@ export function standaloneEnvironment(template) {
 
 export function standaloneProxy(template) {
   return template
+    .replace(/^(\s*listen\s+)(80|443)(?=[\s;])/gm, (_, prefix, port) => `${prefix}127.0.0.1:${port}`)
     .replace(
       "/etc/letsencrypt/live/latex.example.com/fullchain.pem",
       ciCertificate,
@@ -274,5 +275,8 @@ export async function verifyPredecessorProxyContent(
 export function standaloneNginxIdentity(template) {
   if (!/^user\s+www-data\s*;$/m.test(template))
     throw new Error("Unexpected disposable Nginx worker identity");
-  return template.replace(/^user\s+www-data\s*;$/m, "user latex-renderer;");
+  // The distribution's default site would still open wildcard HTTP listeners.
+  return template
+    .replace(/^user\s+www-data\s*;$/m, "user latex-renderer;")
+    .replace(/^\s*include\s+\/etc\/nginx\/sites-enabled\/\*;$/m, "");
 }

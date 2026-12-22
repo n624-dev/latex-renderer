@@ -85,3 +85,16 @@ it("derives certificate identity and hosts entry from the shared fixture hostnam
     script.indexOf("const environment = standaloneEnvironment"),
   ).toBeLessThan(script.indexOf('run("/bin/sh"'));
 });
+
+it("limits the disposable proxy to loopback without the distribution default site", () => {
+  const main = standaloneNginxIdentity(
+    "user www-data;\nhttp {\n include /etc/nginx/conf.d/*.conf;\n include /etc/nginx/sites-enabled/*;\n}",
+  );
+  expect(main).toContain("include /etc/nginx/conf.d/*.conf;");
+  expect(main).not.toContain("sites-enabled");
+  const proxy = standaloneProxy(readFileSync("deploy/reverse-proxy/nginx.conf.example", "utf8"));
+  expect(proxy.match(/listen [^;]+;/g)).toEqual([
+    "listen 127.0.0.1:443 ssl http2;",
+    "listen 127.0.0.1:80;",
+  ]);
+});

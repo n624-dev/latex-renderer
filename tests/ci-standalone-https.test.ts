@@ -54,3 +54,25 @@ it("does not start the fixture after a hosts write or configuration validation f
   ).rejects.toThrow("invalid config");
   expect(calls).not.toContain("start nginx");
 });
+
+it("reports a bounded Nginx reason and preserves the start failure", async () => {
+  const failure = new Error("start failed");
+  const report = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    for (const available of [true, false]) {
+      await expect(activateStandaloneHttps((command, args) => {
+        if (args[0] === "start") throw failure;
+        if (command === "/usr/bin/journalctl") {
+          expect(args).toContain("nginx.service");
+          if (!available) throw new Error("unavailable");
+          return "nginx: " + "x".repeat(2048) + "\nnginx: [emerg] bind failed";
+        }
+      })).rejects.toBe(failure);
+    }
+    expect(report.mock.calls[0]?.[0]).toContain("[emerg] bind failed");
+    expect(report.mock.calls[0]?.[0]).toHaveLength(1200);
+    expect(report.mock.calls[1]?.[0]).toContain("journal unavailable");
+  } finally {
+    report.mockRestore();
+  }
+});

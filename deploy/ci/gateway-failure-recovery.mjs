@@ -34,12 +34,12 @@ async function requireCiHost() {
 }
 async function failDeployment() {
   await requireCiHost();
-  const helper = await acquireInheritedMutationLockForPath(
-    "/opt/latex-renderer/update-staging/update-helper.lock",
-  );
-  let lock;
+  const lock = await acquireInheritedMutationLock();
+  let helper;
   try {
-    lock = await acquireInheritedMutationLock();
+    helper = await acquireInheritedMutationLockForPath(
+      "/opt/latex-renderer/update-staging/update-helper.lock",
+    );
     await withInheritedMutationLock(lock, () =>
       withHostRecovery(async () => {
         const driver = await readFile(
@@ -75,8 +75,8 @@ async function failDeployment() {
     );
     process.exitCode = 77;
   } finally {
-    await lock?.release();
-    await helper.release();
+    await helper?.release();
+    await lock.release();
   }
 }
 
@@ -115,8 +115,9 @@ export async function verifyGatewayFailureRecovery() {
     ).trim(),
     "active",
   );
-  run(process.execPath, [
-    `${root}/deploy/scripts/update-recovery-host.mjs`,
+  run("/usr/bin/python3", [
+    "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py",
+    "recovery-point",
     "acknowledge",
     pending.pointId,
   ]);

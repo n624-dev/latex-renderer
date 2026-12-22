@@ -1,3 +1,5 @@
+import { assertImageManagerCommands } from "../deploy/ci/credential-startup-regression.mjs";
+import { stageLegacyUnitPolicy } from "../deploy/scripts/host-mutation-policy.mjs";
 import { managedCandidate } from "./fixtures/managed-version.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -13,6 +15,7 @@ import {
   installedController,
   pinnedReleaseFixture,
   requireAppliedOperation,
+  runUpdatePreflight,
   verifyControllerIdentity,
   verifySelectedUpdater,
 } from "../deploy/ci/installed-update-apply.mjs";
@@ -156,6 +159,7 @@ it("serves only the pinned release metadata, artifact bytes, and Sigstore bundle
   await writeFile(attestationBundle, JSON.stringify(bundle));
   const pin = { ...release, artifact, digest, attestationBundle };
   const fixture = await pinnedReleaseFixture(pin);
+  expect(fixture.name).toBe(`latex-renderer-server-${release.version}-managed.tar.gz`);
   const upstream = vi.fn(() =>
     Promise.resolve(new Response(null, { status: 404 })),
   );
@@ -328,4 +332,53 @@ it.each(["started", "available"])("requires the automatic policy to start the La
     expect((await applied).operation).toEqual(operation);
     expect(paths).toEqual(["/v1/policy", "/v1/refresh", "/v1/state"]);
   } else await expect(applied).rejects.toThrow();
+});
+
+it("retries only temporary preflight exits and limits the wait", async () => {
+  const busy = Object.assign(new Error("busy"), { status: 75 });
+  const wait = vi.fn(() => Promise.resolve());
+  const run = vi.fn().mockImplementationOnce(() => { throw busy; });
+  await runUpdatePreflight(run, wait);
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(run.mock.calls[0]).toEqual(run.mock.calls[1]);
+  expect(run.mock.calls[0]).toEqual(["/usr/bin/python3", [
+    "-I", "-B", "-S", "/usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py", "update-preflight",
+  ]]);
+  expect(wait).toHaveBeenCalledWith(5000);
+  for (const status of [1, 64, 77, null, 75]) {
+    const failure = Object.assign(new Error("preflight"), { status });
+    run.mockClear().mockImplementation(() => { throw failure; });
+    wait.mockClear();
+    await expect(runUpdatePreflight(run, wait)).rejects.toBe(failure);
+    expect(run).toHaveBeenCalledTimes(status === 75 ? 25 : 1);
+    expect(wait).toHaveBeenCalledTimes(status === 75 ? 24 : 0);
+  }
+});
+
+it("checks the effective Image Manager start and readiness commands for each installation", async () => {
+  const service = "latex-renderer-image-manager.service";
+  let policy = "";
+  await stageLegacyUnitPolicy((name: string, content: string) => {
+    if (name === service + ".d/zz-host-policy.conf") policy = content;
+  });
+  const base = await readFile("deploy/systemd/" + service, "utf8");
+  for (const retained of [true, false]) {
+    const show = (key: string) => {
+      const lines = (retained ? policy : base).split("\n");
+      const cmd = lines.find((line) => line.startsWith(key + "=") && line !== key + "=")?.slice(key.length + 1);
+      if (!cmd) throw new Error("Missing unit command " + key);
+      return `{ path=${cmd.split(" ")[0]} ; argv[]=${cmd} ; ignore_errors=no ; status=0/0 }`;
+    };
+    const effective = { ExecStart: show("ExecStart"), ExecStartPost: show("ExecStartPost") };
+    assertImageManagerCommands(effective, retained);
+    expect(() => assertImageManagerCommands(effective, !retained)).toThrow();
+    for (const changed of [
+      effective.ExecStartPost.replace("wait-image-manager-http", "start-image-manager"),
+      effective.ExecStartPost.replace("ignore_errors=no", "ignore_errors=yes"),
+      effective.ExecStartPost.replace("path=/", "path=/other/"),
+      effective.ExecStartPost.replace(retained ? "-I -B -S " : "/bin/sh ", ""),
+    ]) {
+      expect(() => assertImageManagerCommands({ ...effective, ExecStartPost: changed }, retained)).toThrow();
+    }
+  }
 });

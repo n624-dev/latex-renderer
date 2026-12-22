@@ -27,3 +27,8 @@ export function assertStartupRecovery({
       "Missing evidence of broken Updater startup and complete recovery",
     );
 }
+
+export function schemaRollbackRefused(error) {
+  return error?.status === 1 &&
+    String(error.stderr).includes("Error: Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).");
+}

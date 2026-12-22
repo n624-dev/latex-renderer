@@ -437,7 +437,7 @@ class Preflight:
                         for level, kind, value in controls), "Controller response identity changed.")
             response = http.client.HTTPResponse(client)
             response.begin()
-            require(response.status == 200, "Controller state is unavailable.")
+            require(response.status == 200, f"Controller state is unavailable (HTTP {response.status}).")
             data = response.read(LIMIT + 1)
             require(len(data) <= LIMIT, "Controller state exceeds the service limit.")
             state = json.loads(data)

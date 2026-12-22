@@ -20,6 +20,23 @@ export async function activateStandaloneHttps(run) {
     );
   if (!present)
     await writeFile("/etc/hosts", hosts + `\n127.0.0.1 ${ciHostname}\n`);
+  startStandaloneNginx(run);
+}
+
+export function startStandaloneNginx(run) {
   run("/usr/sbin/nginx", ["-t"]);
-  run("/usr/bin/systemctl", ["start", "nginx"]);
+  try {
+    run("/usr/bin/systemctl", ["start", "nginx"]);
+  } catch (error) {
+    try {
+      const journal = run("/usr/bin/journalctl", [
+        "--no-pager", "-b", "-u", "nginx.service", "-n", "15", "-o", "cat",
+      ], { encoding: "utf8", stdio: "pipe", timeout: 5000, maxBuffer: 32 * 1024 });
+      const lines = journal.split("\n").filter((line) => /nginx:|\[emerg\]/.test(line));
+      console.error((lines.join("\n") || journal).trim().slice(-1200));
+    } catch {
+      console.error("Nginx startup journal unavailable");
+    }
+    throw error;
+  }
 }

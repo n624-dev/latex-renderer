@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { expect, it } from "vitest";
 import {
   assertStartupRecovery,
+  schemaRollbackRefused,
   brokenUpdaterSource,
 } from "../deploy/ci/updater-recovery-evidence.mjs";
 
@@ -90,4 +91,12 @@ it("disables automatic CI activation before either baseline or candidate deploym
       "utf8",
     ),
   ).not.toContain("latex-renderer-ci-host");
+});
+
+it("requires the helper's schema refusal and recovery instruction", () => {
+  const stderr = Buffer.from("Error: Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).\n");
+  expect(schemaRollbackRefused({ status: 1, stderr })).toBe(true);
+  for (const status of [0, 64, 75, 77, null])
+    expect(schemaRollbackRefused({ status, stderr })).toBe(false);
+  expect(schemaRollbackRefused({ status: 1, stderr: "Finish Updater activation first" })).toBe(false);
 });
