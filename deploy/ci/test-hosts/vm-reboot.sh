@@ -52,11 +52,17 @@ qemu-system-x86_64 -accel kvm -cpu host -smp 2 -m 1536 \
     -device virtio-net-pci,netdev=net0 </dev/null &
 vm_pid=$!
 
-guest() {
-    timeout --kill-after=5s 10s ssh -F /dev/null -p 2222 -i "$work/client-key" \
+guest_timeout() {
+    local limit=$1
+    shift
+    timeout --kill-after=5s "$limit" ssh -F /dev/null -p 2222 -i "$work/client-key" \
         -o BatchMode=yes -o ConnectTimeout=3 -o IdentitiesOnly=yes \
         -o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=$work/known_hosts" \
         debian@127.0.0.1 sudo -n "$@"
+}
+
+guest() {
+    guest_timeout 10s "$@"
 }
 
 boot_identity() {
@@ -80,3 +86,24 @@ guest tee /usr/local/lib/stage0-host-state.py < "$fixture_dir/guest_state.py" >/
 guest /usr/bin/python3 -I -B -S /usr/local/lib/stage0-host-state.py install
 guest systemctl enable --now stage0-record.service
 check_reboot 'Debian 13 VM on x86_64 (kernel boot IDs)'
+
+# Repeat the transaction probe with kernel reboots at both boundaries.
+guest groupadd -g 1234 latex-renderer
+guest useradd -M -u 1234 -g 1234 latex-renderer
+guest useradd -M -u 1235 -g 1234 latex-renderer-update
+guest mkdir -p /usr/local/libexec
+for script in prepare-legacy-upgrade privileged-runtime; do
+    guest tee "/usr/local/libexec/$script.py" < "$fixture_dir/../../scripts/$script.py" >/dev/null
+done
+guest tee /test.py < "$fixture_dir/preflight.py" >/dev/null
+for phase in pause resume completed; do
+    guest touch /run/disposable-preflight-guest
+    guest_timeout 150s /usr/bin/python3 -I -B -S /test.py "$phase"
+    echo "Preflight $phase passed" >> "$TMPDIR/kvm-reboot.txt"
+    if [[ $phase != completed ]]; then
+        before=$(boot_identity)
+        restart_host
+        after=$(wait_for_boot "$before")
+        echo "Preflight $phase kernel reboot $before → $after" | tee -a "$GITHUB_STEP_SUMMARY" "$TMPDIR/kvm-reboot.txt"
+    fi
+done

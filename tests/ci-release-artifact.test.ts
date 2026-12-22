@@ -294,7 +294,7 @@ it("requires the predecessor host in release CI and allows targeting it in branc
   expect(release).toMatch(/- baseline: managed-predecessor\s+architecture: amd64/);
   expect(release).toMatch(/- baseline: policy-predecessor\s+architecture: amd64/);
   expect(release).toMatch(/upload-draft:\s+needs: \[[^\]]*\bupdate-e2e\b/);
-  expect(validation).toContain("options: [all, previous-stable, predecessor]");
+  expect(validation).toContain("options: [all, previous-stable, predecessor, transition]");
   expect(release).toContain('["legacy","installed","configured-predecessor"]');
   expect(validation).toContain(
     "inputs.baseline == 'predecessor' && '[\"previous-stable\",\"predecessor\",\"managed-predecessor\",\"policy-predecessor\"]'",
@@ -311,4 +311,25 @@ it("requires the predecessor host in release CI and allows targeting it in branc
       'CI_UPDATE_PREDECESSOR_TAG="$CI_UPDATE_PREDECESSOR_TAG"',
     );
   }
+});
+
+it("requires the same run's native transition matrix before uploading a draft", async () => {
+  const workflow = (name: string) => readFile(`.github/workflows/${name}.yml`, "utf8");
+  const release = await workflow("server-release");
+  const validation = await workflow("server-update-validation");
+  for (const source of [release, validation]) {
+    const lane = source.split("  installed-transition:\n")[1]?.split("  update-e2e:\n")[0];
+    expect(lane).toContain("uses: ./.github/workflows/installed-transition.yml");
+    expect(lane).toContain("commit: ${{ needs.build.outputs.commit }}");
+    expect(lane).toContain("artifact-id: ${{ needs.verify.outputs.artifact-id }}");
+  }
+  expect(release).toMatch(/upload-draft:\s+needs: \[build, verify, update-e2e, client-migration, winget, homebrew, installed-transition\]/);
+  const matrix = await workflow("installed-transition");
+  expect(matrix).toContain("architecture: [amd64, arm64]");
+  expect(matrix).toContain("mode: [classic, compact]");
+  expect(matrix).toMatch(/debian:trixie-slim@sha256:[a-f0-9]{64}/);
+  expect(matrix).toMatch(/ubuntu:24\.04@sha256:[a-f0-9]{64}/);
+  expect(matrix).toContain("digest-mismatch: error");
+  expect(matrix).toContain("if-no-files-found: error");
+  expect(matrix).not.toMatch(/continue-on-error|: write|run-id:/);
 });

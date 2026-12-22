@@ -7,6 +7,15 @@ source "$fixture_dir/check-reboot.sh"
 
 label=$1
 base_image=$2
+mode=${3:-}
+network=(--network none)
+build=()
+if [[ -n $mode ]]; then
+    [[ $mode == classic || $mode == compact ]]
+    [[ $RUNNER_ENVIRONMENT == github-hosted && $GITHUB_ACTIONS == true ]]
+    build=(--build-arg TRANSITION=yes)
+    network=(--network bridge --add-host latex-renderer-ci.test:127.0.0.1)
+fi
 if [[ ! "$base_image" =~ @sha256:[0-9a-f]{64}$ ]]; then
     echo 'The container test host requires a digest-pinned base image.' >&2
     exit 1
@@ -23,7 +32,7 @@ run_docker() {
 
 cleanup() {
     local status=$?
-    if (( status != 0 )); then
+    if (( status != 0 )) && [[ -z $mode ]]; then
         run_docker 10s logs --tail 80 "$name" >&2 || true
         guest journalctl -b -u stage0-prepare -u stage0-record --no-pager -n 40 >&2 || true
     fi
@@ -71,9 +80,9 @@ restart_host() {
     check_mounts
 }
 
-run_docker 240s build --build-arg "BASE_IMAGE=$base_image" --tag "$image" "$fixture_dir"
+run_docker 360s build "${build[@]}" --build-arg "BASE_IMAGE=$base_image" --tag "$image" "$fixture_dir"
 # systemd requires a writable cgroup hierarchy on the disposable runner.
-run_docker 30s run -d --name "$name" --network none --privileged --cgroupns private \
+run_docker 30s run -d --name "$name" "${network[@]}" --privileged --cgroupns private \
     --stop-timeout 30 --tmpfs /run:rw,nosuid,nodev,mode=0755 \
     --mount "type=volume,src=$name-opt,dst=/opt" \
     --mount "type=volume,src=$name-etc,dst=/etc" \
@@ -82,6 +91,10 @@ run_docker 30s run -d --name "$name" --network none --privileged --cgroupns priv
 
 test "$(guest uname -m)" = "$(uname -m)"
 check_mounts
+if [[ -n $mode ]]; then
+    source "$fixture_dir/transition-container.sh"
+    exit 0
+fi
 check_reboot "$label container on $(uname -m)"
 guest /usr/bin/env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin LANG=C.UTF-8 \
     /usr/bin/node /usr/local/lib/stage0-runuser.mjs

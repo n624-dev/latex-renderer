@@ -21,12 +21,14 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
     "compact-origin": `v${[1, 5, 8].join(".")}`,
     predecessor: `v${[1, 7, 2].join(".")}`,
     "managed-predecessor": `v${[1, 7, 2].join(".")}`,
+    transition: `v${[1, 7, 4].join(".")}`,
     "policy-predecessor": `v${[1, 7, 4].join(".")}`,
     "configured-predecessor": predecessorTag,
   };
   if (!Object.hasOwn(tags, variant))
     throw new Error("Unknown CI update baseline");
-  if ((variant === "native-arm64" ? "arm64" : "x64") !== architecture)
+  if (variant === "transition" ? !["x64", "arm64"].includes(architecture) :
+    (variant === "native-arm64" ? "arm64" : "x64") !== architecture)
     throw new Error(
       "Update baseline does not match the native host architecture",
     );
@@ -44,12 +46,12 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
 // stable release and apply the predecessor through its installed controller.
 export function predecessorSeedTag(variant) {
   // The published policy predecessor supports direct initial deployment.
-  if (variant === "policy-predecessor") return null;
+  if (variant === "policy-predecessor" || variant === "transition") return null;
   return isPredecessorBaseline(variant) ? `v${[1, 5, 7].join(".")}` : null;
 }
 
 export function isPredecessorBaseline(variant) {
-  return ["predecessor", "managed-predecessor", "policy-predecessor", "configured-predecessor"].includes(variant);
+  return ["transition", "predecessor", "managed-predecessor", "policy-predecessor", "configured-predecessor"].includes(variant);
 }
 
 export function usesInstalledBaselineUpdater(variant) {

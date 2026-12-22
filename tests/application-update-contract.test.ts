@@ -723,7 +723,7 @@ it("pins Node 26 LTS and the historical migration fixture while preserving exist
     const source = read(`.github/workflows/${name}`);
     for (const match of source.matchAll(/node-version:\s*"([^"]+)"/g))
       expect(
-        ["server-release.yml", "server-update-validation.yml"].includes(name)
+        ["server-release.yml", "server-update-validation.yml", "installed-transition.yml"].includes(name)
           ? ["24.15.0", "26.13.0"]
           : ["26.13.0"],
         name,

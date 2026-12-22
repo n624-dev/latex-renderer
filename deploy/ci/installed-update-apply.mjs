@@ -12,6 +12,7 @@ import {
   mkdtemp,
   readFile,
   realpath,
+  readdir,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -155,9 +156,23 @@ guard.cli(sys.argv[1:])
 
 async function guardedFixture(root, preload, release, run, bootstrap) {
   if (bootstrap) {
+    const guard = join(scripts, "privileged-runtime.py");
     const entry = join(root, "bootstrap.py");
-    await writeFile(entry, fixtureGuardSource(join(scripts, "privileged-runtime.py"), preload));
-    run("/usr/bin/python3", ["-I", "-B", "-S", entry, "updater-bootstrap", "upgrade", release.version]);
+    if (bootstrap === "package") {
+      // Scope the same preload to this invocation of the public launcher.
+      // Its clean environment and installed dispatch remain in effect.
+      const source = await readFile(guard, "utf8");
+      const boundary = 'if __name__ == "__main__":';
+      assert.equal(source.split(boundary).length, 2);
+      await writeFile(entry, source.replace(boundary,
+        `SNAPSHOT_LOADER = "import '${pathToFileURL(preload).href}';" + SNAPSHOT_LOADER\n${boundary}`), { mode: 0o755 });
+      run("/usr/bin/unshare", ["--mount", "--propagation", "private", "/bin/sh", "-ec",
+        'mount --bind "$1" "$2"; exec /usr/bin/n624-latex server updater-bootstrap upgrade "$3"',
+        "bootstrap", entry, guard, release.version]);
+    } else {
+      await writeFile(entry, fixtureGuardSource(guard, preload));
+      run("/usr/bin/python3", ["-I", "-B", "-S", entry, "updater-bootstrap", "upgrade", release.version]);
+    }
   }
   const entry = join(root, "installed.py");
   await writeFile(entry, fixtureGuardSource(installedGuard, preload));
@@ -185,6 +200,10 @@ async function withReleaseFixture(release, run, historicalHop, legacyVerifier, b
       ...release,
       artifact: join(root, "artifact.tar.gz"),
     });
+    if (release.latest) {
+      const api = `https://api.github.com/repos/${repository}`;
+      fixture.responses[api + "/releases/latest"] = fixture.responses[api + "/releases/tags/" + release.tag];
+    }
     const preload = join(root, "transport.mjs");
     await copyFile(
       new URL("./update-fixture-transport.mjs", import.meta.url),
@@ -223,6 +242,27 @@ async function withReleaseFixture(release, run, historicalHop, legacyVerifier, b
     }
     await rm(root, { recursive: true, force: true });
   }
+}
+
+// Only the historical controller sees the simulated Latest designation.
+// Neither a refresh nor a policy write should create an operation.
+export async function checkAutomaticPolicy(run, release, expected) {
+  await withReleaseFixture({ ...release, latest: true }, run, true, true, false, async () => {
+    const call = await installedController();
+    const before = await waitForInstalledController(call);
+    const journal = (await readdir(operations)).sort();
+    await call("/v1/policy", { channel: "stable", mode: "automatic" });
+    const result = await call("/v1/refresh", {});
+    assert.equal(result.status, expected);
+    if (expected === "unavailable")
+      assert.equal(result.reason, `Release ${release.tag} has no latex-renderer-server-${release.version}.tar.gz asset`);
+    const after = await call("/v1/state");
+    assert.equal(after.policy.mode, "automatic");
+    assert.equal(after.installed.releaseId, before.installed.releaseId);
+    assert.equal(after.lastOperationId, before.lastOperationId);
+    assert.equal(after.activeOperationId, null);
+    assert.deepEqual((await readdir(operations)).sort(), journal);
+  });
 }
 
 export async function installedController({
@@ -609,14 +649,15 @@ export async function applyWithInstalledController({
   release,
   receiptTransition = false,
   historicalHop = false,
+  packagedReady = null,
   legacy = false,
 }) {
   const firstManaged = managedRelease(release.version) && !managedRelease(from.version);
   const expectedUpdater = firstManaged ? release : from;
   const { updater: original } = await verifySelectedUpdater(slots, from);
-  if (firstManaged) await prepareInstalledHost(release, run);
+  if (firstManaged && !packagedReady) await prepareInstalledHost(release, run);
   const legacyVerifier = !firstManaged && !Object.hasOwn(original.envelope.files, "deploy/scripts/host-tools.mjs");
-  await withReleaseFixture(release, run, historicalHop, legacyVerifier, firstManaged, async (fixture) => {
+  await withReleaseFixture(release, run, historicalHop, legacyVerifier, packagedReady ? "package" : firstManaged, async (fixture) => {
     const { state: before, updater } = await verifySelectedUpdater(slots, expectedUpdater);
     if (firstManaged) {
       assert.equal(before.candidate, null);
@@ -629,6 +670,7 @@ export async function applyWithInstalledController({
       before.current,
       { legacy: legacy && !firstManaged, expectedUpdater },
     );
+    if (packagedReady) await packagedReady(before.current);
     const { operation, state: committed } = await requireAppliedOperation({
       call,
       release,

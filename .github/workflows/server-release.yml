@@ -357,6 +357,18 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  installed-transition:
+    needs: [build, verify]
+    permissions:
+      actions: read
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/installed-transition.yml
+    with:
+      commit: ${{ needs.build.outputs.commit }}
+      tag: ${{ inputs.version }}
+      artifact-id: ${{ needs.verify.outputs.artifact-id }}
+
   update-e2e:
     needs: [build, verify]
     strategy:
@@ -652,7 +664,7 @@ jobs:
           phase: finish
 
   upload-draft:
-    needs: [build, verify, update-e2e, client-migration, winget, homebrew]
+    needs: [build, verify, update-e2e, client-migration, winget, homebrew, installed-transition]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

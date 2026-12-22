@@ -64,6 +64,7 @@ import {
 } from "./retained-ingress-fixture.mjs";
 import {
   applyWithInstalledController,
+  checkAutomaticPolicy,
   githubRateLimitGate,
   installedController,
   requireAppliedOperation,
@@ -84,6 +85,7 @@ import {
 const apiToken = process.env.CI_RELEASE_GITHUB_TOKEN;
 delete process.env.CI_RELEASE_GITHUB_TOKEN;
 const variant = process.env.CI_UPDATE_BASELINE;
+const transitionHost = variant === "transition";
 const predecessorTag = process.env.CI_UPDATE_PREDECESSOR_TAG;
 const predecessor = isPredecessorBaseline(variant);
 const legacy = variant === "legacy";
@@ -212,7 +214,7 @@ function mcpbSignatureDigest(bytes) {
     .digest("hex");
 }
 let settingsRoot;
-try {
+async function runUpdate() {
   const artifact = join(root, "candidate.tar.gz");
   const attestationBundle = join(root, "candidate-attestation.jsonl");
   for (const [path, maximum] of [
@@ -245,6 +247,12 @@ try {
     root,
   ]);
   const candidate = join(root, serverDirectory(tag.slice(1)));
+  const target = { version: tag.slice(1), tag, commit, artifact, digest, attestationBundle,
+    sourceRef: validationSourceRef, source: candidate };
+  if (transitionHost && process.env.TRANSITION_PHASE !== "pause") {
+    const { resumeTransition } = await import("./test-hosts/transition.mjs");
+    return resumeTransition({ root, run, target, completeDeferredRuntimeRebuild });
+  }
   // Use the signed candidate's actual publication code on a tiny private
   // tmpfs. This never fills the runner filesystem or changes a live release.
   run("/usr/local/bin/node", [
@@ -402,6 +410,13 @@ try {
       },
     },
   );
+  if (transitionHost) {
+    const { baseline: pin } = await import("./test-hosts/transition.mjs");
+    const archive = join(oldStage, serverArchive(baseline.version));
+    const hash = createHash("sha256").update(await readFile(archive)).digest("hex");
+    if (baselineTag !== pin.tag || baseline.commit !== pin.commit || "sha256:" + hash !== pin.digest)
+      throw new Error("Unexpected published transition baseline");
+  }
   if (intermediate) {
     const [manifest, policy] = await readUpdateBuildPolicy(intermediate.source);
     if (
@@ -438,6 +453,12 @@ try {
   }
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (predecessor) await seedPredecessorSettings();
+  if (transitionHost && process.env.TRANSITION_MODE === "compact") {
+    const profile = await readFile(environmentPath, "utf8");
+    await writeFile(environmentPath, profile
+      .replace(/^WORKER_IDLE_ENABLED=false$/m, "WORKER_IDLE_ENABLED=true")
+      .replace(/^RENDERER_RUNTIME_MODE=classic$/m, "RENDERER_RUNTIME_MODE=compact"));
+  }
   await deploy(
     (seed ?? baseline).source,
     seed ? { ...seed, tag: seedTag } : { ...baseline, tag: baselineTag },
@@ -617,6 +638,13 @@ try {
     ? readPredecessorFixture(await expectedSchema(baseline.source))
     : null;
   if (fixture) await verifyPredecessorFixture(fixture, fixture.schema);
+  if (transitionHost) {
+    const { pauseTransition } = await import("./test-hosts/transition.mjs");
+    return pauseTransition({ run, target, slots, fixture, data,
+      baseline: { ...baseline, tag: baselineTag,
+        artifact: join(oldStage, serverArchive(baseline.version)),
+        attestationBundle: join(oldStage, "attestation.jsonl") } });
+  }
   const predecessorHost = predecessor
     ? await capturePredecessorHost({
         root,
@@ -952,6 +980,9 @@ try {
   // The receipt transition ends on v1.7.3. Reach the published policy
   // layout with its installed controller before running guarded preflight.
   if (policyHop) {
+    const stable = target.version.split("-rc.")[0];
+    await checkAutomaticPolicy(run, { ...target, version: stable, tag: "v" + stable }, "unavailable");
+    await (await installedController())("/v1/policy", { channel: "stable", mode: "notify" });
     const stage = dirname(policyHop.source);
     const before = await apply({ ...policyHop, tag: policyTag }, policyHop.source, {
       artifact: join(stage, serverArchive(policyHop.version)),
@@ -1278,7 +1309,7 @@ try {
         }
       };
       const now = await readFile(environmentPath, "utf8");
-      let again = null;
+      let again;
       try {
         again = serverSetupChangeReview(now, model).envelope;
       } catch (reviewError) {
@@ -1878,6 +1909,10 @@ try {
       compactApplicationIdle: true,
     }),
   );
+}
+
+try {
+  await runUpdate();
 } finally {
   if (settingsRoot) await rm(settingsRoot, { recursive: true, force: true });
   await rm(root, { recursive: true, force: true });
