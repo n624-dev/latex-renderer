@@ -461,6 +461,7 @@ describe("CLI structured output", () => {
     (interrupt) => {
       const sourceId = `source_${"a".repeat(32)}`;
       const key = "fixture-admission-replay-key";
+      const output = mkdtempSync(join(tmpdir(), "latex-cli-output-"));
       const stub = `globalThis.fetch = (url, init) => {
       if (url.pathname !== "/api/v1/render-tickets" || init.method !== "POST" ||
           new Headers(init.headers).get("Idempotency-Key") !== ${JSON.stringify(key)} ||
@@ -468,7 +469,8 @@ describe("CLI structured output", () => {
       ${interrupt ? 'process.emit("SIGINT"); return new Promise(() => {});' : 'return Promise.reject(new TypeError("fetch failed"));'}
     };`;
       const result = run(
-        ["render", "--source", sourceId, "--idempotency-key", key, "--json"],
+        // The preflight needs a private parent, whatever the checkout's umask.
+        ["render", "--source", sourceId, "--idempotency-key", key, "--output", join(output, "out"), "--json"],
         undefined,
         {
           NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript;base64,${Buffer.from(stub).toString("base64")}`,
@@ -490,6 +492,7 @@ describe("CLI structured output", () => {
           sourceId,
         },
       });
+      rmSync(output, { recursive: true, force: true });
     },
   );
   it("returns exit 130 and the replay key when whole-Job retry is interrupted", () => {

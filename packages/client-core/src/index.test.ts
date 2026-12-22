@@ -127,6 +127,13 @@ describe("client core", () => {
       ).rejects.toMatchObject(error);
       expect(reserve).not.toHaveBeenCalled();
       expect(submit).not.toHaveBeenCalled();
+      if (mode === 0o555)
+        await expect(
+          renderSource(client, "source_test", {
+            outputDirectory: join(root, "new", "deeper", "out"),
+          }),
+        ).rejects.toMatchObject(error);
+      expect(submit).not.toHaveBeenCalled();
       expect(await readdir(root)).toEqual(["main.tex"]);
       await chmod(root, 0o700);
     },

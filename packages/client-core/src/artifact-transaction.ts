@@ -345,7 +345,14 @@ async function artifactDestination(requestedOutput: string, create: boolean) {
   )
     unsafe("Invalid artifact output directory");
   if (!(await optionalOutputStat(parent))) {
-    if (!create) return undefined;
+    if (!create) {
+      // Publication creates the missing directories below this one.
+      let ancestor = dirname(parent);
+      while (ancestor !== dirname(ancestor) && !(await optionalOutputStat(ancestor)))
+        ancestor = dirname(ancestor);
+      await assertWritableDirectory(ancestor);
+      return undefined;
+    }
     await mkdir(parent, { recursive: true, mode: 0o700 });
   }
   const canonicalParent = await realpath(parent),
