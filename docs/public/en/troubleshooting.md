@@ -4,7 +4,7 @@ category: Troubleshooting and security
 title: Troubleshooting
 description: Diagnose problems with sign-in, installation, conversion, and downloads.
 navOrder: 60
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -49,7 +49,7 @@ since: "v1.0.0"
 
 ## Render output storage on a self-hosted server {#output-storage}
 
-Open **System → Status** in Admin Web or run `n624-latex admin system status --json`. Compare **Configured output mode** with **Effective output mode**, then check **Output protection**, the two limit rows, and **Last output check**. **Output fallback or failure reason** gives the reason when one is available. The same checks appear in the setup review, `sudo n624-latex server config status`, and `sudo n624-latex server setup --plan`.
+Open **System → Status** in Admin Web or run `n624-latex admin system status --json`. Compare **Configured output mode** with **Effective output mode**, then check **Output protection**, the two limit rows, and **Last output check**. **Output fallback or failure reason** gives the reason when one is available. The same checks appear in the setup review, `sudo n624-latex server config status`, and `sudo /usr/bin/n624-latex server setup --plan`.
 
 - **Automatic mode shows Monitoring.** Rendering can continue. The Worker stops jobs when it detects output over the limit, and usage can exceed the limit before detection. Check whether the host has usable loop devices or an existing ext4 or XFS storage filesystem with enforced project quotas. Some LXC guests expose neither. Keep Docker rootless and use the mode that the host can verify.
 - **An explicit mode shows Unavailable or the last check failed.** Read the failure reason and check the output and Worker service logs. For prepared storage, check that the mount is present and writable, and that the Worker and the mapped container UID can reach the workspace. Repair the selected mode or choose another in Server Setup. The Worker does not switch from an explicit mode on its own.

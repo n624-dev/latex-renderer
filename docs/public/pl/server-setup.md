@@ -4,7 +4,7 @@ category: Własny serwer
 title: Kreator konfiguracji serwera
 description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotowanym serwerze w przeglądarce lub terminalu.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 Przy pierwszej instalacji [przygotuj serwer](/pl/docs/self-hosting/#準備するもの) i otwórz kreator w **przeglądarce**. W działającej instalacji ten sam kreator pozwala zmienić sposób logowania i limity wykonania.
 
-- Uruchom `sudo n624-latex server setup --plan` na serwerze, aby sprawdzić wymagane pakiety i wolne miejsce. Uzupełnij zgłoszone braki i powtórz sprawdzanie.
+- Uruchom `sudo /usr/bin/n624-latex server setup --plan` na serwerze, aby sprawdzić wymagane pakiety i wolne miejsce. Uzupełnij zgłoszone braki i powtórz sprawdzanie.
 - Aby zmienić istniejącą instalację z dedykowanym HTTPS lub HTTPS w sieci LAN (Akebi), dodaj `--ingress` do polecenia uruchamiającego.
 - Jeśli na minimalnym hoście Docker zgłosi brak modułów jądra, wykonaj podane instrukcje i spróbuj ponownie. Na przykład jeśli brakuje `nf_tables`, administrator powinien uruchomić `sudo modprobe nf_tables`.
 
@@ -21,7 +21,7 @@ Przy pierwszej instalacji [przygotuj serwer](/pl/docs/self-hosting/#準備する
 Połącz się przez SSH na konto wdrożeniowe bez uprawnień roota i wykonaj poniższe polecenie. **Pozostaw terminal otwarty do zakończenia konfiguracji.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. Przy pierwszej instalacji przejrzyj zadania przygotowawcze i wpisz `PREPARE`, aby kontynuować. Poczekaj na pobranie podpisanej wersji, przygotowanie usług oraz utworzenie i zweryfikowanie pierwszego środowiska TeX.
@@ -53,7 +53,7 @@ Jeśli przy pierwszej instalacji włączasz hasła i OIDC, najpierw zarejestruj 
 ## Uruchomienie w terminalu {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Otwórz kategorię i wybierz ustawienia, które chcesz zmienić. Naciśnij Enter, aby zachować wartość. Wróć do menu, aby przejrzeć zmiany. Automatyczny HTTPS w sieci LAN znajdziesz w kategorii sieci i HTTPS.

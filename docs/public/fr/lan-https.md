@@ -4,7 +4,7 @@ category: Auto-hébergement
 title: Utiliser HTTPS sur le réseau local avec Akebi
 description: Accédez au serveur avec une URL HTTPS dérivée de son adresse IP locale.
 navOrder: 66
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.6.0"
 ---
 
@@ -35,7 +35,7 @@ Le client doit pouvoir joindre le réseau local du serveur. Si le nom ne se rés
 
 ## Configurer l’accès depuis le réseau local {#lan-向けに設定する}
 
-1. Pour une nouvelle installation, [préparez le serveur](/fr/docs/self-hosting/#準備するもの) et utilisez `sudo n624-latex server setup --web` pour ouvrir l’[assistant](/fr/docs/server-setup/#ブラウザで開く). Pour modifier un serveur utilisant un HTTPS dédié géré, utilisez `sudo n624-latex server setup --ingress --web`.
+1. Pour une nouvelle installation, [préparez le serveur](/fr/docs/self-hosting/#準備するもの) et utilisez `sudo /usr/bin/n624-latex server setup --web` pour ouvrir l’[assistant](/fr/docs/server-setup/#ブラウザで開く). Pour modifier un serveur utilisant un HTTPS dédié géré, utilisez `sudo /usr/bin/n624-latex server setup --ingress --web`.
 2. Sélectionnez **LAN** comme mode d’accès et indiquez l’interface réseau, l’adresse IP privée, les sous-réseaux clients autorisés et le port HTTPS.
 3. Choisissez le service et le type de certificat. Avec le service partagé, l’URL `https://akebi.n624.net` et le domaine local `lan.n624.net` sont configurés, et le serveur est inscrit à l’application des changements. Aucune invitation n’est nécessaire. Pour une AC publique, lisez et acceptez ses conditions. Si vous utilisez un service dédié sur invitation, saisissez le code de l’administrateur.
 4. Vérifiez l’URL HTTPS produite et les sous-réseaux autorisés avant d’appliquer. L’authentification de l’application par mot de passe ou OIDC reste en vigueur.

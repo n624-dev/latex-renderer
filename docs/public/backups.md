@@ -4,7 +4,7 @@ category: セルフホスト
 title: バックアップを作成・検証・復旧する
 description: 定期バックアップと更新時の復旧点の違い、確認方法、データ復旧の流れです。
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -47,7 +47,7 @@ n624-latex admin backup status
 ### 別のホストで検証する
 
 1. 作成した `.tar.age` アーカイブを検証用の Linux ホストにコピーします。GNU `tar`、`age`、`node:sqlite` を使える対応 Node.js（24 または 26）、復号鍵を準備します。長期保管時はアーカイブと復号鍵を別々に保管します。
-2. バックアップを作成したアプリの版に対応するサーバー配布物を、[手動でダウンロードして検証する手順](/docs/self-hosting/#v1-6-9をダウンロードして検証)で取得・展開します。先頭の `version=` にその版を指定します。展開先を `release_dir` に設定し、配布物のスクリプトを実行します。
+2. バックアップを作成したアプリの版に対応するサーバー配布物を、[手動でダウンロードして検証する手順](/docs/self-hosting/#v1-6-9をダウンロードして検証)で取得・展開します。`version=` にその版を指定し、`asset=` もその版のファイル名に合わせます。展開先を `release_dir` に設定し、配布物のスクリプトを実行します。
 
 ```bash
 release_dir=/path/to/verified-release
@@ -57,30 +57,54 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 `restore_test.completed` が表示されれば検証は完了です。テストは一時領域に展開した SQLite と入力 ZIP の整合性を検証します。新しいバックアップでは、出力の `application.version` と `application.commit` で作成元を確認できます。古いバックアップの `application` が `null` の場合は、作成時の記録で対応する版を確認してください。外部ストレージへ移したバックアップも、その保管先から取り出して検証できます。
 
+## v1.7.2 · 復旧点を保存 {#save-172}
+
+最初に v1.7.3 に更新したら、次に進む前に検証済みの v1.7.2 の復旧点を自動削除の対象外にコピーします。既定の保持数は 2 件です。`POINT_ID` は `release.version = 1.7.2` の ID に置き換えます。
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## 更新失敗後の復旧点を確認する
 
 アプリ更新の失敗後に `RECOVERY_REVIEW_REQUIRED` が表示された場合は、管理者権限で復旧点の状態を確認します。
 
+**APT**
+
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　旧版で状態を確認する
 >
-> `n624-latex server recovery status` がない環境では、`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status` を実行します。
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (事前確認前)
+>
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. 表示された復旧点 ID（`POINT_ID`）、アプリと Updater の版、DB スキーマ、稼働中サービスを照合します。データ復旧が必要な場合は、先にアーカイブと現在の設定を別領域へ保全してください。
 2. 調査を終え、「データ復元は不要であり、この復旧点の保護を解除してよい」と判断した場合にのみ `acknowledge` を実行します。
 
+**APT**
+
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (事前確認前) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` は復旧レビューを終了し、条件に応じてサービスを再開します。データを戻す場合は、復旧点を保護した状態で次の手順へ進みます。
 
 ## データを復旧する場合
 
-バックアップ時点以降の変更は失われます。DB 互換がありアプリだけを前の版へ戻せば済む場合は、[更新画面のロールバック](/docs/updates/#前の版へ戻す)を使ってください。データを巻き戻す場合は、まず検証用ホストで手順を試してから実施します。
+バックアップ時点以降の変更は失われます。このリリースではアプリだけを前の版に戻せません。データを巻き戻す場合は、まず検証用ホストで手順を試してから実施します。
 
 1. **対象特定と現状保全**：戻したいバックアップと、その DB スキーマに対応するアプリのバージョンを特定します。本番作業前に現在の DB・ストレージ・設定も別途退避します。
 2. **サービスの停止**：更新や定期クリーンアップと競合しないよう、共有の管理ロック下で DB・ストレージに書き込む全サービスとタイマーを停止します。

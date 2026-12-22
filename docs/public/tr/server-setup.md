@@ -4,7 +4,7 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 Yeni bir kurulum için [sunucuyu hazırlayın](/tr/docs/self-hosting/#準備するもの) ve sihirbazı bir **tarayıcıda** açın. Mevcut kurulumda aynı sihirbazla oturum açma yöntemini ve çalıştırma sınırlarını değiştirebilirsiniz.
 
-- Gerekli paketleri ve boş alanı denetlemek için sunucuda `sudo n624-latex server setup --plan` çalıştırın. Bildirilen eksikleri giderip denetimi tekrarlayın.
+- Gerekli paketleri ve boş alanı denetlemek için sunucuda `sudo /usr/bin/n624-latex server setup --plan` çalıştırın. Bildirilen eksikleri giderip denetimi tekrarlayın.
 - Ayrılmış HTTPS veya LAN’da HTTPS (Akebi) kullanan mevcut kurulumu değiştirirken başlatma komutuna `--ingress` ekleyin.
 - Asgari kurulumlu bir makinede Docker eksik çekirdek modülleri bildirirse yönergeleri izleyip yeniden deneyin. Örneğin `nf_tables` gerekiyorsa bir yönetici `sudo modprobe nf_tables` çalıştırmalıdır.
 
@@ -21,7 +21,7 @@ Yeni bir kurulum için [sunucuyu hazırlayın](/tr/docs/self-hosting/#準備す�
 Root olmayan dağıtım hesabıyla SSH üzerinden bağlanıp aşağıdaki komutu çalıştırın. **Kurulum bitene kadar terminali açık tutun.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. İlk kurulumda hazırlık işlemlerini inceleyip devam etmek için `PREPARE` yazın. İmzalı sürümün indirilmesini, hizmetlerin hazırlanmasını ve ilk TeX ortamının oluşturulup doğrulanmasını bekleyin.
@@ -53,7 +53,7 @@ Yeni kurulumda hem parola hem OIDC etkinse önce sahibi parolayla kaydedin ve OI
 ## Terminalde açma {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Bir kategori açın ve değiştirmek istediğiniz ayarları seçin. Değeri korumak için Enter’a basın. Değişiklikleri incelemek için menüye dönün. Otomatik LAN HTTPS’yi ağ ve HTTPS kategorisinden seçin.

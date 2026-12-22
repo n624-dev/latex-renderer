@@ -4,7 +4,7 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 새 서버는 [서버 준비](/ko/docs/self-hosting/#準備するもの)를 마친 뒤 **브라우저**에서 마법사를 여세요. 기존 서버에서도 같은 마법사로 로그인 방식 및 실행 제한을 바꿀 수 있습니다.
 
-- 서버에서 `sudo n624-latex server setup --plan`을 실행해 필요한 패키지와 여유 공간을 확인합니다. 부족한 항목을 준비한 뒤 다시 실행하세요.
+- 서버에서 `sudo /usr/bin/n624-latex server setup --plan`을 실행해 필요한 패키지와 여유 공간을 확인합니다. 부족한 항목을 준비한 뒤 다시 실행하세요.
 - 기존 전용 HTTPS 또는 LAN HTTPS(Akebi)를 변경하려면 시작 명령에 `--ingress`를 추가합니다.
 - 최소 구성 호스트에서 Docker가 커널 모듈 누락을 보고하면 안내를 따라 준비하고 다시 실행합니다. 예를 들어 `nf_tables`가 필요하다고 나오면 관리자가 `sudo modprobe nf_tables`를 실행합니다.
 
@@ -21,7 +21,7 @@ since: "v1.4.0"
 root가 아닌 배포용 계정으로 서버에 SSH 연결한 뒤 다음 명령을 실행합니다. **설정이 끝날 때까지 터미널을 열어 두세요.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. 처음 구축할 때는 준비할 항목을 확인하고 진행하려면 `PREPARE`를 입력합니다. 서명된 릴리스 다운로드, 서비스 준비, 첫 TeX 실행 환경 구축 및 검증이 끝날 때까지 기다립니다.
@@ -53,7 +53,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 ## 터미널에서 열기 {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 카테고리를 열고 변경할 항목을 선택합니다. Enter를 누르면 현재 값이 유지됩니다. 메뉴로 돌아가 변경 사항을 확인합니다. 자동 LAN HTTPS는 네트워크 및 HTTPS 카테고리에서 설정합니다.

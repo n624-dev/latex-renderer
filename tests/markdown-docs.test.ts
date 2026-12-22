@@ -1,3 +1,5 @@
+import { displayLocales } from "@latex-renderer/shared/locale";
+import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { serverArchive } from "../deploy/scripts/release-build-policy.mjs";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -5,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { docsPage as selectedDocsPage } from "../apps/admin-web/src/docs-pages.js";
 import {
   docsPage,
+  getPublicDocs,
   integrationsDocsPage,
   publicDocs,
   renderPublicDoc,
@@ -73,6 +76,88 @@ describe("Markdown public documentation", () => {
         ),
       ).toContain(`slug: ${document.slug}`);
     }
+  });
+
+  const recoveryWarnings = {
+    ja: "このリリースではアプリだけを前の版に戻せません",
+    en: "This release does not allow application-only rollback",
+    cs: "Tato verze neumožňuje návrat samotné aplikace",
+    da: "I denne version kan du ikke nøjes med at rulle programmet tilbage",
+    de: "Bei dieser Version lässt sich die Anwendung allein nicht zurücksetzen",
+    es: "Esta versión no permite revertir solo la aplicación",
+    fi: "Tässä versiossa pelkkää sovellusta ei voi palauttaa",
+    fr: "Cette version ne permet pas de rétablir uniquement l’application",
+    it: "Questa versione non consente di ripristinare la sola applicazione",
+    ko: "이 릴리스에서는 애플리케이션만 이전 버전으로 되돌릴 수 없습니다",
+    nl: "Bij deze release kun je de toepassing niet afzonderlijk terugzetten",
+    no: "I denne versjonen kan du ikke rulle tilbake bare programmet",
+    pl: "W tej wersji nie można cofnąć aktualizacji samej aplikacji",
+    pt: "Esta versão não permite reverter apenas a aplicação",
+    ru: "В этом выпуске откатить только приложение нельзя",
+    sv: "I den här versionen går det inte att återställa enbart programmet",
+    tr: "Bu sürümde yalnızca uygulamayı geri alamazsınız",
+    "zh-CN": "此版本不支持单独回滚应用",
+  };
+
+  it.each(displayLocales)("documents the guarded update and recovery in %s", (locale) => {
+    const docs = getPublicDocs(locale);
+    const updates = docs.find(({ slug }) => slug === "updates")?.markdown;
+    expect(updates).toContain("Release vX has no latex-renderer-server-X.tar.gz asset");
+    for (const command of [
+      "update-preflight",
+      "updater-bootstrap upgrade VERSION",
+      "updater-bootstrap recover",
+    ]) {
+      expect(updates).toContain(`sudo /usr/bin/n624-latex server ${command}`);
+    }
+    expect(updates).toContain(recoveryWarnings[locale]);
+    expect(updates).toContain("/backups/#データを復旧する場合");
+    const rollback = adminCatalog(locale).rollBackToPrevious;
+    for (const { slug, markdown } of docs) {
+      expect(markdown, slug).not.toContain(`**${rollback}**`);
+      expect(markdown, slug).not.toContain("/updates/#前の版へ戻す");
+    }
+    const reference = docs.find(({ slug }) => slug === "reference")?.markdown;
+    expect(updates).toContain(
+      `[≤ v1.6.9](${locale === "ja" ? "" : `/${locale}`}/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)`,
+    );
+    expect(updates).toContain("v1.3.3 → v1.3.4");
+    expect(reference).toContain("version=1.3.3");
+    expect(reference).toContain("VERSION=1.3.3");
+    expect(reference).toContain("v1.3.1–v1.3.2 → v1.3.3");
+    const prerequisites = (through: string) =>
+      reference
+        ?.split(`**v1.2.x / v1.3.1–${through}**`)[1]
+        ?.split("\n> **")[0];
+    const deployment = prerequisites("v1.3.3");
+    expect(deployment).toContain("`UPDATE_DEPLOY_USER`");
+    expect(deployment).toMatch(
+      /v1\.3\.3–v1\.3\.4.*`\$HOME\/\.local\/share\/pnpm\/bin\/pnpm`.*`11\.24\.0`/,
+    );
+    expect(reference).toContain("`/usr/local/bin/pnpm` 11.24.0");
+    const packages = prerequisites("v1.3.9");
+    expect(packages).toMatch(/v1\.7\.3.*`\/usr\/bin\/bsdtar`/);
+    expect(packages).toContain(
+      "sudo apt-get install acl libarchive-tools unzip",
+    );
+    const backup = prerequisites("v1.6.9");
+    expect(backup).toContain(
+      "sudo systemctl start latex-renderer-backup.service",
+    );
+    expect(backup).toContain(
+      "/opt/latex-renderer/current/deploy/scripts/restore-test.mjs",
+    );
+    const backups = docs.find(({ slug }) => slug === "backups")?.markdown;
+    expect(backups).toContain(recoveryWarnings[locale]);
+    expect(updates).toContain("/backups/#save-172");
+    expect(backups).toContain('sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/"');
+    expect(backups).toContain("v1.7.2–v1.7.3");
+    expect(backups).toContain("v1.7.4–v1.7.8");
+    expect(backups).toContain("sudo /usr/bin/n624-latex server recovery status");
+    expect(backups).toContain("sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID");
+    expect(backups).toContain(
+      "sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID",
+    );
   });
 
   it("publishes the versioned general-user self-hosting guide", () => {

@@ -4,7 +4,7 @@ category: Self-hosting
 title: Create, verify, and restore backups
 description: Compare scheduled backups with update recovery points, verify an archive, and restore data.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -47,7 +47,7 @@ To leave free space for other workloads, open **Capacity and time limits** → *
 ### Verify on a separate host
 
 1. Copy the resulting `.tar.age` archive to a Linux verification host. Prepare GNU `tar`, `age`, a supported Node.js version (24 or 26) with `node:sqlite`, and the decryption key. For long-term storage, keep the archive and key separately.
-2. [Download, verify, and extract the server distribution](/en/docs/self-hosting/#v1-6-9をダウンロードして検証) for the application version that created the backup. Set the initial `version=` to that version. Set `release_dir` to the extracted directory and run the script from the distribution.
+2. [Download, verify, and extract the server distribution](/en/docs/self-hosting/#v1-6-9をダウンロードして検証) for the application version that created the backup. Set `version=` to that version and `asset=` to its archive name. Set `release_dir` to the extracted directory and run the script from the distribution.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -57,30 +57,54 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 Verification is complete when you see `restore_test.completed`. The test extracts the SQLite database and input ZIPs to temporary storage and checks their consistency. For recent backups, `application.version` and `application.commit` identify the release that created the backup. For older backups with `application: null`, check your records for the release in use when the backup was made. To verify an off-site backup, retrieve it from storage and run the same test.
 
+## v1.7.2 · Save a copy {#save-172}
+
+After the first update to v1.7.3, copy the verified v1.7.2 point outside managed retention before continuing. Only two points are kept by default. Replace `POINT_ID` with the ID for `release.version = 1.7.2`.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Review a recovery point after an unsuccessful update {#更新失敗後の復旧点を確認する}
 
 If `RECOVERY_REVIEW_REQUIRED` appears after an application update fails, use administrative privileges to check the recovery point.
 
+**APT**
+
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Check status on older versions
 >
-> If `n624-latex server recovery status` is unavailable, run `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Before preflight)
+>
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Compare the recovery point ID (`POINT_ID`), application and updater versions, database schema, and running services. If data recovery is needed, first copy the archive and current configuration to separate storage.
 2. Run `acknowledge` only after investigating and determining that data restoration is unnecessary and protection can be removed from this recovery point.
 
+**APT**
+
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Before preflight) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` ends the recovery review and resumes services when conditions allow. If you need to restore data, keep the recovery point protected and follow the steps below.
 
 ## Restore data {#データを復旧する場合}
 
-Changes made since the backup will be lost. If the database is compatible and only the application needs to revert, use [rollback in the Updates screen](/en/docs/updates/#前の版へ戻す). Before restoring data in production, rehearse the procedure on a test host.
+Changes made since the backup will be lost. This release does not allow application-only rollback. Before restoring data in production, rehearse the procedure on a test host.
 
 1. **Identify the target and preserve current data.** Identify the backup and the application version compatible with its database schema. Make separate copies of the current database, storage, and configuration before working on production.
 2. **Stop services.** Under the shared management lock, stop every service and timer that writes to the database or storage to avoid conflicts with updates and scheduled cleanup.

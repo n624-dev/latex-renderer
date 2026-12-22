@@ -4,7 +4,7 @@ category: Hospedagem própria
 title: Criar, verificar e restaurar backups
 description: Conheça as diferenças entre backups periódicos e pontos de recuperação de atualizações, verifique um arquivo e restaure os dados.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Copie o arquivo `.tar.age` para um host Linux de verificação. Prepare GNU `tar`, `age`, uma versão compatível do Node.js (24 ou 26) com `node:sqlite` e a chave de descriptografia. Para guarda de longo prazo, mantenha o arquivo e a chave separados.
-3. [Baixe, verifique e extraia a distribuição do servidor](/pt/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondente à versão que criou o backup. Informe a versão no primeiro `version=`, configure `release_dir` com o diretório extraído e execute o script da distribuição.
+3. [Baixe, verifique e extraia a distribuição do servidor](/pt/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondente à versão que criou o backup. Ajuste `asset=` de acordo com `version=`. Informe a versão no primeiro `version=`, configure `release_dir` com o diretório extraído e execute o script da distribuição.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -45,30 +45,54 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 A mensagem `restore_test.completed` indica que a verificação terminou. O teste verifica a consistência do SQLite e dos ZIPs de entrada extraídos em um diretório temporário. Para testar um backup externo, recupere o arquivo do local onde ele está armazenado.
 
+## v1.7.2 · Guardar uma cópia {#save-172}
+
+Após a primeira atualização para a v1.7.3, copie o ponto de recuperação verificado da v1.7.2 para fora da pasta sujeita a limpeza automática antes de avançar. Por padrão, são mantidos dois pontos. Substitua `POINT_ID` pelo ID de `release.version = 1.7.2`.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Examinar um ponto de recuperação após uma falha {#更新失敗後の復旧点を確認する}
 
 Se uma atualização falhar e aparecer `RECOVERY_REVIEW_REQUIRED`, consulte o estado do ponto de recuperação com privilégios administrativos.
 
+**APT**
+
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Consultar o estado em versões anteriores
 >
-> Se `n624-latex server recovery status` não existir, execute `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Antes da verificação prévia)
+>
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Confira o ID do ponto (`POINT_ID`), as versões da aplicação e do atualizador, o esquema do banco e os serviços em execução. Se precisar restaurar os dados, preserve uma cópia do arquivo e da configuração atual em outro lugar.
 2. Execute `acknowledge` somente após investigar e confirmar que os dados dispensam restauração e que você pode retirar a proteção do ponto.
 
+**APT**
+
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Antes da verificação prévia) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` encerra a análise e retoma os serviços se as condições forem atendidas. Para restaurar dados, mantenha o ponto protegido e siga o procedimento abaixo.
 
 ## Restaurar dados {#データを復旧する場合}
 
-As alterações posteriores ao backup serão perdidas. Se o banco for compatível e bastar voltar à versão anterior da aplicação, use a [reversão na página de atualizações](/pt/docs/updates/#前の版へ戻す). Ensaie a restauração dos dados em um host de teste antes de executá-la em produção.
+As alterações posteriores ao backup serão perdidas. Esta versão não permite reverter apenas a aplicação. Ensaie a restauração dos dados em um host de teste antes de executá-la em produção.
 
 1. **Identifique o destino e preserve o estado atual.** Localize o backup e a versão da aplicação compatível com o esquema. Antes de alterar o ambiente de produção, guarde separadamente o banco, o armazenamento e a configuração atuais.
 2. **Pare os serviços.** Sob o bloqueio administrativo compartilhado, pare todos os serviços e temporizadores que gravam no banco ou no armazenamento para evitar conflitos com atualizações e limpeza.

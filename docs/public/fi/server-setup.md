@@ -4,7 +4,7 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 Uutta asennusta varten [valmistele palvelin](/fi/docs/self-hosting/#準備するもの) ja avaa ohjattu määritys **selaimessa**. Samalla työkalulla voit muuttaa käytössä olevan palvelimen kirjautumista ja suoritusrajoja.
 
-- Tarkista vaadittavat paketit ja vapaa levytila ajamalla palvelimella `sudo n624-latex server setup --plan`. Korjaa ilmoitetut puutteet ja toista tarkistus.
+- Tarkista vaadittavat paketit ja vapaa levytila ajamalla palvelimella `sudo /usr/bin/n624-latex server setup --plan`. Korjaa ilmoitetut puutteet ja toista tarkistus.
 - Kun muutat käytössä olevaa erillistä HTTPS-palvelua tai lähiverkon HTTPS-palvelua (Akebi), lisää käynnistyskomentoon `--ingress`.
 - Jos Docker ilmoittaa suppeassa palvelinasennuksessa puuttuvista ydinmoduuleista, noudata ohjetta ja yritä uudelleen. Jos esimerkiksi `nf_tables` vaaditaan, ylläpitäjän tulee ajaa `sudo modprobe nf_tables`.
 
@@ -21,7 +21,7 @@ Uutta asennusta varten [valmistele palvelin](/fi/docs/self-hosting/#準備する
 Muodosta SSH-yhteys käyttöönottoon tarkoitetulla tavallisella käyttäjätilillä ja aja seuraava komento. **Pidä pääte auki määrityksen loppuun asti.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. Tarkista ensiasennuksen valmisteluvaiheet ja jatka kirjoittamalla `PREPARE`. Odota, että allekirjoitettu julkaisu on ladattu, palvelut valmisteltu ja ensimmäinen TeX-ympäristö rakennettu ja tarkistettu.
@@ -53,7 +53,7 @@ Jos otat uudessa asennuksessa käyttöön salasanat ja OIDC:n, rekisteröi omist
 ## Avaaminen päätteessä {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Avaa luokka ja valitse muutettavat asetukset. Säilytä nykyinen arvo painamalla Enter. Palaa valikkoon tarkistamaan muutokset. Automaattinen lähiverkon HTTPS valitaan verkko- ja HTTPS-asetuksissa.

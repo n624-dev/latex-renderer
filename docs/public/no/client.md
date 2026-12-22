@@ -4,7 +4,7 @@ category: Installasjon
 title: Installer CLI
 description: Installer kommandolinjeverktøyet i Windows, macOS eller Linux og lag din første PDF fra terminalen.
 navOrder: 15
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -31,6 +31,8 @@ sudo apt install n624-latex
 ```
 
 3. Fortsett med [Lag din første PDF](#最初の-pdf-を作る). For serverinstallasjon følger du [veiledningen for egen drift](/no/docs/self-hosting/).
+
+Selve pakkeinstallasjonen endrer ingenting på serveren.
 
 ## Installer med Homebrew {#homebrew-でインストール}
 
@@ -108,7 +110,7 @@ sudo apt update
 sudo apt install --only-upgrade n624-latex
 ```
 
-Tilkoblingen og den lagrede API-nøkkelen beholdes. Vil du oppdatere en egen server, bruk [oppdateringssiden i administrasjonen](/no/docs/updates/).
+Tilkoblingen og den lagrede API-nøkkelen beholdes. [Før oppgradering](/no/docs/updates/#update-preflight)
 
 ### Oppdater Homebrew-pakken {#homebrew-版の更新}
 

@@ -4,7 +4,7 @@ category: 운영 및 개발
 title: 운영 및 개발 상세 규격
 description: 클라이언트 저장과 복구, MCP 인증 및 이전 버전 마이그레이션을 살펴봅니다.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,44 +85,69 @@ since: "v1.0.0"
 
 ## 이전 버전 마이그레이션 및 특수 복구 {#旧版からの移行と特殊復旧}
 
+v1.7.4~v1.7.8에서 업그레이드할 때는 먼저 사전 점검을 실행하고 Updater를 업그레이드하세요. [업그레이드 전 확인](/ko/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　이전 업데이터 마이그레이션 및 압축 해제 오류
 >
-> ### v1.2.x root 업데이터에서 권한 분리 업데이터로 이전 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### 이전 버전에서 업데이트하기 위한 준비 · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
-> v1.2.x까지 Update Manager는 root 데몬이었습니다. v1.3.0부터 상주 컨트롤러는 `latex-renderer-update` 사용자로 분리되고 고정된 작업만 받는 단기 root 헬퍼를 사용합니다. 이전 업데이터로 웹 업데이트 시 `Application Update Manager must use a separate non-root build tree`에서 멈출 수 있습니다. 같은 웹 작업을 반복하지 마세요.
+> v1.0.0–v1.1.6 / v1.3.0의 기존 서버에서 바로 업데이트하는 절차는 다루지 않습니다. 기존 서버와 데이터를 보존하고 [별도 서버를 설정하세요](/ko/docs/self-hosting/#初回導入の順序).
 >
-> 이 일회성 이전에는 [v1.3.6 서버 배포본](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6)을 사용합니다. 일반 사용자로 [다운로드 및 검증](/ko/docs/self-hosting/#v1-6-9をダウンロードして検証) 절차를 열고 첫 `version=` 줄을 `version=1.3.6`으로 바꿔 실행합니다. 검증과 압축 해제 중 설정된 `bundle_root`를 같은 터미널에서 그대로 사용합니다.
+> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+>
+> `/etc/latex-renderer/update-manager.env`에서 `UPDATE_DEPLOY_USER`에 배포 인증 정보가 있고 `latex-renderer-update`와 UID가 다른 기존 일반 계정을 지정하세요.
+>
+> v1.3.3–v1.3.4 배포 시 배포 계정으로 `$HOME/.local/share/pnpm/bin/pnpm` 실행 파일을 사용할 수 있어야 하며 버전은 `11.24.0`이어야 합니다.
+>
+> **v1.2.x / v1.3.1–v1.3.9** · 첫 업데이트 전에 다음 패키지를 설치하세요. v1.7.3에는 `/usr/bin/bsdtar` 실행 파일이 필요합니다.
 >
 > ```bash
-> VERSION=1.3.6
-> cd "$bundle_root"
-> sudo sh deploy/scripts/bootstrap-update-manager-transition.sh "$VERSION"
+> sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> 스크립트는 동일한 불변 릴리스를 root로 다시 받아 다이제스트, 태그·커밋, Sigstore 번들, 아카이브 한도 및 메타데이터를 검증합니다. `gh`는 root 소유이고 그룹이나 기타 사용자가 쓸 수 없는 `/usr/local/bin/gh` 또는 `/usr/bin/gh`만 허용합니다. root 소유 `verified`, 비 root `bootstrap-build`(전용 Corepack shim으로 고정된 pnpm 사용), root 소유 `assembly` 트리를 분리하여 빌드합니다. 공용 변경 잠금을 확보한 뒤에만 기존 관리자를 중지하고 실패하면 다시 시작합니다. 성공 후 아래 명령으로 `User=latex-renderer-update`와 각 서비스의 `active` 상태를 확인한 뒤 일반 웹 또는 Admin CLI 업데이트를 사용하세요.
+> **v1.2.x / v1.3.1–v1.6.9** · 관리 화면 대신 아래 명령으로 백업을 만들고 검증하세요.
+>
+> 각 단계 전에 스토리지와 설정을 따로 저장하세요. 신뢰할 수 있는 기존 설치 버전으로 `BACKUP_DIRECTORY`의 새 보관 파일을 검증하고 `restore_test.completed` 메시지를 확인하세요. v1.2.x는 SQLite만 백업합니다.
+>
+> ```bash
+> sudo systemctl start latex-renderer-backup.service
+> sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
+> ARCHIVE=/path/to/backup.tar.age  # backup.completed → file
+> sudo BACKUP_AGE_IDENTITY_FILE=/etc/latex-renderer/secrets/backup-age-identity \
+>   /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/restore-test.mjs "$ARCHIVE"
+> ```
+>
+> **v1.2.x (User=root) → v1.3.3**
+>
+> 이 일회성 이전에는 [v1.3.3 서버 배포본](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.3)을 사용합니다. 일반 사용자로 [다운로드 및 검증](/ko/docs/self-hosting/#v1-6-9をダウンロードして検証) 절차를 열고 첫 `version=` 줄을 `version=1.3.3`으로 바꿔 실행합니다. `version=`에 맞게 `asset=`도 변경하세요 (`asset="latex-renderer-server-$version.tar.gz"`). 검증과 압축 해제 중 설정된 `bundle_root`를 같은 터미널에서 그대로 사용합니다.
+>
+> ```bash
+> VERSION=1.3.3
+> sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
+> ```
+>
+> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → 업데이트 → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+>
 > 웹이나 API에 sudo 권한이나 GitHub 토큰을 전달하지 않습니다.
+>
+> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
-> systemctl show latex-renderer-update-manager.service \
->   --property=User --property=ActiveState --property=SubState
-> systemctl is-active \
->   latex-renderer-image-manager.service \
->   latex-renderer-api.service \
->   latex-renderer-admin-api.service \
->   latex-renderer-admin-web.service \
->   latex-renderer-worker.service
+> systemctl show latex-renderer-update-manager.service -p User -p ActiveState
 > ```
+>
+> [업데이트](/ko/docs/updates/#正式版を適用する) → v1.3.4 (`bootstrap-v1`) → v1.7.3 → v1.7.4 → [APT](/ko/docs/updates/#update-preflight)
 >
 > ### GNU tar 압축 해제가 Function not implemented로 중단될 때 {#gnu-tarの展開がfunction-not-implementedで停止する場合}
 >
 > Ubuntu의 GNU `tar`가 `openat2`를 사용하는 환경에서는 업데이터의 `RestrictSUIDSGID=true` 제한 때문에 계층형 아카이브 해제가 `ENOSYS`(Function not implemented)로 중단될 수 있습니다. 수정 버전은 GNU `tar` 검사와 서명 검증을 유지하면서 압축만 `/usr/bin/bsdtar`로 풉니다. 비어 있는 비공개 준비 디렉터리로 풀며 소유권, ACL, 확장 속성은 가져오지 않습니다. `RestrictSUIDSGID`를 끄거나 시스템 `tar`를 교체하지 않습니다.
 >
-> 이전 업데이터는 수정본 자체를 풀 때도 실패할 수 있습니다. 작업이 실행 중이지 않고 앱과 DB가 정상이며 암호화 백업을 검증했는지 확인한 뒤 설치된 `bootstrap-v1`으로 **독립 업데이터만 수정 사항을 포함한 공개 릴리스로 먼저 업데이트**합니다.
+> 이전 업데이터는 수정본 자체를 풀 때도 실패할 수 있습니다. 작업이 실행 중이지 않고 앱과 DB가 정상이며 암호화 백업을 검증했는지 확인한 뒤 설치된 `bootstrap-v1`으로 **독립 업데이터만 수정 사항을 포함한 공개 릴리스로 먼저 업데이트**합니다. 이 검증을 수행하거나 허용된 경우에 v1.7.4로 되돌리려면 `/usr/local/bin/gh`가 root 소유의 지원 버전 일반 실행 파일이어야 합니다.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

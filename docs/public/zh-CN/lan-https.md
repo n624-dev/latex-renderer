@@ -4,7 +4,7 @@ category: 自托管
 title: 在局域网中使用 HTTPS（Akebi）
 description: 通过根据服务器局域网 IP 地址生成的 HTTPS URL 访问服务。
 navOrder: 66
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.6.0"
 ---
 
@@ -35,7 +35,7 @@ Akebi 将服务器的私有 IP 地址转换成主机名，以便通过 HTTPS 连
 
 ## 配置局域网访问 {#lan-向けに設定する}
 
-1. 首次搭建时，先[准备服务器](/zh-CN/docs/self-hosting/#準備するもの)，再运行 `sudo n624-latex server setup --web` 打开[向导](/zh-CN/docs/server-setup/#ブラウザで開く)。若服务器已使用受管理的专用 HTTPS，可运行 `sudo n624-latex server setup --ingress --web` 切换。
+1. 首次搭建时，先[准备服务器](/zh-CN/docs/self-hosting/#準備するもの)，再运行 `sudo /usr/bin/n624-latex server setup --web` 打开[向导](/zh-CN/docs/server-setup/#ブラウザで開く)。若服务器已使用受管理的专用 HTTPS，可运行 `sudo /usr/bin/n624-latex server setup --ingress --web` 切换。
 2. 在访问方式中选择 **LAN**，指定网络接口、私有 IP、允许访问的子网范围和 HTTPS 端口。
 3. 选择证书服务和证书方式。选择共享服务后，服务 URL 自动设为 `https://akebi.n624.net`，局域网域名设为 `lan.n624.net`，应用配置时会自动注册，无需邀请码。使用公共 CA 时请审阅并同意条款。若自建服务采用邀请制，请输入管理员提供的邀请码。
 4. 核对预览中的 HTTPS URL 和允许访问的子网，然后应用。应用自身的密码或 OIDC 身份验证仍然有效。

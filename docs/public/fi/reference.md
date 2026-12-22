@@ -4,7 +4,7 @@ category: Ylläpito ja kehitys
 title: Ylläpidon ja kehityksen viiteopas
 description: Tarkista asiakkaan tallennus ja palautus, MCP-tunnistautuminen sekä versioiden väliset siirtomenettelyt.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,44 +85,69 @@ since: "v1.0.0"
 
 ## Vanhojen versioiden siirto ja palautus {#旧版からの移行と特殊復旧}
 
+Jos lähtöversio on v1.7.4–v1.7.8, suorita ensin ennakkotarkistus ja päivitä Updater. [Ennen päivitystä](/fi/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Vanhan päivitysohjelman siirto ja purkuvirheiden ratkaiseminen
 >
-> ### Version v1.2.x root-päivitysohjelman siirtäminen eriytettyihin oikeuksiin {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Päivityksen valmistelu vanhemmissa versioissa · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
-> Versioon v1.2.x asti Update Manager toimi root-taustaprosessina. Versiosta v1.3.0 alkaen pysyvä ohjain toimii käyttäjänä `latex-renderer-update` ja lyhytikäinen root-apuprosessi hyväksyy ennalta määritettyjä toimia. Vanhan päivitysohjelman verkkopäivitys voi pysähtyä virheeseen `Application Update Manager must use a separate non-root build tree`. Älä toista samaa verkkotoimea.
+> Ohje ei kata versioiden v1.0.0–v1.1.6 / v1.3.0 päivitystä paikallaan. Säilytä vanha palvelin tietoineen ja [ota käyttöön erillinen palvelin](/fi/docs/self-hosting/#初回導入の順序).
 >
-> Käytä tähän kertaluonteiseen siirtoon [palvelinjakelua v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6). Noudata tavallisella käyttäjätilillä ohjetta [jakelun lataaminen ja tarkistaminen](/fi/docs/self-hosting/#v1-6-9をダウンロードして検証) ja vaihda ensimmäisen rivin `version=` arvoon `version=1.3.6`. Jatka samassa päätteessä, jotta tarkistuksessa ja purussa saatu `bundle_root` säilyy.
+> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+>
+> Aseta tiedostossa `/etc/latex-renderer/update-manager.env` muuttujan `UPDATE_DEPLOY_USER` arvoksi olemassa oleva tavallinen käyttäjä, jolla on käyttöönoton tunnukset ja eri UID kuin käyttäjällä `latex-renderer-update`.
+>
+> Kun otat käyttöön versioita v1.3.3–v1.3.4, käyttöönottoon käytettävällä tunnuksella on voitava suorittaa `$HOME/.local/share/pnpm/bin/pnpm` (versio `11.24.0`).
+>
+> **v1.2.x / v1.3.1–v1.3.9** · Asenna nämä paketit ennen ensimmäistä päivitystä. Versio v1.7.3 edellyttää ohjelmaa `/usr/bin/bsdtar`.
 >
 > ```bash
-> VERSION=1.3.6
-> cd "$bundle_root"
-> sudo sh deploy/scripts/bootstrap-update-manager-transition.sh "$VERSION"
+> sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> Komentosarja lataa saman muuttumattoman julkaisun uudelleen root-käyttäjänä ja tarkistaa tiivisteen, tunnisteen ja commitin, Sigstore-paketin, arkiston rajat ja metatiedot. Se hyväksyy vain kohteen `gh` polussa `/usr/local/bin/gh` tai `/usr/bin/gh`, jos root omistaa sen eikä ryhmällä tai muilla ole kirjoitusoikeutta. Rootin `verified`-puu, tavallisen käyttäjän `bootstrap-build`-puu (pnpm kiinnitetään erillisellä Corepack-käynnistimellä) ja rootin `assembly`-puu pidetään erillään. Vanha hallintapalvelu pysäytetään vasta yhteisen muutoslukon saamisen jälkeen ja käynnistetään uudelleen virheen sattuessa. Tarkista lopuksi seuraavilla komennoilla `User=latex-renderer-update` ja jokaisen palvelun `active`-tila. Käytä tämän jälkeen tavallista verkkopäivitystä tai ylläpidon komentorivityökalua.
+> **v1.2.x / v1.3.1–v1.6.9** · Luo ja tarkista varmuuskopio seuraavilla komennoilla hallintanäkymän sijaan.
+>
+> Kopioi tallennustilan sisältö ja asetukset erikseen ennen jokaista vaihetta. Tarkista uusi arkisto hakemistosta `BACKUP_DIRECTORY` luotetulla asennetulla versiolla. Odota ilmoitusta `restore_test.completed`. v1.2.x varmuuskopioi vain SQLite-tietokannan.
+>
+> ```bash
+> sudo systemctl start latex-renderer-backup.service
+> sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
+> ARCHIVE=/path/to/backup.tar.age  # backup.completed → file
+> sudo BACKUP_AGE_IDENTITY_FILE=/etc/latex-renderer/secrets/backup-age-identity \
+>   /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/restore-test.mjs "$ARCHIVE"
+> ```
+>
+> **v1.2.x (User=root) → v1.3.3**
+>
+> Käytä tähän kertaluonteiseen siirtoon [palvelinjakelua v1.3.3](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.3). Noudata tavallisella käyttäjätilillä ohjetta [jakelun lataaminen ja tarkistaminen](/fi/docs/self-hosting/#v1-6-9をダウンロードして検証) ja vaihda ensimmäisen rivin `version=` arvoon `version=1.3.3`. Muuta `asset=` vastaamaan arvoa `version=` (`asset="latex-renderer-server-$version.tar.gz"`). Jatka samassa päätteessä, jotta tarkistuksessa ja purussa saatu `bundle_root` säilyy.
+>
+> ```bash
+> VERSION=1.3.3
+> sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
+> ```
+>
+> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Päivitykset → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+>
 > Verkkosovellukselle tai API:lle ei anneta sudo-oikeuksia tai GitHub-tunnisteita.
+>
+> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
-> systemctl show latex-renderer-update-manager.service \
->   --property=User --property=ActiveState --property=SubState
-> systemctl is-active \
->   latex-renderer-image-manager.service \
->   latex-renderer-api.service \
->   latex-renderer-admin-api.service \
->   latex-renderer-admin-web.service \
->   latex-renderer-worker.service
+> systemctl show latex-renderer-update-manager.service -p User -p ActiveState
 > ```
+>
+> [Päivitykset](/fi/docs/updates/#正式版を適用する) → v1.3.4 (`bootstrap-v1`) → v1.7.3 → v1.7.4 → [APT](/fi/docs/updates/#update-preflight)
 >
 > ### GNU tar keskeyttää purkamisen virheeseen Function not implemented {#gnu-tarの展開がfunction-not-implementedで停止する場合}
 >
 > Jos GNU `tar` käyttää Ubuntussa kutsua `openat2`, päivitysohjelman rajoitus `RestrictSUIDSGID=true` voi keskeyttää alihakemistoja sisältävän arkiston purkamisen virheeseen `ENOSYS` (Function not implemented). Korjattu päivitysohjelma säilyttää GNU `tar` -tarkistuksen ja allekirjoituksen tarkistuksen. Vain purku tehdään työkalulla `/usr/bin/bsdtar` tyhjään yksityiseen väliaikaiskansioon tuomatta omistajia, ACL-luetteloita tai laajennettuja määritteitä. Asetus `RestrictSUIDSGID` ja järjestelmän `tar` säilyvät.
 >
-> Vanha päivitysohjelma voi epäonnistua myös oman korjauksensa purkamisessa. Varmista, ettei toimintoja ole kesken, että sovellus ja tietokanta ovat kunnossa ja että salattu varmuuskopio on tarkistettu. Käytä asennettua komentoa `bootstrap-v1` **päivittääksesi ensin vain erillisen päivitysohjelman** julkaistuun versioon, joka sisältää korjauksen.
+> Vanha päivitysohjelma voi epäonnistua myös oman korjauksensa purkamisessa. Varmista, ettei toimintoja ole kesken, että sovellus ja tietokanta ovat kunnossa ja että salattu varmuuskopio on tarkistettu. Käytä asennettua komentoa `bootstrap-v1` **päivittääksesi ensin vain erillisen päivitysohjelman** julkaistuun versioon, joka sisältää korjauksen. Tämä tarkistus ja sallittu paluu versioon v1.7.4 edellyttävät, että `/usr/local/bin/gh` on tuettu, rootin omistama tavallinen suoritettava tiedosto.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

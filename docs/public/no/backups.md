@@ -4,7 +4,7 @@ category: Egen server
 title: Opprett, kontroller og gjenopprett sikkerhetskopier
 description: Sammenlign regelmessige sikkerhetskopier med gjenopprettingspunkter ved oppdatering, kontroller et arkiv og gjenopprett data.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Kopier arkivet `.tar.age` til en Linux-vert for verifisering. Ha GNU `tar`, `age`, en støttet versjon av Node.js (24 eller 26) med `node:sqlite` og dekrypteringsnøkkelen tilgjengelig. Ved langtidslagring oppbevarer du arkivet og nøkkelen separat.
-3. [Last ned, verifiser og pakk ut serverdistribusjonen](/no/docs/self-hosting/#v1-6-9をダウンロードして検証) som svarer til versjonen som opprettet kopien. Oppgi versjonen i den første `version=`, sett `release_dir` til den utpakkede mappen og kjør skriptet fra distribusjonen.
+3. [Last ned, verifiser og pakk ut serverdistribusjonen](/no/docs/self-hosting/#v1-6-9をダウンロードして検証) som svarer til versjonen som opprettet kopien. Tilpass `asset=` til `version=`. Oppgi versjonen i den første `version=`, sett `release_dir` til den utpakkede mappen og kjør skriptet fra distribusjonen.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -45,30 +45,54 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 Meldingen `restore_test.completed` betyr at kontrollen er fullført. Testen kontrollerer konsistensen i SQLite og ZIP-inndataene som ble pakket ut på midlertidig lagringsplass. Du kan også verifisere en ekstern kopi ved å hente den fra lagringsstedet.
 
+## v1.7.2 · Lagre en kopi {#save-172}
+
+Etter første oppdatering til v1.7.3 må du kopiere det verifiserte gjenopprettingspunktet for v1.7.2 utenfor området for automatisk opprydding før du fortsetter. Som standard beholdes to punkter. Erstatt `POINT_ID` med ID-en for `release.version = 1.7.2`.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Kontroller gjenopprettingspunktet etter feil {#更新失敗後の復旧点を確認する}
 
 Hvis `RECOVERY_REVIEW_REQUIRED` vises etter en mislykket oppdatering, kontroller statusen for gjenopprettingspunktet med administratorrettigheter.
 
+**APT**
+
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Kontroller status i eldre versjoner
 >
-> Hvis `n624-latex server recovery status` ikke finnes, kjør `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen)
+>
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Sammenlign punktets ID (`POINT_ID`), versjonene til applikasjonen og oppdateringsverktøyet, databaseskjemaet og kjørende tjenester. Hvis du må gjenopprette data, ta først vare på arkivet og gjeldende konfigurasjon et annet sted.
 2. Kjør `acknowledge` først etter at du har undersøkt feilen og bekreftet at data ikke må gjenopprettes, og at beskyttelsen av punktet kan oppheves.
 
+**APT**
+
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` avslutter gjennomgangen og gjenopptar tjenestene hvis vilkårene er oppfylt. Skal du gjenopprette data, la punktet være beskyttet og fortsett med neste fremgangsmåte.
 
 ## Gjenopprett data {#データを復旧する場合}
 
-Endringer etter sikkerhetskopien går tapt. Hvis databasen er kompatibel og det holder å gå tilbake til forrige applikasjon, bruk [tilbakerulling under Oppdateringer](/no/docs/updates/#前の版へ戻す). Prøv gjenopprettingen på en testvert før du utfører den i produksjon.
+Endringer etter sikkerhetskopien går tapt. I denne versjonen kan du ikke rulle tilbake bare programmet. Prøv gjenopprettingen på en testvert før du utfører den i produksjon.
 
 1. **Finn målet og ta vare på nåtilstanden.** Finn kopien og en applikasjonsversjon som støtter skjemaet. Bevar nåværende database, lagring og konfigurasjon separat før du endrer produksjonsmiljøet.
 2. **Stopp tjenestene.** Bruk den felles administrasjonslåsen og stopp alle tjenester og tidsur som skriver til databasen eller lageret for å unngå konflikt med oppdatering eller opprydding.

@@ -4,7 +4,7 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 For a new installation, [prepare the server](/en/docs/self-hosting/#準備するもの), then open the wizard in a **browser**. On an existing server, use the same wizard to change sign-in methods or execution limits.
 
-- Run `sudo n624-latex server setup --plan` on the server to check required packages and free space. Address any missing requirements and rerun it.
+- Run `sudo /usr/bin/n624-latex server setup --plan` on the server to check required packages and free space. Address any missing requirements and rerun it.
 - To change an existing dedicated HTTPS or LAN HTTPS (Akebi) installation, add `--ingress` to the launch command.
 - If Docker reports missing kernel modules on a minimal host, follow the instructions shown and retry. For example, if `nf_tables` is required, an administrator runs `sudo modprobe nf_tables`.
 
@@ -21,7 +21,7 @@ For a new installation, [prepare the server](/en/docs/self-hosting/#準備する
 Connect over SSH using the non-root deployment account and run the command below. **Keep the terminal open until setup finishes.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. On a new installation, review the preparation plan and enter `PREPARE` to proceed. Wait for the signed release download, service setup, and initial TeX runtime build and verification.
@@ -53,7 +53,7 @@ To enable both password and OIDC sign-in on a new installation, first register t
 ## Open the wizard in a terminal {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Open a category and select the items you want to change. Press Enter to keep a value. Return to the menu to review your changes. To use automatic LAN HTTPS, select it in Network and HTTPS.

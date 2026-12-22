@@ -4,7 +4,7 @@ category: 安装
 title: 安装 CLI
 description: 在 Windows、macOS 或 Linux 上安装 CLI，并在终端中生成第一份 PDF。
 navOrder: 15
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -31,6 +31,8 @@ sudo apt install n624-latex
 ```
 
 3. 接下来[生成第一份 PDF](#最初の-pdf-を作る)。如需搭建服务器，请参见[自托管安装指南](/zh-CN/docs/self-hosting/)。
+
+仅安装软件包不会更改现有服务器。
 
 ## 使用 Homebrew 安装 {#homebrew-でインストール}
 
@@ -108,7 +110,7 @@ sudo apt update
 sudo apt install --only-upgrade n624-latex
 ```
 
-更新会保留连接配置和 API 密钥。如需更新自托管服务器本身，请使用[管理页面的更新功能](/zh-CN/docs/updates/)。
+更新会保留连接配置和 API 密钥。[升级前检查](/zh-CN/docs/updates/#update-preflight)
 
 ### 更新 Homebrew 版 {#homebrew-版の更新}
 
