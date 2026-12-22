@@ -1,10 +1,17 @@
 #!/bin/sh
 set -eu
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "prepare-host.sh must run as root" >&2
   exit 77
 fi
+driver_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+exec /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py \
+  deployment-driver prepare-host "$driver_root" "$@"
+
+# Guarded driver body
+readonly LATEX_RENDERER_DEPLOY_NODE LATEX_RENDERER_USER_NODE
 
 if [ "$#" -ne 1 ]; then
   echo "usage: prepare-host.sh RELEASE_ID" >&2
@@ -21,7 +28,7 @@ tools_root=$source_root
 if [ -n "${LATEX_RENDERER_PREPARE_SOURCE:-}" ]; then
   source_root=$(readlink -f -- "$LATEX_RENDERER_PREPARE_SOURCE")
   if [ "$source_root" != "$tools_root" ]; then
-    /usr/local/bin/node "$tools_root/deploy/scripts/release-assembly.mjs" --assert-sealed-control-tree "$source_root"
+    "$LATEX_RENDERER_DEPLOY_NODE" "$tools_root/deploy/scripts/release-assembly.mjs" --assert-sealed-control-tree "$source_root"
   fi
 fi
 if ! command -v setfacl >/dev/null 2>&1; then
@@ -42,15 +49,15 @@ case "$application_rollback" in
   '')
     installer="$source_root/deploy/scripts/install-github-cli.py"
     /usr/bin/python3 -I -B -S "$installer" 8<&- 9<&-
-    /usr/local/bin/node "$source_root/deploy/scripts/install-updater.mjs"
+    /usr/bin/python3 -I -B -S "$source_root/deploy/scripts/privileged-runtime.py" install-updater "$source_root"
     ;;
   1)
     if [ "$source_root" = "$tools_root" ] || [ "${LATEX_RENDERER_PARENT_MUTATION_LOCK:-}" != application-update ]; then
       echo "Application rollback requires the active Updater tools and a locked root helper" >&2
       exit 78
     fi
-    # Publish the verified active slot's tools before using its installer.
-    /usr/local/bin/node "$tools_root/deploy/scripts/install-updater.mjs" --application-rollback
+    # Keep the verified host policy when restoring the application.
+    /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py rollback-updater
     installer=/usr/local/libexec/install-github-cli.py
     /usr/bin/python3 -I -B -S "$installer" 8<&- 9<&-
     ;;
@@ -74,13 +81,13 @@ worker_uid=$(id -u "$worker_user")
 runtime_dir="/run/user/$worker_uid"
 rootless_socket="unix://$runtime_dir/docker.sock"
 
-flock /run/lock/latex-renderer-worker-subid.lock /usr/local/bin/node "$source_root/deploy/scripts/worker-subordinate-ids.mjs"
+flock /run/lock/latex-renderer-worker-subid.lock "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/worker-subordinate-ids.mjs"
 
 install -d -o root -g root -m 0755 /opt/latex-renderer/releases
 install -d -o root -g root -m 0711 /opt/latex-renderer/update-staging
-/usr/local/bin/node "$tools_root/deploy/scripts/release-retention.mjs" capture
+"$LATEX_RENDERER_DEPLOY_NODE" "$tools_root/deploy/scripts/release-retention.mjs" capture
 LATEX_RENDERER_PREPARE_SOURCE="$source_root" \
-  /usr/local/bin/node "$tools_root/deploy/scripts/release-publication.mjs" "$release_id"
+  "$LATEX_RENDERER_DEPLOY_NODE" "$tools_root/deploy/scripts/release-publication.mjs" "$release_id"
 if [ -n "$previous_release" ] && [ "$previous_release" != "$release_root" ]; then
   chmod o-rwx "$previous_release"
 fi
@@ -101,7 +108,7 @@ chmod 0750 /var/lib/latex-renderer/update-manager/operations
 chmod 0700 /var/lib/latex-renderer/update-manager/staging
 # Migrate the persistent OS policy too, or a later tmpfiles pass can undo the
 # controller ownership above and make the next controller restart fail.
-/usr/local/bin/node "$source_root/deploy/scripts/install-manager-tmpfiles.mjs"
+"$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/install-manager-tmpfiles.mjs"
 if [ "$application_rollback" != 1 ]; then
   install -o root -g root -m 0644 "$source_root/deploy/scripts/update-recovery-entry.mjs" /usr/local/libexec/latex-renderer-update-recovery.mjs
 fi
@@ -229,7 +236,6 @@ if ! command -v sudo >/dev/null 2>&1; then
 fi
 install -d -o root -g root -m 0755 /usr/local/libexec /etc/sudoers.d
 if [ "$application_rollback" != 1 ]; then
-  install -o root -g root -m 0755 "$source_root/deploy/scripts/update-manager-helper-launcher.sh" /usr/local/libexec/latex-renderer-update-helper
   install -o root -g root -m 0440 "$source_root/deploy/sudoers.d/latex-renderer-update" /etc/sudoers.d/latex-renderer-update
 fi
 visudo -cf /etc/sudoers.d/latex-renderer-update >/dev/null
@@ -266,7 +272,7 @@ http_tools=$source_root
 if [ "$application_rollback" = 1 ]; then
   http_tools=$tools_root
 fi
-/usr/local/bin/node "$http_tools/deploy/scripts/http-services.mjs" prepare "$source_root"
+"$LATEX_RENDERER_DEPLOY_NODE" "$http_tools/deploy/scripts/http-services.mjs" prepare "$source_root"
 
 sh "$source_root/deploy/scripts/configure-rootless-docker.sh"
 

@@ -29,7 +29,5 @@ case "${SUDO_USER:-}" in
 esac
 
 printf '{"verb":"bootstrap","version":"%s"}\n' "$version" |
-  /usr/bin/flock --nonblock --exclusive \
-    /opt/latex-renderer/update-staging/update-helper.lock \
     /usr/bin/env LATEX_RENDERER_LEGACY_BOOTSTRAP=1 \
     /usr/local/bin/node "$source_root/deploy/scripts/update-manager-helper.mjs"

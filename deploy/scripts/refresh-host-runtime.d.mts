@@ -10,3 +10,9 @@ export function waitForUpdateManagerSocket(options?: {
   inspect?: (path: string) => Promise<{ isSocket(): boolean } | undefined>;
   sleep?: (milliseconds: number) => Promise<void>;
 }): Promise<void>;
+
+export function cleanGenerations(
+  keep: string[],
+  root?: string,
+  uid?: number,
+): Promise<void>;

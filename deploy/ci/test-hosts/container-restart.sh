@@ -85,3 +85,6 @@ check_mounts
 check_reboot "$label container on $(uname -m)"
 guest /usr/bin/env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin LANG=C.UTF-8 \
     /usr/bin/node /usr/local/lib/stage0-runuser.mjs
+run_docker 30s cp "$(readlink -f "$(command -v node)")" "$name:/usr/local/lib/stage0-node"
+run_docker 10s cp "$fixture_dir/../../scripts/privileged-runtime.py" "$name:/usr/local/lib/privileged-runtime.py"
+run_docker 60s exec "$name" /usr/bin/python3 -I -B -S /usr/local/lib/stage0-transient.py

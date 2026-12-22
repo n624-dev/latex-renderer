@@ -14,7 +14,7 @@ user_bus="unix:path=$runtime_dir/bus"
 # runuser/PAM may retain the caller's XDG paths. HOME alone is insufficient.
 # Set every per-user Docker/XDG directory after the identity transition.
 run_worker() {
-  runuser -u "$worker_user" -- env -u DOCKER_HOST -u DOCKER_CONTEXT \
+  3<&- 4<&- 5<&- 6<&- 7<&- runuser -u "$worker_user" -- env -u DOCKER_HOST -u DOCKER_CONTEXT \
     HOME="$worker_home" \
     XDG_CONFIG_HOME="$worker_home/.config" \
     XDG_DATA_HOME="$worker_home/.local/share" \
@@ -32,7 +32,7 @@ if [ ! -f "$worker_home/.config/systemd/user/docker.service" ]; then
 fi
 source_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 if [ -f /etc/latex-renderer/renderer.env ]; then
-  runtime_mode=$(/usr/local/bin/node "$source_root/deploy/scripts/runtime-mode.mjs")
+  runtime_mode=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$source_root/deploy/scripts/runtime-mode.mjs")
 else
   # Account/engine preparation precedes profile creation on a fresh host.
   # Compact can be selected only after the verified profile is installed.

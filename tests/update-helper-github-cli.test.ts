@@ -20,6 +20,7 @@ import {
   githubCliEnvironment,
   openGitHubCli,
   resolveGitHubCli,
+  requireRollbackVerifier,
 } from "../deploy/scripts/github-cli.mjs";
 
 const local = "/usr/local/bin/gh";
@@ -344,4 +345,26 @@ it("uses a checked descriptor for each modern GitHub CLI consumer", async () => 
   const setup = await read("server-setup-prepare");
   expect(setup).toContain("await resolveGitHubCli(");
   expect(setup).not.toContain(local);
+});
+
+it("checks the regular local verifier for the v1.7.4 rollback target", async () => {
+  const root = await mkdtemp(join(tmpdir(), "rollback-verifier-"));
+  const manifest = join(root, ".latex-renderer-release.json");
+  const probe = vi.fn().mockRejectedValue(new Error("missing"));
+  try {
+    await writeFile(manifest, JSON.stringify({ version: "1.7.4" }));
+    await expect(requireRollbackVerifier(root, root, probe)).rejects.toThrow(
+      "Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable.",
+    );
+    expect(probe).toHaveBeenCalledWith(expect.anything(), { bootstrap: true });
+    const regular = candidate(local);
+    probe.mockResolvedValueOnce(regular);
+    await requireRollbackVerifier(root, root, probe);
+    expect(regular.close).toHaveBeenCalledOnce();
+    await writeFile(manifest, JSON.stringify({ version: "1.7.8" }));
+    await requireRollbackVerifier(root, root, probe);
+    expect(probe).toHaveBeenCalledTimes(2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

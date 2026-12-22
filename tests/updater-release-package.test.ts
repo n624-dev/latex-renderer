@@ -156,6 +156,8 @@ it.each([policy.buildReceiptTransitionVersion, transition, following])(
       });
       const python = ["deploy/scripts/privileged-runtime.py", "deploy/scripts/install-github-cli.py"];
       expect(currentFiles).toEqual(expect.arrayContaining(python));
+      expect(currentFiles).toContain("deploy/scripts/updater-slot-entry.mjs");
+      expect(Object.keys(envelope.files)).toHaveLength(64);
       for (const path of python) expect(content(path)).toEqual(await readFile(path));
       expect(Object.keys(envelope.files)).toEqual([
         ...currentFiles.filter((path) => !python.includes(path)),

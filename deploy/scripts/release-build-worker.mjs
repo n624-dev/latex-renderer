@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { buildFileDigest } from "./release-build-digest.mjs";
 import { updateBuildEnvironment } from "./update-build-environment.mjs";
 
@@ -48,7 +48,7 @@ const ca =
 const env = {
   ...(proxy ? JSON.parse(proxy) : {}),
   ...(ca ? { NODE_EXTRA_CA_CERTS: ca } : {}),
-  PATH: `${pnpmBin}:/usr/local/bin:/usr/bin:/bin`,
+  PATH: `${dirname(process.execPath)}:${pnpmBin}:/usr/bin:/bin`,
   HOME: join(tooling, "home"),
   COREPACK_HOME: join(tooling, "corepack"),
   PNPM_HOME: pnpmBin,
@@ -67,8 +67,9 @@ for (const path of [
 ])
   await mkdir(path, { recursive: true, mode: 0o700 });
 const cwd = buildSource;
-const corepack = "/usr/local/bin/corepack";
-run(corepack, ["enable", "--install-directory", pnpmBin, "pnpm"], { cwd, env });
+const corepack = process.env.LATEX_RENDERER_COREPACK;
+if (!corepack?.startsWith("/")) throw new Error("Expected the selected Corepack entry");
+run(process.execPath, [corepack, "enable", "--install-directory", pnpmBin, "pnpm"], { cwd, env });
 const actualVersion = execFileSync(join(pnpmBin, "pnpm"), ["--version"], {
   cwd,
   env,
@@ -78,8 +79,9 @@ if (actualVersion !== packageManager.slice(5))
   throw new Error("Build pnpm version differs from the release");
 for (const command of ["install", "build:production-services", "build:client"])
   run(
-    corepack,
+    process.execPath,
     [
+      corepack,
       packageManager,
       "--dir",
       cwd,
@@ -93,7 +95,7 @@ for (const command of ["install", "build:production-services", "build:client"])
       env: updateBuildEnvironment(env, command),
     },
   );
-run("/usr/local/bin/node", [join(cwd, "apps/public-web/build.mjs")], {
+run(process.execPath, [join(cwd, "apps/public-web/build.mjs")], {
   cwd,
   env,
 });

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { mkdir, lstat, mkdtemp, open, realpath, rm } from "node:fs/promises";
+import { isMainModule } from "./is-main-module.mjs";
 import { githubCliEnvironment, resolveGitHubCli } from "./github-cli.mjs";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import { controlledServerSetupRelease } from "./server-setup-initial-host.mjs";
@@ -353,8 +354,8 @@ export async function prepareServerApplication() {
     }
     // Source metadata and frozen-bootstrap equality are checked by the
     // existing independent Updater installer. No tool download/OS preparation.
-    run("/usr/local/bin/node", [
-      `${release}/deploy/scripts/install-updater.mjs`,
+    run("/usr/bin/python3", [
+      "-I", "-B", "-S", `${release}/deploy/scripts/privileged-runtime.py`, "install-updater", release,
     ]);
     for (const [slot, contents, before] of entries)
       if (before === null) await store.write(slot, contents);
@@ -416,3 +417,5 @@ export async function prepareServerApplication() {
     await lock.release();
   }
 }
+
+if (isMainModule(import.meta.url)) await prepareServerApplication();

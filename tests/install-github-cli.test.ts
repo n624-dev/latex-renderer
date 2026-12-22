@@ -33,7 +33,7 @@ it("starts the isolated Python installer with its sealed runtime on every setup 
   }
   expect(prepare).toContain('/usr/bin/python3 -I -B -S "$installer" 8<&- 9<&-');
   expect(prepare).toMatch(
-    /install-updater\.mjs" --application-rollback\s+installer=\/usr\/local\/libexec\/install-github-cli\.py\s+\/usr\/bin\/python3 -I -B -S "\$installer"/,
+    /\/usr\/bin\/python3 -I -B -S \/usr\/local\/libexec\/privileged-runtime\.py rollback-updater\s+installer=\/usr\/local\/libexec\/install-github-cli\.py\s+\/usr\/bin\/python3 -I -B -S "\$installer"/,
   );
   for (const caller of [setup, credential])
     expect(caller).toMatch(/"\/usr\/bin\/python3",\s*(?:\[\s*)?"-I",\s*"-B",\s*"-S",\s*(?:await controlled\(\s*)?join\(\w+, "deploy\/scripts\/install-github-cli\.py"\)/);

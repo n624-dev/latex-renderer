@@ -298,8 +298,8 @@ describe("bounded deployment JSON receipts", () => {
       {
         input: `set -eu
 source_root=$2
-fixture_node=$3
-${checks.replace("/usr/local/bin/node", '"$fixture_node"')}
+LATEX_RENDERER_DEPLOY_NODE=$3
+${checks}
 temporary_root=$1
 client_smoke_root=
 gateway_runtime_config=

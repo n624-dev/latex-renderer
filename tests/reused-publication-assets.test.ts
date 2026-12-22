@@ -199,12 +199,10 @@ it.skipIf(process.platform === "win32")(
       // Execute the driver's actual private handoff as an ordinary user. Only
       // ownership changes and runuser are substituted here. The disposable
       // update CI separately enforces the real cross-user EACCES boundary.
-      const handoff = script
-        .slice(
-          script.indexOf("mcpb_verify_root=$(mktemp"),
-          script.indexOf('cache_buster="release='),
-        )
-        .replaceAll("/usr/local/bin/node", '"$node_binary"');
+      const handoff = script.slice(
+        script.indexOf("mcpb_verify_root=$(mktemp"),
+        script.indexOf('cache_buster="release='),
+      );
       const temporary = join(root, "handoff");
       await mkdir(temporary);
       await cp(downloaded, join(temporary, "latex-renderer-local.mcpb"));
@@ -231,7 +229,7 @@ it.skipIf(process.platform === "win32")(
             local_mcpb_manifest_path: selected,
             sync_user: "fixture",
             sync_group: "fixture",
-            node_binary: process.execPath,
+            LATEX_RENDERER_USER_NODE: process.execPath,
           },
         },
       )

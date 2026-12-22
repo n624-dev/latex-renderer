@@ -210,14 +210,14 @@ async function verifyLatest() {
   const handle = await openBackupFile(directory, archive);
   try {
     execFileSync(
-      "/usr/local/bin/node",
+      "/proc/self/exe",
       [
-        "deploy/scripts/restore-test.mjs",
+        join(process.cwd(), "deploy/scripts/restore-test.mjs"),
         `/proc/${process.pid}/fd/${handle.fd}`,
       ],
       {
         env: {
-          PATH: "/usr/local/bin:/usr/bin:/bin",
+          PATH: "/usr/bin:/bin",
           BACKUP_AGE_IDENTITY_FILE: join(credentials, "age-identity"),
         },
         stdio: "inherit",

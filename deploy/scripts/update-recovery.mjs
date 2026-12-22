@@ -600,15 +600,15 @@ export class RecoveryStore {
       });
       const archive = join(work, "recovery.tar.age");
       await commandPipe(
-        ["tar", "-C", data, "-cf", "-", "."],
-        ["age", "-R", recipient, "-o", archive],
+        ["/usr/bin/tar", "-C", data, "-cf", "-", "."],
+        ["/usr/bin/age", "-R", recipient, "-o", archive],
         single,
       );
       await chmod(archive, 0o600);
       await commandPipe(
-        ["age", "-d", "-i", identity, archive],
+        ["/usr/bin/age", "-d", "-i", identity, archive],
         [
-          "tar",
+          "/usr/bin/tar",
           // Consume authenticated producer EOF, not just tar's first zero
           // record. Early tar exit otherwise races Node's pipe completion.
           "--ignore-zeros",

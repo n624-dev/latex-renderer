@@ -1,3 +1,4 @@
+import { provisionCiRuntime } from "./host-runtime.mjs";
 // Installs prerequisites only on an empty GitHub-hosted runner. Never invoke
 // this CI fixture as a production setup or recovery tool.
 import assert from "node:assert/strict";
@@ -92,7 +93,8 @@ await writeFile(
 );
 for (const key of userEnvironmentKeys) delete process.env[key];
 await sealHostToolDirectories();
-execFileSync("/bin/sh", [join(source, "deploy/scripts/install-host.sh")], {
+const sealed = await provisionCiRuntime(source, "26.13.0");
+execFileSync("/bin/sh", [join(sealed, "deploy/scripts/install-host.sh")], {
   stdio: "inherit",
   timeout: 600000,
   shell: false,
@@ -114,7 +116,7 @@ try {
   const deploy = () =>
     spawnSync(
       "/bin/sh",
-      [join(source, "deploy/scripts/deploy-production-release.sh"), "ci-preflight"],
+      [join(sealed, "deploy/scripts/deploy-production-release.sh"), "ci-preflight"],
       { env, encoding: "utf8", timeout: 10_000 },
     );
   const invalid = deploy();
@@ -153,7 +155,7 @@ run("/usr/bin/apt-get", [
 run("/usr/bin/systemctl", ["stop", "nginx"]);
 execFileSync(
   "/bin/sh",
-  [join(source, "deploy/scripts/configure-rootless-docker.sh")],
+  [join(sealed, "deploy/scripts/configure-rootless-docker.sh")],
   {
     stdio: "inherit",
     timeout: 600000,

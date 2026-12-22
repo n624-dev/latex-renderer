@@ -1,3 +1,6 @@
+import { constants } from "node:fs";
+import { lstat, open, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { constants as osConstants } from "node:os";
 import { isMainModule } from "./is-main-module.mjs";
@@ -14,6 +17,7 @@ import {
   openHostMutationLockForPath,
   prepareRuntimeMutationLockForPath,
   sameInode,
+  restrictMutationAccess,
 } from "./mutation-lock.mjs";
 
 export async function acquireDirectMutationLocks({
@@ -37,8 +41,7 @@ export async function acquireDirectMutationLocks({
       primary = legacy;
       legacy = undefined;
     } else {
-      if (!compat)
-        await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
+      await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
       const handle = await openHostMutationLockForPath(directory, rootUid);
       const info = await handle.stat({ bigint: true }).catch(async (error) => {
         await handle.close();
@@ -54,6 +57,44 @@ export async function acquireDirectMutationLocks({
         primary = legacy;
         legacy = undefined;
       } else primary = await acquireMutationLockOnHandle(handle);
+    }
+    if (compat && (legacyOnly || legacy)) {
+      const parent = await open(socketDirectory, constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      try {
+        const info = await parent.stat({ bigint: true });
+        const entry = join(socketDirectory, "mutation.lock");
+        if (!sameInode(info, await lstat(socketDirectory, { bigint: true })) ||
+            !sameInode(compat, await lstat(entry, { bigint: true })))
+          throw new Error("Legacy mutation lock identity changed");
+        // Pin the compatibility name for the entire driver, including retries.
+        let adopted = false;
+        try {
+          await parent.chown(rootUid, gid);
+          await parent.chmod(0o750);
+          const held = (legacy ?? primary).fd;
+          const lock = await openLegacyLock(socketDirectory, compat, rootUid);
+          try {
+            if (!sameInode(await stat("/proc/self/fd/" + held, { bigint: true }), compat))
+              throw new Error("Legacy mutation lock identity changed");
+            await lock.chown(rootUid, gid);
+            restrictMutationAccess(lock);
+          } finally {
+            await lock.close();
+          }
+          await parent.chmod(0o1770);
+          adopted = true;
+        } finally {
+          if (!adopted) {
+            try {
+              await parent.chown(Number(info.uid), Number(info.gid));
+            } finally {
+              await parent.chmod(Number(info.mode & 0o7777n));
+            }
+          }
+        }
+      } finally {
+        await parent.close();
+      }
     }
     return {
       primaryFd: primary.fd,
