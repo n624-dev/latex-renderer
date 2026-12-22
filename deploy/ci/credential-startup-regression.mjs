@@ -4,7 +4,23 @@ import { execFileSync } from "node:child_process";
 import { lstat, readFile, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
-export async function verifyCredentialStartup(candidate, root) {
+export function assertImageManagerCommands(unit, retained) {
+  const guard = "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py legacy-unit";
+  for (const [key, command] of [
+    ["ExecStart", "start-image-manager"],
+    ["ExecStartPost", "wait-image-manager-http"],
+  ]) {
+    const expected = retained ? `${guard} ${command}` : `/bin/sh deploy/scripts/${command}.sh`;
+    assert.deepEqual(
+      Array.from(unit[key].matchAll(/path=(\S+) ; argv\[\]=(.*?) ; ignore_errors=(\w+)/g),
+        ([, path, args, ignore]) => [path, args, ignore]),
+      [[retained ? "/usr/bin/python3" : "/bin/sh", expected, "no"]],
+      key,
+    );
+  }
+}
+
+export async function verifyCredentialStartup(candidate, root, retained) {
   assert.equal(process.getuid(), 0);
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
@@ -68,7 +84,7 @@ export async function verifyCredentialStartup(candidate, root) {
         [
           "show",
           service,
-          "--property=Type,ProtectSystem,RestrictSUIDSGID,ExecStartPost,ActiveState,SubState,NRestarts,InvocationID",
+          "--property=Type,ProtectSystem,RestrictSUIDSGID,ExecStart,ExecStartPost,ActiveState,SubState,NRestarts,InvocationID",
         ],
         { encoding: "utf8", timeout: 10_000 },
       )
@@ -103,7 +119,7 @@ export async function verifyCredentialStartup(candidate, root) {
   ]);
   assert.equal(before.ProtectSystem, "strict");
   assert.equal(before.RestrictSUIDSGID, "yes");
-  assert.match(before.ExecStartPost, /wait-image-manager-http\.sh/);
+  assertImageManagerCommands(before, retained);
   const invocations = new Set([before.InvocationID]);
   for (let attempt = 0; attempt < 5; attempt++) {
     execFileSync("/usr/bin/systemctl", ["restart", service], {
