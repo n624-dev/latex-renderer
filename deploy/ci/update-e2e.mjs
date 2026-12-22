@@ -458,6 +458,8 @@ async function runUpdate() {
   }
   if (predecessor) await seedPredecessorSettings();
   await stage("classic-deploy");
+  if (transitionHost)
+    await (await import("./test-hosts/transition.mjs")).awaitPublicQuota();
   await deploy(
     (seed ?? baseline).source,
     seed ? { ...seed, tag: seedTag } : { ...baseline, tag: baselineTag },
