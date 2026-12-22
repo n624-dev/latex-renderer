@@ -119,15 +119,21 @@ it("requires verification of the single archive created after recovery", async (
 
 it("accepts a verified advisory checkpoint or a newly recorded absence", async () => {
   const { verifyAdvisoryRefresh } = await import("../deploy/ci/test-hosts/transition.mjs");
-  const before = { securityCheck: { checkedAt: "a" } };
-  const securityCatalog = { commit: "0".repeat(40), digest: "sha256:1" };
-  const published = { securityCatalog, securityCheck: { checkedAt: "b", checkpointDigest: "sha256:1" } };
-  const absent = { advisoryPublicationAbsentAt: 1000, securityCheck: { checkedAt: "b" } };
-  expect(() => verifyAdvisoryRefresh(before, published, 1000)).not.toThrow();
-  expect(() => verifyAdvisoryRefresh(before, absent, 1000)).not.toThrow();
-  expect(() => verifyAdvisoryRefresh(before, absent, 1001)).toThrow();
-  expect(() => verifyAdvisoryRefresh(before, { securityCheck: { checkedAt: "b" } }, 1000)).toThrow();
-  expect(() => verifyAdvisoryRefresh(before, { ...published, ...before }, 1000)).toThrow();
+  const at = (time: number) => new Date(time).toISOString();
+  const digest = "sha256:" + "1".repeat(64);
+  const securityCatalog = { commit: "0".repeat(40), digest };
+  const published = { securityCatalog, securityCheck: { checkedAt: at(1500), checkpointDigest: digest } };
+  // An unpublished catalog leaves the previous check time unchanged.
+  const absent = { advisoryPublicationAbsentAt: 1500, securityCheck: { checkedAt: at(500) } };
+  for (const state of [published, absent])
+    expect(() => verifyAdvisoryRefresh(state, 1000, 2000)).not.toThrow();
+  for (const state of [
+    { ...absent, advisoryPublicationAbsentAt: 999 },
+    { securityCheck: { checkedAt: at(1500) } },
+    { securityCatalog: { commit: "0".repeat(40) }, securityCheck: { checkedAt: at(1500) } },
+    { securityCatalog, securityCheck: { checkpointDigest: digest } },
+    { securityCatalog, securityCheck: { checkedAt: at(999), checkpointDigest: digest } },
+  ]) expect(() => verifyAdvisoryRefresh(state, 1000, 2000)).toThrow();
 });
 
 it("waits a bounded time for the shared public request allowance", async () => {
@@ -136,9 +142,11 @@ it("waits a bounded time for the shared public request allowance", async () => {
   const wait = (ms: number) => { time += ms; return Promise.resolve(); };
   const quota = (remaining: number) => Promise.resolve(Response.json({ resources: { core: { remaining, reset: 90 } } }));
   const options = { wait, now: () => time, limitMs: 600_000 };
-  expect(await awaitPublicQuota({ ...options, request: () => quota(time > 90_000 ? 60 : 0) })).toBe(true);
+  await awaitPublicQuota({ ...options, request: () => quota(time > 90_000 ? 60 : 0) });
   expect(time).toBe(95_000);
-  expect(await awaitPublicQuota({ ...options, request: () => Promise.reject(new Error("offline")) })).toBe(false);
+  await expect(awaitPublicQuota({ ...options, request: () => Promise.reject(new Error("offline")) }))
+    .rejects.toThrow("Rerun this cell later");
+  expect(time).toBe(695_000);
 });
 
 it("compares installed definitions and live renderer instances across package installation", async () => {

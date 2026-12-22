@@ -47,5 +47,27 @@ def collect(stage, status):
     return json.dumps(record, separators=(",", ":"))
 
 
+def logs(root=Path("/var/lib"), limit=24_000):
+    """Return the newest render and TeX Runtime logs within one shared limit."""
+    images = root / "latex-renderer-image-manager"
+    found = [*(root / "latex-renderer/storage/jobs").glob("*/outputs/*/compile.log"),
+             *(images / "operations").glob("*.log")]
+    found.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    text = ""
+    try:
+        state = json.loads((images / "state.json").read_text())
+        current = state.get("current") or {}
+        text = json.dumps(dict(desired=state["desired"]["languages"], languages=current.get("languages"),
+                               base=current.get("baseRef"))) + "\n"
+    except (OSError, ValueError, KeyError):
+        pass
+    for path in found[:4]:
+        with path.open("rb") as source:
+            source.seek(max(0, path.stat().st_size - 8_000))
+            lines = source.read().decode(errors="replace").splitlines()
+        text += "==> " + path.name + "\n" + "\n".join(map(redact, lines)) + "\n"
+    return text[:limit]
+
+
 if __name__ == "__main__":
-    print(collect(sys.argv[1], int(sys.argv[2])))
+    print(logs() if sys.argv[1] == "logs" else collect(sys.argv[1], int(sys.argv[2])))

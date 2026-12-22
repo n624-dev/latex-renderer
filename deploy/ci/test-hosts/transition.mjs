@@ -47,34 +47,36 @@ const active = (unit) => show(unit, "ActiveState") === "active";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 // The product reads public GitHub data without credentials. Hosted runners
-// share that hourly allowance, so wait for it instead of failing a cell.
+// share that hourly allowance, so wait for it within the container's time limit.
 export async function awaitPublicQuota({
-  request = () => globalThis.fetch("https://api.github.com/rate_limit", {
-    signal: globalThis.AbortSignal.timeout(30_000),
-  }),
-  wait = (ms) => delay(ms), now = Date.now, limitMs = 20 * 60_000,
+  request = (signal) => globalThis.fetch("https://api.github.com/rate_limit", { signal }),
+  wait = (ms) => delay(ms), now = Date.now, limitMs = 12 * 60_000,
 } = {}) {
   const deadline = now() + limitMs;
-  while (now() < deadline) {
-    const reply = await request().then((response) => response.json()).catch(() => null);
+  for (let left = limitMs; left > 0; left = deadline - now()) {
+    const reply = await request(globalThis.AbortSignal.timeout(Math.min(left, 30_000)))
+      .then((response) => response.json()).catch(() => null);
     const core = reply?.resources?.core;
-    if (core?.remaining >= 15) return true;
+    if (core?.remaining >= 15) return;
     console.log(JSON.stringify({ event: "ci.public_quota.waiting", remaining: core?.remaining ?? null }));
     const reset = core ? core.reset * 1000 + 5_000 - now() : 60_000;
-    await wait(Math.min(Math.max(reset, 15_000), 120_000));
+    await wait(Math.max(0, Math.min(Math.max(reset, 15_000), 120_000, deadline - now())));
   }
-  return false;
+  throw new Error("The shared public GitHub API allowance is exhausted. Rerun this cell later.");
 }
 
-export function verifyAdvisoryRefresh(before, after, started) {
-  if (after.securityCatalog) {
-    assert.match(after.securityCatalog.commit, /^[0-9a-f]{40}$/);
-    assert.equal(after.securityCheck.checkpointDigest, after.securityCatalog.digest);
+export function verifyAdvisoryRefresh(state, started, finished) {
+  const during = (time) => time >= started && time <= finished;
+  if (state.securityCatalog) {
+    const { commit, digest } = state.securityCatalog;
+    assert.match(commit, /^[0-9a-f]{40}$/);
+    assert.match(digest, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(state.securityCheck.checkpointDigest, digest);
+    assert(during(Date.parse(state.securityCheck.checkedAt)));
   } else {
-    // Until the first catalog is published, a refresh records its absence.
-    assert(after.advisoryPublicationAbsentAt >= started);
+    // Until the first catalog is published, a refresh only records its absence.
+    assert(during(state.advisoryPublicationAbsentAt));
   }
-  assert.notEqual(after.securityCheck?.checkedAt, before.securityCheck?.checkedAt);
 }
 
 function units() {
@@ -301,10 +303,9 @@ async function verifyLegacyServices(run) {
     });
     assert.equal(response.status, 200);
     await awaitPublicQuota();
-    const before = await json(path);
     const started = Date.now();
     run("/usr/bin/systemctl", ["start", "latex-renderer-image-refresh.service"]);
-    verifyAdvisoryRefresh(before, await json(path), started);
+    verifyAdvisoryRefresh(await json(path), started, Date.now());
   } finally {
     await rename(saved, local);
   }

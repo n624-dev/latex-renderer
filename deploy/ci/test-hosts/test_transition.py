@@ -77,6 +77,25 @@ class TransitionFailureTest(unittest.TestCase):
         for value in ("/home", "runner", "private", "f" * 64):
             self.assertNotIn(value, line)
 
+    def test_bounds_and_redacts_the_newest_logs(self):
+        import os
+        import tempfile
+        import transition_failure
+
+        with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as temp:
+            root = Path(temp)
+            operations = root / "latex-renderer-image-manager/operations"
+            operations.mkdir(parents=True)
+            for index in range(6):
+                path = operations / f"imgop_{index}.log"
+                path.write_text("token=private\n" + "line of output\n" * 2_000 + f"end {index}\ntoken=private\n")
+                os.utime(path, (index, index))
+            text = transition_failure.logs(root)
+        self.assertLessEqual(len(text), 24_000)
+        self.assertIn("end 5", text)
+        self.assertNotIn("imgop_0", text)
+        self.assertNotIn("private", text)
+
     def test_keeps_completed_phases_and_exit_status_before_cleanup(self):
         import os
         import tempfile
