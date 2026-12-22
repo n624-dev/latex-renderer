@@ -490,7 +490,7 @@ class Preflight:
             except ActivationPending:
                 # The first POST after activation needs the lock we hold.
                 # Retain the original snapshot across a partial transport stop.
-                # v1.8.0-rc.1 was only tagged, so every published preflight understands restartController.
+                # Every published preflight understands restartController, so it needs no version check.
                 atomic(POLICY / "intent.json", encode(dict(self.record, restartController=True)), 0o600)
                 return self.restart_for_policy()
         else:
