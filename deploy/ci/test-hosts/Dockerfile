@@ -7,7 +7,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends nodejs passwd python3 systemd util-linux \
     && if [ "$TRANSITION" = yes ]; then \
         set -e; \
-        apt-get install -y --no-install-recommends ca-certificates curl dbus-user-session git sudo systemd-sysv libatomic1 iptables kmod; \
+        apt-get install -y --no-install-recommends ca-certificates curl dbus-user-session git sudo systemd-sysv libatomic1 iptables kmod procps; \
         useradd --create-home --shell /bin/bash runner; \
         touch /etc/environment; \
         rm -f /usr/sbin/policy-rc.d; \
