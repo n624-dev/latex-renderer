@@ -227,7 +227,8 @@ export async function restore(request, previous, target, cause, pause = wait) {
     let observed = false;
     for (let i = 0; i < 3; i++) {
       if (i) await pause(2000);
-      if (readDuringChange(request, previous, target)) observed = true;
+      // The last read, directly before the write, has to succeed.
+      observed = Boolean(readDuringChange(request, previous, target));
     }
     if (!observed) throw new Error("Could not read Latest before restoration");
     try {

@@ -78,9 +78,12 @@ function fixture() {
     },
   };
   const writes: string[] = [];
+  let reads = 0;
   const request = vi.fn((path: string, ...args: string[]) => {
     if (path === "releases/latest") {
       if (writes.length && state.guard === "offline")
+        throw new Error("Offline");
+      if (writes.length && state.guard === "lost" && reads++)
         throw new Error("Offline");
       if (writes.length && state.guard === "old") return previous;
       if (writes.length && state.stale) {
@@ -470,7 +473,7 @@ it.each([undefined, tag])(
   },
 );
 
-it.each(["offline", "old"])(
+it.each(["offline", "lost", "old"])(
   "leaves restoration unresolved with %s reads",
   async (guard) => {
     const f = fixture();
