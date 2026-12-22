@@ -53,6 +53,10 @@ transition_failure() {
     guest find /var/lib/latex-renderer /var/lib/latex-render-worker \
         -path '*/docker' -prune -o -type f \( -name compile.log -o -name errors.json \) \
         -mmin -10 -exec tail -c 6000 -v {} + >&2 || true
+    guest find /var/lib/latex-renderer-image-manager/operations -type f -name '*.log' \
+        -exec tail -c 12000 -v {} + >&2 || true
+    guest cat /var/lib/latex-renderer-image-manager/state.json | jq -c \
+        '{desired: .desired.languages, current: (.current | {languages, baseRef, runtimeImageId, legacy})}' >&2 || true
 }
 
 cleanup() {
