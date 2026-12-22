@@ -236,7 +236,7 @@
     ["spawnSync", "\"/usr/bin/flock\"", "[\"--exclusive\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\"]"],
     ["execute", "\"/usr/bin/systemd-run\"", "resume"],
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
-    ["spawnSync", "\"/usr/sbin/runuser\"", "[ \"-u\", \"latex-renderer-update\", \"--\", \"/usr/bin/python3\", \"-I\", \"-B\", \"-S\", \"-c\", preflight.toString() + \"\\nexec(STATE_PROGRAM)\", \"recover\", ]"],
+    ["spawnSync", "\"/usr/sbin/runuser\"", "[ \"-u\", \"latex-renderer-update\", \"--\", \"/usr/bin/python3\", \"-I\", \"-B\", \"-S\", \"-c\", preflight.toString() + \"\\nexec(STATE_PROGRAM)\", action, ]"],
     ["execFileSync", "\"/usr/bin/python3\"", "[\"-I\", \"-B\", \"-S\", guard, ...args]"]
   ],
   "deploy/scripts/updater-transport.mjs": [

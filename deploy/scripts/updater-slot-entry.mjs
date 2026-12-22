@@ -563,14 +563,21 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     }),
   );
   if (transport) {
-    // Compare the authenticated failure with the on-disk journal as its
-    // owner, using the pinned preflight reader.
-    transport.checkFailure = (id, error) => {
+    // Read controller records as their owner using the pinned preflight reader.
+    const readState = (action, input) => {
       const preflight = sources.get(new globalThis.URL("./prepare-legacy-upgrade.py", import.meta.url).href);
-      const result = preflight && spawnSync("/usr/sbin/runuser", [
+      return preflight && spawnSync("/usr/sbin/runuser", [
         "-u", "latex-renderer-update", "--", "/usr/bin/python3", "-I", "-B", "-S",
-        "-c", preflight.toString() + "\nexec(STATE_PROGRAM)", "recover",
-      ], { input: JSON.stringify([id, error]), timeout: 5_000, env: { PATH: systemPath } });
+        "-c", preflight.toString() + "\nexec(STATE_PROGRAM)", action,
+      ], { input, timeout: 5_000, env: { PATH: systemPath } });
+    };
+    transport.readPolicy = () => {
+      const result = readState("read");
+      if (result?.status !== 0) throw new Error("Could not verify the controller policy");
+      return JSON.parse(result.stdout);
+    };
+    transport.checkFailure = (id, error) => {
+      const result = readState("recover", JSON.stringify([id, error]));
       if (!result || result.error || ![0, 75].includes(result.status))
         throw new Error(
           "Could not verify the controller failure. Inspect the operation journal and restore the matching signed CLI if needed",

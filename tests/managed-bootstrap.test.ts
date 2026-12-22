@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  managedRelease,
   serverArchive,
   serverAsset,
   serverDirectory,
@@ -196,6 +197,46 @@ it("defers automatic Apply on the published v1.7.4 controller and selects the ma
     await expect(fetch(tag.slice(1), true)).rejects.toThrow(/asset/);
     extras.length = 0;
   }
+});
+
+it("defers inherited automatic Apply but admits explicit application cutover", async () => {
+  const source = await readFile("deploy/scripts/update-manager.mjs", "utf8");
+  const policy = { mode: "automatic" };
+  const saveOperation = vi.fn();
+  const requireTargetUpdater = vi.fn();
+  const release = vi.fn(async () => {});
+  const api = runInNewContext(
+    section(source, "refreshPolicy", "finishOperation") +
+      "({ refreshPolicy, apply: () => startOperation('apply', 'v" + managedStable + "') })",
+    {
+      managerState: {
+        current: { policy },
+        update: (fn: (state: { policy: typeof policy }) => unknown) => fn({ policy }),
+      },
+      checkRelease: () => ({ version: managedStable, installable: true }),
+      installedRelease: () => ({ version: "1.7.4" }),
+      compareVersions: versions.compareReleaseVersions,
+      managedRelease,
+      requireWritableState: vi.fn(),
+      activeOperationId: () => null,
+      acquireMutationLock: () => ({ release }),
+      requireActivationComplete: vi.fn(),
+      httpError: (status: number, code: string) => ({ status, code }),
+      requireTargetUpdater,
+      operationsRoot: "/operations",
+      join,
+      saveOperation,
+      cleanupOperationLogs: vi.fn(),
+      activity: { track: () => vi.fn() },
+      operationView: (operation: unknown) => operation,
+    },
+  ) as { refreshPolicy(): Promise<unknown>; apply(): Promise<unknown> };
+  await expect(api.refreshPolicy()).resolves.toMatchObject({ status: "available" });
+  expect(saveOperation).not.toHaveBeenCalled();
+  expect(release).toHaveBeenCalledOnce();
+  await expect(api.apply()).resolves.toMatchObject({ type: "apply" });
+  expect(requireTargetUpdater).toHaveBeenCalledWith("1.7.4", managedStable);
+  expect(saveOperation).toHaveBeenCalledOnce();
 });
 
 async function fixture() {
@@ -498,8 +539,8 @@ it
   50_000,
 );
 
-it.skipIf(process.platform !== "linux").each(["intent", "begin", "rollback", "older"])(
-  "recovers after a historical controller refusal (%s)",
+it.skipIf(process.platform !== "linux").each(["intent", "begin", "rollback", "older", "policy"])(
+  "recovers after a historical controller request (%s)",
   async (point) => {
     const root = await temporary();
     const result = spawnSync(

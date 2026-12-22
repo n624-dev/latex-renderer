@@ -5,7 +5,7 @@ export function runBootstrap(
   args: string[],
   options?: {
     download?: typeof downloadPublishedRelease;
-    check?: (slot: string, candidate: string | null, reconciling: boolean) => Promise<void>;
+    check?: (slot: string, candidate: string | null, reconciling: boolean) => Promise<boolean | void>;
     systemctl?: (...args: string[]) => string;
     run?: (verb: string) => Promise<void>;
   },
@@ -18,4 +18,4 @@ export function controller(
   read?: (options: { full: true }) => Promise<unknown>,
   systemctl?: (...args: string[]) => string,
   cwd?: (path: string) => Promise<string>,
-): Promise<void>;
+): Promise<boolean>;

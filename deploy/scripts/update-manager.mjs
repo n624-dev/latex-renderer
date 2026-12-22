@@ -1219,6 +1219,8 @@ async function startOperation(type, requestedVersion, task) {
       if (type === "apply" || type === "automatic-apply") {
         const installed = await installedRelease();
         if (installed && !managedRelease(installed.version)) {
+          if (type === "automatic-apply")
+            throw httpError(409, "UPDATE_POLICY_CHANGED", "Finish the managed application update before enabling automatic updates");
           try {
             await requireTargetUpdater(installed.version, requestedVersion?.replace(/^v/, ""));
           } catch (error) {

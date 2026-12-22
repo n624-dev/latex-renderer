@@ -122,6 +122,21 @@ globalThis.fetch = async (url) => {
   });
 };
 await import(join(slot, "deploy/scripts/update-manager.mjs"));
+if (point === "policy") {
+  const failure = await run(point, pid).catch((error) => error);
+  const selected = await slots.state();
+  assert.equal(selected.current, previous, "policy race must abort before switching");
+  assert.match(failure.stderr, /Keep updates in Check and notify only until application cutover/);
+  await assert.rejects(readFile(join(root, "host-policy-bootstrap.json")), { code: "ENOENT" });
+  assert.equal(selected.pending, null);
+  assert.equal(selected.candidate, null);
+  assert.deepEqual(JSON.parse(await readFile(join(root, "units.json"))), {
+    socket: true, service: true,
+  });
+  const state = await readControllerState({ full: true, tokenFile, socketPath });
+  assert.equal(state.policy.mode, "automatic");
+  process.exit(0);
+}
 if (point !== "begin") {
   await assert.rejects(run("intent", pid), { signal: "SIGKILL" });
 } else {

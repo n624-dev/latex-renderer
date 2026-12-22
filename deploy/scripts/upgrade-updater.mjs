@@ -30,6 +30,13 @@ const control = (...args) =>
     encoding: "utf8",
   });
 
+function requireNotify(policy) {
+  if (policy.mode !== "notify")
+    throw new Error(
+      "Keep updates in Check and notify only until application cutover",
+    );
+}
+
 export async function controller(
   slot,
   candidate,
@@ -71,14 +78,9 @@ export async function controller(
         throw new Error(
           "Check the selected controller and finish any application operation first",
         );
-      if (
-        !managedRelease(state.installed.version) &&
-        state.policy.mode !== "notify"
-      )
-        throw new Error(
-          "Keep updates in Check and notify only until application cutover",
-        );
-      return;
+      const needsNotify = !reconciling && !managedRelease(state.installed.version);
+      if (needsNotify) requireNotify(state.policy);
+      return needsNotify;
     } catch (error) {
       if (error.code !== "UPDATER_CONTROLLER_UNAVAILABLE") throw error;
     }
@@ -308,8 +310,8 @@ export async function runBootstrap(
       );
     await slots.verify(selected.current);
     systemctl("start", manager);
-    await check(selected.current, selected.candidate, recovering);
-    return selected;
+    const needsNotify = await check(selected.current, selected.candidate, recovering);
+    return { ...selected, needsNotify };
   };
   // A finished selection is the frozen bootstrap's durable health decision.
   // Until then, recover the previous slot and the entire guarded image.
@@ -399,7 +401,7 @@ export async function runBootstrap(
     }
   }
   const switching = target !== previous;
-  if (switching) await ready();
+  const needsNotify = switching && (await ready()).needsNotify;
   const intent = {
     previous,
     target: state.pending ? state.current : target,
@@ -415,6 +417,8 @@ export async function runBootstrap(
   try {
     systemctl("stop", manager);
     if (switching) {
+      // Historical controllers can still accept policy writes until stopped.
+      if (needsNotify) requireNotify(transport.readPolicy());
       const slot = await slots.verify(target);
       await prepare((journal) => publish(journal, slot));
       await slots.nominate(target);
