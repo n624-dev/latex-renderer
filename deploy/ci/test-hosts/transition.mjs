@@ -366,6 +366,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   run("/usr/bin/systemctl", ["start", recovery]);
   assert.deepEqual(units(), before.units);
   assert.deepEqual(await slots.state(), before.slot);
+  // Preflight published a regular verifier here, whichever layout it found.
   const installed = await lstat(local);
   assert(installed.isFile() && installed.uid === 0 && (installed.mode & 0o777) === 0o755);
   const config = await json("/usr/lib/n624-latex/server/deploy/scripts/preflight.json");

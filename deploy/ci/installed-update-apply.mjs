@@ -665,6 +665,8 @@ export async function applyWithInstalledController({
   legacy = false,
   automatic = false,
 }) {
+  // Releases through v1.7.8 are not managed. The package bootstrap has already
+  // selected the target Updater when the first managed release is applied.
   const firstManaged = managedRelease(release.version) && !managedRelease(from.version);
   const expectedUpdater = firstManaged ? release : from;
   const { updater: original } = await verifySelectedUpdater(slots, from);
