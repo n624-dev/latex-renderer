@@ -79,4 +79,4 @@ export async function publish(
 }
 
 if (isMainModule(import.meta.url))
-  await command(() => publish(process.argv[2]));
+  await command(() => publish(process.argv[2]), process.argv[2] ?? "");

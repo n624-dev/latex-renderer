@@ -777,6 +777,12 @@ production validation host. Keep the immutable RC and its assets intact. Use a
 separate Stable tag whose executable source may differ only by the exact
 RC-to-Stable version replacement.
 
+Before the first managed release, merge the n624-dev/apt workflow, protect
+its main branch and confirm main-only signing and Pages environments.
+Then merge the latex-renderer tooling. Set `APT_RECOVERY_TOOLS_COMMIT`
+to its reviewed full main SHA before historical recovery. Keep Stable guide
+pins on the reviewed release branch until promotion succeeds.
+
 Use this release order:
 
 1. Add a dated `X.Y.Z-rc.N` section to [CHANGELOG.md](CHANGELOG.md) for the
@@ -850,7 +856,11 @@ Use this release order:
    dpkg and a current authenticated GitHub CLI. Export
    `N624_APT_FINGERPRINT` with the independently confirmed primary fingerprint.
    Reserve release operations through promotion. Change Latest only through
-   these commands on this host. They share `/tmp/n624-latex-stable.lock`.
+   these commands on this host. They share `/run/user/$UID/n624-latex-stable.lock`
+   in the account's private runtime directory. Run both from a clean repository
+   root with GitHub origin. Publication requires HEAD at the fetched Stable tag
+   (detached or on the reviewed release branch at that commit). Promotion
+   requires HEAD at freshly fetched `origin/main`.
    GitHub offers no atomic conditional update or authorization dry run.
    The commands check repository write access and both `repo` and `workflow`
    scopes for publication and restoration. A policy change, expired login

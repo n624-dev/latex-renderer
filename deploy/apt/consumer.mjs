@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { performance } from "node:perf_hooks";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isMainModule } from "../scripts/is-main-module.mjs";
@@ -17,6 +18,15 @@ import {
   compareReleaseVersions,
   validStableVersion,
 } from "../scripts/release-version.mjs";
+
+export class PendingPublication extends Error {}
+const budget = 12 * 60 * 1000;
+
+function remaining(deadline) {
+  const ms = Math.ceil(deadline - performance.now());
+  if (ms <= 0) throw new Error("APT verification timed out");
+  return ms;
+}
 
 const origin = "https://apt.n624.jp/latex-renderer";
 const arches = ["amd64", "arm64"];
@@ -35,7 +45,7 @@ function checkIndex(release, path, bytes, arch) {
     entries[0][0] !== digest(bytes) ||
     Number(entries[0][1]) !== bytes.length
   )
-    throw new Error(`Check the signed ${arch} index hash`);
+    throw new PendingPublication(`Check the signed ${arch} index hash`);
   const packages = new Map();
   for (const record of bytes.toString().trim().split(/\n\n+/)) {
     const field = (name) => {
@@ -72,7 +82,7 @@ export function preceding(versions, target, recovery) {
 }
 
 // Use a new keyring, APT state and download directory for each observation.
-/** @param {{ fingerprint: string, version: string, retain?: string, recovery?: boolean, expectedHash?: string, previousVersion?: string, url?: string }} options */
+/** @param {{ fingerprint: string, version: string, retain?: string, recovery?: boolean, expectedHash?: string, previousVersion?: string, url?: string, deadline?: number }} options */
 export function consume({
   fingerprint,
   version,
@@ -81,19 +91,40 @@ export function consume({
   expectedHash,
   previousVersion,
   url = origin,
+  deadline = performance.now() + budget,
 }) {
   validStableVersion(version);
+  if (retain && previousVersion)
+    preceding([previousVersion], version, recovery);
   if (!/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/.test(fingerprint))
     throw new Error("Configure the APT primary key fingerprint");
   const root = mkdtempSync(join(tmpdir(), "apt-check-"));
-  const run = (cmd, args, input) =>
-    execFileSync(cmd, args, {
-      cwd: root,
-      input,
-      timeout: 120000,
-      maxBuffer: 4 * 1024 ** 2,
-      env: { PATH: process.env.PATH, HOME: root, GNUPGHOME: root, LC_ALL: "C" },
-    });
+  const run = (cmd, args, input) => {
+    try {
+      return execFileSync(cmd, args, {
+        cwd: root,
+        input,
+        timeout: Math.min(120000, remaining(deadline)),
+        killSignal: "SIGKILL",
+        maxBuffer: 4 * 1024 ** 2,
+        env: {
+          PATH: process.env.PATH,
+          HOME: root,
+          GNUPGHOME: root,
+          LC_ALL: "C",
+        },
+      });
+    } catch (error) {
+      // Enrollment and signed metadata can propagate separately during rotation.
+      if (
+        error.status !== undefined &&
+        error.code !== "ENOENT" &&
+        ["curl", "apt-get", "gpgv"].includes(cmd)
+      )
+        throw new PendingPublication(error.message, { cause: error });
+      throw error;
+    }
+  };
   const get = (path) =>
     run("curl", [
       "-fsS",
@@ -122,7 +153,7 @@ export function consume({
     const signed = get("dists/stable/InRelease");
     const inReleaseSha256 = digest(signed);
     if (expectedHash !== undefined && inReleaseSha256 !== expectedHash)
-      throw new Error("Wait for the expected InRelease");
+      throw new PendingPublication("Wait for the expected InRelease");
     writeFileSync(join(root, "InRelease"), signed);
     const status = run("gpgv", [
       "--keyring",
@@ -201,7 +232,7 @@ export function consume({
       accepted.length !== 1 ||
       digest(readFileSync(join(lists, accepted[0]))) !== inReleaseSha256
     )
-      throw new Error(
+      throw new PendingPublication(
         "The published APT repository changed during verification",
       );
     const packages = {};
@@ -239,13 +270,16 @@ export async function observe(
   check = consume,
   wait = (ms) => delay(ms),
 ) {
+  const deadline = performance.now() + budget;
   for (let attempt = 1; ; attempt++) {
     try {
-      return check(options);
+      remaining(deadline);
+      return check({ ...options, deadline });
     } catch (error) {
-      if (attempt >= 23) throw error;
+      // Only retry propagation and transport failures.
+      if (attempt >= 23 || !(error instanceof PendingPublication)) throw error;
       console.log("Retrying APT verification", error.message);
-      await wait(30000);
+      await wait(Math.min(30000, remaining(deadline)));
     }
   }
 }

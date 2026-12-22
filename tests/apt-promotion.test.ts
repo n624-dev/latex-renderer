@@ -1,14 +1,19 @@
 import { expect, it, vi } from "vitest";
-import { authorize, locked } from "../deploy/apt/stable.mjs";
+import { authorize, checkout, locked } from "../deploy/apt/stable.mjs";
 import { join } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import {
   evidenceFrom,
   legacyAdmission,
   promote,
 } from "../deploy/apt/promote-stable.mjs";
 import { publish } from "../deploy/apt/publish-stable.mjs";
-import { observe, preceding } from "../deploy/apt/consumer.mjs";
+import {
+  PendingPublication,
+  observe,
+  preceding,
+} from "../deploy/apt/consumer.mjs";
 import { managedStable as version } from "./fixtures/managed-version.js";
 
 const tag = "v" + version;
@@ -44,6 +49,7 @@ function fixture() {
     latest: previous,
     loseReply: false,
     stale: false,
+    guard: "",
     refused: false,
     loseRestoreReply: false,
     concurrent: 0,
@@ -74,6 +80,9 @@ function fixture() {
   const writes: string[] = [];
   const request = vi.fn((path: string, ...args: string[]) => {
     if (path === "releases/latest") {
+      if (writes.length && state.guard === "offline")
+        throw new Error("Offline");
+      if (writes.length && state.guard === "old") return previous;
       if (writes.length && state.stale) {
         state.stale = false;
         return previous;
@@ -340,7 +349,7 @@ it.each(["reply", "admission"])(
 it("retries a pending Pages deployment and stops on persistent unavailability", async () => {
   const wait = vi.fn(async () => {});
   const check = vi.fn(() => {
-    throw new Error("Unavailable");
+    throw new PendingPublication("Unavailable");
   });
   await expect(observe({}, check, wait)).rejects.toThrow("Unavailable");
   expect(check).toHaveBeenCalledTimes(23);
@@ -394,9 +403,83 @@ it("requires write access and workflow scope before either write", async () => {
 });
 
 it("excludes overlapping release operations", async () => {
-  await locked(async () => {
-    await expect(locked(() => {})).rejects.toThrow();
-  });
+  const dir = mkdtempSync(join(tmpdir(), "stable-"));
+  try {
+    await locked(async () => {
+      await expect(locked(() => {}, dir)).rejects.toThrow();
+    }, dir);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+it.each([undefined, tag])(
+  "requires clean reviewed source for %s",
+  (release) => {
+    const git = vi.fn((...args: string[]) => {
+      if (args.includes("--show-toplevel")) return process.cwd();
+      if (args[0] === "remote")
+        return "https://github.com/n624-dev/latex-renderer.git";
+      if (args[0] === "rev-parse") return "current";
+      return "";
+    });
+    checkout(release, git);
+    expect(git).toHaveBeenCalledWith(
+      "fetch",
+      "--no-tags",
+      "origin",
+      release
+        ? "refs/tags/" + release
+        : "refs/heads/main:refs/remotes/origin/main",
+    );
+    expect(() =>
+      checkout(release, (...args: string[]) =>
+        args[0] === "status" ? "dirty" : git(...args),
+      ),
+    ).toThrow("clean");
+    expect(() =>
+      checkout(release, (...args: string[]) =>
+        args[1] === "HEAD" ? "old" : git(...args),
+      ),
+    ).toThrow("commit");
+  },
+);
+
+it.each(["offline", "old"])(
+  "leaves restoration unresolved with %s reads",
+  async (guard) => {
+    const f = fixture();
+    f.state.loseReply = f.state.refused = true;
+    f.state.guard = guard;
+    const result = f.promote();
+    await expect(result).rejects.toMatchObject({ exitCode: 4 });
+    await expect(result).rejects.toThrow("releases/20 -X PATCH");
+    expect(f.writes).toHaveLength(guard === "old" ? 2 : 1);
+  },
+);
+
+it("stops immediately on a downgrade and bounds slow observations", async () => {
+  const wait = vi.fn(async () => {});
+  await expect(
+    observe(
+      { retain: ".", version: "1.0.0", previousVersion: "2.0.0", fingerprint },
+      undefined,
+      wait,
+    ),
+  ).rejects.toThrow("Select recovery");
+  expect(wait).not.toHaveBeenCalled();
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const slow = vi.fn(() => {
+      clock.mockReturnValue(720001);
+      throw new PendingPublication("Offline");
+    });
+    await expect(observe({}, slow, wait)).rejects.toThrow("timed out");
+    expect(slow).toHaveBeenCalledTimes(1);
+    expect(wait).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("waits through a stale read after promotion", async () => {

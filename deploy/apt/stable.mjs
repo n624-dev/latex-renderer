@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { constants, openSync, closeSync } from "node:fs";
+import { constants, fstatSync, lstatSync, openSync, closeSync } from "node:fs";
+import { fileURLToPath, URL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout as wait } from "node:timers/promises";
 import {
@@ -121,9 +122,39 @@ export function authorize(run = gh) {
     );
 }
 
-export async function locked(operation) {
+function git(...args) {
+  return execFileSync("git", args, { encoding: "utf8", timeout: 60000 }).trim();
+}
+
+export function checkout(tag, run = git) {
+  if (tag !== undefined) stable(tag);
+  const ref = tag ? "refs/tags/" + tag : "refs/heads/main";
+  const expected = tag ? "FETCH_HEAD" : "refs/remotes/origin/main";
+  if (
+    run("rev-parse", "--show-toplevel") !==
+      fileURLToPath(new URL("../../", import.meta.url)).slice(0, -1) ||
+    run("status", "--porcelain", "--untracked-files=all") ||
+    !/^(?:https:\/\/github\.com\/|git@github\.com:)n624-dev\/latex-renderer(?:\.git)?$/.test(
+      run("remote", "get-url", "origin"),
+    )
+  )
+    throw new Error("Use a clean latex-renderer checkout at its root");
+  run("fetch", "--no-tags", "origin", tag ? ref : ref + ":" + expected);
+  if (run("rev-parse", "HEAD") !== run("rev-parse", expected + "^{commit}"))
+    throw new Error("Check out the current " + ref + " commit");
+}
+
+export async function locked(operation, dir = "/run/user/" + process.getuid()) {
+  const runtime = lstatSync(dir);
+  if (
+    !runtime.isDirectory() ||
+    runtime.uid !== process.getuid() ||
+    runtime.mode & 0o077
+  )
+    throw new Error("Require a private user runtime directory");
+  const path = dir + "/n624-latex-stable.lock";
   const fd = openSync(
-    "/tmp/n624-latex-stable.lock",
+    path,
     constants.O_CREAT |
       constants.O_RDWR |
       constants.O_NOFOLLOW |
@@ -131,6 +162,17 @@ export async function locked(operation) {
     0o600,
   );
   try {
+    const file = fstatSync(fd);
+    const entry = lstatSync(path);
+    if (
+      !file.isFile() ||
+      file.uid !== runtime.uid ||
+      file.nlink !== 1 ||
+      file.mode & 0o077 ||
+      file.dev !== entry.dev ||
+      file.ino !== entry.ino
+    )
+      throw new Error("Check the Stable lock");
     // flock holds the shared open file description until the parent closes it.
     execFileSync("flock", ["-n", "3"], {
       stdio: ["ignore", "ignore", "inherit", fd],
@@ -182,13 +224,28 @@ export async function restore(request, previous, target, cause, pause = wait) {
   try {
     if (cause instanceof IndependentChange) throw cause;
     // Even a read of the old designation may predate an interrupted PATCH.
+    let observed = false;
     for (let i = 0; i < 3; i++) {
       if (i) await pause(2000);
-      readDuringChange(request, previous, target);
+      if (readDuringChange(request, previous, target)) observed = true;
     }
+    if (!observed) throw new Error("Could not read Latest before restoration");
     try {
       makeLatest(request, previous);
     } catch (error) {
+      const detail = [
+        error.statusCode,
+        error.status,
+        error.stderr,
+        error.message,
+      ].join(" ");
+      if (
+        /\b[45]\d\d\b/.test(detail) ||
+        !/ETIMEDOUT|ECONNRESET|timed? out|connection reset|EOF|interrupted|broken pipe/i.test(
+          error.code + " " + detail,
+        )
+      )
+        throw error;
       console.error("Restore write unconfirmed", error.message);
     }
     await observeLatest(request, previous, target, pause);
@@ -209,8 +266,9 @@ export async function restore(request, previous, target, cause, pause = wait) {
   );
 }
 
-export async function command(operation) {
+export async function command(operation, tag = undefined) {
   try {
+    checkout(tag);
     await locked(operation);
   } catch (error) {
     console.error(error);
