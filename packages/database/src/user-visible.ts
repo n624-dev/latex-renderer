@@ -17,6 +17,13 @@ export const projectLinkedJobIdsSql = `
     WHERE project_id=:projectId
 `;
 
+// For queries with service_accounts AS s, use indexed lookups by account ID.
+// The channel label stays independent of the stored account name.
+export const internalPrincipalLabelSql = `CASE
+  WHEN EXISTS (SELECT 1 FROM web_principals WHERE service_account_id=s.id) THEN 'Web'
+  WHEN EXISTS (SELECT 1 FROM remote_mcp_principals WHERE service_account_id=s.id) THEN 'Remote MCP'
+END`;
+
 // Web and MCP accounting rows can own visible Jobs, while credential
 // management is restricted to independently issued keys and accounts.
 export function separateFromInternalPrincipals(column: "id", field: "service_account_id" | "api_key_id"): string {

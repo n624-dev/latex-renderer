@@ -1,14 +1,22 @@
+import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
 import { ServiceAccountsService } from "../apps/admin-api/src/services/service-accounts.js";
 
 const databases: RendererDatabase[] = [];
+const roots: string[] = [];
 afterEach(() => {
   vi.restoreAllMocks();
   for (const db of databases.splice(0)) db.close();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true });
 });
-function fixture() {
-  const database = new RendererDatabase(":memory:");
+function fixture(path = ":memory:") {
+  const database = new RendererDatabase(path);
   databases.push(database);
   database.migrate();
   for (const id of ["owner", "other"])
@@ -87,4 +95,154 @@ it("does not relabel unexpected database failures as name conflicts", () => {
   });
   expect(() => f.service.update(f.actor, id, { name: "new" })).toThrow(failure);
   expect(f.database.serviceAccounts.get(id)?.name).toBe("old");
+});
+
+it.each(["active", "disabled"])(
+  "provisions Web alongside an existing %s Web account",
+  (status) => {
+    const { database, service, actor, create } = fixture();
+    const id = create("Web");
+    if (status === "disabled") service.changeStatus(actor, id, "disable");
+    const before = service.get(id);
+    expect(database.transaction(() => database.webPrincipals.ensureAll())).toBe(
+      2,
+    );
+    const principal = database.webPrincipals.ensure("owner");
+    expect(database.webPrincipals.ensureAll()).toBe(0);
+    expect(principal.service_account_id).not.toBe(id);
+    expect(database.serviceAccounts.list()).toEqual([before]);
+    expect(database.serviceAccounts.listPage({ query: "Web" })).toMatchObject({
+      items: [before],
+      total: 1,
+    });
+    expect(database.apiKeys.list()).toEqual([]);
+    expect(
+      database.apiKeys.renderIdentity(
+        principal.api_key_id,
+        new Date().toISOString(),
+      ),
+    ).toMatchObject({
+      service_account_name: "Web",
+      service_account_id: principal.service_account_id,
+    });
+    expect(() => create("Web")).toThrow(
+      expect.objectContaining({ status: 409 }),
+    );
+  },
+);
+
+it.each(["create", "rename"])(
+  "allows %s to claim a legacy Web principal name and its replacement",
+  (operation) => {
+    const { database, service, actor, create } = fixture();
+    const principal = database.webPrincipals.ensure("owner");
+    const accountId = principal.service_account_id;
+    database.raw
+      .prepare("UPDATE service_accounts SET name='Web' WHERE id=?")
+      .run(accountId);
+    const internal = () =>
+      database.raw
+        .prepare("SELECT * FROM service_accounts WHERE id=?")
+        .get(accountId);
+    const before = internal();
+    const occupied = create(`Web (${accountId})`);
+    const id = create(operation === "create" ? "Web" : "old");
+    if (operation === "rename") service.update(actor, id, { name: "Web" });
+    expect(service.get(id).name).toBe("Web");
+    const replacement = internal()?.name as string;
+    expect(replacement).not.toBe("Web");
+    expect(replacement).not.toBe(service.get(occupied).name);
+    expect(database.serviceAccounts.nameExists("owner", replacement)).toBe(
+      false,
+    );
+    const next = create(replacement);
+    expect(service.get(next).name).toBe(replacement);
+    const after = internal();
+    expect(after?.name).not.toBe(replacement);
+    expect(after).toEqual({ ...before, name: after?.name });
+    expect(database.webPrincipals.ensure("owner")).toEqual(principal);
+    expect(database.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(
+      database.raw
+        .prepare(
+          "SELECT action FROM audit_logs WHERE target_id=? ORDER BY rowid",
+        )
+        .all(id),
+    ).toEqual(
+      operation === "create"
+        ? [{ action: "service_account.created" }]
+        : [
+            { action: "service_account.created" },
+            { action: "service_account.updated" },
+          ],
+    );
+    expect(
+      database.raw
+        .prepare("SELECT 1 FROM audit_logs WHERE target_id=?")
+        .get(accountId),
+    ).toBeUndefined();
+  },
+);
+
+it("rolls back the internal name and ordinary account together if auditing fails", () => {
+  const { database, create } = fixture();
+  const principal = database.webPrincipals.ensure("owner");
+  const rows = () =>
+    database.raw.prepare("SELECT * FROM service_accounts").all();
+  const before = rows();
+  vi.spyOn(database, "audit").mockImplementation(() => {
+    throw new Error("audit unavailable");
+  });
+  expect(() => create(before[0]?.name as string)).toThrow("audit unavailable");
+  expect(rows()).toEqual(before);
+  expect(database.webPrincipals.get("owner")).toEqual(principal);
+});
+
+it("serializes standalone Web provisioning with another writer", async () => {
+  const root = mkdtempSync(join(tmpdir(), "web-principal-"));
+  roots.push(root);
+  const path = join(root, "renderer.sqlite3");
+  const { database, create } = fixture(path);
+  const id = create("Web");
+  database.raw.exec("BEGIN IMMEDIATE");
+  const principal = database.webPrincipals.ensure("owner");
+  const peer = promisify(execFile)(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import { RendererDatabase } from "@latex-renderer/database";
+    const database = new RendererDatabase(process.argv[1]);
+    try {
+      console.log(JSON.stringify(database.webPrincipals.get("owner") ?? null));
+      console.log(JSON.stringify(database.webPrincipals.ensure("owner")));
+    } finally {
+      database.close();
+    }
+  `,
+      path,
+    ],
+    { timeout: 10000 },
+  );
+  const output = peer.child.stdout;
+  if (!output) throw new Error("Missing provisioning output");
+  await Promise.race([once(output, "data"), peer]);
+  database.raw.exec("COMMIT");
+  const { stdout } = await peer;
+  expect(
+    stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as unknown),
+  ).toEqual([null, principal]);
+  expect(database.serviceAccounts.list().map((account) => account.id)).toEqual([
+    id,
+  ]);
+  expect(
+    database.raw.prepare("SELECT COUNT(*) AS n FROM service_accounts").get()?.n,
+  ).toBe(2);
+  expect(
+    database.raw.prepare("SELECT COUNT(*) AS n FROM api_keys").get()?.n,
+  ).toBe(1);
 });

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { separateFromInternalPrincipals, userServiceAccountSql } from "../user-visible.js";
+import { internalPrincipalLabelSql, separateFromInternalPrincipals, userServiceAccountSql } from "../user-visible.js";
 import { jobCredentialId, sameJobCredential } from "../job-credentials.js";
 import {
   decodePageCursor,
@@ -8,6 +8,8 @@ import {
 } from "@latex-renderer/shared";
 
 const external = separateFromInternalPrincipals("id", "api_key_id");
+
+const serviceAccountName = `COALESCE(${internalPrincipalLabelSql},s.name)`;
 
 export interface ApiKeyRow {
   id: string;
@@ -126,14 +128,14 @@ export class ApiKeysRepository {
     const rows = this.db
       .prepare(
         `SELECT k.id AS api_key_id,k.name AS api_key_name,k.scopes_json,
-      s.id AS service_account_id,s.name AS service_account_name,s.security_version AS service_account_security_version,
+      s.id AS service_account_id,${serviceAccountName} AS service_account_name,s.security_version AS service_account_security_version,
       u.id AS user_id,u.email AS user_email,u.display_name AS user_display_name,
       u.security_version AS user_security_version
       FROM api_keys k JOIN service_accounts s ON s.id=k.service_account_id
       JOIN users u ON u.id=s.owner_user_id
       WHERE k.kind='render' AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>?)
         AND s.status='active' AND s.purpose='user' AND u.status='active'
-      ORDER BY s.name,k.name,k.id`,
+      ORDER BY service_account_name,k.name,k.id`,
       )
       .all(now) as unknown as Array<
       RenderIdentityRow & { scopes_json: string }
@@ -168,7 +170,7 @@ export class ApiKeysRepository {
     const row = this.db
       .prepare(
         `SELECT k.id AS api_key_id,k.name AS api_key_name,k.scopes_json,
-        s.id AS service_account_id,s.name AS service_account_name,s.security_version AS service_account_security_version,
+        s.id AS service_account_id,${serviceAccountName} AS service_account_name,s.security_version AS service_account_security_version,
         u.id AS user_id,u.email AS user_email,u.display_name AS user_display_name,
         u.security_version AS user_security_version
         FROM api_keys k JOIN service_accounts s ON s.id=k.service_account_id
@@ -214,7 +216,7 @@ export class ApiKeysRepository {
     return this.db
       .prepare(
         `SELECT k.id AS api_key_id,k.name AS api_key_name,k.scopes_json,
-        s.id AS service_account_id,s.name AS service_account_name,
+        s.id AS service_account_id,${serviceAccountName} AS service_account_name,
         s.security_version AS service_account_security_version,
         u.id AS user_id,u.email AS user_email,u.display_name AS user_display_name,
         u.security_version AS user_security_version

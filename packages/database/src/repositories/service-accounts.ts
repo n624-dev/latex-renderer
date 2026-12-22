@@ -1,5 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
-import { separateFromInternalPrincipals } from "../user-visible.js";
+import { withWriteTransaction } from "../write-transaction.js";
+import {
+  internalPrincipalLabelSql,
+  separateFromInternalPrincipals,
+} from "../user-visible.js";
 
 const external = separateFromInternalPrincipals("id", "service_account_id");
 import {
@@ -101,14 +105,51 @@ export class ServiceAccountsRepository {
       .get(id) as unknown as ServiceAccountRow | undefined;
   }
 
+  private accountByName(ownerUserId: string, name: string) {
+    return this.db
+      .prepare(
+        `SELECT s.id, ${internalPrincipalLabelSql} AS principal
+        FROM service_accounts s WHERE s.owner_user_id=? AND s.name=?`,
+      )
+      .get(ownerUserId, name) as
+      { id: string; principal: "Web" | "Remote MCP" | null } | undefined;
+  }
+
   nameExists(ownerUserId: string, name: string): boolean {
-    return (
-      this.db
-        .prepare(
-          "SELECT 1 FROM service_accounts WHERE owner_user_id=? AND name=?",
-        )
-        .get(ownerUserId, name) !== undefined
+    const account = this.accountByName(ownerUserId, name);
+    return account !== undefined && account.principal === null;
+  }
+
+  // Internal storage names are never reserved in the ordinary namespace.
+  // Check the physical index under the write lock, including disabled accounts.
+  principalName(
+    ownerUserId: string,
+    label: "Web" | "Remote MCP",
+    id: string,
+  ): string {
+    const occupied = this.db.prepare(
+      "SELECT 1 FROM service_accounts WHERE owner_user_id=? AND name=?",
     );
+    const base = `${label} (${id})`;
+    let name = base;
+    for (let suffix = 2; occupied.get(ownerUserId, name); suffix += 1)
+      name = `${base} ${suffix}`;
+    return name;
+  }
+
+  // Move only a linked principal, including one provisioned by an older release.
+  // Its identity, credentials, timestamps and security version stay unchanged.
+  private releasePrincipalName(ownerUserId: string, name: string): void {
+    const account = this.accountByName(ownerUserId, name);
+    if (account === undefined || account.principal === null) return;
+    const replacement = this.principalName(
+      ownerUserId,
+      account.principal,
+      account.id,
+    );
+    this.db
+      .prepare("UPDATE service_accounts SET name=? WHERE id=?")
+      .run(replacement, account.id);
   }
 
   activeExists(id: string): boolean {
@@ -138,19 +179,22 @@ export class ServiceAccountsRepository {
     clientType: ServiceAccountRow["client_type"];
     timestamp: string;
   }): void {
-    this.db
-      .prepare(
-        `INSERT INTO service_accounts(id,owner_user_id,name,client_type,status,security_version,created_at,updated_at)
-      VALUES (?,?,?,?,'active',1,?,?)`,
-      )
-      .run(
-        input.id,
-        input.ownerUserId,
-        input.name,
-        input.clientType,
-        input.timestamp,
-        input.timestamp,
-      );
+    withWriteTransaction(this.db, () => {
+      this.releasePrincipalName(input.ownerUserId, input.name);
+      this.db
+        .prepare(
+          `INSERT INTO service_accounts(id,owner_user_id,name,client_type,status,security_version,created_at,updated_at)
+          VALUES (?,?,?,?,'active',1,?,?)`,
+        )
+        .run(
+          input.id,
+          input.ownerUserId,
+          input.name,
+          input.clientType,
+          input.timestamp,
+          input.timestamp,
+        );
+    });
   }
 
   setStatus(
@@ -175,13 +219,20 @@ export class ServiceAccountsRepository {
     },
     timestamp: string,
   ): number {
-    return Number(
-      this.db
-        .prepare(
-          `UPDATE service_accounts SET name=COALESCE(?,name),client_type=COALESCE(?,client_type),security_version=security_version+1,updated_at=? WHERE id=? AND purpose='user' AND ${external}`,
-        )
-        .run(input.name ?? null, input.clientType ?? null, timestamp, id)
-        .changes,
-    );
+    return withWriteTransaction(this.db, () => {
+      if (input.name !== undefined) {
+        const account = this.get(id);
+        if (account === undefined) return 0;
+        this.releasePrincipalName(account.owner_user_id, input.name);
+      }
+      return Number(
+        this.db
+          .prepare(
+            `UPDATE service_accounts SET name=COALESCE(?,name),client_type=COALESCE(?,client_type),security_version=security_version+1,updated_at=? WHERE id=? AND purpose='user' AND ${external}`,
+          )
+          .run(input.name ?? null, input.clientType ?? null, timestamp, id)
+          .changes,
+      );
+    });
   }
 }

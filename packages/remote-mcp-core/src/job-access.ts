@@ -23,11 +23,11 @@ export function ensurePrincipal(
       database.serviceAccounts.insert({
         id: principal.service_account_id,
         ownerUserId: userId,
-        // Display names are user-editable, not a reserved identity. Keep a
-        // same-named account separate and check under this write transaction.
-        name: database.serviceAccounts.nameExists(userId, "Remote MCP")
-          ? `Remote MCP (${principal.service_account_id})`
-          : "Remote MCP",
+        name: database.serviceAccounts.principalName(
+          userId,
+          "Remote MCP",
+          principal.service_account_id,
+        ),
         clientType: "mcp",
         timestamp,
       });

@@ -58,6 +58,15 @@ describe("administrator user provisioning", () => {
       security_version: 1,
     });
     expect(database.browserAuth.identitiesForUser(id)).toHaveLength(1);
+    const principal = database.webPrincipals.get(id);
+    expect(principal).toBeDefined();
+    const account = await app.request("/admin/api/v1/service-accounts", {
+      method: "POST",
+      headers: mutationHeaders("subject-admin"),
+      body: JSON.stringify({ ownerUserId: id, name: "Web", clientType: "generic" }),
+    });
+    expect(account.status).toBe(201);
+    expect(database.webPrincipals.get(id)).toEqual(principal);
     const audit = database.raw
       .prepare(
         "SELECT metadata_json FROM audit_logs WHERE action='user.created' AND target_id=?",
