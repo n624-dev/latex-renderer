@@ -293,7 +293,7 @@ stored as `STANDALONE_TRUST_LOOPBACK_PROXY` in
 assignment on its own line and restart `latex-renderer-api.service`.
 
 When the configured HTTPS origin still uses the shim, the Admin Web dashboard
-and System screen, `/usr/bin/n624-latex admin system status`, and Admin API
+and System screen, `n624-latex admin system status`, and Admin API
 `GET /admin/api/v1/system/status` report **reverse proxy configuration is outdated**.
 The check sends each moved operation with a reserved, non-authenticating
 authorization value. The Renderer shim and current Nginx configurations give
@@ -303,7 +303,7 @@ target for every operation. A TLS error, timeout, or other inconclusive response
 is reported as unknown.
 
 - For setup-managed ingress, including Akebi LAN HTTPS, run
-  `sudo /usr/bin/n624-latex server setup --web --ingress` and apply the reviewed settings.
+  `sudo n624-latex server setup --web --ingress` and apply the reviewed settings.
 - For an operator-owned proxy, merge the matching
   [reverse proxy rules](deploy/reverse-proxy/) for `/api/v1/environment`,
   `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, and

@@ -152,6 +152,31 @@ it("publishes only a verified draft with Latest disabled", async () => {
   ).toHaveLength(6);
 });
 
+it("confirms the draft after authorization, directly before publishing", async () => {
+  const f = fixture();
+  await expect(
+    publish(
+      tag,
+      f.request,
+      () => Promise.resolve(true),
+      () => {
+        f.target.body = "Edited during authorization";
+      },
+      pause,
+    ),
+  ).rejects.toThrow();
+  expect(f.writes).toEqual([]);
+});
+
+it("checks the live repository after admission and authorization", async () => {
+  const f = fixture();
+  const authorize = vi.fn();
+  await expect(f.promote(authorize)).resolves.toBe("Promoted");
+  const checked = f.check.mock.invocationCallOrder[0] ?? 0;
+  expect(checked).toBeGreaterThan(f.admit.mock.invocationCallOrder[0] ?? 0);
+  expect(checked).toBeGreaterThan(authorize.mock.invocationCallOrder[0] ?? 0);
+});
+
 it("restores the previous Latest if draft publication changes it", async () => {
   const f = fixture();
   const request = (path: string, ...args: string[]) => {

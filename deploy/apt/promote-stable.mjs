@@ -198,6 +198,10 @@ export async function promote(
     throw new Error(
       "Check APT fingerprint, architectures, versions and hashes",
     );
+  await admit(release, details.commit);
+  requireIdentity(byTag(request, tag).details, details);
+  if (!same(previous, details)) preflight();
+  // Check the live repository last, directly before changing Latest.
   const live = await check({
     fingerprint,
     version,
@@ -205,9 +209,6 @@ export async function promote(
   });
   if (!isDeepStrictEqual(live, { fingerprint, inReleaseSha256, packages }))
     throw new Error("Published APT repository differs from evidence");
-  await admit(release, details.commit);
-  requireIdentity(byTag(request, tag).details, details);
-  if (!same(previous, details)) preflight();
   const before = latest(request);
   if (!same(before, previous))
     throw new Error("Latest changed during verification");

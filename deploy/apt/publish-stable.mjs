@@ -50,10 +50,11 @@ export async function publish(
   const before = draft();
   if (!(await verify(tag)))
     throw new Error("Verify the final draft before publication");
-  requireIdentity(draft(), before);
   preflight();
   if (!same(latest(request), previous))
     throw new Error("Check Latest before publication");
+  // Publication is final. Confirm the verified draft last.
+  requireIdentity(draft(), before);
   console.log("Previous Latest", previous.tag, previous.releaseId);
   try {
     const published = request(
