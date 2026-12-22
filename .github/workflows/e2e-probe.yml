@@ -1,0 +1,103 @@
+name: e2e-probe
+on:
+  push:
+    branches: [rehearsal/v1.8.0-transition]
+    paths: [.github/workflows/e2e-probe.yml, deploy/ci/**]
+permissions:
+  contents: read
+concurrency:
+  group: e2e-probe
+  cancel-in-progress: true
+jobs:
+  update-e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: [legacy, installed]
+        architecture: [amd64]
+        include:
+          - baseline: native-arm64
+            architecture: arm64
+          - baseline: previous-stable
+            architecture: amd64
+          - baseline: compact-origin
+            architecture: amd64
+          - baseline: predecessor
+            architecture: amd64
+          - baseline: managed-predecessor
+            architecture: amd64
+          - baseline: policy-predecessor
+            architecture: amd64
+    runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    # The legacy v1.3.3 Updater reads GitHub without a token. Its apply may wait
+    # up to 65 minutes for the runner IP's unauthenticated REST budget to reset.
+    timeout-minutes: ${{ matrix.baseline == 'legacy' && 155 || 90 }}
+    permissions:
+      contents: read
+      attestations: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 6e7c737689debddb34b7addf61ed688dbcb77b28
+          persist-credentials: false
+      - name: Install Node 24 only for historical migration baselines
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.15.0"
+      - name: Preserve the historical runtime on the disposable host
+        run: sudo install -o root -g root -m 0755 "$(command -v node)" /usr/local/bin/latex-renderer-ci-node24
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26.13.0"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: 17587899307
+          run-id: 51153985967
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/release-assets
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Use the CI drivers of this branch
+        run: |
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q "$GITHUB_SHA" -- deploy/ci
+      - name: Provision disposable standalone validation host
+        env:
+          CI_ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          set -euo pipefail
+          case "$CI_ARCHITECTURE:$(uname -m)" in amd64:x86_64|arm64:aarch64) ;; *) exit 65 ;; esac
+          sh deploy/scripts/ci-renderer-disk.sh before-update-e2e 12
+          sudo install -o root -g root -m 0755 "$(command -v node)" /usr/local/bin/latex-renderer-ci-node26
+          sudo install -o root -g root -m 0755 /usr/local/bin/latex-renderer-ci-node24 /usr/local/bin/node
+          mkdir -p "$HOME/.local/share/pnpm/bin"
+          sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            /usr/local/bin/node deploy/ci/provision-update-host.mjs
+          /usr/local/bin/corepack enable --install-directory "$HOME/.local/share/pnpm/bin" pnpm
+      - name: Upgrade installed server, validate data and rendering, exercise recovery
+        env:
+          CI_UPDATE_BASELINE: ${{ matrix.baseline }}
+          CI_UPDATE_PREDECESSOR_TAG: ${{ matrix.baseline == 'configured-predecessor' && vars.SERVER_UPDATE_PREDECESSOR_TAG || '' }}
+          CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v1.8.0-rc.1
+          RELEASE_COMMIT: 6e7c737689debddb34b7addf61ed688dbcb77b28
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/release-assets/latex-renderer-server-${RELEASE_TAG#v}-managed.tar.gz"
+          [[ "$(printf '%s\n' "$RUNNER_TEMP/release-assets/latex-renderer-server-"*.tar.gz)" == "$RUNNER_TEMP/release-assets/latex-renderer-server-${RELEASE_TAG#v}-managed.tar.gz" ]]
+          (cd "$RUNNER_TEMP/release-assets" && sha256sum --strict --check VERIFIED-SHA256SUMS)
+          digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
+          sudo --preserve-env=CI_RELEASE_GITHUB_TOKEN env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+            CI_UPDATE_BASELINE="$CI_UPDATE_BASELINE" \
+            CI_UPDATE_PREDECESSOR_TAG="$CI_UPDATE_PREDECESSOR_TAG" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            /usr/local/bin/node --use-system-ca deploy/ci/update-e2e.mjs \
+            "$artifact" "$RELEASE_TAG" "$RELEASE_COMMIT" "$digest" "$RUNNER_TEMP/release-assets/PROVENANCE.jsonl"
+      - name: Bounded, redacted disposable-host diagnostics
+        if: failure() || cancelled()
+        run: |
+          sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            /usr/local/bin/node deploy/ci/update-diagnostics.mjs
+
