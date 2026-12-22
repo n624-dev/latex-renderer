@@ -165,7 +165,7 @@ if (pid) {
   transport.checkFailure = (id, error) =>
     spawnSync(
       "/usr/bin/python3",
-      ["-I", "-B", "-S", "-c", reader + "\nexec(STATE_PROGRAM)", "compare"],
+      ["-I", "-B", "-S", "-c", reader + "\nexec(STATE_PROGRAM)", "recover"],
       { input: JSON.stringify([id, error]), timeout: 5_000 },
     ).status === 0;
   globalThis[Symbol.for("latex-renderer.transport")] = transport;

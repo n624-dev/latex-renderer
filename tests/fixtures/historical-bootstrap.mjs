@@ -14,7 +14,7 @@ import {
   UpdaterSlots,
   updaterEnvelope,
 } from "../../deploy/scripts/updater-slots.mjs";
-import { managedStable as version } from "./managed-version.ts";
+import { managedStable } from "./managed-version.ts";
 
 process.umask(0o022);
 const [root, point] = process.argv.slice(2);
@@ -35,7 +35,9 @@ const slots = new UpdaterSlots(root);
 const releases = join(root, "releases");
 const source = join(releases, "old");
 await mkdir(source, { recursive: true });
-const tag = "v1.7.4";
+const older = point === "older";
+const tag = older ? "v1.7.8" : "v1.7.4";
+const version = older ? "1.7.7" : managedStable;
 const inventory = "deploy/updater-files.json";
 const files = JSON.parse(execFileSync("git", ["show", tag + ":" + inventory]));
 execFileSync("tar", ["-x", "-C", source], {
@@ -106,11 +108,21 @@ globalThis.fetch = async (url) => {
     draft: false,
     prerelease: false,
     immutable: true,
-    assets: [{ name: `latex-renderer-server-${version}-managed.tar.gz` }],
+    assets: older
+      ? [
+          {
+            name: "latex-renderer-server-1.7.7.tar.gz",
+            browser_download_url:
+              "https://github.com/n624-dev/latex-renderer/releases/download/v1.7.7/latex-renderer-server-1.7.7.tar.gz",
+            digest: "sha256:" + "a".repeat(64),
+            size: 1,
+          },
+        ]
+      : [{ name: `latex-renderer-server-${version}-managed.tar.gz` }],
   });
 };
 await import(join(slot, "deploy/scripts/update-manager.mjs"));
-if (point === "intent") {
+if (point !== "begin") {
   await assert.rejects(run("intent", pid), { signal: "SIGKILL" });
 } else {
   // Boot started the restored controller before the independent job ran.
@@ -127,7 +139,7 @@ await new Promise((resolve, reject) => {
   const req = request(
     {
       socketPath,
-      path: "/v1/apply",
+      path: point === "rollback" ? "/v1/rollback" : "/v1/apply",
       method: "POST",
       headers: {
         Authorization: "Bearer " + token,
@@ -140,7 +152,7 @@ await new Promise((resolve, reject) => {
     },
   );
   req.once("error", reject);
-  req.end(JSON.stringify({ version }));
+  req.end(JSON.stringify(point === "rollback" ? {} : { version }));
 });
 let failed;
 for (let i = 0; i < 100; i++) {
@@ -152,8 +164,13 @@ for (let i = 0; i < 100; i++) {
 assert.equal(failed.activeOperationId, null);
 assert.ok(
   failed.lastError.includes(
-    `has no latex-renderer-server-${version}.tar.gz asset`,
+    point === "rollback"
+      ? "No previous known-good application release is available. Application-only rollback is unavailable. Use the full recovery procedure."
+      : older
+        ? "Installing an older release requires a schema-compatible rollback or recovery"
+        : `has no latex-renderer-server-${version}.tar.gz asset`,
   ),
+  failed.lastError,
 );
 const journal = join(manager, "operations", failed.lastOperationId + ".json");
 const entry = await readFile(journal);

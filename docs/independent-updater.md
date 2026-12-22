@@ -398,9 +398,12 @@ operation journal. It leaves the error visible for the operator. Resolve it
 before starting another upgrade. Authenticated status queries remain
 available while the controller is running.
 
-The independent job retries after 5, 20 and 60 seconds. If recovery remains
-paused, check the system journal, restore free space or repair the reported
-host requirement, reinstall the matching signed CLI if needed, and run
+The independent job retries after 5, 20 and 60 seconds. If the controller
+failure could not be verified, check that the controller account can read
+its state and the matching operation journal. Do not edit the journal.
+
+If recovery remains paused, check the system journal, restore free space or repair
+the reported host requirement, reinstall the matching signed CLI if needed, and run
 `sudo /usr/bin/n624-latex server updater-bootstrap recover`. If the command reports a
 nomination without a pending switch, the current controller stays selected.
 Retry the exact `updater-bootstrap upgrade VERSION` command printed by recovery

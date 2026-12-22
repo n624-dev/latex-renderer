@@ -498,8 +498,8 @@ it
   50_000,
 );
 
-it.skipIf(process.platform !== "linux").each(["intent", "begin"])(
-  "recovers after a v1.7.4 Apply following interruption at %s",
+it.skipIf(process.platform !== "linux").each(["intent", "begin", "rollback", "older"])(
+  "recovers after a historical controller refusal (%s)",
   async (point) => {
     const root = await temporary();
     const result = spawnSync(

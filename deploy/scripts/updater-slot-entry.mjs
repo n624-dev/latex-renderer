@@ -564,14 +564,17 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
   );
   if (transport) {
     // Compare the authenticated failure with the on-disk journal as its
-    // owner, using the same pinned reader and classification as preflight.
+    // owner, using the pinned preflight reader.
     transport.checkFailure = (id, error) => {
       const preflight = sources.get(new globalThis.URL("./prepare-legacy-upgrade.py", import.meta.url).href);
-      if (!preflight) return false;
-      const result = spawnSync("/usr/sbin/runuser", [
+      const result = preflight && spawnSync("/usr/sbin/runuser", [
         "-u", "latex-renderer-update", "--", "/usr/bin/python3", "-I", "-B", "-S",
-        "-c", preflight.toString() + "\nexec(STATE_PROGRAM)", "compare",
+        "-c", preflight.toString() + "\nexec(STATE_PROGRAM)", "recover",
       ], { input: JSON.stringify([id, error]), timeout: 5_000, env: { PATH: systemPath } });
+      if (!result || result.error || ![0, 75].includes(result.status))
+        throw new Error(
+          "Could not verify the controller failure. Inspect the operation journal and restore the matching signed CLI if needed",
+        );
       return result.status === 0;
     };
     transport.provision = (timeout) => {

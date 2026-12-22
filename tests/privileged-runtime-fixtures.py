@@ -5320,6 +5320,7 @@ class PreflightRestore(PreflightFixture):
             state.write_text(json.dumps(dict(version=1, policy=dict(mode="automatic", channel="stable"),
                                              lastOperationId=op, lastError=error)))
             self.assertEqual(read("compare").returncode, 0 if error else 75)
+            self.assertEqual(read("recover").returncode, 0 if error else 75)
             self.assertEqual(read("notify").returncode, 0)
             self.assertEqual(json.loads(state.read_text())["lastOperationId"], op)
             self.assertEqual(json.loads(journal.read_text()), entry)
@@ -5330,6 +5331,22 @@ class PreflightRestore(PreflightFixture):
                        dict(error="RECOVERY_REVIEW_REQUIRED"), dict(error="Deployment requires operator review")):
             journal.write_text(json.dumps({**entry, **change}))
             self.assertEqual(read().returncode, 75, change)
+
+        for kind, message in (
+            ("rollback", "No previous known-good application release is available. "
+             "Application-only rollback is unavailable. Use the full recovery procedure."),
+            ("apply", "Installing an older release requires a schema-compatible rollback or recovery "
+             "from a verified pre-upgrade database and storage point"),
+        ):
+            state.write_text(json.dumps(dict(version=1, policy=dict(mode="automatic", channel="stable"),
+                                             lastOperationId=op, lastError=message)))
+            journal.write_text(json.dumps({**entry, "type": kind, "error": message}))
+            self.assertEqual(read("recover").returncode, 0)
+            for action in ("compare", "read", "notify"):
+                self.assertEqual(read(action).returncode, 75, (kind, action))
+        journal.unlink()
+        self.assertEqual(read("recover").returncode, 1)
+        self.assertEqual(read("compare").returncode, 75)
 
     def test_timer_timeout_cancels_jobs_and_drains_new_work(self):
         pf = self.pf

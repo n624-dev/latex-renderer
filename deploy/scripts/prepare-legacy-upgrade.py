@@ -147,7 +147,10 @@ if s['version'] != 1 or s['policy']['channel'] != 'stable' or s['policy']['mode'
     sys.exit(75)
 op = s.get('lastOperationId')
 error = s.get('lastError')
-if sys.argv[1] == 'compare' and json.load(sys.stdin) != [op, error]:
+recover = sys.argv[1] == 'recover'
+if (recover or sys.argv[1] == 'compare') and json.load(sys.stdin) != [op, error]:
+    sys.exit(75)
+if recover and (op is None or error is None):
     sys.exit(75)
 if op is not None:
     if not re.fullmatch('updop_[A-Za-z0-9_-]+', op):
@@ -155,9 +158,10 @@ if op is not None:
     try:
         entry = read('operations/' + op + '.json')
     except FileNotFoundError:
-        pass
+        if recover:
+            raise
     else:
-        # v1.7.4 records expectedUpdater before invoking apply or rollback.
+        # v1.7.4–v1.7.8 record expectedUpdater before invoking apply or rollback.
         # A release check can clear lastError while retaining this journal.
         if entry['id'] != op or not entry.get('finishedAt') or entry.get('interrupted'):
             sys.exit(75)
@@ -166,7 +170,8 @@ if op is not None:
             if (entry['type'] not in ('apply', 'automatic-apply', 'rollback') or
                     entry['expectedUpdater'] is not None or not isinstance(message, str) or not message or
                     error not in (None, message) or
-                    re.search('recovery|operator review|unconfirmed|inspect the active release', message, re.I)):
+                    (not recover and
+                     re.search('recovery|operator review|unconfirmed|inspect the active release', message, re.I))):
                 sys.exit(75)
             error = None
         elif entry['status'] != 'succeeded':
