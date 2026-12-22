@@ -4,7 +4,7 @@ category: Własny serwer
 title: Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych
 description: Czym różnią się kopie okresowe od punktów odzyskiwania aktualizacji, jak zweryfikować archiwum i odtworzyć dane.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ Komunikat `restore_test.completed` wskazuje na zakończenie weryfikacji. Test sp
 Jeśli po nieudanej aktualizacji widzisz `RECOVERY_REVIEW_REQUIRED`, sprawdź stan punktu odzyskiwania z uprawnieniami administratora.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Sprawdzanie stanu w starszych wersjach
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Uruchom `acknowledge` dopiero po ustaleniu, że odtwarzanie danych jest zbędne i można zwolnić ochronę punktu.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` kończy przegląd i wznawia usługi, gdy są spełnione warunki. Jeśli zamierzasz odtworzyć dane, pozostaw ochronę punktu i przejdź dalej.

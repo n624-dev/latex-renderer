@@ -4,7 +4,7 @@ category: Egen server
 title: Skapa, verifiera och återställ säkerhetskopior
 description: Jämför regelbundna säkerhetskopior och återställningspunkter vid uppdatering, verifiera ett arkiv och återställ data.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ Meddelandet `restore_test.completed` anger att verifieringen är klar. Testet ko
 Om `RECOVERY_REVIEW_REQUIRED` visas efter en misslyckad uppdatering, kontrollera återställningspunktens status med administratörsrättigheter.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Kontrollera status i tidigare versioner
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Kör `acknowledge` först när du har undersökt läget och bekräftat att data inte behöver återställas och att skyddet av punkten kan släppas.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` avslutar granskningen och återupptar tjänsterna om villkoren är uppfyllda. Ska du återställa data, behåll punktens skydd och fortsätt enligt följande.

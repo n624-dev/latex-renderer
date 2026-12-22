@@ -4,7 +4,7 @@ category: 自托管
 title: 创建、验证和恢复备份
 description: 了解定期备份与更新恢复点的区别，验证备份并恢复数据。
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 如果应用更新失败后显示 `RECOVERY_REVIEW_REQUIRED`，请使用管理员权限检查恢复点状态。
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　在旧版本上查看状态
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. 调查完成后，仅当确认无需恢复数据且可以解除该恢复点的保护时，才执行 `acknowledge`。
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` 会结束恢复审查，并在条件允许时恢复服务。如需回滚数据，请保留恢复点保护并按下文操作。

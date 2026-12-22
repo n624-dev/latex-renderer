@@ -4,7 +4,7 @@ category: 自托管
 title: 更新服务器或回滚到上一版本
 description: 应用正式版本、验证更新，并在失败时选择恢复或回滚步骤。
 navOrder: 68
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -21,6 +21,18 @@ since: "v1.3.6"
 1. [手动创建并验证加密备份](/zh-CN/docs/backups/#手動で作成する)。
 2. 选择用户转换作业较少的时间段。
 3. 保持维护模式为正常（`normal`）。更新程序会按需停止和启动服务，并执行转换测试。
+
+## 升级前检查 (v1.7.4–v1.7.8) {#update-preflight}
+
+1. 从已签名的 APT 仓库安装 [`n624-latex`](/zh-CN/docs/client/#debian-ubuntu-の-apt-パッケージ) 软件包。仅安装软件包不会更改现有服务器。 [准备服务器](/zh-CN/docs/self-hosting/#準備するもの)
+2. 先运行 `sudo /usr/bin/n624-latex server update-preflight`，完成后再运行 `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`。将 `VERSION` 替换为已发布的目标版本号。
+3. 等 Updater 激活后再应用服务器版本。在你重新启用自动应用前，更新策略会保持为**仅检查并通知**。
+
+如果使用 v1.7.2 或更早版本，请先应用 v1.7.3，等待 Updater 激活。使用 v1.7.3 时，请明确选择并应用 v1.7.4，再次等待 Updater 激活后再开始预检。
+
+旧版更新页面显示 `Release vX has no latex-renderer-server-X.tar.gz asset` 时，表示需要预检。如果已尝试应用该版本，请先成功检查一次更新。
+
+如果预检暂停，请完成正在进行的操作或所需的恢复，再重新运行同一命令。如果提示工具不符合要求，请使用可信软件包修复或重新安装该工具后重试。
 
 ## 应用正式版本 {#正式版を適用する}
 
@@ -47,6 +59,8 @@ since: "v1.3.6"
 - **出现 `RECOVERY_REVIEW_REQUIRED`。** 按[更新失败后检查恢复点](/zh-CN/docs/backups/#更新失敗後の復旧点を確認する)中的步骤操作。
 
 ## 回滚到上一版本 {#前の版へ戻す}
+
+回退到 v1.7.4 时，`/usr/local/bin/gh` 必须是归 root 所有的普通可执行文件，且版本受支持。
 
 - **仅需回滚应用。** 在**管理 → 更新**中确认目标版本。如果可以回滚，请选择**回滚到上一版本**，完成后验证登录和 PDF 转换。
 - **数据库存在不兼容变更。** 无法仅回滚应用。必须将数据库和存储恢复至相应恢复点，参见[恢复数据](/zh-CN/docs/backups/#データを復旧する場合)。

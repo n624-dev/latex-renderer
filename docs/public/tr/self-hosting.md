@@ -4,7 +4,7 @@ category: Kendi sunucunuzda barındırma
 title: LaTeX Renderer’ı kendi sunucunuzda işletme
 description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve hizmeti güncelleme ve yedeklemeleriyle birlikte kurun.
 navOrder: 63
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.2.0"
 ---
 
@@ -16,7 +16,7 @@ since: "v1.2.0"
 
 1. **Sunucuyu hazırlayın.** [Desteklenen sistemleri ve erişim yollarını](#対応する構成) kontrol edip [Docker Engine ve Nginx’i kurun](#準備するもの).
 2. **APT paketini kurun.** `n624-latex` paketini kurmak için [Debian ve Ubuntu yönergelerini](/tr/docs/client/#debian-ubuntu-の-apt-パッケージ) izleyin.
-3. **Sunucuyu yapılandırın.** Root olmayan dağıtım hesabından `sudo n624-latex server setup --plan` çalıştırın. Eksik gereksinimleri giderip [tarayıcıda kuruluma](/tr/docs/server-setup/#ブラウザで開く) geçin.
+3. **Sunucuyu yapılandırın.** Root olmayan dağıtım hesabından `sudo /usr/bin/n624-latex server setup --plan` çalıştırın. Eksik gereksinimleri giderip [tarayıcıda kuruluma](/tr/docs/server-setup/#ブラウザで開く) geçin.
 4. **İlk PDF’nizi oluşturun.** Yapılandırılan HTTPS URL’sini açın, [giriş yapıp bir deneme belgesi dönüştürün](#導入完了の確認). İlk TeX ortamını sihirbaz hazırlar.
 
 Var olan sunucu için [Yönetimden güncelleme](/tr/docs/updates/) bölümüne bakın. Tar arşivi kullanacaksanız [elle kurulum yönergelerini](#v1-6-9をダウンロードして検証) izleyin.
@@ -40,6 +40,10 @@ APT ile amd64 veya arm64 üzerinde Debian 12/13 ya da Ubuntu 24.04/26.04 çalı�
 - **Parolalar ve OIDC.** Yerleşik kimlik doğrulamada `AUTH_BACKEND=native`, `AUTH_PASSWORD_ENABLED=true` ve `AUTH_OIDC_ENABLED=true` ile ikisini etkinleştirin. Tek yöntemli eski yapılandırmalarda `AUTH_MODE` kullanın.
 
 ## Sunucuyu hazırlama {#準備するもの}
+
+Yönetim araçlarını güvenilir paketlerden yalnızca root kullanıcısının yazabildiği dizinlere kurun. [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) bileşenlerini ayrı kurduysanız önceden kaydedin.
+
+Updater için 4 GiB boş alan ayırın. Yedekleri yüklüyorsanız `BACKUP_UPLOAD_EXECUTABLE` değerini `/usr/local/bin` dışında güvenilir bir programın yoluna ayarlayın.
 
 - **Çalışma hesabı.** Root olmayan bir hesapla bağlanın ve kurulum komutlarını `sudo` ile çalıştırın.
 - **Disk.** İlk denetim `/opt` veya `/var/lib` içeren her dosya sisteminde **en az 5 GiB boş alan** gerektirir. TeX imajları, sürümler, çıktılar ve şifrelenmiş yedekler için ek alan ayırın.
@@ -79,6 +83,8 @@ APT ile amd64 veya arm64 üzerinde Debian 12/13 ya da Ubuntu 24.04/26.04 çalı�
 ## Güncelleme ve geri alma {#更新とロールバック}
 
 ### Uygulamayı güncelleme {#アプリケーションを更新する}
+
+[Yükseltmeden önce](/tr/docs/updates/#update-preflight)
 
 - Sahip olarak **Yönetim → Güncellemeler** bölümünü açın. [Sunucuyu güncelleme veya önceki sürüme dönme](/tr/docs/updates/) bölümüne bakın.
 - TeX Live sürümünü veya dilleri değiştirmek için **Yönetim → TeX ortamı** bölümünü açın. [TeX ortamını yapılandırma](#tex環境の初期設定) bölümüne bakın.
@@ -176,13 +182,15 @@ Makineye özgü ayar ve sırlar uygulamanın ve Git çalışma ağacının dış
 
 ## Tar arşivinden elle kurulum ve eski sürümler {#手動配置-旧版向けの構築手順-tarball-導入}
 
-APT ve `sudo n624-latex server setup` kullanıldığında sihirbaz arşiv çıkarma, ana makine hazırlığı ve sahip kaydını yürütür veya yönlendirir. `v1.7.8` dağıtımını elle yapıyorsanız ya da erişim sınırlarını veya kimlik doğrulama değişikliğini inceleyecekseniz aşağıdaki bölümü açın.
+APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arşiv çıkarma, ana makine hazırlığı ve sahip kaydını yürütür veya yönlendirir. `v1.7.8` dağıtımını elle yapıyorsanız ya da erişim sınırlarını veya kimlik doğrulama değişikliğini inceleyecekseniz aşağıdaki bölümü açın.
 
 > [!DETAILS] v1.7.8 ile indirme, doğrulama, dağıtma ve sahip kaydı
 >
 > Yeni elle kurulumda kararlı [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8) sürümünün `latex-renderer-server-1.7.8.tar.gz` arşivini kullanın. Yayımlanınca etiket ve dosyalar değişmez. Geliştirme dalı `main` üzerinden doğrudan dağıtım ve TeX’in yerel `docker build` işlemi desteklenen işletim kapsamında değildir.
 >
 > ### v1.7.8 sürümünü indirip doğrulama {#v1-6-9をダウンロードして検証}
+>
+> 1.7.8 sonrasında `latex-renderer-server-$version-managed.tar.gz`, 1.7.8 ve öncesinde `latex-renderer-server-$version.tar.gz` kullanın.
 >
 > `curl`, `jq`, `tar`, `sha256sum` ve `gh attestation verify` destekleyen GitHub CLI hazırlayın. Node.js ve Corepack daha sonra ana makine hazırlanırken kurulur.
 >

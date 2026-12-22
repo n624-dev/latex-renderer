@@ -4,7 +4,7 @@ category: 운영 및 개발
 title: 운영 및 개발 상세 규격
 description: 클라이언트 저장과 복구, MCP 인증 및 이전 버전 마이그레이션을 살펴봅니다.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,6 +85,8 @@ since: "v1.0.0"
 
 ## 이전 버전 마이그레이션 및 특수 복구 {#旧版からの移行と特殊復旧}
 
+v1.7.4~v1.7.8에서 업그레이드할 때는 먼저 사전 점검을 실행하고 Updater를 업그레이드하세요. [업그레이드 전 확인](/ko/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　이전 업데이터 마이그레이션 및 압축 해제 오류
 >
 > ### v1.2.x root 업데이터에서 권한 분리 업데이터로 이전 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
@@ -122,7 +124,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

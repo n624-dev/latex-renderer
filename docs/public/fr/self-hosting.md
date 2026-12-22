@@ -4,7 +4,7 @@ category: Auto-hébergement
 title: Administrer LaTeX Renderer sur son serveur
 description: Choisissez une configuration compatible, préparez l’hôte et installez le service avec ses mises à jour et sauvegardes.
 navOrder: 63
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.2.0"
 ---
 
@@ -16,7 +16,7 @@ Pour mettre en place un serveur, installez le [paquet APT](/fr/docs/client/#debi
 
 1. **Préparez le serveur.** Vérifiez les [systèmes et modes d’accès compatibles](#対応する構成) et [installez Docker Engine et Nginx](#準備するもの).
 2. **Installez le paquet APT.** Suivez les [instructions pour Debian et Ubuntu](/fr/docs/client/#debian-ubuntu-の-apt-パッケージ) pour installer `n624-latex`.
-3. **Configurez le serveur.** Depuis un compte de déploiement non root, exécutez `sudo n624-latex server setup --plan`. Réglez les prérequis manquants et poursuivez avec la [configuration dans le navigateur](/fr/docs/server-setup/#ブラウザで開く).
+3. **Configurez le serveur.** Depuis un compte de déploiement non root, exécutez `sudo /usr/bin/n624-latex server setup --plan`. Réglez les prérequis manquants et poursuivez avec la [configuration dans le navigateur](/fr/docs/server-setup/#ブラウザで開く).
 4. **Créez votre premier PDF.** Ouvrez l’URL HTTPS configurée, [connectez-vous et convertissez un document de test](#導入完了の確認). L’assistant prépare le premier environnement TeX.
 
 Pour un serveur existant, consultez [Mettre à jour depuis l’administration](/fr/docs/updates/). Pour installer depuis une archive tar, suivez les [instructions manuelles](#v1-6-9をダウンロードして検証).
@@ -40,6 +40,10 @@ APT permet une nouvelle installation sur un seul hôte équipé de `systemd` et 
 - **Mots de passe et OIDC.** Activez les deux avec l’authentification native et `AUTH_BACKEND=native`, `AUTH_PASSWORD_ENABLED=true` et `AUTH_OIDC_ENABLED=true`. Pour les anciennes configurations à méthode unique, utilisez `AUTH_MODE`.
 
 ## Préparer le serveur {#準備するもの}
+
+Installez les outils privilégiés depuis des paquets de confiance dans des répertoires où seul root peut écrire. Enregistrez au préalable [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) si vous les avez installés séparément.
+
+Prévoyez 4 Gio libres pour l’Updater. Pour envoyer les sauvegardes, faites pointer `BACKUP_UPLOAD_EXECUTABLE` vers un programme de confiance situé hors de `/usr/local/bin`.
 
 - **Compte de travail.** Connectez-vous avec un compte non root et exécutez les commandes de configuration avec `sudo`.
 - **Disque.** La vérification initiale exige **au moins 5 Gio libres** sur chaque système de fichiers qui contient `/opt` ou `/var/lib`. Prévoyez de l’espace supplémentaire pour les images TeX, les versions, les résultats et les sauvegardes chiffrées.
@@ -79,6 +83,8 @@ Lorsque vous pouvez vous connecter en tant que propriétaire à `/admin/`, inscr
 ## Mises à jour et retour arrière {#更新とロールバック}
 
 ### Mettre à jour l’application {#アプリケーションを更新する}
+
+[Avant la mise à niveau](/fr/docs/updates/#update-preflight)
 
 - En tant que propriétaire, ouvrez **Administration → Mises à jour**. Consultez [Mettre à jour le serveur ou revenir à la version précédente](/fr/docs/updates/).
 - Pour changer la version ou les langues de TeX Live, ouvrez **Administration → Environnement TeX**. Consultez [Configurer l’environnement TeX](#tex環境の初期設定).
@@ -176,13 +182,15 @@ Les paramètres propres à l’hôte et les secrets sont stockés hors de l’ap
 
 ## Installation manuelle depuis une archive tar et anciennes versions {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Avec APT et `sudo n624-latex server setup`, l’assistant réalise ou guide l’extraction, la préparation de l’hôte et l’inscription du propriétaire. Dépliez la section suivante si vous déployez manuellement `v1.7.8` ou devez examiner les limites d’accès ou le changement d’authentification.
+Avec APT et `sudo /usr/bin/n624-latex server setup`, l’assistant réalise ou guide l’extraction, la préparation de l’hôte et l’inscription du propriétaire. Dépliez la section suivante si vous déployez manuellement `v1.7.8` ou devez examiner les limites d’accès ou le changement d’authentification.
 
 > [!DETAILS] Télécharger, vérifier, déployer et inscrire le propriétaire avec la v1.7.8
 >
 > Pour une nouvelle installation manuelle, utilisez la version stable [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8), archive `latex-renderer-server-1.7.8.tar.gz`. Son étiquette et ses fichiers sont immuables après publication. Le déploiement direct depuis la branche de développement `main` et le `docker build` local de TeX ne sont pas pris en charge en exploitation.
 >
 > ### Télécharger et vérifier la v1.7.8 {#v1-6-9をダウンロードして検証}
+>
+> Après la version 1.7.8, utilisez `latex-renderer-server-$version-managed.tar.gz`. Jusqu’à la version 1.7.8 incluse, utilisez `latex-renderer-server-$version.tar.gz`.
 >
 > Préparez `curl`, `jq`, `tar`, `sha256sum` et une CLI GitHub compatible avec `gh attestation verify`. Node.js et Corepack sont installés plus loin pendant la préparation de l’hôte.
 >

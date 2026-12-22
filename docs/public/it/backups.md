@@ -4,7 +4,7 @@ category: Hosting in proprio
 title: Creare, verificare e ripristinare i backup
 description: Confronta backup periodici e punti di recupero degli aggiornamenti, verifica un archivio e ripristina i dati.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ Il messaggio `restore_test.completed` conferma il completamento della verifica. 
 Se dopo un aggiornamento fallito compare `RECOVERY_REVIEW_REQUIRED`, controlla lo stato del punto di recupero con privilegi amministrativi.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Consultare lo stato nelle versioni precedenti
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Esegui `acknowledge` solo dopo avere verificato che non occorra ripristinare i dati e che sia possibile rimuovere la protezione del punto.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` chiude la verifica e riattiva i servizi se sono soddisfatte le condizioni necessarie. Per ripristinare i dati, mantieni protetto il punto e segui la procedura successiva.

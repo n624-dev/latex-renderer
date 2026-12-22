@@ -4,7 +4,7 @@ category: Eigen server
 title: LaTeX Renderer op een eigen server beheren
 description: Kies een ondersteunde configuratie, bereid de host voor en installeer de dienst met updates en back-ups.
 navOrder: 63
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.2.0"
 ---
 
@@ -16,7 +16,7 @@ Je kunt een server opzetten door het [APT-pakket](/nl/docs/client/#debian-ubuntu
 
 1. **Bereid de server voor.** Controleer de [ondersteunde systemen en toegangsroutes](#対応する構成) en [installeer Docker Engine en Nginx](#準備するもの).
 2. **Installeer het APT-pakket.** Volg de [instructies voor Debian en Ubuntu](/nl/docs/client/#debian-ubuntu-の-apt-パッケージ) om `n624-latex` te installeren.
-3. **Configureer de server.** Voer `sudo n624-latex server setup --plan` uit met een implementatieaccount zonder rootrechten. Voldoe aan de ontbrekende voorwaarden en ga verder met de [configuratie in de browser](/nl/docs/server-setup/#ブラウザで開く).
+3. **Configureer de server.** Voer `sudo /usr/bin/n624-latex server setup --plan` uit met een implementatieaccount zonder rootrechten. Voldoe aan de ontbrekende voorwaarden en ga verder met de [configuratie in de browser](/nl/docs/server-setup/#ブラウザで開く).
 4. **Maak je eerste PDF.** Open de ingestelde HTTPS-URL, [meld je aan en converteer een testdocument](#導入完了の確認). De wizard bereidt de eerste TeX-omgeving voor.
 
 Raadpleeg voor een bestaande server [Bijwerken via Beheer](/nl/docs/updates/). Volg voor installatie vanuit een tar-archief de [handmatige instructies](#v1-6-9をダウンロードして検証).
@@ -40,6 +40,10 @@ APT ondersteunt nieuwe installaties op één host met `systemd`, onder Debian 12
 - **Wachtwoorden en OIDC.** Schakel beide in via ingebouwde authenticatie met `AUTH_BACKEND=native`, `AUTH_PASSWORD_ENABLED=true` en `AUTH_OIDC_ENABLED=true`. Gebruik voor oudere configuraties met één methode `AUTH_MODE`.
 
 ## De server voorbereiden {#準備するもの}
+
+Installeer beheerprogramma’s uit vertrouwde pakketten in mappen waarin alleen root kan schrijven. Registreer vooraf [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) als je ze apart hebt geïnstalleerd.
+
+Houd 4 GiB vrij voor de Updater. Upload je back-ups, laat `BACKUP_UPLOAD_EXECUTABLE` dan verwijzen naar een vertrouwd programma buiten `/usr/local/bin`.
 
 - **Werkaccount.** Meld je aan met een account zonder rootrechten en voer configuratieopdrachten uit met `sudo`.
 - **Schijfruimte.** De eerste controle vereist **minstens 5 GiB vrije ruimte** op elk bestandssysteem dat `/opt` of `/var/lib` bevat. Houd extra ruimte vrij voor TeX-images, versies, resultaten en versleutelde back-ups.
@@ -79,6 +83,8 @@ Registreer de gebruikers zodra je als eigenaar kunt inloggen bij `/admin/`.
 ## Updates en terugzetten {#更新とロールバック}
 
 ### De applicatie bijwerken {#アプリケーションを更新する}
+
+[Vóór de upgrade](/nl/docs/updates/#update-preflight)
 
 - Open als eigenaar **Beheer → Updates**. Zie [De server bijwerken of een vorige versie terugzetten](/nl/docs/updates/).
 - Open **Beheer → TeX-omgeving** om de TeX Live-versie of de talen te wijzigen. Zie [De TeX-omgeving instellen](#tex環境の初期設定).
@@ -176,13 +182,15 @@ Hostgebonden instellingen en geheimen staan buiten de applicatie en de Git-werkm
 
 ## Handmatige installatie uit een tar-archief en eerdere versies {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Met APT en `sudo n624-latex server setup` verzorgt de wizard het uitpakken, het voorbereiden van de host en het registreren van de eigenaar of begeleidt hij je daarbij. Open de onderstaande onderdelen als je `v1.7.8` handmatig installeert of de toegangsgrenzen of wijziging van authenticatie wilt nagaan.
+Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpakken, het voorbereiden van de host en het registreren van de eigenaar of begeleidt hij je daarbij. Open de onderstaande onderdelen als je `v1.7.8` handmatig installeert of de toegangsgrenzen of wijziging van authenticatie wilt nagaan.
 
 > [!DETAILS] v1.7.8 downloaden, verifiëren en installeren en de eigenaar registreren
 >
 > Gebruik voor een nieuwe handmatige installatie de stabiele release [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8), archief `latex-renderer-server-1.7.8.tar.gz`. Tag en bestanden blijven na publicatie ongewijzigd. Rechtstreeks installeren vanaf de ontwikkeltak `main` en lokale `docker build` voor TeX vallen buiten de ondersteunde werkwijze.
 >
 > ### v1.7.8 downloaden en verifiëren {#v1-6-9をダウンロードして検証}
+>
+> Gebruik na 1.7.8 `latex-renderer-server-$version-managed.tar.gz` en tot en met 1.7.8 `latex-renderer-server-$version.tar.gz`.
 >
 > Zorg voor `curl`, `jq`, `tar`, `sha256sum` en een GitHub CLI met ondersteuning voor `gh attestation verify`. Node.js en Corepack installeer je later bij de hostvoorbereiding.
 >

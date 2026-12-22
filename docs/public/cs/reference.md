@@ -4,7 +4,7 @@ category: Provoz a vývoj
 title: Referenční příručka pro provoz a vývoj
 description: Ukládání a obnova výstupů klienta, ověřování MCP a postupy migrace.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,6 +85,8 @@ since: "v1.0.0"
 
 ## Migrace a obnova starších verzí {#旧版からの移行と特殊復旧}
 
+Při přechodu z verzí v1.7.4 až v1.7.8 nejprve spusťte vstupní kontrolu a aktualizujte Updater. [Před aktualizací](/cs/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Migrace starého aktualizačního nástroje a řešení chyb rozbalení
 >
 > ### Migrace z aktualizačního nástroje root v1.2.x na oddělená oprávnění {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
@@ -122,7 +124,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

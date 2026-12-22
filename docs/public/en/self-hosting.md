@@ -4,7 +4,7 @@ category: Self-hosting
 title: Run LaTeX Renderer on your own server
 description: Choose a supported server configuration, prepare the host, and set up updates and backups.
 navOrder: 63
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.2.0"
 ---
 
@@ -16,7 +16,7 @@ Install the [APT package](/en/docs/client/#debian-ubuntu-の-apt-パッケージ
 
 1. **Prepare the host.** Check the [supported operating systems and ingress options](#対応する構成), then [install Docker Engine and Nginx](#準備するもの).
 2. **Install the APT package.** Follow the [Debian and Ubuntu instructions](/en/docs/client/#debian-ubuntu-の-apt-パッケージ) to install `n624-latex`.
-3. **Run setup.** From a non-root deployment account, run `sudo n624-latex server setup --plan`. Resolve any missing requirements, then [continue setup in a browser](/en/docs/server-setup/#ブラウザで開く).
+3. **Run setup.** From a non-root deployment account, run `sudo /usr/bin/n624-latex server setup --plan`. Resolve any missing requirements, then [continue setup in a browser](/en/docs/server-setup/#ブラウザで開く).
 4. **Create your first PDF.** Open the configured HTTPS URL, [sign in, and compile a test document](#導入完了の確認). Setup prepares the initial TeX runtime.
 
 For an existing server, [update from the administration interface](/en/docs/updates/). To install from a tarball, see [manual deployment](#v1-6-9をダウンロードして検証).
@@ -40,6 +40,10 @@ APT supports new installations on a single `systemd` host running Debian 12 or 1
 - **Passwords and OIDC together.** Enable both through native authentication with `AUTH_BACKEND=native`, `AUTH_PASSWORD_ENABLED=true`, and `AUTH_OIDC_ENABLED=true`. For a legacy single-method setup, use `AUTH_MODE`.
 
 ## Prepare the server {#準備するもの}
+
+Install privileged tools from trusted packages in directories writable only by root. Register independently installed [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) before setup or upgrade.
+
+Allow 4 GiB free for the Updater. If you upload backups, set `BACKUP_UPLOAD_EXECUTABLE` to a trusted program outside `/usr/local/bin`.
 
 - **Account.** Connect as a non-root user and run server setup commands using `sudo`.
 - **Disk space.** Initial checks require **at least 5 GiB free** on each filesystem containing `/opt` or `/var/lib`. Allow additional space for TeX images, releases, artifacts, and encrypted backups.
@@ -95,6 +99,8 @@ In `/admin/`, open **API keys** and find the issued key by name and prefix. Open
 ## Updates and rollback {#更新とロールバック}
 
 ### Update the application {#アプリケーションを更新する}
+
+[Before upgrading](/en/docs/updates/#update-preflight)
 
 - To update the application, sign in as an owner and open **Administration → Updates**. See [Update or roll back the server](/en/docs/updates/).
 - To change the TeX Live version or languages, open **Administration → TeX environment**. See [Configure the TeX environment](#tex環境の初期設定).
@@ -154,9 +160,9 @@ If an explicit mode becomes unavailable, status shows the reason and the Worker 
 
 For ZFS, Btrfs, and external storage, prepare a separate, root-owned path at `/var/lib/latex-renderer/output-storage` with no group or other write permission. The Worker and the rootless Docker container's mapped UID must be able to traverse the parent directories. Setup manages its own workspace and permissions there. Output preparation makes no host-wide changes to partitions, filesystems, mounts, or quotas. Docker stays rootless, including when the host is an LXC guest.
 
-In Admin Web, open **System → Status** and check **Configured output mode**, **Effective output mode**, **Output filesystem**, both limit rows, **Output protection**, and **Last output check**. Look for **Output fallback or failure reason** when shown. The same data is available in `rendering.output` from `n624-latex admin system status --json`. On the host, `sudo n624-latex server config status` reports `output`, and `sudo n624-latex server setup --plan` includes output status and warnings.
+In Admin Web, open **System → Status** and check **Configured output mode**, **Effective output mode**, **Output filesystem**, both limit rows, **Output protection**, and **Last output check**. Look for **Output fallback or failure reason** when shown. The same data is available in `rendering.output` from `n624-latex admin system status --json`. On the host, `sudo n624-latex server config status` reports `output`, and `sudo /usr/bin/n624-latex server setup --plan` includes output status and warnings.
 
-To change modes, open `sudo n624-latex server setup --web` or `--cui` and select **Capacity and time limits → Output storage mode**. Review and apply the change, then check the effective mode and limits in Admin Web. For automation, preview `--set runtime.outputMode=MODE` with `server config preview`, then pass the same change and the returned `--approval` ID to `server config apply`.
+To change modes, open `sudo /usr/bin/n624-latex server setup --web` or `--cui` and select **Capacity and time limits → Output storage mode**. Review and apply the change, then check the effective mode and limits in Admin Web. For automation, preview `--set runtime.outputMode=MODE` with `server config preview`, then pass the same change and the returned `--approval` ID to `server config apply`.
 
 ## Configure the TeX environment {#tex環境の初期設定}
 
@@ -217,13 +223,15 @@ Host-specific settings and secrets are stored outside the application and Git wo
 
 ## Manual tarball installation and older releases {#手動配置-旧版向けの構築手順-tarball-導入}
 
-For a standard APT installation, `sudo n624-latex server setup` guides you through or handles extraction, host preparation, and owner registration. Expand the following procedure to install manually from the `v1.7.8` distribution or review the ingress and authentication-change details.
+For a standard APT installation, `sudo /usr/bin/n624-latex server setup` guides you through or handles extraction, host preparation, and owner registration. Expand the following procedure to install manually from the `v1.7.8` distribution or review the ingress and authentication-change details.
 
 > [!DETAILS] Download, verify, deploy, and register an owner manually with v1.7.8
 >
 > Use stable release [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8) (`latex-renderer-server-1.7.8.tar.gz`) for a new manual installation. Its published tag and artifacts are immutable. Standard operation does not support deployment directly from the development `main` branch or local `docker build` for TeX.
 >
 > ### Download and verify v1.7.8 {#v1-6-9をダウンロードして検証}
+>
+> Use `latex-renderer-server-$version-managed.tar.gz` after 1.7.8 and `latex-renderer-server-$version.tar.gz` through 1.7.8.
 >
 > Prepare `curl`, `jq`, `tar`, `sha256sum`, and a GitHub CLI supporting `gh attestation verify`. The host preparation below installs Node.js and Corepack for the server.
 >

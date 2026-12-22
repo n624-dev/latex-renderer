@@ -4,7 +4,7 @@ category: Eigen server
 title: Back-ups maken, verifiëren en terugzetten
 description: Vergelijk periodieke back-ups en herstelpunten bij updates, verifieer een archief en herstel je gegevens.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ De melding `restore_test.completed` betekent dat de verificatie voltooid is. De 
 Verschijnt `RECOVERY_REVIEW_REQUIRED` na een mislukte update, controleer dan met beheerdersrechten de status van het herstelpunt.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　De status in eerdere versies controleren
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Voer `acknowledge` alleen uit nadat je hebt vastgesteld dat er geen gegevens hoeven te worden hersteld en de bescherming van het herstelpunt kan worden opgeheven.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` voltooit de beoordeling en hervat de diensten als aan de voorwaarden is voldaan. Wil je gegevens herstellen, houd het herstelpunt dan beschermd en volg de procedure hieronder.

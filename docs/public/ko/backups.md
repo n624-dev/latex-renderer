@@ -4,7 +4,7 @@ category: 자체 호스팅
 title: 백업 생성, 검증 및 복구
 description: 정기 백업과 업데이트 복구 지점을 구분하고 백업을 검증한 뒤 데이터를 복구합니다.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 애플리케이션 업데이트에 실패한 뒤 `RECOVERY_REVIEW_REQUIRED`가 표시되면 관리자 권한으로 복구 지점 상태를 확인합니다.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　이전 버전에서 상태 확인
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. 조사를 마치고 데이터 복원이 필요 없으며 이 복구 지점의 보호를 해제해도 된다고 판단한 경우에만 `acknowledge`를 실행합니다.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge`는 복구 검토를 종료하고 조건이 맞으면 서비스를 재개합니다. 데이터를 되돌려야 한다면 복구 지점을 보호한 채 다음 절차를 따릅니다.

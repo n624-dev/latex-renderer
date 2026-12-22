@@ -4,7 +4,7 @@ category: Drift og utvikling
 title: Referanse for drift og utvikling
 description: Lagring og gjenoppretting av klientutdata, MCP-autentisering og migrering av eldre installasjoner.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,6 +85,8 @@ since: "v1.0.0"
 
 ## Migrering og gjenoppretting av eldre versjoner {#旧版からの移行と特殊復旧}
 
+Ved oppgradering fra v1.7.4 til og med v1.7.8 må du først kjøre forhåndskontrollen og oppgradere Updater. [Før oppgradering](/no/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Migrer eldre oppdateringsverktøy og løs utpakkingsfeil
 >
 > ### Migrer fra root-oppdatereren i v1.2.x til oppdateringsverktøyet med atskilte rettigheter {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
@@ -122,7 +124,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

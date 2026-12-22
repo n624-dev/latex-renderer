@@ -4,7 +4,7 @@ category: 運用・開発
 title: 運用・開発の詳細仕様
 description: クライアントの保存・復旧、MCP認証、旧版移行の詳細を目的別に確認します。
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -86,6 +86,8 @@ since: "v1.0.0"
 
 ## 旧版からの移行と特殊復旧
 
+v1.7.4～v1.7.8 から更新する場合は、先に事前確認と Updater の更新を済ませてください。 [更新前の確認](/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　旧 Updater からの移行と展開エラー
 >
 > ### v1.2.xのroot Updaterから権限分離Updaterへ移行する場合
@@ -123,7 +125,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # 修正を含む公開済み immutable Release のバージョンを指定
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

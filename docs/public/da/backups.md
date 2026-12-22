@@ -4,7 +4,7 @@ category: Egen server
 title: Opret, verificer og gendan sikkerhedskopier
 description: Sammenlign periodiske sikkerhedskopier og gendannelsespunkter ved opdatering, verificer et arkiv, og gendan data.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ Meddelelsen `restore_test.completed` betyder, at verificeringen er færdig. Test
 Hvis `RECOVERY_REVIEW_REQUIRED` vises efter en mislykket opdatering, skal du kontrollere gendannelsespunktets status med administratorrettigheder.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Kontroller status i tidligere versioner
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Kør først `acknowledge`, når du har undersøgt fejlen og bekræftet, at data ikke skal gendannes, og at punktets beskyttelse kan ophæves.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` afslutter gennemgangen og genoptager tjenesterne, hvis betingelserne er opfyldt. Skal du gendanne data, så behold punktet beskyttet, og følg næste fremgangsmåde.

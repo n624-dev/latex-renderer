@@ -1,10 +1,10 @@
 ---
 slug: updates
 category: Hospedagem própria
-title: Atualizar o servidor ou voltar à versão anterior
+title: Atualizar o servidor ou **Reverter para a anterior**
 description: Aplique uma versão estável, confira o resultado e escolha uma forma de recuperação se a atualização falhar.
 navOrder: 68
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -22,11 +22,23 @@ Antes de começar, confira os três pontos abaixo.
 2. Escolha um horário com poucos trabalhos de conversão ativos.
 3. Mantenha o modo de manutenção em `normal`. O atualizador para e inicia os serviços necessários e executa uma conversão de teste.
 
+## Antes de atualizar (v1.7.4–v1.7.8) {#update-preflight}
+
+1. Instale [`n624-latex`](/pt/docs/client/#debian-ubuntu-の-apt-パッケージ) a partir do repositório APT assinado. A instalação do pacote por si só não altera o servidor. [Preparar o servidor](/pt/docs/self-hosting/#準備するもの)
+2. Execute `sudo /usr/bin/n624-latex server update-preflight` e depois `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`, substituindo `VERSION` pela versão publicada pretendida.
+3. Aguarde a ativação do Updater antes de aplicar a versão do servidor. O modo **Apenas verificar e notificar** mantém-se até voltar a ativar a aplicação automática.
+
+Na v1.7.2 ou anterior, aplique primeiro a v1.7.3 e aguarde a ativação do Updater. Na v1.7.3, selecione e aplique explicitamente a v1.7.4 e aguarde novamente a ativação antes da verificação prévia.
+
+Se a página antiga mostrar `Release vX has no latex-renderer-server-X.tar.gz asset`, é necessária a verificação prévia. Se tentou aplicar a versão, confirme que a pesquisa de atualizações termina com êxito.
+
+Se a verificação parar, conclua as tarefas pendentes ou a recuperação indicada e repita a verificação. Repare ou reinstale a ferramenta indicada a partir de um pacote de confiança antes de tentar novamente.
+
 ## Aplicar uma versão estável {#正式版を適用する}
 
 1. Entre como proprietário e abra **Administração → Atualizações** (`/admin/updates/`).
 2. Deixe o campo da versão vazio e clique em **Verificar atualizações** para ver a versão atual e a versão estável disponível.
-3. Selecione a opção de baixar, verificar e atualizar, informe o motivo da alteração e inicie a atualização.
+3. Selecione **Baixar, verificar e atualizar**, informe o motivo da alteração e selecione **Iniciar atualização**.
 4. Anote o **ID da operação** e confira se o estado indica conclusão com êxito.
    - Se a aplicação já estiver atualizada, mas o atualizador precisar de uma atualização, confira o resultado da mesma operação e os detalhes do atualizador.
    - A operação continua mesmo se você fechar o navegador. Se aparecer `502` durante uma reinicialização, aguarde a reconexão da interface.
@@ -48,7 +60,9 @@ No registro detalhado, confira o ID da operação e em que etapa ela falhou. Ver
 
 ## Voltar à versão anterior {#前の版へ戻す}
 
-- **Se bastar reverter a aplicação**, confira o destino em **Administração → Atualizações** e, se disponível, escolha voltar à versão anterior. Ao concluir, teste o login e a conversão para PDF.
+Para voltar à v1.7.4, `/usr/local/bin/gh` tem de ser um ficheiro normal executável de uma versão suportada e pertencer a root.
+
+- **Se bastar reverter a aplicação**, confira o destino em **Administração → Atualizações** e, se disponível, escolha **Reverter para a anterior**. Ao concluir, teste o login e a conversão para PDF.
 - **Se a alteração do banco for incompatível**, restaure o banco e o armazenamento do mesmo ponto de recuperação. Siga o procedimento de [restauração de dados](/pt/docs/backups/#データを復旧する場合).
 
 Consulte [Migração e recuperação de versões anteriores](/pt/docs/reference/#旧版からの移行と特殊復旧) e a [especificação e a política de retenção do atualizador](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

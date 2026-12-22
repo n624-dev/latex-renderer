@@ -4,7 +4,7 @@ category: Auto-hébergement
 title: Mettre à jour le serveur ou revenir à la version précédente
 description: Appliquez une version stable, vérifiez le résultat et choisissez une procédure de récupération en cas d’échec.
 navOrder: 68
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -22,11 +22,23 @@ Avant de commencer, vérifiez les trois points suivants.
 2. Choisissez un moment où peu de conversions sont en cours.
 3. Laissez le mode de maintenance sur `normal`. Le programme de mise à jour arrête et démarre les services nécessaires et effectue une conversion de test.
 
+## Avant la mise à niveau (v1.7.4–v1.7.8) {#update-preflight}
+
+1. Installez [`n624-latex`](/fr/docs/client/#debian-ubuntu-の-apt-パッケージ) depuis le dépôt APT signé. L’installation du paquet seule ne modifie pas le serveur. [Préparer le serveur](/fr/docs/self-hosting/#準備するもの)
+2. Exécutez `sudo /usr/bin/n624-latex server update-preflight` puis `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` en remplaçant `VERSION` par la version publiée souhaitée.
+3. Attendez que l’Updater soit actif avant d’appliquer la version du serveur. Le mode **Vérifier et notifier uniquement** reste sélectionné jusqu’à ce que vous réactiviez l’application automatique.
+
+Avec v1.7.2 ou une version antérieure, appliquez d’abord v1.7.3 et attendez l’activation de l’Updater. Sous v1.7.3, sélectionnez explicitement v1.7.4, appliquez-la et attendez à nouveau l’activation avant le contrôle préalable.
+
+Sur l’ancienne page, `Release vX has no latex-renderer-server-X.tar.gz asset` indique qu’un contrôle préalable est nécessaire. Après une tentative d’installation, vérifiez que la recherche de mises à jour aboutit.
+
+Si le contrôle s’interrompt, terminez les opérations ou la restauration demandée et relancez-le. Si un outil est signalé, réparez-le ou réinstallez-le depuis un paquet de confiance avant de réessayer.
+
 ## Appliquer une version stable {#正式版を適用する}
 
 1. Connectez-vous en tant que propriétaire et ouvrez **Administration → Mises à jour** (`/admin/updates/`).
 2. Laissez le champ de version vide et cliquez sur **Rechercher des mises à jour** pour afficher la version actuelle et la version stable disponible.
-3. Sélectionnez **Télécharger, vérifier et mettre à jour**, indiquez le motif du changement et lancez la mise à jour.
+3. Sélectionnez **Télécharger, vérifier et mettre à jour**, indiquez le motif du changement et sélectionnez **Lancer la mise à jour**.
 4. Notez l’**identifiant de l’opération** et vérifiez que l’état indique qu’elle s’est terminée avec succès.
    - Si l’application est à jour mais que le programme de mise à jour doit changer, consultez le résultat de la même opération et les détails du programme.
    - L’opération continue même si vous fermez le navigateur. Si une erreur `502` apparaît lors d’un redémarrage, attendez la reconnexion de l’interface.
@@ -47,6 +59,8 @@ Consultez l’identifiant de l’opération et l’étape en échec dans le jour
 - **`RECOVERY_REVIEW_REQUIRED`.** Suivez la procédure pour [examiner le point de récupération après un échec](/fr/docs/backups/#更新失敗後の復旧点を確認する).
 
 ## Revenir à la version précédente {#前の版へ戻す}
+
+Pour revenir à v1.7.4, `/usr/local/bin/gh` doit être un fichier ordinaire exécutable, de version compatible et appartenant à root.
 
 - **Si rétablir la version précédente de l’application suffit**, vérifiez la cible dans **Administration → Mises à jour** et choisissez **Revenir à la version précédente** si l’option est disponible. Ensuite, testez la connexion et la conversion en PDF.
 - **Si la modification de la base de données est incompatible**, restaurez la base et le stockage provenant du même point de récupération. Suivez la procédure de [restauration des données](/fr/docs/backups/#データを復旧する場合).

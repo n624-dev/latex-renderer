@@ -4,7 +4,7 @@ category: Gestione e sviluppo
 title: Riferimento per la gestione e lo sviluppo
 description: Consulta i dettagli su salvataggio e recupero nel client, autenticazione MCP e procedure di migrazione.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,6 +85,8 @@ since: "v1.0.0"
 
 ## Migrazione e recupero da versioni precedenti {#旧版からの移行と特殊復旧}
 
+Se parti da una versione tra v1.7.4 e v1.7.8, esegui il controllo preliminare e aggiorna prima l’Updater. [Prima dell’aggiornamento](/it/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Migrare un vecchio programma di aggiornamento e risolvere gli errori di estrazione
 >
 > ### Migrare dal programma di aggiornamento root v1.2.x alla separazione dei privilegi {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
@@ -122,7 +124,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

@@ -4,7 +4,7 @@ category: Self-hosting
 title: Create, verify, and restore backups
 description: Compare scheduled backups with update recovery points, verify an archive, and restore data.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -62,7 +62,7 @@ Verification is complete when you see `restore_test.completed`. The test extract
 If `RECOVERY_REVIEW_REQUIRED` appears after an application update fails, use administrative privileges to check the recovery point.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Check status on older versions
@@ -73,7 +73,7 @@ sudo n624-latex server recovery status
 2. Run `acknowledge` only after investigating and determining that data restoration is unnecessary and protection can be removed from this recovery point.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` ends the recovery review and resumes services when conditions allow. If you need to restore data, keep the recovery point protected and follow the steps below.

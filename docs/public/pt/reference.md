@@ -4,7 +4,7 @@ category: Operações e desenvolvimento
 title: Referência de operações e desenvolvimento
 description: Consulte detalhes de armazenamento e recuperação do cliente, autenticação MCP e procedimentos de migração.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,6 +85,8 @@ since: "v1.0.0"
 
 ## Migração e recuperação de versões anteriores {#旧版からの移行と特殊復旧}
 
+Da v1.7.4 à v1.7.8, faça a verificação prévia e atualize primeiro o Updater. [Antes de atualizar](/pt/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Migrar um atualizador antigo e resolver erros de extração
 >
 > ### Migrar do atualizador root v1.2.x para o atualizador com separação de privilégios {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
@@ -122,7 +124,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

@@ -4,7 +4,7 @@ category: İşletim ve geliştirme
 title: İşletim ve geliştirme başvuru kılavuzu
 description: İstemcinin çıktıları saklama ve kurtarma davranışını, MCP kimlik doğrulamasını ve geçiş işlemlerini inceleyin.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,6 +85,8 @@ since: "v1.0.0"
 
 ## Eski sürümlerden geçiş ve kurtarma {#旧版からの移行と特殊復旧}
 
+v1.7.4–v1.7.8 sürümlerinden yükseltirken önce ön denetimi çalıştırıp Updater’ı yükseltin. [Yükseltmeden önce](/tr/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Eski güncelleyiciyi taşıma ve çıkarma hatalarını giderme
 >
 > ### v1.2.x root güncelleyiciden ayrıcalıkları ayrılmış güncelleyiciye geçiş {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
@@ -122,7 +124,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

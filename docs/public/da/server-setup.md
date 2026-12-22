@@ -4,7 +4,7 @@ category: Egen server
 title: Guide til serveropsætning
 description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort server fra browseren eller terminalen.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 Ved en ny installation skal du [klargøre serveren](/da/docs/self-hosting/#準備するもの) og åbne guiden i en **browser**. I en eksisterende installation kan du ændre login og kørselsgrænser med samme guide.
 
-- Kør `sudo n624-latex server setup --plan` på serveren for at kontrollere de nødvendige pakker og den ledige plads. Ret de viste mangler, og gentag kontrollen.
+- Kør `sudo /usr/bin/n624-latex server setup --plan` på serveren for at kontrollere de nødvendige pakker og den ledige plads. Ret de viste mangler, og gentag kontrollen.
 - Tilføj `--ingress` til startkommandoen for at ændre en eksisterende installation med dedikeret HTTPS eller HTTPS på lokalnettet (Akebi).
 - Hvis Docker på en minimal vært melder om manglende kernemoduler, så følg anvisningerne, og prøv igen. Hvis f.eks. `nf_tables` kræves, skal en administrator køre `sudo modprobe nf_tables`.
 
@@ -21,7 +21,7 @@ Ved en ny installation skal du [klargøre serveren](/da/docs/self-hosting/#準�
 Opret forbindelse via SSH med udrulningskontoen uden root-rettigheder, og kør følgende. **Hold terminalen åben, indtil opsætningen er færdig.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. Ved den første installation skal du gennemgå forberedelserne og skrive `PREPARE` for at fortsætte. Vent, til den signerede version er hentet, tjenesterne klargjort og det første TeX-miljø bygget og verificeret.
@@ -53,7 +53,7 @@ Hvis du aktiverer både adgangskoder og OIDC ved nyinstallation, skal du først 
 ## Åbn i en terminal {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Åbn en kategori, og vælg de indstillinger, du vil ændre. Tryk på Enter for at bevare en værdi. Gå tilbage til menuen for at gennemgå ændringerne. Automatisk HTTPS på lokalnettet vælges i kategorien for netværk og HTTPS.

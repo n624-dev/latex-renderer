@@ -4,7 +4,7 @@ category: Ylläpito ja kehitys
 title: Ylläpidon ja kehityksen viiteopas
 description: Tarkista asiakkaan tallennus ja palautus, MCP-tunnistautuminen sekä versioiden väliset siirtomenettelyt.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,6 +85,8 @@ since: "v1.0.0"
 
 ## Vanhojen versioiden siirto ja palautus {#旧版からの移行と特殊復旧}
 
+Jos lähtöversio on v1.7.4–v1.7.8, suorita ensin ennakkotarkistus ja päivitä Updater. [Ennen päivitystä](/fi/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Vanhan päivitysohjelman siirto ja purkuvirheiden ratkaiseminen
 >
 > ### Version v1.2.x root-päivitysohjelman siirtäminen eriytettyihin oikeuksiin {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
@@ -122,7 +124,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

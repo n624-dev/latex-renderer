@@ -4,7 +4,7 @@ category: Hospedagem própria
 title: Criar, verificar e restaurar backups
 description: Conheça as diferenças entre backups periódicos e pontos de recuperação de atualizações, verifique um arquivo e restaure os dados.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ A mensagem `restore_test.completed` indica que a verificação terminou. O teste
 Se uma atualização falhar e aparecer `RECOVERY_REVIEW_REQUIRED`, consulte o estado do ponto de recuperação com privilégios administrativos.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Consultar o estado em versões anteriores
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Execute `acknowledge` somente após investigar e confirmar que os dados dispensam restauração e que você pode retirar a proteção do ponto.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` encerra a análise e retoma os serviços se as condições forem atendidas. Para restaurar dados, mantenha o ponto protegido e siga o procedimento abaixo.

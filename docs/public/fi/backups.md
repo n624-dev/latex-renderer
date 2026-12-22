@@ -4,7 +4,7 @@ category: Oma palvelin
 title: Varmuuskopioiden luominen, tarkistaminen ja palauttaminen
 description: Vertaile ajastettuja varmuuskopioita ja päivitysten palautuspisteitä, tarkista arkisto ja palauta tiedot.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ Kun näkyviin tulee `restore_test.completed`, tarkistus on valmistunut. Testi ta
 Jos epäonnistuneen päivityksen jälkeen näkyy `RECOVERY_REVIEW_REQUIRED`, tarkista palautuspisteen tila ylläpitäjän oikeuksin.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Tilan tarkistaminen vanhemmissa versioissa
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Suorita `acknowledge` vasta, kun olet selvittänyt tilanteen ja varmistanut, että tietoja ei tarvitse palauttaa ja pisteen suojauksen voi poistaa.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` päättää tarkistuksen ja jatkaa palvelujen toimintaa, jos tarvittavat ehdot täyttyvät. Jos palautat tietoja, jätä piste suojatuksi ja jatka seuraavaan kohtaan.

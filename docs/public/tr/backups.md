@@ -4,7 +4,7 @@ category: Kendi sunucunuzda barındırma
 title: Yedek oluşturma, doğrulama ve geri yükleme
 description: Düzenli yedeklerle güncelleme kurtarma noktalarını karşılaştırın, arşivi doğrulayın ve verileri geri yükleyin.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 Başarısız bir güncelleme sonrası `RECOVERY_REVIEW_REQUIRED` görünürse yönetici ayrıcalıklarıyla kurtarma noktasının durumunu denetleyin.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Önceki sürümlerde duruma bakma
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. `acknowledge` komutunu ancak inceleme sonucunda verilerin geri yüklenmesi gerekmediğini ve noktanın korumasının kaldırılabileceğini doğruladıktan sonra çalıştırın.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` incelemeyi tamamlar ve koşullar karşılanıyorsa hizmetleri sürdürür. Verileri geri yükleyecekseniz noktayı korumalı bırakıp aşağıdaki işleme geçin.

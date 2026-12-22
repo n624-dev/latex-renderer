@@ -4,7 +4,7 @@ category: 运维与开发
 title: 运维与开发参考
 description: 查询客户端存储与恢复机制、MCP 认证及旧版迁移流程。
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,6 +85,8 @@ since: "v1.0.0"
 
 ## 旧版迁移与特殊恢复 {#旧版からの移行と特殊復旧}
 
+从 v1.7.4 至 v1.7.8 中的任一版本升级时，请先运行预检并升级 Updater。 [升级前检查](/zh-CN/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　旧版更新程序迁移和解压错误
 >
 > ### 从 v1.2.x 的 root 更新程序迁移到权限分离架构 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
@@ -122,7 +124,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

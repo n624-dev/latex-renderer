@@ -4,7 +4,7 @@ category: Selbsthosting
 title: Backups erstellen, prüfen und wiederherstellen
 description: Unterscheiden Sie regelmäßige Backups von Update-Wiederherstellungspunkten, prüfen Sie ein Archiv und stellen Sie Daten wieder her.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ Die Meldung `restore_test.completed` bestätigt die erfolgreiche Prüfung. Der T
 Erscheint nach einem fehlgeschlagenen Update `RECOVERY_REVIEW_REQUIRED`, prüfen Sie mit administrativen Rechten den Zustand des Wiederherstellungspunkts.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Zustand bei älteren Versionen abfragen
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Führen Sie `acknowledge` erst aus, wenn die Untersuchung ergeben hat, dass keine Daten wiederhergestellt werden müssen und Sie den Schutz des Punkts aufheben können.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` beendet die Prüfung und nimmt die Dienste bei erfüllten Voraussetzungen wieder in Betrieb. Möchten Sie Daten wiederherstellen, lassen Sie den Punkt geschützt und fahren Sie wie folgt fort.

@@ -4,7 +4,7 @@ category: Self-hosting
 title: Update or roll back the server
 description: Apply a stable release, verify the update, and choose a recovery or rollback procedure if it fails.
 navOrder: 68
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -21,6 +21,18 @@ Check these three things before starting.
 1. [Create and verify an encrypted backup](/en/docs/backups/#手動で作成する).
 2. Choose a time when few users have active conversion jobs.
 3. Leave maintenance mode at `normal`. The updater stops and starts the necessary services and runs a test conversion.
+
+## Before upgrading (v1.7.4–v1.7.8) {#update-preflight}
+
+1. Install the [`n624-latex`](/en/docs/client/#debian-ubuntu-の-apt-パッケージ) package from the signed APT repository. Installing the package alone leaves your server unchanged. [Prepare the server](/en/docs/self-hosting/#準備するもの)
+2. Run `sudo /usr/bin/n624-latex server update-preflight`. Then run `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` with the published target version in place of `VERSION`.
+3. Wait for the Updater to activate before applying the server release. Updates stay in **Check and notify only** until you choose to restore automatic apply.
+
+On v1.7.2 or earlier, first apply v1.7.3 and wait for its Updater to activate. On v1.7.3, explicitly select and apply v1.7.4, then wait for its Updater to activate before starting preflight.
+
+If the old update page shows `Release vX has no latex-renderer-server-X.tar.gz asset`, your host needs preflight. If you tried to apply the release, run a successful update check before continuing.
+
+If preflight pauses, finish any pending work or required recovery and rerun the same command. If preflight reports a host requirement, repair or reinstall the listed tool from a trusted package, then retry.
 
 ## Apply a stable release {#正式版を適用する}
 
@@ -40,7 +52,7 @@ Run `n624-latex admin update status --json` to inspect `toolchain.node`, which r
 
 The application updater leaves installed proxy rules in place. The upgraded Renderer API on port 3100 forwards the environment, PDF comparison, and one-off Source download requests that v1.7.2 proxies still send there to the Standalone Gateway. The forwarding path allows 120 requests per minute with a burst of 20 per client address, then returns HTTP `429`.
 
-If the Admin Web dashboard or System screen, `n624-latex admin system status`, or the Admin API system status reports **reverse proxy configuration is outdated**, refresh the rules. For setup-managed ingress, including Akebi LAN HTTPS, re-run `sudo n624-latex server setup --web --ingress` and apply the reviewed settings.
+If the Admin Web dashboard or System screen, `n624-latex admin system status`, or the Admin API system status reports **reverse proxy configuration is outdated**, refresh the rules. For setup-managed ingress, including Akebi LAN HTTPS, re-run `sudo /usr/bin/n624-latex server setup --web --ingress` and apply the reviewed settings.
 
 If you manage Nginx, Caddy, or Apache yourself, merge the matching rules from the upgraded release's `deploy/reverse-proxy/` example and validate and reload your proxy. The new rules send `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, and `/api/v1/sources/downloads/*` directly to `127.0.0.1:3105`. Preserve your hostname, TLS settings, and access controls.
 
@@ -60,7 +72,9 @@ Open the detailed log and check the operation ID and failed stage. Check the cur
 
 ## Roll back to the previous version {#前の版へ戻す}
 
-- **Application-only rollback is available.** In **Administration → Updates**, check the rollback target and choose **Roll back to previous version** if available. Afterward, test sign-in and PDF conversion.
+Rollback to v1.7.4 requires a supported, root-owned `/usr/local/bin/gh` regular executable.
+
+- **Application-only rollback is available.** In **Administration → Updates**, check the rollback target and choose **Roll back to previous** if available. Afterward, test sign-in and PDF conversion.
 - **The database change is incompatible.** Restore the database and storage together from the matching recovery point. Follow [Restore data](/en/docs/backups/#データを復旧する場合).
 
 Returning to v1.7.2 requires recovering the verified pre-upgrade database and complete storage together with the matching v1.7.2 release. The newer database schema prevents application-only rollback. Follow the [v1.7.2 recovery procedure](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172) to preserve the configured Runtime and record the pause in the recovery log.

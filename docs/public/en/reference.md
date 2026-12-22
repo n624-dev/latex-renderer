@@ -4,7 +4,7 @@ category: Operations and development
 title: Operations and developer reference
 description: Look up client storage and recovery behavior, MCP authentication, and migration procedures for older releases.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -86,6 +86,8 @@ since: "v1.0.0"
 
 ## Migration and special recovery procedures {#旧版からの移行と特殊復旧}
 
+When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater first. [Before upgrading](/en/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Migrate an older updater or recover from extraction errors
 >
 > ### Migrate the v1.2.x root updater to the privilege-separated updater {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
@@ -123,7 +125,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

@@ -4,7 +4,7 @@ category: Egen server
 title: Veiviser for serveroppsett
 description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort server fra nettleseren eller terminalen.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 Ved nyinstallasjon, [klargjør serveren](/no/docs/self-hosting/#準備するもの) og åpne veiviseren i en **nettleser**. I en eksisterende installasjon kan du bruke samme veiviser til å endre innlogging og kjøregrenser.
 
-- Kjør `sudo n624-latex server setup --plan` på serveren for å kontrollere nødvendige pakker og ledig plass. Rett opp manglene som vises og gjenta kontrollen.
+- Kjør `sudo /usr/bin/n624-latex server setup --plan` på serveren for å kontrollere nødvendige pakker og ledig plass. Rett opp manglene som vises og gjenta kontrollen.
 - For å endre en eksisterende installasjon med dedikert HTTPS eller HTTPS i lokalnettet (Akebi), legg til `--ingress` i startkommandoen.
 - Hvis Docker på en minimal vert melder at kjernemoduler mangler, følg anvisningene og prøv på nytt. Kreves for eksempel `nf_tables`, må en administrator kjøre `sudo modprobe nf_tables`.
 
@@ -21,7 +21,7 @@ Ved nyinstallasjon, [klargjør serveren](/no/docs/self-hosting/#準備するも�
 Koble til med SSH som utrullingsbruker uten root-rettigheter og kjør følgende. **La terminalen stå åpen til oppsettet er fullført.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. Ved første installasjon, se gjennom forberedelsene og skriv `PREPARE` for å fortsette. Vent til den signerte versjonen er lastet ned, tjenestene er klargjort og det første TeX-miljøet er bygd og kontrollert.
@@ -53,7 +53,7 @@ Aktiverer du både passord og OIDC i en ny installasjon, registrer først eieren
 ## Åpne i terminalen {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Åpne en kategori og velg innstillingene du vil endre. Trykk Enter for å beholde en verdi. Gå tilbake til menyen for å se gjennom endringene. Velg automatisk HTTPS på lokalnettet i kategorien for nettverk og HTTPS.

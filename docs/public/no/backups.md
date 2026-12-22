@@ -4,7 +4,7 @@ category: Egen server
 title: Opprett, kontroller og gjenopprett sikkerhetskopier
 description: Sammenlign regelmessige sikkerhetskopier med gjenopprettingspunkter ved oppdatering, kontroller et arkiv og gjenopprett data.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ Meldingen `restore_test.completed` betyr at kontrollen er fullført. Testen kont
 Hvis `RECOVERY_REVIEW_REQUIRED` vises etter en mislykket oppdatering, kontroller statusen for gjenopprettingspunktet med administratorrettigheter.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Kontroller status i eldre versjoner
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Kjør `acknowledge` først etter at du har undersøkt feilen og bekreftet at data ikke må gjenopprettes, og at beskyttelsen av punktet kan oppheves.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` avslutter gjennomgangen og gjenopptar tjenestene hvis vilkårene er oppfylt. Skal du gjenopprette data, la punktet være beskyttet og fortsett med neste fremgangsmåte.

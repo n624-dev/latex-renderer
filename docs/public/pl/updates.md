@@ -4,7 +4,7 @@ category: Własny serwer
 title: Aktualizacja serwera i powrót do poprzedniej wersji
 description: Jak zastosować wydanie stabilne, sprawdzić wynik i wybrać metodę odzyskiwania po awarii.
 navOrder: 68
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -22,11 +22,23 @@ Zanim zaczniesz, sprawdź trzy rzeczy.
 2. Wybierz porę, gdy trwa niewiele zadań konwersji.
 3. Pozostaw tryb konserwacji w stanie `normal`. Aktualizator zatrzyma i uruchomi odpowiednie usługi oraz wykona konwersję testową.
 
+## Przed aktualizacją (v1.7.4–v1.7.8) {#update-preflight}
+
+1. Zainstaluj [`n624-latex`](/pl/docs/client/#debian-ubuntu-の-apt-パッケージ) z podpisanego repozytorium APT. Sama instalacja pakietu nie zmienia niczego na serwerze. [Przygotowanie serwera](/pl/docs/self-hosting/#準備するもの)
+2. Uruchom `sudo /usr/bin/n624-latex server update-preflight`, a następnie `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Zamiast `VERSION` wpisz numer opublikowanej wersji docelowej.
+3. Poczekaj na aktywację programu Updater i dopiero wtedy zaktualizuj serwer. Tryb **Tylko sprawdzaj i powiadamiaj** pozostanie włączony do czasu ponownego włączenia automatycznej instalacji.
+
+W wersji v1.7.2 lub starszej najpierw zainstaluj v1.7.3 i poczekaj na aktywację programu Updater. W v1.7.3 wybierz ręcznie v1.7.4, zainstaluj ją i ponownie poczekaj na aktywację przed kontrolą wstępną.
+
+Komunikat `Release vX has no latex-renderer-server-X.tar.gz asset` na starej stronie oznacza, że potrzebna jest kontrola wstępna. Po próbie instalacji upewnij się, że wyszukiwanie aktualizacji kończy się pomyślnie.
+
+Jeśli kontrola się zatrzyma, dokończ bieżące zadania lub wymagane odzyskiwanie i powtórz kontrolę. Napraw wskazane narzędzie lub zainstaluj je ponownie z zaufanego pakietu i spróbuj jeszcze raz.
+
 ## Zastosowanie wydania stabilnego {#正式版を適用する}
 
 1. Zaloguj się jako właściciel i otwórz **Administracja → Aktualizacje** (`/admin/updates/`).
 2. Pozostaw puste pole wersji i kliknij **Sprawdź aktualizacje**, aby zobaczyć aktualną oraz dostępną wersję stabilną.
-3. Wybierz **Pobierz, zweryfikuj i zaktualizuj**, wpisz powód zmiany i rozpocznij aktualizację.
+3. Wybierz **Pobierz, zweryfikuj i zaktualizuj**, wpisz powód zmiany i wybierz **Rozpocznij aktualizację**.
 4. Zanotuj **identyfikator operacji** i sprawdź, czy stan wskazuje na pomyślne zakończenie.
    - Jeśli aplikacja jest już aktualna, ale trzeba jeszcze zmienić aktualizator, sprawdź wynik tej samej operacji i szczegóły aktualizatora.
    - Operacja trwa także po zamknięciu przeglądarki. Jeśli podczas restartu pojawi się `502`, poczekaj na ponowne połączenie interfejsu.
@@ -47,6 +59,8 @@ W szczegółowym dzienniku sprawdź identyfikator operacji i etap błędu. Spraw
 - **`RECOVERY_REVIEW_REQUIRED`.** Postępuj zgodnie z instrukcją [sprawdzania punktu odzyskiwania po awarii](/pl/docs/backups/#更新失敗後の復旧点を確認する).
 
 ## Powrót do poprzedniej wersji {#前の版へ戻す}
+
+Powrót do v1.7.4 wymaga, aby `/usr/local/bin/gh` był zwykłym plikiem wykonywalnym w obsługiwanej wersji, należącym do użytkownika root.
 
 - **Jeśli wystarczy wycofać aplikację**, sprawdź wersję docelową w **Administracja → Aktualizacje** i wybierz **Wycofaj do poprzedniej wersji**, jeśli ta opcja jest dostępna. Następnie przetestuj logowanie i konwersję do PDF.
 - **Jeśli zmiana bazy danych jest niezgodna**, odtwórz bazę i magazyn plików z tego samego punktu odzyskiwania. Skorzystaj z instrukcji [odtwarzania danych](/pl/docs/backups/#データを復旧する場合).

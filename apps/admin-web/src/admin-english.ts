@@ -658,7 +658,7 @@ export const english = {
   systemStatus: "System status",
   reverseProxyOutdated: "reverse proxy configuration is outdated",
   reverseProxyUnknown: "reverse proxy routing could not be verified",
-  reverseProxyUpdateGuidance: "For setup-managed ingress, re-run n624-latex server setup --web --ingress. For an operator-owned proxy, merge the routes from deploy/reverse-proxy/ as documented in DEPLOYMENT.md, then validate and reload the proxy.",
+  reverseProxyUpdateGuidance: "For setup-managed ingress, re-run sudo /usr/bin/n624-latex server setup --web --ingress. For an operator-owned proxy, merge the routes from deploy/reverse-proxy/ as documented in DEPLOYMENT.md, then validate and reload the proxy.",
   target: "Target",
   target2: "Target:",
   targetFile: "Target file",
@@ -766,7 +766,7 @@ export const english = {
     "Web rendering | LaTeX Renderer administration",
   weeklyBuild: "Weekly build",
   withAutomaticUpdatesServicesRestartAfter:
-    "With automatic updates, services restart after backup and verification. Release candidates (RCs) are never applied automatically.",
+    "With automatic updates, services restart after backup and verification. Release candidates (RCs) are never applied automatically. When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater first.",
   worker: "Worker",
   workerAction: "Worker: {action}",
   workerActivationWait: "Waiting for startup",

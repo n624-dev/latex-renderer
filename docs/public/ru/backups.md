@@ -4,7 +4,7 @@ category: Самостоятельное размещение
 title: Создание, проверка и восстановление резервных копий
 description: Узнайте, чем периодическая копия отличается от точки восстановления при обновлении, как проверить архив и восстановить данные.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 Если после неудачного обновления появляется `RECOVERY_REVIEW_REQUIRED`, проверьте состояние точки восстановления с административными правами.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Просмотр состояния в старых версиях
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Выполняйте `acknowledge` лишь после расследования, когда подтверждено, что данные восстанавливать не требуется и защиту точки можно снять.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` завершает проверку и при выполнении условий возобновляет работу служб. При восстановлении данных оставьте точку защищённой и перейдите к следующей процедуре.

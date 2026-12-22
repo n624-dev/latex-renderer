@@ -4,7 +4,7 @@ category: Egen server
 title: Oppdater serveren eller rull tilbake til forrige versjon
 description: Installer en stabil versjon, kontroller resultatet og velg en gjenopprettingsmetode ved feil.
 navOrder: 68
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -22,11 +22,23 @@ Kontroller disse tre punktene før du begynner.
 2. Velg et tidspunkt med få aktive konverteringsjobber.
 3. La vedlikeholdsmodus stå på `normal`. Oppdateringsverktøyet stopper og starter de nødvendige tjenestene og kjører en testkonvertering.
 
+## Før oppgradering (v1.7.4–v1.7.8) {#update-preflight}
+
+1. Installer [`n624-latex`](/no/docs/client/#debian-ubuntu-の-apt-パッケージ) fra det signerte APT-arkivet. Selve pakkeinstallasjonen endrer ingenting på serveren. [Klargjør serveren](/no/docs/self-hosting/#準備するもの)
+2. Kjør `sudo /usr/bin/n624-latex server update-preflight` og deretter `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Bytt ut `VERSION` med den publiserte versjonen du vil installere.
+3. Vent til Updater er aktiv før du tar i bruk serverversjonen. **Bare sjekk og varsle** forblir valgt til du slår på automatisk oppdatering igjen.
+
+På v1.7.2 eller eldre må du først installere v1.7.3 og vente til Updater er aktiv. På v1.7.3 velger du v1.7.4 uttrykkelig, installerer den og venter på aktivering igjen før forhåndskontrollen.
+
+Viser den gamle siden `Release vX has no latex-renderer-server-X.tar.gz asset`, må du kjøre forhåndskontrollen. Har du prøvd å installere versjonen, må du først sjekke at søket etter oppdateringer lykkes.
+
+Hvis kontrollen stopper, fullfører du pågående arbeid eller nødvendig gjenoppretting og gjentar kontrollen. Reparer eller installer det oppgitte verktøyet på nytt fra en pålitelig pakke før du prøver igjen.
+
 ## Installer en stabil versjon {#正式版を適用する}
 
 1. Logg inn som eier og åpne **Administrasjon → Oppdateringer** (`/admin/updates/`).
 2. La versjonsfeltet stå tomt og klikk på **Se etter oppdateringer** for å vise gjeldende og tilgjengelig stabil versjon.
-3. Velg **Last ned, bekreft og oppdater**, oppgi årsaken til endringen og start oppdateringen.
+3. Velg **Last ned, bekreft og oppdater**, oppgi årsaken til endringen og velg **Start oppdatering**.
 4. Noter **operasjons-ID-en** og kontroller at statusen viser at operasjonen ble fullført.
    - Er applikasjonen allerede oppdatert, men oppdateringsverktøyet må endres, se resultatet av samme operasjon og detaljene om oppdateringsverktøyet.
    - Operasjonen fortsetter selv om du lukker nettleseren. Hvis `502` vises under omstart, vent til grensesnittet kobler til igjen.
@@ -47,6 +59,8 @@ Kontroller operasjons-ID og fasen der feilen oppstod, i den detaljerte loggen. K
 - **`RECOVERY_REVIEW_REQUIRED`.** Følg [Kontroller gjenopprettingspunktet etter feil](/no/docs/backups/#更新失敗後の復旧点を確認する).
 
 ## Gå tilbake til forrige versjon {#前の版へ戻す}
+
+For å gå tilbake til v1.7.4 må `/usr/local/bin/gh` være en vanlig kjørbar fil i en støttet versjon, eid av root.
 
 - **Hvis det holder å rulle tilbake applikasjonen**, kontroller målversjonen under **Administrasjon → Oppdateringer** og velg **Rull tilbake til forrige** hvis alternativet er tilgjengelig. Test deretter innlogging og konvertering til PDF.
 - **Hvis databaseendringen er inkompatibel**, må du gjenopprette databasen og lagringen fra samme gjenopprettingspunkt. Følg [Gjenopprett data](/no/docs/backups/#データを復旧する場合).

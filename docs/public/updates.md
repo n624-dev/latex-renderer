@@ -4,7 +4,7 @@ category: セルフホスト
 title: サーバーを更新する・前の版に戻す
 description: 正式版の更新方針、適用後の確認、失敗時の確認とロールバックを説明します。
 navOrder: 68
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -21,6 +21,18 @@ since: "v1.3.6"
 1. [暗号化バックアップを手動作成して検証](/docs/backups/#手動で作成する)しておく。
 2. 利用者の変換ジョブが落ち着いている時間帯を選ぶ。
 3. 保守モードを通常（`normal`）のままにする。更新処理が必要なサービスの停止と起動、変換テストを行います。
+
+## 更新前の確認 (v1.7.4–v1.7.8) {#update-preflight}
+
+1. 署名付き APT リポジトリから対象版の [`n624-latex`](/docs/client/#debian-ubuntu-の-apt-パッケージ) をインストールします。パッケージを入れただけでは稼働中のサーバーは変わりません。 [準備するもの](/docs/self-hosting/#準備するもの)
+2. `sudo /usr/bin/n624-latex server update-preflight` を実行し、完了したら `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` を実行します。`VERSION` は更新先の公開バージョンです。
+3. Updater が有効になってからサーバー本体を更新します。自動適用を再び選ぶまでは **確認・通知のみ** のままです。
+
+v1.7.2 以前なら、まず v1.7.3 を適用し、Updater の切り替えを待ちます。v1.7.3 では v1.7.4 を明示して適用し、Updater が切り替わってから上の手順に進みます。
+
+旧画面に `Release vX has no latex-renderer-server-X.tar.gz asset` と出たら事前確認が必要です。適用に失敗した場合は更新の確認を成功させてから進みます。
+
+中断時は進行中の作業や必要な復旧を終え、同じ事前確認を再実行します。ツールの要件が表示されたら、信頼できるパッケージで修復または再インストールしてからやり直します。
 
 ## 正式版を適用する
 
@@ -40,7 +52,7 @@ since: "v1.3.6"
 
 アプリケーションの Updater は導入済みのプロキシ設定を保持します。更新後の Renderer API は、v1.7.2 のプロキシがポート 3100 に送る環境情報、PDF 比較、単発 Source ダウンロードのリクエストを Standalone Gateway に転送します。転送経路ではクライアントアドレスごとに毎分 120 件、バースト 20 件の制限が適用され、超過時は HTTP `429` が返ります。
 
-管理 Web のダッシュボードまたはシステム画面、`n624-latex admin system status`、管理 API のシステム状態に古いリバースプロキシ設定の警告が表示されたら、ルールを更新してください。Akebi LAN HTTPS などセットアップが管理する構成では、`sudo n624-latex server setup --web --ingress` を再実行し、確認した設定を適用してください。
+管理 Web のダッシュボードまたはシステム画面、`n624-latex admin system status`、管理 API のシステム状態に古いリバースプロキシ設定の警告が表示されたら、ルールを更新してください。Akebi LAN HTTPS などセットアップが管理する構成では、`sudo /usr/bin/n624-latex server setup --web --ingress` を再実行し、確認した設定を適用してください。
 
 Nginx、Caddy、Apache を独自に管理している場合は、更新後のリリースの `deploy/reverse-proxy/` にある設定例から該当するルールを反映し、設定を検証してから再読み込みしてください。`/api/v1/environment`、`/api/v1/environment/*`、`/api/v1/pdf-inspections/compare`、`/api/v1/sources/downloads/*` の転送先は `127.0.0.1:3105` です。ホスト名、TLS 設定、アクセス制御は保持してください。
 
@@ -60,6 +72,8 @@ Nginx、Caddy、Apache を独自に管理している場合は、更新後のリ
 - **`RECOVERY_REVIEW_REQUIRED` が表示された場合**：[更新失敗後の復旧点を確認する](/docs/backups/#更新失敗後の復旧点を確認する)の手順へ進んでください。
 
 ## 前の版へ戻す
+
+v1.7.4 に戻すには、`/usr/local/bin/gh` が root 所有で、対応版の実行可能な通常ファイルである必要があります。
 
 - **アプリだけを前の版に戻せる場合**：**管理 → 更新**で復旧先を確認し、利用できる場合は **前回へロールバック** を選びます。完了したらログインと PDF 変換を確認します。
 - **データベース変更を伴い非互換な場合**：アプリ単体のロールバックはできません。対応する復旧点の DB とストレージを揃えて戻す必要があるため、[データを復旧する場合](/docs/backups/#データを復旧する場合)の手順に従ってください。

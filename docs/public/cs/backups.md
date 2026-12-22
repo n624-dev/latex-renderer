@@ -4,7 +4,7 @@ category: Vlastní server
 title: Vytváření, ověřování a obnova záloh
 description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, ověřte archiv a obnovte data.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ Zpráva `restore_test.completed` označuje dokončené ověření. Test kontrolu
 Pokud se po selhání aktualizace zobrazí `RECOVERY_REVIEW_REQUIRED`, zkontrolujte stav bodu obnovení s oprávněním správce.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Kontrola stavu ve starších verzích
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. `acknowledge` spusťte až po prověření situace a potvrzení, že obnova dat není potřeba a ochranu bodu lze zrušit.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` dokončí kontrolu a při splnění podmínek obnoví provoz služeb. Při obnově dat nechte bod chráněný a pokračujte následujícím postupem.

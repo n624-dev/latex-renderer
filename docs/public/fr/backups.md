@@ -4,7 +4,7 @@ category: Auto-hébergement
 title: Créer, vérifier et restaurer des sauvegardes
 description: Distinguez sauvegardes périodiques et points de récupération avant mise à jour, vérifiez une archive et restaurez les données.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ Le message `restore_test.completed` confirme la fin de la vérification. Le test
 Si `RECOVERY_REVIEW_REQUIRED` apparaît après l’échec d’une mise à jour, vérifiez l’état du point de récupération avec les privilèges d’administration.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Consulter l’état avec les anciennes versions
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Exécutez `acknowledge` uniquement après avoir vérifié que la restauration des données est inutile et que vous pouvez lever la protection du point.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` clôt l’examen et redémarre les services si les conditions sont remplies. Pour restaurer les données, gardez le point protégé et suivez la procédure ci-dessous.

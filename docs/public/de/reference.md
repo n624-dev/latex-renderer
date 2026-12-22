@@ -4,7 +4,7 @@ category: Betrieb und Entwicklung
 title: Referenz für Betrieb und Entwicklung
 description: Lesen Sie nach, wie der Client Ergebnisse speichert und wiederherstellt, wie MCP authentifiziert und wie ältere Installationen migriert werden.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,6 +85,8 @@ since: "v1.0.0"
 
 ## Migration und Wiederherstellung älterer Versionen {#旧版からの移行と特殊復旧}
 
+Bei einem Upgrade von v1.7.4 bis einschließlich v1.7.8 führen Sie zuerst die Vorabprüfung durch und aktualisieren den Updater. [Vor dem Upgrade](/de/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Älteren Updater migrieren und Entpackfehler beheben
 >
 > ### Vom root-Updater v1.2.x zum Updater mit getrennten Berechtigungen wechseln {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
@@ -122,7 +124,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

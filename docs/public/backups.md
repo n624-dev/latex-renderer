@@ -4,7 +4,7 @@ category: セルフホスト
 title: バックアップを作成・検証・復旧する
 description: 定期バックアップと更新時の復旧点の違い、確認方法、データ復旧の流れです。
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -62,7 +62,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 アプリ更新の失敗後に `RECOVERY_REVIEW_REQUIRED` が表示された場合は、管理者権限で復旧点の状態を確認します。
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　旧版で状態を確認する
@@ -73,7 +73,7 @@ sudo n624-latex server recovery status
 2. 調査を終え、「データ復元は不要であり、この復旧点の保護を解除してよい」と判断した場合にのみ `acknowledge` を実行します。
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` は復旧レビューを終了し、条件に応じてサービスを再開します。データを戻す場合は、復旧点を保護した状態で次の手順へ進みます。

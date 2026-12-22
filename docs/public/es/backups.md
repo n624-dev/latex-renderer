@@ -4,7 +4,7 @@ category: Alojamiento propio
 title: Crear, verificar y restaurar copias de seguridad
 description: Compara copias periódicas y puntos de recuperación de actualizaciones, verifica un archivo y restaura datos.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -50,7 +50,7 @@ La aparición de `restore_test.completed` indica que se ha completado la verific
 Si aparece `RECOVERY_REVIEW_REQUIRED` después de fallar una actualización, comprueba el estado del punto de recuperación con privilegios administrativos.
 
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Consultar el estado en versiones anteriores
@@ -61,7 +61,7 @@ sudo n624-latex server recovery status
 2. Ejecuta `acknowledge` solo después de investigar y confirmar que no necesitas restaurar los datos y que puedes retirar la protección del punto.
 
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
 `acknowledge` termina la revisión y reanuda los servicios si se cumplen las condiciones. Si vas a restaurar datos, conserva el punto protegido y continúa con el siguiente procedimiento.

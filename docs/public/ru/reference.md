@@ -4,7 +4,7 @@ category: Эксплуатация и разработка
 title: Справочник по эксплуатации и разработке
 description: Подробности о сохранении и восстановлении результатов в клиенте, аутентификации MCP и миграции предыдущих версий.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,6 +85,8 @@ since: "v1.0.0"
 
 ## Миграция и восстановление прежних версий {#旧版からの移行と特殊復旧}
 
+При переходе с версий от v1.7.4 до v1.7.8 сначала выполните предварительную проверку и обновите Updater. [Перед обновлением](/ru/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Миграция старой программы обновления и устранение ошибок распаковки
 >
 > ### Переход с программы обновления v1.2.x под root на разделение привилегий {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
@@ -122,7 +124,7 @@ since: "v1.0.0"
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

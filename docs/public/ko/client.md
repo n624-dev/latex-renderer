@@ -4,7 +4,7 @@ category: 설치
 title: CLI 설치하기
 description: Windows, macOS, Linux에 CLI를 설치하고 터미널에서 첫 PDF를 만듭니다.
 navOrder: 15
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -31,6 +31,8 @@ sudo apt install n624-latex
 ```
 
 3. [첫 PDF 만들기](#最初の-pdf-を作る)로 이동합니다. 서버를 구축하려면 [자체 호스팅 설치 안내](/ko/docs/self-hosting/)를 따르세요.
+
+패키지만 설치하면 서버는 그대로 유지됩니다.
 
 ## Homebrew로 설치 {#homebrew-でインストール}
 
@@ -108,7 +110,7 @@ sudo apt update
 sudo apt install --only-upgrade n624-latex
 ```
 
-저장된 연결 설정과 API 키는 유지됩니다. 자체 호스팅 서버 자체를 업데이트하려면 [관리 화면의 업데이트 기능](/ko/docs/updates/)을 사용하세요.
+저장된 연결 설정과 API 키는 유지됩니다. [업그레이드 전 확인](/ko/docs/updates/#update-preflight)
 
 ### Homebrew 패키지 업데이트 {#homebrew-版の更新}
 
