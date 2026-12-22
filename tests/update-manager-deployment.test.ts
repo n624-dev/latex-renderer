@@ -234,6 +234,7 @@ ${privilegedController}\n${applyController}\n${operationController}
       applyPreparationExitCode,
       waitPrivilegedProcess,
       releaseRoot,
+      requireRollbackVerifier: vi.fn(),
       managerState,
       operationsRoot: "/operations",
       requireWritableState: () => {},

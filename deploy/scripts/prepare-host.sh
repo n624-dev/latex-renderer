@@ -56,7 +56,7 @@ case "$application_rollback" in
       echo "Application rollback requires the active Updater tools and a locked root helper" >&2
       exit 78
     fi
-    # Publish the verified active slot's tools before using its installer.
+    # Keep the verified host policy when restoring the application.
     /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py rollback-updater
     installer=/usr/local/libexec/install-github-cli.py
     /usr/bin/python3 -I -B -S "$installer" 8<&- 9<&-
@@ -236,7 +236,6 @@ if ! command -v sudo >/dev/null 2>&1; then
 fi
 install -d -o root -g root -m 0755 /usr/local/libexec /etc/sudoers.d
 if [ "$application_rollback" != 1 ]; then
-  install -o root -g root -m 0755 "$source_root/deploy/scripts/update-manager-helper-launcher.sh" /usr/local/libexec/latex-renderer-update-helper
   install -o root -g root -m 0440 "$source_root/deploy/sudoers.d/latex-renderer-update" /etc/sudoers.d/latex-renderer-update
 fi
 visudo -cf /etc/sudoers.d/latex-renderer-update >/dev/null

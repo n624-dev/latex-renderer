@@ -8,6 +8,7 @@ export const HOST_MUTATION_DIRECTORY = "/run/latex-renderer-mutation";
 export const HOST_SOCKET_DIRECTORY = "/run/latex-renderer";
 const directoryMode = 0o750;
 const lockMode = 0o440;
+const protectedHandles = new WeakMap();
 const metadata = { bigint: true };
 const fileFlags = constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const READY = "latex-renderer-mutation-lock-ready\n";
@@ -71,6 +72,7 @@ export async function openHostMutationLockForPath(directory, rootUid) {
       !sameInode(info, currentEntry)
     )
       throw new Error("Mutation lock identity changed");
+    protectedHandles.set(handle, { directory, rootUid });
     return handle;
   } catch (error) {
     await handle.close();
@@ -90,9 +92,28 @@ export function applicationRuntimeGroup() {
   return gid;
 }
 
+// Publish the predecessor 0440 mask and the service ACL in one operation.
+export function restrictMutationAccess(handle, updaterUid) {
+  if (updaterUid === undefined) {
+    try {
+      updaterUid = Number(execFileSync("/usr/bin/id", ["-u", "latex-renderer-update"],
+        { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }));
+    } catch (error) {
+      if (error.status !== 1) throw error;
+      updaterUid = 0; // Account creation follows initial root provisioning.
+    }
+  }
+  if (!Number.isSafeInteger(updaterUid) || updaterUid < 0)
+    throw new Error("Expected a prepared Updater account");
+  const reader = updaterUid ? "u:" + updaterUid + ":r--," : "";
+  execFileSync("/usr/bin/setfacl",
+    ["--set", "u::r--," + reader + "g::---,m::r--,o::---", "/proc/self/fd/3"],
+    { stdio: ["ignore", "ignore", "pipe", handle.fd], timeout: 5000 });
+}
+
 export async function prepareRuntimeMutationLockForPath(
   directory,
-  { rootUid, gid },
+  { rootUid, gid, updaterUid },
 ) {
   if (![rootUid, gid].every((id) => Number.isSafeInteger(id) && id >= 0))
     throw new Error("Invalid mutation lock ownership");
@@ -108,11 +129,12 @@ export async function prepareRuntimeMutationLockForPath(
     directory,
     constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
   );
+  const provisioning = await acquireMutationLockOnHandle(parent);
   try {
     const info = await parent.stat(metadata);
-    if (created) {
+    if (created || (info.uid === BigInt(rootUid) &&
+        (info.mode & 0o7777n) === 0o700n && [0n, BigInt(gid), BigInt(process.getgid())].includes(info.gid))) {
       await parent.chown(rootUid, gid);
-      await parent.chmod(directoryMode);
     } else if (!trustedDirectory(info, rootUid) || info.gid !== BigInt(gid)) {
       throw new Error("Invalid mutation lock directory owner or mode");
     }
@@ -122,19 +144,40 @@ export async function prepareRuntimeMutationLockForPath(
       path,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | fileFlags,
       0o600,
-    ).catch((error) => {
+    ).catch(async (error) => {
       if (error.code !== "EEXIST") throw error;
-      return null;
+      const entry = await lstat(path, metadata);
+      if (!entry.isFile() || entry.uid !== BigInt(rootUid) || entry.nlink !== 1n || entry.size !== 0n ||
+          (entry.mode & 0o7777n) !== 0o600n ||
+          ![0n, BigInt(gid), BigInt(process.getgid())].includes(entry.gid)) return null;
+      const existing = await open(path, constants.O_RDONLY | fileFlags);
+      if (!sameInode(entry, await existing.stat(metadata))) {
+        await existing.close();
+        throw new Error("Mutation lock identity changed");
+      }
+      return existing;
     });
     if (file)
       try {
         await file.chown(rootUid, gid);
-        await file.chmod(lockMode);
+        restrictMutationAccess(file, updaterUid);
       } finally {
         await file.close();
       }
+    else {
+      const existing = await open(path, constants.O_RDONLY | fileFlags);
+      try {
+        const entry = await existing.stat(metadata);
+        if (!trustedLock(entry, await parent.stat(metadata)) || !sameInode(entry, await lstat(path, metadata)))
+          throw new Error("Invalid mutation lock file");
+        restrictMutationAccess(existing, updaterUid);
+      } finally {
+        await existing.close();
+      }
+    }
+    await parent.chmod(directoryMode);
   } finally {
-    await parent.close();
+    await provisioning.release();
   }
   const verified = await openHostMutationLockForPath(directory, rootUid);
   await verified.close();
@@ -216,6 +259,11 @@ export function acquireMutationLockForPath(lockPath) {
 // without unlocking so an inherited reference can outlive this process.
 export async function acquireMutationLockOnHandle(handle, { shared } = {}) {
   try {
+    const inherited = !shared && globalThis[Symbol.for("latex-renderer.admission")]?.(handle.fd);
+    if (inherited) {
+      await handle.close();
+      return { fd: inherited, async release() {} };
+    }
     await new Promise((resolve, reject) => {
       const child = spawn(
         "/usr/bin/flock",
@@ -240,6 +288,16 @@ export async function acquireMutationLockOnHandle(handle, { shared } = {}) {
         reject(error);
       });
     });
+    const selected = protectedHandles.get(handle);
+    if (selected) {
+      const current = await openHostMutationLockForPath(selected.directory, selected.rootUid);
+      try {
+        if (!sameInode(await current.stat(metadata), await handle.stat(metadata)))
+          throw new Error("Mutation lock identity changed during acquisition");
+      } finally {
+        await current.close();
+      }
+    }
     let closed = false;
     return {
       fd: handle.fd,

@@ -2,6 +2,7 @@
 import errno
 import fcntl
 import hashlib
+import grp
 import importlib.util
 import io
 import json
@@ -16,6 +17,8 @@ import struct
 import subprocess
 import sys
 import tarfile
+import threading
+import time
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -92,6 +95,7 @@ class RuntimeFixture(FilesystemTest):
         self.enterContext(patch.object(runtime, "drop_controller_credentials"))
         self.enterContext(patch.object(self.host, "fchdir"))
         self.enterContext(patch.object(self.host, "set_inheritable"))
+        self.enterContext(patch.object(self.host, "get_inheritable", return_value=True))
         return self.enterContext(patch.object(self.host, "execve"))
 
     def install_transient_guard(self):
@@ -114,6 +118,7 @@ guard.cli(sys.argv[1:])
         self.assertEqual({call.args[0] for call in self.host.set_inheritable.call_args_list[-len(passed):] if call.args[1]},
                          set(passed))
         env = dict(env, TMPDIR=str(self.root))
+        passed += tuple(int(fd) for fd in env.get("LATEX_RENDERER_ADMISSION_FDS", "").split(",") if fd)
         node = getattr(self, "selected", os.environ["FIXTURE_NODE"])
         flags = ["--import=" + before.as_uri()] if before else []
         return subprocess.run([node, *flags, *argv[1:]], env=env, pass_fds=passed,
@@ -127,6 +132,9 @@ guard.cli(sys.argv[1:])
         self.write(release / ".latex-renderer-release.json", '{"version":"1.7.8"}')
 
     def updater(self):
+        self.enterContext(patch.object(runtime, "MUTATION_PATH", str(self.write("mutation.lock", mode=0o440))))
+        self.enterContext(patch.object(runtime.grp, "getgrnam", return_value=grp.struct_group(("latex-renderer", "", 0, []))))
+        self.write("update-staging/update-helper.lock", mode=0o600)
         active = self.write("host-runtime/node-26.13.0-corepack-0.34.6/bin/node", mode=0o755)
         (self.root / "host-runtime/active").symlink_to(active.parent.parent.name)
         bootstrap = self.root / "updater/bootstrap-v1"
@@ -851,6 +859,86 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
 
 
 class SlotProcess(RuntimeFixture):
+    def test_activation_backs_off_between_busy_attempts(self):
+        attempts = [subprocess.CompletedProcess([], code) for code in [os.EX_TEMPFAIL] * 6 + [0]]
+        with (patch.object(runtime.subprocess, "run", side_effect=attempts),
+              patch.object(runtime.time, "sleep") as sleep):
+            runtime.activation()
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [3, 6, 12, 24, 30, 30])
+
+    def test_chunked_activation_preparation(self):
+        request = b'{"verb":"prepare-host-mutation"}\n'
+        saved = os.dup(0)
+        try:
+            with subprocess.Popen([sys.executable, "-I", "-B", "-S", "-c",
+                    "import os,time; time.sleep(.05); os.write(1, %r); time.sleep(.05); os.write(1, %r)"
+                    % (request[:8], request[8:])], stdout=subprocess.PIPE) as writer, \
+                    patch.object(runtime, "updater_state", return_value={"pending": True}), \
+                    patch.object(runtime, "bootstrap_owns_mutation", return_value=True):
+                os.dup2(writer.stdout.fileno(), 0)
+                self.assertTrue(runtime.activation_preparation(42))
+                self.assertEqual(os.read(0, 1024), request)
+        finally:
+            os.dup2(saved, 0)
+            os.close(saved)
+
+    def test_installed_admission_precedes_every_generation(self):
+        self.updater()
+        helper = self.root / "update-staging/update-helper.lock"
+        mutation = Path(runtime.MUTATION_PATH)
+        commands = [["updater-helper"], ["recovery-point", "status"], ["recovery-point", "create"],
+                    ["recovery-point", "acknowledge", "rp-1234567890123-abcdefabcdef"], ["recovery-point", "gc"]]
+        for args in commands + [["updater-activation-step"], ["updater-activate"], ["updater-resume"]]:
+            for path in ((mutation, helper) if args in commands else (mutation,)):
+                with self.subTest(command=args, held=path), path.open() as held, patch.object(runtime, "GenerationPins") as pins:
+                    fcntl.flock(held, fcntl.LOCK_EX)
+                    if args[-1] == "gc":
+                        runtime.main(args)
+                    else:
+                        with self.assertRaises(runtime.GenerationBusy):
+                            runtime.main(args)
+                    pins.assert_not_called()
+            def contend(*_):
+                for path in ((mutation, helper) if args in commands else (mutation,)):
+                    with path.open() as attempt, self.assertRaises(BlockingIOError):
+                        fcntl.flock(attempt, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                raise runtime.GenerationBusy("generation")
+
+            with patch.object(runtime, "launch_updater", side_effect=contend), self.assertRaisesRegex(runtime.GenerationBusy, "generation"):
+                runtime.main(args)
+            for path in (mutation, helper):
+                with path.open() as attempt:
+                    fcntl.flock(attempt, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_backup_and_refresh_use_checked_tools_and_service_credentials(self):
+        launch = self.capture_launch()
+        _, release, _ = self.boot_fixture()
+        tools = str(self.root / "legacy-tools" / ("a" * 64))
+        self.write(Path(tools) / "node", mode=0o755)
+        for script, uid, groups in (("backup", 1236, [1236]), ("run-update-refresh", 1234, [])):
+            self.write(release / "deploy/scripts" / (script + ".mjs"))
+            with (patch.dict(os.environ, LATEX_RENDERER_TOOL_GENERATION=tools, UPDATE_REFRESH_POLL_MS="1500"),
+                  patch.object(runtime.pwd, "getpwnam") as user, patch.object(runtime.grp, "getgrnam") as group,
+                  patch.object(self.host, "setuid") as setuid, patch.object(self.host, "setgid") as setgid,
+                  patch.object(self.host, "setgroups") as setgroups, runtime.GenerationPins() as pins):
+                user.return_value.pw_uid = uid
+                group.side_effect = lambda name: grp.struct_group((name, "", 1236 if name.endswith("-backup") else 1234, []))
+                with self.assertRaisesRegex(ValueError, "checked service"):
+                    runtime.launch_account_command(pins, script)
+                pins.pin(tools)
+                runtime.launch_account_command(pins, script)
+                setgroups.assert_called_once_with(groups)
+                setgid.assert_called_once_with(1234)
+                setuid.assert_called_once_with(uid)
+                user.assert_called_once_with("latex-renderer-backup" if groups else "latex-renderer")
+                _, args, env = launch.call_args.args
+                self.assertEqual(args[0], tools + "/node")
+                self.assertEqual("--create-only" in args, bool(groups))
+                if not groups:
+                    self.assertEqual(env["UPDATE_REFRESH_POLL_MS"], "1500")
+                self.assertIn(str(release), pins.locks)
+                self.assertGreaterEqual(len(env["LATEX_RENDERER_GENERATION_FDS"].split(",")), 2)
+
     def test_dispatch_systemctl_and_mount_contracts(self):
         result = subprocess.run([os.environ["FIXTURE_NODE"], "--input-type=module", "-e", """
 import cp from 'node:child_process';
@@ -890,6 +978,7 @@ if (process.argv[1] === 'install') {
         self.enterContext(patch.object(runtime.GenerationPins, "consume"))
         self.enterContext(patch.object(self.host, "fchdir"))
         self.enterContext(patch.object(self.host, "set_inheritable"))
+        self.enterContext(patch.object(self.host, "get_inheritable", return_value=True))
         launch = self.enterContext(patch.object(self.host, "execve"))
         def retain(pins):
             self.assertEqual(len(pins.locks), 2)
@@ -1649,6 +1738,10 @@ console.log(value);
 
         launch.side_effect = check_snapshot
         runtime.main(["backup", "verify-latest"])
+        script = release / "deploy/scripts/backup-control.mjs"
+        script.write_text(script.read_text().replace("'/proc/self/exe', [import.meta.dirname + '/restore-test.mjs'",
+                                                   "'/usr/local/bin/node', ['deploy/scripts/restore-test.mjs'"))
+        runtime.main(["backup", "verify-latest"])
 
     def test_generation_lock_checks_selection_and_directory(self):
         base = self.root / "releases/first"
@@ -1681,6 +1774,9 @@ def exec_slot(root, mode, socket_fd):
     runtime.LIBEXEC = root + "/libexec"
     runtime.LOCAL_BIN = root + "/local"
     runtime.os = HostFixture(root)
+    if mode == "helper":
+        runtime.MUTATION_PATH = root + "/mutation.lock"
+        runtime.grp.getgrnam = lambda _: grp.struct_group(("latex-renderer", "", 0, []))
     if mode != "helper":
         if os.geteuid() == 0:
             user = runtime.pwd.getpwnam("nobody")
@@ -1703,6 +1799,39 @@ def exec_slot(root, mode, socket_fd):
 
 
 class PublishedRecovery(RuntimeFixture):
+    def test_tagged_manager_restore_compatibility(self):
+        _, release, _ = self.boot_fixture()
+        tools = str(self.selected.parent)
+        for version in ("1.7.2", "1.7.4"):
+            self.legacy_release(release, version)
+            with (patch.dict(os.environ, LATEX_RENDERER_TOOL_GENERATION=tools, RENDERER_RUNTIME_MODE="classic"),
+                  patch.object(runtime, "exec_shell") as shell, runtime.GenerationPins() as pins):
+                runtime.legacy_unit(pins, "restore-managed-runtime")
+                if version == "1.7.2":
+                    shell.assert_not_called()
+                else:
+                    self.assertEqual(shell.call_args.args[3][-2:], ["--cold", "--defer-rebuild"])
+
+    def test_tagged_image_settings_and_output_entry(self):
+        _, release, _ = self.boot_fixture()
+        self.legacy_release(release, "1.7.4")
+        tools = str(self.selected.parent)
+        settings = {}
+        for script in ("restore-managed-runtime", "wait-rootless-docker", "wait-image-manager-http"):
+            for name in re.findall(r"\$\{([A-Z_]+):-", predecessor(script + ".sh")):
+                if name != "IMAGE_MANAGER_REPO_ROOT":
+                    settings[name] = "configured"
+        self.assertIn("RENDERER_ENV_FILE", settings)
+        with (patch.dict(os.environ, settings, LATEX_RENDERER_TOOL_GENERATION=tools, NODE_OPTIONS="ignored"),
+              patch.object(runtime, "_run_node") as launch, runtime.GenerationPins() as pins):
+            runtime.legacy_unit(pins, "start-image-manager")
+            env = launch.call_args.kwargs["settings"]
+            self.assertEqual({key: env[key] for key in settings}, settings)
+            self.assertNotIn("NODE_OPTIONS", env)
+            runtime.legacy_unit(pins, "prepare-renderer-output")
+            self.assertEqual(launch.call_args.args, (tools + "/node", "deploy/scripts/prepare-renderer-output.mjs"))
+            self.assertIn(str(release), pins.locks)
+
     def test_tagged_candidate_probes(self):
         launch = self.capture_launch()
         _, release, _ = self.boot_fixture("node-24.0.0-corepack-0.34.6")
@@ -4409,6 +4538,666 @@ def exec_node(root, activation, peer, extra):
     tree = runtime.check_code_tree(root + "/releases/first")
     runtime._run_node(node, root + "/current/tool.mjs", ("fixture",),
                       cwd=root + "/current", links=runtime.release_links(root), preserve_fds=(99,), trees=(tree,))
+
+
+class Preflight(RuntimeFixture):
+    def setUp(self):
+        super().setUp()
+        pf = self.pf = load("prepare-legacy-upgrade")
+        self.policy = self.root / "updater/host-mutation-v1"
+        self.policy.mkdir(parents=True)
+        self.units = self.root / "units"
+        self.units.mkdir()
+        (self.root / "updater/bootstrap-v1").mkdir()
+        self.enterContext(patch.multiple(pf, POLICY=self.policy, RECORD=self.policy / "preflight.json",
+                                         APP=self.root, SYSTEM=self.units, LIB=self.root / "libexec",
+                                         BACKUP_ENV=self.root / "backup.env"))
+        self.write("releases/legacy/.latex-renderer-release.json", '{"version":"1.7.4"}')
+        (self.root / "current").symlink_to("releases/legacy")
+        self.enterContext(patch.object(runtime, "check_recovery_release"))
+        self.enterContext(patch.object(runtime, "mutation_permissions"))
+        self.enterContext(patch.object(runtime, "GH", str(self.write("local/gh", "verified", 0o755))))
+        self.write("fixture/mutation-lock.mjs", (SCRIPTS / "mutation-lock.mjs").read_text())
+        module = self.write("fixture/host-mutation-boot.mjs", (SCRIPTS / "host-mutation-boot.mjs").read_text()
+                            .replace('directory !== "/"', f'directory !== "{self.root}"'))
+        self.timer, self.inactive = pf.TRIGGERS[:2]
+        self.reset()
+        test = self
+
+        class Host(pf.Preflight):
+            def __init__(self):
+                self.rt = runtime
+                self.record = None
+                self.package = {"version": "1.8.0-rc.2", "units": {"test.service.d/policy.conf": "@TOOLS@"}}
+
+            def selection(self):
+                if test.problem == "activation":
+                    raise pf.Busy("activation")
+                return {"current": "verified", "pending": None}
+
+            def idle(self):
+                pass
+
+            def admission(self, stack):
+                self.record = self.load()
+                if not self.record or self.record["phase"] == "complete":
+                    self.pending = self.snapshot()
+                return {"cgroup": "idle"}
+
+            def units(self, names=pf.UNITS):
+                return {name: dict(test.live[name]) for name in names}
+
+            def query(self, slot, pid, ready=False, *, notify=False):
+                if notify:
+                    return self.state("notify")
+                if test.problem == "pending":
+                    raise pf.Busy("controller")
+                if ready:
+                    test.hit("readiness")
+                    test.assertEqual(test.mode, "notify")
+                    if test.problem == "timeout":
+                        raise TimeoutError()
+                return self.state()
+
+            def state(self, action="read"):
+                if action == "notify":
+                    test.mode = "notify"
+                    test.hit("state")
+                return {"mode": test.mode, "channel": "stable"}
+
+            def tools(self):
+                return str(test.root / "local")
+
+            def run(self, *args, **options):
+                if "--input-type=module" in args:
+                    program = args[-1].replace(str(pf.SOURCE / module.name), str(module)).replace(
+                        "const [root, uid] = [policyRoot, 0];", f"const [root, uid] = ['{pf.POLICY}', {os.getuid()}];")
+                    subprocess.run([os.environ["FIXTURE_NODE"], *args[1:-1], program], check=True, text=True, **options)
+                    if json.loads(options["input"])["action"] == "publish":
+                        test.hit("publish")
+
+            def read(self, path):
+                if path.parent == pf.SOURCE:
+                    return (SCRIPTS / path.name).read_bytes()
+                return super().read(path)
+
+            def ctl(self, action, *names, **options):
+                if action in ("start", "stop"):
+                    for name in names:
+                        if action == "start":
+                            test.assertFalse((test.units / (name + ".d/90-update-preflight.conf")).exists())
+                        test.live[name]["active"] = action == "start"
+                        test.hit("partial-stop" if action == "stop" else "start-" + name)
+
+        self.host_class = Host
+        self.atomic = pf.atomic
+        self.enterContext(patch.object(pf, "atomic", self.publish))
+
+    def reset(self):
+        pf = self.pf
+        self.live = {name: {"active": name in (pf.MANAGER, self.timer), "loaded": True,
+                            "enabled": "enabled" if name == self.inactive else "disabled", "pid": 42}
+                     for name in pf.UNITS}
+        self.live[pf.IMAGE]["edges"] = list(pf.DEPENDENTS[:2]) + [pf.PREFIX + "worker.service"]
+        self.live[pf.DEPENDENTS[0]]["edges"] = [pf.PREFIX + "standalone-gateway.service"]
+        self.live[pf.PREFIX + "worker.service"]["edges"] = list(pf.SOCKETS)
+        self.live[pf.PREFIX + "remote-mcp.socket"]["edges"] = [pf.PREFIX + "public-mcp-agent.service"]
+        self.mode = "automatic"
+        self.crash = self.problem = None
+        pf.RECORD.unlink(missing_ok=True)
+        for name in ("host-policy-pending.json", "host-policy-verified.json"):
+            (pf.POLICY.parent / name).unlink(missing_ok=True)
+
+    def hit(self, point):
+        if self.crash == point:
+            self.crash = None
+            raise SystemExit("interrupted")
+
+    def publish(self, path, data, mode):
+        self.atomic(path, data, mode)
+        if path == self.pf.RECORD:
+            self.hit(json.loads(data)["phase"])
+        if path.name == "90-update-preflight.conf":
+            self.hit("fence")
+        if path.name == "policy.conf":
+            self.hit("publish")
+
+    def test_crash_retry_restores_snapshot_at_every_boundary(self):
+        pf = self.pf
+        for point in (*pf.PHASES, "fence", "partial-stop", "publish", "state", "readiness",
+                      "start-" + pf.MANAGER, "start-" + self.timer):
+            with self.subTest(point=point):
+                self.reset()
+                self.crash = point
+                expected = self.host_class().units()
+                override = self.units / "test.service.d/policy.conf"
+                override.unlink(missing_ok=True)
+                with self.assertRaises(SystemExit):
+                    self.host_class().execute()
+                if point in ("publish", "installed"):
+                    override.write_text("incomplete")
+                with patch.object(self.host_class, "host_tools_current", return_value=True):
+                    self.host_class().execute()
+                record = json.loads(pf.RECORD.read_text())
+                self.assertEqual(record["phase"], "complete")
+                self.assertEqual(record["policy"]["mode"], "automatic")
+                self.assertEqual(record["units"], expected)
+                self.assertEqual(self.live, expected)
+                self.assertEqual(self.mode, "notify")
+                self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
+                self.assertEqual(override.read_text(), str(self.root / "local"))
+
+    def test_busy_hosts_preserve_live_configuration(self):
+        for problem in ("pending", "activation", "refresh"):
+            self.reset()
+            self.problem = problem
+            if problem == "refresh":
+                self.live[self.pf.WORK[0]]["active"] = True
+            expected = self.host_class().units()
+            with self.assertRaises(self.pf.Busy):
+                self.host_class().execute()
+            self.assertFalse(self.pf.RECORD.exists())
+            self.assertEqual(self.live, expected)
+            self.assertFalse(list(self.units.iterdir()))
+            self.assertEqual(self.mode, "automatic")
+        path = self.write("lock")
+        with path.open() as held, runtime.ExitStack() as stack:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            with self.assertRaises(self.pf.Busy):
+                self.host_class().lock(stack, path)
+
+    def test_new_package_republishes_completed_guard(self):
+        pf = self.pf
+        self.host_class().execute()
+        host = self.host_class()
+        host.package["version"] = "1.8.0"
+        guard = pf.LIB / "privileged-runtime.py"
+        updated = guard.read_bytes() + b"\n# updated guard\n"
+        read = host.read
+        with patch.object(host, "host_tools_current", return_value=True), \
+                patch.object(host, "read", side_effect=lambda path: updated if path == pf.SOURCE / guard.name else read(path)):
+            host.execute()
+        self.assertEqual(guard.read_bytes(), updated)
+        self.assertEqual(json.loads(pf.RECORD.read_text())["package"], "1.8.0")
+
+    def test_output_is_fenced_and_drained_before_publication(self):
+        pf = self.pf
+        self.live[pf.OUTPUT]["active"] = True
+        host = self.host_class()
+        publish = host.publish
+
+        def checked_publish():
+            self.assertTrue((self.units / (pf.OUTPUT + ".d/90-update-preflight.conf")).exists())
+            self.assertFalse(self.live[pf.OUTPUT]["active"])
+            publish()
+
+        with patch.object(host, "publish", checked_publish):
+            host.execute()
+        self.assertTrue(self.live[pf.OUTPUT]["active"])
+
+    def test_retry_reuses_verified_publication(self):
+        self.crash = "installed"
+        Path(runtime.GH).chmod(0o755)
+        with self.assertRaises(SystemExit):
+            self.host_class().execute()
+        with patch.object(self.host_class, "host_tools_current", return_value=True), \
+                patch.object(self.host_class, "publish", side_effect=AssertionError("Already installed")):
+            self.host_class().execute()
+        self.assertEqual(json.loads(self.pf.RECORD.read_text())["phase"], "complete")
+
+    def test_activation_change_during_readiness_pauses_before_timer_restore(self):
+        pf = self.pf
+        expected = self.host_class().units()
+        host = self.host_class()
+        query = host.query
+
+        def changed(slot, pid, ready=False, **options):
+            if ready:
+                self.problem = "activation"
+            return query(slot, pid, ready, **options)
+
+        host.query = changed
+        with self.assertRaises(pf.Busy):
+            host.execute()
+        self.assertFalse(any(unit["active"] for unit in self.live.values()))
+        self.assertEqual(len(list(self.units.glob("*/90-update-preflight.conf"))), len(pf.FENCED))
+        self.problem = None
+        self.host_class().execute()
+        self.assertEqual(self.live, expected)
+
+    def test_sync_failure_replays_original_snapshot_including_complete(self):
+        pf = self.pf
+        original = pf.reconcile
+        for phase in (*pf.PHASES, "fence", "remove"):
+            with self.subTest(phase=phase):
+                self.reset()
+                for name in (pf.IMAGE, *pf.DEPENDENTS, *pf.SOCKETS):
+                    self.live[name]["active"] = True
+                expected = self.host_class().units()
+                failed = False
+
+                def interrupt(path, checksum=None, mode=None):
+                    nonlocal failed
+                    boundary = None
+                    if path == pf.RECORD:
+                        boundary = json.loads(path.read_text())["phase"]
+                    elif path.name == "90-update-preflight.conf":
+                        boundary = "fence" if checksum else "remove"
+                    if not failed and boundary == phase:
+                        self.assertEqual(self.mode, "notify")
+                        failed = True
+                        raise OSError(errno.EIO, "sync")
+                    original(path, checksum, mode)
+
+                with patch.object(pf, "reconcile", interrupt), self.assertRaises(OSError):
+                    self.host_class().execute()
+                self.assertTrue(failed)
+                if phase == "complete":
+                    self.assertEqual(json.loads(pf.RECORD.read_text())["phase"], "complete")
+                    self.assertFalse(any(unit["active"] for unit in self.live.values()))
+                with patch.object(self.host_class, "host_tools_current", return_value=True):
+                    self.host_class().execute()
+                self.assertEqual(self.live, expected)
+                self.assertEqual(json.loads(pf.RECORD.read_text())["units"], expected)
+                self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
+                self.assertFalse((pf.POLICY / "completing").exists())
+
+    def test_each_fence_entry_reconciles_after_interrupted_parent_sync(self):
+        pf = self.pf
+        host = self.host_class()
+        host.record = {"units": host.units()}
+        reconcile = pf.reconcile
+        for install in (True, False):
+            pending = {self.units / (name + ".d/90-update-preflight.conf") for name in pf.FENCED}
+            def interrupt(path, checksum=None, mode=None):
+                if path in pending:
+                    self.assertEqual(path.exists(), install)
+                    pending.remove(path)
+                    raise OSError(errno.EIO, "sync")
+                reconcile(path, checksum, mode)
+
+            with patch.object(pf, "reconcile", interrupt):
+                for _ in pf.FENCED:
+                    with self.assertRaises(OSError):
+                        host.fence(pf.FENCED, install)
+                self.assertFalse(pending)
+            with patch.object(pf, "reconcile", wraps=reconcile) as replay:
+                host.fence(pf.FENCED, install)
+                self.assertEqual(replay.call_count, len(pf.FENCED))
+
+    def test_policy_publication_waits_for_the_installer_provisioning_lock(self):
+        pf = self.pf
+        host = self.host_class()
+        host.execute()
+        manifest = json.loads((pf.POLICY.parent / "host-policy-verified.json").read_text())
+        files = {Path(name): b"new policy" for name in manifest}
+        pending = pf.POLICY.parent / "host-policy-pending.json"
+        lock = pf.POLICY / "provision.lock"
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            worker = threading.Thread(target=host.policy_batch, args=("publish", files))
+            worker.start()
+            time.sleep(1.5)
+            # The installer still owns the provisioning lock: no preflight
+            # journal entry or publication may appear meanwhile.
+            self.assertFalse(pending.exists())
+            self.assertTrue(worker.is_alive())
+        finally:
+            os.close(fd)
+        worker.join(30)
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(pending.exists())
+        self.assertTrue(all(path.read_bytes() == b"new policy" for path in files))
+        host.policy_batch("restore")
+
+    def test_journal_restores_the_previous_sealed_verifier(self):
+        pf = self.pf
+        host = self.host_class()
+        gh = Path(runtime.GH)
+        original = gh.read_bytes()
+        self.assertEqual(host.restorable_verifier(), (str(gh),))
+        host.policy_batch("begin", capture=host.restorable_verifier())
+        gh.write_bytes(b"replacement")
+        host.policy_batch("restore")
+        self.assertEqual(gh.read_bytes(), original)
+        # An unchecked link is not restored; the verified replacement stays.
+        link = gh.with_name("gh-link-target")
+        link.write_bytes(b"unchecked")
+        gh.unlink()
+        gh.symlink_to(link)
+        self.assertEqual(host.restorable_verifier(), ())
+        self.assertFalse((pf.POLICY.parent / "host-policy-pending.json").exists())
+
+    def test_crash_before_policy_directory_sync_replays_or_restores_every_entry(self):
+        pf = self.pf
+        host = self.host_class()
+        host.execute()
+        manifest = json.loads((pf.POLICY.parent / "host-policy-verified.json").read_text())
+        files = {Path(name): b"new policy" for name in manifest}
+        original = {path: path.read_bytes() for path in files}
+        module = self.root / "fixture/host-mutation-boot.mjs"
+        module.write_text(module.read_text().replace(
+            "await rename(temporary, path);",
+            "await rename(temporary, path); if (path === process.env.FAIL_PATH) process.exit(86);"))
+        for path in [*files, pf.POLICY.parent / "host-policy-pending.json", pf.POLICY.parent / "host-policy-verified.json"]:
+            with self.subTest(path=path):
+                with patch.dict(os.environ, FAIL_PATH=str(path)), self.assertRaises(subprocess.CalledProcessError) as caught:
+                    host.policy_batch("publish", files)
+                    host.policy_batch("commit")
+                self.assertEqual(caught.exception.returncode, 86)
+                # A second process must sync matching entries too. Restore
+                # must use the prior image even if the new manifest is visible.
+                host.policy_batch("publish", files)
+                self.assertTrue(all(path.read_bytes() == data for path, data in files.items()))
+                host.policy_batch("restore")
+                self.assertTrue(all(path.read_bytes() == data for path, data in original.items()))
+                self.assertEqual(json.loads((pf.POLICY.parent / "host-policy-verified.json").read_text()), manifest)
+
+    def test_changed_activation_between_listener_and_service(self):
+        pf = self.pf
+        self.live[pf.LISTENER]["active"] = True
+        host = self.host_class()
+        ctl = host.ctl
+        started = []
+
+        def change(action, *names, **options):
+            ctl(action, *names, **options)
+            if action == "start":
+                started.extend(names)
+                self.problem = "activation"
+
+        host.ctl = change
+        with self.assertRaises(pf.Busy):
+            host.execute()
+        self.assertEqual(started, [pf.LISTENER])
+        self.assertFalse(any(unit["active"] for unit in self.live.values()))
+
+    def test_socket_query_and_timer_catch_up_preserve_services(self):
+        pf = self.pf
+        for trigger, services in (
+            (pf.LISTENER, (pf.MANAGER,)),
+            (pf.PREFIX + "image-refresh.timer", (pf.PREFIX + "image-refresh.service", pf.IMAGE)),
+            (self.timer, (pf.WORK[0], pf.IMAGE, pf.MANAGER)),
+            (pf.PREFIX + "image-operation-watchdog.timer", (pf.PREFIX + "image-operation-watchdog.service", pf.IMAGE)),
+        ):
+            with self.subTest(trigger=trigger):
+                self.reset()
+                self.live[self.timer]["active"] = self.live[pf.MANAGER]["active"] = False
+                self.live[trigger]["active"] = True
+                self.live[pf.SOCKETS[1]]["active"] = True
+                self.live[pf.PREFIX + "worker.service"]["active"] = True
+                host = self.host_class()
+                ctl = host.ctl
+                woke = False
+
+                def wake(action, *names, **options):
+                    nonlocal woke
+                    if woke:
+                        self.assertNotEqual(action, "stop")
+                    ctl(action, *names, **options)
+                    if action != "start":
+                        return
+                    if trigger == pf.LISTENER and pf.SOCKETS[1] in names:
+                        # The readiness process went idle. A status query on the
+                        # restored listener now starts another controller.
+                        self.live[pf.MANAGER]["active"] = False
+                        self.assertTrue(self.live[pf.LISTENER]["active"])
+                        self.live[pf.MANAGER].update(active=True, pid=43)
+                        host.query("verified", 43)
+                    elif trigger != pf.LISTENER and trigger in names:
+                        for service in services:
+                            self.live[service]["active"] = True
+                    else:
+                        return
+                    woke = True
+                    self.live[pf.DEPENDENTS[0]]["active"] = True
+
+                host.ctl = wake
+                host.execute()
+                self.assertTrue(woke)
+                self.assertEqual(host.record["phase"], "complete")
+                self.assertTrue(all(self.live[name]["active"] for name in (trigger, *services)))
+
+    def test_transient_units_settle_during_restoration(self):
+        pf = self.pf
+        host = self.host_class()
+        ctl = host.ctl
+        transitions = iter(["activating", "deactivating", "active"])
+
+        def show(action, *args, **options):
+            result = ctl(action, *args, **options)
+            if action == "start" and self.timer in args:
+                host.units = pf.Preflight.units.__get__(host)
+            if action == "show":
+                return "\n\n".join(f"Id={name}\nLoadState=loaded\nUnitFileState={unit['enabled']}\nActiveState=" +
+                                    (next(transitions) if name == pf.MANAGER else 'active' if unit['active'] else 'inactive')
+                                    for name in args[2:] for unit in [self.live[name]])
+            return result
+
+        host.ctl = show
+        host.execute()
+        self.assertEqual(list(transitions), [])
+        self.assertEqual(host.record["phase"], "complete")
+        self.assertTrue(self.live[pf.MANAGER]["active"])
+
+    def test_timer_mismatch_keeps_verified_services_running(self):
+        pf = self.pf
+        host = self.host_class()
+        ctl = host.ctl
+
+        def mismatch(action, *names, **options):
+            ctl(action, *names, **options)
+            if action == "start" and self.timer in names:
+                self.live[self.timer]["active"] = False
+
+        host.ctl = mismatch
+        with self.assertRaises(pf.RestoreMismatch):
+            host.execute()
+        self.assertEqual(host.record["phase"], "notify")
+        self.assertTrue(self.live[pf.MANAGER]["active"])
+        self.assertTrue((self.units / "test.service.d/policy.conf").exists())
+
+    def test_backup_upload_requires_accessible_executable_before_preflight(self):
+        pf = self.pf
+        host = self.host_class()
+        for setting in ('"/usr/local/bin/aws"', '/usr/local/other/../bin/aws'):
+            self.write(pf.BACKUP_ENV, f"BACKUP_UPLOAD_EXECUTABLE={setting}\n")
+            with self.assertRaisesRegex(pf.Busy, "BACKUP_UPLOAD_EXECUTABLE"):
+                host.execute()
+            self.assertFalse(pf.RECORD.exists())
+            self.assertEqual(self.mode, "automatic")
+        self.write(pf.BACKUP_ENV, "BACKUP_UPLOAD_EXECUTABLE=/usr/bin/aws\n")
+        host.check_backup_upload()
+
+    def test_finished_legacy_apply_before_deployment(self):
+        pf = self.pf
+        op = "updop_123_abc"
+        message = ("Release v1.8.0 has no latex-renderer-server-1.8.0.tar.gz asset; "
+                   "refusing a privileged installation")
+        entry = dict(id=op, type="apply", status="failed", finishedAt="2026-12-12T10:00:00Z",
+                     requestedVersion="1.8.0", expectedUpdater=None, error=message)
+        journal = self.write("manager/operations/" + op + ".json", json.dumps(entry))
+        state = self.root / "manager/state.json"
+        program = pf.STATE_PROGRAM.replace("/var/lib/latex-renderer/update-manager", str(state.parent))
+
+        def read(action="read"):
+            return subprocess.run(["/usr/bin/python3", "-I", "-B", "-S", "-c", program, action],
+                                  input=json.dumps([op, message]), capture_output=True, text=True)
+
+        for error in (message, None):
+            state.write_text(json.dumps(dict(version=1, policy=dict(mode="automatic", channel="stable"),
+                                             lastOperationId=op, lastError=error)))
+            self.assertEqual(read("compare").returncode, 0 if error else 75)
+            self.assertEqual(read("notify").returncode, 0)
+            self.assertEqual(json.loads(state.read_text())["lastOperationId"], op)
+            self.assertEqual(json.loads(journal.read_text()), entry)
+        journal.write_text(json.dumps({**entry, "type": "automatic-apply", "error": "Release bundle download failed"}))
+        self.assertEqual(read().returncode, 0)
+        for change in (dict(status="running"), dict(status="unconfirmed"), dict(interrupted=True),
+                       dict(finishedAt=None), dict(expectedUpdater={"slotId": "candidate"}),
+                       dict(error="RECOVERY_REVIEW_REQUIRED"), dict(error="Deployment requires operator review")):
+            journal.write_text(json.dumps({**entry, **change}))
+            self.assertEqual(read().returncode, 75, change)
+
+    def test_timer_timeout_cancels_jobs_and_drains_new_work(self):
+        pf = self.pf
+        host = self.host_class()
+        ctl = host.ctl
+        cancelled = []
+
+        def timeout(action, *names, **options):
+            if action == "list-jobs":
+                return "48 " + pf.WORK[0] + " start running"
+            if action == "cancel":
+                cancelled.extend(names)
+            ctl(action, *names, **options)
+            if action == "start" and self.timer in names:
+                self.live[pf.WORK[0]]["active"] = True
+                raise subprocess.TimeoutExpired("systemctl", 30)
+
+        host.ctl = timeout
+        with self.assertRaises(subprocess.TimeoutExpired):
+            host.execute()
+        self.assertEqual(cancelled, ["48"])
+        self.assertFalse(any(unit["active"] for unit in self.live.values()))
+        self.assertEqual(len(list(self.units.glob("*/90-update-preflight.conf"))), len(pf.FENCED))
+
+    def test_compatible_package_resumes_original_snapshot(self):
+        pf = self.pf
+        for point in ("state", "fenced", "installed"):
+            with self.subTest(point=point):
+                self.reset()
+                self.crash = point
+                expected = self.host_class().units()
+                with self.assertRaises(SystemExit):
+                    self.host_class().execute()
+                older = self.host_class()
+                older.package["version"] = "1.8.0-rc.1"
+                with self.assertRaisesRegex(pf.Busy, "newer compatible"):
+                    older.execute()
+                newer = self.host_class()
+                newer.package["version"] = "1.8.0"
+                newer.package["units"]["test.service.d/policy.conf"] = "new @TOOLS@"
+                with patch.object(newer, "host_tools_current", return_value=True):
+                    newer.execute()
+                record = json.loads(pf.RECORD.read_text())
+                self.assertEqual((record["phase"], record["package"]), ("complete", "1.8.0"))
+                self.assertEqual(record["units"], expected)
+                self.assertEqual(record["policy"]["mode"], "automatic")
+                self.assertTrue((self.units / "test.service.d/policy.conf").read_text().startswith("new "))
+
+    def test_sleeping_controller_uses_policy_endpoint(self):
+        pf = self.pf
+        self.live[pf.MANAGER]["active"] = self.live[self.timer]["active"] = False
+        self.live[pf.LISTENER]["active"] = True
+        host = self.host_class()
+        host.record = host.snapshot()
+        with patch.object(host, "query", wraps=host.query) as query:
+            host.close_admission()
+        self.assertTrue(self.live[pf.MANAGER]["active"])
+        query.assert_any_call("verified", 42, False, notify=True)
+        self.assertEqual(self.mode, "notify")
+
+    def test_additional_host_dependents_require_operator_action(self):
+        pf = self.pf
+        for prop, name in (("BoundBy", "proxy.service"), ("ConsistsOf", "gateway@local.service")):
+            host = self.host_class()
+            with patch.object(host, "ctl", return_value=(
+                    f"Id={pf.IMAGE}\nActiveState=active\nLoadState=loaded\n{prop}={name}")):
+                self.live.update(pf.Preflight.units(host, [pf.IMAGE]))
+            with self.assertRaisesRegex(pf.Busy, name):
+                host.execute()
+            self.assertFalse(pf.RECORD.exists())
+            self.assertEqual(self.mode, "automatic")
+
+    def test_gc_created_helper_inode_is_normalized_under_exclusion(self):
+        path = self.write("staging/update-helper.lock", mode=0o660)
+        with path.open() as held, runtime.ExitStack() as stack:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            with self.assertRaises(runtime.GenerationBusy):
+                runtime.lock_helper(stack, str(path), 0)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o660)
+            fcntl.flock(held, fcntl.LOCK_UN)
+            fd = runtime.lock_helper(stack, str(path), 0)
+            self.assertTrue(os.path.samestat(os.fstat(fd), os.fstat(held.fileno())))
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_timeout_keeps_fence_then_restores_socket(self):
+        pf = self.pf
+        self.live[pf.LISTENER]["active"] = True
+        self.live[pf.MANAGER]["active"] = False
+        expected = self.host_class().units()
+        self.problem = "timeout"
+        with self.assertRaises(TimeoutError):
+            self.host_class().execute()
+        self.assertEqual(len(list(self.units.glob("*/90-update-preflight.conf"))), len(pf.UNITS + pf.RECOVERY))
+        self.assertFalse(any(unit["active"] for unit in self.live.values()))
+        with self.assertRaises(SystemExit):
+            runtime.main(["recovery-allowed"])
+        self.problem = None
+        self.host_class().execute()
+        runtime.main(["recovery-allowed"])
+        expected[pf.MANAGER]["active"] = True
+        self.assertEqual(self.live, expected)
+
+    def test_keeps_previous_binding_on_failed_tool_refresh(self):
+        pf = self.pf
+        self.host_class().execute()
+        record = json.loads(pf.RECORD.read_text())
+        previous = record["tools"]
+        self.problem = "timeout"
+        replacement = self.write("replacement/gh", "verified")
+        with patch.object(self.host_class, "host_tools_current", return_value=False), \
+                patch.object(self.host_class, "tools", return_value=str(replacement.parent)):
+            with self.assertRaises(TimeoutError):
+                self.host_class().execute()
+            self.assertEqual((self.units / "test.service.d/policy.conf").read_text(), previous)
+            self.assertEqual(json.loads((pf.POLICY / "last-verified.json").read_text()), record)
+            self.problem = None
+            self.host_class().execute()
+        self.assertEqual((self.units / "test.service.d/policy.conf").read_text(), str(replacement.parent))
+
+    def test_published_generation_uses_declared_corepack_and_regular_verifier(self):
+        pf = self.pf
+        node = self.write("node", "node", 0o755)
+        package = self.root / "corepack"
+        self.write(package / "package.json", json.dumps({
+            "name": "corepack", "version": "0.34.6", "bin": {"corepack": "dist/entry.cjs"},
+        }))
+        self.write(package / "dist/entry.cjs", "entry")
+        selected = runtime.select_corepack(str(package), "0.34.6")
+        host = self.host_class()
+        host.package["verifier"] = {os.uname().machine: pf.digest(b"verified")}
+        with patch.object(runtime, "build_tools", return_value=(str(node), selected, {}, None)), \
+                patch.object(runtime, "check_setup_node"):
+            target = Path(pf.Preflight.tools(host))
+            self.assertEqual((target / "node").read_bytes(), b"node")
+            self.assertIn("package/dist/entry.cjs", (target / "corepack").read_text())
+            self.assertEqual((target / "gh").read_bytes(), b"verified")
+            self.assertFalse((target / "gh").is_symlink())
+            self.write("local/gh", "different")
+            with self.assertRaises(pf.Busy):
+                pf.Preflight.tools(host)
+            self.assertEqual((target / "gh").read_bytes(), b"verified")
+
+    def test_tool_generation_stays_pinned_and_checks_contents(self):
+        files = {"node": "node", "gh": "gh", "corepack": "corepack"}
+        identity = self.pf.digest(self.pf.encode({key: self.pf.digest(value.encode()) for key, value in files.items()}))
+        root = self.root / "legacy-tools" / identity
+        for name, data in files.items():
+            self.write(root / name, data, 0o755)
+        with runtime.GenerationPins() as pins:
+            runtime.check_tool_generation(str(root), pins, mounted=False)
+            self.assertIn(str(root), pins.locks)
+            self.write("local/gh", "replacement")
+            self.assertEqual((root / "gh").read_text(), "gh")
+            (root / "gh").write_text("other")
+            with self.assertRaises(ValueError):
+                runtime.check_tool_generation(str(root), pins, mounted=False)
 
 
 class Isolation(FilesystemTest):

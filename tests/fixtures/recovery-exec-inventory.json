@@ -52,7 +52,9 @@
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
     ["execFileSync", "\"/usr/bin/getent\"", "[\"passwd\", updater]"],
     ["execFileSync", "\"/usr/sbin/useradd\"", "[ \"--system\", \"--gid\", \"latex-renderer\", \"--home-dir\", \"/var/lib/latex-renderer/update-manager\", \"--shell\", \"/usr/sbin/nologin\", updater, ]"],
-    ["execFileSync", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/install-github-cli.py\", ]"]
+    ["execFileSync", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", join(hostToolDirectory, \"privileged-runtime.py\"), \"mutation-permissions\", ]"],
+    ["execFileSync", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/install-github-cli.py\", ]"],
+    ["execFileSync", "\"/proc/self/exe\"", "[\"--check\", input]"]
   ],
   "deploy/scripts/host-runtime-generation.mjs": [
     ["spawnSync", "node", "args"]
@@ -71,14 +73,16 @@
   ],
   "deploy/scripts/install-updater.mjs": [
     ["execFileSync", "\"/proc/self/exe\"", "[\"--check\", join(source, \"deploy/scripts/updater-slot-entry.mjs\")]"],
-    ["execFileSync", "\"/proc/self/exe\"", "[\"--check\", path]"],
     ["execFileSync", "\"/proc/self/exe\"", "[\"--check\", join(bootstrap, script)]"]
   ],
   "deploy/scripts/legacy-mutation-holder.mjs": [
+    ["execFileSync", "\"/usr/bin/python3\"", "[\"-I\", \"-B\", \"-S\", \"-c\", \"import fcntl; fcntl.fcntl(3, fcntl.F_SETLEASE, fcntl.F_WRLCK); fcntl.fcntl(3, fcntl.F_SETLEASE, fcntl.F_UNLCK)\"]"],
     ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", \"latex-renderer-update\"]"]
   ],
   "deploy/scripts/mutation-lock.mjs": [
     ["execFileSync", "\"/usr/bin/getent\"", "[\"group\", \"latex-renderer\"]"],
+    ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", \"latex-renderer-update\"]"],
+    ["execFileSync", "\"/usr/bin/setfacl\"", "[\"--set\", \"u::r--,\" + reader + \"g::---,m::r--,o::---\", \"/proc/self/fd/3\"]"],
     ["spawn", "\"/usr/bin/flock\"", "[ \"--exclusive\", \"--nonblock\", \"--no-fork\", \"--conflict-exit-code\", \"75\", lockPath, \"/bin/sh\", \"-c\", `printf '${READY}'; exec /usr/bin/cat >/dev/null`, ]"],
     ["spawn", "\"/usr/bin/flock\"", "[ shared ? \"--shared\" : \"--exclusive\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\", ]"]
   ],
@@ -211,8 +215,6 @@
     ["run", "\"stop\"", "\"latex-renderer-update-manager.socket\""],
     ["run", "\"stop\"", "\"latex-renderer-update-manager.service\""],
     ["execute", "\"/usr/bin/systemctl\"", "args"],
-    ["execute", "\"/usr/bin/python3\"", "[\"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"updater-recover\"]"],
-    ["execute", "\"/usr/bin/python3\"", "[\"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"updater-activate\"]"],
     ["execFile", "reference", "execFile"]
   ],
   "deploy/scripts/updater-bootstrap.mjs": [
