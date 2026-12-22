@@ -600,6 +600,14 @@ async function runUpdate() {
         "Baseline bootstrap was replaced before candidate update",
       );
   }
+  // Releases from v1.7.4 through v1.7.8 create the first Runtime of a direct
+  // deployment without the saved languages. Apply them as an operator would.
+  const images = JSON.parse(await readFile("/var/lib/latex-renderer-image-manager/state.json", "utf8")
+    .catch((error) => { if (error.code === "ENOENT") return "{}"; throw error; }));
+  if (images.current && images.desired.languages.some((name) => !images.current.languages?.includes(name))) {
+    await stage("baseline-languages");
+    run("/usr/local/bin/node", ["/opt/latex-renderer/current/deploy/scripts/reconcile-managed-runtime.mjs"]);
+  }
   await stage("baseline-smoke");
   // Persist a real owner, DB record and storage data before candidate update.
   const password = "/etc/latex-renderer/ci/password";
