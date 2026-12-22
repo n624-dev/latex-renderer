@@ -53,7 +53,10 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
 // stable release and apply the predecessor through its installed controller.
 export function predecessorSeedTag(variant) {
   // The published policy predecessor supports direct initial deployment.
-  if (variant === "policy-predecessor" || variant === "transition") return null;
+  if (variant === "policy-predecessor") return null;
+  // The later host is an earlier one whose automatic policy applied Latest.
+  if (variant === "transition")
+    return transitionBaselineTag() === transitionBaselineTag("earliest") ? null : transitionBaselineTag("earliest");
   return isPredecessorBaseline(variant) ? `v${[1, 5, 7].join(".")}` : null;
 }
 

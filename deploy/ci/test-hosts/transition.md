@@ -5,23 +5,24 @@
 | Event | Required cells | How to run |
 | --- | --- | --- |
 | Pull request | None | PR CI runs the contract and package tests below. |
-| Rehearsal | One affected cell for debugging, all eight for full coverage | Dispatch `server-update-validation` with `baseline=transition` and e.g. `transition_cell=debian-amd64-compact`. The cell defaults to `all`. The `baseline=all` selection also includes this lane. |
-| Release | All eight | Draft upload requires the same run's verified assets, tagged commit and successful evidence upload from every cell. Branch results cannot satisfy this gate. |
+| Rehearsal | One affected cell for debugging, all ten for full coverage | Dispatch `server-update-validation` with `baseline=transition` and e.g. `transition_cell=debian-amd64-compact`. The cell defaults to `all`. The `baseline=all` selection also includes this lane. |
+| Release | All ten | Draft upload requires the same run's verified assets, tagged commit and successful evidence upload from every cell. Branch results cannot satisfy this gate. |
 
 Rehearse on a branch declaring a managed RC version newer than v1.7.8.
 The branch attestation checks the version in that exact commit. No tag or
 release is needed. Each cell provisions once and uses the same container
 for three boots. Debian 13 and Ubuntu 24.04 each run classic and compact
-on native amd64 and arm64. The ceiling is 90 runner-minutes for one cell
-or 720 for all eight, plus the shared build and verification jobs. Record
+on native amd64 and arm64, starting at v1.7.4. Two more cells of a full run
+start at v1.7.8, reached from v1.7.4 by an automatic update: Debian amd64 classic and Ubuntu arm64 compact. The ceiling
+is 90 runner-minutes for one cell or 900 for all ten, plus the shared build and verification jobs. Record
 actual durations in the first hosted rehearsal.
 
 ## Evidence by scenario
 
 | Scenario | CI coverage | Scope |
 | --- | --- | --- |
-| Earlier versions | The predecessor jobs check automatic deferral on v1.7.3 before the explicit hop to v1.7.4. PR CI runs `frozen-bootstrap.test.ts` and `managed-bootstrap.test.ts`. | The installed matrix starts at v1.7.4. |
-| Prior Stable as Latest | **Requirement unsatisfied.** A v1.7.4 host with automatic policy may apply v1.7.8, which has been Latest since 2026-12-16. This release does not change that behavior. | `apt-promotion.test.ts` covers eligibility under the historical archive name. Operators who need to stay on v1.7.4 should select Check and notify only before rollout. |
+| Earlier versions | The predecessor jobs check automatic deferral on v1.7.3 before the explicit hop to v1.7.4. PR CI runs `frozen-bootstrap.test.ts` and `managed-bootstrap.test.ts`. | The installed matrix starts at v1.7.4 and v1.7.8. |
+| Prior Stable as Latest | A v1.7.4 host with automatic policy may apply v1.7.8, which has been Latest since 2026-12-16. The cells that start at v1.7.8 install v1.7.4, let its automatic policy apply the published v1.7.8 as Latest, and then complete the transition. | `apt-promotion.test.ts` covers eligibility under the historical archive name. Operators who need to stay on v1.7.4 should select Check and notify only before rollout. |
 | Publication and automatic policy | PR CI checks promotion evidence and release binding. Each installed cell checks the operation journal for both simulated Latest responses and compares the application, slot, policy files, renderer units and invocation IDs across APT installation. | `installedLatest=up-to-date` models v1.7.4 itself. `managedLatest=unavailable` models a newer Stable with the managed archive name. |
 | Busy host, interruption and retry | Each installed cell checks lock contention, interrupts public preflight after fencing, restarts PID 1 and retries. PR fixtures check transaction boundaries. | The separate, manually dispatched `test-host-hardening` workflow runs `preflight.py` in a supplementary KVM guest and `transient-manifest.py` in containers. |
 | Legacy verifier, bootstrap and rollback | Each cell checks verifier repair, public bootstrap, Apply, data and rendering, encrypted recovery with the guarded slot retained, live advisory refresh (or its recorded absence before the first publication), verification of a new backup and another boot. | Classic starts with a verifier symlink and compact with only the system verifier. See the schema limitation below. |
@@ -37,7 +38,7 @@ live host and unpublished candidate.
 
 ## Reviewing a run
 
-Every cell deploys v1.7.4 in classic mode. Compact cells then reconcile
+Every cell deploys its published baseline in classic mode. Compact cells then reconcile
 the installed services and authenticate through the active listener.
 The branch fixture supplies release metadata and the workflow bundle only
 inside the guest. The verifier checks the workflow, ref, commit and digest.

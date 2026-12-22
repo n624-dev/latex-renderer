@@ -23,10 +23,10 @@ class TransitionEvidenceTest(unittest.TestCase):
             dict(common, phase="recovered", boot="2" * 32, recovery=True, notify=True, render=True),
         ]
 
-    def check(self, records):
+    def check(self, records, baseline="earliest"):
         result = subprocess.run([
             "jq", "-se", "--arg", "sha", "a" * 40, "--arg", "digest", "sha256:" + "b" * 64,
-            "--arg", "mode", "compact", "--arg", "arch", "arm64",
+            "--arg", "mode", "compact", "--arg", "arch", "arm64", "--arg", "baseline", baseline,
             "-f", Path(__file__).with_name("transition-evidence.jq"),
         ], input="\n".join(map(json.dumps, records)), capture_output=True, text=True, timeout=5)
         self.assertIn(result.returncode, (0, 1), result.stderr)
@@ -36,6 +36,12 @@ class TransitionEvidenceTest(unittest.TestCase):
         self.assertTrue(self.check(self.records))
         self.assertFalse(self.check(self.records[:-1]))
         self.assertFalse(self.check(self.records[::-1]))
+
+    def test_requires_the_selected_published_baseline(self):
+        self.assertFalse(self.check(self.records, "latest"))
+        records = [{**record, "baseline": dict(tag="v" + ".".join("178"))} for record in self.records]
+        self.assertTrue(self.check(records, "latest"))
+        self.assertFalse(self.check(records))
 
     def test_requires_one_candidate_transport_and_retained_slot(self):
         for index, field, value in (

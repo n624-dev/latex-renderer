@@ -1,4 +1,5 @@
 type Baseline = { source: string; version: string; commit: string };
+export function transitionBaselineTag(name?: string): string;
 export function updateBaselineTag(
   variant: string,
   architecture: string,

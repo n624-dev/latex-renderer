@@ -459,7 +459,7 @@ async function runUpdate() {
   if (predecessor) await seedPredecessorSettings();
   await stage("classic-deploy");
   if (transitionHost)
-    await (await import("./test-hosts/transition.mjs")).awaitPublicQuota();
+    await (await import("./test-hosts/transition.mjs")).awaitPublicQuota({ limitMs: 30 * 60_000 });
   await deploy(
     (seed ?? baseline).source,
     seed ? { ...seed, tag: seedTag } : { ...baseline, tag: baselineTag },
@@ -470,6 +470,7 @@ async function runUpdate() {
   );
   const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
   if (seed) {
+    await stage("baseline-update");
     // Reach the predecessor the way an installed host does: its controller
     // applies the published release, then the new Updater is activated.
     await applyWithInstalledController({
@@ -484,6 +485,7 @@ async function runUpdate() {
       },
       // v1.7.2 verifies its published client assets over the CI HTTPS host.
       historicalHop: true,
+      automatic: transitionHost,
     });
     run("/usr/local/bin/node", [
       "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",

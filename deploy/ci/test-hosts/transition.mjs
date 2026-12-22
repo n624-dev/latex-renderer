@@ -54,7 +54,8 @@ const active = (unit) => show(unit, "ActiveState") === "active";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 // The product reads public GitHub data without credentials. Hosted runners
-// share that hourly allowance, so wait for it within the container's time limit.
+// share that hourly allowance. A cell can wait 30 minutes before it starts and
+// 12 minutes later, which leaves its usual duration within the time limit.
 export async function awaitPublicQuota({
   request = (signal) => globalThis.fetch("https://api.github.com/rate_limit", { signal }),
   wait = (ms) => delay(ms), now = Date.now, limitMs = 12 * 60_000,
