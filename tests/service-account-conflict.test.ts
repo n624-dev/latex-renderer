@@ -1,9 +1,6 @@
-import { execFile } from "node:child_process";
-import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
 import { ServiceAccountsService } from "../apps/admin-api/src/services/service-accounts.js";
@@ -198,44 +195,53 @@ it("rolls back the internal name and ordinary account together if auditing fails
   expect(database.webPrincipals.get("owner")).toEqual(principal);
 });
 
-it("serializes standalone Web provisioning with another writer", async () => {
+it("restores the principal name when the caller catches an insertion failure", () => {
+  const { database } = fixture();
+  const principal = database.transaction(() => {
+    const principal = database.webPrincipals.ensure("owner");
+    const id = principal.service_account_id;
+    database.raw
+      .prepare("UPDATE service_accounts SET name='Web' WHERE id=?")
+      .run(id);
+    expect(() =>
+      database.serviceAccounts.insert({
+        id,
+        ownerUserId: "owner",
+        name: "Web",
+        clientType: "generic",
+        timestamp: new Date().toISOString(),
+      }),
+    ).toThrow("UNIQUE constraint failed: service_accounts.id");
+    return principal;
+  });
+  expect(database.webPrincipals.get("owner")).toEqual(principal);
+  expect(
+    database.raw
+      .prepare("SELECT name FROM service_accounts WHERE id=?")
+      .get(principal.service_account_id),
+  ).toEqual({ name: "Web" });
+});
+
+it("serializes standalone Web provisioning with another writer", () => {
   const root = mkdtempSync(join(tmpdir(), "web-principal-"));
   roots.push(root);
   const path = join(root, "renderer.sqlite3");
   const { database, create } = fixture(path);
   const id = create("Web");
-  database.raw.exec("BEGIN IMMEDIATE");
-  const principal = database.webPrincipals.ensure("owner");
-  const peer = promisify(execFile)(
-    process.execPath,
-    [
-      "--input-type=module",
-      "--eval",
-      `
-    import { RendererDatabase } from "@latex-renderer/database";
-    const database = new RendererDatabase(process.argv[1]);
-    try {
-      console.log(JSON.stringify(database.webPrincipals.get("owner") ?? null));
-      console.log(JSON.stringify(database.webPrincipals.ensure("owner")));
-    } finally {
-      database.close();
-    }
-  `,
-      path,
-    ],
-    { timeout: 10000 },
-  );
-  const output = peer.child.stdout;
-  if (!output) throw new Error("Missing provisioning output");
-  await Promise.race([once(output, "data"), peer]);
-  database.raw.exec("COMMIT");
-  const { stdout } = await peer;
-  expect(
-    stdout
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as unknown),
-  ).toEqual([null, principal]);
+  const peer = new RendererDatabase(path);
+  databases.push(peer);
+  peer.raw.exec("PRAGMA busy_timeout=0");
+  const principal = database.transaction(() => {
+    const principal = database.webPrincipals.ensure("owner");
+    expect(peer.webPrincipals.get("owner")).toBeUndefined();
+    const lookup = vi.spyOn(peer.webPrincipals, "get");
+    expect(() => peer.webPrincipals.ensure("owner")).toThrow(
+      expect.objectContaining({ errcode: 5 }), // SQLITE_BUSY
+    );
+    expect(lookup).not.toHaveBeenCalled();
+    return principal;
+  });
+  expect(peer.webPrincipals.ensure("owner")).toEqual(principal);
   expect(database.serviceAccounts.list().map((account) => account.id)).toEqual([
     id,
   ]);
