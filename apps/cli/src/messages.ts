@@ -65,7 +65,11 @@ const english = {
     "Run n624-latex setup to configure the renderer client",
   rendererConnectionFailed:
     "Connection to the renderer server failed. Check the server URL and network, then retry.",
-  removeTheStoredApiKey: "remove the stored API key",
+  removeSelectedProfile: "Remove the selected profile",
+  removeLegacy: "Also delete the legacy credential file",
+  legacyRemains: "Legacy credential file remains ({path})",
+  profileRemoved: "Profile removed.",
+  noProfileSelected: "No profile selected",
   installOrUpdateTheManagedCross:
     "install or update the managed cross-platform client",
   clientDistributionBaseUrl: "client distribution base URL",
@@ -178,7 +182,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "n624-latex setup を実行してレンダリングクライアントを設定してください。",
     rendererConnectionFailed:
       "レンダリングサーバーに接続できませんでした。サーバーのURLとネットワークを確認してから、再実行してください。",
-    removeTheStoredApiKey: "保存済みのAPIキーを削除します",
+    removeSelectedProfile: "選択中のプロファイルを削除します",
+    removeLegacy: "旧形式の認証情報ファイルも削除します",
+    legacyRemains: "旧形式の認証情報ファイルが残っています ({path})",
+    profileRemoved: "プロファイルを削除しました。",
+    noProfileSelected: "プロファイルが選択されていません",
     installOrUpdateTheManagedCross:
       "管理対象のクロスプラットフォームクライアントをインストールまたは更新します",
     clientDistributionBaseUrl: "クライアント配布元のベースURL",
@@ -297,7 +305,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     runN624LatexSetupToConfigure: "运行 n624-latex setup 配置渲染客户端。",
     rendererConnectionFailed:
       "无法连接到渲染服务器。请检查服务器 URL 和网络，然后重试。",
-    removeTheStoredApiKey: "删除已保存的 API 密钥",
+    removeSelectedProfile: "删除选中的配置文件",
+    removeLegacy: "同时删除旧版凭据文件",
+    legacyRemains: "旧版凭据文件仍然存在 ({path})",
+    profileRemoved: "已删除配置文件。",
+    noProfileSelected: "未选择配置文件",
     installOrUpdateTheManagedCross: "安装或更新受管理的跨平台客户端",
     clientDistributionBaseUrl: "客户端分发基础 URL",
     managedInstallationDirectory: "受管理的安装目录",
@@ -404,7 +416,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "n624-latex setup을 실행하여 렌더러 클라이언트를 설정하세요.",
     rendererConnectionFailed:
       "렌더러 서버에 연결하지 못했습니다. 서버 URL과 네트워크를 확인한 후 다시 시도하세요.",
-    removeTheStoredApiKey: "저장된 API 키 제거",
+    removeSelectedProfile: "선택한 프로필 삭제",
+    removeLegacy: "이전 인증 정보 파일도 삭제",
+    legacyRemains: "이전 인증 정보 파일이 남아 있습니다 ({path})",
+    profileRemoved: "프로필을 삭제했습니다.",
+    noProfileSelected: "선택한 프로필이 없습니다",
     installOrUpdateTheManagedCross:
       "관리형 크로스 플랫폼 클라이언트 설치 또는 업데이트",
     clientDistributionBaseUrl: "클라이언트 배포 기본 URL",
@@ -521,7 +537,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Ejecute n624-latex setup para configurar el cliente de renderizado.",
     rendererConnectionFailed:
       "No se pudo conectar con el servidor de renderizado. Compruebe la URL del servidor y la red, y vuelva a intentarlo.",
-    removeTheStoredApiKey: "Eliminar la clave de API guardada",
+    removeSelectedProfile: "Eliminar el perfil seleccionado",
+    removeLegacy: "Eliminar también el archivo de credenciales anterior",
+    legacyRemains: "Se conserva el archivo de credenciales anterior ({path})",
+    profileRemoved: "Perfil eliminado.",
+    noProfileSelected: "No hay ningún perfil seleccionado",
     installOrUpdateTheManagedCross:
       "Instalar o actualizar el cliente multiplataforma gestionado",
     clientDistributionBaseUrl: "URL base de distribución del cliente",
@@ -650,7 +670,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Execute n624-latex setup para configurar o cliente de renderização.",
     rendererConnectionFailed:
       "Falha na conexão com o servidor de renderização. Verifique a URL do servidor e a rede e tente novamente.",
-    removeTheStoredApiKey: "Remover a chave de API guardada",
+    removeSelectedProfile: "Remover o perfil selecionado",
+    removeLegacy: "Excluir também o arquivo de credenciais antigo",
+    legacyRemains: "O arquivo de credenciais antigo foi mantido ({path})",
+    profileRemoved: "Perfil excluído.",
+    noProfileSelected: "Nenhum perfil selecionado",
     installOrUpdateTheManagedCross:
       "Instalar ou atualizar o cliente multiplataforma gerido",
     clientDistributionBaseUrl: "URL base da distribuição do cliente",
@@ -778,7 +802,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Exécutez n624-latex setup pour configurer le client de rendu.",
     rendererConnectionFailed:
       "La connexion au serveur de rendu a échoué. Vérifiez l’URL du serveur et le réseau, puis réessayez.",
-    removeTheStoredApiKey: "Supprimer la clé d’API enregistrée",
+    removeSelectedProfile: "Supprimer le profil sélectionné",
+    removeLegacy: "Supprimer aussi l’ancien fichier d’identifiants",
+    legacyRemains: "L’ancien fichier d’identifiants est conservé ({path})",
+    profileRemoved: "Profil supprimé.",
+    noProfileSelected: "Aucun profil sélectionné",
     installOrUpdateTheManagedCross:
       "Installer ou mettre à jour le client multiplateforme géré",
     clientDistributionBaseUrl: "URL de base de la distribution du client",
@@ -906,7 +934,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Führen Sie n624-latex setup aus, um den Renderer-Client einzurichten.",
     rendererConnectionFailed:
       "Die Verbindung zum Renderer-Server ist fehlgeschlagen. Prüfen Sie die Server-URL und das Netzwerk und versuchen Sie es erneut.",
-    removeTheStoredApiKey: "Gespeicherten API-Schlüssel entfernen",
+    removeSelectedProfile: "Ausgewähltes Profil entfernen",
+    removeLegacy: "Auch die alte Datei mit Zugangsdaten löschen",
+    legacyRemains: "Die alte Datei mit Zugangsdaten bleibt erhalten ({path})",
+    profileRemoved: "Profil gelöscht.",
+    noProfileSelected: "Kein Profil ausgewählt",
     installOrUpdateTheManagedCross:
       "Verwalteten plattformübergreifenden Client installieren oder aktualisieren",
     clientDistributionBaseUrl: "Basis-URL der Clientdistribution",
@@ -1033,7 +1065,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Esegui n624-latex setup per configurare il client di rendering.",
     rendererConnectionFailed:
       "Connessione al server di rendering non riuscita. Controlla l'URL del server e la rete, quindi riprova.",
-    removeTheStoredApiKey: "Rimuovi la chiave API salvata",
+    removeSelectedProfile: "Rimuovi il profilo selezionato",
+    removeLegacy: "Elimina anche il vecchio file delle credenziali",
+    legacyRemains: "Il vecchio file delle credenziali è ancora presente ({path})",
+    profileRemoved: "Profilo eliminato.",
+    noProfileSelected: "Nessun profilo selezionato",
     installOrUpdateTheManagedCross:
       "Installa o aggiorna il client multipiattaforma gestito",
     clientDistributionBaseUrl: "URL di base della distribuzione del client",
@@ -1161,7 +1197,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Запустите n624-latex setup, чтобы настроить клиент рендеринга.",
     rendererConnectionFailed:
       "Не удалось подключиться к серверу рендеринга. Проверьте URL сервера и сеть, затем повторите попытку.",
-    removeTheStoredApiKey: "Удалить сохранённый ключ API",
+    removeSelectedProfile: "Удалить выбранный профиль",
+    removeLegacy: "Удалить также старый файл учётных данных",
+    legacyRemains: "Старый файл учётных данных сохранён ({path})",
+    profileRemoved: "Профиль удалён.",
+    noProfileSelected: "Профиль не выбран",
     installOrUpdateTheManagedCross:
       "Установить или обновить управляемый кроссплатформенный клиент",
     clientDistributionBaseUrl: "Базовый URL дистрибутива клиента",
@@ -1287,7 +1327,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "İşleme istemcisini yapılandırmak için n624-latex setup komutunu çalıştırın.",
     rendererConnectionFailed:
       "İşleme sunucusuna bağlanılamadı. Sunucu URL'sini ve ağı kontrol edip yeniden deneyin.",
-    removeTheStoredApiKey: "Kayıtlı API anahtarını kaldır",
+    removeSelectedProfile: "Seçili profili kaldır",
+    removeLegacy: "Eski kimlik bilgisi dosyasını da sil",
+    legacyRemains: "Eski kimlik bilgisi dosyası hâlâ mevcut ({path})",
+    profileRemoved: "Profil silindi.",
+    noProfileSelected: "Profil seçilmedi",
     installOrUpdateTheManagedCross:
       "Yönetilen çok platformlu istemciyi yükle veya güncelle",
     clientDistributionBaseUrl: "İstemci dağıtımının temel URL’si",
@@ -1411,7 +1455,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Uruchom n624-latex setup, aby skonfigurować klienta renderowania.",
     rendererConnectionFailed:
       "Nie udało się połączyć z serwerem renderowania. Sprawdź adres URL serwera i sieć, a następnie spróbuj ponownie.",
-    removeTheStoredApiKey: "Usuń zapisany klucz API",
+    removeSelectedProfile: "Usuń wybrany profil",
+    removeLegacy: "Usuń też stary plik poświadczeń",
+    legacyRemains: "Stary plik poświadczeń nadal istnieje ({path})",
+    profileRemoved: "Usunięto profil.",
+    noProfileSelected: "Nie wybrano profilu",
     installOrUpdateTheManagedCross:
       "Zainstaluj lub zaktualizuj zarządzanego klienta wieloplatformowego",
     clientDistributionBaseUrl: "Bazowy URL dystrybucji klienta",
@@ -1537,7 +1585,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Spuštěním n624-latex setup nastavte klienta vykreslování.",
     rendererConnectionFailed:
       "Připojení k serveru vykreslování se nezdařilo. Zkontrolujte adresu URL serveru a síť a zkuste to znovu.",
-    removeTheStoredApiKey: "Odebrat uložený klíč API",
+    removeSelectedProfile: "Odebrat vybraný profil",
+    removeLegacy: "Smazat také starý soubor s přihlašovacími údaji",
+    legacyRemains: "Starý soubor s přihlašovacími údaji zůstal zachován ({path})",
+    profileRemoved: "Profil byl odstraněn.",
+    noProfileSelected: "Není vybrán žádný profil",
     installOrUpdateTheManagedCross:
       "Nainstalovat nebo aktualizovat spravovaného multiplatformního klienta",
     clientDistributionBaseUrl: "Základní URL distribuce klienta",
@@ -1662,7 +1714,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Voer n624-latex setup uit om de renderclient in te stellen.",
     rendererConnectionFailed:
       "Verbinding met de renderserver is mislukt. Controleer de server-URL en het netwerk en probeer het opnieuw.",
-    removeTheStoredApiKey: "Opgeslagen API-sleutel verwijderen",
+    removeSelectedProfile: "Geselecteerd profiel verwijderen",
+    removeLegacy: "Ook het oude bestand met aanmeldgegevens verwijderen",
+    legacyRemains: "Het oude bestand met aanmeldgegevens blijft behouden ({path})",
+    profileRemoved: "Profiel verwijderd.",
+    noProfileSelected: "Geen profiel geselecteerd",
     installOrUpdateTheManagedCross:
       "Beheerde platformonafhankelijke client installeren of bijwerken",
     clientDistributionBaseUrl: "Basis-URL van de clientdistributie",
@@ -1789,7 +1845,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Kör n624-latex setup för att konfigurera renderingsklienten.",
     rendererConnectionFailed:
       "Det gick inte att ansluta till renderingsservern. Kontrollera serverns URL och nätverket och försök igen.",
-    removeTheStoredApiKey: "Ta bort sparad API-nyckel",
+    removeSelectedProfile: "Ta bort den valda profilen",
+    removeLegacy: "Radera även den gamla filen med inloggningsuppgifter",
+    legacyRemains: "Den gamla filen med inloggningsuppgifter finns kvar ({path})",
+    profileRemoved: "Profilen har tagits bort.",
+    noProfileSelected: "Ingen profil vald",
     installOrUpdateTheManagedCross:
       "Installera eller uppdatera den hanterade plattformsoberoende klienten",
     clientDistributionBaseUrl: "Bas-URL till klientdistributionen",
@@ -1915,7 +1975,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Kjør n624-latex setup for å konfigurere gjengivelsesklienten.",
     rendererConnectionFailed:
       "Kunne ikke koble til gjengivelsesserveren. Kontroller serverens URL og nettverket, og prøv igjen.",
-    removeTheStoredApiKey: "Fjern lagret API-nøkkel",
+    removeSelectedProfile: "Fjern valgt profil",
+    removeLegacy: "Slett også den gamle filen med påloggingsinformasjon",
+    legacyRemains: "Den gamle filen med påloggingsinformasjon er fortsatt der ({path})",
+    profileRemoved: "Profilen er slettet.",
+    noProfileSelected: "Ingen profil er valgt",
     installOrUpdateTheManagedCross:
       "Installer eller oppdater den administrerte klienten for flere plattformer",
     clientDistributionBaseUrl: "Basis-URL for klientdistribusjonen",
@@ -2043,7 +2107,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Kør n624-latex setup for at konfigurere gengivelsesklienten.",
     rendererConnectionFailed:
       "Forbindelsen til gengivelsesserveren mislykkedes. Kontrollér serverens URL og netværket, og prøv igen.",
-    removeTheStoredApiKey: "Fjern gemt API-nøgle",
+    removeSelectedProfile: "Fjern den valgte profil",
+    removeLegacy: "Slet også den gamle fil med loginoplysninger",
+    legacyRemains: "Den gamle fil med loginoplysninger findes stadig ({path})",
+    profileRemoved: "Profilen er slettet.",
+    noProfileSelected: "Ingen profil valgt",
     installOrUpdateTheManagedCross:
       "Installér eller opdatér den administrerede klient til flere platforme",
     clientDistributionBaseUrl: "Basis-URL til klientdistributionen",
@@ -2169,7 +2237,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Määritä renderöintiasiakas komennolla n624-latex setup.",
     rendererConnectionFailed:
       "Yhteys renderöintipalvelimeen epäonnistui. Tarkista palvelimen URL-osoite ja verkko ja yritä uudelleen.",
-    removeTheStoredApiKey: "Poista tallennettu API-avain",
+    removeSelectedProfile: "Poista valittu profiili",
+    removeLegacy: "Poista myös vanha tunnistetiedosto",
+    legacyRemains: "Vanha tunnistetiedosto on edelleen olemassa ({path})",
+    profileRemoved: "Profiili poistettu.",
+    noProfileSelected: "Profiilia ei ole valittu",
     installOrUpdateTheManagedCross:
       "Asenna tai päivitä hallittu monialustainen asiakasohjelma",
     clientDistributionBaseUrl: "Asiakasohjelman jakelun perus-URL",

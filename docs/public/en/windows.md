@@ -47,8 +47,10 @@ Run `n624-latex setup` in PowerShell and update the client from the setup screen
 To keep the client installed and remove its saved API key, run this command.
 
 ```powershell
-n624-latex auth logout
+n624-latex auth logout --remove-legacy
 ```
+
+This removes the selected profile and the legacy file. Remove other profiles separately.
 
 ## Uninstall {#アンインストール}
 

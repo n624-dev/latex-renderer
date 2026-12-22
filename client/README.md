@@ -13,7 +13,11 @@ The API key is stored with Windows DPAPI on Windows and in a user-owned mode `06
 
 On Windows, DPAPI operations use the standard modules belonging to Windows PowerShell itself, independently of inherited PowerShell 7 module search paths. Existing encrypted credentials remain compatible. `doctor --json` verifies that a stored DPAPI credential can be decrypted by the current Windows account without displaying it. Missing files, file-access failures, decryption failures, and PowerShell initialization failures have distinct diagnostics; a runtime failure does not mean that the API key was deleted or revoked.
 
-Remove only the stored API key with `n624-latex auth logout`. For a client installed with the standalone installer, run `n624-latex setup remove --yes` to remove the client and its managed integrations. Use the package manager to remove a client installed through APT, WinGet, or Homebrew.
+Run `n624-latex auth logout` to remove the selected profile. If the legacy credential file remains, logout prints its path. Use `n624-latex auth logout --remove-legacy` to delete it too. Other profiles keep their copies.
+
+A passing `doctor` check for a legacy file means its protection was verified. Using that key still requires confirming its server with `n624-latex connection`. Use `n624-latex auth status` to check the active connection.
+
+For a client installed with the standalone installer, run `n624-latex setup remove --yes` to remove the client and its managed integrations. Use the package manager to remove a client installed through APT, WinGet, or Homebrew.
 
 Add `--json` to any CLI operation to emit one structured result on stdout. Structured output never contains API keys, upload tickets, or job tickets.
 

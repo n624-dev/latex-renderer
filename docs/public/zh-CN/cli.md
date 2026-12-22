@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` 显示实际连接的源站和凭据来源：已保存的配置名称、环境变量 `LATEX_RENDER_API_KEY` 或无凭据。使用 `--json` 可以查看 `origin` 和 `credentialSource` 字段。
 
 - 若已设置环境变量 `LATEX_RENDER_API_KEY`，CLI 会优先使用它，而非本地保存的密钥。
-- `logout` 仅删除本地保存的密钥。清除环境变量或在服务器上撤销密钥需要分别操作。
+- `logout` 删除选中的配置文件，并显示仍然存在的旧版凭据文件的路径（JSON：`legacyCredentialPath`）。成功时，`removed` 始终为 true。`profileRemoved` 和 `legacyRemoved` 表示实际删除的内容。
+- `n624-latex auth logout --remove-legacy` 即使没有配置文件也会删除该文件。其他配置文件中的副本会保留。本地 MCP 每次调用都会检查凭据。已开始的操作仍可能完成。清除环境变量或在服务器上撤销密钥需要分别操作。
 
 ### 指定服务器 {#接続先サーバー}
 

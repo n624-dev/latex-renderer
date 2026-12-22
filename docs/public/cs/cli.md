@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` zobrazí skutečnou adresu připojení a zdroj přihlašovacích údajů: název uloženého profilu, proměnnou prostředí `LATEX_RENDER_API_KEY` nebo údaj, že nejsou nastavené. S `--json` se zobrazí pole `origin` a `credentialSource`.
 
 - Je-li nastavena proměnná prostředí `LATEX_RENDER_API_KEY`, má přednost před místním klíčem.
-- `logout` odebere jen místně uložený klíč. Proměnnou prostředí v případě potřeby zrušte nebo klíč odvolejte zvlášť na serveru.
+- `logout` odebere vybraný profil a zobrazí cestu ke starému souboru s přihlašovacími údaji, pokud stále existuje (JSON: `legacyCredentialPath`). Při úspěchu má `removed` vždy hodnotu true. Pole `profileRemoved` a `legacyRemoved` ukazují, co se odstranilo.
+- `n624-latex auth logout --remove-legacy` smaže i tento soubor, a to i bez profilu. Ostatním profilům zůstanou jejich kopie. Místní server MCP kontroluje přihlašovací údaje při každém volání. Probíhající operace se mohou dokončit. Proměnnou prostředí v případě potřeby zrušte nebo klíč odvolejte zvlášť na serveru.
 
 ### Výběr serveru {#接続先サーバー}
 

@@ -3,10 +3,12 @@ import {
   chmod,
   lstat,
   mkdir,
+  readdir,
   mkdtemp,
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -74,6 +76,55 @@ describe("setup-core", () => {
       });
     },
   );
+
+  it.skipIf(process.platform === "win32")("preserves a linked bin directory and reports a retained credential on uninstall", async () => {
+    const root = await temporaryRoot();
+    const paths = testPaths(root);
+    const bin = join(root, "commands");
+    await mkdir(bin);
+    await symlink(bin, paths.binDirectory);
+    const options = { ...paths, output: sink, warning: sink };
+    const { status } = await installDistribution({
+      ...await clientDistribution(),
+      ...options,
+      skillTarget: "none",
+      mcpTarget: "none",
+    });
+    const key = `lrk_${"a".repeat(32)}_${"B".repeat(43)}`;
+    await saveCredential(key, options);
+    const file = status.paths.credentialPath;
+    await chmod(file, 0o644);
+    await writeFile(join(bin, "other"), "");
+    const result = await removeSetup({ ...options, keepSkills: true });
+    expect(result.removed).toBe(true);
+    expect(result.preserved).toContain(`credential:${file}`);
+    expect(await readFile(file, "utf8")).toBe(key);
+    expect(await realpath(paths.binDirectory)).toBe(await realpath(bin));
+    await expect(lstat(status.paths.cliLauncher)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("keeps a shared bin directory below a read-only parent on uninstall", async () => {
+    const root = await temporaryRoot();
+    const parent = join(root, "shared");
+    const binDirectory = join(parent, "bin");
+    await mkdir(binDirectory, { recursive: true });
+    await writeFile(join(binDirectory, "other"), "");
+    const options = { ...testPaths(root), binDirectory, output: sink, warning: sink };
+    await installDistribution({
+      ...await clientDistribution(),
+      ...options,
+      skillTarget: "none",
+      mcpTarget: "none",
+    });
+    await chmod(parent, 0o555);
+    try {
+      const result = await removeSetup({ ...options, keepSkills: true });
+      expect(result.removed).toBe(true);
+      expect(await readdir(binDirectory)).toEqual(["other"]);
+    } finally {
+      await chmod(parent, 0o755);
+    }
+  });
 
   it.each([
     "suffix",

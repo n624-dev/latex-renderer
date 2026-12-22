@@ -92,6 +92,11 @@ function installSetup(): void {
         : (typeof state === "string" && labels[state]) ||
           setupMessage("operationCompleted");
     summary.append(message);
+    if (typeof details?.legacyFilePath === "string") {
+      const notice = document.createElement("p");
+      notice.textContent = setupMessage("legacyRemains") + " (" + details.legacyFilePath + ")";
+      summary.append(notice);
+    }
     if (typeof job?.errorMessage === "string" && job.errorMessage) {
       const error = document.createElement("p");
       error.textContent = job.errorMessage;
@@ -200,11 +205,13 @@ function installSetup(): void {
   const run = async (operation: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true);
+    let errorTarget = result;
     try {
       show(result, await operation());
+      errorTarget = status;
       await refresh();
     } catch (error) {
-      show(result, {
+      show(errorTarget, {
         success: false,
         message: error instanceof Error ? error.message : "Unknown error",
       });
@@ -257,6 +264,7 @@ function installSetup(): void {
     }),
   );
   onClick("remove-key", () => run(() => api("/api/auth/logout")));
+  onClick("remove-legacy", () => run(() => api("/api/auth/logout", { target: "legacy" })));
   if (skillTarget && mcpTarget) {
     const targets = () => ({
       skillTarget: skillTarget.value,

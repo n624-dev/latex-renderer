@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` toont de gebruikte serveroorsprong en de bron van de inloggegevens: de naam van een opgeslagen profiel, de omgevingsvariabele `LATEX_RENDER_API_KEY` of geen bron. Met `--json` krijg je de velden `origin` en `credentialSource`.
 
 - Als de omgevingsvariabele `LATEX_RENDER_API_KEY` is ingesteld, heeft deze voorrang op de lokale sleutel.
-- `logout` verwijdert alleen de lokaal opgeslagen sleutel. Verwijder zo nodig apart de omgevingsvariabele of trek de sleutel in op de server.
+- `logout` verwijdert het geselecteerde profiel en toont het pad naar het oude bestand met aanmeldgegevens als dit nog bestaat (JSON: `legacyCredentialPath`). Bij succes is `removed` altijd true. `profileRemoved` en `legacyRemoved` geven aan wat er is verwijderd.
+- `n624-latex auth logout --remove-legacy` verwijdert ook dit bestand, zelfs zonder profiel. Andere profielen behouden hun kopieën. De lokale MCP-server controleert de aanmeldgegevens bij elke aanroep. Lopende bewerkingen kunnen nog worden voltooid. Verwijder zo nodig apart de omgevingsvariabele of trek de sleutel in op de server.
 
 ### De server kiezen {#接続先サーバー}
 

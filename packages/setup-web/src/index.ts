@@ -15,7 +15,6 @@ import { openLocalTarget, renderProject } from "@latex-renderer/client-core";
 import {
   DEFAULT_DISTRIBUTION_URI,
   clientConnections,
-  deleteCredential,
   doctorSetup,
   fetchDistribution,
   inspectSetup,
@@ -64,7 +63,7 @@ export interface SetupWebActions {
   status(): Promise<unknown>;
   doctor(): Promise<unknown>;
   saveApiKey(apiKey: string): Promise<unknown>;
-  removeApiKey(): Promise<unknown>;
+  removeApiKey(target?: "profile" | "legacy"): Promise<unknown>;
   update(input: IntegrationInput): Promise<unknown>;
   repair(input: IntegrationInput): Promise<unknown>;
   sampleRender(): Promise<unknown>;
@@ -255,7 +254,7 @@ export async function createSetupWebServer(
         );
         break;
       case "/api/auth/logout":
-        result = await runMutation(() => actions.removeApiKey());
+        result = await runMutation(() => actions.removeApiKey(body.target === "legacy" ? "legacy" : "profile"));
         break;
       case "/api/update":
         result = await runMutation(() =>
@@ -368,11 +367,11 @@ export function createSetupWebActions(
       await connections.save(target.name, target.origin, apiKey);
       return { configured: true };
     },
-    removeApiKey: async () => {
-      const name = options.profile ?? process.env.LATEX_RENDER_PROFILE ?? await connections.defaultName();
-      if (name) await connections.remove(name);
-      else await deleteCredential();
-      return { removed: true };
+    removeApiKey: async (target = "profile") => {
+      const outcome = await connections.logout(options.profile, target);
+      if ("error" in outcome) throw outcome.error;
+      const { legacyCredentialPath, ...result } = outcome.result;
+      return { ...result, legacyFilePath: legacyCredentialPath };
     },
     update: async ({ skillTarget, mcpTarget }) => {
       const distribution = await fetchDistribution({

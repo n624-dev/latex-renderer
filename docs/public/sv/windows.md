@@ -47,8 +47,10 @@ Kör `n624-latex setup` i PowerShell och uppdatera klienten från inställningss
 Kör följande kommando för att behålla klienten och bara ta bort den sparade nyckeln.
 
 ```powershell
-n624-latex auth logout
+n624-latex auth logout --remove-legacy
 ```
+
+Kommandot tar bort den valda profilen och den gamla filen. Ta bort övriga profiler separat.
 
 ## Avinstallation {#アンインストール}
 

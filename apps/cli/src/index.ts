@@ -44,7 +44,6 @@ import {
   DEFAULT_DISTRIBUTION_URI,
   clientConnections,
   configurePackageIntegrations,
-  deleteCredential,
   doctorSetup,
   fetchDistribution,
   inspectSetup,
@@ -217,15 +216,36 @@ function humanConnectionStatus(origin: string | null, source: string): string {
 
 auth
   .command("logout")
-  .description(humanText("removeTheStoredApiKey"))
-  .action(async () => {
-    const store = clientConnections();
-    const name = activeProfile() ?? process.env.LATEX_RENDER_PROFILE ?? await store.defaultName();
-    if (name) await store.remove(name);
-    else await deleteCredential();
-    emitSuccess("auth.logout", { removed: true }, () => {
-      process.stdout.write(humanText("credentialRemoved") + "\n");
-    });
+  .description(humanText("removeSelectedProfile"))
+  .option("--remove-legacy", humanText("removeLegacy"))
+  .action(async (options: { removeLegacy?: boolean }) => {
+    const outcome = await clientConnections().logout(
+      activeProfile(), options.removeLegacy ? "both" : "profile",
+    );
+    const { result } = outcome;
+    const { profileRemoved, legacyRemoved, legacyCredentialPath } = result;
+    const report = (output: NodeJS.WritableStream) => {
+      if (profileRemoved) output.write(humanText("profileRemoved") + "\n");
+      if (legacyRemoved) output.write(humanText("credentialRemoved") + "\n");
+      if (result.removed && !profileRemoved && !legacyRemoved) output.write(humanText("noProfileSelected") + "\n");
+      if (legacyCredentialPath)
+        output.write(humanText("legacyRemains", { path: legacyCredentialPath }) + "\n");
+    };
+    if ("error" in outcome) {
+      if (!isJsonMode()) {
+        report(process.stderr);
+        throw outcome.error;
+      }
+      writeJson({
+        success: false,
+        command: "auth.logout",
+        error: normalizeError(outcome.error),
+        result,
+      });
+      process.exitCode = 1;
+      return;
+    }
+    emitSuccess("auth.logout", result, () => report(process.stdout));
   });
 
 const connection = program.command("connection").description("Manage Renderer connections");

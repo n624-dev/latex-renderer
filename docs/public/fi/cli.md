@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` näyttää käytössä olevan palvelimen osoitteen ja tunnistetiedon lähteen: tallennetun profiilin nimen, ympäristömuuttujan `LATEX_RENDER_API_KEY` tai tiedon siitä, ettei tunnistetta ole. Valitsin `--json` näyttää kentät `origin` ja `credentialSource`.
 
 - Jos ympäristömuuttuja `LATEX_RENDER_API_KEY` on asetettu, sen arvo ohittaa paikallisesti tallennetun avaimen.
-- `logout` poistaa vain paikallisesti tallennetun avaimen. Poista tarvittaessa ympäristömuuttuja käytöstä tai mitätöi avain palvelimella erikseen.
+- `logout` poistaa valitun profiilin ja näyttää vanhan tunnistetiedoston polun, jos tiedosto on vielä tallessa (JSON: `legacyCredentialPath`). Kun komento onnistuu, `removed` on aina true. Kentät `profileRemoved` ja `legacyRemoved` kertovat, mitä poistettiin.
+- `n624-latex auth logout --remove-legacy` poistaa myös tiedoston, vaikka profiilia ei olisi. Muut profiilit säilyttävät kopionsa. Paikallinen MCP-palvelin tarkistaa tunnistetiedot jokaisella kutsulla. Käynnissä olevat toiminnot voivat valmistua. Poista tarvittaessa ympäristömuuttuja käytöstä tai mitätöi avain palvelimella erikseen.
 
 ### Palvelimen valitseminen {#接続先サーバー}
 

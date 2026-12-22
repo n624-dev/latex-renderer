@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` shows the effective connection origin and the credential source: a saved profile name, the `LATEX_RENDER_API_KEY` environment variable, or none. With `--json`, look for `origin` and `credentialSource`.
 
 - If you have not explicitly selected a connection, `LATEX_RENDER_API_KEY` takes precedence over the saved key.
-- `logout` removes only the locally stored key. Unset the environment variable or revoke the key on the server separately as needed.
+- `logout` removes the selected profile and shows the path of any remaining legacy credential file (JSON: `legacyCredentialPath`). On success, `removed` is always true. `profileRemoved` and `legacyRemoved` show what was deleted.
+- `n624-latex auth logout --remove-legacy` also deletes that file, even without a profile. Other profiles keep their copies. Local MCP checks credentials on each call. Calls already in progress may finish. Unset the environment variable or revoke the key on the server separately as needed.
 
 ### Choose a server {#接続先サーバー}
 

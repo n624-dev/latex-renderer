@@ -161,9 +161,9 @@ n624-latex doctor --json
 
 ## 卸载 {#アンインストール}
 
-APT 版可用 `sudo apt remove n624-latex` 卸载。如需同时删除用户的 API 密钥，请在卸载前运行 `n624-latex auth logout`。
+APT 版可用 `sudo apt remove n624-latex` 卸载。如需同时删除用户的 API 密钥，请在卸载前运行 `n624-latex auth logout --remove-legacy`。此命令会删除选中的配置文件和旧版凭据文件。其他配置文件需单独删除。
 
-Homebrew 版可用 `brew uninstall n624-dev/tap/n624-latex` 卸载。已保存的 API 密钥和 AI 工具的 MCP 配置会保留。如不再需要，请在卸载前退出登录，并在 AI 工具中删除 MCP 配置。
+Homebrew 版可用 `brew uninstall n624-dev/tap/n624-latex` 卸载。已保存的 API 密钥和 AI 工具的 MCP 配置会保留。如不再需要，请在卸载前运行 `n624-latex auth logout --remove-legacy`，并在 AI 工具中删除 MCP 配置。
 
 独立安装版可用以下命令卸载。
 

@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` kullanılan sunucu adresini ve kimlik bilgisinin kaynağını gösterir: kayıtlı profil adı, `LATEX_RENDER_API_KEY` ortam değişkeni veya kimlik bilgisinin bulunmadığı. `--json` ile `origin` ve `credentialSource` alanlarını görebilirsiniz.
 
 - `LATEX_RENDER_API_KEY` ortam değişkeni ayarlanmışsa yerel anahtara göre önceliklidir.
-- `logout` yalnızca yerelde kayıtlı anahtarı kaldırır. Gerekiyorsa ortam değişkenini ayrıca kaldırın veya sunucuda anahtarı iptal edin.
+- `logout` seçili profili kaldırır ve eski kimlik bilgisi dosyası hâlâ varsa yolunu gösterir (JSON: `legacyCredentialPath`). İşlem başarılıysa `removed` her zaman true olur. `profileRemoved` ve `legacyRemoved` nelerin silindiğini gösterir.
+- `n624-latex auth logout --remove-legacy` profil olmasa bile bu dosyayı da siler. Diğer profillerdeki kopyalar korunur. Yerel MCP her çağrıda kimlik bilgilerini denetler. Devam eden işlemler tamamlanabilir. Gerekiyorsa ortam değişkenini ayrıca kaldırın veya sunucuda anahtarı iptal edin.
 
 ### Sunucuyu seçme {#接続先サーバー}
 

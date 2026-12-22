@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` viser den anvendte serveradresse og kilden til legitimationsoplysningerne: et gemt profilnavn, miljøvariablen `LATEX_RENDER_API_KEY` eller ingen. Brug `--json` for at få felterne `origin` og `credentialSource`.
 
 - Hvis miljøvariablen `LATEX_RENDER_API_KEY` er angivet, har den forrang for den lokale nøgle.
-- `logout` fjerner kun den lokalt gemte nøgle. Fjern miljøvariablen, eller tilbagekald nøglen på serveren separat, hvis det er nødvendigt.
+- `logout` fjerner den valgte profil og viser stien til den gamle fil med loginoplysninger, hvis den stadig findes (JSON: `legacyCredentialPath`). Når kommandoen lykkes, er `removed` altid true. `profileRemoved` og `legacyRemoved` viser, hvad der blev slettet.
+- `n624-latex auth logout --remove-legacy` sletter også filen, selv uden en profil. Andre profiler beholder deres kopier. Den lokale MCP-server kontrollerer loginoplysningerne ved hvert kald. Igangværende handlinger kan fuldføres. Fjern miljøvariablen, eller tilbagekald nøglen på serveren separat, hvis det er nødvendigt.
 
 ### Vælg server {#接続先サーバー}
 

@@ -7,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,8 @@ import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
   clientConnections,
+  credentialPath,
+  saveCredential,
   type SetupStatus,
 } from "@latex-renderer/setup-core";
 import { PUBLIC_ORIGIN } from "@latex-renderer/shared";
@@ -729,6 +731,69 @@ describe("CLI structured output", () => {
     },
   );
 
+  it("reports retained legacy credentials and removes them only on request", async () => {
+    const home = await mkdtemp(join(tmpdir(), "cli-logout-"));
+    const env = {
+      ...process.env,
+      HOME: home,
+      APPDATA: home,
+      XDG_CONFIG_HOME: home,
+      LATEX_RENDER_PROFILE: undefined,
+      LATEX_RENDER_API_KEY: undefined,
+    };
+    const key = `lrk_${"a".repeat(32)}_${"A".repeat(43)}`;
+    const path = credentialPath({ home, env });
+    const store = clientConnections({ home, env });
+    const logout = (...args: string[]) => {
+      const result = run(["auth", "logout", ...args], undefined, env);
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+      expect(result.stdout).not.toContain(key);
+      return result.stdout;
+    };
+    try {
+      expect(logout("--help")).toContain("--remove-legacy");
+      await saveCredential(key, { home, env });
+      await store.migrate("work", PUBLIC_ORIGIN);
+      await store.migrate("second", PUBLIC_ORIGIN);
+      expect(logout()).toContain(path);
+      await expect(store.resolve()).rejects.toMatchObject({
+        code: "CONNECTION_CONFIRMATION_REQUIRED",
+      });
+      expect(JSON.parse(logout("--json"))).toMatchObject({
+        result: { removed: true, profileRemoved: false, legacyRemoved: false, legacyCredentialPath: path },
+      });
+      for (const legacyRemoved of [true, false])
+        expect(JSON.parse(logout("--json", "--remove-legacy"))).toMatchObject({
+          result: { removed: true, profileRemoved: false, legacyRemoved, legacyCredentialPath: null },
+        });
+      await expect(store.resolve("second")).resolves.toMatchObject({ apiKey: key });
+      await saveCredential(key, { home, env });
+      await store.select("second");
+      logout("--remove-legacy");
+      expect(await store.list()).toEqual([]);
+      expect(await store.legacyCredentialPath()).toBeNull();
+      await mkdir(path);
+      await store.save("work", PUBLIC_ORIGIN, key);
+      const failed = run(["auth", "logout", "--remove-legacy", "--json"], undefined, env);
+      expect(failed.status).toBe(1);
+      expect(JSON.parse(failed.stdout)).toMatchObject({
+        success: false,
+        error: { code: "CREDENTIAL_PERMISSIONS" },
+        result: { removed: false, profileRemoved: true, legacyRemoved: false, legacyCredentialPath: path },
+      });
+      expect(await store.list()).toEqual([]);
+      await store.save("work", PUBLIC_ORIGIN, key);
+      const human = run(["auth", "logout", "--remove-legacy"], undefined, { ...env, LANG: "en_US.UTF-8", LC_ALL: "C" });
+      expect(human.status).toBe(1);
+      expect(human.stderr).toContain("Profile removed.");
+      expect(human.stderr).toContain(path);
+      expect(human.stderr).toContain(process.platform === "win32" ? "Cannot verify" : "0600");
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it.skipIf(process.platform === "win32")(
     "selects, replaces and removes a saved connection with CLI commands",
     async () => {
@@ -939,6 +1004,9 @@ function run(
         stdio: descriptors,
         env: {
           ...process.env,
+          HOME: root,
+          XDG_CONFIG_HOME: root,
+          APPDATA: root,
           LATEX_RENDER_BASE_URL: undefined,
           LATEX_RENDER_RENDERER_URL: undefined,
           LATEX_RENDER_GATEWAY_URL: undefined,

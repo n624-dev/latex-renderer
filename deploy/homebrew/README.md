@@ -54,7 +54,8 @@ users with an existing Homebrew installation can follow the [client migration
 guide](https://latex-render.n624.jp/en/docs/client/#migrate-intel-homebrew).
 
 `brew uninstall n624-dev/tap/n624-latex` removes the package binaries. Users can
-run `n624-latex auth logout` before uninstalling to remove the saved key. Users
+run `n624-latex auth logout --remove-legacy` before uninstalling to delete the
+selected profile and legacy file. Remove other profiles separately. Users
 who configured Local MCP can remove its registration from the corresponding AI
 tool when they stop using it. Reinstalling the package restores the launcher at
 the same path.

@@ -47,8 +47,10 @@ Suorita PowerShellissä `n624-latex setup` ja päivitä asiakasohjelma asetussiv
 Jos haluat säilyttää asiakasohjelman ja poistaa vain tallennetun avaimen, suorita seuraava komento.
 
 ```powershell
-n624-latex auth logout
+n624-latex auth logout --remove-legacy
 ```
+
+Komento poistaa valitun profiilin ja vanhan tiedoston. Poista muut profiilit erikseen.
 
 ## Asennuksen poistaminen {#アンインストール}
 

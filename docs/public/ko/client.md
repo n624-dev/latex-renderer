@@ -161,9 +161,9 @@ n624-latex doctor --json
 
 ## 제거 {#アンインストール}
 
-APT 버전은 `sudo apt remove n624-latex`로 제거합니다. 사용자의 API 키도 삭제하려면 제거 전에 `n624-latex auth logout`을 실행하세요.
+APT 버전은 `sudo apt remove n624-latex`로 제거합니다. 사용자의 API 키도 삭제하려면 제거 전에 `n624-latex auth logout --remove-legacy`을 실행하세요. 선택한 프로필과 이전 인증 정보 파일을 삭제합니다. 다른 프로필은 별도로 삭제하세요.
 
-Homebrew 버전은 `brew uninstall n624-dev/tap/n624-latex`로 제거합니다. 저장된 API 키와 AI 도구의 MCP 설정은 남습니다. 필요 없다면 제거 전에 로그아웃하고 AI 도구에서도 MCP 설정을 삭제하세요.
+Homebrew 버전은 `brew uninstall n624-dev/tap/n624-latex`로 제거합니다. 저장된 API 키와 AI 도구의 MCP 설정은 남습니다. 필요 없다면 제거 전에 `n624-latex auth logout --remove-legacy` 명령을 실행하고 AI 도구에서도 MCP 설정을 삭제하세요.
 
 배포 설치 프로그램 버전은 다음 명령으로 제거합니다.
 
