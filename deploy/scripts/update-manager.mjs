@@ -39,6 +39,7 @@ import { syncDirectory } from "./durable-storage.mjs";
 import { serverToolchainStatus } from "./server-toolchain-status.mjs";
 import {
   applicationOutcome,
+  hasPendingSlot,
   hasPendingUpdaterActivation,
   updaterStatus,
   updateOutcome,
@@ -171,7 +172,7 @@ await chmod(stagingRoot, 0o700);
 const statePath = join(stateRoot, "state.json");
 const operationsRoot = join(stateRoot, "operations");
 let activationPending = await hasPendingUpdaterActivation();
-if (activationPending) {
+if (activationPending && await hasPendingSlot()) {
   await checkDeploymentAccountForActivation();
   await ensureHostMutationReady(
     () => callPrivilegedHelper({ verb: "prepare-host-mutation" }, () => {}),
@@ -506,24 +507,31 @@ function requireWritableState() {
   if (error) throw error;
 }
 
-async function confirmStartupActivation() {
-  if (!activationPending) return;
-  const pendingError = httpError(
+function pendingActivationError() {
+  return httpError(
     409,
     "UPDATE_ACTIVATION_PENDING",
     "Updater activation is still in progress. Retry after it completes",
   );
+}
+
+async function requireActivationComplete() {
+  if (await hasPendingUpdaterActivation()) throw pendingActivationError();
+}
+
+async function confirmStartupActivation() {
+  if (!activationPending) return requireActivationComplete();
   let lock;
   try {
     lock = await acquireMutationLock();
   } catch (error) {
-    if (error?.code === "MUTATION_LOCK_BUSY") throw pendingError;
+    if (error?.code === "MUTATION_LOCK_BUSY") throw pendingActivationError();
     throw error;
   }
   try {
     // Bootstrap serves health probes before committing the slot. Its mutation
     // lock also covers the journal sync and any restoration of state.json.
-    if (await hasPendingUpdaterActivation()) throw pendingError;
+    await requireActivationComplete();
     activationPending = false;
   } finally {
     await lock.release();
@@ -762,8 +770,9 @@ async function checkRelease(
 ) {
   const observed = managerState.current;
   const release = await fetchRelease(requestedVersion, requireInstallable);
-  await managerState.update((current) => {
+  await managerState.update(async (current) => {
     requireWritableState();
+    await requireActivationComplete();
     // A check started before another operation's failure must preserve it.
     const clearError =
       !activeOperationId() &&
@@ -1136,6 +1145,7 @@ async function setPolicy(input) {
     );
   const applied = await managerState.update(async () => {
     requireWritableState();
+    await requireActivationComplete();
     if (activeOperationId())
       throw httpError(
         409,
@@ -1205,6 +1215,7 @@ async function startOperation(type, requestedVersion, task) {
           throw httpError(409, "MUTATION_LOCK_BUSY", error.message);
         throw error;
       }
+      await requireActivationComplete();
       if (type === "apply" || type === "automatic-apply") {
         const installed = await installedRelease();
         if (installed && !managedRelease(installed.version)) {

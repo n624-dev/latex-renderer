@@ -1,3 +1,4 @@
+import { managedStable as version } from "./managed-version.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
@@ -9,7 +10,6 @@ import { URL } from "node:url";
 const scripts = new URL("../../deploy/scripts/", import.meta.url);
 const script = (name) => new URL(name + ".mjs", scripts).href;
 const stage = await mkdtemp(join(tmpdir(), "dispatch-"));
-const version = "1.7.9";
 const commit = "a".repeat(40);
 const calls = [];
 globalThis.recordDownload = (path, target) => {

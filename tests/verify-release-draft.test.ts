@@ -1,4 +1,4 @@
-import { managedCandidate } from "./fixtures/managed-version.js";
+import { managedCandidate, managedStable } from "./fixtures/managed-version.js";
 import { ok } from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
@@ -11,7 +11,7 @@ const commit = "a".repeat(40);
 const annotatedTag = "b".repeat(40);
 const manifest = "SHA256SUMS";
 
-function fixture(tag = "v2.3.4-rc.1") {
+function fixture(tag = `v${managedCandidate}`) {
   const version = tag.slice(1);
   const assets = [
     `latex-renderer-server-${version}${["v1.7.4", "v1.7.8"].includes(tag) ? "" : "-managed"}.tar.gz`,
@@ -121,7 +121,7 @@ function fixture(tag = "v2.3.4-rc.1") {
 }
 
 describe("draft release verification", () => {
-  it.each(["v1.7.8", `v${managedCandidate}`, "v2.3.4-rc.1", "v2.3.4"])(
+  it.each(["v1.7.8", `v${managedCandidate}`, `v${managedStable}-rc.2`, `v${managedStable}`])(
     "verifies all workflow assets for %s and cleans up",
     async (tag) => {
       const f = fixture(tag);
@@ -190,15 +190,15 @@ describe("draft release verification", () => {
   );
 
   it("requires the managed archive as the sole server asset on the first guarded draft", async () => {
-    const f = fixture("v1.7.9");
-    const name = "latex-renderer-server-1.7.9.tar.gz";
+    const f = fixture(`v${managedStable}`);
+    const name = `latex-renderer-server-${managedStable}.tar.gz`;
     f.draft.assets.push({ name, id: "historical" });
     await expect(f.verify()).resolves.toBe(false);
     expect(f.report).toHaveBeenCalledWith(`FAIL Draft and asset list: unexpected "${name}"`);
     f.draft.assets.shift();
     await expect(f.verify()).resolves.toBe(false);
     expect(f.report).toHaveBeenCalledWith(
-      expect.stringContaining("missing latex-renderer-server-1.7.9-managed.tar.gz"),
+      expect.stringContaining(`missing latex-renderer-server-${managedStable}-managed.tar.gz`),
     );
     expect(f.gh.mock.calls.some(([args]) => args[1] === "download")).toBe(false);
   });
@@ -314,13 +314,13 @@ describe("draft release verification", () => {
         expect.stringMatching(/^FAIL Repository immutable releases enabled:/),
       );
       expect(f.report).toHaveBeenLastCalledWith(
-        "FAIL Release draft verification for v2.3.4-rc.1",
+        `FAIL Release draft verification for v${managedCandidate}`,
       );
     },
   );
 
   it("rejects an invalid tag before calling GitHub", async () => {
-    const f = fixture("v2.3.4/extra");
+    const f = fixture(`v${managedStable}/extra`);
     await expect(f.verify()).rejects.toThrow("Release version");
     expect(f.gh).not.toHaveBeenCalled();
   });

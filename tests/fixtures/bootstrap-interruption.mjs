@@ -1,3 +1,4 @@
+import { managedStable as version } from "./managed-version.ts";
 import process from "node:process";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -14,7 +15,6 @@ process.umask(0o022);
 const [root, phase] = process.argv.slice(2);
 const policy = join(root, "host-mutation-v1");
 const tools = join(root, "tools");
-const version = "1.7.9";
 const commit = "a".repeat(40);
 const source = join(root, "source");
 const live = join(root, "units.json");
@@ -135,6 +135,12 @@ const transport = manualTransport((verb, unit, property) => {
   writeFileSync(live, JSON.stringify(units));
   if (verb === "stop") interrupt(key);
 });
+transport.provision = () => {
+  if (!units.badGuard) return;
+  delete units.badGuard;
+  writeFileSync(live, JSON.stringify(units));
+  throw new Error("Check the boot provider");
+};
 const activation = () =>
   runBootstrap(slots, retry ? [phase] : ["upgrade", version], {
     transport,
@@ -162,6 +168,10 @@ const activation = () =>
       transport("start");
       interrupt("startup");
       await slots.finish();
+      if (phase === "guard") {
+        writeFileSync(live, JSON.stringify({ ...units, badGuard: true }));
+        interrupt("guard");
+      }
       interrupt("finish");
     },
   });

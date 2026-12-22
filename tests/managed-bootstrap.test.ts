@@ -1,4 +1,4 @@
-import { managedCandidate } from "./fixtures/managed-version.js";
+import { managedCandidate, managedStable } from "./fixtures/managed-version.js";
 import { once } from "node:events";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -56,8 +56,8 @@ it.each([
   ["1.7.8-rc.2", ""],
   ["1.7.8", ""],
   [version, "-managed"],
-  ["1.7.10", "-managed"],
-  ["2.0.0", "-managed"],
+  [managedStable, "-managed"],
+  [managedStable.replace(/\.2\.3$/, ".0.0"), "-managed"],
 ])(
   "selects the published archive and original directory for %s",
   (target, suffix) => {
@@ -135,7 +135,7 @@ function section(source: string, start: string, end: string) {
 }
 
 it("defers automatic Apply on the published v1.7.4 controller and selects the managed asset in both guarded processes", async () => {
-  const tag = "v1.7.9";
+  const tag = "v" + managedStable;
   const name = serverArchive(tag.slice(1));
   const startOperation = vi.fn();
   const extras: { name: string }[] = [];
@@ -178,7 +178,7 @@ it("defers automatic Apply on the published v1.7.4 controller and selects the ma
   ) as () => Promise<unknown>;
   await expect(refresh()).resolves.toMatchObject({
     status: "unavailable",
-    reason: "Release v1.7.9 has no latex-renderer-server-1.7.9.tar.gz asset",
+    reason: `Release ${tag} has no latex-renderer-server-${managedStable}.tar.gz asset`,
   });
   expect(startOperation).not.toHaveBeenCalled();
   for (const [file, end] of [
@@ -266,7 +266,7 @@ it("reports the exact nominated retry while the download is unavailable", async 
     "sudo /usr/bin/n624-latex server updater-bootstrap upgrade " + version,
   );
   expect(await f.slots.state()).toEqual(state);
-  expect(f.options.check).toHaveBeenLastCalledWith(f.previous, state.candidate);
+  expect(f.options.check).toHaveBeenLastCalledWith(f.previous, state.candidate, false);
   await expect(f.upgrade()).resolves.toBe(state.candidate);
 });
 
@@ -282,7 +282,7 @@ it("resumes nomination, requires recovery for pending activation and converges o
   );
   await expect(f.upgrade()).resolves.toBe(target);
   await expect(f.upgrade()).resolves.toBe(target);
-  expect(f.options.check).toHaveBeenLastCalledWith(target, null);
+  expect(f.options.check).toHaveBeenLastCalledWith(target, null, false);
   expect(f.options.run).toHaveBeenCalledTimes(2);
   const status = () =>
     updaterStatus({
@@ -438,7 +438,7 @@ it.each([true, false])(
     await runBootstrap(f.slots, ["recover"], f.options);
     expect(active.has(listener)).toBe(compact);
     expect(active.has(service)).toBe(true);
-    expect(f.options.check).toHaveBeenLastCalledWith(f.previous, null);
+    expect(f.options.check).toHaveBeenLastCalledWith(f.previous, null, true);
   },
 );
 
@@ -452,6 +452,7 @@ it
     "begin",
     "startup",
     "finish",
+    "guard",
     "commit",
     "future",
     "cold",
@@ -484,7 +485,7 @@ it
     const target = ["finish", "commit"].includes(point);
     if (point !== "finish") expect((await stat(image)).ino).toBe(inode);
     expect((await slots.verify(state.current)).envelope.version).toBe(
-      target ? "1.7.9" : "1.7.8",
+      target ? managedStable : "1.7.8",
     );
     expect(
       await readFile(join(root, "tools/privileged-runtime.py"), "utf8"),
@@ -638,7 +639,7 @@ it("rechecks authenticated identity and operation state after idle PID turnover"
   const cwd = vi.fn(() =>
     Promise.resolve("/opt/latex-renderer/updater/slots/" + slot),
   );
-  await controller(slot, null, read, pid, cwd);
+  await controller(slot, null, false, read, pid, cwd);
   expect(read).toHaveBeenCalledTimes(3);
   expect(read).toHaveBeenLastCalledWith({ full: true });
   expect(cwd).toHaveBeenCalledWith("/proc/42/cwd");
@@ -653,6 +654,7 @@ it("rechecks authenticated identity and operation state after idle PID turnover"
       controller(
         slot,
         null,
+        false,
         () => Promise.resolve({ ...state, ...change }),
         pid,
         cwd,
@@ -662,6 +664,7 @@ it("rechecks authenticated identity and operation state after idle PID turnover"
     controller(
       slot,
       null,
+      false,
       () => Promise.reject(new Error("authentication")),
       pid,
       cwd,
@@ -680,4 +683,39 @@ it("keeps a running controller for the initial authenticated idle check", async 
     },
   );
   transport("start");
+});
+
+it.skipIf(process.platform !== "linux")("syncs a matching controller backup and replaces different state", async () => {
+  const root = await temporary();
+  const state = join(root, "state.json");
+  const backup = JSON.stringify({ version: 1 });
+  const restore = () => execFileSync(process.execPath, [
+    "--input-type=module", "-e", `
+      import cp from "node:child_process";
+      import { readFileSync } from "node:fs";
+      import { pathToFileURL } from "node:url";
+      import { installDispatch } from "./deploy/scripts/updater-slot-entry.mjs";
+      const [, root, input] = process.argv;
+      const source = readFileSync("deploy/scripts/updater-bootstrap.mjs", "utf8");
+      const program = source.split("const stateProgram = \`")[1].split("\`;")[0];
+      const sources = new Map([[pathToFileURL(root + "/updater/bootstrap-v1/updater-bootstrap.mjs").href, source]]);
+      const run = cp.execFileSync;
+      cp.execFileSync = (file, args, options) => {
+        if (file !== "/usr/sbin/runuser" || args[3] !== process.execPath) throw Error(file);
+        return run(process.execPath, ["-e", args[5].replaceAll("/var/lib/latex-renderer/update-manager", root), "write"], options);
+      };
+      await installDispatch("recover", root, root, sources);
+      cp.execFileSync("/usr/sbin/runuser", ["-u", "latex-renderer-update", "--", "/usr/local/bin/node", "-e", program, "write"], { input });
+    `, root, backup,
+  ], { timeout: 10_000 });
+  for (const [contents, mode] of [[backup, 0o640], ["{}", 0o640], [backup, 0o600]] as const) {
+    await rm(state, { force: true });
+    await writeFile(state, contents, { mode });
+    const before = await stat(state);
+    restore();
+    const after = await stat(state);
+    expect(after.ino === before.ino).toBe(contents === backup && mode === 0o640);
+    expect(after.mode & 0o7777).toBe(0o640);
+    expect(await readFile(state, "utf8")).toBe(backup);
+  }
 });

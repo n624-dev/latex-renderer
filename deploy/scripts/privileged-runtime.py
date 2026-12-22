@@ -2952,8 +2952,13 @@ def main(args):
                 if args != ["bootstrap-resume"] or attempt == 119:
                     raise
             else:
-                if args == ["bootstrap-resume"] and not os.path.exists(__file__):
-                    return
+                if args == ["bootstrap-resume"]:
+                    # The verifier left its checked directory pinned as cwd.
+                    try:
+                        if not os.path.samefile(".", os.path.dirname(__file__)):
+                            return
+                    except FileNotFoundError:
+                        return
                 with GenerationPins() as pins:
                     pins.admission = locks
                     return dispatch(args, pins)

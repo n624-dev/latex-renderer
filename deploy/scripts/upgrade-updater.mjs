@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, open, readFile, realpath, rm, statfs } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, realpath, rm, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -33,6 +33,7 @@ const control = (...args) =>
 export async function controller(
   slot,
   candidate,
+  reconciling = false,
   read = readControllerState,
   systemctl = control,
   cwd = (path) => realpath(path),
@@ -59,7 +60,7 @@ export async function controller(
         updater.selectedSlotId !== slot ||
         updater.pending !== false ||
         updater.candidateSlotId !== candidate ||
-        updater.status !== (candidate ? "activating" : "ready")
+        updater.status !== (candidate || (reconciling && updater.bootstrap) ? "activating" : "ready")
       )
         throw new Error(
           "Check the selected controller and finish any application operation first",
@@ -120,7 +121,7 @@ async function bootstrap(verb) {
 
 // One boot hook and an independent transient job cover the same intent.
 // Clear the journal first so even a final interrupted cleanup is a no-op.
-async function supervise(slots, systemctl, transport, install) {
+async function supervise(slots, systemctl, transport, action) {
   const system = "/etc/systemd/system";
   const provider = "latex-renderer-host-mutation.service";
   const hooks = [provider, "multi-user.target"].map((unit) =>
@@ -135,7 +136,24 @@ async function supervise(slots, systemctl, transport, install) {
     }
   };
   await verifyPolicyDirectory(system);
-  if (install) {
+  const uuid = "[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}";
+  if (action === "collect") {
+    const host = new RegExp("^\\.host-" + uuid + "$");
+    const dropIn = new RegExp("^50-updater-bootstrap\\.conf\\." + uuid + "\\.tmp$");
+    for (const directory of [slots.root, hostToolDirectory, ...hooks.map(dirname)]) {
+      if (!(await optionalStat(directory))) continue;
+      await verifyPolicyDirectory(directory);
+      const pattern = directory.startsWith(system + "/") ? dropIn : host;
+      for (const name of await readdir(directory)) {
+        if (!pattern.test(name)) continue;
+        const path = join(directory, name);
+        const info = await optionalStat(path);
+        if (info?.isFile() && info.uid === 0n && info.nlink === 1n) await rm(path);
+      }
+    }
+    return;
+  }
+  if (action === "install") {
     const hook = await transport.arm(slots, hooks, unsetEnvironment);
     for (const path of hooks) {
       await mkdir(dirname(path), { recursive: true, mode: 0o755 });
@@ -147,16 +165,29 @@ async function supervise(slots, systemctl, transport, install) {
     }
     await sync(system);
   } else {
+    let reload = false;
     for (const path of hooks.reverse()) {
-      if (!(await optionalStat(path))) continue;
+      const hook = await optionalStat(path);
+      if (!hook) continue;
+      if (!hook.isFile() || hook.uid !== 0n || hook.nlink !== 1n)
+        throw new Error("Check the Updater boot hook");
+      reload = true;
       await verifyPolicyDirectory(dirname(path));
       await rm(path);
       await sync(dirname(path));
     }
-    await rm(join(slots.root, "bootstrap-recovery"), {
-      recursive: true,
-      force: true,
-    });
+    const retained = join(slots.root, "bootstrap-recovery");
+    if (await optionalStat(retained)) {
+      await verifyPolicyDirectory(retained);
+      const module = new RegExp("^(?:[\\w-]+\\.mjs|privileged-runtime\\.py)(?:\\." + uuid + "\\.tmp)?$");
+      for (const name of await readdir(retained)) {
+        const info = await optionalStat(join(retained, name));
+        if (!module.test(name) || !info?.isFile() || info.uid !== 0n || info.nlink !== 1n)
+          throw new Error("Check the retained Updater files");
+      }
+      await rm(retained, { recursive: true });
+    }
+    if (!reload) return;
   }
   systemctl("daemon-reload");
 }
@@ -211,13 +242,19 @@ export async function runBootstrap(
     transport = globalThis[Symbol.for("latex-renderer.transport")],
   } = {},
 ) {
-  const transaction = await prepare((journal) => journal.activation);
+  const transaction = await prepare(async (journal) => {
+    if (verb === "upgrade" || verb === "recover") {
+      await watch(slots, systemctl, transport, "collect");
+      if (!journal.activation) await watch(slots, systemctl, transport, "remove");
+    }
+    return journal.activation;
+  });
   const state = await slots.state();
   const previous = state.pending?.from ?? state.current;
   const { envelope } = await slots.verify(previous);
   const boot = verb === "bootstrap-boot";
   const resume = boot || verb === "bootstrap-resume";
-  const cleanup = () => watch(slots, systemctl, transport, false);
+  const cleanup = () => watch(slots, systemctl, transport, "remove");
   if (!transaction && resume) {
     if (!boot) await cleanup();
     return previous;
@@ -253,7 +290,7 @@ export async function runBootstrap(
       systemctl("stop", manager);
     }
   };
-  const ready = async () => {
+  const ready = async (recovering = false) => {
     const selected = await slots.state();
     if (selected.pending)
       throw new Error(
@@ -261,7 +298,7 @@ export async function runBootstrap(
       );
     await slots.verify(selected.current);
     systemctl("start", manager);
-    await check(selected.current, selected.candidate);
+    await check(selected.current, selected.candidate, recovering);
     return selected;
   };
   // A finished selection is the frozen bootstrap's durable health decision.
@@ -280,6 +317,18 @@ export async function runBootstrap(
       (current.candidate && current.candidate !== intent.target)
     )
       throw new Error("Check the recorded Updater selection");
+    // At boot, verify both provider commands before keeping a finished
+    // selection. Re-enter frozen rollback while the undo image is retained.
+    if (boot && switched && !current.pending) {
+      await slots.verify(intent.previous);
+      try {
+        transport.provision();
+      } catch (error) {
+        console.error("Restoring the previous Updater for boot", error.message);
+        current.pending = { from: intent.previous, previous: null };
+        await slots.save(current);
+      }
+    }
     const activated = switched && !current.pending;
     if (!activated) {
       if (current.pending) {
@@ -290,7 +339,7 @@ export async function runBootstrap(
     }
     if (boot) return;
     if (transport?.compact && !transport.listening()) await stop();
-    const selected = await ready();
+    const selected = await ready(true);
     if (!activated && selected.candidate === intent.target)
       await slots.nominate(intent.previous);
     await prepare((journal) =>
@@ -341,7 +390,7 @@ export async function runBootstrap(
   };
   await prepare(async (journal) => {
     await journal.begin("bootstrap", [], intent, () =>
-      watch(slots, systemctl, transport, true),
+      watch(slots, systemctl, transport, "install"),
     );
   });
   if (state.pending) return (await reconcile(intent)).current;

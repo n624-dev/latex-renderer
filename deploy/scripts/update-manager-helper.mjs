@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { requireTargetUpdater } from "./updater-status.mjs";
+import { hasPendingUpdaterActivation, requireTargetUpdater } from "./updater-status.mjs";
 import { prepareHttpActivation } from "./http-services.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 
@@ -1267,6 +1267,8 @@ if (
             "Update helper requires lock protocol 2; restart the matching controller before retrying",
           );
         helperMutationLock = await acquireInheritedMutationLock();
+        if (await hasPendingUpdaterActivation())
+          throw new Error("Finish Updater activation first");
         if (
           (await installedRelease()).releaseId !==
           validReleaseId(request.expectedReleaseId)

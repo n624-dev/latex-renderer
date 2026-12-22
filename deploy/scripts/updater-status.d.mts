@@ -1,4 +1,4 @@
-import type { UpdaterSlots, UpdaterEnvelope } from "./updater-slots.mjs";
+import type { UpdaterSlots, UpdaterEnvelope, UpdaterState } from "./updater-slots.mjs";
 export interface UpdaterIdentity {
   version: string;
   commit: string;
@@ -10,9 +10,11 @@ export interface UpdaterStatus {
   selectedSlotId: string | null;
   candidateSlotId: string | null;
   pending: boolean;
+  bootstrap?: boolean;
 }
 export function expectedUpdater(envelope: UpdaterEnvelope): UpdaterIdentity;
-export function hasPendingUpdaterActivation(): Promise<boolean>;
+export function hasPendingSlot(): Promise<boolean>;
+export function hasPendingUpdaterActivation(slots?: UpdaterSlots, state?: UpdaterState): Promise<boolean>;
 export function readExpectedUpdater(source: string): Promise<UpdaterIdentity>;
 export function updaterStatus(options?: {
   slots?: UpdaterSlots;

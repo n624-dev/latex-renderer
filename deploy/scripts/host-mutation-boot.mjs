@@ -266,13 +266,20 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
       throw new Error("Invalid Updater bootstrap transaction");
   };
   if (pending === bootstrap) validate();
+  const updateVerified = async entries => {
+    const installed = pending === bootstrap ? await read(verified) : null;
+    const image = installed ? { ...installed, ...entries } : entries;
+    if (JSON.stringify(image) !== JSON.stringify(installed))
+      await save(verified, image);
+  };
   const restore = async ({ retain = false } = {}) => {
     if (!transaction) return;
     for (const [path, entry] of Object.entries(transaction.before).reverse())
       await reconcile(path, entry);
-    // Only a finished activation can change the verified image.
-    if (pending !== bootstrap) await save(verified, transaction.previous);
     if (retain) return;
+    // Boot may have restored a finished switch after image publication.
+    if (pending === bootstrap) await updateVerified(transaction.before);
+    else await save(verified, transaction.previous);
     await save(pending, null);
     transaction = null;
   };
@@ -309,10 +316,7 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
       if (!transaction) return;
       for (const [path, entry] of Object.entries(transaction.after))
         await reconcile(path, entry);
-      const installed = pending === bootstrap ? await read(verified) : null;
-      const image = installed ? { ...installed, ...transaction.after } : transaction.after;
-      if (JSON.stringify(image) !== JSON.stringify(installed))
-        await save(verified, image);
+      await updateVerified(transaction.after);
       await save(pending, null);
       transaction = null;
     },

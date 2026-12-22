@@ -39,6 +39,9 @@ export async function tryCollectionLock(path, app = host, uid = 0) {
     try {
       handle = await fs.open(file, flags | constants.O_CREAT | constants.O_EXCL, 0o600);
     } catch (error) {
+      // A never-started slot may have no pin yet. Defer its collection
+      // if allocating the lock would prevent transport recovery.
+      if (error.code === "ENOSPC") return null;
       if (error.code !== "EEXIST") throw error;
       handle = await fs.open(file, flags);
     }
@@ -464,7 +467,6 @@ async function recoveryCommands(slots, hooks, unset, sources, execute) {
   const prefix = pathToFileURL("/usr/lib/n624-latex/server/deploy/scripts/").href;
   const files = [...sources.keys()].filter(url => url.startsWith(prefix) &&
     /^(?:[\w-]+\.mjs|privileged-runtime\.py)$/.test(url.slice(prefix.length))).sort();
-  await fs.rm(directory, { recursive: true, force: true });
   await fs.mkdir(directory, { mode: 0o700 });
   if (!files.includes(prefix + "privileged-runtime.py") || !files.includes(prefix + "upgrade-updater.mjs"))
     throw new Error("Check the installed Updater recovery entry");
@@ -505,9 +507,16 @@ def run(*args):
         with os.fdopen(checked(name, parent), "rb") as source:
             digest.update(name.encode())
             digest.update(hashlib.sha256(source.read()).digest())
+    if not boot:
+        if not os.path.samestat(os.fstat(parent), generation): sys.exit(0)
+        os.fchdir(parent)
     os.close(parent)
     if digest.hexdigest() != "${digest.digest("hex")}": raise ValueError(root)
     subprocess.run(["/usr/bin/python3","-I","-B","-S",entry,*args], check=True, timeout=300)
+generation = None
+if not boot:
+    try: generation = root.stat()
+    except FileNotFoundError: sys.exit(0)
 for delay in ((0,) if boot else (0, 5, 20, 60)):
     time.sleep(delay)
     if not root.exists() and not journal.exists(): sys.exit(0)
@@ -554,6 +563,11 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     }),
   );
   if (transport) {
+    transport.provision = () => {
+      for (const args of [["host-boot", "provision"], ["mutation-permissions"]])
+        execFileSync("/usr/bin/python3", ["-I", "-B", "-S", guard, ...args],
+          { timeout: 60_000, env: { PATH: systemPath } });
+    };
     transport.arm = (slots, hooks, unset) => recoveryCommands(slots, hooks, unset, sources, execFileSync);
     globalThis[Symbol.for("latex-renderer.transport")] = transport;
   }
@@ -710,6 +724,27 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     ) {
       const source = sources.get(pathToFileURL(join(app, "updater/bootstrap-v1/updater-bootstrap.mjs")).href);
       if (!source?.toString().includes("const stateProgram = `" + args[5] + "`;")) deny();
+      // Confirm an unchanged backup as the controller account. Keep the
+      // frozen atomic replacement for a missing or different state.
+      if (args[6] === "write") args[5] = args[5].replace("else {const t=", "else if (!confirmed(data)) {const t=") + `
+        function confirmed(data) {
+          let fd;
+          try {
+            fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+            const s = fs.fstatSync(fd);
+            if (!s.isFile() || s.nlink !== 1 || s.uid !== process.getuid() || s.gid !== process.getgid() ||
+                (s.mode & 0o7777) !== 0o640 || s.size !== data.length || !fs.readFileSync(fd).equals(data)) return false;
+            fs.fsyncSync(fd);
+            const current = fs.lstatSync(p);
+            return current.dev === s.dev && current.ino === s.ino;
+          } catch (error) {
+            if (["ENOENT", "ELOOP", "EACCES"].includes(error.code)) return false;
+            throw error;
+          } finally {
+            if (fd !== undefined) fs.closeSync(fd);
+          }
+        }
+      `;
       args[3] = process.execPath;
       return;
     }

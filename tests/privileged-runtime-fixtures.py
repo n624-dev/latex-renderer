@@ -953,6 +953,31 @@ class SlotProcess(RuntimeFixture):
             os.dup2(saved, 0)
             os.close(saved)
 
+    def test_resume_checks_retained_directory_after_admission(self):
+        entry = self.write("bootstrap-recovery/privileged-runtime.py")
+        saved = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.chdir(entry.parent)
+
+            def replace(*_):
+                entry.parent.rename(self.root / "previous")
+                self.write("bootstrap-recovery/privileged-runtime.py")
+                return ()
+
+            with (patch.object(runtime, "__file__", str(entry)),
+                  patch.object(runtime, "admission_locks", side_effect=[runtime.GenerationBusy(), ()]),
+                  patch.object(runtime.time, "sleep", side_effect=replace),
+                  patch.object(runtime, "dispatch") as dispatch):
+                runtime.main(["bootstrap-resume"])
+                dispatch.assert_not_called()
+                os.chdir(entry.parent)
+                with patch.object(runtime, "admission_locks", return_value=()):
+                    runtime.main(["bootstrap-resume"])
+                dispatch.assert_called_once()
+        finally:
+            os.fchdir(saved)
+            os.close(saved)
+
     def test_installed_admission_precedes_every_generation(self):
         self.updater()
         helper = self.root / "update-staging/update-helper.lock"

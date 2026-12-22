@@ -373,15 +373,23 @@ starts a transient systemd service and installs temporary boot drop-ins before
 publishing the intent and stopping the listener. Recovery uses the root-owned
 copy in `/opt/latex-renderer/updater/bootstrap-recovery`. It checks ownership,
 permissions and the pinned digest before each launch, even if the CLI package
-has changed. At boot the retained entry prepares the lock and reconciles the
-selection before the normal host provider runs its guard.
+has changed. A waiting service rechecks the retained directory after acquiring
+admission and exits if another upgrade has replaced it. The next upgrade or
+recovery collects interrupted staging files. At boot the retained entry prepares
+the lock and reconciles the selection before the normal host provider runs its
+guard. If the selected guard cannot provision the host or set mutation lock
+permissions during this check, recovery restores the previous guarded pair.
 
 An unfinished switch returns to the previous slot. Recovery checks the
 pending process against the recorded target and can stop it before it serves
 requests. Stopping a committed controller requires authenticated idle state.
 Recovery restores changed entries, brings the recorded transport back with
 its original enablement, and checks readiness before retiring the journal
-and temporary definitions. A completed switch keeps the healthy target.
+and temporary definitions. When the controller state already matches the backup
+in content, ownership and mode, recovery syncs the existing file and directory.
+Application operations, including automatic Apply, stay paused until the
+activation journal and host policy intent have both cleared. Authenticated
+status queries remain available while the controller is running.
 
 The independent job retries after 5, 20 and 60 seconds. If recovery remains
 paused, check the system journal, restore free space or repair the reported

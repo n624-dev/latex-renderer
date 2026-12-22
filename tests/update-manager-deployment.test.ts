@@ -1,3 +1,4 @@
+import { managedStable } from "./fixtures/managed-version.js";
 import { readExpectedUpdater, requireTargetUpdater, type UpdaterStatus } from "../deploy/scripts/updater-status.mjs";
 import { managedRelease } from "../deploy/scripts/release-build-policy.mjs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -88,7 +89,7 @@ function fixture({
   const releaseRoot = "/releases";
   const version = guarded ? "1.7.4" : "1.7.3";
   const before = { version, releaseId: `v${version}-aaaaaaaaaaaa` };
-  const release = { version: guarded ? "1.7.9" : "1.7.4" };
+  const release = { version: guarded ? managedStable : "1.7.4" };
   const after = { version: release.version, releaseId: `v${release.version}-bbbbbbbbbbbb` };
   const checkTarget = (from: string, target: string, source?: string) =>
     requireTargetUpdater(from, target, source, guarded && (() => Promise.resolve(guarded.status)));
@@ -196,6 +197,7 @@ function fixture({
           // Another change may replace the release between the controller's
           // request and the helper's check under the lock.
           requireTargetUpdater: checkTarget,
+          hasPendingUpdaterActivation: () => Boolean(guarded?.status.pending || guarded?.status.bootstrap),
           installedRelease: () =>
             fails("installed-release")
               ? { version: before.version, releaseId: "v1.7.3-cccccccccccc" }
@@ -250,6 +252,7 @@ ${privilegedController}\n${applyController}\n${operationController}
       managerState,
       operationsRoot: "/operations",
       requireWritableState: () => {},
+      requireActivationComplete: () => {},
       acquireMutationLock: () => ({ release: () => Promise.resolve() }),
       cleanupOperationLogs: () => Promise.resolve(),
       markOperationUnconfirmed: (_operation: object, error: unknown) => {
@@ -488,25 +491,25 @@ it("rechecks first Apply under the helper lock and keeps the guarded Updater acr
   const source = await mkdtemp(join(tmpdir(), "guarded-apply-"));
   try {
     await writeFile(join(source, ".latex-renderer-updater.json"), JSON.stringify({
-      schemaVersion: 1, version: "1.7.9", commit: "b".repeat(40),
+      schemaVersion: 1, version: managedStable, commit: "b".repeat(40),
     }));
     const running = await readExpectedUpdater(source);
     const status = {
       status: "ready", running, selectedSlotId: running.slotId, pending: false, candidateSlotId: null,
     };
     const paused = fixture({ guarded: { source, status: { ...status }, pendingAtHelper: true } });
-    await expect(paused.deploy()).rejects.toThrow("before Apply");
+    await expect(paused.deploy()).rejects.toThrow("Finish Updater activation first");
     expect(paused.deployFromAssembly).not.toHaveBeenCalled();
     expect(paused.installed()).toEqual(paused.before);
 
     const f = fixture({ guarded: { source, status, pendingAtHelper: false } });
     await expect(f.operate()).resolves.toMatchObject({ status: "succeeded", expectedUpdater: running });
-    expect(f.installed().version).toBe("1.7.9");
+    expect(f.installed().version).toBe(managedStable);
     f.verifier.mockRejectedValueOnce(new Error("Restore the legacy verifier"));
     await expect(f.rollbackRelease()).rejects.toThrow("Restore the legacy verifier");
     expect(f.verifier).toHaveBeenCalledWith(join("/releases", f.before.releaseId), "/staging");
     expect(f.rollback).not.toHaveBeenCalled();
-    expect(f.installed().version).toBe("1.7.9");
+    expect(f.installed().version).toBe(managedStable);
     await f.rollbackRelease();
     expect(f.installed()).toEqual(f.before);
     expect(f.managerState.current.policy).toMatchObject({ mode: "notify" });

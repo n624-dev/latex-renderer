@@ -10,6 +10,7 @@ describe("application updater privilege boundary", () => {
     "legacy",
     "old-protocol",
     "stale",
+    "activating",
     "stale-rollback",
     "valid",
   ] as const)(
@@ -47,6 +48,7 @@ describe("application updater privilege boundary", () => {
           redact: (text: string) => text,
           readRequest: () => Promise.resolve(request),
           helperMutationLock: null,
+          hasPendingUpdaterActivation: () => scenario === "activating",
           acquireInheritedMutationLock: () => {
             events.push("locked");
             return Promise.resolve({
@@ -91,7 +93,7 @@ describe("application updater privilege boundary", () => {
         await run;
         expect(helperProcess.exitCode).toBe(applyPreparationExitCode);
         expect(events).toEqual(
-          scenario === "stale" ? ["locked", "released"] : [],
+          scenario === "stale" || scenario === "activating" ? ["locked", "released"] : [],
         );
       }
     },

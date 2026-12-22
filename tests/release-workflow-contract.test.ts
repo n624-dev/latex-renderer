@@ -1,4 +1,4 @@
-import { managedCandidate } from "./fixtures/managed-version.js";
+import { managedCandidate, managedStable } from "./fixtures/managed-version.js";
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { draftAssetNames } from "../deploy/scripts/verify-release-draft.mjs";
@@ -89,7 +89,7 @@ it.skipIf(spawnSync("jq", ["--version"]).status !== 0)(
       /--json isDraft,assets \|\s+jq -e --argjson expected "[^"]+" '([^']+)'/,
     )?.[1];
     expect(filter).toBeTruthy();
-    const names = draftAssetNames("1.7.9");
+    const names = draftAssetNames(managedStable);
     expect(names).toHaveLength(9);
     const [archive] = names;
     if (!archive) throw new Error("Missing archive");
