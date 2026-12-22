@@ -243,6 +243,8 @@ def initial_corepack_version(root):
 
 
 def sha256(fd):
+    # A caller can check the same descriptor more than once.
+    os.lseek(fd, 0, os.SEEK_SET)
     with os.fdopen(fd, "rb", closefd=False) as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
