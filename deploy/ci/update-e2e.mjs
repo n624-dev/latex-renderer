@@ -190,8 +190,6 @@ async function completeDeferredRuntimeRebuild() {
     }),
   );
 }
-// Hosted runners start root steps with a group-writable default.
-process.umask(0o022);
 const root = await mkdtemp("/opt/latex-renderer/update-staging/bootstrap-");
 const run = (cmd, args, options = {}) =>
   execFileSync(cmd, args, { stdio: "inherit", timeout: 5_400_000, ...options });
