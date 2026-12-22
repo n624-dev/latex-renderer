@@ -147,7 +147,10 @@ if s['version'] != 1 or s['policy']['channel'] != 'stable' or s['policy']['mode'
     sys.exit(75)
 op = s.get('lastOperationId')
 error = s.get('lastError')
-if sys.argv[1] == 'compare' and json.load(sys.stdin) != [op, error]:
+recover = sys.argv[1] == 'recover'
+if (recover or sys.argv[1] == 'compare') and json.load(sys.stdin) != [op, error]:
+    sys.exit(75)
+if recover and (op is None or error is None):
     sys.exit(75)
 if op is not None:
     if not re.fullmatch('updop_[A-Za-z0-9_-]+', op):
@@ -155,9 +158,10 @@ if op is not None:
     try:
         entry = read('operations/' + op + '.json')
     except FileNotFoundError:
-        pass
+        if recover:
+            raise
     else:
-        # v1.7.4 records expectedUpdater before invoking apply or rollback.
+        # v1.7.4–v1.7.8 record expectedUpdater before invoking apply or rollback.
         # A release check can clear lastError while retaining this journal.
         if entry['id'] != op or not entry.get('finishedAt') or entry.get('interrupted'):
             sys.exit(75)
@@ -166,7 +170,8 @@ if op is not None:
             if (entry['type'] not in ('apply', 'automatic-apply', 'rollback') or
                     entry['expectedUpdater'] is not None or not isinstance(message, str) or not message or
                     error not in (None, message) or
-                    re.search('recovery|operator review|unconfirmed|inspect the active release', message, re.I)):
+                    (not recover and
+                     re.search('recovery|operator review|unconfirmed|inspect the active release', message, re.I))):
                 sys.exit(75)
             error = None
         elif entry['status'] != 'succeeded':
@@ -278,6 +283,7 @@ class Preflight:
                 and stat.S_IMODE(info.st_mode) == 0o440 and info.st_gid == self.gid
                 and os.path.samestat(info, COMPAT.lstat()), "Restore the protected host mutation layout first.")
         # An unused helper may have no lock yet. Check busy hosts before creation.
+        require(not (POLICY.parent / "host-policy-bootstrap.json").exists(), "Finish Updater bootstrap first.")
         require(not (POLICY.parent / "host-policy-installer.json").exists(),
                 "Finish the interrupted host policy installation first.")
         self.record = self.load()
@@ -497,8 +503,9 @@ class Preflight:
         if units[MANAGER]["active"]:
             require(policy == self.query(slot["current"], units[MANAGER]["pid"]), "Controller state changed.")
         with self.rt.open_sealed(str(APP / "current"), stat.S_ISDIR, links=self.rt.release_links(str(APP))) as (root, _):
-            require(self.record or json.loads(self.read(Path(root) / ".latex-renderer-release.json"))["version"] == "1.7.4",
-                    "This preflight requires the installed v1.7.4 application.")
+            version = json.loads(self.read(Path(root) / ".latex-renderer-release.json"))["version"]
+            require(self.record or version in self.rt.PREFLIGHT_VERSIONS,
+                    "This preflight requires an installed v1.7.4 through v1.7.8 application.")
             self.rt.check_recovery_release(root)
         self.idle()
         return {"policyVersion": 1, "package": self.package["version"], "units": units, "slot": slot,

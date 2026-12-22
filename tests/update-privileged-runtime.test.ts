@@ -7,16 +7,24 @@ function runFixtures(...suites: string[]) {
     ["-I", "-B", "-S", "tests/privileged-runtime-fixtures.py", ...suites],
     {
       stdio: "inherit",
+      timeout: 110_000,
       env: { ...process.env, FIXTURE_NODE: process.execPath },
     },
   );
 }
 
-it.skipIf(process.platform !== "linux")(
-  "checks sealed runtime paths, Corepack layouts, and the process activation contract",
-  () => runFixtures("Preflight", "HostTools", "Runtime", "Isolation", "SlotProcess"),
-  120_000,
-);
+it
+  .skipIf(process.platform !== "linux")
+  .each([
+    "Preflight",
+    "PreflightJournal",
+    "PreflightRestore",
+    "HostTools",
+    "Runtime",
+    "Isolation",
+    "SlotProcess",
+    ...[5, 6, 7, 8].map((patch) => `TaggedPreflight.test_v17${patch}`),
+  ])("checks privileged runtime %s", (suite) => runFixtures(suite), 120_000);
 
 it.skipIf(process.platform !== "linux")(
   "checks guarded recovery against published releases",
@@ -47,15 +55,27 @@ it.skipIf(process.platform !== "linux")(
 it("ships the external entry in the passive APT payload and its file checks", async () => {
   const { readFile } = await import("node:fs/promises");
   for (const file of ["build-package", "check-package"])
-    expect(await readFile(`deploy/apt/${file}.mjs`, "utf8")).toContain('"updater-slot-entry.mjs"');
+    expect(await readFile(`deploy/apt/${file}.mjs`, "utf8")).toContain(
+      '"updater-slot-entry.mjs"',
+    );
 });
 
 it("dispatches only the argument-free package preflight", async () => {
   const { readFile } = await import("node:fs/promises");
   const launcher = await readFile("deploy/apt/launcher.sh", "utf8");
-  expect(launcher).toContain('/usr/bin/python3 -I -B -S "$guard" update-preflight');
+  expect(launcher).toContain(
+    '/usr/bin/python3 -I -B -S "$guard" update-preflight',
+  );
   for (const args of [["extra"], ["--help"], ["", "retry"]]) {
-    expect(() => execFileSync("/bin/sh", ["-c", launcher, "n624-latex", "server", "update-preflight", ...args]))
-      .toThrow(expect.objectContaining({ status: 64 }));
+    expect(() =>
+      execFileSync("/bin/sh", [
+        "-c",
+        launcher,
+        "n624-latex",
+        "server",
+        "update-preflight",
+        ...args,
+      ]),
+    ).toThrow(expect.objectContaining({ status: 64 }));
   }
 });

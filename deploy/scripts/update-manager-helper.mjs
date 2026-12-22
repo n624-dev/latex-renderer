@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { hasPendingUpdaterActivation, requireTargetUpdater } from "./updater-status.mjs";
 import { prepareHttpActivation } from "./http-services.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 
@@ -61,7 +62,7 @@ import {
 } from "./release-build-host.mjs";
 import {
   assertApplicationUpdatePath,
-  releaseBuildPolicy,
+  serverArchive, serverAsset, serverDirectory, releaseBuildPolicy,
 } from "./release-build-policy.mjs";
 import {
   configuredMcpbSigner,
@@ -169,6 +170,7 @@ const bootstrapControlFiles = [
   "deploy/scripts/legacy-mutation-holder.mjs",
   "deploy/scripts/install-updater-bootstrap.mjs",
   "deploy/scripts/updater-slots.mjs",
+  "deploy/scripts/updater-status.mjs",
   "deploy/scripts/inherited-mutation-lock.mjs",
   "deploy/scripts/release-publication.mjs",
   "deploy/scripts/release-retention.mjs",
@@ -399,11 +401,9 @@ async function fetchRelease(requestedVersion) {
     );
   if (release?.tag_name !== tag || release?.immutable !== true)
     throw new Error("Release is not an immutable published release");
-  const name = `latex-renderer-server-${version}.tar.gz`;
+  const name = serverArchive(version);
   const expectedUrl = `https://github.com/${repository}/releases/download/${tag}/${name}`;
-  const asset = Array.isArray(release.assets)
-    ? release.assets.find((entry) => entry?.name === name)
-    : null;
+  const asset = serverAsset(release.assets, name);
   if (
     !asset ||
     asset.browser_download_url !== expectedUrl ||
@@ -593,7 +593,7 @@ async function verifyAndExtractTrustedBundle(
   } finally {
     await githubCli.close();
   }
-  const topLevel = `latex-renderer-server-${release.version}`;
+  const topLevel = serverDirectory(release.version);
   await validateReleaseArchive({
     bundle: trustedBundle,
     topLevel,
@@ -708,6 +708,8 @@ export async function buildBootstrapRelease(
   for (const file of [
     "release-build-worker.mjs",
     "release-build-digest.mjs",
+    "release-build-policy.mjs",
+    "release-version.mjs",
     "update-build-environment.mjs",
   ]) {
     await copyFile(join(helperRoot, "deploy/scripts", file), join(input, file));
@@ -896,7 +898,9 @@ async function prepareApplicationUpdate(request, rootStage) {
     throw new Error(
       "Application update cannot replace the installed Updater with an older version",
     );
+  await requireTargetUpdater(installed.version, request.version);
   const prepared = await prepareTrustedSource(request, rootStage);
+  await requireTargetUpdater(installed.version, request.version, prepared.source);
   assertApplicationUpdatePath(prepared.manifest, installed.version);
   const assembly = await buildBootstrapRelease(
     rootStage,
@@ -1263,6 +1267,8 @@ if (
             "Update helper requires lock protocol 2; restart the matching controller before retrying",
           );
         helperMutationLock = await acquireInheritedMutationLock();
+        if (await hasPendingUpdaterActivation())
+          throw new Error("Finish Updater activation first");
         if (
           (await installedRelease()).releaseId !==
           validReleaseId(request.expectedReleaseId)

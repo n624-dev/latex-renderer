@@ -79,6 +79,10 @@
     ["execFileSync", "\"/usr/bin/python3\"", "[\"-I\", \"-B\", \"-S\", \"-c\", \"import fcntl; fcntl.fcntl(3, fcntl.F_SETLEASE, fcntl.F_WRLCK); fcntl.fcntl(3, fcntl.F_SETLEASE, fcntl.F_UNLCK)\"]"],
     ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", \"latex-renderer-update\"]"]
   ],
+  "deploy/scripts/managed-release.mjs": [
+    ["execFileSync", "\"/proc/self/fd/3\"", "releaseAttestationArgs({ artifact, tag, commit: object.sha, bundle })"],
+    ["execFileSync", "\"/usr/bin/tar\"", "[\"-xzf\", artifact, \"--no-same-owner\", \"--no-same-permissions\", \"-C\", stage]"]
+  ],
   "deploy/scripts/mutation-lock.mjs": [
     ["execFileSync", "\"/usr/bin/getent\"", "[\"group\", \"latex-renderer\"]"],
     ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", \"latex-renderer-update\"]"],
@@ -88,7 +92,7 @@
   ],
   "deploy/scripts/n624-latex-server.mjs": [
     ["execFileSync", "executable", "args"],
-    ["spawn", "process.execPath", "[ \"--input-type=module\", \"-e\", `import { writeFileSync } from \"node:fs\"; const [moduleUrl, version, stage] = process.argv.slice(1); const { downloadPublishedRelease } = await import(moduleUrl); const release = await downloadPublishedRelease(version, stage); writeFileSync(3, JSON.stringify(release));`, \"--\", new URL(\"./published-release.mjs\", import.meta.url).href, version, stage, ]"]
+    ["spawn", "process.execPath", "[ \"--input-type=module\", \"-e\", `import { writeFileSync } from \"node:fs\"; const [moduleUrl, version, stage] = process.argv.slice(1); const { downloadPublishedRelease } = await import(moduleUrl); const release = await downloadPublishedRelease(version, stage); writeFileSync(3, JSON.stringify(release));`, \"--\", new URL(\"./managed-release.mjs\", import.meta.url).href, version, stage, ]"]
   ],
   "deploy/scripts/on-demand-engine.mjs": [
     ["spawn", "\"/usr/bin/flock\"", "[ exclusive ? \"--exclusive\" : \"--shared\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\", ]"],
@@ -211,6 +215,9 @@
   "deploy/scripts/update-recovery.mjs": [
     ["spawn", "command", "args"]
   ],
+  "deploy/scripts/upgrade-updater.mjs": [
+    ["execFileSync", "\"/usr/bin/systemctl\"", "args"]
+  ],
   "deploy/scripts/updater-activation.mjs": [
     ["run", "\"stop\"", "\"latex-renderer-update-manager.socket\""],
     ["run", "\"stop\"", "\"latex-renderer-update-manager.service\""],
@@ -227,7 +234,10 @@
   ],
   "deploy/scripts/updater-slot-entry.mjs": [
     ["spawnSync", "\"/usr/bin/flock\"", "[\"--exclusive\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\"]"],
-    ["execFileSync", "reference", "execFileSync"]
+    ["execute", "\"/usr/bin/systemd-run\"", "resume"],
+    ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
+    ["spawnSync", "\"/usr/sbin/runuser\"", "[ \"-u\", \"latex-renderer-update\", \"--\", \"/usr/bin/python3\", \"-I\", \"-B\", \"-S\", \"-c\", preflight.toString() + \"\\nexec(STATE_PROGRAM)\", action, ]"],
+    ["execFileSync", "\"/usr/bin/python3\"", "[\"-I\", \"-B\", \"-S\", guard, ...args]"]
   ],
   "deploy/scripts/updater-transport.mjs": [
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],

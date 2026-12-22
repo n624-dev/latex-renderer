@@ -1,12 +1,15 @@
+import { managedCandidate } from "./fixtures/managed-version.js";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { writeFileSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  fixtureGuardSource,
   installedController,
   pinnedReleaseFixture,
   requireAppliedOperation,
@@ -20,8 +23,8 @@ import {
 
 const roots: string[] = [];
 const release = {
-  version: "1.7.9-rc.1",
-  tag: "v1.7.9-rc.1",
+  version: managedCandidate,
+  tag: `v${managedCandidate}`,
   commit: "a".repeat(40),
 };
 async function temporaryDirectory() {
@@ -195,11 +198,16 @@ it("serves only the pinned release metadata, artifact bytes, and Sigstore bundle
     sourceRef: "refs/heads/update-test",
   });
   const stage =
-    "/var/lib/latex-renderer/update-manager/staging/v1.7.9-rc.1-123456";
+    `/var/lib/latex-renderer/update-manager/staging/${release.tag}-123456`;
   const args = [...fixture.releaseArgs];
   args[2] = `${stage}/${fixture.name}`;
   args[4] = `${stage}/release-attestations.jsonl`;
   expect(validationVerifierArgs("/proc/self/fd/3", args, fixture)).toBe(args);
+  const bootstrap = "/opt/latex-renderer/updater/stage-99c91b5d-d7fd-493a-81c5-9471496d4530";
+  const bootstrapArgs = [...args];
+  bootstrapArgs[2] = bootstrap + "/" + fixture.name;
+  bootstrapArgs[4] = bootstrap + "/attestation.jsonl";
+  expect(validationVerifierArgs("/proc/self/fd/3", bootstrapArgs, validation)).toContain("refs/heads/update-test");
   const adapted = validationVerifierArgs("/proc/self/fd/3", args, validation);
   expect(validationVerifierArgs("/proc/self/fd/4", args, validation)).toEqual(adapted);
   for (const other of ["/proc/self/fd/5", "/usr/local/bin/gh", "/usr/bin/gh"])
@@ -263,4 +271,41 @@ it("checks the signed v1.3.4 slot and uses its installed controller for the next
   const driver = await readFile("deploy/ci/update-e2e.mjs", "utf8");
   expect(driver).toMatch(/await verifySelectedUpdater\(slots, historical\)[\s\S]*previousRelease = historical/);
   expect(driver).toMatch(/const applyInstalled = \(\) =>\s*applyWithInstalledController\([\s\S]*else if \(legacy\) \{\s*await applyInstalled\(\)/);
+});
+
+it.skipIf(process.platform !== "linux")("serves the pinned fixture in the clean guard environment for each installed entry", async () => {
+  const root = await temporaryDirectory();
+  const preload = join(root, "transport.mjs");
+  await copyFile("deploy/ci/update-fixture-transport.mjs", preload);
+  const artifact = join(root, "artifact.tar.gz");
+  const attestationBundle = join(root, "proof");
+  await writeFile(artifact, "verified fixture");
+  await writeFile(attestationBundle, "{}");
+  const fixture = await pinnedReleaseFixture({
+    ...release, artifact, attestationBundle, sourceRef: "refs/heads/test",
+  });
+  await writeFile(join(root, "release.json"), JSON.stringify(fixture));
+  const guard = fixtureGuardSource(resolve("deploy/scripts/privileged-runtime.py"), preload);
+  const probe = guard.replace("guard.cli(sys.argv[1:])", `
+import subprocess
+path = guard.__file__
+st = guard.os.stat(path)
+guard.module_manifest = lambda _: [[path, guard.hashlib.sha256(open(path,"rb").read()).hexdigest(), str(st.st_dev), str(st.st_ino)]]
+env = guard.service_environment()
+assert 'NODE_OPTIONS' not in env
+with guard.snapshot_option([], environment=env) as options:
+    subprocess.run([sys.argv[1], *options, "--input-type=module", "-e", *sys.argv[2:]], env=env, check=True)
+`);
+  const slot = "/usr/local/libexec/latex-renderer-updater-slot-entry.mjs";
+  for (const args of [
+    [slot, "controller"],
+    [slot, "helper"],
+    ["/usr/lib/n624-latex/server/deploy/scripts/upgrade-updater.mjs", "upgrade", release.version],
+  ]) {
+    const result = execFileSync("/usr/bin/python3", [
+      "-I", "-B", "-S", "-c", probe, process.execPath,
+      `console.log(await (await fetch(${JSON.stringify(fixture.assetUrl)})).text())`, ...args,
+    ], { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "--invalid" } });
+    expect(result.trim()).toEqual("verified fixture");
+  }
 });

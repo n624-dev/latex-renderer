@@ -22,6 +22,10 @@ export const policyReady = join(policyRoot, "ready");
 export const hostToolsReady = join(policyRoot, "host-tools-v1-ready");
 export const hostToolDirectory = "/usr/local/libexec";
 export const hostToolNames = ["privileged-runtime.py", "install-github-cli.py"];
+const bootstrapFiles = [
+  ...hostToolNames,
+  ...["slot-entry", "activation", "transport"].map(name => "latex-renderer-updater-" + name + ".mjs"),
+].map(name => join(hostToolDirectory, name));
 export const policyReadyContents = "1\n";
 const entry = fileURLToPath(import.meta.url);
 const bits = { bigint: true };
@@ -150,6 +154,14 @@ export async function verifyPolicyDirectory(directory, uid = 0) {
     throw new Error("Invalid host mutation policy directory");
 }
 
+export const unsetEnvironment = "UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT LD_BIND_NOW LD_BIND_NOT LD_DYNAMIC_WEAK LD_HWCAP_MASK LD_ORIGIN_PATH LD_PROFILE LD_SHOW_AUXV LD_TRACE_LOADED_OBJECTS LD_USE_LOAD_BIAS GLIBC_TUNABLES GCONV_PATH MALLOC_CHECK_ MALLOC_PERTURB_ MALLOC_TRACE MALLOC_ARENA_MAX MALLOC_ARENA_TEST MALLOC_MMAP_MAX_ MALLOC_MMAP_THRESHOLD_ MALLOC_TOP_PAD_ MALLOC_TRIM_THRESHOLD_ BASH_ENV ENV PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONUSERBASE PYTHONINSPECT PYTHONWARNINGS PYTHONBREAKPOINT PYTHONPLATLIBDIR PYTHONPYCACHEPREFIX NODE_OPTIONS NODE_PATH";
+
+export async function checkPolicyVersion(root = policyRoot) {
+  const version = join(root, "policy-version");
+  if (await optionalStat(version) && (await readFile(version, "utf8")) !== policyReadyContents)
+    throw new Error("Use an Updater compatible with the installed host policy");
+}
+
 // One verified image and one write-ahead undo record cover all host publishers.
 // Keep both outside the boot module tree and independent of application slots.
 export async function hostPolicyJournal(root = policyRoot, uid = 0) {
@@ -159,7 +171,16 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
   // undo data. Preflight deliberately starts the controller before commit.
   const installer = join(directory, "host-policy-installer.json");
   const preflight = join(directory, "host-policy-pending.json");
-  let pending = (await optionalStat(installer)) ? installer : preflight;
+  // Bootstrap retains undo through authenticated startup. Unlike an unfinished
+  // installer, it permits the pending controller to verify the published tools.
+  const bootstrap = join(directory, "host-policy-bootstrap.json");
+  const owners = new Map([[bootstrap, "bootstrap"], [installer, "installer"], [preflight, "preflight"]]);
+  let pending;
+  for (const path of owners.keys()) {
+    if (!(await optionalStat(path))) continue;
+    if (pending) throw new Error("Conflicting host policy transactions");
+    pending = path;
+  }
   const sync = async path => {
     const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | noFollow);
     try { await handle.sync(); } finally { await handle.close(); }
@@ -188,13 +209,19 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
     const entry = await capture(path);
     return entry && JSON.parse(Buffer.from(entry.data, "base64"));
   };
-  const write = async (path, data, mode) => {
+  const write = async (path, data, mode, arm) => {
     const temporary = join(dirname(path), ".host-" + randomUUID());
     const handle = await open(temporary, "wx", 0o600);
     try {
       await handle.writeFile(data);
       await handle.chmod(mode);
       await handle.sync();
+      // Only publish a bootstrap intent once its durable private copy is
+      // supervised. Earlier interruptions leave no admission barrier.
+      if (arm) {
+        await sync(directory);
+        await arm();
+      }
       await rename(temporary, path);
       await sync(dirname(path));
     } finally {
@@ -220,26 +247,61 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
       if (!(await matches())) throw new Error("Check the installed host policy");
     }
   };
-  let transaction = await read(pending);
-  const restore = async () => {
+  let transaction = pending ? await read(pending) : null;
+  if (pending && (transaction?.owner !== owners.get(pending) ||
+      (pending === bootstrap) !== Object.hasOwn(transaction, "activation")))
+    throw new Error("Invalid host policy transaction owner");
+  const validate = () => {
+    const { activation, before, after } = transaction;
+    const image = files => files && Object.keys(files).length === bootstrapFiles.length &&
+      bootstrapFiles.every(path => {
+        const entry = files[path];
+        return entry?.mode === (path.endsWith(".py") ? 0o755 : 0o644) &&
+          typeof entry.data === "string" && entry.data.length &&
+          Buffer.from(entry.data, "base64").toString("base64") === entry.data;
+      });
+    if (transaction.schemaVersion !== 1 || typeof activation?.compact !== "boolean" ||
+        ![activation.previous, activation.target].every(id => typeof id === "string" && /^[a-f0-9]{64}$/.test(id)) ||
+        !image(before) || !image(after))
+      throw new Error("Invalid Updater bootstrap transaction");
+  };
+  if (pending === bootstrap) validate();
+  const updateVerified = async entries => {
+    const installed = pending === bootstrap ? await read(verified) : null;
+    const image = installed ? { ...installed, ...entries } : entries;
+    if (JSON.stringify(image) !== JSON.stringify(installed))
+      await save(verified, image);
+  };
+  const restore = async ({ retain = false } = {}) => {
     if (!transaction) return;
     for (const [path, entry] of Object.entries(transaction.before).reverse())
       await reconcile(path, entry);
-    await save(verified, transaction.previous);
+    if (retain) return;
+    // Boot may have restored a finished switch after image publication.
+    if (pending === bootstrap) await updateVerified(transaction.before);
+    else await save(verified, transaction.previous);
     await save(pending, null);
     transaction = null;
   };
   return {
     get owner() { return transaction?.owner; },
+    get activation() { return transaction?.activation; },
     restore,
-    async begin(owner, paths) {
+    async begin(owner, paths, activation, arm) {
       if (transaction) throw new Error("Resume the pending host policy first");
-      pending = owner === "installer" ? installer : preflight;
+      pending = activation ? bootstrap : owner === "installer" ? installer : preflight;
       const previous = await read(verified);
+      if (activation) {
+        const before = Object.fromEntries(bootstrapFiles.map(path => [path, previous?.[path]]));
+        transaction = { schemaVersion: 1, owner, activation, before, after: { ...before } };
+        validate();
+        await write(pending, JSON.stringify(transaction), 0o600, arm);
+        return;
+      }
       const before = { ...previous };
       for (const path of paths)
         if (!Object.hasOwn(before, path)) before[path] = await capture(path);
-      transaction = { owner, previous, before, after: { ...previous } };
+      transaction = { owner, activation, previous, before, after: { ...previous } };
       await save(pending, transaction);
     },
     async publish(path, bytes, mode = 0o644, publish = write) {
@@ -254,7 +316,7 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
       if (!transaction) return;
       for (const [path, entry] of Object.entries(transaction.after))
         await reconcile(path, entry);
-      await save(verified, transaction.after);
+      await updateVerified(transaction.after);
       await save(pending, null);
       transaction = null;
     },
@@ -318,13 +380,17 @@ async function installedHostToolsMatch(rootUid = 0) {
 export async function ensureHostMutationReady(prepare, paths) {
   const marker = paths?.marker ?? policyReady;
   const tools = paths?.toolsMarker ?? hostToolsReady;
+  const directory = dirname(dirname(marker));
   const ready = async () =>
-    !(await optionalStat(join(dirname(dirname(marker)), "host-policy-installer.json"))) &&
+    !(await optionalStat(join(directory, "host-policy-installer.json"))) &&
     (await readHostMutationReady(marker, paths?.rootUid)) &&
     (await readHostMutationReady(tools, paths?.rootUid)) &&
     (await installedHostToolsMatch(paths?.rootUid)) &&
     (!paths?.checkVerifier || await paths.checkVerifier());
   if (!(await ready())) {
+    // Manual activation already holds admission and has its own publisher.
+    if (await optionalStat(join(directory, "host-policy-bootstrap.json")))
+      throw new Error("Check the published Updater host policy");
     await prepare();
     if (!(await ready()))
       throw new Error("Host mutation preparation did not record completion");

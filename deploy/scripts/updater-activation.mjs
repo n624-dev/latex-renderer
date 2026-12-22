@@ -105,6 +105,7 @@ export async function readControllerState({
   tokenFile = "/etc/latex-renderer/secrets/update-manager-token",
   socketPath = "/run/latex-renderer/update-manager.sock",
   timeoutMs = 10_000,
+  full = false,
 } = {}) {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000)
     throw new Error("Invalid controller state request timeout");
@@ -166,6 +167,7 @@ export async function readControllerState({
       });
       req.end();
     });
+  if (full) return read("/v1/state");
   try {
     return await read("/v1/activation-state");
   } catch (error) {

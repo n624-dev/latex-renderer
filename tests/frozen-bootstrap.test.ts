@@ -44,16 +44,11 @@ it.each(Object.entries(frozen))(
   },
 );
 
-it("keeps CI download verification identical after its transport boundary", () => {
-  const production = readFileSync(
-    "deploy/scripts/published-release.mjs",
-    "utf8",
-  );
-  const ci = readFileSync("deploy/ci/published-release.mjs", "utf8");
-  const marker = "  const version = validReleaseVersion";
-  expect(ci.slice(ci.indexOf(marker))).toBe(
-    production.slice(production.indexOf(marker)),
-  );
+it("uses the shared managed verifier for package, bootstrap and CI downloads", () => {
+  execFileSync(process.execPath, ["tests/fixtures/managed-download-dispatch.mjs"]);
+});
+
+it("runs the historical baseline lanes", () => {
   const entry = readFileSync("deploy/ci/update-e2e.mjs", "utf8");
   expect(entry).toContain('from "./update-baseline.mjs"');
   const baseline = readFileSync("deploy/ci/update-baseline.mjs", "utf8");

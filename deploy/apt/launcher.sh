@@ -7,13 +7,28 @@ case "${0##*/}" in
     if [ "${1-}" = server ]; then
       shift
       case "${1-}" in
-        setup|chatgpt|config|auth|recovery|update-preflight) ;;
+        setup|chatgpt|config|auth|recovery|update-preflight|updater-bootstrap) ;;
         *)
-          echo 'Usage: n624-latex server {setup|chatgpt|config|auth|recovery|update-preflight} ...' >&2
+          echo 'Usage: n624-latex server {setup|chatgpt|config|auth|recovery|update-preflight|updater-bootstrap} ...' >&2
           exit 64
           ;;
       esac
       uid=$(/usr/bin/id -u)
+      if [ "$1" = updater-bootstrap ]; then
+        shift
+        case "${1-}:$#" in
+          upgrade:2)
+            case "$2" in *[!0-9vrc.-]*|'') exit 64 ;; esac
+            printf '%s\n' "$2" | LC_ALL=C /usr/bin/grep -Eq '^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$' || exit 64
+            ;;
+          recover:1) ;;
+          *) exit 64 ;;
+        esac
+        [ "$uid" -eq 0 ] || exit 77
+        driver=$root/server/deploy/scripts/upgrade-updater.sh
+        [ -f "$driver" ] || exit 69
+        exec /usr/bin/env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin /bin/sh "$driver" "$@"
+      fi
       if [ "$1" = update-preflight ]; then
         [ "$#" -eq 1 ] || exit 64
         [ "$uid" -eq 0 ] || exit 77

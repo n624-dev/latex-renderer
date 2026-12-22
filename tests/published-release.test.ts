@@ -81,6 +81,7 @@ it.each([
       if (url.includes("/releases/tags/"))
         return Response.json({
           draft: false,
+          id: 123,
           immutable: true,
           tag_name: "v1.3.4-rc.5",
           prerelease: true,
@@ -156,6 +157,7 @@ function stubRelease(
       onMetadata?.();
       return Response.json({
         draft: false,
+        id: 123,
         immutable: true,
         tag_name: "v1.3.4-rc.5",
         prerelease: true,
@@ -756,6 +758,7 @@ it("does not retain the downloaded chunks while spooling an asset", async () => 
        }
        return Response.json({
          draft: false,
+         id: 123,
          immutable: true,
          tag_name: "v1.3.4-rc.5",
          prerelease: true,
@@ -803,7 +806,7 @@ it("keeps verifier output out of setup JSON and propagates download failures", a
      console.log(JSON.stringify(release));`,
   );
   await writeFile(
-    join(stage, "published-release.mjs"),
+    join(stage, "managed-release.mjs"),
     `import { execFileSync } from "node:child_process";
      import { join } from "node:path";
      export async function downloadPublishedRelease(version, stage) {

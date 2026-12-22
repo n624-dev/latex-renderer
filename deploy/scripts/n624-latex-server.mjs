@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { serverArchive } from "./release-build-policy.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { constants } from "node:fs";
@@ -297,11 +298,11 @@ async function ensureLocalRuntime() {
 async function downloadSetupRelease(version, stage, quiet) {
   if (!quiet) {
     const { downloadPublishedRelease } =
-      await import("./published-release.mjs");
+      await import("./managed-release.mjs");
     return downloadPublishedRelease(version, stage);
   }
 
-  // The frozen downloader inherits stdio for its verifier. Keep that output
+  // The downloader inherits stdio for its verifier. Keep that output
   // out of the config command's JSON by returning the result on a separate fd.
   const child = spawn(
     process.execPath,
@@ -314,7 +315,7 @@ async function downloadSetupRelease(version, stage, quiet) {
        const release = await downloadPublishedRelease(version, stage);
        writeFileSync(3, JSON.stringify(release));`,
       "--",
-      new URL("./published-release.mjs", import.meta.url).href,
+      new URL("./managed-release.mjs", import.meta.url).href,
       version,
       stage,
     ],
@@ -431,7 +432,7 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
       lock.fd,
       {
         quiet,
-        artifact: join(work, `latex-renderer-server-${release.version}.tar.gz`),
+        artifact: join(work, serverArchive(release.version)),
       },
     );
     const { publishRelease } = await import(

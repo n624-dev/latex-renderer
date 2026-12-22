@@ -1,8 +1,9 @@
+import { serverArchive } from "./release-build-policy.mjs";
 import { execFileSync } from "node:child_process";
 import { lstat, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { downloadPublishedRelease } from "./published-release.mjs";
+import { downloadPublishedRelease } from "./managed-release.mjs";
 
 // Administrator-only first installation, after install-host.sh and private
 // host configuration. Existing hosts must use the application update operation.
@@ -50,7 +51,7 @@ try {
     identity,
     undefined,
     {
-      artifact: join(stage, `latex-renderer-server-${release.version}.tar.gz`),
+      artifact: join(stage, serverArchive(release.version)),
     },
   );
   await helper.deploySealedAssembly(assembly, stage, release, manifest, true);

@@ -108,7 +108,7 @@ describe("public supply-chain controls", () => {
       }
 `;
       const names = [
-        `latex-renderer-server-${version}.tar.gz`,
+        `latex-renderer-server-${version}-managed.tar.gz`,
         `latex-renderer-client-${version}.zip`,
         `latex-renderer-local-${version}.mcpb`,
       ];
@@ -153,6 +153,10 @@ describe("public supply-chain controls", () => {
         expect(read(join(root, "attestation-checksums"))).toBe(
           expected.join("\n") + "\n",
         );
+        const historical = `latex-renderer-server-${version}.tar.gz`;
+        checksum(historical);
+        expect(run(transferred).status).not.toBe(0);
+        rmSync(join(assets, historical));
         expect(run([...transferred, checksum("extra.zip")]).status).toBe(65);
         expect(run(transferred.slice(1)).status).toBe(65);
         expect(run([...transferred, ...transferred.slice(0, 1)]).status).toBe(65);

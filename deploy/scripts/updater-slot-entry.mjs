@@ -1,7 +1,7 @@
 import { deflateSync } from "node:zlib";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import childProcess from "node:child_process";
-import { closeSync, constants, fstatSync, readlinkSync } from "node:fs";
+import { closeSync, constants, fstatSync, readFileSync, readlinkSync } from "node:fs";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
@@ -39,6 +39,9 @@ export async function tryCollectionLock(path, app = host, uid = 0) {
     try {
       handle = await fs.open(file, flags | constants.O_CREAT | constants.O_EXCL, 0o600);
     } catch (error) {
+      // A never-started slot may have no pin yet. Defer its collection
+      // if allocating the lock would prevent transport recovery.
+      if (error.code === "ENOSPC") return null;
       if (error.code !== "EEXIST") throw error;
       handle = await fs.open(file, flags);
     }
@@ -179,9 +182,12 @@ function systemctl(action, operation, args) {
   )
     return;
   if (["install", "helper"].includes(action) && matches(["daemon-reload"], managerPid)) return;
-  if (["activate", "activation", "resume"].includes(action) && matches(["stop", manager], ["start", manager]))
+  if (["activate", "activation", "resume", "bootstrap"].includes(action) && matches(["stop", manager], ["start", manager]))
     return;
-  if (["activate", "resume"].includes(action) && matches(managerPid)) return;
+  if (["activate", "resume", "bootstrap"].includes(action) && matches(managerPid)) return;
+  if (action === "bootstrap" && matches(
+    ["daemon-reload"], ["kill", "--signal=KILL", manager],
+  )) return;
   if (action === "activation" && matches(["stop", listener])) return;
   if (["prepare", "resume"].includes(action) && matches(["disable", "--now", listener], ["enable", manager]))
     return;
@@ -432,6 +438,110 @@ function checkHelper(file, args, app) {
   deny();
 }
 
+// Pair every service command, including bootstrap-v1's own rollback, with
+// the selected listener. An enabled listener may already be stopped on retry.
+export function manualTransport(run) {
+  const state = (key) => run("show", listener, "--property=" + key, "--value").trim();
+  const listening = () => state("ActiveState") === "active";
+  const transport = (verb) => {
+    if (verb === "stop") run("stop", listener);
+    else if (transport.compact && !listening()) {
+      // A running controller must pass authenticated admission before any stop.
+      if (run(...managerPid).trim() !== "0") return;
+      run("start", listener);
+    }
+    const result = run(verb, manager);
+    if (listening() !== (transport.compact && verb === "start"))
+      throw new Error("Check the Update Manager socket transport");
+    return result;
+  };
+  transport.listening = listening;
+  transport.compact = listening() || ["enabled", "enabled-runtime"].includes(state("UnitFileState"));
+  return transport;
+}
+
+// Pin the same sources the isolated loader validated, including its Python
+// entry. A package replacement can happen at any time during cutover.
+async function recoveryCommands(slots, hooks, unset, sources, execute) {
+  const directory = join(slots.root, "bootstrap-recovery");
+  const prefix = pathToFileURL("/usr/lib/n624-latex/server/deploy/scripts/").href;
+  const files = [...sources.keys()].filter(url => url.startsWith(prefix) &&
+    /^(?:[\w-]+\.mjs|privileged-runtime\.py|prepare-legacy-upgrade\.py)$/.test(url.slice(prefix.length))).sort();
+  await fs.mkdir(directory, { mode: 0o700 });
+  if (!files.includes(prefix + "privileged-runtime.py") || !files.includes(prefix + "upgrade-updater.mjs"))
+    throw new Error("Check the installed Updater recovery entry");
+  const digest = createHash("sha256");
+  for (const url of files) {
+    const name = url.slice(prefix.length);
+    const data = sources.get(url);
+    digest.update(name).update(createHash("sha256").update(data).digest());
+    await slots.atomic(join(directory, name), data, 0o600);
+  }
+  // The independent job waits for admission. On boot, prepare the lock
+  // with the retained entry first, then reconcile before normal provision.
+  const verify = `import hashlib, os, stat, subprocess, sys, time
+from pathlib import Path
+root = Path("${directory}")
+entry = root / "privileged-runtime.py"
+journal = root.parent / "host-policy-bootstrap.json"
+boot = sys.argv[1] == "boot"
+if boot and not journal.exists():
+    for hook in reversed(${JSON.stringify(hooks)}): Path(hook).unlink(missing_ok=True)
+    sys.exit(0)
+def run(*args):
+    digest = hashlib.sha256()
+    def checked(name, parent, directory=False):
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        info = os.fstat(fd)
+        if info.st_uid or info.st_mode & 0o022: raise ValueError(name)
+        if directory:
+            if not stat.S_ISDIR(info.st_mode): raise ValueError(name)
+        elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1: raise ValueError(name)
+        return fd
+    parent = None
+    for name in root.parts:
+        child = checked(name, parent, True)
+        if parent is not None: os.close(parent)
+        parent = child
+    for name in sorted(os.listdir(parent)):
+        with os.fdopen(checked(name, parent), "rb") as source:
+            digest.update(name.encode())
+            digest.update(hashlib.sha256(source.read()).digest())
+    if not boot:
+        if not os.path.samestat(os.fstat(parent), generation): sys.exit(0)
+        os.fchdir(parent)
+    os.close(parent)
+    if digest.hexdigest() != "${digest.digest("hex")}": raise ValueError(root)
+    subprocess.run(["/usr/bin/python3","-I","-B","-S",entry,*args], check=True, timeout=300)
+generation = None
+if not boot:
+    try: generation = root.stat()
+    except FileNotFoundError: sys.exit(0)
+for delay in ((0,) if boot else (0, 5, 20, 60)):
+    time.sleep(delay)
+    if not root.exists() and not journal.exists(): sys.exit(0)
+    try:
+        if boot: run("host-boot", "provision")
+        run("bootstrap-boot" if boot else "bootstrap-resume")
+        sys.exit(0)
+    except Exception as error:
+        print(error, file=sys.stderr)
+sys.exit("Check host requirements and run sudo /usr/bin/n624-latex server updater-bootstrap recover")
+`;
+  const python = ["/usr/bin/python3", "-I", "-B", "-S", "-c", verify];
+  const resume = ["--collect", "--no-block", "--unit=latex-renderer-updater-bootstrap-" + randomUUID(),
+    "--property=After=latex-renderer-host-mutation.service",
+    "--property=" + unset,
+    ...python, "resume"];
+  execute("/usr/bin/systemd-run", resume, { timeout: 10000, env: { PATH: systemPath } });
+  const command = args => args.map(arg => JSON.stringify(arg)).join(" ");
+  return `[Service]
+TimeoutStartSec=5min
+ExecStartPre=${command([...python, "boot"])}
+ExecStartPost=-/usr/bin/systemd-run ${command(resume)}
+`;
+}
+
 export async function installDispatch(action, app, libexec, sources, manifest) {
   if (action === "legacy-refresh") {
     coordinateCollection(join(app, "host-runtime"), app);
@@ -442,11 +552,46 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
   // Capture the validated verb before startSlot rewrites argv for the entry.
   const operation = process.argv[action === "points" ? 3 : 2];
   const slot = ["controller", "helper", "points"].includes(action);
-  const bootstrap = action === "activate" || action === "recover";
+  const bootstrap = action === "bootstrap" || action === "activate" || action === "recover";
   if (bootstrap) coordinateCollection(join(app, "updater/slots"), app);
   const guard = join(libexec, "privileged-runtime.py");
   const { ChildProcess, execFileSync, spawnSync } = childProcess;
   const original = ChildProcess.prototype.spawn;
+  const transport = action === "bootstrap" && manualTransport((...args) =>
+    execFileSync("/usr/bin/systemctl", args, {
+      encoding: "utf8", timeout: 120_000, env: { PATH: systemPath },
+    }),
+  );
+  if (transport) {
+    // Read controller records as their owner using the pinned preflight reader.
+    const readState = (action, input) => {
+      const preflight = sources.get(new globalThis.URL("./prepare-legacy-upgrade.py", import.meta.url).href);
+      return preflight && spawnSync("/usr/sbin/runuser", [
+        "-u", "latex-renderer-update", "--", "/usr/bin/python3", "-I", "-B", "-S",
+        "-c", preflight.toString() + "\nexec(STATE_PROGRAM)", action,
+      ], { input, timeout: 5_000, env: { PATH: systemPath } });
+    };
+    transport.readPolicy = () => {
+      const result = readState("read");
+      if (result?.status !== 0) throw new Error("Could not verify the controller policy");
+      return JSON.parse(result.stdout);
+    };
+    transport.checkFailure = (id, error) => {
+      const result = readState("recover", JSON.stringify([id, error]));
+      if (!result || result.error || ![0, 75].includes(result.status))
+        throw new Error(
+          "Could not verify the controller failure. Inspect the operation journal and restore the matching signed CLI if needed",
+        );
+      return result.status === 0;
+    };
+    transport.provision = (timeout) => {
+      for (const args of [["host-boot", "provision"], ["mutation-permissions"]])
+        execFileSync("/usr/bin/python3", ["-I", "-B", "-S", guard, ...args],
+          { timeout, killSignal: "SIGKILL", env: { PATH: systemPath } });
+    };
+    transport.arm = (slots, hooks, unset) => recoveryCommands(slots, hooks, unset, sources, execFileSync);
+    globalThis[Symbol.for("latex-renderer.transport")] = transport;
+  }
   const candidates = new Map();
   const identity = (fd) => {
     const { dev, ino } = fstatSync(fd, { bigint: true });
@@ -463,7 +608,7 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
   delete process.env.LATEX_RENDERER_ADMISSION_FDS;
   if (admission.size)
     globalThis[Symbol.for("latex-renderer.admission")] = fd => admission.get(identity(fd));
-  if (slot)
+  if (slot || action === "bootstrap")
     globalThis[Symbol.for("latex-renderer.githubCli")] = (fd) => {
       if (!["/usr/local/bin/gh", "/usr/bin/gh"].includes(readlinkSync("/proc/self/fd/" + fd))) deny();
       candidates.set(fd, identity(fd));
@@ -600,6 +745,27 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
     ) {
       const source = sources.get(pathToFileURL(join(app, "updater/bootstrap-v1/updater-bootstrap.mjs")).href);
       if (!source?.toString().includes("const stateProgram = `" + args[5] + "`;")) deny();
+      // Confirm an unchanged backup as the controller account. Keep the
+      // frozen atomic replacement for a missing or different state.
+      if (args[6] === "write") args[5] = args[5].replace("else {const t=", "else if (!confirmed(data)) {const t=") + `
+        function confirmed(data) {
+          let fd;
+          try {
+            fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+            const s = fs.fstatSync(fd);
+            if (!s.isFile() || s.nlink !== 1 || s.uid !== process.getuid() || s.gid !== process.getgid() ||
+                (s.mode & 0o7777) !== 0o640 || s.size !== data.length || !fs.readFileSync(fd).equals(data)) return false;
+            fs.fsyncSync(fd);
+            const current = fs.lstatSync(p);
+            return current.dev === s.dev && current.ino === s.ino;
+          } catch (error) {
+            if (["ENOENT", "ELOOP", "EACCES"].includes(error.code)) return false;
+            throw error;
+          } finally {
+            if (fd !== undefined) fs.closeSync(fd);
+          }
+        }
+      `;
       args[3] = process.execPath;
       return;
     }
@@ -635,7 +801,9 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
         return checkHelper(file, args, app);
       deny();
     }
-    if (slot) {
+    if (action === "bootstrap" && file === "/usr/bin/tar" && absolute(second) && absolute(args[5]) &&
+        same(args, ["-xzf", second, "--no-same-owner", "--no-same-permissions", "-C", args[5]])) return;
+    if (slot || action === "bootstrap") {
       if (
         file === "/usr/bin/sudo" &&
         action === "controller" &&
@@ -643,7 +811,7 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       )
         return;
       if (
-        file === "/usr/bin/find" &&
+        slot && file === "/usr/bin/find" &&
         first.startsWith("/") &&
         (same(args.slice(1), ["-type", "l", "-print"]) ||
           same(args.slice(1), ["-xdev", "-type", "l", "-print", "-quit"]))
@@ -657,7 +825,7 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       )
         return;
       if (
-        file === "/usr/bin/bsdtar" &&
+        slot && file === "/usr/bin/bsdtar" &&
         first === "-xf" &&
         third === "--directory" &&
         absolute(second) &&
@@ -725,6 +893,15 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
         args = [join(process.cwd(), args[0]), ...args.slice(1)];
       }
       check(file, args, options);
+      if (transport && file === "/usr/bin/systemctl" && args[1] === manager &&
+          ["start", "stop"].includes(args[0])) {
+        // Bootstrap-v1 restores the slot before its fallback start. The package
+        // must first restore the paired policy, including the transport entry.
+        if (transport.activating && args[0] === "start" &&
+            !JSON.parse(readFileSync(join(app, "updater/state.json"), "utf8")).pending)
+          return;
+        return transport(args[0]);
+      }
       const env = clean(options?.env);
       if (action === "backup" && file === "/proc/self/exe") {
         const compressed = deflateSync(manifest).toString("base64");

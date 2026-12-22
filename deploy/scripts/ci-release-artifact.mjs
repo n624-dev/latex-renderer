@@ -1,3 +1,4 @@
+import { serverDirectory } from "./release-build-policy.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -90,7 +91,7 @@ async function verifyCiArtifact(
     throw new Error("Release artifact digest does not match CI pin");
   await verifyAttestation(args);
   const version = tag.slice(1),
-    topLevel = `latex-renderer-server-${version}`;
+    topLevel = serverDirectory(version);
   await validateReleaseArchive({
     bundle: artifact,
     topLevel,

@@ -1,3 +1,4 @@
+import { serverArchive } from "../deploy/scripts/release-build-policy.mjs";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -311,7 +312,10 @@ describe("application release versions", () => {
           const file = join(root, path);
           const guide = readFileSync(file, "utf8");
           expect(guide).toContain(previous);
-          writeFileSync(file, guide.replaceAll(previous, stable));
+          writeFileSync(file, guide
+            .replaceAll(serverArchive(previous), serverArchive(stable))
+            .replaceAll(serverArchive(previous).replace(previous, "$version"), serverArchive(stable).replace(stable, "$version"))
+            .replaceAll(previous, stable));
         }
         if (functionalDrift)
           writeFileSync(

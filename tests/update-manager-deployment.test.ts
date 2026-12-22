@@ -1,3 +1,8 @@
+import { managedStable } from "./fixtures/managed-version.js";
+import { readExpectedUpdater, requireTargetUpdater, type UpdaterStatus } from "../deploy/scripts/updater-status.mjs";
+import { managedRelease } from "../deploy/scripts/release-build-policy.mjs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -69,6 +74,7 @@ type FailurePoint =
 
 function fixture({
   controllerEnvironment = {},
+  guarded = undefined as { source: string; status: UpdaterStatus; pendingAtHelper: boolean } | undefined,
   failAt = undefined as FailurePoint | undefined,
   failTimes = Infinity,
   previousHasReceipt = true,
@@ -81,9 +87,13 @@ function fixture({
     if (fails(point)) throw new Error(message);
   };
   const releaseRoot = "/releases";
-  const before = { version: "1.7.3", releaseId: "v1.7.3-aaaaaaaaaaaa" };
-  const release = { version: "1.7.4" };
-  const after = { version: release.version, releaseId: "v1.7.4-bbbbbbbbbbbb" };
+  const version = guarded ? "1.7.4" : "1.7.3";
+  const before = { version, releaseId: `v${version}-aaaaaaaaaaaa` };
+  const release = { version: guarded ? managedStable : "1.7.4" };
+  const after = { version: release.version, releaseId: `v${release.version}-bbbbbbbbbbbb` };
+  const checkTarget = (from: string, target: string, source?: string) =>
+    requireTargetUpdater(from, target, source, guarded && (() => Promise.resolve(guarded.status)));
+  const verifier = vi.fn();
   const manifest = {
     commit: "b".repeat(40),
     packageManager: "pnpm@11.24.0",
@@ -92,8 +102,8 @@ function fixture({
   const prepared = {
     release,
     manifest,
-    stage: "/staging/v1.7.4-abc123",
-    source: "/source",
+    stage: `/staging/v${release.version}-abc123`,
+    source: guarded?.source ?? "/source",
   };
   type StateChange =
     | Record<string, unknown>
@@ -177,6 +187,7 @@ function fixture({
               throw Object.assign(new Error("Host mutation lock is busy"), {
                 code: "MUTATION_LOCK_BUSY",
               });
+            if (guarded?.pendingAtHelper) guarded.status.pending = true;
             return helperLock;
           },
           validReleaseId: (id: string) => {
@@ -185,13 +196,15 @@ function fixture({
           },
           // Another change may replace the release between the controller's
           // request and the helper's check under the lock.
+          requireTargetUpdater: checkTarget,
+          hasPendingUpdaterActivation: () => Boolean(guarded?.status.pending || guarded?.status.bootstrap),
           installedRelease: () =>
             fails("installed-release")
               ? { version: before.version, releaseId: "v1.7.3-cccccccccccc" }
               : installed,
           compareVersions: compareReleaseVersions,
           validReleaseVersion,
-          readFile: () => JSON.stringify({ version: before.version }),
+          readFile: () => JSON.stringify({ version: guarded ? release.version : before.version }),
           join,
           helperRoot: "/updater",
           createRootStage: () => {
@@ -234,10 +247,12 @@ ${privilegedController}\n${applyController}\n${operationController}
       applyPreparationExitCode,
       waitPrivilegedProcess,
       releaseRoot,
-      requireRollbackVerifier: vi.fn(),
+      requireRollbackVerifier: verifier,
+      updaterStatus: () => guarded?.status,
       managerState,
       operationsRoot: "/operations",
       requireWritableState: () => {},
+      requireActivationComplete: () => {},
       acquireMutationLock: () => ({ release: () => Promise.resolve() }),
       cleanupOperationLogs: () => Promise.resolve(),
       markOperationUnconfirmed: (_operation: object, error: unknown) => {
@@ -269,7 +284,9 @@ ${privilegedController}\n${applyController}\n${operationController}
       }),
       installedRelease: () => installed,
       stagingRoot: "/staging",
-      readExpectedUpdater: () => ({}),
+      managedRelease,
+      requireTargetUpdater: checkTarget,
+      readExpectedUpdater: guarded ? readExpectedUpdater : () => ({}),
       appendLog: () => Promise.resolve(),
       redact: (text: string) => text,
       assertRollbackPublication: () => {
@@ -305,6 +322,7 @@ ${privilegedController}\n${applyController}\n${operationController}
     },
     installed: () => installed,
     rollbackRelease: () => rollbackRelease(operation),
+    verifier,
     managerState,
     deployFromAssembly,
     runLogged,
@@ -468,3 +486,35 @@ it.each(["backup-restart", "deployment"] as const)(
     expect(f.managerState.current).not.toHaveProperty("previousReleaseId");
   },
 );
+
+it("rechecks first Apply under the helper lock and keeps the guarded Updater across compatible rollback", async () => {
+  const source = await mkdtemp(join(tmpdir(), "guarded-apply-"));
+  try {
+    await writeFile(join(source, ".latex-renderer-updater.json"), JSON.stringify({
+      schemaVersion: 1, version: managedStable, commit: "b".repeat(40),
+    }));
+    const running = await readExpectedUpdater(source);
+    const status = {
+      status: "ready", running, selectedSlotId: running.slotId, pending: false, candidateSlotId: null,
+    };
+    const paused = fixture({ guarded: { source, status: { ...status }, pendingAtHelper: true } });
+    await expect(paused.deploy()).rejects.toThrow("Finish Updater activation first");
+    expect(paused.deployFromAssembly).not.toHaveBeenCalled();
+    expect(paused.installed()).toEqual(paused.before);
+
+    const f = fixture({ guarded: { source, status, pendingAtHelper: false } });
+    await expect(f.operate()).resolves.toMatchObject({ status: "succeeded", expectedUpdater: running });
+    expect(f.installed().version).toBe(managedStable);
+    f.verifier.mockRejectedValueOnce(new Error("Restore the legacy verifier"));
+    await expect(f.rollbackRelease()).rejects.toThrow("Restore the legacy verifier");
+    expect(f.verifier).toHaveBeenCalledWith(join("/releases", f.before.releaseId), "/staging");
+    expect(f.rollback).not.toHaveBeenCalled();
+    expect(f.installed().version).toBe(managedStable);
+    await f.rollbackRelease();
+    expect(f.installed()).toEqual(f.before);
+    expect(f.managerState.current.policy).toMatchObject({ mode: "notify" });
+    expect(f.readRequest).toHaveLastReturnedWith(expect.objectContaining({ verb: "rollback-locked", lockProtocol: 2 }));
+  } finally {
+    await rm(source, { recursive: true, force: true });
+  }
+});

@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process";
+import { managedStable as version } from "./fixtures/managed-version.js";
+import { UpdaterSlots } from "../deploy/scripts/updater-slots.mjs";
+import { hasPendingUpdaterActivation, updaterStatus } from "../deploy/scripts/updater-status.mjs";
 import * as fs from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -8,7 +12,6 @@ import { defined } from "./helpers/assert-defined.js";
 
 const hostState = "/var/lib/latex-renderer/update-manager";
 const hostReleases = "/opt/latex-renderer/releases";
-const version = "7.8.9";
 const token = "fixture-update-manager-token-00000000";
 const notify = { channel: "stable", mode: "notify" };
 const automatic = { ...notify, mode: "automatic" };
@@ -103,7 +106,7 @@ async function managerFixture() {
         refreshStarted.resolve();
         await latest.promise;
       } else {
-        expect(url).toMatch(/\/releases\/tags\/v7\.8\.9$/);
+        expect(url.endsWith(`/releases/tags/v${version}`)).toBe(true);
         await apply.promise;
       }
       return {
@@ -113,18 +116,23 @@ async function managerFixture() {
         tag_name: `v${version}`,
         assets: [
           {
-            name: `latex-renderer-server-${version}.tar.gz`,
+            name: `latex-renderer-server-${version}-managed.tar.gz`,
             size: 4096,
             digest: `sha256:${"a".repeat(64)}`,
-            browser_download_url: `https://github.com/n624-dev/latex-renderer/releases/download/v${version}/latex-renderer-server-${version}.tar.gz`,
+            browser_download_url: `https://github.com/n624-dev/latex-renderer/releases/download/v${version}/latex-renderer-server-${version}-managed.tar.gz`,
           },
         ],
       };
     },
   }));
+  const { acquireMutationLockOnHandle } = await vi.importActual<
+    typeof import("../deploy/scripts/mutation-lock.mjs")
+  >("../deploy/scripts/mutation-lock.mjs");
+  const acquire = async () =>
+    acquireMutationLockOnHandle(await fs.open(join(root, "mutation.lock"), "a+"));
   vi.doMock("../deploy/scripts/mutation-lock.mjs", async (original) => ({
     ...(await original<typeof import("../deploy/scripts/mutation-lock.mjs")>()),
-    acquireMutationLock: () => ({ release: () => Promise.resolve() }),
+    acquireMutationLock: acquire,
   }));
   vi.doMock("../deploy/scripts/host-mutation-boot.mjs", () => ({
     ensureHostMutationReady: () => Promise.resolve(),
@@ -137,6 +145,7 @@ async function managerFixture() {
     ...(await original<
       typeof import("../deploy/scripts/updater-status.mjs")
     >()),
+    hasPendingSlot: hasPendingActivation,
     hasPendingUpdaterActivation: hasPendingActivation,
     updaterStatus: () => ({ status: "ready" }),
   }));
@@ -193,6 +202,7 @@ async function managerFixture() {
   };
   return {
     root,
+    acquire,
     start,
     rename,
     sync,
@@ -696,6 +706,78 @@ it("preserves the operation ID when its terminal journal write fails", async () 
     expect(await f.request("state")).toMatchObject({
       body: { lastOperationId: id, persistenceError: null, lastOperationOutcome: "interrupted" },
     });
+  } finally {
+    await f.close();
+  }
+});
+
+it("requires a ready target before admitting the first managed Apply", async () => {
+  const f = await managerFixture();
+  try {
+    await fs.writeFile(join(f.root, "releases/fixture/package.json"), JSON.stringify({ version: "1.7.4" }));
+    await f.start();
+    for (const result of [await f.request("policy", automatic), await f.request("apply", { version })])
+      expect(result).toMatchObject({ status: 409, body: { error: { code: "UPDATE_ACTIVATION_REQUIRED" } } });
+    await (await f.acquire()).release();
+    expect(await f.disk()).toMatchObject({ policy: notify, lastOperationId: null });
+    expect(await fs.readdir(join(f.root, "operations"))).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("keeps Apply and automatic refresh closed through manual activation recovery", async () => {
+  const f = await managerFixture();
+  try {
+    await f.start();
+    expect((await f.request("policy", automatic)).status).toBe(200);
+    const before = await f.disk();
+    const root = join(f.root, "updater");
+    const execute = (phase: string) =>
+      spawnSync(process.execPath, ["tests/fixtures/bootstrap-interruption.mjs", root, phase], {
+        encoding: "utf8", timeout: 15_000,
+      });
+    const killed = execute("finish");
+    expect(killed.signal, killed.stderr).toBe("SIGKILL");
+    const slots = new UpdaterSlots(root);
+    const selected = await slots.state();
+    expect(selected.pending).toBeNull();
+    const status = () => updaterStatus({ slots, runningRoot: join(root, "slots", selected.current) });
+    expect(await status()).toMatchObject({ status: "activating", pending: false, bootstrap: true });
+    f.hasPendingActivation.mockImplementation(() => hasPendingUpdaterActivation(slots));
+    for (const [route, input] of [["apply", { version }], ["refresh", {}]] as const) {
+      expect(await f.request(route, input)).toMatchObject({
+        status: 409, body: { error: { code: "UPDATE_ACTIVATION_PENDING" } },
+      });
+    }
+    // Admission can close between parsing the request and taking the lock.
+    f.hasPendingActivation.mockResolvedValueOnce(false);
+    expect(await f.request("apply", { version })).toMatchObject({
+      status: 409, body: { error: { code: "UPDATE_ACTIVATION_PENDING" } },
+    });
+    await (await f.acquire()).release();
+    for (const query of ["state", "activation-state"])
+      expect(await f.request(query)).toMatchObject({
+        status: 200, body: { activeOperationId: null, lastError: null },
+      });
+    expect(await fs.readdir(join(f.root, "operations"))).toEqual([]);
+    expect(await f.disk()).toEqual(before);
+    // A refresh already past the POST and release checks must recheck
+    // automatic Apply under the same lock as explicit Apply.
+    await fs.writeFile(join(f.root, "releases/fixture/package.json"),
+      JSON.stringify({ version: version.replace(/\d+$/, "0") }));
+    f.hasPendingActivation.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    f.latest.resolve();
+    expect(await f.request("refresh", {})).toMatchObject({
+      status: 409, body: { error: { code: "UPDATE_ACTIVATION_PENDING" } },
+    });
+    await (await f.acquire()).release();
+    expect(await f.disk()).toMatchObject({ available: { version }, lastError: null, lastOperationId: null });
+    expect(await fs.readdir(join(f.root, "operations"))).toEqual([]);
+    const resumed = execute("bootstrap-resume");
+    expect(resumed.status, resumed.stderr).toBe(0);
+    expect((await status()).status).toBe("ready");
+    expect((await f.request("policy", notify)).status).toBe(200);
   } finally {
     await f.close();
   }

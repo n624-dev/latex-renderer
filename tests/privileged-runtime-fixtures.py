@@ -26,6 +26,11 @@ from unittest.mock import patch
 SCRIPTS = Path(__file__).resolve().parents[1] / "deploy" / "scripts"
 
 
+ACTIVE = json.loads((SCRIPTS.parents[1] / "package.json").read_text())["version"]
+MANAGED = ("8" if ACTIVE.startswith("7.") else "7") + ".2.3"
+CANDIDATE = MANAGED + "-rc.1"
+
+
 def load(name):
     spec = importlib.util.spec_from_file_location(name, SCRIPTS / (name + ".py"))
     module = importlib.util.module_from_spec(spec)
@@ -232,6 +237,36 @@ guard.cli(sys.argv[1:])
 
 
 class HostTools(RuntimeFixture):
+    def test_manual_archive_uses_the_tag_specific_name_and_digest(self):
+        for version, suffix in (("1.7.8", ".tar.gz"), (CANDIDATE, "-managed.tar.gz"),
+                                ("1.7.10", "-managed.tar.gz")):
+            with self.subTest(version=version):
+                top = "latex-renderer-server-" + version
+                name = top + suffix
+                artifact = self.write("work/" + name, "signed")
+                stage = self.root / version
+                stage.mkdir()
+                asset = {"name": name, "size": 6, "digest": "sha256:" + hashlib.sha256(b"signed").hexdigest()}
+                metadata = {"tag_name": "v" + version, "immutable": True, "draft": False, "prerelease": "-rc." in version, "assets": [asset]}
+                (stage / "release.json").write_text(json.dumps(metadata))
+                with patch.object(runtime, "bootstrap_download"):
+                    def verify():
+                        return Path(runtime.bootstrap_archive(str(artifact.parent / top), str(stage), version))
+                    (stage / "release.json").write_text(json.dumps({**metadata, "prerelease": not metadata["prerelease"]}))
+                    with self.assertRaisesRegex(ValueError, "immutable"):
+                        verify()
+                    alternate = top + (".tar.gz" if name.endswith("-managed.tar.gz") else "-managed.tar.gz")
+                    (stage / "release.json").write_text(json.dumps({**metadata, "assets": [asset, {"name": alternate}]}))
+                    with self.assertRaisesRegex(ValueError, "immutable"):
+                        verify()
+                    metadata["assets"].append({"name": "SHA256SUMS"})
+                    (stage / "release.json").write_text(json.dumps(metadata))
+                    self.assertEqual(verify().read_bytes(), b"signed")
+                    (stage / name).unlink()
+                    artifact.write_bytes(b"change")
+                    with self.assertRaisesRegex(ValueError, "checksum"):
+                        verify()
+
     def test_manual_install_from_extracted_release(self):
         import base64
         deploy = self.root / "tmp" / "work"
@@ -269,11 +304,11 @@ class HostTools(RuntimeFixture):
             self.write(bundle / "deploy/scripts" / name, (SCRIPTS / name).read_text())
         guard = bundle / "deploy/scripts/privileged-runtime.py"
         self.enterContext(patch.object(runtime, "__file__", str(guard)))
-        artifact = bundle.with_name(bundle.name + ".tar.gz")
+        artifact = bundle.with_name(bundle.name + "-managed.tar.gz")
         with tarfile.open(artifact, "w:gz") as archive:
             archive.add(bundle, arcname=bundle.name)
         metadata = self.write("release.json", json.dumps({
-            "immutable": True, "draft": False, "tag_name": "v" + version,
+            "immutable": True, "draft": False, "prerelease": "-rc." in version, "tag_name": "v" + version,
             "assets": [{"name": artifact.name, "size": artifact.stat().st_size,
                         "digest": "sha256:" + hashlib.sha256(artifact.read_bytes()).hexdigest()}],
         }))
@@ -723,6 +758,42 @@ done
             runtime.main(["runtime-refresh", "--recover"])
         launch.assert_not_called()
 
+    def test_bootstrap_requires_completed_preflight_and_both_admission_locks(self):
+        launch = self.capture_launch()
+        active, _, _ = self.updater()
+        confirmed = self.write("host-runtime/bin/node", mode=0o755)
+        (self.root / "host-runtime/confirmed").symlink_to(".")
+        self.enterContext(patch.object(self.host, "geteuid", return_value=0))
+        policy = self.root / "updater/host-mutation-v1"
+        self.write("releases/old/.latex-renderer-release.json", '{"version":"1.7.4"}')
+        (self.root / "current").symlink_to("releases/old")
+        self.write("libexec/privileged-runtime.py", mode=0o755)
+        entry = self.write("server/deploy/scripts/upgrade-updater.mjs")
+        self.write("server/deploy/scripts/updater-slot-entry.mjs")
+        for marker in ("ready", "host-tools-v1-ready"):
+            self.write(policy / marker, "1\n")
+        args = ["updater-bootstrap", "upgrade", "1.7.9"]
+        for phase in (None, "notify", "complete"):
+            if phase:
+                self.write(policy / "preflight.json", json.dumps({"policyVersion": 1, "phase": phase}), 0o600)
+            if phase == "complete":
+                self.write(policy / "completing")
+            with self.assertRaisesRegex(ValueError, "update-preflight"):
+                runtime.main(args)
+        (policy / "completing").unlink()
+        for name in ("mutation.lock", "update-staging/update-helper.lock"):
+            with (self.root / name).open() as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                with self.assertRaises(runtime.GenerationBusy):
+                    runtime.main(args)
+        launch.assert_not_called()
+        for command in (args, ["updater-bootstrap", "recover"]):
+            runtime.main(command)
+            _, argv, env = launch.call_args.args
+            self.assertEqual(argv[0], str(active if command == args else confirmed))
+            self.assertEqual(argv[-len(command):], [str(entry), *command[1:]])
+            self.assertEqual(len(env["LATEX_RENDERER_ADMISSION_FDS"].split(",")), 2)
+
     def test_dispatch_uses_selected_release_and_installed_entries(self):
         launch = self.capture_launch()
         active, bootstrap, controller = self.updater()
@@ -880,6 +951,31 @@ class SlotProcess(RuntimeFixture):
                 self.assertEqual(os.read(0, 1024), request)
         finally:
             os.dup2(saved, 0)
+            os.close(saved)
+
+    def test_resume_checks_retained_directory_after_admission(self):
+        entry = self.write("bootstrap-recovery/privileged-runtime.py")
+        saved = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.chdir(entry.parent)
+
+            def replace(*_):
+                entry.parent.rename(self.root / "previous")
+                self.write("bootstrap-recovery/privileged-runtime.py")
+                return ()
+
+            with (patch.object(runtime, "__file__", str(entry)),
+                  patch.object(runtime, "admission_locks", side_effect=[runtime.GenerationBusy(), ()]),
+                  patch.object(runtime.time, "sleep", side_effect=replace),
+                  patch.object(runtime, "dispatch") as dispatch):
+                runtime.main(["bootstrap-resume"])
+                dispatch.assert_not_called()
+                os.chdir(entry.parent)
+                with patch.object(runtime, "admission_locks", return_value=()):
+                    runtime.main(["bootstrap-resume"])
+                dispatch.assert_called_once()
+        finally:
+            os.fchdir(saved)
             os.close(saved)
 
     def test_installed_admission_precedes_every_generation(self):
@@ -1591,6 +1687,16 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
             result = package(*invalid)
             self.assertEqual(result.returncode, 64)
             self.assertIn("Usage: n624-latex server", result.stderr)
+        for args in ([], ["upgrade"], ["upgrade", "latest"], ["upgrade", "1.7.9\n"],
+                     ["upgrade", "1.07.9"], ["upgrade", "1.7.9", "extra"], ["recover", "1.7.9"]):
+            self.assertEqual(package("updater-bootstrap", *args).returncode, 64)
+        self.assertEqual(package("updater-bootstrap", "upgrade", "1.7.9").returncode, 69)
+        self.write("server/deploy/scripts/upgrade-updater.sh",
+                   (SCRIPTS / "upgrade-updater.sh").read_text().replace("/usr/lib/n624-latex", str(self.root)))
+        self.write("server/deploy/scripts/upgrade-updater.mjs")
+        for args in (["upgrade", "v" + CANDIDATE], ["recover"]):
+            self.assertEqual(json.loads(package("updater-bootstrap", *args).stdout),
+                             [runtime.SYSTEM_PATH, "updater-bootstrap", *args])
         self.assertEqual(json.loads(package("config", "status").stdout),
                          [runtime.SYSTEM_PATH, "setup-server", "config", "status"])
         guard.unlink()
@@ -3503,7 +3609,7 @@ chown() { :; }
             "host-mutation-boot", "configure-authentication", "server-setup-recovery", "server-setup-initial-host",
             "setup-runtime-recovery", "image-manager", "prepare-renderer-output", "updater-transport",
             "server-setup-owner", "refresh-host-runtime", "update-manager", "update-manager-helper",
-            "install-updater", "updater-slot-entry", "updater-activation", "updater-bootstrap", "release-build-worker",
+            "install-updater", "updater-slot-entry", "updater-activation", "updater-bootstrap", "upgrade-updater", "release-build-worker",
             "backup-control", "restore-test", "backup", "release-retention", "update-recovery-entry", "n624-latex-server",
         )] + [SCRIPTS.parent / "lan-https/cli.mjs"]
         seen = set()
@@ -4540,7 +4646,7 @@ def exec_node(root, activation, peer, extra):
                       cwd=root + "/current", links=runtime.release_links(root), preserve_fds=(99,), trees=(tree,))
 
 
-class Preflight(RuntimeFixture):
+class PreflightFixture(RuntimeFixture):
     def setUp(self):
         super().setUp()
         pf = self.pf = load("prepare-legacy-upgrade")
@@ -4554,6 +4660,7 @@ class Preflight(RuntimeFixture):
                                          BACKUP_ENV=self.root / "backup.env"))
         self.write("releases/legacy/.latex-renderer-release.json", '{"version":"1.7.4"}')
         (self.root / "current").symlink_to("releases/legacy")
+        self.check_release = runtime.check_recovery_release
         self.enterContext(patch.object(runtime, "check_recovery_release"))
         self.enterContext(patch.object(runtime, "mutation_permissions"))
         self.enterContext(patch.object(runtime, "GH", str(self.write("local/gh", "verified", 0o755))))
@@ -4568,7 +4675,7 @@ class Preflight(RuntimeFixture):
             def __init__(self):
                 self.rt = runtime
                 self.record = None
-                self.package = {"version": "1.8.0-rc.2", "units": {"test.service.d/policy.conf": "@TOOLS@"}}
+                self.package = {"version": MANAGED + "-rc.2", "units": {"test.service.d/policy.conf": "@TOOLS@"}}
 
             def selection(self):
                 if test.problem == "activation":
@@ -4662,18 +4769,197 @@ class Preflight(RuntimeFixture):
         if path.name == "policy.conf":
             self.hit("publish")
 
+    def interrupt(self, host, point, path=None):
+        state = self.root / "live.json"
+        state.unlink(missing_ok=True)
+        pid = os.fork()
+        if pid == 0:
+            def hit(name):
+                if name == point:
+                    state.write_text(json.dumps([self.live, self.mode]))
+                    os.kill(os.getpid(), signal.SIGKILL)
+            self.hit = hit
+            if point == "physical":
+                os.environ["INTERRUPT_FILE"] = str(path)
+            try:
+                host().execute()
+            except BaseException as error:
+                print(repr(error), file=sys.stderr, flush=True)
+            os._exit(1)
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), -signal.SIGKILL)
+        self.live, self.mode = json.loads(state.read_text())
+
+
+class TaggedPreflight(PreflightFixture):
+    def test_v175(self):
+        self.migrate("1.7.5")
+
+    def test_v176(self):
+        self.migrate("1.7.6")
+
+    def test_v177(self):
+        self.migrate("1.7.7")
+
+    def test_v178(self):
+        self.migrate("1.7.8")
+
+    def migrate(self, version):
+        pf = self.pf
+        release = self.root / "releases/legacy"
+        (release / "deploy").mkdir()
+        self.legacy_release(release, version)
+        scripts = release / "deploy/scripts"
+        policy_source = (scripts / "host-mutation-policy.mjs").read_text()
+        self.assertNotIn("host-tools-v1-ready", policy_source)
+        launcher = policy_source.split("const bootLauncher = `")[1].split("`;")[0]
+        launcher = launcher.replace("${policyRoot}", "/opt/latex-renderer/updater/host-mutation-v1")
+        archive = subprocess.check_output(["git", "archive", "v" + version, "deploy/systemd",
+                                           "deploy/updater-files.json", "package.json"])
+        subprocess.run(["tar", "--no-same-permissions", "-xf", "-", "-C", release], input=archive, check=True)
+        for name in (*runtime.BOOTSTRAP_V1, "mutation-lock.mjs"):
+            shutil.copy(scripts / name, self.root / "updater/bootstrap-v1" / name)
+        node = os.environ["FIXTURE_NODE"]
+        commit = subprocess.check_output(["git", "rev-parse", "v" + version + "^{commit}"], text=True).strip()
+        # Render the published drop-ins and stage the exact tagged envelope.
+        program = f"""
+          import {{ stageHostMutationBoot }} from '{scripts}/host-mutation-policy.mjs';
+          import {{ stageLegacyUnitPolicy }} from '{SCRIPTS}/host-mutation-policy.mjs';
+          import {{ UpdaterSlots, updaterEnvelope }} from '{scripts}/updater-slots.mjs';
+          const slots = new UpdaterSlots('{self.root}/updater');
+          await slots.nominate(await slots.stage('{release}', await updaterEnvelope('{release}',
+            {{ version: '{version}', commit: '{commit}' }})));
+          const old = {{}}, current = {{}};
+          await stageHostMutationBoot((name, content) => old[name] = content);
+          await stageLegacyUnitPolicy((name, content) => current[name] = content);
+          console.log(JSON.stringify([old, current]));
+        """
+        old, current = json.loads(subprocess.check_output([node, "--input-type=module", "-e", program], timeout=15))
+        installed = self.root / "initial"
+        installed.mkdir()
+        for path in (release / "deploy/systemd").iterdir():
+            if path.suffix in (".service", ".timer", ".socket", ".path"):
+                shutil.copy(path, installed)
+        shutil.rmtree(release / "deploy/systemd")
+        for name, data in old.items():
+            self.write(installed / name, data)
+        self.assertIn("ListenStream=", (installed / pf.LISTENER).read_text())
+        helper = (scripts / "update-manager-helper-launcher.sh").read_text()
+        self.assertIn(str(pf.HELPER), helper)
+        self.assertIn("FileDescriptorName=http", (installed / pf.LISTENER).read_text())
+        mutation = self.write("protected/mutation.lock", mode=0o440)
+        mutation.parent.chmod(0o750)
+        compat = self.write("run/mutation.lock")
+        compat.parent.chmod(0o1770)
+        self.enterContext(patch.multiple(pf, os=self.host, MUTATION=mutation, COMPAT=compat,
+                                         HELPER=self.root / "update-staging/update-helper.lock"))
+        lstat = Path.lstat
+
+        def metadata(path):
+            if path in (mutation, compat, mutation.parent, compat.parent):
+                return self.host.host_stat(lstat(mutation if path == compat else path), str(path))
+            return lstat(path)
+
+        self.enterContext(patch.object(Path, "lstat", metadata))
+        self.enterContext(patch.object(runtime, "check_recovery_release", self.check_release))
+        test = self
+        selected = json.loads((self.root / "updater/state.json").read_text())
+
+        class Published(self.host_class):
+            admission = pf.Preflight.admission
+            selection = pf.Preflight.selection
+            units = pf.Preflight.units
+
+            def __init__(self):
+                super().__init__()
+                self.package["units"] = current
+                self.gid = 0
+
+            def ctl(self, action, *names, **options):
+                if action == "show" and "--all" in names:
+                    return "\n\n".join(
+                        f"Id={name}\nActiveState={'active' if test.live[name]['active'] else 'inactive'}"
+                        f"\nLoadState={'loaded' if (test.units / name).exists() else 'not-found'}"
+                        f"\nUnitFileState={test.live[name]['enabled']}\nMainPID=42"
+                        for name in names[2:])
+                return super().ctl(action, *names, **options)
+
+            def run(self, *args, **options):
+                if "const slots = new UpdaterSlots" in args[-1]:
+                    program = args[-1].replace("/opt/latex-renderer", str(test.root)).replace(", 0);", ");")
+                    return subprocess.check_output([node, *args[1:-1], program], timeout=10)
+                try:
+                    return super().run(*args, **options)
+                except subprocess.CalledProcessError as error:
+                    if error.returncode == -signal.SIGKILL:
+                        test.hit("physical")
+                    raise
+
+            def query(self, slot, pid, *args, **options):
+                test.assertEqual(slot, selected["current"])
+                return super().query(slot, pid, *args, **options)
+
+        module = self.root / "fixture/host-mutation-boot.mjs"
+        module.write_text(module.read_text().replace(
+            "await rename(temporary, path);",
+            'await rename(temporary, path); if (path === process.env.INTERRUPT_FILE) process.kill(process.pid, "SIGKILL");'))
+        override = self.units / (pf.MANAGER + ".d/zz-host-policy.conf")
+        for point in (*pf.PHASES, "fence", "partial-stop", "physical", "publish", "state", "readiness",
+                      "start-" + pf.MANAGER, "start-" + self.timer):
+            with self.subTest(point=point):
+                self.reset()
+                shutil.rmtree(self.units)
+                shutil.copytree(installed, self.units)
+                for directory in (self.policy, pf.LIB):
+                    shutil.rmtree(directory, ignore_errors=True)
+                    directory.mkdir()
+                for name in ("mutation-lock.mjs", "host-mutation-boot.mjs"):
+                    shutil.copy(scripts / name, self.policy / name)
+                self.write(self.policy / "host-mutation-boot.sh", launcher)
+                shutil.copy(scripts / "mutation-lock.mjs", self.root / "updater/bootstrap-v1")
+                for name in ("ready", "layout-ready"):
+                    self.write(self.policy / name, "1\n")
+                self.write(pf.LIB / "latex-renderer-update-helper", helper, 0o755)
+                for name in ("activation", "transport"):
+                    shutil.copy(scripts / f"updater-{name}.mjs", pf.LIB / f"latex-renderer-updater-{name}.mjs")
+                self.write(pf.HELPER, mode=0o660)
+                self.live[pf.LISTENER]["active"] = True
+                expected = Published().units()
+                with runtime.GenerationPins() as pins:
+                    with self.assertRaisesRegex(ValueError, "update-preflight"):
+                        runtime.check_bootstrap_host(pins)
+                self.interrupt(Published, point, override)
+                if point == "physical":
+                    self.assertTrue(override.is_file())
+                    override.write_text("incomplete")
+                with patch.object(Published, "host_tools_current", return_value=True):
+                    Published().execute()
+                record = json.loads(pf.RECORD.read_text())
+                self.assertEqual(record["phase"], "complete")
+                self.assertEqual(record["slot"], selected)
+                self.assertEqual(record["units"], expected)
+                self.assertEqual(Published().units(), expected)
+                self.assertEqual(record["policy"]["mode"], "automatic")
+                self.assertEqual(self.mode, "notify")
+                self.assertEqual(pf.HELPER.stat().st_mode & 0o777, 0o600)
+                self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
+                for name, data in current.items():
+                    self.assertEqual((self.units / name).read_text(), data.replace("@TOOLS@", str(self.root / "local")))
+                with runtime.GenerationPins() as pins:
+                    runtime.check_bootstrap_host(pins)
+
+
+class Preflight(PreflightFixture):
     def test_crash_retry_restores_snapshot_at_every_boundary(self):
         pf = self.pf
         for point in (*pf.PHASES, "fence", "partial-stop", "publish", "state", "readiness",
                       "start-" + pf.MANAGER, "start-" + self.timer):
             with self.subTest(point=point):
                 self.reset()
-                self.crash = point
                 expected = self.host_class().units()
                 override = self.units / "test.service.d/policy.conf"
                 override.unlink(missing_ok=True)
-                with self.assertRaises(SystemExit):
-                    self.host_class().execute()
+                self.interrupt(self.host_class, point)
                 if point in ("publish", "installed"):
                     override.write_text("incomplete")
                 with patch.object(self.host_class, "host_tools_current", return_value=True):
@@ -4710,7 +4996,7 @@ class Preflight(RuntimeFixture):
         pf = self.pf
         self.host_class().execute()
         host = self.host_class()
-        host.package["version"] = "1.8.0"
+        host.package["version"] = MANAGED
         guard = pf.LIB / "privileged-runtime.py"
         updated = guard.read_bytes() + b"\n# updated guard\n"
         read = host.read
@@ -4718,7 +5004,7 @@ class Preflight(RuntimeFixture):
                 patch.object(host, "read", side_effect=lambda path: updated if path == pf.SOURCE / guard.name else read(path)):
             host.execute()
         self.assertEqual(guard.read_bytes(), updated)
-        self.assertEqual(json.loads(pf.RECORD.read_text())["package"], "1.8.0")
+        self.assertEqual(json.loads(pf.RECORD.read_text())["package"], MANAGED)
 
     def test_output_is_fenced_and_drained_before_publication(self):
         pf = self.pf
@@ -4765,6 +5051,8 @@ class Preflight(RuntimeFixture):
         self.host_class().execute()
         self.assertEqual(self.live, expected)
 
+
+class PreflightJournal(PreflightFixture):
     def test_sync_failure_replays_original_snapshot_including_complete(self):
         pf = self.pf
         original = pf.reconcile
@@ -4880,13 +5168,13 @@ class Preflight(RuntimeFixture):
         module = self.root / "fixture/host-mutation-boot.mjs"
         module.write_text(module.read_text().replace(
             "await rename(temporary, path);",
-            "await rename(temporary, path); if (path === process.env.FAIL_PATH) process.exit(86);"))
+            "await rename(temporary, path); if (path === process.env.FAIL_PATH) process.kill(process.pid, 'SIGKILL');"))
         for path in [*files, pf.POLICY.parent / "host-policy-pending.json", pf.POLICY.parent / "host-policy-verified.json"]:
             with self.subTest(path=path):
                 with patch.dict(os.environ, FAIL_PATH=str(path)), self.assertRaises(subprocess.CalledProcessError) as caught:
                     host.policy_batch("publish", files)
                     host.policy_batch("commit")
-                self.assertEqual(caught.exception.returncode, 86)
+                self.assertEqual(caught.exception.returncode, -signal.SIGKILL)
                 # A second process must sync matching entries too. Restore
                 # must use the prior image even if the new manifest is visible.
                 host.policy_batch("publish", files)
@@ -4895,6 +5183,8 @@ class Preflight(RuntimeFixture):
                 self.assertTrue(all(path.read_bytes() == data for path, data in original.items()))
                 self.assertEqual(json.loads((pf.POLICY.parent / "host-policy-verified.json").read_text()), manifest)
 
+
+class PreflightRestore(PreflightFixture):
     def test_changed_activation_between_listener_and_service(self):
         pf = self.pf
         self.live[pf.LISTENER]["active"] = True
@@ -5014,10 +5304,10 @@ class Preflight(RuntimeFixture):
     def test_finished_legacy_apply_before_deployment(self):
         pf = self.pf
         op = "updop_123_abc"
-        message = ("Release v1.8.0 has no latex-renderer-server-1.8.0.tar.gz asset; "
+        message = (f"Release v{MANAGED} has no latex-renderer-server-{MANAGED}.tar.gz asset; "
                    "refusing a privileged installation")
         entry = dict(id=op, type="apply", status="failed", finishedAt="2026-12-12T10:00:00Z",
-                     requestedVersion="1.8.0", expectedUpdater=None, error=message)
+                     requestedVersion=MANAGED, expectedUpdater=None, error=message)
         journal = self.write("manager/operations/" + op + ".json", json.dumps(entry))
         state = self.root / "manager/state.json"
         program = pf.STATE_PROGRAM.replace("/var/lib/latex-renderer/update-manager", str(state.parent))
@@ -5030,6 +5320,7 @@ class Preflight(RuntimeFixture):
             state.write_text(json.dumps(dict(version=1, policy=dict(mode="automatic", channel="stable"),
                                              lastOperationId=op, lastError=error)))
             self.assertEqual(read("compare").returncode, 0 if error else 75)
+            self.assertEqual(read("recover").returncode, 0 if error else 75)
             self.assertEqual(read("notify").returncode, 0)
             self.assertEqual(json.loads(state.read_text())["lastOperationId"], op)
             self.assertEqual(json.loads(journal.read_text()), entry)
@@ -5040,6 +5331,22 @@ class Preflight(RuntimeFixture):
                        dict(error="RECOVERY_REVIEW_REQUIRED"), dict(error="Deployment requires operator review")):
             journal.write_text(json.dumps({**entry, **change}))
             self.assertEqual(read().returncode, 75, change)
+
+        for kind, message in (
+            ("rollback", "No previous known-good application release is available. "
+             "Application-only rollback is unavailable. Use the full recovery procedure."),
+            ("apply", "Installing an older release requires a schema-compatible rollback or recovery "
+             "from a verified pre-upgrade database and storage point"),
+        ):
+            state.write_text(json.dumps(dict(version=1, policy=dict(mode="automatic", channel="stable"),
+                                             lastOperationId=op, lastError=message)))
+            journal.write_text(json.dumps({**entry, "type": kind, "error": message}))
+            self.assertEqual(read("recover").returncode, 0)
+            for action in ("compare", "read", "notify"):
+                self.assertEqual(read(action).returncode, 75, (kind, action))
+        journal.unlink()
+        self.assertEqual(read("recover").returncode, 1)
+        self.assertEqual(read("compare").returncode, 75)
 
     def test_timer_timeout_cancels_jobs_and_drains_new_work(self):
         pf = self.pf
@@ -5074,16 +5381,16 @@ class Preflight(RuntimeFixture):
                 with self.assertRaises(SystemExit):
                     self.host_class().execute()
                 older = self.host_class()
-                older.package["version"] = "1.8.0-rc.1"
+                older.package["version"] = CANDIDATE
                 with self.assertRaisesRegex(pf.Busy, "newer compatible"):
                     older.execute()
                 newer = self.host_class()
-                newer.package["version"] = "1.8.0"
+                newer.package["version"] = MANAGED
                 newer.package["units"]["test.service.d/policy.conf"] = "new @TOOLS@"
                 with patch.object(newer, "host_tools_current", return_value=True):
                     newer.execute()
                 record = json.loads(pf.RECORD.read_text())
-                self.assertEqual((record["phase"], record["package"]), ("complete", "1.8.0"))
+                self.assertEqual((record["phase"], record["package"]), ("complete", MANAGED))
                 self.assertEqual(record["units"], expected)
                 self.assertEqual(record["policy"]["mode"], "automatic")
                 self.assertTrue((self.units / "test.service.d/policy.conf").read_text().startswith("new "))

@@ -297,7 +297,7 @@ it("requires the predecessor host in release CI and allows targeting it in branc
   expect(validation).toContain("options: [all, previous-stable, predecessor]");
   expect(release).toContain('["legacy","installed","configured-predecessor"]');
   expect(validation).toContain(
-    "inputs.baseline == 'predecessor' && '[\"predecessor\",\"managed-predecessor\",\"policy-predecessor\"]'",
+    "inputs.baseline == 'predecessor' && '[\"previous-stable\",\"predecessor\",\"managed-predecessor\",\"policy-predecessor\"]'",
   );
   expect(validation).toContain('"compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}');
   expect(validation).toContain(

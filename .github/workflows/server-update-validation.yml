@@ -121,10 +121,11 @@ jobs:
             -H 'Accept: application/vnd.github.raw+json' | jq -er '.version | strings')
           [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$ ]]
           assets=(
-            "latex-renderer-server-$version.tar.gz"
+            "latex-renderer-server-$version-managed.tar.gz"
             "latex-renderer-client-$version.zip"
             "latex-renderer-local-$version.mcpb"
           )
+          [[ "$(printf '%s\n' latex-renderer-server-*.tar.gz)" == "${assets[0]}" ]]
           [[ -f SHA256SUMS && ! -L SHA256SUMS && $(stat -c %s -- SHA256SUMS) -le 4096 ]]
           for asset in "${assets[@]}"; do
             [[ -f "$asset" && ! -L "$asset" ]] || exit 65
@@ -183,8 +184,11 @@ jobs:
           merge-multiple: true
           digest-mismatch: error
       - name: Check assets and attach the transferred provenance bundle
+        env:
+          VERSION_TAG: ${{ needs.build.outputs.version-tag }}
         run: |
           set -euo pipefail
+          [[ "$(printf '%s\n' "$RUNNER_TEMP/validation-assets/latex-renderer-server-"*.tar.gz)" == "$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}-managed.tar.gz" ]]
           (cd "$RUNNER_TEMP/validation-assets" && sha256sum --strict --check SHA256SUMS)
           cp "$RUNNER_TEMP/provenance/PROVENANCE.jsonl" "$RUNNER_TEMP/validation-assets/PROVENANCE.jsonl"
       - name: Verify branch workflow and exact source digest
@@ -193,7 +197,7 @@ jobs:
           VERSION_TAG: ${{ needs.build.outputs.version-tag }}
         run: |
           set -euo pipefail
-          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}.tar.gz"
+          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}-managed.tar.gz"
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           node deploy/ci/verify-validation-artifact.mjs \
             "$artifact" "$VERSION_TAG" "$GITHUB_SHA" "$digest" "$RUNNER_TEMP/validation-assets/PROVENANCE.jsonl" "$GITHUB_REF"
@@ -213,7 +217,7 @@ jobs:
           set -euo pipefail
           sudo install -o root -g root -m 0755 "$(command -v node)" /usr/local/bin/latex-renderer-ci-node26
           sudo install -o root -g root -m 0755 /usr/local/bin/latex-renderer-ci-node26 /usr/local/bin/node
-          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${RELEASE_TAG#v}.tar.gz"
+          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${RELEASE_TAG#v}-managed.tar.gz"
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           sudo --preserve-env=GH_TOKEN env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
@@ -237,7 +241,7 @@ jobs:
       matrix:
         baseline: >-
           ${{ fromJSON(inputs.baseline == 'previous-stable' && '["previous-stable"]' ||
-          inputs.baseline == 'predecessor' && '["predecessor","managed-predecessor","policy-predecessor"]' ||
+          inputs.baseline == 'predecessor' && '["previous-stable","predecessor","managed-predecessor","policy-predecessor"]' ||
           format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}]',
           vars.SERVER_UPDATE_PREDECESSOR_TAG != '' && ',"configured-predecessor"' || '')) }}
         architecture: [amd64]
@@ -293,7 +297,8 @@ jobs:
           SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           set -euo pipefail
-          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}.tar.gz"
+          artifact="$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}-managed.tar.gz"
+          [[ "$(printf '%s\n' "$RUNNER_TEMP/validation-assets/latex-renderer-server-"*.tar.gz)" == "$RUNNER_TEMP/validation-assets/latex-renderer-server-${VERSION_TAG#v}-managed.tar.gz" ]]
           (cd "$RUNNER_TEMP/validation-assets" && sha256sum --strict --check SHA256SUMS)
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           sudo --preserve-env=CI_RELEASE_GITHUB_TOKEN env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \

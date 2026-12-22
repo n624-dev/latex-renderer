@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isMainModule } from "./is-main-module.mjs";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
-import { releaseBuildPolicy } from "./release-build-policy.mjs";
+import { serverArchive, serverDirectory, releaseBuildPolicy } from "./release-build-policy.mjs";
 import { isReleaseCandidate, validReleaseVersion } from "./release-version.mjs";
 
 const repository = "n624-dev/latex-renderer";
@@ -85,7 +85,7 @@ function tagCommit(api, tag) {
 }
 
 function readServerManifest(artifact, version) {
-  const top = `latex-renderer-server-${version}`;
+  const top = serverDirectory(version);
   const result = spawnSync(
     "tar",
     ["-xOzf", artifact, `${top}/.latex-renderer-release.json`],
@@ -97,15 +97,9 @@ function readServerManifest(artifact, version) {
   return JSON.parse(result.stdout);
 }
 
-export async function verifyReleaseDraft(
-  tag,
-  { gh = runGh, report = console.log, readManifest = readServerManifest } = {},
-) {
-  if (!tag?.startsWith("v"))
-    throw new Error("Expected a vX.Y.Z or vX.Y.Z-rc.N tag");
-  const version = validReleaseVersion(tag.slice(1));
-  const assets = [
-    `latex-renderer-server-${version}.tar.gz`,
+export function draftAssetNames(version) {
+  return [
+    serverArchive(version),
     `latex-renderer-client-${version}.zip`,
     `latex-renderer-local-${version}.mcpb`,
     `latex-renderer-authoring-plugin-${version}.zip`,
@@ -113,8 +107,19 @@ export async function verifyReleaseDraft(
     `latex-renderer-claude-plugin-${version}.zip`,
     `n624-latex-${version}-windows-x64.zip`,
     `n624-latex-${version}-windows-arm64.zip`,
+    manifest,
   ];
-  const expected = [...assets, manifest];
+}
+
+export async function verifyReleaseDraft(
+  tag,
+  { gh = runGh, report = console.log, readManifest = readServerManifest } = {},
+) {
+  if (!tag?.startsWith("v"))
+    throw new Error("Expected a vX.Y.Z or vX.Y.Z-rc.N tag");
+  const version = validReleaseVersion(tag.slice(1));
+  const expected = draftAssetNames(version);
+  const assets = expected.slice(0, -1);
   const work = await mkdtemp(resolve(tmpdir(), "release-draft-"));
   const run = (args) => gh(args, work);
   const release = (command, args) =>

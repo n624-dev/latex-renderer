@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { managedRelease, serverArchive } from "../scripts/release-build-policy.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
   chmod,
   copyFile,
+  cp,
   link,
   lstat,
   mkdir,
@@ -17,7 +19,7 @@ import { request } from "node:http";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout } from "node:timers/promises";
-import { URL } from "node:url";
+import { pathToFileURL, URL } from "node:url";
 import { validationAttestationArgs } from "../scripts/ci-release-artifact.mjs";
 import { releaseAttestationArgs } from "../scripts/release-attestation.mjs";
 import { isReleaseCandidate } from "../scripts/release-version.mjs";
@@ -78,7 +80,7 @@ export async function pinnedReleaseFixture({
     sourceRef,
   };
   const releaseArgs = releaseAttestationArgs(pin);
-  const name = `latex-renderer-server-${version}.tar.gz`;
+  const name = serverArchive(version);
   const assetUrl = `https://github.com/${repository}/releases/download/${tag}/${name}`;
   const api = `https://api.github.com/repos/${repository}`;
   return {
@@ -89,6 +91,7 @@ export async function pinnedReleaseFixture({
     validationArgs: sourceRef ? validationAttestationArgs(pin) : null,
     responses: {
       [`${api}/releases/tags/${tag}`]: {
+        id: 1,
         draft: false,
         immutable: true,
         tag_name: tag,
@@ -112,7 +115,61 @@ export async function pinnedReleaseFixture({
   };
 }
 
-async function withReleaseFixture(release, run, historicalHop, legacyVerifier, apply) {
+// Rehearse the package entry from the already verified candidate on the
+// disposable host. The CI runtime was registered during host provisioning.
+const library = "/usr/lib/n624-latex";
+const scripts = library + "/server/deploy/scripts";
+const installedGuard = "/usr/local/libexec/privileged-runtime.py";
+
+async function prepareInstalledHost(release, run) {
+  const source = join(release.source, "deploy/scripts");
+  const { stageLegacyUnitPolicy } = await import(pathToFileURL(join(source, "host-mutation-policy.mjs")));
+  const { upstream } = await import(pathToFileURL(join(source, "github-cli.mjs")));
+  const units = {};
+  await stageLegacyUnitPolicy((name, contents) => { units[name] = contents; });
+  await mkdir(library, { mode: 0o755 });
+  await mkdir(library + "/runtime/bin", { recursive: true });
+  await copyFile("/usr/local/bin/node", library + "/runtime/bin/node");
+  await cp(source, scripts, { recursive: true });
+  await writeFile(join(scripts, "preflight.json"), JSON.stringify({
+    version: release.version, units,
+    verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
+  }), { flag: "wx" });
+  run("/usr/bin/chmod", ["-R", "go-w", library]);
+  run("/usr/bin/python3", ["-I", "-B", "-S", join(scripts, "privileged-runtime.py"), "update-preflight"]);
+}
+
+// Supply a fixed import before the guard installs its module and process
+// dispatch. Only the disposable controller sees the temporary helper launcher.
+// The helper still runs through systemd with the installed guard and clean env.
+export function fixtureGuardSource(guard, preload) {
+  return `import importlib.util, sys
+spec = importlib.util.spec_from_file_location("guard", ${JSON.stringify(guard)})
+guard = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = guard
+spec.loader.exec_module(guard)
+guard.SNAPSHOT_LOADER = "import '${pathToFileURL(preload).href}';" + guard.SNAPSHOT_LOADER
+guard.cli(sys.argv[1:])
+`;
+}
+
+async function guardedFixture(root, preload, release, run, bootstrap) {
+  if (bootstrap) {
+    const entry = join(root, "bootstrap.py");
+    await writeFile(entry, fixtureGuardSource(join(scripts, "privileged-runtime.py"), preload));
+    run("/usr/bin/python3", ["-I", "-B", "-S", entry, "updater-bootstrap", "upgrade", release.version]);
+  }
+  const entry = join(root, "installed.py");
+  await writeFile(entry, fixtureGuardSource(installedGuard, preload));
+  const helper = "/usr/local/libexec/latex-renderer-update-helper";
+  const launcher = await readFile(helper, "utf8");
+  assert(launcher.includes(installedGuard + " updater-helper"));
+  const temporary = join(root, "helper");
+  await writeFile(temporary, launcher.replace(installedGuard, entry), { mode: 0o755 });
+  return `[Service]\nExecStart=\nExecStart=!/usr/bin/python3 -I -B -S ${entry} updater-controller\nBindReadOnlyPaths=${temporary}:${helper}\n`;
+}
+
+async function withReleaseFixture(release, run, historicalHop, legacyVerifier, bootstrap, apply) {
   const root = await mkdtemp(join(staging, "ci-release-fixture-"));
   // systemd-run gives the fixed helper's transient service a run- prefix.
   // Its prefix drop-in passes the same sealed transport as the controller.
@@ -139,14 +196,17 @@ async function withReleaseFixture(release, run, historicalHop, legacyVerifier, a
       flag: "wx",
     });
     await chmod(root, 0o755);
-    for (const dir of dropIns) {
+    const guarded = !legacyVerifier;
+    const override = guarded ? await guardedFixture(root, preload, release, run, bootstrap) : null;
+    for (const dir of guarded ? dropIns.slice(0, 1) : dropIns) {
       await mkdir(dir, { recursive: true });
-      const path = join(dir, "91-ci-release-fixture.conf");
+      // The installed policy sets ExecStart in zz-host-policy.conf.
+      const path = join(dir, "zzz-ci-release-fixture.conf");
       // Historical and predecessor-seed hops run releases that do not enable
       // the host CA themselves.
       await writeFile(
         path,
-        `[Service]\nEnvironment=NODE_OPTIONS=--import=${preload}\n` +
+        override ?? `[Service]\nEnvironment=NODE_OPTIONS=--import=${preload}\n` +
           (historicalHop ? "Environment=NODE_USE_SYSTEM_CA=1\n" : ""),
         { mode: 0o644, flag: "wx" },
       );
@@ -157,7 +217,10 @@ async function withReleaseFixture(release, run, historicalHop, legacyVerifier, a
     return await apply(fixture);
   } finally {
     for (const path of created) await rm(path);
-    if (created.length) systemctl("daemon-reload");
+    if (created.length) {
+      systemctl("daemon-reload");
+      if (!legacyVerifier) systemctl("restart", controller);
+    }
     await rm(root, { recursive: true, force: true });
   }
 }
@@ -523,7 +586,7 @@ export function verifyControllerIdentity(
   state,
   release,
   slotId,
-  { legacy = false } = {},
+  { legacy = false, expectedUpdater = release } = {},
 ) {
   assert.equal(state.installed?.version, release.version);
   assert.equal(
@@ -535,8 +598,8 @@ export function verifyControllerIdentity(
   assert.equal(state.updater?.status, "ready");
   assert.equal(state.updater.selectedSlotId, slotId);
   assert.equal(state.updater.running?.slotId, slotId);
-  assert.equal(state.updater.running?.version, release.version);
-  assert.equal(state.updater.running?.commit, release.commit);
+  assert.equal(state.updater.running?.version, expectedUpdater.version);
+  assert.equal(state.updater.running?.commit, expectedUpdater.commit);
 }
 
 export async function applyWithInstalledController({
@@ -548,15 +611,23 @@ export async function applyWithInstalledController({
   historicalHop = false,
   legacy = false,
 }) {
-  const { state: before, updater } = await verifySelectedUpdater(slots, from);
-  const legacyVerifier = !Object.hasOwn(updater.envelope.files, "deploy/scripts/host-tools.mjs");
-  await withReleaseFixture(release, run, historicalHop, legacyVerifier, async (fixture) => {
+  const firstManaged = managedRelease(release.version) && !managedRelease(from.version);
+  const expectedUpdater = firstManaged ? release : from;
+  const { updater: original } = await verifySelectedUpdater(slots, from);
+  if (firstManaged) await prepareInstalledHost(release, run);
+  const legacyVerifier = !firstManaged && !Object.hasOwn(original.envelope.files, "deploy/scripts/host-tools.mjs");
+  await withReleaseFixture(release, run, historicalHop, legacyVerifier, firstManaged, async (fixture) => {
+    const { state: before, updater } = await verifySelectedUpdater(slots, expectedUpdater);
+    if (firstManaged) {
+      assert.equal(before.candidate, null);
+      assert(Object.hasOwn(updater.envelope.files, "deploy/scripts/updater-slot-entry.mjs"));
+    }
     const call = await installedController();
     verifyControllerIdentity(
       await waitForInstalledController(call),
       from,
       before.current,
-      { legacy },
+      { legacy: legacy && !firstManaged, expectedUpdater },
     );
     const { operation, state: committed } = await requireAppliedOperation({
       call,
@@ -576,12 +647,14 @@ export async function applyWithInstalledController({
       "Updater activated before the CI barrier",
     );
     assert.equal(after.pending, null);
-    assert(after.candidate, "Apply did not nominate an Updater");
-    const { envelope } = await slots.verify(after.candidate);
+    if (firstManaged) assert.equal(after.candidate, null);
+    const target = firstManaged ? after.current : after.candidate;
+    assert(target, "Apply did not nominate an Updater");
+    const { envelope } = await slots.verify(target);
     assert.equal(envelope.version, release.version);
     assert.equal(envelope.commit, release.commit);
-    if (!legacy) {
-      assert.equal(operation.expectedUpdater?.slotId, after.candidate);
+    if (!legacy || firstManaged) {
+      assert.equal(operation.expectedUpdater?.slotId, target);
       assert.equal(operation.expectedUpdater?.version, release.version);
       assert.equal(operation.expectedUpdater?.commit, release.commit);
     }

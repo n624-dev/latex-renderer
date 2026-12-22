@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 
-// Loaded only by the disposable-host drop-ins. Keep the production controller
+// Loaded only by the disposable-host fixtures. Keep the production controller
 // and root helper, including their archive, digest and gh verification, intact.
 /**
  * @param {{ responses: Record<string, unknown>, assetUrl: string }} fixture
@@ -44,15 +44,16 @@ export function validationVerifierArgs(command, args, fixture) {
   const verifier = fixture.legacyVerifier
     ? /^\/usr\/(?:local\/)?bin\/gh$/
     : /^\/proc\/self\/fd\/[34]$/;
+  const bootstrap = /^\/opt\/latex-renderer\/updater\/stage-[a-f0-9-]{36}$/.test(dirname(args?.[2] ?? ""));
   if (
     !validationArgs ||
     !verifier.test(command) ||
     args?.length !== releaseArgs.length ||
     basename(args[2]) !== name ||
-    !/^\/(?:var\/lib\/latex-renderer\/update-manager\/staging|opt\/latex-renderer\/update-staging)\/[A-Za-z0-9.-]+$/.test(
+    (!bootstrap && !/^\/(?:var\/lib\/latex-renderer\/update-manager\/staging|opt\/latex-renderer\/update-staging)\/[A-Za-z0-9.-]+$/.test(
       dirname(args[2]),
-    ) ||
-    args[4] !== `${dirname(args[2])}/release-attestations.jsonl` ||
+    )) ||
+    args[4] !== `${dirname(args[2])}/${bootstrap ? "attestation" : "release-attestations"}.jsonl` ||
     !releaseArgs.every(
       (value, index) => index === 2 || index === 4 || args[index] === value,
     )
@@ -68,6 +69,9 @@ export function validationVerifierArgs(command, args, fixture) {
 const entry = process.argv[1] ?? "";
 if (
   entry === "/usr/local/libexec/latex-renderer-updater-controller.mjs" ||
+  entry === "/usr/lib/n624-latex/server/deploy/scripts/upgrade-updater.mjs" ||
+  (entry === "/usr/local/libexec/latex-renderer-updater-slot-entry.mjs" &&
+    ["controller", "helper"].includes(process.argv[2])) ||
   /^\/opt\/latex-renderer\/updater\/slots\/[a-f0-9]{64}\/deploy\/scripts\/update-manager(?:-helper)?\.mjs$/.test(
     entry,
   )
@@ -81,9 +85,19 @@ if (
     globalThis.fetch,
   );
   if (fixture.validationArgs) {
-    const { spawn } = childProcess;
-    childProcess.spawn = (command, args, options) =>
-      spawn(command, validationVerifierArgs(command, args, fixture), options);
+    // Translate the branch workflow identity only after guarded dispatch
+    // has checked the complete release command and verifier descriptor.
+    const { ChildProcess, execFileSync } = childProcess;
+    const spawn = ChildProcess.prototype.spawn;
+    ChildProcess.prototype.spawn = function (options) {
+      const [first, ...args] = options.args;
+      return spawn.call(this, {
+        ...options,
+        args: [first, ...validationVerifierArgs(options.file, args, fixture)],
+      });
+    };
+    childProcess.execFileSync = (file, args, options) =>
+      execFileSync(file, validationVerifierArgs(file, args, fixture), options);
     syncBuiltinESMExports();
   }
 }

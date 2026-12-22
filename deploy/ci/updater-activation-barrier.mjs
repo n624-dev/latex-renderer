@@ -47,8 +47,12 @@ import { createServer } from 'node:http';
 import { chmodSync, existsSync, lstatSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 const socket = ${JSON.stringify(socket)};
 const token = readFileSync(process.env.UPDATE_MANAGER_TOKEN_FILE, 'utf8').trim();
-try { if (!lstatSync(socket).isSocket()) throw Error('not a socket'); unlinkSync(socket); }
-catch (error) { if (error.code !== 'ENOENT') throw error; }
+const activated = process.env.LISTEN_PID === String(process.pid) &&
+  process.env.LISTEN_FDNAMES?.split(':')[0] === 'http';
+if (!activated) {
+  try { if (!lstatSync(socket).isSocket()) throw Error('not a socket'); unlinkSync(socket); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+}
 let reads = 0;
 createServer((req, res) => {
   if (req.headers.authorization !== 'Bearer ' + token) {
@@ -66,13 +70,15 @@ createServer((req, res) => {
   }
   res.setHeader('content-type', 'application/json');
   res.end(JSON.stringify({activeOperationId: existsSync(${JSON.stringify(committed)}) ? null : 'updop_ci_delayed_commit', lastError: null}));
-}).listen(socket, () => chmodSync(socket, 0o660));
+}).listen(activated ? { fd: 3 } : socket, () => {
+  if (!activated) chmodSync(socket, 0o660);
+});
 `;
 }
 
 // Disposable-host regression for the real installed systemd gate. No memory or
 // disk-pressure fixture: the completion barrier is delayed deterministically.
-export async function verifyActivationCommitBarrier(slots) {
+export async function verifyActivationCommitBarrier(slots, release) {
   const unit = "latex-renderer-updater-activate.service";
   const controller = "latex-renderer-update-manager.service";
   const systemctl = (...args) =>
@@ -84,7 +90,7 @@ export async function verifyActivationCommitBarrier(slots) {
   const stateRoot = "/var/lib/latex-renderer/update-manager";
   const controllerOwner = await lstat(stateRoot);
   const overrideRoot = `/run/systemd/system/${controller}.d`;
-  const override = join(overrideRoot, "90-ci-activation-barrier.conf");
+  const override = join(overrideRoot, "zzz-ci-activation-barrier.conf");
   const condition = `/run/systemd/system/${unit}.d/90-ci-explicit-activation.conf`;
   const originalCondition = await readFile(condition);
   const before = await slots.state();
@@ -92,6 +98,10 @@ export async function verifyActivationCommitBarrier(slots) {
     throw new Error(
       `Activation barrier requires a clean candidate: ${JSON.stringify(before)}`,
     );
+  const { envelope } = await slots.verify(before.candidate);
+  if (before.current === before.candidate || envelope.version !== release.version ||
+      envelope.commit !== release.commit)
+    throw new Error("Activation barrier requires the nominated release");
   // Keep the fixture in the controller's state directory so it can record
   // the timeout under the same permissions as its normal operation state.
   const root = await mkdtemp(join(stateRoot, "activation-e2e-"));

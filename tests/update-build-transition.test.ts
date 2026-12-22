@@ -1,3 +1,4 @@
+import { requireTargetUpdater } from "../deploy/scripts/updater-status.mjs";
 import { packageUpdaterTools } from "../deploy/package-updater.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -15,6 +16,9 @@ import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 import {
   assertApplicationUpdatePath,
+  serverArchive,
+  serverAsset,
+  serverDirectory,
   releaseBuildFields,
   releaseBuildPolicy,
 } from "../deploy/scripts/release-build-policy.mjs";
@@ -237,6 +241,7 @@ it.skipIf(!hasPreviousRelease)(
         const prepareTrustedSource = async () => ({ source, manifest: await verifyExtractedRelease(release, source), release, controllerStage, artifact: "/verified.tar.gz" }); apply`,
           {
             installedRelease,
+            requireTargetUpdater,
             compareVersions: compareReleaseVersions,
             validReleaseVersion,
             assertApplicationUpdatePath,
@@ -287,6 +292,9 @@ it.skipIf(!hasPreviousRelease)(
             validStableVersion,
             isReleaseCandidate,
             assertValidatedCandidateTag,
+            serverArchive,
+            serverAsset,
+            serverDirectory,
             maxBundleBytes: 1024,
             resolveTagCommit: () => commit,
             githubJson: (url: string) => {

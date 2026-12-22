@@ -20,6 +20,7 @@ import { readFileSync, writeFileSync, statSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   capturePredecessorHost,
+  configurePredecessorRecovery,
   extractPredecessorRecovery,
   readPredecessorFixture,
   readRecoveryDatabase,
@@ -756,6 +757,29 @@ it("keeps published generations and reports while excluding renderer work trees 
   expect(listing).toContain(`./storage/${inspection}/report.json`);
   expect(listing).not.toMatch(/\/(?:attempts|preview-attempts|input|output|output\.incoming-abc123)\//);
 });
+it("retains the original predecessor ciphertext through the three CI upgrades", async () => {
+  const f = await fixture();
+  const policy = await configurePredecessorRecovery(f.root);
+  const path = join(f.root, "update-recovery.json");
+  expect((await lstat(path)).mode & 0o777).toBe(0o600);
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual(policy);
+  const store = new RecoveryStore(f.store.root, recoveryPolicy({ ...policy, minFreeBytes: 0 }));
+  const create = async (patch: number) => {
+    const point = await store.create({
+      ...f, release: { ...f.release, version: [1, 7, patch].join(".") }, now: now + patch,
+    });
+    await store.collect({ now: now + patch, protectedId: point.id });
+    return point;
+  };
+  const first = await create(2);
+  const archive = join(store.root, "points", first.id, "recovery.tar.age");
+  const ciphertext = await readFile(archive);
+  await create(3);
+  await create(4);
+  expect(await store.points()).toContainEqual(first);
+  expect(await readFile(archive)).toEqual(ciphertext);
+});
+
 it("keeps two generations, expires after seven days, and leaves unrelated backups untouched", async () => {
   const f = await fixture();
   await writeFile(join(f.root, "legacy-backup.age"), "keep");

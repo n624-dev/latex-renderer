@@ -1,3 +1,4 @@
+import { managedRelease, serverArchive, serverDirectory } from "../scripts/release-build-policy.mjs";
 import { registerCiRuntime } from "./host-runtime.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -34,6 +35,7 @@ import {
 } from "./update-baseline.mjs";
 import {
   capturePredecessorHost,
+  configurePredecessorRecovery,
   expectedSchema,
   readPredecessorFixture,
   readRecoveryDatabase,
@@ -242,7 +244,7 @@ try {
     "-C",
     root,
   ]);
-  const candidate = join(root, `latex-renderer-server-${tag.slice(1)}`);
+  const candidate = join(root, serverDirectory(tag.slice(1)));
   // Use the signed candidate's actual publication code on a tiny private
   // tmpfs. This never fills the runner filesystem or changes a live release.
   run("/usr/local/bin/node", [
@@ -292,7 +294,7 @@ try {
               ? artifact
               : join(
                   dirname(source),
-                  `latex-renderer-server-${release.version}.tar.gz`,
+                  serverArchive(release.version),
                 ),
         },
       );
@@ -365,6 +367,12 @@ try {
     candidateManifest,
     candidatePolicy,
   );
+  const installedApply = predecessor || legacy;
+  const policyTag = `v${[1, 7, 4].join(".")}`;
+  const policyHop = installedApply && managedRelease(candidateManifest.version) &&
+    (transitionTag ?? updateBaselineTag(variant, process.arch, predecessorTag)) === `v${[1, 7, 3].join(".")}`
+    ? await downloadPublishedRelease(policyTag, await mkdtemp(join(root, "policy-")), { apiToken })
+    : null;
   const transition = transitionTag
     ? { tag: transitionTag, stage: join(root, "transition") }
     : undefined;
@@ -449,7 +457,7 @@ try {
       release: {
         ...baseline,
         tag: baselineTag,
-        artifact: join(oldStage, `latex-renderer-server-${baseline.version}.tar.gz`),
+        artifact: join(oldStage, serverArchive(baseline.version)),
         attestationBundle: join(oldStage, "attestation.jsonl"),
       },
       // v1.7.2 verifies its published client assets over the CI HTTPS host.
@@ -743,7 +751,8 @@ try {
   const { RecoveryStore } = await import(
     pathToFileURL(join(candidate, "deploy/scripts/update-recovery.mjs"))
   );
-  const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
+  const retention = fixture ? await configurePredecessorRecovery() : undefined;
+  const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery", retention);
   const fromLegacyController = (release) =>
     release.version === historical?.version;
   let firstRecovery;
@@ -819,8 +828,8 @@ try {
         slots,
         run,
         from: { ...previousRelease, tag: `v${previousRelease.version}` },
-        release: { ...release, ...pins },
-        historicalHop: legacyController || source === intermediate?.source,
+        release: { ...release, ...pins, source },
+        historicalHop: legacyController || source === intermediate?.source || source === policyHop?.source,
         legacy: legacyController,
         receiptTransition:
           release.version === candidateManifest.version &&
@@ -908,7 +917,7 @@ try {
       {
         artifact: join(
           transition.stage,
-          `latex-renderer-server-${intermediate.version}.tar.gz`,
+          serverArchive(intermediate.version),
         ),
         attestationBundle: join(transition.stage, "attestation.jsonl"),
       },
@@ -940,6 +949,21 @@ try {
       compactControllerPid = readCompactControllerPid();
     }
   }
+  // The receipt transition ends on v1.7.3. Reach the published policy
+  // layout with its installed controller before running guarded preflight.
+  if (policyHop) {
+    const stage = dirname(policyHop.source);
+    const before = await apply({ ...policyHop, tag: policyTag }, policyHop.source, {
+      artifact: join(stage, serverArchive(policyHop.version)),
+      attestationBundle: join(stage, "attestation.jsonl"),
+    });
+    await checkRecovery(previousRelease, before);
+    run("/usr/local/bin/node", [
+      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs", "activate",
+    ]);
+    await runningUpdater(policyHop);
+    previousRelease = policyHop;
+  }
   if (managedOnly && intermediate) {
     managedIngress = await installManagedIngress();
     predecessorHost.savedEnvironment = managedIngressFixtureEnvironment(predecessorHost.savedEnvironment);
@@ -951,7 +975,7 @@ try {
   const mutationBefore = await lstat(legacyPath);
   // Synthetic direct helpers lack the installed controller's operation lease.
   // This disposable host explicitly takes one before handing off to the policy.
-  if (!predecessor && candidateDeployer === helper) {
+  if (!installedApply && candidateDeployer === helper) {
     const { installHostMutationPolicy } = await import(
       pathToFileURL(join(candidate, "deploy/scripts/host-mutation-policy.mjs"))
     );
@@ -1092,7 +1116,27 @@ try {
         "OS tmpfiles pass reverted controller directory ownership/mode",
       );
   }
-  await verifyActivationCommitBarrier(slots);
+  const firstManaged = installedApply && managedRelease(candidateRelease.version) &&
+    !managedRelease(previousRelease.version);
+  let barrierPassed = false;
+  if (firstManaged) {
+    const { state } = await verifySelectedUpdater(slots, candidateRelease);
+    if (state.candidate) throw new Error("Standalone Updater was nominated again");
+  } else {
+    // The direct deployment lanes and later installed updates nominate
+    // a different target. Require the full delayed-commit rehearsal there.
+    try {
+      await verifyActivationCommitBarrier(slots, candidateRelease);
+      barrierPassed = true;
+    } finally {
+      console.log(JSON.stringify({
+        event: "ci.updater_activation_rehearsal", baseline: variant,
+        outcome: barrierPassed ? "passed" : "failed",
+      }));
+    }
+  }
+  if (variant === "previous-stable" && !barrierPassed)
+    throw new Error("The previous stable lane requires a nomination rehearsal");
   const active = await slots.state(),
     installed = await slots.verify(active.current);
   if (
@@ -1817,8 +1861,10 @@ try {
       storagePreserved: true,
       pdfPng: true,
       updaterRecovery: true,
-      updaterActivationCommitBarrier: true,
-      updaterActivationCleanup: true,
+      baseline: variant,
+      updaterActivationRehearsal: barrierPassed ? "passed" : "skipped",
+      updaterActivationCommitBarrier: barrierPassed,
+      updaterActivationCleanup: barrierPassed,
       updaterStartupFailureRecovery: true,
       tmpfilesMigration: true,
       fullRecoveryPoint: true,

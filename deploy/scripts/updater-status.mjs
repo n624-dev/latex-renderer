@@ -1,12 +1,25 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { managedRelease } from "./release-build-policy.mjs";
 import { UpdaterSlots } from "./updater-slots.mjs";
 
-export async function hasPendingUpdaterActivation() {
-  const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
-  return (await slots.state()).pending !== null;
+const installedSlots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
+
+export async function hasPendingSlot() {
+  return (await installedSlots.state()).pending !== null;
+}
+
+export async function hasPendingUpdaterActivation(slots = installedSlots, state) {
+  if ((state ?? await slots.state()).pending !== null) return true;
+  try {
+    await lstat(join(slots.root, "host-policy-bootstrap.json"));
+    return true;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return false;
+  }
 }
 
 export function expectedUpdater(envelope) {
@@ -29,7 +42,7 @@ export function expectedUpdater(envelope) {
 // Re-read the journal after verification so a concurrent switch isn't reported
 // as a committed, healthy running controller.
 export async function updaterStatus({
-  slots = new UpdaterSlots("/opt/latex-renderer/updater", 0),
+  slots = installedSlots,
   runningRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../.."),
 } = {}) {
   try {
@@ -43,9 +56,10 @@ export async function updaterStatus({
     const running =
       runningId === before.current ? current : await slots.verify(runningId);
     const after = await slots.state();
+    const outstanding = await hasPendingUpdaterActivation(slots, after);
     const transitioning =
       JSON.stringify(before) !== JSON.stringify(after) ||
-      Boolean(after.pending || after.candidate) ||
+      outstanding || after.candidate ||
       runningId !== after.current;
     return {
       status: transitioning ? "activating" : "ready",
@@ -53,6 +67,7 @@ export async function updaterStatus({
       selectedSlotId: after.current,
       candidateSlotId: after.candidate,
       pending: Boolean(after.pending),
+      bootstrap: !after.pending && outstanding,
     };
   } catch {
     // Do not expose filesystem details or turn unreadable state into success.
@@ -64,6 +79,18 @@ export async function updaterStatus({
       pending: false,
     };
   }
+}
+
+// On the first managed application update, both processes must already
+// be running from the target Updater. Subsequent releases can nominate as usual.
+export async function requireTargetUpdater(installed, version, source, status = updaterStatus) {
+  if (!installed || managedRelease(installed) || !managedRelease(version)) return;
+  const active = await status();
+  if (active.status !== "ready" || active.pending ||
+      active.candidateSlotId !== null || active.running?.version !== version ||
+      active.selectedSlotId !== active.running.slotId ||
+      (source && active.running.slotId !== (await readExpectedUpdater(source)).slotId))
+    throw new Error("Complete the independent Updater upgrade to the requested version before Apply");
 }
 
 export function applicationOutcome(operation) {
