@@ -22,6 +22,10 @@ export const policyReady = join(policyRoot, "ready");
 export const hostToolsReady = join(policyRoot, "host-tools-v1-ready");
 export const hostToolDirectory = "/usr/local/libexec";
 export const hostToolNames = ["privileged-runtime.py", "install-github-cli.py"];
+const bootstrapFiles = [
+  ...hostToolNames,
+  ...["slot-entry", "activation", "transport"].map(name => "latex-renderer-updater-" + name + ".mjs"),
+].map(name => join(hostToolDirectory, name));
 export const policyReadyContents = "1\n";
 const entry = fileURLToPath(import.meta.url);
 const bits = { bigint: true };
@@ -170,8 +174,13 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
   // Bootstrap retains undo through authenticated startup. Unlike an unfinished
   // installer, it permits the pending controller to verify the published tools.
   const bootstrap = join(directory, "host-policy-bootstrap.json");
-  let pending = await optionalStat(bootstrap) ? bootstrap :
-    await optionalStat(installer) ? installer : preflight;
+  const owners = new Map([[bootstrap, "bootstrap"], [installer, "installer"], [preflight, "preflight"]]);
+  let pending;
+  for (const path of owners.keys()) {
+    if (!(await optionalStat(path))) continue;
+    if (pending) throw new Error("Conflicting host policy transactions");
+    pending = path;
+  }
   const sync = async path => {
     const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | noFollow);
     try { await handle.sync(); } finally { await handle.close(); }
@@ -200,13 +209,19 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
     const entry = await capture(path);
     return entry && JSON.parse(Buffer.from(entry.data, "base64"));
   };
-  const write = async (path, data, mode) => {
+  const write = async (path, data, mode, arm) => {
     const temporary = join(dirname(path), ".host-" + randomUUID());
     const handle = await open(temporary, "wx", 0o600);
     try {
       await handle.writeFile(data);
       await handle.chmod(mode);
       await handle.sync();
+      // Only publish a bootstrap intent once its durable private copy is
+      // supervised. Earlier interruptions leave no admission barrier.
+      if (arm) {
+        await sync(directory);
+        await arm();
+      }
       await rename(temporary, path);
       await sync(dirname(path));
     } finally {
@@ -232,12 +247,31 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
       if (!(await matches())) throw new Error("Check the installed host policy");
     }
   };
-  let transaction = await read(pending);
+  let transaction = pending ? await read(pending) : null;
+  if (pending && (transaction?.owner !== owners.get(pending) ||
+      (pending === bootstrap) !== Object.hasOwn(transaction, "activation")))
+    throw new Error("Invalid host policy transaction owner");
+  const validate = () => {
+    const { activation, before, after } = transaction;
+    const image = files => files && Object.keys(files).length === bootstrapFiles.length &&
+      bootstrapFiles.every(path => {
+        const entry = files[path];
+        return entry?.mode === (path.endsWith(".py") ? 0o755 : 0o644) &&
+          typeof entry.data === "string" && entry.data.length &&
+          Buffer.from(entry.data, "base64").toString("base64") === entry.data;
+      });
+    if (transaction.schemaVersion !== 1 || typeof activation?.compact !== "boolean" ||
+        ![activation.previous, activation.target].every(id => typeof id === "string" && /^[a-f0-9]{64}$/.test(id)) ||
+        !image(before) || !image(after))
+      throw new Error("Invalid Updater bootstrap transaction");
+  };
+  if (pending === bootstrap) validate();
   const restore = async ({ retain = false } = {}) => {
     if (!transaction) return;
     for (const [path, entry] of Object.entries(transaction.before).reverse())
       await reconcile(path, entry);
-    await save(verified, transaction.previous);
+    // Only a finished activation can change the verified image.
+    if (pending !== bootstrap) await save(verified, transaction.previous);
     if (retain) return;
     await save(pending, null);
     transaction = null;
@@ -246,10 +280,17 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
     get owner() { return transaction?.owner; },
     get activation() { return transaction?.activation; },
     restore,
-    async begin(owner, paths, activation) {
+    async begin(owner, paths, activation, arm) {
       if (transaction) throw new Error("Resume the pending host policy first");
       pending = activation ? bootstrap : owner === "installer" ? installer : preflight;
       const previous = await read(verified);
+      if (activation) {
+        const before = Object.fromEntries(bootstrapFiles.map(path => [path, previous?.[path]]));
+        transaction = { schemaVersion: 1, owner, activation, before, after: { ...before } };
+        validate();
+        await write(pending, JSON.stringify(transaction), 0o600, arm);
+        return;
+      }
       const before = { ...previous };
       for (const path of paths)
         if (!Object.hasOwn(before, path)) before[path] = await capture(path);
@@ -268,7 +309,10 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
       if (!transaction) return;
       for (const [path, entry] of Object.entries(transaction.after))
         await reconcile(path, entry);
-      await save(verified, transaction.after);
+      const installed = pending === bootstrap ? await read(verified) : null;
+      const image = installed ? { ...installed, ...transaction.after } : transaction.after;
+      if (JSON.stringify(image) !== JSON.stringify(installed))
+        await save(verified, image);
       await save(pending, null);
       transaction = null;
     },

@@ -362,13 +362,30 @@ authenticated controller state. Wait for the ready target slot with no
 pending activation before applying the same application version. Application
 data and migrations are separate from this command.
 
-The shared host policy journal retains the last verified guarded policy,
-the slot identities and the controller transport until activation succeeds.
-After interruption, systemd restores the previous slot and policy or completes
-the healthy target selection. Boot recovery reconciles the selection before
-controller startup. The listener returns to service with its existing enablement.
+Before recording a manual cutover, the package checks authenticated readiness
+again after staging. Resolve any outstanding application error first. A failed
+readiness check leaves no new activation or recovery job.
 
-To check recovery manually, run
+The shared host policy journal records the slot identities, controller
+transport and five guarded host entries. The verified policy stays in place
+until the target passes activation. The package syncs the private intent,
+starts a transient systemd service and installs temporary boot drop-ins before
+publishing the intent and stopping the listener. Recovery uses the root-owned
+copy in `/opt/latex-renderer/updater/bootstrap-recovery`. It checks ownership,
+permissions and the pinned digest before each launch, even if the CLI package
+has changed. At boot the retained entry prepares the lock and reconciles the
+selection before the normal host provider runs its guard.
+
+An unfinished switch returns to the previous slot. Recovery checks the
+pending process against the recorded target and can stop it before it serves
+requests. Stopping a committed controller requires authenticated idle state.
+Recovery restores changed entries, brings the recorded transport back with
+its original enablement, and checks readiness before retiring the journal
+and temporary definitions. A completed switch keeps the healthy target.
+
+The independent job retries after 5, 20 and 60 seconds. If recovery remains
+paused, check the system journal, restore free space or repair the reported
+host requirement, reinstall the matching signed CLI if needed, and run
 `sudo /usr/bin/n624-latex server updater-bootstrap recover`. If the command reports a
 nomination without a pending switch, the current controller stays selected.
 Retry the exact `updater-bootstrap upgrade VERSION` command printed by recovery
@@ -376,6 +393,10 @@ when that release is available for download again. Check the running slot in
 the Update Manager before applying the application. Keep
 updates in **Check and notify only** until application cutover. A rollback
 also returns updates to this mode.
+
+For a repeatable SIGKILL check on a disposable systemd guest, see
+[`bootstrap-interruption.py`](../deploy/ci/test-hosts/bootstrap-interruption.py).
+The probe waits for systemd to restore service before checking the controller.
 
 On split-manager hosts that predate `bootstrap-v1`, including `v1.3.3`, use the
 installed Update Manager to apply published `v1.3.4` explicitly and wait for its

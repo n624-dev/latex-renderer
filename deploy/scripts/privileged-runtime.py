@@ -2591,17 +2591,15 @@ def check_bootstrap_host(pins):
             or (record is not None and record["phase"] != "complete")
             or os.path.lexists(policy + "/intent.json") or os.path.lexists(policy + "/completing")):
         raise ValueError("Complete sudo /usr/bin/n624-latex server update-preflight first")
-    installer = APP + "/updater/host-policy-installer.json"
-    if os.path.lexists(installer):
-        with open_sealed(installer) as (_, fd), os.fdopen(fd, "rb", closefd=False) as source:
-            if json.load(source).get("owner") != "bootstrap":
-                raise ValueError("Finish the interrupted host policy installation first")
+    if os.path.lexists(APP + "/updater/host-policy-installer.json"):
+        raise ValueError("Finish the interrupted host policy installation first")
     for name in ("ready", "host-tools-v1-ready"):
         with open_sealed(policy + "/" + name) as (_, fd):
             if os.read(fd, 3) != b"1\n":
                 raise ValueError("Check the installed host policy")
-    with open_sealed(LIBEXEC + "/privileged-runtime.py", executable=True):
-        pass
+    if not os.path.lexists(APP + "/updater/host-policy-bootstrap.json"):
+        with open_sealed(LIBEXEC + "/privileged-runtime.py", executable=True):
+            pass
 
 
 def launch_updater(pins, action, arguments=()):
@@ -2644,7 +2642,8 @@ def launch_updater(pins, action, arguments=()):
                 trees.append(host_modules("activation"))
             entry, args = "latex-renderer-updater-transport.mjs", (action,)
     elif action == "bootstrap":
-        cwd = SERVER + "/deploy/scripts"
+        cwd = (APP + "/updater/bootstrap-recovery" if arguments[0] in ("bootstrap-boot", "bootstrap-resume")
+               else SERVER + "/deploy/scripts")
         trees.append(check_code_tree(cwd))
         entry, args = "upgrade-updater.mjs", arguments
     elif action == "activation":
@@ -2940,12 +2939,10 @@ def run_preflight():
 
 def main(args):
     """Dispatch fixed host operations with their supported arguments."""
-    # The path unit observes publication while the manual owner still holds
+    # The transient service starts while the manual owner still holds
     # admission. Drop every descriptor between bounded attempts.
     for attempt in range(120):
         with ExitStack() as stack:
-            if args == ["bootstrap-resume"] and not os.path.lexists(APP + "/updater/host-policy-bootstrap.json"):
-                return
             try:
                 locks = admission_locks(stack, args)
             except GenerationBusy:
@@ -2955,6 +2952,8 @@ def main(args):
                 if args != ["bootstrap-resume"] or attempt == 119:
                     raise
             else:
+                if args == ["bootstrap-resume"] and not os.path.exists(__file__):
+                    return
                 with GenerationPins() as pins:
                     pins.admission = locks
                     return dispatch(args, pins)

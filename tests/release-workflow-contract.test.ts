@@ -1,3 +1,4 @@
+import { managedCandidate } from "./fixtures/managed-version.js";
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { draftAssetNames } from "../deploy/scripts/verify-release-draft.mjs";
@@ -50,7 +51,7 @@ it("requires one correctly named candidate or transition archive", async () => {
     /server_asset\(\) \{([\s\S]*?)\n\s+\}/,
   )?.[1];
   if (!source) throw new Error("Missing workflow archive check");
-  for (const version of ["1.7.8", "1.7.9-rc.1"]) {
+  for (const version of ["1.7.8", managedCandidate]) {
     const expected = draftAssetNames(version)[0];
     if (!expected) throw new Error("Missing archive");
     const check = (...names: string[]) =>

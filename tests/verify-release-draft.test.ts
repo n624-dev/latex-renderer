@@ -1,3 +1,4 @@
+import { managedCandidate } from "./fixtures/managed-version.js";
 import { ok } from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
@@ -120,7 +121,7 @@ function fixture(tag = "v2.3.4-rc.1") {
 }
 
 describe("draft release verification", () => {
-  it.each(["v1.7.8", "v1.7.9-rc.1", "v2.3.4-rc.1", "v2.3.4"])(
+  it.each(["v1.7.8", `v${managedCandidate}`, "v2.3.4-rc.1", "v2.3.4"])(
     "verifies all workflow assets for %s and cleans up",
     async (tag) => {
       const f = fixture(tag);

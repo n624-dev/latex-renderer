@@ -1,3 +1,4 @@
+import { managedStable, managedCandidate } from "./fixtures/managed-version.js";
 import { describe, expect, it } from "vitest";
 import { URL } from "node:url";
 import { renderHomebrewFormula } from "../deploy/homebrew/formula.mjs";
@@ -6,9 +7,9 @@ describe("Homebrew client package", () => {
   const checksum = "d".repeat(64);
 
   it("pins the exact release asset and preserves the public launcher names", () => {
-    const formula = renderHomebrewFormula("1.8.0", checksum);
+    const formula = renderHomebrewFormula(managedStable, checksum);
     expect(formula).toContain(
-      'url "https://github.com/n624-dev/latex-renderer/releases/download/v1.8.0/latex-renderer-client-1.8.0.zip"',
+      `url "https://github.com/n624-dev/latex-renderer/releases/download/v${managedStable}/latex-renderer-client-${managedStable}.zip"`,
     );
     expect(formula).toContain(`sha256 "${checksum}"`);
     expect(formula.match(/^ {2}depends_on .+$/gm)).toMatchInlineSnapshot(`
@@ -28,23 +29,23 @@ describe("Homebrew client package", () => {
   });
 
   it("accepts local fixture files and a revision for testing actual upgrades", () => {
-    const formula = renderHomebrewFormula("1.8.0-rc.1", checksum, {
+    const formula = renderHomebrewFormula(managedCandidate, checksum, {
       fixture: new URL("file:///tmp/with%20space/client.zip"),
       revision: 1,
     });
     expect(formula).toContain('url "file:///tmp/with%20space/client.zip"');
-    expect(formula).toContain('version "1.8.0-rc.1"');
+    expect(formula).toContain(`version "${managedCandidate}"`);
     expect(formula).toContain("revision 1");
   });
 
   it("rejects invalid fixture URLs, release versions, and digests", () => {
     expect(() =>
-      renderHomebrewFormula("1.8.0", checksum, {
+      renderHomebrewFormula(managedStable, checksum, {
         fixture: new URL("https://example.test/download.zip"),
       }),
     ).toThrow("local files");
     expect(() => renderHomebrewFormula("../42", checksum)).toThrow();
-    expect(() => renderHomebrewFormula("1.8.0", checksum + "\n")).toThrow(
+    expect(() => renderHomebrewFormula(managedStable, checksum + "\n")).toThrow(
       "SHA-256",
     );
   });

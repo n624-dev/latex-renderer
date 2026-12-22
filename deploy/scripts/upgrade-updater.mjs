@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   checkPolicyVersion,
+  optionalStat,
   unsetEnvironment,
   verifyPolicyDirectory,
   hostPolicyJournal,
@@ -117,72 +118,53 @@ async function bootstrap(verb) {
   await import(path);
 }
 
-// The path unit observes the durable journal even if the caller exits during
-// publication. On boot, restore the pair after provisioning, before recovery
-// admits any listener. Only the independent service waits for readiness.
-async function supervise(slots, systemctl) {
+// One boot hook and an independent transient job cover the same intent.
+// Clear the journal first so even a final interrupted cleanup is a no-op.
+async function supervise(slots, systemctl, transport, install) {
   const system = "/etc/systemd/system";
-  const name = "latex-renderer-updater-bootstrap";
-  const journal = join(slots.root, "host-policy-bootstrap.json");
-  const guard =
-    "/usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py";
-  const boot = "latex-renderer-host-mutation.service";
-  const files = {
-    [name + ".path"]: `[Path]
-PathExists=${journal}
-TriggerLimitIntervalSec=0
-`,
-    [name + ".service"]: `[Unit]
-Description=Restore the selected Updater and controller transport
-Requires=${boot}
-After=${boot}
-StartLimitIntervalSec=0
-ConditionPathExists=${journal}
-[Service]
-Type=oneshot
-${unsetEnvironment}
-ExecStart=${guard} bootstrap-resume
-TimeoutStartSec=5min
-Restart=on-failure
-RestartSec=3s
-`,
-    [boot + ".d/50-updater-bootstrap.conf"]: `[Unit]
-Wants=${name}.path
-[Service]
-ExecStartPost=/bin/sh -ec 'if test -f ${journal}; then exec ${guard} bootstrap-boot; fi'
-`,
-    ["multi-user.target.d/50-updater-bootstrap.conf"]: `[Unit]
-Wants=${name}.path
-`,
-  };
-  await policy(async () => {
-    await verifyPolicyDirectory(system);
-    for (const [relative, data] of Object.entries(files)) {
-      const path = join(system, relative);
-      const directory = dirname(path);
-      if (directory !== system)
-        await mkdir(directory, { recursive: true, mode: 0o755 });
-      await verifyPolicyDirectory(directory);
-      await slots.atomic(path, data);
-    }
-    const parent = await open(system, "r");
+  const provider = "latex-renderer-host-mutation.service";
+  const hooks = [provider, "multi-user.target"].map((unit) =>
+    join(system, unit + ".d/50-updater-bootstrap.conf"),
+  );
+  const sync = async (path) => {
+    const parent = await open(path, "r");
     try {
       await parent.sync();
     } finally {
       await parent.close();
     }
-  });
+  };
+  await verifyPolicyDirectory(system);
+  if (install) {
+    const hook = await transport.arm(slots, hooks, unsetEnvironment);
+    for (const path of hooks) {
+      await mkdir(dirname(path), { recursive: true, mode: 0o755 });
+      await verifyPolicyDirectory(dirname(path));
+      await slots.atomic(
+        path,
+        path === hooks[0] ? hook : `[Unit]\nWants=${provider}\n`,
+      );
+    }
+    await sync(system);
+  } else {
+    for (const path of hooks.reverse()) {
+      if (!(await optionalStat(path))) continue;
+      await verifyPolicyDirectory(dirname(path));
+      await rm(path);
+      await sync(dirname(path));
+    }
+    await rm(join(slots.root, "bootstrap-recovery"), {
+      recursive: true,
+      force: true,
+    });
+  }
   systemctl("daemon-reload");
-  systemctl("start", boot);
-  systemctl("start", name + ".path");
 }
 
 async function policy(action) {
   return withHostMutationPolicyLock(async () => {
     await checkPolicyVersion();
     const journal = await hostPolicyJournal();
-    if (journal.owner === "bootstrap" && !journal.activation)
-      await journal.restore();
     if (journal.owner && !journal.activation)
       throw new Error("Finish host policy installation first");
     return action(journal);
@@ -192,11 +174,6 @@ async function policy(action) {
 const adapters = ["slot-entry", "activation", "transport"];
 const adapterPath = (name) =>
   join(hostToolDirectory, "latex-renderer-updater-" + name + ".mjs");
-const policyFiles = [
-  ...adapters.map(adapterPath),
-  ...hostToolNames.map((name) => join(hostToolDirectory, name)),
-];
-
 async function publish(journal, slot) {
   const source = async (name) => {
     const file = "deploy/scripts/" + name + ".mjs";
@@ -240,21 +217,41 @@ export async function runBootstrap(
   const { envelope } = await slots.verify(previous);
   const boot = verb === "bootstrap-boot";
   const resume = boot || verb === "bootstrap-resume";
-  if (!transaction && resume) return previous;
+  const cleanup = () => watch(slots, systemctl, transport, false);
+  if (!transaction && resume) {
+    if (!boot) await cleanup();
+    return previous;
+  }
   if (!transaction && state.pending && verb !== "recover")
     throw new Error(
       "Run sudo /usr/bin/n624-latex server updater-bootstrap recover first",
     );
-  const idle = async () => {
-    const pid = systemctl(
-      "show",
-      manager,
-      "--property=MainPID",
-      "--value",
-    ).trim();
-    if (pid === "0") return;
-    if (!/^[1-9]\d*$/.test(pid) || !controllerIdle(await readControllerState()))
+  const mainPid = () =>
+    systemctl("show", manager, "--property=MainPID", "--value").trim();
+  const stop = async (pendingSlot) => {
+    const pid = mainPid();
+    // A managed target starts after slots.begin(). Its POST gate takes
+    // admission and checks the pending journal before allowing mutations.
+    const pending =
+      pendingSlot &&
+      /^[1-9]\d*$/.test(pid) &&
+      managedRelease((await slots.verify(pendingSlot)).envelope.version) &&
+      (await realpath(`/proc/${pid}/cwd`)) ===
+        join(slots.root, "slots", pendingSlot);
+    if (
+      pid !== "0" &&
+      (!/^[1-9]\d*$/.test(pid) ||
+        (!pending && !controllerIdle(await readControllerState())) ||
+        pid !== mainPid())
+    )
       throw new Error("Finish the current application operation first");
+    try {
+      systemctl("stop", manager);
+    } catch (error) {
+      if (!pending || mainPid() !== pid) throw error;
+      systemctl("kill", "--signal=KILL", manager);
+      systemctl("stop", manager);
+    }
   };
   const ready = async () => {
     const selected = await slots.state();
@@ -272,36 +269,34 @@ export async function runBootstrap(
   const reconcile = async (intent) => {
     if (transport) transport.compact = intent.compact;
     const current = await slots.state();
-    const activated =
-      !current.pending &&
-      current.current === intent.target &&
-      intent.previous !== intent.target;
+    const switched = current.current !== intent.previous;
     if (
-      !activated &&
-      (current.pending?.from ?? current.current) !== intent.previous
+      (switched &&
+        (current.current !== intent.target ||
+          current.previous !== intent.previous ||
+          current.candidate)) ||
+      (current.pending &&
+        (!switched || current.pending.from !== intent.previous)) ||
+      (current.candidate && current.candidate !== intent.target)
     )
       throw new Error("Check the recorded Updater selection");
+    const activated = switched && !current.pending;
     if (!activated) {
       if (current.pending) {
-        if (!boot) {
-          await idle();
-          systemctl("stop", manager);
-        }
+        if (!boot) await stop(current.current);
         await run("recover");
       }
       await prepare((journal) => journal.restore({ retain: true }));
-      if ((await slots.state()).candidate === intent.target)
-        await slots.nominate(intent.previous);
     }
     if (boot) return;
-    if (transport?.compact && !transport.listening()) {
-      await idle();
-      systemctl("stop", manager);
-    }
+    if (transport?.compact && !transport.listening()) await stop();
     const selected = await ready();
+    if (!activated && selected.candidate === intent.target)
+      await slots.nominate(intent.previous);
     await prepare((journal) =>
       activated ? journal.commit() : journal.restore(),
     );
+    await cleanup();
     return selected;
   };
   if (transaction) {
@@ -311,14 +306,7 @@ export async function runBootstrap(
   }
   let target = previous;
   if (!state.pending) {
-    // Check an existing controller before staging. Defer a cold start until
-    // the cutover has recorded the transport and both slot identities.
-    if (verb === "recover" || state.candidate) await ready();
-    else if (
-      systemctl("show", manager, "--property=MainPID", "--value")?.trim() !==
-      "0"
-    )
-      await check(previous, state.candidate);
+    await ready();
     if (state.candidate) {
       const nominated = (await slots.verify(state.candidate)).envelope.version;
       if (verb === "recover" || requested.replace(/^v/, "") !== nominated)
@@ -345,26 +333,28 @@ export async function runBootstrap(
     }
   }
   const switching = target !== previous;
-  const intent = { previous, target, compact: transport?.compact ?? false };
-  await watch(slots, systemctl);
+  if (switching) await ready();
+  const intent = {
+    previous,
+    target: state.pending ? state.current : target,
+    compact: transport?.compact ?? false,
+  };
   await prepare(async (journal) => {
-    await journal.begin("bootstrap", policyFiles, intent);
+    await journal.begin("bootstrap", [], intent, () =>
+      watch(slots, systemctl, transport, true),
+    );
   });
+  if (state.pending) return (await reconcile(intent)).current;
   let selected;
   try {
-    if (state.pending) await idle();
-    else {
-      await ready();
-      if (switching) await slots.nominate(target);
-    }
     systemctl("stop", manager);
     if (switching) {
       const slot = await slots.verify(target);
       await prepare((journal) => publish(journal, slot));
+      await slots.nominate(target);
     }
     if (transport) transport.activating = switching;
-    if (switching || state.pending)
-      await run(switching ? "activate" : "recover");
+    if (switching) await run("activate");
   } finally {
     if (transport) transport.activating = false;
     selected = await reconcile(intent);

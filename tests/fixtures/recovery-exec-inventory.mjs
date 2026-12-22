@@ -93,7 +93,7 @@ function inventory(path) {
     recordBindings(node);
     if (!ts.isCallExpression(node)) return;
     const name = node.expression.getText();
-    const wrapper = /\/(?:update-manager(?:-helper)?|updater-activation|release-assembly|release-build-worker|release-mcpb-signing|restore-test)\.mjs$/.test(path)
+    const wrapper = (path.endsWith("/updater-slot-entry.mjs") && name === "execute") || /\/(?:update-manager(?:-helper)?|updater-activation|release-assembly|release-build-worker|release-mcpb-signing|restore-test)\.mjs$/.test(path)
       && /^(?:runCapture|runLogged|runBuild|runCommand|execute|run|openssl)$/.test(name);
     const api = wrapper ? name : binding(node.expression);
     if (!wrapper && !launches.has(api) && api !== "execve") return;

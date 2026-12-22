@@ -1,5 +1,5 @@
 import { deflateSync } from "node:zlib";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import childProcess from "node:child_process";
 import { closeSync, constants, fstatSync, readFileSync, readlinkSync } from "node:fs";
 import fs from "node:fs/promises";
@@ -183,8 +183,7 @@ function systemctl(action, operation, args) {
     return;
   if (["activate", "resume", "bootstrap"].includes(action) && matches(managerPid)) return;
   if (action === "bootstrap" && matches(
-    ["daemon-reload"], ["start", "latex-renderer-updater-bootstrap.path"],
-    ["start", "latex-renderer-host-mutation.service"],
+    ["daemon-reload"], ["kill", "--signal=KILL", manager],
   )) return;
   if (action === "activation" && matches(["stop", listener])) return;
   if (["prepare", "resume"].includes(action) && matches(["disable", "--now", listener], ["enable", manager]))
@@ -458,6 +457,82 @@ export function manualTransport(run) {
   return transport;
 }
 
+// Pin the same sources the isolated loader validated, including its Python
+// entry. A package replacement can happen at any time during cutover.
+async function recoveryCommands(slots, hooks, unset, sources, execute) {
+  const directory = join(slots.root, "bootstrap-recovery");
+  const prefix = pathToFileURL("/usr/lib/n624-latex/server/deploy/scripts/").href;
+  const files = [...sources.keys()].filter(url => url.startsWith(prefix) &&
+    /^(?:[\w-]+\.mjs|privileged-runtime\.py)$/.test(url.slice(prefix.length))).sort();
+  await fs.rm(directory, { recursive: true, force: true });
+  await fs.mkdir(directory, { mode: 0o700 });
+  if (!files.includes(prefix + "privileged-runtime.py") || !files.includes(prefix + "upgrade-updater.mjs"))
+    throw new Error("Check the installed Updater recovery entry");
+  const digest = createHash("sha256");
+  for (const url of files) {
+    const name = url.slice(prefix.length);
+    const data = sources.get(url);
+    digest.update(name).update(createHash("sha256").update(data).digest());
+    await slots.atomic(join(directory, name), data, 0o600);
+  }
+  // The independent job waits for admission. On boot, prepare the lock
+  // with the retained entry first, then reconcile before normal provision.
+  const verify = `import hashlib, os, stat, subprocess, sys, time
+from pathlib import Path
+root = Path("${directory}")
+entry = root / "privileged-runtime.py"
+journal = root.parent / "host-policy-bootstrap.json"
+boot = sys.argv[1] == "boot"
+if boot and not journal.exists():
+    for hook in reversed(${JSON.stringify(hooks)}): Path(hook).unlink(missing_ok=True)
+    sys.exit(0)
+def run(*args):
+    digest = hashlib.sha256()
+    def checked(name, parent, directory=False):
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        info = os.fstat(fd)
+        if info.st_uid or info.st_mode & 0o022: raise ValueError(name)
+        if directory:
+            if not stat.S_ISDIR(info.st_mode): raise ValueError(name)
+        elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1: raise ValueError(name)
+        return fd
+    parent = None
+    for name in root.parts:
+        child = checked(name, parent, True)
+        if parent is not None: os.close(parent)
+        parent = child
+    for name in sorted(os.listdir(parent)):
+        with os.fdopen(checked(name, parent), "rb") as source:
+            digest.update(name.encode())
+            digest.update(hashlib.sha256(source.read()).digest())
+    os.close(parent)
+    if digest.hexdigest() != "${digest.digest("hex")}": raise ValueError(root)
+    subprocess.run(["/usr/bin/python3","-I","-B","-S",entry,*args], check=True, timeout=300)
+for delay in ((0,) if boot else (0, 5, 20, 60)):
+    time.sleep(delay)
+    if not root.exists() and not journal.exists(): sys.exit(0)
+    try:
+        if boot: run("host-boot", "provision")
+        run("bootstrap-boot" if boot else "bootstrap-resume")
+        sys.exit(0)
+    except Exception as error:
+        print(error, file=sys.stderr)
+sys.exit("Check host requirements and run sudo /usr/bin/n624-latex server updater-bootstrap recover")
+`;
+  const python = ["/usr/bin/python3", "-I", "-B", "-S", "-c", verify];
+  const resume = ["--collect", "--no-block", "--unit=latex-renderer-updater-bootstrap-" + randomUUID(),
+    "--property=After=latex-renderer-host-mutation.service",
+    "--property=" + unset,
+    ...python, "resume"];
+  execute("/usr/bin/systemd-run", resume, { timeout: 10000, env: { PATH: systemPath } });
+  const command = args => args.map(arg => JSON.stringify(arg)).join(" ");
+  return `[Service]
+TimeoutStartSec=5min
+ExecStartPre=${command([...python, "boot"])}
+ExecStartPost=-/usr/bin/systemd-run ${command(resume)}
+`;
+}
+
 export async function installDispatch(action, app, libexec, sources, manifest) {
   if (action === "legacy-refresh") {
     coordinateCollection(join(app, "host-runtime"), app);
@@ -478,7 +553,10 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       encoding: "utf8", timeout: 120_000, env: { PATH: systemPath },
     }),
   );
-  if (transport) globalThis[Symbol.for("latex-renderer.transport")] = transport;
+  if (transport) {
+    transport.arm = (slots, hooks, unset) => recoveryCommands(slots, hooks, unset, sources, execFileSync);
+    globalThis[Symbol.for("latex-renderer.transport")] = transport;
+  }
   const candidates = new Map();
   const identity = (fd) => {
     const { dev, ino } = fstatSync(fd, { bigint: true });

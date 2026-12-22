@@ -1,3 +1,4 @@
+import { managedCandidate } from "./fixtures/managed-version.js";
 import { createHash } from "node:crypto";
 import { createServer, request } from "node:https";
 import { once } from "node:events";
@@ -65,7 +66,7 @@ it("probes all newly routed Gateway operations over HTTPS on each applicable hop
 
   const versions = {
     predecessorVersion: "1.7.2",
-    releaseVersion: "1.7.9-rc.1",
+    releaseVersion: managedCandidate,
   };
   for (const releaseVersion of [
     firstTransitionCandidate,
@@ -241,7 +242,7 @@ const legacyManifest = { ...legacyPolicy, version: "1.7.2" };
 const receiptIdentity = {
   schemaVersion: 1,
   rollbackCompatible: false,
-  version: "1.7.9-rc.1",
+  version: managedCandidate,
 };
 const receiptManifest = {
   ...receiptIdentity,
@@ -336,7 +337,7 @@ it.each([
   },
 );
 
-it.each(["1.7.3", firstTransitionCandidate, "1.7.9-rc.1"])(
+it.each(["1.7.3", firstTransitionCandidate, managedCandidate])(
   "requires the transition marker in both signed files for v%s",
   (version) => {
     for (const [manifest, policy] of [
@@ -405,7 +406,7 @@ it("keeps the original external proxy in place during both installed applies", a
   }
 });
 
-it("rejects a v1.7.9-rc.1 receipt manifest missing minimumApplicationVersion", () => {
+it("rejects a candidate receipt manifest missing minimumApplicationVersion", () => {
   expect(() =>
     updateTransitionTag(
       "predecessor",
@@ -416,7 +417,7 @@ it("rejects a v1.7.9-rc.1 receipt manifest missing minimumApplicationVersion", (
       },
       receiptPolicy,
     ),
-  ).toThrow("The v1.7.9-rc.1 manifest must declare only minimumApplicationVersion");
+  ).toThrow(`The v${managedCandidate} manifest must declare only minimumApplicationVersion`);
 });
 
 it("rejects the wrong transition even when the signed policy agrees and the baseline is newer", () => {

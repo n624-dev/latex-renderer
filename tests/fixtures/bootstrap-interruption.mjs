@@ -62,6 +62,16 @@ if (!retry) {
     "previous",
     0o755,
   );
+  for (const name of ["activation", "transport"])
+    await journal.publish(
+      join(tools, "latex-renderer-updater-" + name + ".mjs"),
+      "previous",
+    );
+  await journal.publish(
+    join(tools, "install-github-cli.py"),
+    "previous",
+    0o755,
+  );
   await journal.commit();
   await writeFile(
     join(policy, "policy-version"),
@@ -102,7 +112,10 @@ if (!retry) {
   await slots.nominate(
     await slots.stage(source, { ...envelope, version: "1.7.8" }),
   );
-  await writeFile(live, JSON.stringify({ socket: true, service: true }));
+  await writeFile(
+    live,
+    JSON.stringify({ socket: true, service: phase !== "cold" }),
+  );
 }
 globalThis.interruptBootstrap = interrupt;
 const units = JSON.parse(await readFile(live));
@@ -132,6 +145,8 @@ const activation = () =>
     },
     download: async () => ({ version, commit, source }),
     check: async (id) => {
+      if (phase === "cold")
+        throw new Error("Resolve the last application error");
       const selected = (await slots.verify(id)).envelope.version;
       assert.equal(
         await readFile(slotEntry, "utf8"),
@@ -150,7 +165,13 @@ const activation = () =>
       interrupt("finish");
     },
   });
-if (phase === "future") {
+if (phase === "cold") {
+  await assert.rejects(activation(), /last application error/);
+  await assert.rejects(readFile(join(root, "host-policy-bootstrap.json")), {
+    code: "ENOENT",
+  });
+  assert.equal((await slots.state()).candidate, null);
+} else if (phase === "future") {
   const original = await readFile(verified);
   await assert.rejects(
     activation(),

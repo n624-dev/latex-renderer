@@ -1,3 +1,4 @@
+import { managedStable } from "./fixtures/managed-version.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -9,7 +10,7 @@ import { parse } from "yaml";
 import { renderHomebrewFormula } from "../deploy/homebrew/formula.mjs";
 
 const repository = "n624-dev/latex-renderer";
-const version = "1.8.0";
+const version = managedStable;
 const tag = `v${version}`;
 const homebrewArchive = `latex-renderer-client-${version}.zip`;
 const wingetArchive = (arch: string) =>

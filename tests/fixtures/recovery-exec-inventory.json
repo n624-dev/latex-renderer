@@ -234,6 +234,7 @@
   ],
   "deploy/scripts/updater-slot-entry.mjs": [
     ["spawnSync", "\"/usr/bin/flock\"", "[\"--exclusive\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\"]"],
+    ["execute", "\"/usr/bin/systemd-run\"", "resume"],
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"]
   ],
   "deploy/scripts/updater-transport.mjs": [

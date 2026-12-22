@@ -1,3 +1,4 @@
+import { managedCandidate } from "./fixtures/managed-version.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -22,8 +23,8 @@ import {
 
 const roots: string[] = [];
 const release = {
-  version: "1.7.9-rc.1",
-  tag: "v1.7.9-rc.1",
+  version: managedCandidate,
+  tag: `v${managedCandidate}`,
   commit: "a".repeat(40),
 };
 async function temporaryDirectory() {
@@ -197,7 +198,7 @@ it("serves only the pinned release metadata, artifact bytes, and Sigstore bundle
     sourceRef: "refs/heads/update-test",
   });
   const stage =
-    "/var/lib/latex-renderer/update-manager/staging/v1.7.9-rc.1-123456";
+    `/var/lib/latex-renderer/update-manager/staging/${release.tag}-123456`;
   const args = [...fixture.releaseArgs];
   args[2] = `${stage}/${fixture.name}`;
   args[4] = `${stage}/release-attestations.jsonl`;

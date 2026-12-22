@@ -1,6 +1,15 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { managedCandidate } from "./fixtures/managed-version.js";
+import { once } from "node:events";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -25,7 +34,7 @@ import {
   updaterStatus,
 } from "../deploy/scripts/updater-status.mjs";
 
-const version = "1.7.9-rc.1";
+const version = managedCandidate;
 const commit = "a".repeat(40);
 const repository = "n624-dev/latex-renderer";
 const roots: string[] = [];
@@ -445,6 +454,7 @@ it
     "finish",
     "commit",
     "future",
+    "cold",
   ])(
   "preserves the guarded policy and transport at %s",
   async (point) => {
@@ -456,11 +466,13 @@ it
         { encoding: "utf8", timeout: 15_000 },
       );
     const result = execute(point);
-    if (point === "future") {
+    if (point === "future" || point === "cold") {
       expect(result.status, result.stderr).toBe(0);
       return;
     }
     expect(result.signal, result.stderr).toBe("SIGKILL");
+    const image = join(root, "host-policy-verified.json");
+    const inode = (await stat(image)).ino;
     for (const phase of ["bootstrap-boot", "bootstrap-resume"]) {
       const recovered = execute(phase);
       expect(recovered.status, recovered.stderr).toBe(0);
@@ -470,6 +482,7 @@ it
     expect(state.pending).toBeNull();
     expect(state.candidate).toBeNull();
     const target = ["finish", "commit"].includes(point);
+    if (point !== "finish") expect((await stat(image)).ino).toBe(inode);
     expect((await slots.verify(state.current)).envelope.version).toBe(
       target ? "1.7.9" : "1.7.8",
     );
@@ -481,6 +494,124 @@ it
     ).rejects.toMatchObject({ code: "ENOENT" });
   },
   50_000,
+);
+
+it.skipIf(process.platform !== "linux")(
+  "checks the complete policy inventory and pending selection before recovery",
+  async () => {
+    const root = await temporary();
+    const execute = (phase: string) =>
+      spawnSync(
+        process.execPath,
+        ["tests/fixtures/bootstrap-interruption.mjs", root, phase],
+        { encoding: "utf8", timeout: 15_000 },
+      );
+    const result = execute("begin");
+    expect(result.signal, result.stderr).toBe("SIGKILL");
+    const path = join(root, "host-policy-bootstrap.json");
+    const saved = await readFile(path, "utf8");
+    const files = [
+      "state.json",
+      "units.json",
+      "host-policy-verified.json",
+      "tools/privileged-runtime.py",
+      "tools/latex-renderer-updater-slot-entry.mjs",
+    ];
+    const snapshot = () =>
+      Promise.all(files.map((file) => readFile(join(root, file), "utf8")));
+    const original = await snapshot();
+    const record = JSON.parse(saved) as {
+      activation: { previous: string };
+      before: Record<string, unknown>;
+      after: Record<string, unknown>;
+    };
+    for (const invalid of [
+      { schemaVersion: 2 },
+      { owner: "installer" },
+      { activation: { ...record.activation, compact: "yes" } },
+      { activation: { ...record.activation, target: "b".repeat(64) } },
+      { before: {} },
+      { after: { ...record.after, extra: null } },
+      {
+        before: {
+          ...record.before,
+          [join(root, "tools/privileged-runtime.py")]: null,
+        },
+      },
+    ]) {
+      const bytes = JSON.stringify({ ...record, ...invalid });
+      await writeFile(path, bytes);
+      expect(execute("bootstrap-resume").stderr).toMatch(
+        /transaction|recorded Updater selection/,
+      );
+      expect(await readFile(path, "utf8")).toBe(bytes);
+      expect(await snapshot()).toEqual(original);
+    }
+    await writeFile(path, saved);
+    for (const other of ["pending", "installer"]) {
+      const conflict = join(root, `host-policy-${other}.json`);
+      await writeFile(conflict, "{}");
+      expect(execute("bootstrap-boot").stderr).toContain(
+        "Conflicting host policy",
+      );
+      expect(await snapshot()).toEqual(original);
+      await rm(conflict);
+    }
+    expect(execute("bootstrap-resume").status).toBe(0);
+  },
+  45_000,
+);
+
+it.skipIf(process.platform !== "linux").each([true, false])(
+  "requires authenticated idle unless MainPID is in the pending managed slot (%s)",
+  async (pending) => {
+    const f = await fixture();
+    const target = await f.slots.stage(f.source, f.envelope);
+    await f.slots.nominate(target);
+    await f.slots.begin();
+    const activation = await import("../deploy/scripts/updater-activation.mjs");
+    const read = vi
+      .spyOn(activation, "readControllerState")
+      .mockRejectedValue(new Error("unavailable"));
+    const child = spawn(
+      process.execPath,
+      ["-e", "setInterval(() => {}, 1000)"],
+      {
+        cwd: join(f.slots.root, "slots", pending ? target : f.previous),
+        timeout: 10_000,
+      },
+    );
+    const exited = once(child, "exit");
+    try {
+      await once(child, "spawn");
+      const systemctl = vi.fn((verb: string) => {
+        if (verb === "show") return String(child.pid);
+        return "";
+      });
+      const recover = runBootstrap(f.slots, ["recover"], {
+        ...f.options,
+        systemctl,
+      });
+      if (pending) {
+        await expect(recover).resolves.toBe(f.previous);
+        expect(read).not.toHaveBeenCalled();
+        expect(systemctl).toHaveBeenCalledWith(
+          "stop",
+          "latex-renderer-update-manager.service",
+        );
+      } else {
+        await expect(recover).rejects.toThrow("unavailable");
+        expect(read).toHaveBeenCalledOnce();
+        expect(systemctl.mock.calls.every(([verb]) => verb === "show")).toBe(
+          true,
+        );
+        expect((await f.slots.state()).pending).not.toBeNull();
+      }
+    } finally {
+      child.kill("SIGKILL");
+      await exited;
+    }
+  },
 );
 
 it("rechecks authenticated identity and operation state after idle PID turnover", async () => {
@@ -504,7 +635,9 @@ it("rechecks authenticated identity and operation state after idle PID turnover"
     .fn(() => "42")
     .mockReturnValueOnce("0")
     .mockReturnValueOnce("41");
-  const cwd = vi.fn(() => Promise.resolve("/opt/latex-renderer/updater/slots/" + slot));
+  const cwd = vi.fn(() =>
+    Promise.resolve("/opt/latex-renderer/updater/slots/" + slot),
+  );
   await controller(slot, null, read, pid, cwd);
   expect(read).toHaveBeenCalledTimes(3);
   expect(read).toHaveBeenLastCalledWith({ full: true });
@@ -517,7 +650,13 @@ it("rechecks authenticated identity and operation state after idle PID turnover"
     { policy: { mode: "automatic" } },
   ])
     await expect(
-      controller(slot, null, () => Promise.resolve({ ...state, ...change }), pid, cwd),
+      controller(
+        slot,
+        null,
+        () => Promise.resolve({ ...state, ...change }),
+        pid,
+        cwd,
+      ),
     ).rejects.toThrow();
   await expect(
     controller(

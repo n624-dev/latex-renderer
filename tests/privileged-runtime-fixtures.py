@@ -26,6 +26,11 @@ from unittest.mock import patch
 SCRIPTS = Path(__file__).resolve().parents[1] / "deploy" / "scripts"
 
 
+ACTIVE = json.loads((SCRIPTS.parents[1] / "package.json").read_text())["version"]
+MANAGED = ("8" if ACTIVE.startswith("7.") else "7") + ".2.3"
+CANDIDATE = MANAGED + "-rc.1"
+
+
 def load(name):
     spec = importlib.util.spec_from_file_location(name, SCRIPTS / (name + ".py"))
     module = importlib.util.module_from_spec(spec)
@@ -233,7 +238,7 @@ guard.cli(sys.argv[1:])
 
 class HostTools(RuntimeFixture):
     def test_manual_archive_uses_the_tag_specific_name_and_digest(self):
-        for version, suffix in (("1.7.8", ".tar.gz"), ("1.7.9-rc.1", "-managed.tar.gz"),
+        for version, suffix in (("1.7.8", ".tar.gz"), (CANDIDATE, "-managed.tar.gz"),
                                 ("1.7.10", "-managed.tar.gz")):
             with self.subTest(version=version):
                 top = "latex-renderer-server-" + version
@@ -1664,7 +1669,7 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
         self.write("server/deploy/scripts/upgrade-updater.sh",
                    (SCRIPTS / "upgrade-updater.sh").read_text().replace("/usr/lib/n624-latex", str(self.root)))
         self.write("server/deploy/scripts/upgrade-updater.mjs")
-        for args in (["upgrade", "v1.7.9-rc.1"], ["recover"]):
+        for args in (["upgrade", "v" + CANDIDATE], ["recover"]):
             self.assertEqual(json.loads(package("updater-bootstrap", *args).stdout),
                              [runtime.SYSTEM_PATH, "updater-bootstrap", *args])
         self.assertEqual(json.loads(package("config", "status").stdout),
@@ -4645,7 +4650,7 @@ class PreflightFixture(RuntimeFixture):
             def __init__(self):
                 self.rt = runtime
                 self.record = None
-                self.package = {"version": "1.8.0-rc.2", "units": {"test.service.d/policy.conf": "@TOOLS@"}}
+                self.package = {"version": MANAGED + "-rc.2", "units": {"test.service.d/policy.conf": "@TOOLS@"}}
 
             def selection(self):
                 if test.problem == "activation":
@@ -4966,7 +4971,7 @@ class Preflight(PreflightFixture):
         pf = self.pf
         self.host_class().execute()
         host = self.host_class()
-        host.package["version"] = "1.8.0"
+        host.package["version"] = MANAGED
         guard = pf.LIB / "privileged-runtime.py"
         updated = guard.read_bytes() + b"\n# updated guard\n"
         read = host.read
@@ -4974,7 +4979,7 @@ class Preflight(PreflightFixture):
                 patch.object(host, "read", side_effect=lambda path: updated if path == pf.SOURCE / guard.name else read(path)):
             host.execute()
         self.assertEqual(guard.read_bytes(), updated)
-        self.assertEqual(json.loads(pf.RECORD.read_text())["package"], "1.8.0")
+        self.assertEqual(json.loads(pf.RECORD.read_text())["package"], MANAGED)
 
     def test_output_is_fenced_and_drained_before_publication(self):
         pf = self.pf
@@ -5274,10 +5279,10 @@ class PreflightRestore(PreflightFixture):
     def test_finished_legacy_apply_before_deployment(self):
         pf = self.pf
         op = "updop_123_abc"
-        message = ("Release v1.8.0 has no latex-renderer-server-1.8.0.tar.gz asset; "
+        message = (f"Release v{MANAGED} has no latex-renderer-server-{MANAGED}.tar.gz asset; "
                    "refusing a privileged installation")
         entry = dict(id=op, type="apply", status="failed", finishedAt="2026-12-12T10:00:00Z",
-                     requestedVersion="1.8.0", expectedUpdater=None, error=message)
+                     requestedVersion=MANAGED, expectedUpdater=None, error=message)
         journal = self.write("manager/operations/" + op + ".json", json.dumps(entry))
         state = self.root / "manager/state.json"
         program = pf.STATE_PROGRAM.replace("/var/lib/latex-renderer/update-manager", str(state.parent))
@@ -5334,16 +5339,16 @@ class PreflightRestore(PreflightFixture):
                 with self.assertRaises(SystemExit):
                     self.host_class().execute()
                 older = self.host_class()
-                older.package["version"] = "1.8.0-rc.1"
+                older.package["version"] = CANDIDATE
                 with self.assertRaisesRegex(pf.Busy, "newer compatible"):
                     older.execute()
                 newer = self.host_class()
-                newer.package["version"] = "1.8.0"
+                newer.package["version"] = MANAGED
                 newer.package["units"]["test.service.d/policy.conf"] = "new @TOOLS@"
                 with patch.object(newer, "host_tools_current", return_value=True):
                     newer.execute()
                 record = json.loads(pf.RECORD.read_text())
-                self.assertEqual((record["phase"], record["package"]), ("complete", "1.8.0"))
+                self.assertEqual((record["phase"], record["package"]), ("complete", MANAGED))
                 self.assertEqual(record["units"], expected)
                 self.assertEqual(record["policy"]["mode"], "automatic")
                 self.assertTrue((self.units / "test.service.d/policy.conf").read_text().startswith("new "))
