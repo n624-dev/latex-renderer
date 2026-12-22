@@ -679,6 +679,11 @@ async function runUpdate() {
           .join("\n") +
         "\n",
     );
+    // In v1.7.4, a scheduled image refresh can start the Image Manager again
+    // while its listener is being set up. Later releases use the listener.
+    const refresh = "latex-renderer-image-refresh";
+    if (transitionHost)
+      run("/usr/bin/systemctl", ["stop", refresh + ".timer", refresh + ".service"]);
     await retryCiMutation(() =>
       run(
         "/usr/local/bin/node",
@@ -689,7 +694,8 @@ async function runUpdate() {
         { stdio: "pipe" },
       ),
     );
-    // The real installed controller must own an inherited listener before the
+    if (transitionHost) run("/usr/bin/systemctl", ["start", refresh + ".timer"]);
+    // The real installed an inherited listener before the
     // upgrade. Its live service is deliberately not stopped by the CI driver.
     const call = await installedController();
     compactControllerReady = () => waitForInstalledController(call);
