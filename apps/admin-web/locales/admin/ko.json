@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "실행 중인 작업이 끝나기를 기다리는 중",
   "webRenderingLatexRendererAdministration": "웹 렌더링 | LaTeX Renderer 관리",
   "weeklyBuild": "주간 빌드",
-  "withAutomaticUpdatesServicesRestartAfter": "자동 적용을 선택하면 백업 및 검증 후 서비스가 다시 시작됩니다. 릴리스 후보(RC)는 자동 적용되지 않습니다.",
+  "withAutomaticUpdatesServicesRestartAfter": "자동 적용을 선택하면 백업 및 검증 후 서비스가 다시 시작됩니다. 릴리스 후보(RC)는 자동 적용되지 않습니다. v1.7.4~v1.7.8에서 업그레이드할 때는 먼저 사전 점검을 실행하고 Updater를 업그레이드하세요.",
   "worker": "워커",
   "workerAction": "워커: {action}",
   "workerActivationWait": "시작 대기 중",

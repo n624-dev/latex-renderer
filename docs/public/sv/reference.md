@@ -4,7 +4,7 @@ category: Drift och utveckling
 title: Referens för drift och utveckling
 description: Läs om lagring och återställning i klienten, MCP-autentisering och migreringsprocedurer.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,44 +85,69 @@ since: "v1.0.0"
 
 ## Migrering och återställning av tidigare versioner {#旧版からの移行と特殊復旧}
 
+Vid uppgradering från v1.7.4 till och med v1.7.8 ska du först köra förkontrollen och uppgradera Updater. [Före uppgraderingen](/sv/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Migrera en äldre uppdaterare och åtgärda uppackningsfel
 >
-> ### Migrera root-uppdateraren i v1.2.x till uppdateraren med delade behörigheter {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Förberedelser inför uppdatering från äldre versioner · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
-> Till och med v1.2.x kördes Update Manager som en root-demon. Från v1.3.0 körs den permanenta styrenheten som `latex-renderer-update` och en kortlivad hjälpprocess som root tar emot fasta åtgärder. En webbuppdatering från den äldre uppdateraren kan stoppas med `Application Update Manager must use a separate non-root build tree`. Upprepa inte samma webbåtgärd.
+> Guiden täcker inte uppgradering på samma värd från v1.0.0–v1.1.6 / v1.3.0. Behåll den gamla servern och dess data och [konfigurera en separat server](/sv/docs/self-hosting/#初回導入の順序).
 >
-> Använd [serverdistributionen för v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6) för denna engångsmigrering. Följ som vanlig användare [Hämta och verifiera distributionen](/sv/docs/self-hosting/#v1-6-9をダウンロードして検証) och ändra första raden `version=` till `version=1.3.6`. Använd samma terminal så att `bundle_root` från verifieringen och uppackningen finns kvar.
+> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+>
+> Ange ett befintligt konto utan rootbehörighet för `UPDATE_DEPLOY_USER` i `/etc/latex-renderer/update-manager.env`. Kontot ska ha inloggningsuppgifter för distribution och ett annat UID än `latex-renderer-update`.
+>
+> Vid installation av v1.3.3–v1.3.4 måste distributionskontot kunna köra `$HOME/.local/share/pnpm/bin/pnpm` i version `11.24.0`.
+>
+> **v1.2.x / v1.3.1–v1.3.9** · Installera dessa paket före den första uppdateringen. v1.7.3 kräver `/usr/bin/bsdtar`.
 >
 > ```bash
-> VERSION=1.3.6
-> cd "$bundle_root"
-> sudo sh deploy/scripts/bootstrap-update-manager-transition.sh "$VERSION"
+> sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> Skriptet hämtar om samma oföränderliga version som root och verifierar kontrollsumma, tagg/commit, Sigstore-paket, arkivgränser och metadata. Endast `gh` i `/usr/local/bin/gh` eller `/usr/bin/gh` godtas med root som ägare och utan skrivrätt för grupp eller andra. Det delar upp träden i root-ägt `verified`, `bootstrap-build` utan root-rättigheter (låst pnpm via en särskild Corepack-wrapper) och root-ägt `assembly`. Föregående hanterare stoppas först efter att ändringslåset tagits och startas på nytt vid fel. Verifiera därefter `User=latex-renderer-update` och status `active` för varje tjänst med följande kommandon. Använd sedan vanliga webbuppdateringar eller administratörens CLI.
+> **v1.2.x / v1.3.1–v1.6.9** · Skapa och verifiera säkerhetskopian med kommandona nedan i stället för via administrationsgränssnittet.
+>
+> Spara lagringsinnehåll och konfiguration separat före varje steg. Kontrollera det nya arkivet från `BACKUP_DIRECTORY` med den betrodda installerade versionen. Vänta på `restore_test.completed`. v1.2.x säkerhetskopierar bara SQLite.
+>
+> ```bash
+> sudo systemctl start latex-renderer-backup.service
+> sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
+> ARCHIVE=/path/to/backup.tar.age  # backup.completed → file
+> sudo BACKUP_AGE_IDENTITY_FILE=/etc/latex-renderer/secrets/backup-age-identity \
+>   /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/restore-test.mjs "$ARCHIVE"
+> ```
+>
+> **v1.2.x (User=root) → v1.3.3**
+>
+> Använd [serverdistributionen för v1.3.3](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.3) för denna engångsmigrering. Följ som vanlig användare [Hämta och verifiera distributionen](/sv/docs/self-hosting/#v1-6-9をダウンロードして検証) och ändra första raden `version=` till `version=1.3.3`. Anpassa `asset=` efter `version=` (`asset="latex-renderer-server-$version.tar.gz"`). Använd samma terminal så att `bundle_root` från verifieringen och uppackningen finns kvar.
+>
+> ```bash
+> VERSION=1.3.3
+> sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
+> ```
+>
+> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Uppdateringar → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+>
 > Webben och API:t får inte sudo-rättigheter eller GitHub-token.
+>
+> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
-> systemctl show latex-renderer-update-manager.service \
->   --property=User --property=ActiveState --property=SubState
-> systemctl is-active \
->   latex-renderer-image-manager.service \
->   latex-renderer-api.service \
->   latex-renderer-admin-api.service \
->   latex-renderer-admin-web.service \
->   latex-renderer-worker.service
+> systemctl show latex-renderer-update-manager.service -p User -p ActiveState
 > ```
+>
+> [Uppdateringar](/sv/docs/updates/#正式版を適用する) → v1.3.4 (`bootstrap-v1`) → v1.7.3 → v1.7.4 → [APT](/sv/docs/updates/#update-preflight)
 >
 > ### GNU tar avbryter uppackningen med Function not implemented {#gnu-tarの展開がfunction-not-implementedで停止する場合}
 >
 > Om GNU `tar` använder `openat2` i Ubuntu kan uppdaterarens begränsning `RestrictSUIDSGID=true` stoppa uppackning av arkiv med undermappar med `ENOSYS` (Function not implemented). Den korrigerade uppdateraren behåller granskningen med GNU `tar` och signaturverifieringen. Endast uppackningen flyttas till `/usr/bin/bsdtar` i en tom privat tillfällig katalog, utan att överta ägaruppgifter, ACL:er eller utökade attribut. `RestrictSUIDSGID` och systemets `tar` behålls.
 >
-> Den gamla uppdateraren kan också misslyckas med att packa upp sin egen rättning. Kontrollera att inga åtgärder pågår, att applikationen och databasen fungerar och att en krypterad kopia har verifierats. Använd installerat `bootstrap-v1` för att **först endast uppdatera den separata uppdateraren** till en publicerad version med rättningen.
+> Den gamla uppdateraren kan också misslyckas med att packa upp sin egen rättning. Kontrollera att inga åtgärder pågår, att applikationen och databasen fungerar och att en krypterad kopia har verifierats. Använd installerat `bootstrap-v1` för att **först endast uppdatera den separata uppdateraren** till en publicerad version med rättningen. Den här kontrollen och en tillåten återgång till v1.7.4 kräver en version av `/usr/local/bin/gh` som stöds och är en vanlig körbar fil som ägs av root.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

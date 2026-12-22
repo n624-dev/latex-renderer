@@ -48,12 +48,13 @@ jobs:
   kvm-reboot:
     name: Supplementary Debian KVM reboot (amd64)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Require the KVM device
         run: |
+          echo "KVM preflight on $GITHUB_SHA" > "$RUNNER_TEMP/kvm-reboot.txt"
           if [[ ! -c /dev/kvm ]]; then
-            echo 'KVM unavailable (x86_64). The VM requires the /dev/kvm character device.' | tee -a "$GITHUB_STEP_SUMMARY"
+            echo 'KVM unavailable (x86_64). The VM requires the /dev/kvm character device.' | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/kvm-reboot.txt"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -74,3 +75,10 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
         run: bash deploy/ci/test-hosts/vm-reboot.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: supplementary-kvm-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/kvm-reboot.txt
+          retention-days: 7
+          if-no-files-found: error

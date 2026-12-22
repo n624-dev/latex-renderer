@@ -669,7 +669,7 @@
   "waitingForRunningJobsToFinish": "Odotetaan käynnissä olevien töiden päättymistä",
   "webRenderingLatexRendererAdministration": "Muunnos verkossa | LaTeX Rendererin hallinta",
   "weeklyBuild": "Viikkokooste",
-  "withAutomaticUpdatesServicesRestartAfter": "Automaattinen käyttöönotto käynnistää palvelut uudelleen varmuuskopioinnin ja tarkistuksen jälkeen. Julkaisuehdokkaita (RC) ei oteta käyttöön automaattisesti.",
+  "withAutomaticUpdatesServicesRestartAfter": "Automaattinen käyttöönotto käynnistää palvelut uudelleen varmuuskopioinnin ja tarkistuksen jälkeen. Julkaisuehdokkaita (RC) ei oteta käyttöön automaattisesti. Jos lähtöversio on v1.7.4–v1.7.8, suorita ensin ennakkotarkistus ja päivitä Updater.",
   "worker": "Työprosessi",
   "workerAction": "Työprosessi: {action}",
   "workerActivationWait": "Odottaa käynnistystä",

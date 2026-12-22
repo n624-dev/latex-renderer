@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "正在等待运行中的作业结束",
   "webRenderingLatexRendererAdministration": "网页渲染 | LaTeX Renderer 管理",
   "weeklyBuild": "每周构建",
-  "withAutomaticUpdatesServicesRestartAfter": "启用自动更新后，服务会在备份和验证后重启。候选版本（RC）不会自动应用。",
+  "withAutomaticUpdatesServicesRestartAfter": "启用自动更新后，服务会在备份和验证后重启。候选版本（RC）不会自动应用。从 v1.7.4 至 v1.7.8 中的任一版本升级时，请先运行预检并升级 Updater。",
   "worker": "工作进程",
   "workerAction": "工作进程：{action}",
   "workerActivationWait": "等待启动",

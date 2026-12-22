@@ -4,7 +4,7 @@ category: Kendi sunucunuzda barındırma
 title: Akebi ile LAN’da HTTPS kullanma
 description: Yerel IP adresinden türetilen HTTPS URL’siyle sunucuya erişin.
 navOrder: 66
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.6.0"
 ---
 
@@ -35,7 +35,7 @@ LaTeX Renderer sihirbazında paylaşılan sertifika hizmetini yapılandırın. K
 
 ## LAN erişimini yapılandırma {#lan-向けに設定する}
 
-1. Yeni kurulumda [sunucuyu hazırlayın](/tr/docs/self-hosting/#準備するもの) ve `sudo n624-latex server setup --web` ile [sihirbazı](/tr/docs/server-setup/#ブラウザで開く) açın. Yönetilen ayrılmış HTTPS kullanan bir sunucuyu değiştirmek için `sudo n624-latex server setup --ingress --web` kullanın.
+1. Yeni kurulumda [sunucuyu hazırlayın](/tr/docs/self-hosting/#準備するもの) ve `sudo /usr/bin/n624-latex server setup --web` ile [sihirbazı](/tr/docs/server-setup/#ブラウザで開く) açın. Yönetilen ayrılmış HTTPS kullanan bir sunucuyu değiştirmek için `sudo /usr/bin/n624-latex server setup --ingress --web` kullanın.
 2. Erişim yolu olarak **LAN** seçip ağ arabirimini, özel IP’yi, izin verilen istemci alt ağlarını ve HTTPS portunu belirtin.
 3. Sertifika hizmeti ve yöntemini seçin. Paylaşılan hizmette `https://akebi.n624.net` URL’si ve `lan.n624.net` LAN alan adı ayarlanır, değişiklikler uygulanırken sunucu kaydedilir. Davet gerekmez. Genel CA kullanıyorsanız koşullarını inceleyip kabul edin. Kendi davetli hizmetinizde yöneticinin kodunu girin.
 4. Uygulamadan önce oluşturulan HTTPS URL’sini ve izin verilen alt ağları denetleyin. Uygulamada parola veya OIDC ile kimlik doğrulama yürürlükte kalır.

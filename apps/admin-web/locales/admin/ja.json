@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "処理の終了待ち",
   "webRenderingLatexRendererAdministration": "Webレンダリング | LaTeX Renderer 管理",
   "weeklyBuild": "週次版",
-  "withAutomaticUpdatesServicesRestartAfter": "自動適用を選ぶと、バックアップと検証の後にサービスを再起動します。候補版（RC）は自動適用されません。",
+  "withAutomaticUpdatesServicesRestartAfter": "自動適用を選ぶと、バックアップと検証の後にサービスを再起動します。候補版（RC）は自動適用されません。v1.7.4～v1.7.8 から更新する場合は、先に事前確認と Updater の更新を済ませてください。",
   "worker": "ワーカー",
   "workerAction": "ワーカー：{action}",
   "workerActivationWait": "起動待ち",

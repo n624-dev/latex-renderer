@@ -82,6 +82,8 @@ class Probe(pf.Preflight):
             self.stop([timer])
             print("PASS partial stop, rebooting with durable fence", flush=True)
             os.sync()
+            if sys.argv[1:] == ["pause"]:
+                raise SystemExit(0)
             subprocess.run(["/bin/busybox", "reboot", "-f"], check=True)
             sys.exit(1)
         super().drain()
@@ -95,17 +97,28 @@ pf.MUTATION.touch()
 os.chown(pf.MUTATION, 0, 1234)
 pf.MUTATION.chmod(0o440)
 pf.COMPAT.touch()
-subprocess.run(["/bin/busybox", "mount", "--bind", pf.MUTATION, pf.COMPAT], check=True)
+subprocess.run(["/bin/mount", "--bind", pf.MUTATION, pf.COMPAT], check=True)
 state = Path("/var/lib/latex-renderer/update-manager")
-state.mkdir(parents=True)
-os.chown(state, 1235, 1234)
-(state / "state.json").write_text(json.dumps({"version": 1, "policy": {"mode": "automatic", "channel": "stable"},
-                                             "lastError": None, "preserved": 4}))
-os.chown(state / "state.json", 1235, 1234)
-secret = Path("/etc/latex-renderer/secrets/update-manager-token")
-secret.parent.mkdir(parents=True)
-secret.write_text("a" * 32)
 pf.SOURCE = Path("/usr/local/libexec")
+if sys.argv[1:] == ["completed"]:
+    assert json.loads(pf.RECORD.read_bytes())["phase"] == "complete"
+    assert not list(pf.SYSTEM.glob("*/90-update-preflight.conf"))
+    assert json.loads((state / "state.json").read_bytes())["policy"]["mode"] == "notify"
+    ctl("start", pf.MANAGER)
+    probe = Probe(rt)
+    probe.record = json.loads(pf.RECORD.read_bytes())
+    probe.wait_controller()
+    print("PASS controller startup after completed preflight")
+    sys.exit(0)
+state.mkdir(parents=True, exist_ok=True)
+os.chown(state, 1235, 1234)
+if not (state / "state.json").exists():
+    (state / "state.json").write_text(json.dumps({"version": 1, "policy": {"mode": "automatic", "channel": "stable"},
+                                                 "lastError": None, "preserved": 4}))
+    os.chown(state / "state.json", 1235, 1234)
+secret = Path("/etc/latex-renderer/secrets/update-manager-token")
+secret.parent.mkdir(parents=True, exist_ok=True)
+secret.write_text("a" * 32)
 (pf.SOURCE / "preflight.json").write_text('{"version":"test"}')
 rt.check_recovery_release = lambda root: None
 if first:

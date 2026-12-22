@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "Čekání na dokončení běžících úloh",
   "webRenderingLatexRendererAdministration": "Vykreslování na webu | Správa LaTeX Rendereru",
   "weeklyBuild": "Týdenní sestavení",
-  "withAutomaticUpdatesServicesRestartAfter": "Při automatickém použití se služby po záloze a ověření restartují. Kandidáti na vydání (RC) se automaticky nepoužívají.",
+  "withAutomaticUpdatesServicesRestartAfter": "Při automatickém použití se služby po záloze a ověření restartují. Kandidáti na vydání (RC) se automaticky nepoužívají. Při přechodu z verzí v1.7.4 až v1.7.8 nejprve spusťte vstupní kontrolu a aktualizujte Updater.",
   "worker": "Pracovní proces",
   "workerAction": "Pracovní proces: {action}",
   "workerActivationWait": "Čeká na spuštění",

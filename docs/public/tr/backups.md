@@ -4,7 +4,7 @@ category: Kendi sunucunuzda barındırma
 title: Yedek oluşturma, doğrulama ve geri yükleme
 description: Düzenli yedeklerle güncelleme kurtarma noktalarını karşılaştırın, arşivi doğrulayın ve verileri geri yükleyin.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. `.tar.age` dosyasını doğrulama için bir Linux makinesine kopyalayın. GNU `tar`, `age`, `node:sqlite` destekli bir Node.js sürümü (24 veya 26) ve şifre çözme anahtarını hazırlayın. Uzun süreli saklama için arşivi ve anahtarı ayrı yerlerde tutun.
-3. Yedeği oluşturan sürüme karşılık gelen [sunucu dağıtımını indirin, doğrulayın ve çıkarın](/tr/docs/self-hosting/#v1-6-9をダウンロードして検証). İlk `version=` içinde sürümü belirtin, `release_dir` değerini çıkarılan klasöre ayarlayıp dağıtımın betiğini çalıştırın.
+3. Yedeği oluşturan sürüme karşılık gelen [sunucu dağıtımını indirin, doğrulayın ve çıkarın](/tr/docs/self-hosting/#v1-6-9をダウンロードして検証). `asset=` değerini `version=` ile eşleştirin. İlk `version=` içinde sürümü belirtin, `release_dir` değerini çıkarılan klasöre ayarlayıp dağıtımın betiğini çalıştırın.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -45,30 +45,54 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 `restore_test.completed` iletisi doğrulamanın bittiğini gösterir. Test, geçici alana çıkarılan SQLite ve girdi ZIP’lerinin tutarlılığını denetler. Harici bir yedeği de saklandığı yerden geri alarak doğrulayabilirsiniz.
 
+## v1.7.2 · Kopyasını kaydet {#save-172}
+
+İlk olarak v1.7.3 sürümüne güncelledikten sonra devam etmeden önce doğrulanmış v1.7.2 kurtarma noktasını otomatik temizleme kapsamı dışına kopyalayın. Varsayılan olarak iki nokta tutulur. `POINT_ID` yerine `release.version = 1.7.2` için gösterilen kimliği yazın.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Hata sonrasında kurtarma noktasını inceleme {#更新失敗後の復旧点を確認する}
 
 Başarısız bir güncelleme sonrası `RECOVERY_REVIEW_REQUIRED` görünürse yönetici ayrıcalıklarıyla kurtarma noktasının durumunu denetleyin.
 
+**APT**
+
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Önceki sürümlerde duruma bakma
 >
-> `n624-latex server recovery status` yoksa `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status` çalıştırın.
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Ön kontrolden önce)
+>
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Nokta kimliğini (`POINT_ID`), uygulama ve güncelleyici sürümlerini, veritabanı şemasını ve çalışan hizmetleri karşılaştırın. Veriler geri yüklenecekse önce arşivi ve geçerli yapılandırmayı başka bir yerde koruyun.
 2. `acknowledge` komutunu ancak inceleme sonucunda verilerin geri yüklenmesi gerekmediğini ve noktanın korumasının kaldırılabileceğini doğruladıktan sonra çalıştırın.
 
+**APT**
+
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Ön kontrolden önce) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` incelemeyi tamamlar ve koşullar karşılanıyorsa hizmetleri sürdürür. Verileri geri yükleyecekseniz noktayı korumalı bırakıp aşağıdaki işleme geçin.
 
 ## Verileri geri yükleme {#データを復旧する場合}
 
-Yedekten sonraki değişiklikler kaybolur. Veritabanı uyumluysa ve sadece uygulamanın önceki sürümüne dönmek yetiyorsa [Güncellemeler bölümünden geri alma](/tr/docs/updates/#前の版へ戻す) işlemini kullanın. Üretimden önce bir test makinesinde geri yüklemeyi deneyin.
+Yedekten sonraki değişiklikler kaybolur. Bu sürümde yalnızca uygulamayı geri alamazsınız. Üretimden önce bir test makinesinde geri yüklemeyi deneyin.
 
 1. **Hedefi belirleyip mevcut durumu koruyun.** Arşivi ve şemasıyla uyumlu uygulama sürümünü belirleyin. Üretime müdahale etmeden önce mevcut veritabanını, depolamayı ve yapılandırmayı ayrıca saklayın.
 2. **Hizmetleri durdurun.** Güncelleme ve temizlikle çakışmayı önlemek için paylaşılan yönetim kilidi altında veritabanına veya depolamaya yazan tüm hizmet ve zamanlayıcıları durdurun.

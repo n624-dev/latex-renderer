@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "En attente de la fin des tâches en cours",
   "webRenderingLatexRendererAdministration": "Rendu web | Administration de LaTeX Renderer",
   "weeklyBuild": "Version hebdomadaire",
-  "withAutomaticUpdatesServicesRestartAfter": "Avec l’application automatique, les services redémarrent après la sauvegarde et la vérification. Les versions candidates (RC) ne sont jamais appliquées automatiquement.",
+  "withAutomaticUpdatesServicesRestartAfter": "Avec l’application automatique, les services redémarrent après la sauvegarde et la vérification. Les versions candidates (RC) ne sont jamais appliquées automatiquement. Si vous partez d’une version comprise entre v1.7.4 et v1.7.8, effectuez le contrôle préalable et mettez d’abord l’Updater à niveau.",
   "worker": "Worker",
   "workerAction": "Worker : {action}",
   "workerActivationWait": "En attente de démarrage",

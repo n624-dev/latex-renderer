@@ -11,6 +11,13 @@ import {
 
 const receiptCutover = [1, 7, 3].join(".");
 
+// Hosts take the installed transition from any release between these two.
+export function transitionBaselineTag(name = process.env.TRANSITION_BASELINE ?? "earliest") {
+  const tags = { earliest: `v${[1, 7, 4].join(".")}`, latest: `v${[1, 7, 8].join(".")}` };
+  if (!Object.hasOwn(tags, name)) throw new Error("Unknown transition baseline");
+  return tags[name];
+}
+
 export function updateBaselineTag(variant, architecture, predecessorTag) {
   // Numeric pieces keep release promotion from rewriting historical identities.
   const tags = {
@@ -21,12 +28,14 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
     "compact-origin": `v${[1, 5, 8].join(".")}`,
     predecessor: `v${[1, 7, 2].join(".")}`,
     "managed-predecessor": `v${[1, 7, 2].join(".")}`,
+    transition: transitionBaselineTag(),
     "policy-predecessor": `v${[1, 7, 4].join(".")}`,
     "configured-predecessor": predecessorTag,
   };
   if (!Object.hasOwn(tags, variant))
     throw new Error("Unknown CI update baseline");
-  if ((variant === "native-arm64" ? "arm64" : "x64") !== architecture)
+  if (variant === "transition" ? !["x64", "arm64"].includes(architecture) :
+    (variant === "native-arm64" ? "arm64" : "x64") !== architecture)
     throw new Error(
       "Update baseline does not match the native host architecture",
     );
@@ -45,11 +54,14 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
 export function predecessorSeedTag(variant) {
   // The published policy predecessor supports direct initial deployment.
   if (variant === "policy-predecessor") return null;
+  // The later host is an earlier one whose automatic policy applied Latest.
+  if (variant === "transition")
+    return transitionBaselineTag() === transitionBaselineTag("earliest") ? null : transitionBaselineTag("earliest");
   return isPredecessorBaseline(variant) ? `v${[1, 5, 7].join(".")}` : null;
 }
 
 export function isPredecessorBaseline(variant) {
-  return ["predecessor", "managed-predecessor", "policy-predecessor", "configured-predecessor"].includes(variant);
+  return ["transition", "predecessor", "managed-predecessor", "policy-predecessor", "configured-predecessor"].includes(variant);
 }
 
 export function usesInstalledBaselineUpdater(variant) {

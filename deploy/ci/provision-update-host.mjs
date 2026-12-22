@@ -97,6 +97,7 @@ run("/usr/bin/apt-get", [
   "--no-install-recommends",
   "-y",
   "nginx",
+  ...(process.env.container === "docker" ? ["docker-ce", "docker-ce-cli", "docker-buildx-plugin"] : []),
   "docker-ce-rootless-extras",
 ]);
 // Keep this fixed command separate from the argument-array runner so paths

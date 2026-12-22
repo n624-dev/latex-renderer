@@ -4,7 +4,7 @@ category: İşletim ve geliştirme
 title: İşletim ve geliştirme başvuru kılavuzu
 description: İstemcinin çıktıları saklama ve kurtarma davranışını, MCP kimlik doğrulamasını ve geçiş işlemlerini inceleyin.
 navOrder: 90
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -85,44 +85,69 @@ since: "v1.0.0"
 
 ## Eski sürümlerden geçiş ve kurtarma {#旧版からの移行と特殊復旧}
 
+v1.7.4–v1.7.8 sürümlerinden yükseltirken önce ön denetimi çalıştırıp Updater’ı yükseltin. [Yükseltmeden önce](/tr/docs/updates/#update-preflight)
+
 > [!DETAILS] 履歴資料　Eski güncelleyiciyi taşıma ve çıkarma hatalarını giderme
 >
-> ### v1.2.x root güncelleyiciden ayrıcalıkları ayrılmış güncelleyiciye geçiş {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Eski sürümlerden güncelleme için ön koşullar · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
-> v1.2.x dahil bu sürüme kadar Update Manager root hizmeti olarak çalışıyordu. v1.3.0’dan itibaren sürekli denetleyici `latex-renderer-update` olarak çalışır, kısa ömürlü root yardımcısı sabit işlemleri kabul eder. Eski güncelleyiciden web güncellemesi `Application Update Manager must use a separate non-root build tree` ile durabilir. Aynı web işlemini tekrarlamayın.
+> Bu kılavuz v1.0.0–v1.1.6 / v1.3.0 sürümlerinden yerinde yükseltmeyi kapsamaz. Eski sunucuyu ve verilerini koruyup [ayrı bir sunucu kurun](/tr/docs/self-hosting/#初回導入の順序).
 >
-> Bu tek seferlik geçişte [v1.3.6 sunucu dağıtımını](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6) kullanın. Normal kullanıcı olarak [dağıtımı indirme ve doğrulama](/tr/docs/self-hosting/#v1-6-9をダウンロードして検証) adımlarında ilk `version=` satırını `version=1.3.6` olarak değiştirin. Doğrulama ve çıkarma sırasında ayarlanan `bundle_root` değerini korumak için aynı terminalde kalın.
+> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+>
+> `/etc/latex-renderer/update-manager.env` dosyasında `UPDATE_DEPLOY_USER` için dağıtım kimlik bilgilerine sahip, UID değeri `latex-renderer-update` hesabından farklı olan mevcut bir kullanıcı hesabı seçin. Bu hesap root olmamalıdır.
+>
+> v1.3.3–v1.3.4 dağıtımı için dağıtım hesabı `$HOME/.local/share/pnpm/bin/pnpm` dosyasının `11.24.0` sürümünü çalıştırabilmelidir.
+>
+> **v1.2.x / v1.3.1–v1.3.9** · İlk güncellemeden önce bu paketleri kurun. v1.7.3 için `/usr/bin/bsdtar` gereklidir.
 >
 > ```bash
-> VERSION=1.3.6
-> cd "$bundle_root"
-> sudo sh deploy/scripts/bootstrap-update-manager-transition.sh "$VERSION"
+> sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> Betik root olarak aynı değişmez sürümü yeniden indirip özeti, etiket/commit’i, Sigstore paketini, arşiv sınırlarını ve meta verileri doğrular. Yalnızca `gh` dosyasını `/usr/local/bin/gh` veya `/usr/bin/gh` içinde, root’a ait ve grup ya da diğerleri için yazılamaz olduğunda kabul eder. Root `verified`, ayrıcalıksız `bootstrap-build` (pnpm ayrı bir Corepack aracısıyla sabitlenir) ve root `assembly` ağaçlarını ayırır. Önceki yöneticiyi ancak ortak değişiklik kilidini aldıktan sonra durdurur, hata olursa yeniden başlatır. Sonrasında şu komutlarla `User=latex-renderer-update` değerini ve her hizmetin `active` durumunu denetleyin. Ardından normal web veya yönetim CLI güncellemelerini kullanın.
+> **v1.2.x / v1.3.1–v1.6.9** · Yedek oluşturmak ve doğrulamak için yönetim paneli yerine aşağıdaki komutları kullanın.
+>
+> Her adımdan önce depolama içeriğini ve yapılandırmayı ayrı olarak kaydedin. `BACKUP_DIRECTORY` içindeki yeni arşivi güvenilir kurulu sürümle doğrulayın. `restore_test.completed` iletisini bekleyin. v1.2.x yalnızca SQLite veritabanını yedekler.
+>
+> ```bash
+> sudo systemctl start latex-renderer-backup.service
+> sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
+> ARCHIVE=/path/to/backup.tar.age  # backup.completed → file
+> sudo BACKUP_AGE_IDENTITY_FILE=/etc/latex-renderer/secrets/backup-age-identity \
+>   /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/restore-test.mjs "$ARCHIVE"
+> ```
+>
+> **v1.2.x (User=root) → v1.3.3**
+>
+> Bu tek seferlik geçişte [v1.3.3 sunucu dağıtımını](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.3) kullanın. Normal kullanıcı olarak [dağıtımı indirme ve doğrulama](/tr/docs/self-hosting/#v1-6-9をダウンロードして検証) adımlarında ilk `version=` satırını `version=1.3.3` olarak değiştirin. `asset=` değerini `version=` ile eşleştirin (`asset="latex-renderer-server-$version.tar.gz"`). Doğrulama ve çıkarma sırasında ayarlanan `bundle_root` değerini korumak için aynı terminalde kalın.
+>
+> ```bash
+> VERSION=1.3.3
+> sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
+> ```
+>
+> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Güncellemeler → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+>
 > Web ve API sudo ayrıcalığı veya GitHub belirteci almaz.
+>
+> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
-> systemctl show latex-renderer-update-manager.service \
->   --property=User --property=ActiveState --property=SubState
-> systemctl is-active \
->   latex-renderer-image-manager.service \
->   latex-renderer-api.service \
->   latex-renderer-admin-api.service \
->   latex-renderer-admin-web.service \
->   latex-renderer-worker.service
+> systemctl show latex-renderer-update-manager.service -p User -p ActiveState
 > ```
+>
+> [Güncellemeler](/tr/docs/updates/#正式版を適用する) → v1.3.4 (`bootstrap-v1`) → v1.7.3 → v1.7.4 → [APT](/tr/docs/updates/#update-preflight)
 >
 > ### GNU tar çıkarmayı Function not implemented ile durduruyor {#gnu-tarの展開がfunction-not-implementedで停止する場合}
 >
 > Ubuntu’da GNU `tar` aracı `openat2` kullanıyorsa güncelleyicideki `RestrictSUIDSGID=true` kısıtlaması alt dizinli arşivlerin çıkarılmasını `ENOSYS` (Function not implemented) ile durdurabilir. Düzeltilen güncelleyici GNU `tar` ile incelemeyi ve imza doğrulamasını korur. Yalnızca çıkarma `/usr/bin/bsdtar` aracına geçer ve boş, özel bir geçici klasörde sahiplik, ACL ve genişletilmiş öznitelikler aktarılmadan yapılır. `RestrictSUIDSGID` korunur, sistemdeki `tar` yerinde kalır.
 >
-> Eski güncelleyici kendi düzeltmesini çıkarırken de hata verebilir. Etkin işlem bulunmadığını, uygulama ve veritabanının sağlam olduğunu, şifrelenmiş bir yedeğin doğrulandığını kontrol edin. Kurulu `bootstrap-v1` ile **önce yalnızca bağımsız güncelleyiciyi** düzeltmeyi içeren yayımlanmış sürüme yükseltin.
+> Eski güncelleyici kendi düzeltmesini çıkarırken de hata verebilir. Etkin işlem bulunmadığını, uygulama ve veritabanının sağlam olduğunu, şifrelenmiş bir yedeğin doğrulandığını kontrol edin. Kurulu `bootstrap-v1` ile **önce yalnızca bağımsız güncelleyiciyi** düzeltmeyi içeren yayımlanmış sürüme yükseltin. Bu doğrulama ve izin verildiğinde v1.7.4 sürümüne dönüş için `/usr/local/bin/gh` desteklenen bir sürümde, root kullanıcısına ait normal bir yürütülebilir dosya olmalıdır.
 >
 > ```bash
 > sudo apt-get install --no-install-recommends libarchive-tools
-> VERSION=... # Specify the version of a published immutable release containing the fix
+> VERSION=1.7.3
 > sudo /usr/local/bin/node \
 >   /opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs upgrade "$VERSION"
 > ```

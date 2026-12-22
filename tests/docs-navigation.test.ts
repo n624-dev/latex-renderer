@@ -71,7 +71,7 @@ describe("documentation navigation", () => {
   });
 
   it("keeps historical migration links available without indexing their commands", () => {
-    const heading = "v1.2.xのroot Updaterから権限分離Updaterへ移行する場合";
+    const heading = "旧版からの更新準備 · ≤ v1.6.9";
     expect(renderPublicDoc("reference")).toContain(heading);
     const index = publicDocsSearchJson();
     expect(index).not.toContain("bootstrap-update-manager-transition.sh");

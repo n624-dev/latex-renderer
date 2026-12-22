@@ -8,7 +8,21 @@ on:
         required: false
         default: all
         type: choice
-        options: [all, previous-stable, predecessor]
+        options: [all, previous-stable, predecessor, transition]
+      transition_cell:
+        description: Installed transition cell for rehearsal
+        default: all
+        type: choice
+        options:
+          - all
+          - debian-amd64-classic
+          - debian-amd64-compact
+          - debian-arm64-classic
+          - debian-arm64-compact
+          - ubuntu-amd64-classic
+          - ubuntu-amd64-compact
+          - ubuntu-arm64-classic
+          - ubuntu-arm64-compact
       measure_idle:
         description: Compare three runtime modes over real one-hour quiet intervals
         required: false
@@ -234,7 +248,22 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  installed-transition:
+    if: inputs.baseline == 'all' || inputs.baseline == 'transition'
+    needs: [build, verify]
+    permissions:
+      actions: read
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/installed-transition.yml
+    with:
+      cell: ${{ inputs.transition_cell }}
+      commit: ${{ needs.build.outputs.commit }}
+      tag: ${{ needs.build.outputs.version-tag }}
+      artifact-id: ${{ needs.verify.outputs.artifact-id }}
+
   update-e2e:
+    if: inputs.baseline != 'transition'
     needs: [build, verify]
     strategy:
       fail-fast: false

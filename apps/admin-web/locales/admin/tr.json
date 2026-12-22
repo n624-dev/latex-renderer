@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "Çalışan işlerin bitmesi bekleniyor",
   "webRenderingLatexRendererAdministration": "Web üzerinden işleme | LaTeX Renderer yönetimi",
   "weeklyBuild": "Haftalık derleme",
-  "withAutomaticUpdatesServicesRestartAfter": "Otomatik uygulamada hizmetler yedekleme ve doğrulamadan sonra yeniden başlatılır. Sürüm adayları (RC) otomatik uygulanmaz.",
+  "withAutomaticUpdatesServicesRestartAfter": "Otomatik uygulamada hizmetler yedekleme ve doğrulamadan sonra yeniden başlatılır. Sürüm adayları (RC) otomatik uygulanmaz. v1.7.4–v1.7.8 sürümlerinden yükseltirken önce ön denetimi çalıştırıp Updater’ı yükseltin.",
   "worker": "İşleyici",
   "workerAction": "İşleyici: {action}",
   "workerActivationWait": "Başlatılmayı bekliyor",

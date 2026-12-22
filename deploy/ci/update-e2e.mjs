@@ -64,6 +64,7 @@ import {
 } from "./retained-ingress-fixture.mjs";
 import {
   applyWithInstalledController,
+  checkAutomaticPolicy,
   githubRateLimitGate,
   installedController,
   requireAppliedOperation,
@@ -84,6 +85,7 @@ import {
 const apiToken = process.env.CI_RELEASE_GITHUB_TOKEN;
 delete process.env.CI_RELEASE_GITHUB_TOKEN;
 const variant = process.env.CI_UPDATE_BASELINE;
+const transitionHost = variant === "transition";
 const predecessorTag = process.env.CI_UPDATE_PREDECESSOR_TAG;
 const predecessor = isPredecessorBaseline(variant);
 const legacy = variant === "legacy";
@@ -212,7 +214,9 @@ function mcpbSignatureDigest(bytes) {
     .digest("hex");
 }
 let settingsRoot;
-try {
+async function runUpdate() {
+  const stage = transitionHost ? (await import("./test-hosts/transition.mjs")).stage : async () => {};
+  await stage("candidate-verification");
   const artifact = join(root, "candidate.tar.gz");
   const attestationBundle = join(root, "candidate-attestation.jsonl");
   for (const [path, maximum] of [
@@ -245,6 +249,36 @@ try {
     root,
   ]);
   const candidate = join(root, serverDirectory(tag.slice(1)));
+  const target = { version: tag.slice(1), tag, commit, artifact, digest, attestationBundle,
+    sourceRef: validationSourceRef, source: candidate };
+  // Recreate both /run barriers on every boot, including resumed Apply.
+  // Historical releases schedule the bootstrap directly after ten seconds;
+  // creating this drop-in only after owner/render smoke leaves a live job
+  // able to consume the candidate while the next assembly is being prepared.
+  const activationDropIn =
+    "/run/systemd/system/latex-renderer-updater-activate.service.d";
+  await mkdir(activationDropIn, { recursive: true });
+  await writeFile(
+    join(activationDropIn, "90-ci-explicit-activation.conf"),
+    "[Unit]\nConditionPathExists=!/etc/latex-renderer-ci-host.json\n",
+    { mode: 0o644 },
+  );
+  if (predecessor || legacy) {
+    const restartDropIn =
+      "/run/systemd/system/latex-renderer-update-manager-restart-.service.d";
+    await mkdir(restartDropIn, { recursive: true });
+    // Historical controllers also schedule a controller-only restart after apply.
+    await copyFile(
+      join(activationDropIn, "90-ci-explicit-activation.conf"),
+      join(restartDropIn, "90-ci-explicit-activation.conf"),
+    );
+  }
+  run("/usr/bin/systemctl", ["daemon-reload"]);
+  if (transitionHost && process.env.TRANSITION_PHASE !== "pause") {
+    const { resumeTransition } = await import("./test-hosts/transition.mjs");
+    return resumeTransition({ root, run, target, completeDeferredRuntimeRebuild });
+  }
+  await stage("publication");
   // Use the signed candidate's actual publication code on a tiny private
   // tmpfs. This never fills the runner filesystem or changes a live release.
   run("/usr/local/bin/node", [
@@ -380,6 +414,7 @@ try {
   const seedTag = predecessorSeedTag(variant);
   const seedStage = seedTag ? join(root, "seed") : null;
   if (seedStage) await mkdir(seedStage);
+  await stage("baseline-download");
   const { baseline, baselineTag, intermediate, seed } = await acquireUpdateBaseline(
     {
       variant,
@@ -402,6 +437,13 @@ try {
       },
     },
   );
+  if (transitionHost) {
+    const { baseline: pin } = await import("./test-hosts/transition.mjs");
+    const archive = join(oldStage, serverArchive(baseline.version));
+    const hash = createHash("sha256").update(await readFile(archive)).digest("hex");
+    if (baselineTag !== pin.tag || baseline.commit !== pin.commit || "sha256:" + hash !== pin.digest)
+      throw new Error("Unexpected published transition baseline");
+  }
   if (intermediate) {
     const [manifest, policy] = await readUpdateBuildPolicy(intermediate.source);
     if (
@@ -414,30 +456,10 @@ try {
       );
     updateTransitionTag(variant, baselineTag, manifest, policy);
   }
-  // Install the gate before either deployment can schedule its delayed job.
-  // Historical releases schedule the bootstrap directly after ten seconds;
-  // creating this drop-in only after owner/render smoke leaves a live job
-  // able to consume the candidate while the next assembly is being prepared.
-  const activationDropIn =
-    "/run/systemd/system/latex-renderer-updater-activate.service.d";
-  await mkdir(activationDropIn, { recursive: true });
-  await writeFile(
-    join(activationDropIn, "90-ci-explicit-activation.conf"),
-    "[Unit]\nConditionPathExists=!/etc/latex-renderer-ci-host.json\n",
-    { mode: 0o644 },
-  );
-  if (predecessor || legacy) {
-    const restartDropIn =
-      "/run/systemd/system/latex-renderer-update-manager-restart-.service.d";
-    await mkdir(restartDropIn, { recursive: true });
-    // Historical controllers also schedule a controller-only restart after apply.
-    await copyFile(
-      join(activationDropIn, "90-ci-explicit-activation.conf"),
-      join(restartDropIn, "90-ci-explicit-activation.conf"),
-    );
-  }
-  run("/usr/bin/systemctl", ["daemon-reload"]);
   if (predecessor) await seedPredecessorSettings();
+  await stage("classic-deploy");
+  if (transitionHost)
+    await (await import("./test-hosts/transition.mjs")).awaitPublicQuota({ limitMs: 30 * 60_000 });
   await deploy(
     (seed ?? baseline).source,
     seed ? { ...seed, tag: seedTag } : { ...baseline, tag: baselineTag },
@@ -448,6 +470,7 @@ try {
   );
   const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
   if (seed) {
+    await stage("baseline-update");
     // Reach the predecessor the way an installed host does: its controller
     // applies the published release, then the new Updater is activated.
     await applyWithInstalledController({
@@ -462,6 +485,7 @@ try {
       },
       // v1.7.2 verifies its published client assets over the CI HTTPS host.
       historicalHop: true,
+      automatic: transitionHost,
     });
     run("/usr/local/bin/node", [
       "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
@@ -580,6 +604,15 @@ try {
         "Baseline bootstrap was replaced before candidate update",
       );
   }
+  // Releases from v1.7.4 through v1.7.8 create the first Runtime of a direct
+  // deployment without the saved languages. Apply them as an operator would.
+  const images = JSON.parse(await readFile("/var/lib/latex-renderer-image-manager/state.json", "utf8")
+    .catch((error) => { if (error.code === "ENOENT") return "{}"; throw error; }));
+  if (images.current && images.desired.languages.some((name) => !images.current.languages?.includes(name))) {
+    await stage("baseline-languages");
+    run("/usr/local/bin/node", ["/opt/latex-renderer/current/deploy/scripts/reconcile-managed-runtime.mjs"]);
+  }
+  await stage("baseline-smoke");
   // Persist a real owner, DB record and storage data before candidate update.
   const password = "/etc/latex-renderer/ci/password";
   await writeFile(password, randomBytes(32).toString("base64url"), {
@@ -617,34 +650,12 @@ try {
     ? readPredecessorFixture(await expectedSchema(baseline.source))
     : null;
   if (fixture) await verifyPredecessorFixture(fixture, fixture.schema);
-  const predecessorHost = predecessor
-    ? await capturePredecessorHost({
-        root,
-        run,
-        baselineSource: baseline.source,
-        pinnedBaseline: variant === "predecessor" || managedOnly,
-      })
-    : null;
-  // This disposable host drives activation synchronously. Prevent the signed
-  // driver's delayed systemd job from racing our positive/negative fixtures.
-  // Activation and recovery still take the shared host lock.
-  // Model a genuinely upgraded host, not just a fresh host provisioned using
-  // candidate install-host.sh. Old OS policy can survive multiple releases and
-  // undo the controller ownership when tmpfiles runs again after deployment.
-  const tmpfilesPath = "/etc/tmpfiles.d/latex-renderer-image-manager.conf";
-  const legacyTmpfiles = (await readFile(tmpfilesPath, "utf8"))
-    .split("\n")
-    .filter((line) => !line.includes("/update-manager"))
-    .join("\n");
-  await writeFile(
-    tmpfilesPath,
-    `${legacyTmpfiles}\nd /var/lib/latex-renderer/update-manager 0750 root latex-renderer -\nd /var/lib/latex-renderer/update-manager/staging 0750 root latex-renderer -\nd /var/lib/latex-renderer/update-manager/operations 0750 root latex-renderer -\ne /var/lib/latex-renderer/update-manager/staging - - - 1d\ne /var/lib/latex-renderer/update-manager/operations - - - 30d\n`,
-  );
   const compactOrigin = variant === "compact-origin";
   let compactControllerPid;
   let compactControllerReady;
   let originalIdleLines = [];
-  if (compactOrigin) {
+  if (compactOrigin || (transitionHost && process.env.TRANSITION_MODE === "compact")) {
+    await stage("compact-reconcile");
     const path = "/etc/latex-renderer/renderer.env";
     const settings = {
       HTTP_IDLE_ENABLED: "true",
@@ -670,6 +681,11 @@ try {
           .join("\n") +
         "\n",
     );
+    // In v1.7.4, a scheduled image refresh can start the Image Manager again
+    // while its listener is being set up. Later releases use the listener.
+    const refresh = "latex-renderer-image-refresh";
+    if (transitionHost)
+      run("/usr/bin/systemctl", ["stop", refresh + ".timer", refresh + ".service"]);
     await retryCiMutation(() =>
       run(
         "/usr/local/bin/node",
@@ -680,35 +696,11 @@ try {
         { stdio: "pipe" },
       ),
     );
-    // The real installed controller must own an inherited listener before the
+    if (transitionHost) run("/usr/bin/systemctl", ["start", refresh + ".timer"]);
+    // The real installed an inherited listener before the
     // upgrade. Its live service is deliberately not stopped by the CI driver.
-    const token = (
-      await readFile("/etc/latex-renderer/secrets/update-manager-token", "utf8")
-    ).trim();
-    const { request } = await import("node:http");
-    compactControllerReady = () =>
-      new Promise((resolve, reject) => {
-        const req = request(
-          {
-            socketPath: "/run/latex-renderer/update-manager.sock",
-            path: "/v1/state",
-            headers: { Authorization: `Bearer ${token}` },
-          },
-          (response) => {
-            response.resume();
-            response.once("end", () =>
-              response.statusCode === 200
-                ? resolve()
-                : reject(new Error("Compact baseline controller is not ready")),
-            );
-          },
-        );
-        req.once("error", reject);
-        req.setTimeout(30000, () =>
-          req.destroy(new Error("Compact baseline controller timed out")),
-        );
-        req.end();
-      });
+    const call = await installedController();
+    compactControllerReady = () => waitForInstalledController(call);
     await compactControllerReady();
     for (const unit of [
       "latex-renderer-update-manager.service",
@@ -725,6 +717,36 @@ try {
         );
     compactControllerPid = readCompactControllerPid();
   }
+  if (transitionHost) {
+    const { pauseTransition } = await import("./test-hosts/transition.mjs");
+    return pauseTransition({ run, target, slots, fixture, data,
+      baseline: { ...baseline, tag: baselineTag,
+        artifact: join(oldStage, serverArchive(baseline.version)),
+        attestationBundle: join(oldStage, "attestation.jsonl") } });
+  }
+  const predecessorHost = predecessor
+    ? await capturePredecessorHost({
+        root,
+        run,
+        baselineSource: baseline.source,
+        pinnedBaseline: variant === "predecessor" || managedOnly,
+      })
+    : null;
+  // This disposable host drives activation synchronously. Prevent the signed
+  // driver's delayed systemd job from racing our positive/negative fixtures.
+  // Activation and recovery still take the shared host lock.
+  // Model a genuinely upgraded host, not just a fresh host provisioned using
+  // candidate install-host.sh. Old OS policy can survive multiple releases and
+  // undo the controller ownership when tmpfiles runs again after deployment.
+  const tmpfilesPath = "/etc/tmpfiles.d/latex-renderer-image-manager.conf";
+  const legacyTmpfiles = (await readFile(tmpfilesPath, "utf8"))
+    .split("\n")
+    .filter((line) => !line.includes("/update-manager"))
+    .join("\n");
+  await writeFile(
+    tmpfilesPath,
+    `${legacyTmpfiles}\nd /var/lib/latex-renderer/update-manager 0750 root latex-renderer -\nd /var/lib/latex-renderer/update-manager/staging 0750 root latex-renderer -\nd /var/lib/latex-renderer/update-manager/operations 0750 root latex-renderer -\ne /var/lib/latex-renderer/update-manager/staging - - - 1d\ne /var/lib/latex-renderer/update-manager/operations - - - 30d\n`,
+  );
   function readCompactControllerPid() {
     const pid = run(
       "/usr/bin/systemctl",
@@ -952,6 +974,9 @@ try {
   // The receipt transition ends on v1.7.3. Reach the published policy
   // layout with its installed controller before running guarded preflight.
   if (policyHop) {
+    const stable = target.version.split("-rc.")[0];
+    await checkAutomaticPolicy(run, { ...target, version: stable, tag: "v" + stable }, "unavailable");
+    await (await installedController())("/v1/policy", { channel: "stable", mode: "notify" });
     const stage = dirname(policyHop.source);
     const before = await apply({ ...policyHop, tag: policyTag }, policyHop.source, {
       artifact: join(stage, serverArchive(policyHop.version)),
@@ -1278,7 +1303,7 @@ try {
         }
       };
       const now = await readFile(environmentPath, "utf8");
-      let again = null;
+      let again;
       try {
         again = serverSetupChangeReview(now, model).envelope;
       } catch (reviewError) {
@@ -1878,6 +1903,10 @@ try {
       compactApplicationIdle: true,
     }),
   );
+}
+
+try {
+  await runUpdate();
 } finally {
   if (settingsRoot) await rm(settingsRoot, { recursive: true, force: true });
   await rm(root, { recursive: true, force: true });

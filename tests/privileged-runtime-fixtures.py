@@ -5479,7 +5479,8 @@ class PreflightRestore(PreflightFixture):
         selected = runtime.select_corepack(str(package), "0.34.6")
         host = self.host_class()
         host.package["verifier"] = {os.uname().machine: pf.digest(b"verified")}
-        with patch.object(runtime, "build_tools", return_value=(str(node), selected, {}, None)), \
+        # A separately registered Node.js also has an expected digest.
+        with patch.object(runtime, "build_tools", return_value=(str(node), selected, {}, pf.digest(b"node"))), \
                 patch.object(runtime, "check_setup_node"):
             target = Path(pf.Preflight.tools(host))
             self.assertEqual((target / "node").read_bytes(), b"node")

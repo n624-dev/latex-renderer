@@ -4,7 +4,7 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 首次搭建时，请先[准备服务器](/zh-CN/docs/self-hosting/#準備するもの)，再用**浏览器**打开向导。已有服务器也可通过同一向导更改登录方式和运行限制。
 
-- 在服务器上运行 `sudo n624-latex server setup --plan`，检查所需软件包和可用磁盘空间。补齐缺少的项目后再运行一次。
+- 在服务器上运行 `sudo /usr/bin/n624-latex server setup --plan`，检查所需软件包和可用磁盘空间。补齐缺少的项目后再运行一次。
 - 要修改现有的专用 HTTPS 或 LAN HTTPS（Akebi），请在启动命令中添加 `--ingress`。
 - 如果精简系统上的 Docker 提示缺少内核模块，请按提示准备后重试。例如，若需要 `nf_tables`，管理员可运行 `sudo modprobe nf_tables`。
 
@@ -21,7 +21,7 @@ since: "v1.4.0"
 通过 SSH 以非 root 部署账号登录服务器并运行以下命令。**在设置完成前保持终端打开。**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. 首次搭建时，核对显示的准备工作，确认后输入 `PREPARE`。等待系统获取已签名的发行包、准备服务，并构建和验证首个 TeX 运行环境。
@@ -53,7 +53,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 ## 在终端中打开 {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 打开类别并选择要更改的设置。按 Enter 保留当前值。返回菜单查看更改。要使用自动 LAN HTTPS，请在网络与 HTTPS 类别中选择。

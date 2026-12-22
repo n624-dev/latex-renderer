@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
 function runContainerRestart(startResult: "timeout" | "success", exitCode = 130) {
@@ -104,3 +105,84 @@ it.skipIf(process.platform !== "linux")(
     );
   },
 );
+
+it("requires verification of the single archive created after recovery", async () => {
+  const { verifyNewBackup } = await import("../deploy/ci/test-hosts/transition.mjs");
+  const prior = { name: "before.tar.age" };
+  const backup = { name: "after.tar.age" };
+  const receipt = { archive: backup.name, verifiedAt: new Date(1000).toISOString() };
+  expect(() => verifyNewBackup([prior], [prior, backup], 1000, receipt)).not.toThrow();
+  expect(() => verifyNewBackup([prior], [prior], 1000, { ...receipt, archive: prior.name })).toThrow();
+  expect(() => verifyNewBackup([prior], [prior, backup], 1000, { ...receipt, archive: prior.name })).toThrow();
+  expect(() => verifyNewBackup([prior], [backup], 1001, receipt)).toThrow();
+});
+
+it("accepts a verified advisory checkpoint or a newly recorded absence", async () => {
+  const { verifyAdvisoryRefresh } = await import("../deploy/ci/test-hosts/transition.mjs");
+  const at = (time: number) => new Date(time).toISOString();
+  const digest = "sha256:" + "1".repeat(64);
+  const securityCatalog = { commit: "0".repeat(40), digest };
+  const published = { securityCatalog, securityCheck: { checkedAt: at(1500), checkpointDigest: digest } };
+  // An unpublished catalog leaves the previous check time unchanged.
+  const absent = { advisoryPublicationAbsentAt: 1500, securityCheck: { checkedAt: at(500) } };
+  for (const state of [published, absent])
+    expect(() => verifyAdvisoryRefresh(state, 1000, 2000)).not.toThrow();
+  for (const state of [
+    { ...absent, advisoryPublicationAbsentAt: 999 },
+    { securityCheck: { checkedAt: at(1500) } },
+    { securityCatalog: { commit: "0".repeat(40) }, securityCheck: { checkedAt: at(1500) } },
+    { securityCatalog, securityCheck: { checkpointDigest: digest } },
+    { securityCatalog, securityCheck: { checkedAt: at(999), checkpointDigest: digest } },
+  ]) expect(() => verifyAdvisoryRefresh(state, 1000, 2000)).toThrow();
+});
+
+it("waits a bounded time for the shared public request allowance", async () => {
+  const { awaitPublicQuota } = await import("../deploy/ci/test-hosts/transition.mjs");
+  let time = 0;
+  const wait = (ms: number) => { time += ms; return Promise.resolve(); };
+  const quota = (remaining: number) => Promise.resolve(Response.json({ resources: { core: { remaining, reset: 90 } } }));
+  const options = { wait, now: () => time, limitMs: 600_000 };
+  await awaitPublicQuota({ ...options, request: () => quota(time > 90_000 ? 60 : 0) });
+  expect(time).toBe(95_000);
+  await expect(awaitPublicQuota({ ...options, request: () => Promise.reject(new Error("offline")) }))
+    .rejects.toThrow("Rerun this cell later");
+  expect(time).toBe(695_000);
+});
+
+it("compares installed definitions and live renderer instances across package installation", async () => {
+  const { rendererUnits } = await import("../deploy/ci/test-hosts/transition.mjs");
+  const inventory = (id: string) => rendererUnits((_cmd: string, verb: string, ...args: string[]) => {
+    if (verb === "list-unit-files")
+      return ["update-manager.service", "image-manager.service", "backup.timer", "update-refresh.timer",
+        "status@.service"].map((unit) => "latex-renderer-" + unit + " enabled").join("\n");
+    if (verb === "list-units") return "latex-renderer-status@1.service loaded active running";
+    expect(args).toEqual(expect.arrayContaining(["latex-renderer-status@1.service",
+      "latex-renderer-backup.timer", "latex-renderer-image-manager.service"]));
+    expect(args).not.toContain("latex-renderer-status@.service");
+    expect(args.join(" ")).toContain("InvocationID");
+    return "Id=latex-renderer-image-manager.service\nActiveState=active\nInvocationID=" + id;
+  });
+  expect(inventory("a")).not.toEqual(inventory("b"));
+});
+
+it("installs the baseline before compact reconciliation and reloads both barriers before resuming", () => {
+  const driver = readFileSync("deploy/ci/update-e2e.mjs", "utf8");
+  const order = [
+    "latex-renderer-updater-activate.service.d",
+    "latex-renderer-update-manager-restart-.service.d",
+    'run("/usr/bin/systemctl", ["daemon-reload"])',
+    "return resumeTransition(",
+    "await deploy(",
+    'transitionHost && process.env.TRANSITION_MODE === "compact"',
+    'RENDERER_RUNTIME_MODE: "compact"',
+    "/opt/latex-renderer/current/deploy/scripts/http-services.mjs",
+    "await compactControllerReady()",
+    "return pauseTransition(",
+  ];
+  let previous = -1;
+  for (const step of order) {
+    const index = driver.indexOf(step);
+    expect(index, step).toBeGreaterThan(previous);
+    previous = index;
+  }
+});

@@ -4,7 +4,7 @@ category: Kurulum
 title: CLI kurulumu
 description: CLI’yi Windows, macOS veya Linux’a kurun ve terminalden ilk PDF’nizi oluşturun.
 navOrder: 15
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -31,6 +31,8 @@ sudo apt install n624-latex
 ```
 
 3. [İlk PDF’nizi oluşturun](#最初の-pdf-を作る) bölümüne geçin. Sunucu kurmak istiyorsanız [kendi sunucunuzda barındırma yönergelerini](/tr/docs/self-hosting/) izleyin.
+
+Yalnızca paketi kurmak sunucuda değişiklik yapmaz.
 
 ## Homebrew ile kurma {#homebrew-でインストール}
 
@@ -108,7 +110,7 @@ sudo apt update
 sudo apt install --only-upgrade n624-latex
 ```
 
-Kayıtlı bağlantı ve API anahtarı korunur. Barındırdığınız sunucuyu güncellemek için [yönetimdeki güncellemeler ekranını](/tr/docs/updates/) kullanın.
+Kayıtlı bağlantı ve API anahtarı korunur. [Yükseltmeden önce](/tr/docs/updates/#update-preflight)
 
 ### Homebrew paketini güncelleme {#homebrew-版の更新}
 

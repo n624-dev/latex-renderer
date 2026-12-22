@@ -766,7 +766,7 @@ export const english = {
     "Web rendering | LaTeX Renderer administration",
   weeklyBuild: "Weekly build",
   withAutomaticUpdatesServicesRestartAfter:
-    "With automatic updates, services restart after backup and verification. Release candidates (RCs) are never applied automatically.",
+    "With automatic updates, services restart after backup and verification. Release candidates (RCs) are never applied automatically. When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater first.",
   worker: "Worker",
   workerAction: "Worker: {action}",
   workerActivationWait: "Waiting for startup",

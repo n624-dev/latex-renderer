@@ -290,7 +290,7 @@ it("requires the release E2E before upload and grants it no publishing authority
   );
   const upload = workflow.split("\n  upload-draft:")[1];
   expect(upload).toMatch(
-    /^\s*needs: \[build, verify, update-e2e, client-migration, winget, homebrew\]/m,
+    /^\s*needs: \[build, verify, update-e2e, client-migration, winget, homebrew, installed-transition\]/m,
   );
   const e2e = workflow.split("\n  update-e2e:")[1]?.split(/\n {2}[\w-]+:/)[0];
   expect(e2e).toContain("contents: read");

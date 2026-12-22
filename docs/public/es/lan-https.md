@@ -4,7 +4,7 @@ category: Alojamiento propio
 title: Usar HTTPS en la LAN con Akebi
 description: Accede al servidor con una URL HTTPS derivada de su dirección IP local.
 navOrder: 66
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.6.0"
 ---
 
@@ -35,7 +35,7 @@ El cliente debe poder alcanzar la LAN del servidor. Si el nombre no se resuelve,
 
 ## Configurar el acceso desde la LAN {#lan-向けに設定する}
 
-1. Para una instalación nueva, [prepara el servidor](/es/docs/self-hosting/#準備するもの) y usa `sudo n624-latex server setup --web` para abrir el [asistente](/es/docs/server-setup/#ブラウザで開く). Para cambiar un servidor con HTTPS dedicado administrado, usa `sudo n624-latex server setup --ingress --web`.
+1. Para una instalación nueva, [prepara el servidor](/es/docs/self-hosting/#準備するもの) y usa `sudo /usr/bin/n624-latex server setup --web` para abrir el [asistente](/es/docs/server-setup/#ブラウザで開く). Para cambiar un servidor con HTTPS dedicado administrado, usa `sudo /usr/bin/n624-latex server setup --ingress --web`.
 2. Selecciona **LAN** como vía de acceso e indica la interfaz de red, la IP privada, las subredes de clientes permitidas y el puerto HTTPS.
 3. Elige el servicio y método de certificados. Con el servicio compartido se configuran la URL `https://akebi.n624.net` y el dominio LAN `lan.n624.net` y se registra el servidor al aplicar los cambios. No hace falta invitación. Para una CA pública, revisa y acepta sus condiciones. Si usas un servicio propio con invitaciones, introduce el código del administrador.
 4. Revisa la URL HTTPS generada y las subredes admitidas antes de aplicar. La autenticación de la aplicación mediante contraseña u OIDC sigue en vigor.

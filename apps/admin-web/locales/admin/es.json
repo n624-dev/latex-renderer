@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "Esperando a que finalicen los trabajos activos",
   "webRenderingLatexRendererAdministration": "Renderizado web | Administración de LaTeX Renderer",
   "weeklyBuild": "Versión semanal",
-  "withAutomaticUpdatesServicesRestartAfter": "Con la aplicación automática, los servicios se reinician tras la copia de seguridad y la verificación. Las versiones candidatas (RC) no se aplican automáticamente.",
+  "withAutomaticUpdatesServicesRestartAfter": "Con la aplicación automática, los servicios se reinician tras la copia de seguridad y la verificación. Las versiones candidatas (RC) no se aplican automáticamente. Si partes de una versión entre v1.7.4 y v1.7.8, haz la comprobación previa y actualiza primero el Updater.",
   "worker": "Trabajador",
   "workerAction": "Trabajador: {action}",
   "workerActivationWait": "En espera de inicio",

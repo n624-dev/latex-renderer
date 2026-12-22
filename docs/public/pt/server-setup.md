@@ -4,7 +4,7 @@ category: Hospedagem própria
 title: Assistente de configuração do servidor
 description: Configure autenticação, HTTPS e limites de execução em um servidor preparado usando um navegador ou terminal.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 Para uma nova instalação, [prepare o servidor](/pt/docs/self-hosting/#準備するもの) e abra o assistente em um **navegador**. Em instalações existentes, o mesmo assistente permite alterar o login e os limites de execução.
 
-- Execute `sudo n624-latex server setup --plan` no servidor para verificar os pacotes necessários e o espaço livre. Resolva as pendências indicadas e repita a verificação.
+- Execute `sudo /usr/bin/n624-latex server setup --plan` no servidor para verificar os pacotes necessários e o espaço livre. Resolva as pendências indicadas e repita a verificação.
 - Para alterar uma instalação existente com HTTPS dedicado ou HTTPS na LAN (Akebi), acrescente `--ingress` ao comando de inicialização.
 - Se o Docker informar que faltam módulos do kernel em um host mínimo, siga as instruções e tente novamente. Por exemplo, se exigir `nf_tables`, um administrador deve executar `sudo modprobe nf_tables`.
 
@@ -21,7 +21,7 @@ Para uma nova instalação, [prepare o servidor](/pt/docs/self-hosting/#準備�
 Conecte-se por SSH com a conta de implantação sem privilégios de root e execute o comando abaixo. **Mantenha o terminal aberto até o fim da configuração.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. Na instalação inicial, confira as tarefas de preparação e digite `PREPARE` para continuar. Aguarde o download da versão assinada, a preparação dos serviços e a criação e verificação do primeiro ambiente TeX.
@@ -53,7 +53,7 @@ Se habilitar senhas e OIDC em uma instalação nova, cadastre primeiro o proprie
 ## Abrir no terminal {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Abra uma categoria e selecione as configurações que deseja alterar. Pressione Enter para manter um valor. Volte ao menu para revisar as alterações. Configure o HTTPS automático na LAN na categoria de rede e HTTPS.

@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "Venter på at aktive jobber skal fullføres",
   "webRenderingLatexRendererAdministration": "Nettbasert gjengivelse | Administrasjon av LaTeX Renderer",
   "weeklyBuild": "Ukentlig bygg",
-  "withAutomaticUpdatesServicesRestartAfter": "Ved automatisk oppdatering starter tjenestene på nytt etter sikkerhetskopiering og verifisering. Utgivelseskandidater (RC) tas ikke i bruk automatisk.",
+  "withAutomaticUpdatesServicesRestartAfter": "Ved automatisk oppdatering starter tjenestene på nytt etter sikkerhetskopiering og verifisering. Utgivelseskandidater (RC) tas ikke i bruk automatisk. Ved oppgradering fra v1.7.4 til og med v1.7.8 må du først kjøre forhåndskontrollen og oppgradere Updater.",
   "worker": "Arbeidsprosess",
   "workerAction": "Arbeidsprosess: {action}",
   "workerActivationWait": "Venter på oppstart",

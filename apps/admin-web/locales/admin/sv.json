@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "Väntar på att aktiva jobb ska slutföras",
   "webRenderingLatexRendererAdministration": "Webbrendering | Administration av LaTeX Renderer",
   "weeklyBuild": "Veckobygge",
-  "withAutomaticUpdatesServicesRestartAfter": "Vid automatisk tillämpning startas tjänsterna om efter säkerhetskopiering och verifiering. Utgåvekandidater (RC) tillämpas aldrig automatiskt.",
+  "withAutomaticUpdatesServicesRestartAfter": "Vid automatisk tillämpning startas tjänsterna om efter säkerhetskopiering och verifiering. Utgåvekandidater (RC) tillämpas aldrig automatiskt. Vid uppgradering från v1.7.4 till och med v1.7.8 ska du först köra förkontrollen och uppgradera Updater.",
   "worker": "Arbetsprocess",
   "workerAction": "Arbetsprocess: {action}",
   "workerActivationWait": "Väntar på start",

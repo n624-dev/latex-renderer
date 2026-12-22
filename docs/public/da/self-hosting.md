@@ -4,7 +4,7 @@ category: Egen server
 title: Drift af LaTeX Renderer på din egen server
 description: Vælg en understøttet konfiguration, klargør værten, og installér tjenesten med opdateringer og sikkerhedskopiering.
 navOrder: 63
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.2.0"
 ---
 
@@ -16,7 +16,7 @@ Du kan oprette en server ved at installere [APT-pakken](/da/docs/client/#debian-
 
 1. **Klargør serveren.** Kontroller [understøttede systemer og adgangsveje](#対応する構成), og [installér Docker Engine og Nginx](#準備するもの).
 2. **Installér APT-pakken.** Følg [vejledningen til Debian og Ubuntu](/da/docs/client/#debian-ubuntu-の-apt-パッケージ) for at installere `n624-latex`.
-3. **Konfigurer serveren.** Kør `sudo n624-latex server setup --plan` fra en udrulningskonto uden root-rettigheder. Opfyld eventuelle manglende forudsætninger, og fortsæt med [opsætningen i browseren](/da/docs/server-setup/#ブラウザで開く).
+3. **Konfigurer serveren.** Kør `sudo /usr/bin/n624-latex server setup --plan` fra en udrulningskonto uden root-rettigheder. Opfyld eventuelle manglende forudsætninger, og fortsæt med [opsætningen i browseren](/da/docs/server-setup/#ブラウザで開く).
 4. **Opret din første PDF.** Åbn den konfigurerede HTTPS-URL, [log ind, og konvertér et testdokument](#導入完了の確認). Guiden klargør det første TeX-miljø.
 
 For en eksisterende server, se [Opdater fra administrationen](/da/docs/updates/). Ved installation fra et tar-arkiv skal du følge [den manuelle vejledning](#v1-6-9をダウンロードして検証).
@@ -40,6 +40,10 @@ APT understøtter nyinstallation på én vært med `systemd`, som kører Debian 
 - **Adgangskoder og OIDC.** Aktivér begge via indbygget godkendelse med `AUTH_BACKEND=native`, `AUTH_PASSWORD_ENABLED=true` og `AUTH_OIDC_ENABLED=true`. Brug `AUTH_MODE` til ældre konfigurationer med en enkelt metode.
 
 ## Klargør serveren {#準備するもの}
+
+Installer administrationsværktøjer fra pålidelige pakker i mapper, hvor kun root kan skrive. Registrer [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) på forhånd, hvis de er installeret separat. Kontrollér registreringen før forhåndskontrollen med værktøjet fra den signerede pakke. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+
+Sørg for 4 GiB ledig plads til Updater. Hvis du uploader sikkerhedskopier, skal `BACKUP_UPLOAD_EXECUTABLE` pege på et pålideligt program uden for `/usr/local/bin`.
 
 - **Arbejdskonto.** Opret forbindelse med en konto uden root-rettigheder, og kør opsætningskommandoer med `sudo`.
 - **Disk.** Den første kontrol kræver **mindst 5 GiB ledig plads** på hvert filsystem, der indeholder `/opt` eller `/var/lib`. Afsæt ekstra plads til TeX-images, versioner, resultater og krypterede kopier.
@@ -79,6 +83,8 @@ Når du kan logge ind som ejer i `/admin/`, skal du registrere brugerne.
 ## Opdateringer og tilbagerulning {#更新とロールバック}
 
 ### Opdater applikationen {#アプリケーションを更新する}
+
+[Før opgradering](/da/docs/updates/#update-preflight)
 
 - Som ejer skal du åbne **Administration → Opdateringer**. Se [Opdater serveren eller gå tilbage til en tidligere version](/da/docs/updates/).
 - For at ændre TeX Live-versionen eller sprogene, åbn **Administration → TeX-miljø**. Se [Konfigurer TeX-miljøet](#tex環境の初期設定).
@@ -176,13 +182,15 @@ Værtsspecifik konfiguration og hemmeligheder gemmes uden for applikationen og G
 
 ## Manuel installation fra tar-arkiv og tidligere versioner {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Med APT og `sudo n624-latex server setup` udfører eller beskriver guiden udpakning, klargøring af vært og registrering af ejer. Åbn følgende afsnit, hvis du udruller `v1.7.8` manuelt eller skal gennemgå adgangsgrænserne eller skifte godkendelse.
+Med APT og `sudo /usr/bin/n624-latex server setup` udfører eller beskriver guiden udpakning, klargøring af vært og registrering af ejer. Åbn følgende afsnit, hvis du udruller `v1.7.8` manuelt eller skal gennemgå adgangsgrænserne eller skifte godkendelse.
 
 > [!DETAILS] Hent, verificer og udrul v1.7.8, og registrer ejeren
 >
 > Brug den stabile udgivelse [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8), arkivet `latex-renderer-server-1.7.8.tar.gz`, til en ny manuel installation. Tag og filer er uforanderlige efter udgivelsen. Direkte udrulning fra udviklingsgrenen `main` og lokal `docker build` til TeX er ikke understøttede driftsmetoder.
 >
 > ### Hent og verificer v1.7.8 {#v1-6-9をダウンロードして検証}
+>
+> Tilpas `asset=` til `version=`. Brug `latex-renderer-server-$version-managed.tar.gz` efter 1.7.8 og `latex-renderer-server-$version.tar.gz` til og med 1.7.8.
 >
 > Klargør `curl`, `jq`, `tar`, `sha256sum` og et GitHub CLI med understøttelse af `gh attestation verify`. Node.js og Corepack installeres senere under klargøring af værten.
 >

@@ -12,6 +12,7 @@ import {
   mkdtemp,
   readFile,
   realpath,
+  readdir,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -155,9 +156,23 @@ guard.cli(sys.argv[1:])
 
 async function guardedFixture(root, preload, release, run, bootstrap) {
   if (bootstrap) {
+    const guard = join(scripts, "privileged-runtime.py");
     const entry = join(root, "bootstrap.py");
-    await writeFile(entry, fixtureGuardSource(join(scripts, "privileged-runtime.py"), preload));
-    run("/usr/bin/python3", ["-I", "-B", "-S", entry, "updater-bootstrap", "upgrade", release.version]);
+    if (bootstrap === "package") {
+      // Scope the same preload to this invocation of the public launcher.
+      // Its clean environment and installed dispatch remain in effect.
+      const source = await readFile(guard, "utf8");
+      const boundary = 'if __name__ == "__main__":';
+      assert.equal(source.split(boundary).length, 2);
+      await writeFile(entry, source.replace(boundary,
+        `SNAPSHOT_LOADER = "import '${pathToFileURL(preload).href}';" + SNAPSHOT_LOADER\n${boundary}`), { mode: 0o755 });
+      run("/usr/bin/unshare", ["--mount", "--propagation", "private", "/bin/sh", "-ec",
+        'mount --bind "$1" "$2"; exec /usr/bin/n624-latex server updater-bootstrap upgrade "$3"',
+        "bootstrap", entry, guard, release.version]);
+    } else {
+      await writeFile(entry, fixtureGuardSource(guard, preload));
+      run("/usr/bin/python3", ["-I", "-B", "-S", entry, "updater-bootstrap", "upgrade", release.version]);
+    }
   }
   const entry = join(root, "installed.py");
   await writeFile(entry, fixtureGuardSource(installedGuard, preload));
@@ -185,6 +200,10 @@ async function withReleaseFixture(release, run, historicalHop, legacyVerifier, b
       ...release,
       artifact: join(root, "artifact.tar.gz"),
     });
+    if (release.latest) {
+      const api = `https://api.github.com/repos/${repository}`;
+      fixture.responses[api + "/releases/latest"] = fixture.responses[api + "/releases/tags/" + release.tag];
+    }
     const preload = join(root, "transport.mjs");
     await copyFile(
       new URL("./update-fixture-transport.mjs", import.meta.url),
@@ -223,6 +242,27 @@ async function withReleaseFixture(release, run, historicalHop, legacyVerifier, b
     }
     await rm(root, { recursive: true, force: true });
   }
+}
+
+// Only the historical controller sees the simulated Latest designation.
+// Neither a refresh nor a policy write should create an operation.
+export async function checkAutomaticPolicy(run, release, expected) {
+  await withReleaseFixture({ ...release, latest: true }, run, true, true, false, async () => {
+    const call = await installedController();
+    const before = await waitForInstalledController(call);
+    const journal = (await readdir(operations)).sort();
+    await call("/v1/policy", { channel: "stable", mode: "automatic" });
+    const result = await call("/v1/refresh", {});
+    assert.equal(result.status, expected);
+    if (expected === "unavailable")
+      assert.equal(result.reason, `Release ${release.tag} has no latex-renderer-server-${release.version}.tar.gz asset`);
+    const after = await call("/v1/state");
+    assert.equal(after.policy.mode, "automatic");
+    assert.equal(after.installed.releaseId, before.installed.releaseId);
+    assert.equal(after.lastOperationId, before.lastOperationId);
+    assert.equal(after.activeOperationId, null);
+    assert.deepEqual((await readdir(operations)).sort(), journal);
+  });
 }
 
 export async function installedController({
@@ -422,16 +462,27 @@ export function githubRateLimitGate({
   };
 }
 
+// A scheduled check applies the Latest release itself in automatic mode.
+async function startAutomaticApply(call, release) {
+  await call("/v1/policy", { channel: "stable", mode: "automatic" });
+  const { status, release: found, operation } = await call("/v1/refresh", {});
+  assert.equal(status, "started");
+  assert.equal(found.version, release.version);
+  return operation;
+}
+
 /**
  * Repeats only the apply request while the host mutation lock is briefly
  * held, for example by v1.3.3 finishing a failed operation or by a
  * maintenance timer. A refused request starts no operation.
  */
-async function startApply({ call, release, budgetMs, sleep, log }) {
+async function startApply({ call, release, automatic, budgetMs, sleep, log }) {
   let waitedMs = 0;
   for (let attempt = 1; ; attempt++) {
     try {
-      const { id } = await call("/v1/apply", { version: release.version }, 202);
+      const { id } = automatic
+        ? await startAutomaticApply(call, release)
+        : await call("/v1/apply", { version: release.version }, 202);
       assert(
         /^updop_[A-Za-z0-9_-]+$/.test(id),
         "Controller returned an invalid apply operation ID",
@@ -482,7 +533,7 @@ async function requireIdleAfter(call, failedId, wait) {
  * @param {{ call: (path: string, payload?: unknown, status?: number) => Promise<any>,
  *   release: { version: string, tag: string }, operationsRoot?: string,
  *   wait?: () => Promise<unknown>, timeoutMs?: number,
- *   receiptTransitionFrom?: string,
+ *   receiptTransitionFrom?: string, automatic?: boolean,
  *   rateLimit?: ReturnType<typeof githubRateLimitGate> | null,
  *   lockBusyRetryMs?: number, sleep?: (ms: number) => Promise<unknown>,
  *   log?: (entry: Record<string, unknown>) => void }} options
@@ -494,13 +545,14 @@ export async function requireAppliedOperation({
   wait = () => setTimeout(1000),
   timeoutMs = 75 * 60_000,
   receiptTransitionFrom = "",
+  automatic = false,
   rateLimit = null,
   lockBusyRetryMs = 0,
   sleep = (ms) => setTimeout(ms),
   log = rateLimit?.log ?? ((entry) => console.log(JSON.stringify(entry))),
 }) {
   const start = (budgetMs) =>
-    startApply({ call, release, budgetMs, sleep, log });
+    startApply({ call, release, automatic, budgetMs, sleep, log });
   if (rateLimit) await rateLimit.preflight({ tag: release.tag });
   let id = await start(lockBusyRetryMs);
   let retried = false;
@@ -510,7 +562,7 @@ export async function requireAppliedOperation({
       await readFile(join(operationsRoot, `${id}.json`), "utf8"),
     );
     assert.equal(operation.id, id);
-    assert.equal(operation.type, "apply");
+    assert.equal(operation.type, automatic ? "automatic-apply" : "apply");
     assert.equal(operation.requestedVersion, release.version);
     if (
       operation.status === "failed" &&
@@ -609,14 +661,18 @@ export async function applyWithInstalledController({
   release,
   receiptTransition = false,
   historicalHop = false,
+  packagedReady = null,
   legacy = false,
+  automatic = false,
 }) {
+  // Releases through v1.7.8 are not managed. The package bootstrap has already
+  // selected the target Updater when the first managed release is applied.
   const firstManaged = managedRelease(release.version) && !managedRelease(from.version);
   const expectedUpdater = firstManaged ? release : from;
   const { updater: original } = await verifySelectedUpdater(slots, from);
-  if (firstManaged) await prepareInstalledHost(release, run);
+  if (firstManaged && !packagedReady) await prepareInstalledHost(release, run);
   const legacyVerifier = !firstManaged && !Object.hasOwn(original.envelope.files, "deploy/scripts/host-tools.mjs");
-  await withReleaseFixture(release, run, historicalHop, legacyVerifier, firstManaged, async (fixture) => {
+  await withReleaseFixture({ ...release, latest: automatic }, run, historicalHop, legacyVerifier, packagedReady ? "package" : firstManaged, async (fixture) => {
     const { state: before, updater } = await verifySelectedUpdater(slots, expectedUpdater);
     if (firstManaged) {
       assert.equal(before.candidate, null);
@@ -629,10 +685,12 @@ export async function applyWithInstalledController({
       before.current,
       { legacy: legacy && !firstManaged, expectedUpdater },
     );
+    if (packagedReady) await packagedReady(before.current);
     const { operation, state: committed } = await requireAppliedOperation({
       call,
       release,
       receiptTransitionFrom: receiptTransition ? from.version : "",
+      ...(automatic ? { automatic, lockBusyRetryMs: 60_000 } : {}),
     });
     assert.equal(committed.lastOperationId, operation.id);
     assert.equal(

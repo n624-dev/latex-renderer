@@ -4,7 +4,7 @@ category: Instalação
 title: Instalar a CLI
 description: Instale a CLI no Windows, macOS ou Linux e crie o primeiro PDF no terminal.
 navOrder: 15
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -31,6 +31,8 @@ sudo apt install n624-latex
 ```
 
 3. Continue em [Criar o primeiro PDF](#最初の-pdf-を作る). Para montar um servidor, siga o [guia de hospedagem própria](/pt/docs/self-hosting/).
+
+A instalação do pacote por si só não altera o servidor.
 
 ## Instalar com Homebrew {#homebrew-でインストール}
 
@@ -108,7 +110,7 @@ sudo apt update
 sudo apt install --only-upgrade n624-latex
 ```
 
-As configurações de conexão e a chave são preservadas. Para atualizar o próprio servidor, use a [tela de atualizações da administração](/pt/docs/updates/).
+As configurações de conexão e a chave são preservadas. [Antes de atualizar](/pt/docs/updates/#update-preflight)
 
 ### Atualizar o pacote Homebrew {#homebrew-版の更新}
 

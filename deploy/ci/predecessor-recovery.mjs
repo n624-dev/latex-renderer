@@ -374,7 +374,11 @@ function verifyPredecessorUnits(host, run) {
 export function restorePredecessorUnits(host, run) {
   const stopped = missingUnits(host.activeUnits, activeRendererUnits(run));
   if (!stopped.length) return;
-  run("/usr/bin/systemctl", ["start", ...stopped]);
+  // systemd refuses a socket whose service is already running.
+  const sockets = stopped.filter((unit) => unit.endsWith(".socket"));
+  const others = stopped.filter((unit) => !unit.endsWith(".socket"));
+  for (const units of [sockets, others])
+    if (units.length) run("/usr/bin/systemctl", ["start", ...units]);
   verifyPredecessorUnits(host, run);
 }
 
@@ -384,11 +388,16 @@ export async function capturePredecessorHost({
   baselineSource,
   pinnedBaseline = false,
   paths = hostClient,
-  managerRoot = imageManagerRoot,
+  managerRoot,
   environmentPath = settingsPath,
   proxyPath = ciProxyPath,
   systemdPath = systemdRoot,
 }) {
+  if (!managerRoot) {
+    const policy = await readFile(join(baselineSource, "deploy/tmpfiles.d/latex-renderer-image-manager.conf"), "utf8");
+    managerRoot = policy.includes("d /var/lib/latex-renderer-image-manager ")
+      ? "/var/lib/latex-renderer-image-manager" : imageManagerRoot;
+  }
   const proxy = await readStandaloneProxy(baselineSource);
   assert.equal(
     await readFile(proxyPath, "utf8"),
@@ -433,6 +442,7 @@ export async function capturePredecessorHost({
   syncSystemdConfig(run, systemdPath, systemd);
   return {
     snapshot,
+    managerRoot,
     savedEnvironment,
     imageManager,
     client: await installedClientIdentity(paths),
@@ -446,7 +456,7 @@ export async function restorePredecessorHost({
   run,
   baselineRoot,
   host,
-  managerRoot = imageManagerRoot,
+  managerRoot = host.managerRoot,
   proxyPath = ciProxyPath,
   systemdPath = systemdRoot,
   runtimeSystemdPath,
@@ -480,7 +490,7 @@ export async function verifyPredecessorHost({
   host,
   run,
   paths = hostClient,
-  managerRoot = imageManagerRoot,
+  managerRoot = host.managerRoot,
   environmentPath = settingsPath,
   proxyPath = ciProxyPath,
   systemdPath = systemdRoot,
@@ -738,6 +748,7 @@ export async function restorePredecessor({
   baseline,
   baselineRoot,
   baselineUpdater,
+  retainedUpdater = null,
   slots,
   host,
   managedIngress = null,
@@ -810,20 +821,22 @@ export async function restorePredecessor({
       storage,
       settingsPath,
     ]);
-    run("/usr/bin/install", [
-      "-o",
-      "root",
-      "-g",
-      "root",
-      "-m",
-      "0755",
-      "/usr/local/bin/latex-renderer-ci-node24",
-      "/usr/local/bin/.latex-renderer-ci-node.next",
-    ]);
-    await rename(
-      "/usr/local/bin/.latex-renderer-ci-node.next",
-      "/usr/local/bin/node",
-    );
+    if (!retainedUpdater) {
+      run("/usr/bin/install", [
+        "-o",
+        "root",
+        "-g",
+        "root",
+        "-m",
+        "0755",
+        "/usr/local/bin/latex-renderer-ci-node24",
+        "/usr/local/bin/.latex-renderer-ci-node.next",
+      ]);
+      await rename(
+        "/usr/local/bin/.latex-renderer-ci-node.next",
+        "/usr/local/bin/node",
+      );
+    }
     const link = join(root, "restored-current");
     await symlink(baselineRoot, link);
     await rename(link, current);
@@ -831,28 +844,35 @@ export async function restorePredecessor({
       run,
       baselineRoot,
       host,
-      runtimeSystemdPath: "/run/systemd/system",
+      runtimeSystemdPath: retainedUpdater ? undefined : "/run/systemd/system",
     });
     if (managedIngress !== null) await assertRetainedManagedIngress(managedIngress);
     systemctl("daemon-reload");
-    await slots.nominate(
-      await slots.stage(baseline.source, baselineUpdater.envelope),
-    );
+    if (!retainedUpdater)
+      await slots.nominate(
+        await slots.stage(baseline.source, baselineUpdater.envelope),
+      );
   } finally {
     await lock.release();
   }
   systemctl("try-restart", "systemd-journald@latex-renderer-*.service");
   // Complete boot recovery before activation writes its pending journal and
   // starts the controller. Its required recovery units were stopped above.
-  await startPredecessorRecovery(run, baseline.version);
-  run("/usr/local/bin/node", [
-    "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
-    "activate",
-  ]);
+  if (retainedUpdater) {
+    // This snapshot was taken after the guarded bootstrap, before Apply.
+    systemctl("start", "latex-renderer-updater-recovery.service",
+      "latex-renderer-authentication-recovery.service");
+  } else {
+    await startPredecessorRecovery(run, baseline.version);
+    run("/usr/local/bin/node", [
+      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
+      "activate",
+    ]);
+  }
   const restored = await slots.state();
   const { envelope } = await slots.verify(restored.current);
-  assert.equal(envelope.version, baseline.version);
-  assert.equal(envelope.commit, baseline.commit);
+  assert.equal(envelope.version, (retainedUpdater ?? baseline).version);
+  assert.equal(envelope.commit, (retainedUpdater ?? baseline).commit);
   assert.equal(restored.pending, null);
   const http = (action, ...units) =>
     run("/usr/local/bin/node", [
@@ -900,8 +920,9 @@ export async function restorePredecessor({
       encoding: "utf8",
       stdio: "pipe",
     }).trim(),
-    baseline.version,
-    "Host launcher did not run the predecessor client",
+    // The launcher prefers the installed package, which recovery leaves alone.
+    (retainedUpdater ?? baseline).version,
+    "Host launcher did not run the expected client",
   );
   const token = (
     await readFile("/etc/latex-renderer/secrets/image-manager-token", "utf8")

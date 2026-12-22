@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "Wartet auf das Ende laufender Aufträge",
   "webRenderingLatexRendererAdministration": "Web-Rendering | Verwaltung von LaTeX Renderer",
   "weeklyBuild": "Wöchentlicher Build",
-  "withAutomaticUpdatesServicesRestartAfter": "Bei automatischer Anwendung starten die Dienste nach Sicherung und Prüfung neu. Release Candidates (RC) werden nicht automatisch angewendet.",
+  "withAutomaticUpdatesServicesRestartAfter": "Bei automatischer Anwendung starten die Dienste nach Sicherung und Prüfung neu. Release Candidates (RC) werden nicht automatisch angewendet. Bei einem Upgrade von v1.7.4 bis einschließlich v1.7.8 führen Sie zuerst die Vorabprüfung durch und aktualisieren den Updater.",
   "worker": "Worker",
   "workerAction": "Worker: {action}",
   "workerActivationWait": "Wartet auf Start",

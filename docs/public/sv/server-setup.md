@@ -4,7 +4,7 @@ category: Egen server
 title: Guiden för serverkonfiguration
 description: Ställ in autentisering, HTTPS och körningsgränser på en förberedd server via webbläsaren eller terminalen.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 För en ny installation, [förbered servern](/sv/docs/self-hosting/#準備するもの) och öppna guiden i en **webbläsare**. På en befintlig installation kan samma guide ändra inloggning och körningsgränser.
 
-- Kör `sudo n624-latex server setup --plan` på servern för att kontrollera nödvändiga paket och ledigt utrymme. Åtgärda bristerna som visas och kör kontrollen på nytt.
+- Kör `sudo /usr/bin/n624-latex server setup --plan` på servern för att kontrollera nödvändiga paket och ledigt utrymme. Åtgärda bristerna som visas och kör kontrollen på nytt.
 - Lägg till `--ingress` i startkommandot för att ändra en befintlig installation med dedikerad HTTPS eller HTTPS i det lokala nätet (Akebi).
 - Om Docker rapporterar saknade kärnmoduler på en minimal värd, följ anvisningarna och försök igen. Om till exempel `nf_tables` krävs behöver en administratör köra `sudo modprobe nf_tables`.
 
@@ -21,7 +21,7 @@ För en ny installation, [förbered servern](/sv/docs/self-hosting/#準備する
 Anslut via SSH med driftsättningskontot utan root-behörighet och kör följande. **Håll terminalen öppen tills konfigurationen är klar.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. Vid den första installationen, granska förberedelserna och skriv `PREPARE` för att fortsätta. Vänta tills den signerade versionen hämtats, tjänsterna förberetts och den första TeX-miljön skapats och verifierats.
@@ -53,7 +53,7 @@ Om du aktiverar både lösenord och OIDC vid nyinstallation, registrera först �
 ## Öppna i en terminal {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Öppna en kategori och välj de inställningar du vill ändra. Tryck på Retur för att behålla ett värde. Gå tillbaka till menyn för att granska ändringarna. Automatiskt HTTPS i det lokala nätet finns i kategorin för nätverk och HTTPS.

@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "Oczekiwanie na zakończenie aktywnych zadań",
   "webRenderingLatexRendererAdministration": "Renderowanie w przeglądarce | Administracja LaTeX Renderer",
   "weeklyBuild": "Kompilacja tygodniowa",
-  "withAutomaticUpdatesServicesRestartAfter": "Przy automatycznym stosowaniu aktualizacji usługi są uruchamiane ponownie po wykonaniu kopii zapasowej i weryfikacji. Wydania kandydujące (RC) nie są stosowane automatycznie.",
+  "withAutomaticUpdatesServicesRestartAfter": "Przy automatycznym stosowaniu aktualizacji usługi są uruchamiane ponownie po wykonaniu kopii zapasowej i weryfikacji. Wydania kandydujące (RC) nie są stosowane automatycznie. Przy aktualizacji z wersji od v1.7.4 do v1.7.8 najpierw wykonaj kontrolę wstępną i zaktualizuj program Updater.",
   "worker": "Proces roboczy",
   "workerAction": "Proces roboczy: {action}",
   "workerActivationWait": "Oczekiwanie na uruchomienie",

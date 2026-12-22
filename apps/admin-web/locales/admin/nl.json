@@ -670,7 +670,7 @@
   "waitingForRunningJobsToFinish": "Wachten tot actieve taken klaar zijn",
   "webRenderingLatexRendererAdministration": "Webrendering | LaTeX Renderer-beheer",
   "weeklyBuild": "Wekelijkse build",
-  "withAutomaticUpdatesServicesRestartAfter": "Bij automatisch toepassen starten de services na de back-up en verificatie opnieuw. Release candidates (RC) worden niet automatisch toegepast.",
+  "withAutomaticUpdatesServicesRestartAfter": "Bij automatisch toepassen starten de services na de back-up en verificatie opnieuw. Release candidates (RC) worden niet automatisch toegepast. Voer bij een upgrade vanaf v1.7.4 t/m v1.7.8 eerst de voorcontrole uit en werk de Updater bij.",
   "worker": "Worker",
   "workerAction": "Worker: {action}",
   "workerActivationWait": "Wacht op opstart",

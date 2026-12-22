@@ -10,6 +10,7 @@ import {
   acquireUpdateBaseline,
   predecessorSeedTag,
   readUpdateBuildPolicy,
+  transitionBaselineTag,
   updateBaselineTag,
   updateTransitionTag,
 } from "../deploy/ci/update-baseline.mjs";
@@ -262,6 +263,8 @@ it.each([
   ["predecessor", "x64", "v1.7.2"],
   ["managed-predecessor", "x64", "v1.7.2"],
   ["policy-predecessor", "x64", "v1.7.4"],
+  ["transition", "x64", "v1.7.4"],
+  ["transition", "arm64", "v1.7.4"],
 ])("retains the verified historical baseline for %s", (variant, arch, tag) => {
   expect(updateBaselineTag(variant, arch)).toBe(tag);
 });
@@ -515,6 +518,14 @@ it("starts predecessor hosts from an earlier stable release reached by update", 
   expect(predecessorSeedTag("predecessor")).toBe("v1.5.7");
   expect(predecessorSeedTag("managed-predecessor")).toBe("v1.5.7");
   expect(predecessorSeedTag("policy-predecessor")).toBeNull();
+  expect(predecessorSeedTag("transition")).toBeNull();
+  vi.stubEnv("TRANSITION_BASELINE", "latest");
+  expect(updateBaselineTag("transition", "x64")).toBe(transitionBaselineTag("latest"));
+  expect(predecessorSeedTag("transition")).toBe(transitionBaselineTag("earliest"));
+  vi.unstubAllEnvs();
+  expect(transitionBaselineTag("latest")).toBe(`v${[1, 7, 8].join(".")}`);
+  expect(() => transitionBaselineTag("other")).toThrow("transition baseline");
+  expect(() => updateBaselineTag("transition", "riscv64")).toThrow(/architecture/);
   expect(predecessorSeedTag("previous-stable")).toBeNull();
   const predecessor = { ...baseline, version: "1.7.2" };
   const seedRelease = { ...baseline, version: "1.5.7" };

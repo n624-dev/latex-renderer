@@ -4,7 +4,7 @@ category: セルフホスト
 title: サーバー設定ウィザード
 description: 準備済みサーバーで端末またはブラウザから認証、HTTPS、実行制限を設定します。
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 初めて構築する場合は [サーバーの準備](/docs/self-hosting/#準備するもの)を済ませ、**ブラウザ**でウィザードを開きます。既存サーバーでも同じウィザードでログイン方法や実行制限を変更できます。
 
-- 構築前に必要なパッケージと空き容量を確認するには、サーバーで `sudo n624-latex server setup --plan` を実行します。不足項目が表示されたら準備してから再実行してください。
+- 構築前に必要なパッケージと空き容量を確認するには、サーバーで `sudo /usr/bin/n624-latex server setup --plan` を実行します。不足項目が表示されたら準備してから再実行してください。
 - 既存の専用 HTTPS や LAN HTTPS（Akebi）を変更するには、起動コマンドに `--ingress` を追加します。
 - 最小構成のホストで Docker がカーネルモジュール不足を報告したら、表示された手順で準備してから再実行します。たとえば `nf_tables` が必要と表示されたら、管理者が `sudo modprobe nf_tables` を実行します。
 
@@ -21,7 +21,7 @@ since: "v1.4.0"
 非 root のデプロイ用アカウントでサーバーに SSH 接続し、次を実行します。**設定が終わるまで端末を開いておきます。**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. 新規構築では、表示された準備内容を確認し、進める場合は `PREPARE` と入力します。署名付きリリースの取得、サービスの準備、最初の TeX 実行環境の構築・検証が完了するまで待ちます。
@@ -53,7 +53,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 ## 端末で開く
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 カテゴリを開き、変更する項目を選んで値を入力します。Enter で現在の値を維持できます。変更後はメニューに戻って内容を確認してください。LAN の自動 HTTPS はネットワークと HTTPS のカテゴリで選択します。
