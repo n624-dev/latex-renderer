@@ -3,6 +3,9 @@ name: Installed server transition
 on:
   workflow_call:
     inputs:
+      cell:
+        type: string
+        default: all
       commit:
         required: true
         type: string
@@ -23,37 +26,43 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        architecture: [amd64, arm64]
-        mode: [classic, compact]
-        image:
-          - name: debian
-            ref: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
-          - name: ubuntu
-            ref: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+        # Only branch validation supplies a cell. Releases always expand all three axes.
+        architecture: ${{ fromJSON(inputs.cell == 'all' && '["amd64","arm64"]' || contains(inputs.cell, '-arm64-') && '["arm64"]' || '["amd64"]') }}
+        mode: ${{ fromJSON(inputs.cell == 'all' && '["classic","compact"]' || endsWith(inputs.cell, '-compact') && '["compact"]' || '["classic"]') }}
+        image: ${{ fromJSON(inputs.cell == 'all' && '["debian","ubuntu"]' || startsWith(inputs.cell, 'ubuntu-') && '["ubuntu"]' || '["debian"]') }}
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     env:
       SOURCE_COMMIT: ${{ inputs.commit }}
       RELEASE_TAG: ${{ inputs.tag }}
       CI_ARCHITECTURE: ${{ matrix.architecture }}
-      BASE_IMAGE: ${{ matrix.image.ref }}
+      HOST_LABEL: ${{ matrix.image }}
+      BASE_IMAGE: ${{ matrix.image == 'debian' && 'debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0' || 'ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391' }}
       TRANSITION_MODE: ${{ matrix.mode }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - id: assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ inputs.artifact-id }}
           path: ${{ runner.temp }}/transition-assets
           merge-multiple: true
           digest-mismatch: error
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - id: runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24.15.0"
       - name: Build the native package and sign the disposable repository
+        id: package
         run: |
+          record_failure() {
+            jq -cn --argjson status "$?" '{phase:"failed",stage:"package",$status}' > "$RUNNER_TEMP/transition.jsonl"
+          }
+          trap record_failure ERR
           sudo apt-get update
           sudo apt-get install --no-install-recommends --yes apt-utils
           sudo env GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
@@ -62,11 +71,22 @@ jobs:
       - name: Exercise installed transition and recovery across two restarts
         env:
           CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}
-        run: bash deploy/ci/test-hosts/container-restart.sh "${{ matrix.image.name }}" "$BASE_IMAGE" "$TRANSITION_MODE"
+        run: |
+          timeout --kill-after=90s 75m bash deploy/ci/test-hosts/container-restart.sh \
+            "$HOST_LABEL" "$BASE_IMAGE" "$TRANSITION_MODE"
+      - name: Record failures before guest diagnostics are available
+        if: failure()
+        env:
+          FAILED_STAGE: ${{ steps.checkout.outcome == 'failure' && 'checkout' || steps.assets.outcome == 'failure' && 'assets' || steps.runtime.outcome == 'failure' && 'runtime' || steps.package.outcome == 'failure' && 'package' || 'container' }}
+        run: |
+          evidence="$RUNNER_TEMP/transition.jsonl"
+          if ! grep -q '"phase":"failed"' "$evidence" 2>/dev/null; then
+            jq -cn --arg stage "$FAILED_STAGE" '{phase:"failed",stage:$stage,status:1}' >> "$evidence"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: transition-${{ inputs.commit }}-${{ matrix.image.name }}-${{ matrix.architecture }}-${{ matrix.mode }}-${{ github.run_attempt }}
+          name: transition-${{ inputs.commit }}-${{ matrix.image }}-${{ matrix.architecture }}-${{ matrix.mode }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/transition.jsonl
           retention-days: 7
           if-no-files-found: error

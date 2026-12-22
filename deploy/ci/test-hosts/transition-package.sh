@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-printf '%s\n' '{"phase":"preparing"}' > "$RUNNER_TEMP/transition.jsonl"
 assets=$RUNNER_TEMP/transition-assets
 repo=$RUNNER_TEMP/transition-repo
 version=${RELEASE_TAG#v}

@@ -16,7 +16,7 @@ class TransitionEvidenceTest(unittest.TestCase):
                       baseline=dict(tag="v1.7.4"), units=self.units)
         self.records = [
             {**common, "boot": "0" * 32, "phase": "paused", "slot": "d" * 64, "policy": "fenced",
-             "before": self.units, "passiveInstall": True, "lockBusy": True, "automaticDeferred": True},
+             "before": self.units, "passiveInstall": True, "lockBusy": True, "installedLatest": "up-to-date", "managedLatest": "unavailable"},
             dict(common, phase="ready", notify=True, restoredUnits=True),
             dict(common, phase="applied", data=True, render=True),
             dict(common, phase="restored", route="full-recovery", verifiedRecovery=True, advisory=True, backup=True),
@@ -39,6 +39,7 @@ class TransitionEvidenceTest(unittest.TestCase):
 
     def test_requires_one_candidate_transport_and_retained_slot(self):
         for index, field, value in (
+            (0, "installedLatest", "started"), (0, "managedLatest", "up-to-date"),
             (0, "commit", "e" * 40), (1, "digest", "sha256:" + "e" * 64),
             (2, "render", False), (3, "advisory", False), (4, "notify", False),
             (0, "boot", "1" * 32), (4, "boot", "0" * 32), (3, "route", None),
@@ -48,3 +49,61 @@ class TransitionEvidenceTest(unittest.TestCase):
                 records = copy.deepcopy(self.records)
                 records[index][field] = value
                 self.assertFalse(self.check(records))
+
+
+class TransitionFailureTest(unittest.TestCase):
+    def test_bounded_unit_results_and_redacted_journal(self):
+        import transition_failure
+        from unittest.mock import patch
+
+        units = "Id=latex-renderer-worker.service\nActiveState=failed\nResult=exit-code\nExecMainStatus=75"
+        lines = ["x" * 800] * 40 + [
+            "path /home/runner/work/transition",
+            "Authorization: Bearer private",
+            "token=private",
+            "ghp_private",
+            "f" * 64,
+            "service exited with status 75",
+        ]
+        with patch.object(transition_failure, "output", side_effect=[units, "\n".join(lines)]) as output:
+            line = transition_failure.collect("provision", 75)
+        self.assertLessEqual(len(line.encode()), 16383)
+        self.assertIn("latex-renderer-*", output.call_args.args)
+        record = json.loads(line)
+        self.assertEqual(record["stage"], "provision")
+        self.assertEqual(record["status"], 75)
+        self.assertEqual(record["units"][0]["Result"], "exit-code")
+        self.assertEqual(record["journal"][-1], lines[-1])
+        for value in ("/home", "runner", "private", "f" * 64):
+            self.assertNotIn(value, line)
+
+    def test_keeps_completed_phases_and_exit_status_before_cleanup(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root:
+            result = subprocess.run([
+                "bash", "-c", """
+                timeout() {
+                    shift 3
+                    case "$1" in
+                        build) stage=apply; return 75 ;;
+                        exec)
+                            if [[ $2 == -i ]]; then
+                                printf '%s\\n' '{"phase":"failed","stage":"apply/rollback","status":75}'
+                            else
+                                printf '%s\\n' '{"phase":"paused"}' '{"phase":"ready"}' '{"phase":"applied"}'
+                            fi ;;
+                        rm) cp "$RUNNER_TEMP/transition.jsonl" "$RUNNER_TEMP/at-cleanup" ;;
+                    esac
+                }
+                source "$0"
+                """, Path(__file__).with_name("container-restart.sh"), "debian",
+                "debian@sha256:" + "a" * 64, "compact",
+            ], env=dict(os.environ, RUNNER_TEMP=root, RUNNER_ENVIRONMENT="github-hosted", GITHUB_ACTIONS="true"),
+               timeout=5, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 75, result.stderr)
+            lines = (Path(root) / "at-cleanup").read_text().splitlines()
+            records = list(map(json.loads, lines))
+            self.assertEqual([r["phase"] for r in records], ["paused", "ready", "applied", "failed"])
+            self.assertEqual(records[-1]["status"], 75)

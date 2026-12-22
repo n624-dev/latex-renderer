@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  appendFile, lstat, readFile, realpath, rename, symlink, writeFile,
+  appendFile, lstat, readFile, readdir, readlink, realpath, rename, symlink, writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   applyWithInstalledController, checkAutomaticPolicy, installedController,
@@ -15,6 +15,7 @@ import {
   restorePredecessor, verifyPredecessorFixture, verifyUpdateRecoveryPoint,
 } from "../predecessor-recovery.mjs";
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
+import { listBackupArchives, verificationReceiptPath } from "../../scripts/backup-retention.mjs";
 import { UpdaterSlots } from "../../scripts/updater-slots.mjs";
 import { RecoveryStore } from "../../scripts/update-recovery.mjs";
 
@@ -30,6 +31,7 @@ const image = "latex-renderer-image-manager.service";
 const local = "/usr/local/bin/gh";
 const system = "/usr/bin/gh";
 const sentinel = "/var/lib/latex-renderer/storage/update-e2e-sentinel";
+export const stage = (name) => writeFile("/run/transition-stage", name);
 const mode = process.env.TRANSITION_MODE;
 export const baseline = {
   tag: "v1.7.4", version: "1.7.4",
@@ -71,35 +73,87 @@ async function snapshot() {
   };
 }
 
+// Across APT even an active-to-active restart matters. Across boots these
+// identities are expected to change, so retain only the transport summary.
+export function rendererUnits(command = output) {
+  const list = (verb) => command("/usr/bin/systemctl", verb, "--all", "--plain",
+    "--no-legend", "--no-pager", "latex-renderer-*").split("\n").filter(Boolean);
+  const files = list("list-unit-files").sort();
+  const names = [...new Set([...files, ...list("list-units")]
+    .map((line) => line.trim().split(/\s+/)[0]).filter((name) => !name.includes("@.")))].sort();
+  assert(names.includes(manager) && names.includes(image) && names.includes(timer));
+  const states = command("/usr/bin/systemctl", "show", "--all",
+    "--property=Id,LoadState,UnitFileState,ActiveState,SubState,InvocationID", ...names);
+  return { files, states };
+}
+
+async function hostPolicy() {
+  const files = {};
+  async function capture(path) {
+    const info = await lstat(path);
+    if (info.isDirectory()) {
+      for (const name of await readdir(path)) await capture(join(path, name));
+    } else {
+      files[path] = [info.uid, info.gid, info.mode,
+        info.isSymbolicLink() ? await readlink(path) : hash(await readFile(path))];
+    }
+  }
+  await capture(dirname(policy));
+  await capture("/etc/sudoers.d/latex-renderer-update");
+  await capture("/etc/tmpfiles.d/latex-renderer-image-manager.conf");
+  await capture(local);
+  for (const [directory, match] of [
+    [app + "/updater", /^host-policy-/],
+    ["/etc/systemd/system", /^latex-renderer-/],
+    ["/usr/local/libexec", /^(latex-renderer-|privileged-runtime\.py$|install-github-cli\.py$)/],
+    ["/etc/latex-renderer", /\.(env|json)$/],
+  ]) {
+    for (const name of await readdir(directory)) {
+      if (match.test(name)) await capture(join(directory, name));
+    }
+  }
+  return files;
+}
+
+async function passiveSnapshot() {
+  return { host: await snapshot(), units: rendererUnits(), files: await hostPolicy() };
+}
+
 async function installPackage(run, target) {
-  const before = await snapshot();
-  assert.equal(before.current, baselineRoot);
-  assert.equal(before.policy.mode, "automatic");
-  assert.equal(active(listener), mode === "compact");
-  assert(active(manager) && active(timer));
   const version = target.version.replace("-rc.", "~rc.");
   await writeFile("/etc/apt/sources.list.d/transition.list",
     "deb [signed-by=/repo/transition.gpg] file:/repo ./\n", { flag: "wx" });
   run("/usr/bin/apt-get", ["update", "--error-on=any"]);
+  const initial = await passiveSnapshot();
+  const before = initial.host;
+  assert.equal(before.current, baselineRoot);
+  assert.equal(before.policy.mode, "automatic");
+  assert.equal(active(listener), mode === "compact");
+  assert(active(manager) && active(timer));
   run("/usr/bin/apt-get", ["install", "--no-install-recommends", "-y", "n624-latex=" + version]);
   assert.equal(output("/usr/bin/dpkg-query", "-W", "-f=${Version}", "n624-latex"), version);
-  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await passiveSnapshot(), initial);
+  await stage("lock-contention");
   const busy = spawnSync("/usr/bin/flock", [
     "--nonblock", "/run/latex-renderer-mutation/mutation.lock", cli, "server", "update-preflight",
   ], { timeout: 30_000, encoding: "utf8" });
   assert.equal(busy.status, 75);
   assert.match(busy.stderr, /Host operation in progress/);
-  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await passiveSnapshot(), initial);
   await assert.rejects(lstat(policy), { code: "ENOENT" });
   return before;
 }
 
 export async function pauseTransition({ run, slots, target, fixture, data, baseline: published }) {
   const { state } = await verifySelectedUpdater(slots, baseline);
+  await stage("installed-latest");
   await checkAutomaticPolicy(run, published, "up-to-date");
   const stable = target.version.split("-rc.")[0];
+  await stage("managed-latest");
   await checkAutomaticPolicy(run, { ...target, tag: "v" + stable, version: stable }, "unavailable");
+  await stage("apt-install");
   const before = await installPackage(run, target);
+  await stage("fence");
   await rename(local, system);
   if (mode === "classic") await symlink(system, local);
   // Stop the public process after its durable fence, before the first
@@ -121,7 +175,8 @@ with subprocess.Popen(["${cli}", "server", "update-preflight"]) as child:
     before, data, schema: fixture.schema, fixtureHash: hash(JSON.stringify(fixture)),
   }), { mode: 0o600, flag: "wx" });
   await evidence(target, "paused", state.current, {
-    passiveInstall: true, lockBusy: true, automaticDeferred: true, before: before.units,
+    passiveInstall: true, lockBusy: true, installedLatest: "up-to-date",
+    managedLatest: "unavailable", before: before.units,
     version: output("/usr/bin/dpkg-query", "-W", "-f=${Version}", "n624-latex"),
     verifier: mode === "classic" ? "symlink" : "system",
   });
@@ -190,6 +245,7 @@ async function rollbackApplication(target, restore) {
   }
   await rollbackRequest(call, reason);
   assert.deepEqual(await snapshot(), before);
+  await stage("full-recovery");
   await restore();
   return "full-recovery";
 }
@@ -222,14 +278,26 @@ async function verifyLegacyServices(run) {
   } finally {
     await rename(saved, local);
   }
+  await stage("backup");
+  const directory = "/var/lib/latex-renderer/backups";
+  const before = await listBackupArchives(directory);
   const started = Date.now();
-  for (const unit of ["latex-renderer-backup.service", "latex-renderer-backup-verify.service"]) {
-    run("/usr/bin/systemctl", ["start", unit]);
-    assert.equal(show(unit, "Result"), "success");
-  }
-  const receipt = await json("/var/lib/latex-renderer-backup-verification/latest.json");
+  const create = "latex-renderer-backup.service";
+  run("/usr/bin/systemctl", ["start", create]);
+  assert.equal(show(create, "Result"), "success");
+  const after = await listBackupArchives(directory);
+  const verify = "latex-renderer-backup-verify.service";
+  run("/usr/bin/systemctl", ["start", verify]);
+  assert.equal(show(verify, "Result"), "success");
+  verifyNewBackup(before, after, started, await json(verificationReceiptPath));
+}
+
+export function verifyNewBackup(before, after, started, receipt) {
+  const previous = new Set(before.map(({ name }) => name));
+  const created = after.filter(({ name }) => !previous.has(name));
+  assert.equal(created.length, 1);
+  assert.equal(receipt.archive, created[0].name);
   assert(Date.parse(receipt.verifiedAt) >= started);
-  assert.match(receipt.archive, /\.tar\.age$/);
 }
 
 export async function resumeTransition({ root, run, target, completeDeferredRuntimeRebuild }) {
@@ -237,6 +305,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   const { before, data, schema, fixtureHash } = await json("/etc/latex-renderer/ci/transition.json");
   assert.equal(await readFile(sentinel, "utf8"), data);
   if (process.env.TRANSITION_PHASE === "recovered") {
+    await stage("final-boot");
     const slot = await ready(slots, baseline, target);
     assert.equal(await realpath(current), baselineRoot);
     run("/usr/bin/env", standaloneSmokeArgs);
@@ -244,12 +313,18 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
     return;
   }
   assert.equal(process.env.TRANSITION_PHASE, "apply");
+  await stage("fenced-boot");
   assert.equal((await json(policy)).phase, "fenced");
   for (const unit of [manager, listener, timer]) {
     assert(!active(unit));
     assert(output("/usr/bin/systemctl", "cat", unit).includes("latex-renderer-preflight-paused"));
   }
+  // The v1.7.4 provider owns the two /run lock paths even on a fenced boot.
+  run("/usr/bin/systemctl", ["start", "latex-renderer-host-mutation.service"]);
+  await stage("preflight-retry");
   run(cli, ["server", "update-preflight"]);
+  // recovery-allowed defers this oneshot until preflight is complete.
+  run("/usr/bin/systemctl", ["start", recovery]);
   assert.deepEqual(units(), before.units);
   assert.deepEqual(await slots.state(), before.slot);
   const installed = await lstat(local);
@@ -260,36 +335,43 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   assert.equal(hash(JSON.stringify(fixture)), fixtureHash);
   const databaseBefore = readRecoveryDatabase(undefined, fixture.job.id);
   let host;
+  await stage("bootstrap");
   await applyWithInstalledController({
     run, slots, from: baseline, release: target,
     packagedReady: async (slot) => {
       assert.equal(await ready(slots, baseline, target), slot);
       host = await capturePredecessorHost({ root, run, baselineSource: baselineRoot });
+      await stage("controller-apply");
       await evidence(target, "ready", slot, { notify: true, restoredUnits: true });
     },
   });
+  await stage("runtime-rebuild");
   await completeDeferredRuntimeRebuild();
+  await stage("candidate-smoke");
   const slot = await ready(slots, target, target);
   await verifyPredecessorFixture(fixture, await expectedSchema(target.source));
   assert.equal(await readFile(sentinel, "utf8"), data);
   run("/usr/bin/env", standaloneSmokeArgs);
   await evidence(target, "applied", slot, { data: true, render: true });
-  const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
+  await stage("recovery-point");
+  const store = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
   const { recovered, retained } = await verifyUpdateRecoveryPoint({
-    root, recovery, release: baseline, databaseBefore, data, run,
+    root, recovery: store, release: baseline, databaseBefore, data, run,
   });
+  await stage("recovery-journal");
   const status = () => JSON.parse(output(cli, "server", "recovery", "status"));
   const checked = status();
   assert(!checked.pending && checked.points.some(({ id }) => id === retained.id));
   // Rehearse the documented review of an interrupted recovery journal on
   // the verified point. Never acknowledge a real pending operation.
-  await writeFile(join(recovery.root, "operation.json"), JSON.stringify({
+  await writeFile(join(store.root, "operation.json"), JSON.stringify({
     format: 1, owner: { pid: 1, boot: "previous-boot", start: "1" },
     pointId: retained.id, units: [],
   }), { flag: "wx", mode: 0o600 });
   assert(status().pending);
   output(cli, "server", "recovery", "acknowledge", retained.id);
   assert.equal(status().pending, false);
+  await stage("rollback");
   const route = await rollbackApplication(target, () => restorePredecessor({
     run, root, recovered, baseline, baselineRoot, retainedUpdater: target,
     slots, host, fixture, passwordFile: "/etc/latex-renderer/ci/password", sentinel, data,
@@ -297,6 +379,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   await verifyPredecessorFixture(fixture, schema);
   assert.equal(await realpath(current), baselineRoot);
   assert.equal(await ready(slots, baseline, target), slot);
+  await stage("advisory");
   await verifyLegacyServices(run);
   await evidence(target, "restored", slot, { route, verifiedRecovery: true, advisory: true, backup: true });
 }

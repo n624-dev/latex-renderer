@@ -30,9 +30,32 @@ run_docker() {
     timeout --kill-after=5s "$limit" docker "$@"
 }
 
+stage=build
+copy_evidence() {
+    # Replace the previous copy only with complete records from this boot.
+    guest head -c 16385 /var/lib/transition.jsonl > "$evidence.next" &&
+        (( $(wc -c < "$evidence.next") <= 16384 )) &&
+        jq -e . "$evidence.next" >/dev/null &&
+        mv "$evidence.next" "$evidence"
+}
+
+transition_failure() {
+    local status=$1 evidence="$RUNNER_TEMP/transition.jsonl" failure
+    copy_evidence 2>/dev/null || true
+    rm -f "$evidence.next"
+    if ! failure=$(run_docker 15s exec -i "$name" /usr/bin/python3 -I -B -S - "$stage" "$status" \
+        < "$fixture_dir/transition_failure.py" 2>/dev/null) || [[ -z $failure ]]; then
+        failure=$(jq -cn --arg stage "$stage" --argjson status "$status" \
+            '{phase:"failed", $stage, $status, units:[], journal:[]}')
+    fi
+    printf '%s\n' "$failure" >> "$evidence"
+}
+
 cleanup() {
     local status=$?
-    if (( status != 0 )) && [[ -z $mode ]]; then
+    if (( status != 0 )) && [[ -n $mode ]]; then
+        transition_failure "$status" || true
+    elif (( status != 0 )); then
         run_docker 10s logs --tail 80 "$name" >&2 || true
         guest journalctl -b -u stage0-prepare -u stage0-record --no-pager -n 40 >&2 || true
     fi
@@ -41,6 +64,7 @@ cleanup() {
     run_docker 10s image rm "$image" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+if [[ -n $mode ]]; then trap 'exit 124' TERM; fi
 
 guest() {
     run_docker 10s exec "$name" "$@"
@@ -81,6 +105,7 @@ restart_host() {
 }
 
 run_docker 360s build "${build[@]}" --build-arg "BASE_IMAGE=$base_image" --tag "$image" "$fixture_dir"
+stage=start
 # systemd requires a writable cgroup hierarchy on the disposable runner.
 run_docker 30s run -d --name "$name" "${network[@]}" --privileged --cgroupns private \
     --stop-timeout 30 --tmpfs /run:rw,nosuid,nodev,mode=0755 \

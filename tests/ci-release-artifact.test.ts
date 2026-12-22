@@ -325,8 +325,15 @@ it("requires the same run's native transition matrix before uploading a draft", 
   }
   expect(release).toMatch(/upload-draft:\s+needs: \[build, verify, update-e2e, client-migration, winget, homebrew, installed-transition\]/);
   const matrix = await workflow("installed-transition");
-  expect(matrix).toContain("architecture: [amd64, arm64]");
-  expect(matrix).toContain("mode: [classic, compact]");
+  expect(release.split("  installed-transition:\n")[1]?.split("  update-e2e:\n")[0]).not.toContain("cell:");
+  expect(validation).toContain("cell: ${{ inputs.transition_cell }}");
+  expect(matrix).toMatch(/cell:\s+type: string\s+default: all/);
+  for (const axis of [["amd64", "arm64"], ["classic", "compact"], ["debian", "ubuntu"]])
+    expect(matrix).toContain(`inputs.cell == 'all' && '${JSON.stringify(axis)}'`);
+  for (const image of ["debian", "ubuntu"])
+    for (const arch of ["amd64", "arm64"])
+      for (const mode of ["classic", "compact"])
+        expect(validation).toContain(`- ${image}-${arch}-${mode}\n`);
   expect(matrix).toMatch(/debian:trixie-slim@sha256:[a-f0-9]{64}/);
   expect(matrix).toMatch(/ubuntu:24\.04@sha256:[a-f0-9]{64}/);
   expect(matrix).toContain("digest-mismatch: error");
