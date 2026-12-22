@@ -72,7 +72,7 @@ async function readChecksums(path, assets) {
   return new Map(entries);
 }
 
-function tagCommit(api, tag) {
+export function tagCommit(api, tag) {
   const validSha = (object) => /^[a-f0-9]{40}$/.test(object?.sha ?? "");
   let { object } = api(`git/ref/tags/${tag}`);
   for (let depth = 0; object?.type === "tag" && depth < 4; depth++) {

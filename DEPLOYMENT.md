@@ -773,10 +773,9 @@ performed by their external administrator or orchestrator.
 Maintainers must enable GitHub **immutable releases** before publishing an
 updater-compatible release. A stable server release is gated by an immutable
 `vX.Y.Z-rc.N` prerelease that has already completed a real update on the
-production validation host. GitHub permits only the title and notes of an
-immutable published release to change, so the RC is never relabelled as stable;
-the stable tag is a separate promotion whose executable source may differ only
-by the exact RC-to-stable version replacement.
+production validation host. Keep the immutable RC and its assets intact. Use a
+separate Stable tag whose executable source may differ only by the exact
+RC-to-Stable version replacement.
 
 Use this release order:
 
@@ -824,7 +823,8 @@ Use this release order:
    authentication and Admin UI, public/private route boundaries, TeX state
    restoration, and a follow-up stable update check. Do not create the stable
    tag if any check fails.
-5. Promote by replacing `X.Y.Z-rc.N` with `X.Y.Z`. Update the Stable pointer in
+5. On the reviewed release branch, prepare Stable by replacing
+   `X.Y.Z-rc.N` with `X.Y.Z`. Update the Stable pointer in
    `docs/self-hosting-release.json`, the README and setup pins, and all 18
    self-hosting guides. Move the release's notes from **Unreleased** into a
    dated `X.Y.Z` changelog section. Create the protected stable tag and run
@@ -837,10 +837,46 @@ Use this release order:
    manifest-derived rollout note as a separate line. For releases that require
    the build receipt, the note directs operators to apply v1.7.3 and wait for its
    Updater to activate before applying this release. After the final notes edit,
-   run `pnpm verify:release-draft vX.Y.Z`. Publish Stable/Latest after it reports
-   `PASS` for the assets, the rollout notes and the immutable-release setting.
-   The server bundle records `validatedCandidateTag` in
-   `.latex-renderer-release.json`.
+   run `pnpm verify:release-draft vX.Y.Z`. Require `PASS` for the assets, the
+   rollout notes and the immutable-release setting. The server bundle records
+   `validatedCandidateTag` in `.latex-renderer-release.json`.
+7. With the same maintainer credentials, run
+   `node deploy/apt/publish-stable.mjs vX.Y.Z`. It repeats draft verification,
+   publishes with `make_latest=false` and checks that `/releases/latest` still
+   identifies the previous Stable. Record both release IDs, both tags, the
+   resolved commit and server archive SHA-256. On interruption check the draft,
+   published tag and Latest before retrying. Reverify an edited draft. For
+   changes to immutable assets start with a new RC.
+8. Run **publish-apt** on `n624-dev/apt` main for that Stable tag with both
+   switches off. Confirm both native installations and the signed Pages
+   downloads. Save the successful run ID, attempt and attested
+   `apt-evidence.json`. On failure keep the previous Latest, check the signing
+   environment, both indexes and Pages deployment, then retry verification
+   or republish the pair. Use `verify_only` for RC installation checks only.
+9. Run **promote-stable** on main with `tag`, `apt_run` and `apt_attempt`.
+   It verifies provenance and the live repository, sets Latest and checks
+   Latest and v1.7.4 automatic update admission again. Rerunning for the current
+   Latest repeats verification without a write. If the gate fails, confirm
+   the previous Latest. The job attempts restoration after a failed change.
+   After cancellation or API failure, check the designation manually and
+   restore the recorded previous Stable if necessary. Retry with the matching
+   successful APT run. Refresh expired or superseded evidence by publishing
+   APT again. Keep other publication and recovery operations paused throughout.
+10. The release event tests Homebrew and WinGet against the explicit tag.
+    Merge the updated setup pins into main after promotion. Then publish
+    the tap and catalog changes and deploy the public
+    guides with the matching Latest client. If an issue appears later, restore
+    the prior Latest separately from package and [application recovery](docs/update-recovery.md).
+    To restore an older APT pair, run **publish-apt** for that tag with
+    `recovery` enabled. For pinned installs the preceding version is available
+    as `n624-latex=X.Y.Z`. Keep the installed host policy and guarded Updater.
+
+Configure the protected `stable-promotion` environment for main, with
+`APT_ACTIONS_READ` scoped to Actions read on `n624-dev/apt`. Set
+`APT_SIGNING_FINGERPRINT` to the independently confirmed primary fingerprint.
+See the [APT operator guide](deploy/apt/README.md) for package checks.
+Complete the installed transition gate and coordinated guide rollout before
+using this sequence for a public release.
 
 Use a current, authenticated GitHub CLI with access to the draft and
 attestations and Administration read permission on `n624-dev/latex-renderer`.

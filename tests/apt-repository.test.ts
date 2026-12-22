@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
+import { consume } from "../deploy/apt/consumer.mjs";
 
 const available = ["apt-ftparchive", "dpkg-deb", "gpg", "gpgv"].every(
   (command) => spawnSync(command, ["--version"]).status === 0,
@@ -49,6 +50,7 @@ it.runIf(available)(
         .split("\n")
         .find((line) => line.startsWith("fpr:"))
         ?.split(":")[9];
+      if (!fingerprint) throw new Error("Missing test key");
       expect(fingerprint).toMatch(/^[A-F0-9]{40}$/);
       for (const arch of ["amd64", "arm64"]) {
         const packageRoot = join(root, arch);
@@ -74,7 +76,7 @@ it.runIf(available)(
       const builder = resolve("deploy/apt/build-repository.mjs");
       const result = invoke(
         process.execPath,
-        [builder, packages, site, "https://example.invalid/project"],
+        [builder, packages, site, "https://apt.n624.jp/latex-renderer"],
         {
           ...env,
           N624_APT_FINGERPRINT: fingerprint,
@@ -86,7 +88,7 @@ it.runIf(available)(
       run("gpg", ["--batch", "--output", keyring, "--export"]);
       run("gpgv", ["--keyring", keyring, join(suite, "InRelease")]);
       const sources = await readFile(join(site, "n624-latex.sources"), "utf8");
-      expect(sources).toContain("URIs: https://example.invalid/project\n");
+      expect(sources).toContain("URIs: https://apt.n624.jp/latex-renderer\n");
       expect(sources).toContain(
         "Signed-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----",
       );
@@ -105,6 +107,27 @@ it.runIf(available)(
           ).toEqual(content);
         }
       }
+      if (spawnSync("apt-get", ["--version"]).status === 0) {
+        const options = { fingerprint, version: "1.0.0", url: "file:" + site };
+        const pair = consume(options);
+        const retain = join(root, "retain");
+        await mkdir(retain);
+        expect(consume({ ...options, version: "1.1.0", retain })).toEqual(pair);
+        for (const arch of ["amd64", "arm64"]) {
+          const name = `n624-latex_1.0.0_${arch}.deb`;
+          expect(await readFile(join(retain, name))).toEqual(
+            await readFile(join(packages, name)),
+          );
+        }
+        expect(() =>
+          consume({ ...options, fingerprint: "A".repeat(40) }),
+        ).toThrow("fingerprint");
+        expect(() => consume({ ...options, version: "1.1.0" })).toThrow(
+          "current APT version",
+        );
+        await writeFile(join(suite, "main/binary-arm64/Packages"), "");
+        expect(() => consume(options)).toThrow("arm64 index hash");
+      }
       await rm(join(packages, "n624-latex_1.0.0_arm64.deb"));
       const incomplete = invoke(
         process.execPath,
@@ -112,7 +135,7 @@ it.runIf(available)(
           builder,
           packages,
           join(root, "incomplete"),
-          "https://example.invalid/project",
+          "https://apt.n624.jp/latex-renderer",
         ],
         { ...env, N624_APT_FINGERPRINT: fingerprint },
       );
@@ -131,7 +154,7 @@ it.runIf(available)(
           builder,
           packages,
           join(root, "prerelease"),
-          "https://example.invalid/project",
+          "https://apt.n624.jp/latex-renderer",
         ],
         { ...env, N624_APT_FINGERPRINT: fingerprint },
       );

@@ -775,3 +775,15 @@ it.skipIf(process.platform !== "linux")("syncs a matching controller backup and 
     expect(await readFile(state, "utf8")).toBe(backup);
   }
 });
+
+it.skipIf(process.platform !== "linux")(
+  "reloads systemd when only the retained recovery directory remains",
+  async () => {
+    const result = spawnSync(
+      process.execPath,
+      ["tests/fixtures/bootstrap-interruption.mjs", await temporary(), "cleanup"],
+      { encoding: "utf8", timeout: 15_000 },
+    );
+    expect(result.status, result.stderr).toBe(0);
+  },
+);

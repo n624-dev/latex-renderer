@@ -34,7 +34,8 @@ registerHooks({
     if (url.endsWith("/upgrade-updater.mjs"))
       result.source = result.source
         .toString()
-        .replace("/opt/latex-renderer/updater", root);
+        .replace("/opt/latex-renderer/updater", root)
+        .replace("/etc/systemd/system", join(root, "system"));
     if (url.endsWith("/host-mutation-boot.mjs"))
       result.source = result.source
         .toString()
@@ -125,6 +126,19 @@ if (!retry && !pid) {
   );
 }
 if (phase === "historical") process.exit(0);
+if (phase === "cleanup") {
+  await mkdir(join(root, "system"));
+  const retained = join(root, "bootstrap-recovery");
+  await mkdir(retained);
+  const commands = [];
+  for (let attempt = 0; attempt < 2; attempt++)
+    await runBootstrap(slots, ["bootstrap-resume"], {
+      systemctl: verb => commands.push(verb),
+    });
+  assert.deepEqual(commands, ["daemon-reload"]);
+  await assert.rejects(readFile(retained), { code: "ENOENT" });
+  process.exit(0);
+}
 globalThis.interruptBootstrap = interrupt;
 const units = JSON.parse(await readFile(live));
 const transport = manualTransport((verb, unit, property) => {

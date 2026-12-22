@@ -1,0 +1,73 @@
+import { isMainModule } from "../scripts/is-main-module.mjs";
+import { compareReleaseVersions } from "../scripts/release-version.mjs";
+import {
+  tagCommit,
+  verifyReleaseDraft,
+} from "../scripts/verify-release-draft.mjs";
+import {
+  api,
+  byTag,
+  archiveIdentity,
+  latest,
+  releaseNumber,
+  requireIdentity,
+  restore,
+  same,
+  stable,
+} from "./stable.mjs";
+
+export async function publish(tag, request = api, verify = verifyReleaseDraft) {
+  const version = stable(tag);
+  const previous = latest(request);
+  if (compareReleaseVersions(version, stable(previous.tag)) <= 0)
+    throw new Error("Publish a newer Stable tag");
+  const draft = () => {
+    const item = request(
+      "releases",
+      "--paginate",
+      "--jq",
+      `.[] | select(.tag_name == "${tag}" and .draft == true)`,
+    );
+    if (item.draft !== true) throw new Error("Expected one Stable draft");
+    const commit = tagCommit(request, tag);
+    const details = archiveIdentity(item, tag, commit);
+    return {
+      details,
+      body: item.body,
+      assets: item.assets.map(({ id, name, digest }) => [id, name, digest]),
+    };
+  };
+  const before = draft();
+  if (!(await verify(tag)))
+    throw new Error("Verify the final draft before publication");
+  requireIdentity(draft(), before);
+  if (!same(latest(request), previous))
+    throw new Error("Check Latest before publication");
+  console.log("Previous Latest", previous.tag, previous.releaseId);
+  try {
+    const published = request(
+      "releases/" + before.details.releaseId,
+      "-X",
+      "PATCH",
+      "-F",
+      "draft=false",
+      "-F",
+      "prerelease=false",
+      "-f",
+      "make_latest=false",
+    );
+    if (
+      releaseNumber(published) !== before.details.releaseId ||
+      !same(latest(request), previous)
+    )
+      throw new Error("Check Latest after publication");
+    const { details } = byTag(request, tag);
+    requireIdentity(details, before.details);
+    console.log(JSON.stringify(details));
+  } catch (error) {
+    await restore(request, previous, before.details);
+    throw error;
+  }
+}
+
+if (isMainModule(import.meta.url)) await publish(process.argv[2]);

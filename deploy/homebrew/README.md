@@ -9,8 +9,8 @@ directory. The formula supports Apple Silicon Macs only.
    the **homebrew** workflow.
 2. Publish the Stable client release. Run the **homebrew** workflow with its tag
    in `published_stable` to test the same verified ZIP that users will get.
-3. Regenerate the formula for that immutable Stable tag with an authenticated
-   GitHub CLI.
+3. Wait for [Latest promotion](../../DEPLOYMENT.md) after signed APT publication.
+   Regenerate the formula for that immutable Stable tag with an authenticated GitHub CLI.
 
    ```sh
    node deploy/homebrew/published-formula.mjs vX.Y.Z > n624-latex.rb
