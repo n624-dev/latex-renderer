@@ -17,7 +17,9 @@ function script(operation: Operation): string {
       "try{$p=$env:LR_CREDENTIAL_PATH;" +
       "if([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint){exit 25};" +
       "$owner=[IO.File]::GetAccessControl($p).GetOwner([Security.Principal.SecurityIdentifier]);" +
-      "if(!$owner.Equals([Security.Principal.WindowsIdentity]::GetCurrent().User)){exit 25};exit 0}" +
+      // Files created from an elevated prompt belong to the Administrators group.
+      "if(!$owner.Equals([Security.Principal.WindowsIdentity]::GetCurrent().User) -and " +
+      "!$owner.IsWellKnown([Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid)){exit 25};exit 0}" +
       "catch{exit 25}"
     );
   if (operation === "protect")
