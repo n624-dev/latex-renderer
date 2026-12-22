@@ -240,7 +240,8 @@ export async function restore(request, previous, target, cause, pause = wait) {
         error.message,
       ].join(" ");
       if (
-        /\b[45]\d\d\b/.test(detail) ||
+        [error.statusCode, error.status].some((code) => code >= 400) ||
+        /\bHTTP(?:\/[\d.]+)? [45]\d\d\b/.test(detail) ||
         !/ETIMEDOUT|ECONNRESET|timed? out|connection reset|EOF|interrupted|broken pipe/i.test(
           error.code + " " + detail,
         )

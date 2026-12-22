@@ -101,14 +101,14 @@ function fixture() {
     if (args.includes("PATCH")) {
       writes.push([path, ...args].join(" "));
       if (args.includes("make_latest=true")) {
-        if (state.refused && path === "releases/20") throw new Error("403");
+        if (state.refused && path === "releases/20") throw new Error("gh: Forbidden (HTTP 403)");
         state.latest = path === "releases/21" ? target : previous;
         if (
           state.loseReply ||
           (state.loseRestoreReply && path === "releases/20")
         ) {
           state.loseReply = false;
-          throw new Error("Interrupted");
+          throw new Error("read tcp 192.0.2.1:443: connection reset");
         }
       }
       return target;
