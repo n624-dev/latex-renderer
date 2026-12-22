@@ -154,6 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Kohteen siivous, pois jätettävät tiedostot ja päällekkäiset lähetykset
 >
+> - Käytä tuloksille omaa hakemistoa. Asiakas tarkistaa kohteen ennen tiedostojen tai työn lähettämistä ja uudelleen tallennuksen yhteydessä. Se kopioi muiden tiedostojen sisällön ja korvaa koko hakemiston. Inode-numerot vaihtuvat, joten käynnistä tiedostojen seuranta uudelleen. Tiedostoja, joilla on useita kovia linkkejä, ei hyväksytä. POSIX-järjestelmissä uusien hakemistojen käyttöoikeudet ovat 0700. Asiakas palauttaa tiedostojen aikaleimat, jos tiedostojärjestelmä tukee sitä, mutta niiden tarkkuus voi heikentyä.
 > - **Aiemmat tulokset.** Jos käytät samaa tallennuskohdetta uudelleen, työkalu poistaa vain aiemmassa `job.json`-tiedostossa luetellut PDF:t, esikatselut ja SVG:t, jotka puuttuvat uudesta tuloksesta. Työhön kuulumattomat käyttäjän tiedostot säilyvät.
 > - **Kohteen tarkistus.** Symbolisia linkkejä sisältäviä polkuja ei sallita. POSIX-järjestelmissä tarkistetaan myös omistaja sekä ryhmän ja muiden käyttäjien kirjoitusoikeudet. Windowsissa POSIX-oikeusbittejä ei tarkisteta.
 > - **Tuloskansion jättäminen pois.** Jos `--output` osoittaa projektin alikansioon, juuri tämä kansio jätetään pois seuraavasta ZIP-tiedostosta. Samankaltaisesti nimetyt kansiot otetaan mukaan. Projektin juurta ei voi käyttää tuloskansiona.

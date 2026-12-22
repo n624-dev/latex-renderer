@@ -154,6 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Oude uitvoer opruimen, mappen uitsluiten en dubbele uploads
 >
+> - Gebruik een aparte uitvoermap. De client controleert de bestemming vóór het uploaden of indienen van de taak en opnieuw bij het opslaan. Hij kopieert de inhoud van andere bestanden en vervangt de hele map. De inodenummers veranderen, dus start de bestandsbewaking opnieuw. Bestanden met meerdere harde koppelingen worden geweigerd. Op POSIX-systemen krijgen de nieuwe mappen toegangsrechten 0700. De client herstelt de tijdstempels van bestanden als het bestandssysteem dit ondersteunt. Daarbij kan de nauwkeurigheid afnemen.
 > - **Oude uitvoer opruimen.** Bij hergebruik van een bestemming worden alleen PDF's, voorbeelden en SVG's verwijderd die wel in de vorige `job.json` maar niet in het nieuwe resultaat staan. Andere bestanden van de gebruiker blijven behouden.
 > - **Bestemming controleren.** Paden met symbolische koppelingen worden geweigerd. Op POSIX worden ook eigendom en schrijfrechten voor de groep en anderen gecontroleerd. Windows slaat de controle op POSIX-modusbits over.
 > - **Uitvoermap uitsluiten.** Wijst `--output` naar een submap van het project, dan wordt uitsluitend die map uitgesloten van de volgende ZIP. Mappen met vergelijkbare namen blijven inbegrepen. De projecthoofdmap kan geen bestemming zijn.

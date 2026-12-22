@@ -154,6 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Limpieza del destino, exclusiones y cargas duplicadas
 >
+> - Usa una carpeta exclusiva para los resultados. El cliente comprueba el destino antes de subir los archivos o enviar el trabajo y de nuevo al guardar. Copia el contenido de los demás archivos y sustituye toda la carpeta. Los inodos cambian, así que reinicia la vigilancia de archivos. Se rechazan los archivos con varios enlaces físicos. En POSIX, las nuevas carpetas tienen permisos 0700. El cliente restaura las marcas de tiempo de los archivos si el sistema lo permite, aunque pueden perder precisión.
 > - **Limpieza de salidas anteriores.** Si reutilizas un destino, solo se retiran los PDF, vistas previas y SVG que figuraban en el `job.json` anterior y faltan en el nuevo resultado. Se conservan los archivos del usuario ajenos al trabajo.
 > - **Comprobación del destino.** Se rechazan rutas que contengan enlaces simbólicos. En POSIX se comprueban también la propiedad y los permisos de escritura del grupo y otros usuarios. Windows omite la comprobación de bits de modo POSIX.
 > - **Exclusión del directorio de salida.** Si `--output` apunta a una subcarpeta del proyecto, se excluye exactamente esa carpeta del siguiente ZIP. Las carpetas con nombres parecidos permanecen incluidas. La raíz del proyecto no puede ser el destino.

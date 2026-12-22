@@ -154,6 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Pulizia della destinazione, esclusioni e caricamenti duplicati
 >
+> - Usa una cartella dedicata ai risultati. Il client controlla la destinazione prima di caricare i file o inviare il lavoro e di nuovo al salvataggio. Copia il contenuto degli altri file e sostituisce l’intera cartella. Gli inode cambiano, quindi riavvia il monitoraggio dei file. I file con più collegamenti fisici vengono rifiutati. Su POSIX, le nuove cartelle hanno permessi 0700. Il client ripristina le date di accesso e modifica dei file se il file system lo consente, con una possibile perdita di precisione.
 > - **Pulizia degli output precedenti.** Se riutilizzi una destinazione, vengono rimossi solo PDF, anteprime e SVG elencati nel `job.json` precedente e assenti dal nuovo risultato. I file dell’utente estranei al processo vengono conservati.
 > - **Controllo della destinazione.** I percorsi con collegamenti simbolici vengono rifiutati. Su POSIX si controllano anche proprietà e permessi di scrittura del gruppo e degli altri utenti. Windows ignora il controllo dei bit di modalità POSIX.
 > - **Esclusione della directory di output.** Se `--output` punta a una sottocartella del progetto, viene esclusa dal successivo ZIP precisamente quella cartella. Le cartelle con un nome simile rimangono incluse. La radice del progetto non può essere la destinazione.

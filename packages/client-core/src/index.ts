@@ -76,8 +76,14 @@ import {
   type JobTicketAccess,
 } from "./job-ticket-access.js";
 import { pruneGeneratedArtifacts } from "./artifact-cleanup.js";
-import { publishArtifactSet } from "./artifact-transaction.js";
 import {
+  preflightArtifactSet,
+  publishArtifactSet,
+} from "./artifact-transaction.js";
+import {
+  assertOutputDirectory,
+  assertWritableDirectory,
+  optionalOutputStat,
   ensureSecureDirectory,
   assertSafeOutputFile,
 } from "./output-safety.js";
@@ -255,6 +261,9 @@ export async function renderProject(
       limits,
     );
     options.onEvent?.({ type: "archive.created", ...prepared.source });
+    const outputDirectory =
+      requestedOutput ?? resolve(join(prepared.outputRoot, ".render"));
+    await preflightArtifactSet(outputDirectory, options.signal);
     const source = await reserveAndUploadSource(
       client,
       zipPath,
@@ -268,8 +277,6 @@ export async function renderProject(
       entrypoint,
       options,
     );
-    const outputDirectory =
-      requestedOutput ?? resolve(join(prepared.outputRoot, ".render"));
     const completed = await completeAcceptedRender(
       client,
       ticket,
@@ -312,6 +319,12 @@ export async function compileProjectPdf(
       "Output must be a .pdf file",
       400,
     );
+  const directory = dirname(destination);
+  const parentInfo = await optionalOutputStat(directory);
+  if (parentInfo) {
+    assertOutputDirectory(parentInfo);
+    await assertWritableDirectory(directory);
+  }
   await assertSafeOutputFile(destination);
   const limits = await sourceLimits(client, options.signal);
   const work = await mkdtemp(join(tmpdir(), "n624-latex-"));
@@ -384,7 +397,6 @@ export async function compileProjectPdf(
         502,
       );
     publishingPdf = true;
-    const directory = dirname(destination);
     await ensureSecureDirectory(directory);
     const parent = await realpath(directory);
     const { dev, ino } = await lstat(parent, { bigint: true });
@@ -743,11 +755,13 @@ export async function renderSource(
   options: RenderOptions = {},
 ): Promise<RenderProjectResult> {
   const entrypoint = validateEntrypointPath(options.entrypoint ?? "main.tex"),
-    ticket = await startSourceJob(client, sourceId, entrypoint, options);
+    outputDirectory = resolve(options.outputDirectory ?? ".render");
+  await preflightArtifactSet(outputDirectory, options.signal);
+  const ticket = await startSourceJob(client, sourceId, entrypoint, options);
   const completed = await completeAcceptedRender(
     client,
     ticket,
-    resolve(options.outputDirectory ?? ".render"),
+    outputDirectory,
     options,
   );
   return {
@@ -941,6 +955,8 @@ export async function retrySvgJob(
       501,
     );
   options.signal?.throwIfAborted();
+  const output = resolve(outputDirectory);
+  await preflightArtifactSet(output, options.signal);
   const idempotencyKey = options.idempotencyKey ?? randomUUID(),
     retrySvg = client.retrySvgJob.bind(client);
   // A lost reply leaves the SVG retry's admission unknown; report the key to
@@ -950,12 +966,7 @@ export async function retrySvgJob(
     options.signal,
     () => retrySvg(jobId, idempotencyKey, { signal: options.signal }),
   );
-  return completeAcceptedRender(
-    client,
-    ticket,
-    resolve(outputDirectory),
-    options,
-  );
+  return completeAcceptedRender(client, ticket, output, options);
 }
 
 async function prepareInputArchive(

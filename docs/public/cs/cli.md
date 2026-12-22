@@ -154,6 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Čištění cíle, vyloučení a duplicitní nahrávání
 >
+> - Používejte samostatný výstupní adresář. Klient kontroluje cíl před nahráním souborů nebo odesláním úlohy a znovu při ukládání. Zkopíruje obsah ostatních souborů a nahradí celý adresář. Čísla inode se změní, proto znovu spusťte sledování souborů. Soubory s více pevnými odkazy klient odmítne. V systémech POSIX mají nové adresáře oprávnění 0700. Obnovení časových údajů souborů závisí na podpoře souborového systému a může snížit jejich přesnost.
 > - **Čištění předchozích výstupů.** Při opětovném použití cíle se odstraní pouze PDF, náhledy a SVG uvedené v předchozím `job.json`, které v novém výsledku chybějí. Ostatní soubory uživatele zůstanou zachovány.
 > - **Ověření cíle.** Cesty se symbolickými odkazy se odmítají. Na systémech POSIX se kontroluje také vlastnictví a oprávnění k zápisu pro skupinu a ostatní. Ve Windows se kontrola bitů režimu POSIX vynechává.
 > - **Vyloučení výstupního adresáře.** Pokud `--output` odkazuje na podsložku projektu, bude právě tato složka z dalšího ZIP vyloučena. Podobně pojmenované složky se zahrnou. Kořen projektu nesmí sloužit jako cíl.

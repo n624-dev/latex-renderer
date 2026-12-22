@@ -154,6 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Nettoyage de la destination, exclusions et doublons
 >
+> - Utilisez un dossier réservé aux résultats. Le client vérifie la destination avant le transfert ou l’envoi de la tâche, puis à l’enregistrement. Il copie le contenu des autres fichiers et remplace tout le dossier. Les inodes changent, pensez donc à relancer la surveillance des fichiers. Les fichiers ayant plusieurs liens physiques sont refusés. Sous POSIX, les nouveaux dossiers ont les permissions 0700. Le client rétablit les horodatages des fichiers si le système le permet, avec une éventuelle perte de précision.
 > - **Nettoyage des sorties précédentes.** Lorsqu’une destination est réutilisée, seuls les PDF, aperçus et SVG inscrits dans le `job.json` précédent et absents du nouveau résultat sont retirés. Les fichiers de l’utilisateur étrangers à la tâche sont conservés.
 > - **Contrôle de la destination.** Les chemins contenant des liens symboliques sont refusés. Sous POSIX, le propriétaire et les permissions d’écriture du groupe et des autres utilisateurs sont également contrôlés. Sous Windows, les bits de mode POSIX ne sont pas vérifiés.
 > - **Exclusion du dossier de sortie.** Si `--output` désigne un sous-dossier du projet, seul ce dossier est exclu du ZIP suivant. Les dossiers de nom similaire restent inclus. La racine du projet ne peut pas servir de destination.

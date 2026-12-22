@@ -154,6 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Hedef temizliği, dışlanan dosyalar ve yinelenen yüklemeler
 >
+> - Çıktılar için ayrı bir dizin kullanın. İstemci, dosyaları yüklemeden veya işi göndermeden önce ve kaydederken hedefi denetler. Diğer dosyaların içeriğini kopyalar ve dizinin tamamını değiştirir. inode numaraları değiştiği için dosya izlemeyi yeniden başlatın. Birden fazla sabit bağlantısı olan dosyalar kabul edilmez. POSIX sistemlerinde yeni dizinlerin izinleri 0700 olarak ayarlanır. Dosya sistemi destekliyorsa istemci dosyaların zaman damgalarını geri yükler, ancak hassasiyet azalabilir.
 > - **Önceki çıktıları temizleme.** Aynı hedefi yeniden kullanırken yalnızca önceki `job.json` içinde yer alıp yeni sonuçta bulunmayan PDF, önizleme ve SVG dosyaları kaldırılır. İşle ilgisiz kullanıcı dosyaları korunur.
 > - **Hedefi denetleme.** Sembolik bağlantı içeren yollar reddedilir. POSIX sistemlerinde sahiplik ile grup ve diğerlerinin yazma izinleri de denetlenir. Windows POSIX kip bitlerini denetlemez.
 > - **Çıktı dizinini dışlama.** `--output` projenin bir alt klasörünü gösteriyorsa sonraki ZIP’ten yalnızca o klasör çıkarılır. Benzer adlı klasörler içinde kalır. Proje kökü hedef olamaz.

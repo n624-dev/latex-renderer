@@ -154,6 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Rensning av mål, uteslutning och dubbla uppladdningar
 >
+> - Använd en separat mapp för resultaten. Klienten kontrollerar målet före uppladdning eller när jobbet ska skickas och på nytt när resultatet sparas. Den kopierar innehållet i övriga filer och ersätter hela mappen. Inodnumren ändras, så starta om filövervakningen. Filer med flera hårda länkar avvisas. På POSIX-system får de nya mapparna behörigheten 0700. Klienten återställer filernas tidsstämplar om filsystemet stöder det, men precisionen kan minska.
 > - **Rensning av tidigare utdata.** Vid återanvändning av ett mål tas endast de PDF-filer, förhandsvisningar och SVG-filer bort som fanns i den tidigare `job.json` men saknas i det nya resultatet. Användarens övriga filer behålls.
 > - **Kontroll av målet.** Sökvägar med symboliska länkar avvisas. På POSIX-system kontrolleras även ägare och skrivbehörighet för gruppen och andra. Windows hoppar över kontrollen av POSIX-lägesbitar.
 > - **Uteslut utdatamappen.** Om `--output` pekar på en undermapp till projektet utesluts exakt den mappen från nästa ZIP. Mappar med liknande namn tas med. Projektroten får inte användas som mål.

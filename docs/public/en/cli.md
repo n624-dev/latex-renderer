@@ -155,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] How the CLI handles output cleanup, exclusions, and duplicate uploads
 >
+> - Use a dedicated output directory. Before upload or job submission, the client checks the destination and checks it again when saving. It replaces the entire directory, copying the contents of unrelated files. Inodes change, so restart file watchers. Files with multiple hard links are rejected. On POSIX, replacement directories have mode 0700. The client restores file timestamps where supported, though they may lose precision.
 > - **Old output files.** When you reuse a destination, the CLI removes previously generated PDFs, previews, and SVGs listed in the previous `job.json` if the new result no longer includes them. It preserves unrelated files.
 > - **Destination checks.** The CLI rejects destinations containing symbolic links. On POSIX it also checks ownership and write permissions for group and other users. Windows skips POSIX mode-bit checks.
 > - **Output exclusion.** If `--output` names a project subfolder, the CLI excludes that exact folder from the next input ZIP. Similarly named folders remain eligible. The project root itself cannot be the output directory.

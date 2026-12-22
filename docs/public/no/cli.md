@@ -154,6 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Opprydding i målet, unntak og dupliserte opplastinger
 >
+> - Bruk en egen mappe for resultatene. Klienten kontrollerer målet før opplasting eller innsending av jobben og på nytt ved lagring. Den kopierer innholdet i de andre filene og erstatter hele mappen. Inodenumrene endres, så start filovervåkingen på nytt. Filer med flere harde lenker avvises. På POSIX-systemer får de nye mappene tilgangsrettighetene 0700. Klienten gjenoppretter filenes tidsstempler hvis filsystemet støtter det, men presisjonen kan bli lavere.
 > - **Opprydding i tidligere utdata.** Ved gjenbruk av et mål fjernes bare PDF-filer, forhåndsvisninger og SVG-filer som stod i forrige `job.json`, men ikke finnes i det nye resultatet. Brukerens øvrige filer beholdes.
 > - **Kontroll av mål.** Stier med symbolske lenker avvises. På POSIX-systemer kontrolleres også eierskap og skriverett for gruppe og andre. Windows hopper over kontrollen av POSIX-modusbiter.
 > - **Utelat utdatamappen.** Peker `--output` på en undermappe i prosjektet, utelates akkurat denne mappen fra neste ZIP. Mapper med lignende navn blir med. Prosjektroten kan ikke være mål.

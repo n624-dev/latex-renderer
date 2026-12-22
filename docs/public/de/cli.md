@@ -154,6 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Zielbereinigung, Ausschlüsse und doppelte Uploads
 >
+> - Verwenden Sie ein eigenes Ausgabeverzeichnis. Der Client prüft das Ziel vor dem Hochladen oder Absenden des Auftrags und erneut beim Speichern. Er kopiert den Inhalt anderer Dateien und ersetzt das gesamte Verzeichnis. Die Inodes ändern sich. Starten Sie die Dateiüberwachung neu. Dateien mit mehreren Hardlinks werden abgelehnt. Unter POSIX erhalten die neuen Verzeichnisse die Zugriffsrechte 0700. Wenn das Dateisystem es unterstützt, stellt der Client die Dateizeitstempel wieder her. Dabei kann die Genauigkeit abnehmen.
 > - **Frühere Ausgaben bereinigen.** Bei erneut verwendetem Ziel werden nur PDF-, Vorschau- und SVG-Dateien entfernt, die im früheren `job.json` aufgeführt waren und im neuen Ergebnis fehlen. Auftragsfremde Benutzerdateien bleiben erhalten.
 > - **Ziel prüfen.** Pfade mit symbolischen Links werden abgewiesen. Auf POSIX-Systemen werden außerdem Eigentümer und Schreibrechte für Gruppe und andere geprüft. Windows überspringt die Prüfung der POSIX-Modusbits.
 > - **Ausgabeordner ausschließen.** Zeigt `--output` auf einen Unterordner des Projekts, wird genau dieser Ordner vom nächsten ZIP ausgeschlossen. Ähnlich benannte Ordner bleiben enthalten. Der Projektstamm darf nicht das Ausgabeziel sein.

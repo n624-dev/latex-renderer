@@ -154,6 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Oprydning i destinationen, udeladelser og gentagne uploads
 >
+> - Brug en særskilt mappe til output. Klienten kontrollerer destinationen før upload eller afsendelse af jobbet og igen, når den gemmer. Den kopierer indholdet af de øvrige filer og erstatter hele mappen. Inodenumrene ændres, så genstart filovervågningen. Filer med flere hårde links afvises. På POSIX-systemer får de nye mapper adgangsrettighederne 0700. Filernes tidsstempler gendannes, hvis filsystemet understøtter det, men kan miste præcision.
 > - **Oprydning i tidligere output.** Når en destination genbruges, fjernes kun PDF-filer, forhåndsvisninger og SVG-filer, som stod i den tidligere `job.json` og mangler i det nye resultat. Brugerens øvrige filer bevares.
 > - **Kontrol af destination.** Stier med symbolske links afvises. På POSIX-systemer kontrolleres også ejerskab og skriverettigheder for gruppe og andre. Windows springer kontrollen af POSIX-tilstandsbitter over.
 > - **Udelad outputmappen.** Hvis `--output` peger på en undermappe i projektet, udelades præcis denne mappe fra næste ZIP-arkiv. Mapper med lignende navne medtages. Projektets rodmappe må ikke bruges som destination.

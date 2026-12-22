@@ -2,6 +2,8 @@ import { fork, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
+  lstat,
+  utimes,
   link,
   mkdir,
   mkdtemp,
@@ -15,7 +17,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
-import { publishArtifactSet } from "../packages/client-core/src/artifact-transaction.js";
+import {
+  preflightArtifactSet,
+  publishArtifactSet,
+} from "../packages/client-core/src/artifact-transaction.js";
 
 const roots: string[] = [],
   children: ChildProcess[] = [];
@@ -91,6 +96,43 @@ function assertAlive(child: ChildProcess) {
 }
 
 describe("whole artifact set publication", () => {
+  it("rechecks the destination after a successful preflight", async () => {
+    const { output, state } = await fixture();
+    await writeFile(join(output, "job.json"), "{}");
+    await preflightArtifactSet(output);
+    await writeFile(state, "occupied");
+    for (const check of [
+      () => preflightArtifactSet(output),
+      () => publishArtifactSet(output, () => Promise.resolve()),
+    ]) {
+      await expect(check()).rejects.toMatchObject({
+        code: "UNSAFE_OUTPUT_DIRECTORY",
+      });
+    }
+    expect(await readFile(state, "utf8")).toBe("occupied");
+  });
+  it.skipIf(process.platform === "win32")(
+    "replaces inodes and retains file times",
+    async () => {
+      const { output } = await fixture();
+      const notes = join(output, "notes.txt");
+      const pdf = join(output, "result.pdf");
+      await utimes(pdf, 1, 1);
+      await utimes(notes, new Date(-120000), new Date(-60000));
+      const before = await lstat(notes);
+      const directory = await lstat(output);
+      await publishArtifactSet(output, (stage) =>
+        writeFile(join(stage, "result.pdf"), "new-pdf"),
+      );
+      expect((await lstat(pdf)).mtimeMs).toBeGreaterThan(1000);
+      const after = await lstat(notes);
+      expect(after.ino).not.toBe(before.ino);
+      expect(after.atimeMs).toBe(before.atimeMs);
+      expect(after.mtimeMs).toBe(-60000);
+      expect((await lstat(output)).ino).not.toBe(directory.ino);
+      expect(await readFile(notes, "utf8")).toBe("user-notes");
+    },
+  );
   it("keeps the old set visible during download and switches all files together", async () => {
     const { output, state } = await fixture();
     await publishArtifactSet(output, async (stage) => {
@@ -184,18 +226,34 @@ describe("whole artifact set publication", () => {
       expect(await readdir(state)).toEqual([]);
     },
   );
+  it("preflights the saved generation without recovering or removing stale claims", async () => {
+    const { output, state } = await fixture();
+    await writeFile(join(output, "job.json"), "{}");
+    const child = await paused(output, "published");
+    await kill(child);
+    const records = await readdir(state);
+    expect(records.some((name) => name.startsWith("claim-"))).toBe(true);
+    await preflightArtifactSet(output);
+    expect(await readdir(state)).toEqual(records);
+    expect(await readFile(join(output, "job.json"), "utf8")).toBe("new-job");
+    await writeFile(join(state, "transaction/backup/job.json"), "{");
+    await expect(preflightArtifactSet(output)).rejects.toMatchObject({
+      code: "INVALID_ARTIFACT_MANIFEST",
+    });
+  });
   it("preserves user edits made while downloading", async () => {
     const { output } = await fixture();
+    await utimes(join(output, "notes.txt"), 1, 1);
     await expect(
       publishArtifactSet(output, async (stage) => {
         await writeFile(join(stage, "result.pdf"), "new-pdf");
-        await writeFile(join(output, "notes.txt"), "edited notes");
+        await writeFile(join(output, "notes.txt"), "user-edits");
       }),
     ).rejects.toMatchObject({ code: "UNSAFE_ARTIFACT_TRANSACTION" });
     expect(await contents(output)).toEqual([
       "old-pdf",
       "old-job",
-      "edited notes",
+      "user-edits",
     ]);
   });
   it("stops recovery if the journal is corrupt", async () => {
