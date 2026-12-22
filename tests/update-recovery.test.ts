@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { execFileSync, type ExecFileSyncOptions } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync, writeFileSync, statSync } from "node:fs";
+import { readFileSync, readlinkSync, symlinkSync, writeFileSync, statSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   capturePredecessorHost,
@@ -411,6 +411,8 @@ it("restores predecessor ingress, systemd configuration and active units, client
     service,
     transient,
     connection,
+    "latex-renderer-output-quota@5-10-994.service",
+    "latex-renderer-output-quota.socket",
   ]);
   let unitsStart = false;
   const run = vi.fn(
@@ -462,7 +464,8 @@ it("restores predecessor ingress, systemd configuration and active units, client
     active.add(requiredUnit);
   }
   const host = await capturePredecessorHost(hostOptions);
-  expect(host.activeUnits).toEqual([socket, pathUnit, timer, service]);
+  const quota = "latex-renderer-output-quota.socket";
+  expect(host.activeUnits).toEqual([socket, pathUnit, quota, timer, service]);
   const options = { ...hostOptions, host };
   const candidateState = {
     ...state,
@@ -489,6 +492,7 @@ it("restores predecessor ingress, systemd configuration and active units, client
   await writeFile(join(managerRoot, "activation-journal.json"), "{}");
   active.clear();
   active.add(service);
+  active.add(quota);
   await writeFile(journal, "candidate journal config");
   await writeFile(candidateJournal, "candidate-only journal config");
   const tools = "/opt/latex-renderer/legacy-tools/" + "a".repeat(64);
@@ -532,32 +536,54 @@ it("restores predecessor ingress, systemd configuration and active units, client
   const node = join(root, "node");
   const hostRuntime = join(root, "host-runtime");
   await writeFile(node, "baseline node");
+  const corepack = join(root, "corepack");
+  const entry = join(root, "ci-corepack/dist/corepack.js");
+  await mkdir(dirname(entry), { recursive: true });
+  await writeFile(entry, "baseline corepack");
+  await symlink(entry, corepack);
   for (const version of ["1.7.2", "1.7.4"]) {
     const starts: string[][] = [];
-    await startPredecessorRecovery(
-      (command: string, args: string[]) => {
-        if (command === "/usr/bin/install") return execFileSync(command, args);
-        expect(command).toBe("/usr/bin/systemctl");
-        if (args[0] === "show") {
-          const unit = args.at(-1);
-          if (!unit) throw new Error("Missing systemd unit");
-          const policy = unit === "latex-renderer-updater-recovery.service" ||
-            unit === "latex-renderer-update-manager.service";
-          const file = policy ? "zz-host-policy.conf" : "30-host-mutation.conf";
-          return readFileSync(unit === mutationUnit ? join(unitRoot, unit) :
-            join(unitRoot, unit + ".d", file), "utf8");
-        }
-        expect(readFileSync(node, "utf8")).toBe("baseline node");
-        starts.push(args);
-      },
-      version,
-      { node, runtime: hostRuntime },
-    );
+    const control = (command: string, args: string[]) => {
+      if (command === "/usr/bin/install") return execFileSync(command, args);
+      expect(command).toBe("/usr/bin/systemctl");
+      if (args[0] === "show") {
+        const unit = args.at(-1);
+        if (!unit) throw new Error("Missing systemd unit");
+        const policy = unit === "latex-renderer-updater-recovery.service" ||
+          unit === "latex-renderer-update-manager.service";
+        const file = policy ? "zz-host-policy.conf" : "30-host-mutation.conf";
+        const override = readFileSync(unit === mutationUnit ? join(unitRoot, unit) :
+          join(unitRoot, unit + ".d", file), "utf8");
+        const argv = /^ExecStart=!?(.+)$/m.exec(override)?.[1];
+        return `{ path=/usr/bin/python3 ; argv[]=${argv} ; ignore_errors=no ; }`;
+      }
+      expect(readFileSync(node, "utf8")).toBe("baseline node");
+      expect(statSync(hostRuntime).mode & 0o022).toBe(0);
+      expect(readlinkSync(node)).toBe(join(hostRuntime, "bin/node"));
+      expect(readlinkSync(corepack)).toBe(join(hostRuntime, "corepack/dist/corepack.js"));
+      expect(readFileSync(corepack, "utf8")).toBe("baseline corepack");
+      if (args[0] === "restart") {
+        symlinkSync(readlinkSync(join(hostRuntime, "confirmed")), join(hostRuntime, "active"));
+        writeFileSync(join(hostRuntime, "last-result.json"), '{"status":"rolled-back"}', { flag: "wx" });
+      }
+      starts.push(args);
+    };
+    const options = { node, corepack, runtime: hostRuntime };
+    await expect(startPredecessorRecovery((command: string, args: string[]) => {
+      const result = control(command, args);
+      if (args.at(-1) === "latex-renderer-host-runtime-refresh.service")
+        return String(result).replace("runtime-refresh ;", "runtime-refresh --recover ;");
+      return result;
+    }, version, options)).rejects.toThrow("Expected the installed recovery command");
+    await startPredecessorRecovery(control, version, options);
     expect(starts).toEqual([
       ["start", "latex-renderer-host-runtime-recovery.service", "latex-renderer-updater-recovery.service", recoveryUnit],
       ["start", "latex-renderer-host-runtime-refresh.service"],
+      ["restart", "latex-renderer-host-runtime-recovery.service"],
+      ["restart", "latex-renderer-host-runtime-refresh.service"],
     ]);
     expect(await readFile(node, "utf8")).toBe("baseline node");
+    expect(await readlink(corepack)).toBe(entry);
     await expect(lstat(hostRuntime)).rejects.toMatchObject({ code: "ENOENT" });
   }
   expect(await readFile(binding, "utf8")).toBe(policy);

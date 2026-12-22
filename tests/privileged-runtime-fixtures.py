@@ -4950,6 +4950,121 @@ class TaggedPreflight(PreflightFixture):
 
 
 class Preflight(PreflightFixture):
+    def activated_host(self, *, operation=False, persistent=False):
+        pf = self.pf
+        test = self
+        lock = self.write("activation.lock")
+        self.remembered = True
+        self.posts = []
+        self.stops = []
+
+        class Activated(self.host_class):
+            def admission(self, stack):
+                self.lock(stack, lock)
+                return super().admission(stack)
+
+            def query(self, slot, pid, ready=False, *, notify=False):
+                test.assertEqual(slot, "verified")
+                test.assertEqual(pid, test.live[pf.MANAGER]["pid"])
+                if notify:
+                    test.posts.append(pid)
+                    if operation or test.remembered:
+                        with lock.open() as fd, test.assertRaises(BlockingIOError):
+                            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        code = "UPDATE_OPERATION_ACTIVE" if operation else "UPDATE_ACTIVATION_PENDING"
+                        response = io.BytesIO(pf.encode({"error": {"code": code}}))
+                        response.status = 409
+                        pf.check_response(response, notify)
+                return super().query(slot, pid, ready, notify=notify)
+
+            def ctl(self, action, *names, **options):
+                if action == "stop" and pf.MANAGER in names:
+                    test.stops.append(test.live[pf.MANAGER]["pid"])
+                    for name in (*pf.WORK, *pf.TRANSPORT):
+                        test.assertEqual((test.units / (name + ".d/90-update-preflight.conf")).read_bytes(), pf.FENCE)
+                if action == "start" and pf.MANAGER in names:
+                    test.live[pf.MANAGER]["pid"] += 1
+                    test.remembered = persistent
+                return super().ctl(action, *names, **options)
+
+        return Activated
+
+    def test_committed_activation_restarts_idle_controller_once_before_policy(self):
+        host = self.activated_host()
+        host().execute()
+        self.assertEqual(self.posts, [42, 43])
+        self.assertEqual(self.mode, "notify")
+        self.assertEqual(json.loads(self.pf.RECORD.read_text())["phase"], "complete")
+
+    def test_policy_conflict_with_operation_preserves_controller(self):
+        host = self.activated_host(operation=True)
+        expected = host().units()
+        with self.assertRaisesRegex(self.pf.Busy, "HTTP 409"):
+            host().execute()
+        self.assertEqual(self.live, expected)
+        self.assertEqual(self.stops, [])
+        self.assertEqual(self.posts, [42])
+        self.assertEqual(self.mode, "automatic")
+
+    def test_activation_refusal_rechecks_operation_journal_before_stop(self):
+        pf = self.pf
+        host = self.activated_host()()
+        op = "updop_123_abc"
+        state = self.write("manager/state.json", json.dumps(dict(
+            version=1, policy=dict(mode="automatic", channel="stable"), lastOperationId=op)))
+        journal = self.write("manager/operations/" + op + ".json", json.dumps(dict(
+            id=op, status="succeeded", finishedAt="2026-12-12T10:00:00Z")))
+        program = pf.STATE_PROGRAM.replace("/var/lib/latex-renderer/update-manager", str(state.parent))
+        query = host.query
+
+        def policy(*args, **options):
+            if options.get("notify"):
+                journal.write_text(json.dumps(dict(id=op, status="running")))
+            return query(*args, **options)
+
+        def run(*args, **options):
+            return subprocess.run(args, input=options["input"], check=True, capture_output=True, text=True).stdout
+
+        host.query = policy
+        host.user = pf.pwd.getpwuid(os.getuid())
+        host.gid = os.getgid()
+        host.state = pf.Preflight.state.__get__(host)
+        host.run = run
+        with patch.object(pf, "STATE_PROGRAM", program), self.assertRaisesRegex(pf.Busy, "unfinished operation"):
+            host.execute()
+        self.assertEqual(self.posts, [42])
+        self.assertEqual(self.stops, [])
+        self.assertTrue(self.live[pf.MANAGER]["active"])
+        self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
+
+    def test_repeated_activation_refusal_pauses_preflight(self):
+        host = self.activated_host(persistent=True)
+        with self.assertRaisesRegex(self.pf.Busy, "HTTP 409"):
+            host().execute()
+        self.assertEqual(self.posts, [42, 43])
+        self.assertEqual(self.mode, "automatic")
+        self.assertTrue((self.policy / "intent.json").exists())
+        self.assertFalse(self.live[self.pf.MANAGER]["active"])
+
+    def test_interrupted_controller_restart_retains_original_transport_and_policy(self):
+        pf = self.pf
+        self.live[pf.LISTENER]["active"] = True
+        host = self.activated_host()
+        original = host().units()
+        self.interrupt(host, "start-" + pf.MANAGER)
+        self.assertEqual(self.mode, "automatic")
+        self.assertTrue((self.units / (pf.WORK[0] + ".d/90-update-preflight.conf")).exists())
+        self.live[self.timer]["active"] = False
+        host().execute()
+        record = json.loads(pf.RECORD.read_text())
+        self.assertEqual(record["phase"], "complete")
+        self.assertEqual(record["units"], original)
+        self.assertEqual(record["policy"]["mode"], "automatic")
+        self.assertEqual(self.mode, "notify")
+        self.assertTrue(self.live[pf.LISTENER]["active"])
+        self.assertTrue(self.live[self.timer]["active"])
+        self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
+
     def test_crash_retry_restores_snapshot_at_every_boundary(self):
         pf = self.pf
         for point in (*pf.PHASES, "fence", "partial-stop", "publish", "state", "readiness",

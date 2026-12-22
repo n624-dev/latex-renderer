@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  cp,
   lstat,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
+  readlink,
   realpath,
   rename,
   rm,
@@ -408,7 +410,7 @@ export async function capturePredecessorHost({
   // Accepted connections and transient cutover jobs cannot be replayed.
   const activeUnits = activeRendererUnits(run).filter(
     (unit) =>
-      !/^latex-renderer-(?:status|backup-control)@/.test(unit) &&
+      !/^latex-renderer-(?:status|backup-control|output-quota)@/.test(unit) &&
       run(
         "/usr/bin/systemctl",
         ["show", "--property=Transient", "--value", unit],
@@ -690,7 +692,11 @@ export async function verifyRestoredOwnerLogin(
 export async function startPredecessorRecovery(
   run,
   version,
-  { runtime = "/opt/latex-renderer/host-runtime", node = "/usr/local/bin/node" } = {},
+  {
+    runtime = "/opt/latex-renderer/host-runtime",
+    node = "/usr/local/bin/node",
+    corepack = "/usr/local/bin/corepack",
+  } = {},
 ) {
   const start = (...units) => run("/usr/bin/systemctl", ["start", ...units]);
   const authentication = "latex-renderer-authentication-recovery.service";
@@ -714,24 +720,47 @@ export async function startPredecessorRecovery(
       ["show", "--property=ExecStart", "--value", unit],
       systemctlOutput,
     );
-    assert(
-      command.includes(`/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py ${action}`),
+    assert.deepEqual(
+      Array.from(command.matchAll(/path=(\S+) ; argv\[\]=(.*?) ; ignore_errors=(\w+)/g),
+        ([, path, args, ignore]) => [path, args, ignore]),
+      [["/usr/bin/python3", `/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py ${action}`, "no"]],
       `Expected the installed recovery command for ${unit}`,
     );
   }
-  // Exercise the original direct Node layout for both runtime services.
-  const saved = node + ".ci-saved";
-  await mkdir(runtime);
+  // Both direct launchers must belong to the managed runtime.
+  const active = join(runtime, "active");
+  const result = join(runtime, "last-result.json");
+  await mkdir(runtime, { mode: 0o755 });
   try {
-    await mkdir(join(runtime, "bin"));
+    await mkdir(join(runtime, "bin"), { mode: 0o755 });
     run("/usr/bin/install", ["-m", "0755", node, join(runtime, "bin/node")]);
-    await rename(node, saved);
+    const entry = await realpath(corepack);
+    assert(entry.endsWith("/dist/corepack.js"));
+    await cp(dirname(dirname(entry)), join(runtime, "corepack"), { recursive: true });
+    await rename(node, node + ".ci-saved");
     try {
       await symlink(join(runtime, "bin/node"), node);
-      start(recovery, updater, authentication);
-      start(refresh);
+      await rename(corepack, corepack + ".ci-saved");
+      try {
+        await symlink(join(runtime, "corepack/dist/corepack.js"), corepack);
+        // Exercise the original layout before either selector exists.
+        start(recovery, updater, authentication);
+        start(refresh);
+        // Then interrupt migration after confirming the direct layout.
+        // Each service must independently restore the missing selector.
+        await symlink(".", join(runtime, "confirmed"));
+        for (const unit of [recovery, refresh]) {
+          run("/usr/bin/systemctl", ["restart", unit]);
+          assert.equal(await readlink(active), ".");
+          assert.equal(JSON.parse(await readFile(result, "utf8")).status, "rolled-back");
+          await rm(active);
+          await rm(result);
+        }
+      } finally {
+        await rename(corepack + ".ci-saved", corepack);
+      }
     } finally {
-      await rename(saved, node);
+      await rename(node + ".ci-saved", node);
     }
   } finally {
     await rm(runtime, { recursive: true, force: true });

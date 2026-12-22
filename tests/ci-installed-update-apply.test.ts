@@ -16,6 +16,7 @@ import {
   pinnedReleaseFixture,
   requireAppliedOperation,
   runUpdatePreflight,
+  stageCandidateArchive,
   verifyControllerIdentity,
   verifySelectedUpdater,
 } from "../deploy/ci/installed-update-apply.mjs";
@@ -157,13 +158,16 @@ it("serves only the pinned release metadata, artifact bytes, and Sigstore bundle
   };
   await writeFile(artifact, bytes);
   await writeFile(attestationBundle, JSON.stringify(bundle));
-  const pin = { ...release, artifact, digest, attestationBundle };
+  const staged = await stageCandidateArchive(root, artifact, release.tag);
+  expect(staged).toBe(join(root, `latex-renderer-server-${release.version}-managed.tar.gz`));
+  expect(await readFile(staged)).toEqual(bytes);
+  const pin = { ...release, artifact: staged, digest, attestationBundle };
   const fixture = await pinnedReleaseFixture(pin);
   expect(fixture.name).toBe(`latex-renderer-server-${release.version}-managed.tar.gz`);
   const upstream = vi.fn(() =>
     Promise.resolve(new Response(null, { status: 404 })),
   );
-  const fetch = fixtureFetch(fixture, artifact, upstream);
+  const fetch = fixtureFetch(fixture, staged, upstream);
   const repo = "https://api.github.com/repos/n624-dev/latex-renderer";
   expect(
     await (await fetch(`${repo}/releases/tags/${release.tag}`)).json(),

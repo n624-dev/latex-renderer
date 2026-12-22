@@ -30,6 +30,12 @@ const controller = "latex-renderer-update-manager.service";
 const staging = "/opt/latex-renderer/update-staging";
 const operations = "/var/lib/latex-renderer/update-manager/operations";
 
+export async function stageCandidateArchive(root, input, tag) {
+  const artifact = join(root, serverArchive(tag.slice(1)));
+  await copyFile(input, artifact);
+  return artifact;
+}
+
 /**
  * @param {{ artifact: string, attestationBundle: string, tag: string,
  *   version: string, commit: string, digest?: string, sourceRef?: string }} pin
