@@ -56,7 +56,7 @@ import {
 } from "./release-extraction.mjs";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
 import { assertRollbackPublication } from "./release-publication.mjs";
-import { githubCliEnvironment, resolveGitHubCli } from "./github-cli.mjs";
+import { githubCliEnvironment, requireRollbackVerifier, resolveGitHubCli } from "./github-cli.mjs";
 import { validatedReleaseRendererFingerprint } from "./runtime-image-identity.mjs";
 import {
   assertValidatedCandidateTag,
@@ -433,6 +433,10 @@ async function runLogged(operation, command, args, options = {}) {
 }
 
 async function runPrivileged(operation, request) {
+  if (request.verb === "rollback") {
+    await requireRollbackVerifier(join(releaseRoot, request.releaseId), stagingRoot);
+    await managerState.update(({ policy }) => ({ policy: { ...policy, mode: "notify" } }));
+  }
   await appendLog(
     operation,
     "$ sudo -n -- /usr/local/libexec/latex-renderer-update-helper\n",
@@ -932,7 +936,7 @@ async function prepareRelease(operation, release) {
     );
     releaseBuildPolicy(manifest);
     const symlinks = (
-      await runCapture("find", [verifiedSource, "-type", "l", "-print"])
+      await runCapture("/usr/bin/find", [verifiedSource, "-type", "l", "-print"])
     ).trim();
     if (symlinks)
       throw new Error("Release source bundle must not contain symbolic links");

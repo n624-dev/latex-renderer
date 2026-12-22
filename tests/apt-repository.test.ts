@@ -19,7 +19,8 @@ const available = ["apt-ftparchive", "dpkg-deb", "gpg", "gpgv"].every(
 it.runIf(available)(
   "signs an architecture-specific APT index with immutable index hashes",
   async () => {
-    const root = await mkdtemp(join(tmpdir(), "n624-apt-test-"));
+    // Leave room for the GnuPG agent socket under nested worktree paths.
+    const root = await mkdtemp(join(tmpdir(), "apt-"));
     const keyHome = join(root, "gnupg");
     const packages = join(root, "packages");
     const site = join(root, "site");

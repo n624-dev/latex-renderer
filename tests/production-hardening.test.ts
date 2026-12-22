@@ -241,10 +241,10 @@ describe("production hardening", () => {
   it("runs dependency-backed MCPB validation without root privileges", () => {
     const deploy = read("deploy/scripts/deploy-production-release.sh");
     expect(deploy).toContain(
-      'runuser -u "$sync_user" -- /usr/local/bin/node \\\n  "$source_root/client/verify-mcpb.mjs"',
+      'runuser -u "$sync_user" -- "$LATEX_RENDERER_USER_NODE" \\\n  "$source_root/client/verify-mcpb.mjs"',
     );
     expect(deploy).not.toContain(
-      '\n/usr/local/bin/node "$source_root/client/verify-mcpb.mjs"',
+      '\n"$LATEX_RENDERER_DEPLOY_NODE" "$source_root/client/verify-mcpb.mjs"',
     );
   });
   it("proves the VPC-bound Gateway before removing configured legacy routes", () => {
@@ -304,9 +304,12 @@ describe("production hardening", () => {
     expect(deploy).toContain(
       'sync_pnpm_bin="$build_root/.deployment-tooling/bin"',
     );
-    expect(deploy).toContain('PNPM_HOME="$sync_pnpm_bin" PATH="$sync_path"');
+    const guard = read("deploy/scripts/privileged-runtime.py");
+    expect(guard).toContain('"/usr/sbin/runuser", "-u", user, "--", "/usr/bin/env"');
+    expect(guard).toContain('run(node, corepack, "prepare", manager, "--activate")');
     expect(deploy).toContain('if [ ! -x "$sync_pnpm_bin/pnpm" ]');
-    expect(deploy).toContain('"$build_root" "$sync_pnpm_bin/pnpm" "$@"');
+    expect(deploy).toContain('deployment-run "$sync_user" "$build_root" "$source_root" "$@"');
+    expect(guard).toContain('run("/bin/sh", source + "/deploy/scripts/deployment-pnpm.sh"');
     expect(deploy).toContain("run_deployment_pnpm install --frozen-lockfile");
     expect(deploy.indexOf("run_deployment_pnpm install")).toBeLessThan(
       deploy.indexOf(
@@ -353,7 +356,7 @@ describe("production hardening", () => {
     );
     const ready = deploy.indexOf(managerReady);
     expect(ready).toBeGreaterThanOrEqual(0);
-    const restore = 'LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" "$@"';
+    const restore = 'LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --deployment-node "$LATEX_RENDERER_DEPLOY_NODE" "$@"';
     const lock = deploy.indexOf("\n  acquire_direct_mutation_lock\n");
     expect(lock).toBeGreaterThanOrEqual(0);
     expect(lock).toBeLessThan(deploy.indexOf("quiesce-image-manager.sh"));

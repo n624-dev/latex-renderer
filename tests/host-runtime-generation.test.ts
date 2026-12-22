@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { waitForUpdateManagerSocket } from "../deploy/scripts/refresh-host-runtime.mjs";
+import { holdGeneration } from "./fixtures/hold-generation.js";
+import { cleanGenerations, waitForUpdateManagerSocket } from "../deploy/scripts/refresh-host-runtime.mjs";
 import { isHostRuntimeGeneration, replaceHostRuntimeLink, stageHostRuntime } from "../deploy/scripts/host-runtime-generation.mjs";
 
 it.skipIf(process.getuid === undefined)(
@@ -89,4 +90,24 @@ it("limits Update Manager readiness to 30 attempts with no final sleep", async (
   })).rejects.toThrow("after 30 attempts");
   expect(systemctl).toHaveBeenCalledTimes(30);
   expect(sleep).toHaveBeenCalledTimes(29);
+});
+
+it.skipIf(process.platform !== "linux")("defers collection of a running tool generation", async () => {
+  const app = await mkdtemp(join(tmpdir(), "runtime-retention-"));
+  try {
+    const root = join(app, "host-runtime");
+    const id = "node-24.20.0-corepack-0.34.6";
+    await mkdir(join(root,id), {recursive:true,mode:0o755});
+    const lock = await holdGeneration(app, join(root,id));
+    try {
+      await cleanGenerations([],root,process.getuid?.());
+      expect(await readdir(root)).toEqual([id]);
+    } finally {
+      await lock.close();
+    }
+    await cleanGenerations([],root,process.getuid?.());
+    expect(await readdir(root)).toEqual([]);
+  } finally {
+    await rm(app,{recursive:true,force:true});
+  }
 });

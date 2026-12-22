@@ -43,14 +43,28 @@ try {
   await access(join(work, "usr/bin/n624-latex"), constants.X_OK);
   await access(runtime, constants.X_OK);
   const contents = command("dpkg-deb", ["--contents", deb]).split("\n");
-  for (const tool of ["privileged-runtime.py", "install-github-cli.py"]) {
+  for (const tool of ["privileged-runtime.py", "install-github-cli.py", "updater-slot-entry.mjs",
+    "prepare-legacy-upgrade.py", "host-mutation-boot.mjs", "update-manager-helper-launcher.sh",
+    "updater-activation.mjs", "updater-transport.mjs", "mutation-lock.mjs"]) {
+    const mode = tool.endsWith(".py") ? "-rwxr-xr-x" : "-rw-r--r--";
     const path = `./usr/lib/n624-latex/server/deploy/scripts/${tool}`;
-    if (!contents.some((line) => line.startsWith("-rwxr-xr-x root/root ") && line.endsWith(" " + path)))
-      throw new Error(`Expected root-owned executable ${tool}`);
+    if (!contents.some((line) => line.startsWith(mode + " root/root ") && line.endsWith(" " + path)))
+      throw new Error(`Expected root-owned host tool ${tool}`);
     const source = new URL(`../scripts/${tool}`, import.meta.url);
     if (!(await readFile(join(server, tool))).equals(await readFile(source)))
       throw new Error(`Unexpected package contents for ${tool}`);
   }
+  const policy = JSON.parse(await readFile(join(server, "preflight.json"), "utf8"));
+  if (policy.version !== version.value || !policy.units?.["latex-renderer-update-manager.service.d/zz-host-policy.conf"]
+      ?.includes("privileged-runtime.py updater-controller") || !/^[a-f0-9]{64}$/.test(
+        policy.verifier?.[arch === "amd64" ? "x86_64" : "aarch64"] ?? "",
+      ))
+    throw new Error("Expected the installed host preflight policy");
+  command("/usr/bin/python3", [
+    "-I", "-B", "-S", "-c",
+    "import sys; [compile(open(p,'rb').read(),p,'exec') for p in sys.argv[1:]]",
+    ...["privileged-runtime", "prepare-legacy-upgrade", "install-github-cli"].map(name => join(server, name + ".py")),
+  ]);
   // Check the 64-bit little-endian ELF header and e_machine field without
   // executing the bundled binary on a host of the other architecture.
   const node = await open(runtime, "r");

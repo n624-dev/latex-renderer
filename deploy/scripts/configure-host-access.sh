@@ -24,9 +24,9 @@ upsert_setting() {
 }
 
 profile_validator=/opt/latex-renderer/current/deploy/scripts/validate-production-profile.mjs
-profile_plan=$(/usr/local/bin/node "$profile_validator" "$env_file" --plan)
+profile_plan=$("${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$profile_validator" "$env_file" --plan)
 profile_field() {
-  /usr/local/bin/node "$profile_validator" --plan-field "$1" "$profile_plan"
+  "${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$profile_validator" --plan-field "$1" "$profile_plan"
 }
 deployment_mode=$(profile_field deploymentMode)
 [ "$deployment_mode" = cloudflare ] || {

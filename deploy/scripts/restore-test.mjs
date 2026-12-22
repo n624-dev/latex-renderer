@@ -25,14 +25,14 @@ const work = await mkdtemp(join(tmpdir(), "latex-restore-test-"));
 
 try {
   const tarPath = join(work, "backup.tar");
-  await run("age", ["-d", "-i", identity, "-o", tarPath, archive]);
+  await run("/usr/bin/age", ["-d", "-i", identity, "-o", tarPath, archive]);
   const manifestPath = join(work, "manifest.json");
   const manifestFile = await open(manifestPath, "wx", 0o600);
   try {
     // Send just the first manifest to stdout so no archive-controlled path is
     // extracted before the member list has been checked.
     await run(
-      "tar",
+      "/usr/bin/tar",
       ["-xOf", tarPath, "--occurrence=1", "manifest.json"],
       manifestFile.fd,
     );
@@ -48,7 +48,7 @@ try {
   if (manifest.format !== 1 && manifest.format !== 2)
     throw new Error("Backup manifest format is unsupported");
   await validateBackupArchive(tarPath, manifest);
-  await run("tar", [
+  await run("/usr/bin/tar", [
     "-C",
     work,
     "--no-same-owner",

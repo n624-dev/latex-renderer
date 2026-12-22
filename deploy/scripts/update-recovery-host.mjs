@@ -294,7 +294,7 @@ async function reclaimInstalledZipIntake({
   }
   run(
     "/usr/sbin/runuser",
-    ["-u", "latex-renderer", "--", "/usr/local/bin/node", script],
+    ["-u", "latex-renderer", "--", process.execPath, script],
     {
       cwd: releasePath,
       env: { STORAGE_ROOT: storage },
@@ -414,13 +414,12 @@ if (isMainModule(import.meta.url)) {
   let lock;
   let helperLock;
   try {
-    // Same order as the launcher: helper serialization, then host mutation.
+    lock = await acquireInheritedMutationLock();
     helperLock = await acquireInheritedMutationLockForPath(
       "/opt/latex-renderer/update-staging/update-helper.lock",
     );
-    lock = await acquireInheritedMutationLock();
   } catch (error) {
-    await helperLock?.release();
+    await lock?.release();
     if (verb === "gc" && error.code === "MUTATION_LOCK_BUSY") {
       console.log("Recovery GC deferred: update in progress");
       process.exit(0);
@@ -490,7 +489,7 @@ if (isMainModule(import.meta.url)) {
       }
     });
   } finally {
-    await lock.release();
     await helperLock.release();
+    await lock.release();
   }
 }

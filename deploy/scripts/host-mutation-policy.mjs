@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import {
+  chmod,
   lchown,
   lstat,
   mkdir,
@@ -20,9 +21,11 @@ import {
   HOST_SOCKET_DIRECTORY,
   openHostMutationLockForPath,
   sameInode,
+  restrictMutationAccess,
 } from "./mutation-lock.mjs";
 import {
   bindLockEntry,
+  hostPolicyJournal,
   hostToolDirectory,
   hostToolNames,
   hostToolsReady,
@@ -41,6 +44,7 @@ import {
 import {
   findLegacyMutationHolder,
   heldMutationIdentity,
+  requireDrainedMutationReaders,
   verifyDirectMutationLocks,
 } from "./legacy-mutation-holder.mjs";
 import { UpdaterSlots, updaterEnvelope } from "./updater-slots.mjs";
@@ -131,6 +135,8 @@ async function policyDirectory(directory, uid = 0) {
     }
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
+    const parent = await open(dirname(directory), constants.O_RDONLY | constants.O_DIRECTORY | noFollow);
+    try { await parent.sync(); } finally { await parent.close(); }
   }
   await verifyPolicyDirectory(directory, uid);
 }
@@ -155,6 +161,7 @@ Type=oneshot
 RemainAfterExit=yes
 ${unsetEnvironment}
 ExecStart=${guard} host-boot provision
+ExecStartPost=${guard} mutation-permissions
 `,
   );
   const overrides = new Map([
@@ -167,9 +174,10 @@ ExecStart=${guard} host-boot provision
   for (const name of new Set([...socketServices, ...overrides.keys()])) {
     const runtime = socketServices.includes(name) ? "RuntimeDirectory=\n" : "";
     const action = overrides.get(name);
+    const locks = action ? "ReadWritePaths=/opt/latex-renderer/generation-locks\n" : "";
     await write(
       `latex-renderer-${name}.service.d/30-host-mutation.conf`,
-      `[Unit]\nRequires=${unit}\nAfter=${unit}\n[Service]\n${runtime}${action ? start(action) : ""}`,
+      `[Unit]\nRequires=${unit}\nAfter=${unit}\n[Service]\n${runtime}${locks}${action ? start(action) : ""}`,
     );
   }
   // Preserve LATEX_RENDERER_RECOVERY_RELEASE from the queued unit.
@@ -179,15 +187,78 @@ ExecStart=${guard} host-boot provision
   );
 }
 
-export async function acquireRootControllerMutationLock() {
-  const directory = await lstat(HOST_SOCKET_DIRECTORY, bits);
+// The package renders these alongside the normal boot overrides. Every command
+// of a legacy unit receives the same immutable directory from PID 1.
+export async function stageLegacyUnitPolicy(write) {
+  await stageHostMutationBoot(write);
+  const reset = (name, ...commands) =>
+    [name + "=", ...commands.map(command => name + "=" + command)].join("\n");
+  const start = command => reset("ExecStart", guard + " " + command);
+  const tools = [
+    "BindReadOnlyPaths=@TOOLS@:/usr/local/bin",
+    "Environment=LATEX_RENDERER_TOOL_GENERATION=@TOOLS@",
+  ];
+  const commands = {
+    "update-manager": [
+      "NotifyAccess=exec", "FileDescriptorStoreMax=4", "InaccessiblePaths=-/run/systemd/notify",
+      reset("ExecStartPre", "+" + guard + " updater-prepare"),
+      reset("ExecStart", "!" + guard + " updater-controller"),
+    ],
+    "updater-recovery": [
+      ...tools, "ExecCondition=" + guard + " recovery-allowed", start("updater-recover"),
+    ],
+    "updater-activate": [
+      start("updater-activation"),
+      reset("ExecStopPost", guard + " updater-recover", guard + " updater-resume"),
+    ],
+    "update-recovery-gc": [start("recovery-point gc")],
+    "backup-control@": [...tools, start("backup request")],
+    "backup-verify": [...tools, start("backup verify-latest")],
+    "update-refresh": [...tools, reset("ExecStart", "!" + guard + " legacy-unit run-update-refresh")],
+    backup: [...tools, reset("ExecStart", "!" + guard + " backup --create-only"),
+      reset("ExecStartPost", "!" + guard + " backup --retention-only")],
+    "image-manager": [
+      ...tools,
+      reset("ExecStartPre", guard + " legacy-unit wait-rootless-docker", guard + " legacy-unit restore-managed-runtime"),
+      start("legacy-unit start-image-manager"),
+      reset("ExecStartPost", guard + " legacy-unit wait-image-manager-http"),
+    ],
+    "image-refresh": [...tools, start("legacy-unit run-image-refresh")],
+    "image-operation-watchdog": [...tools, start("legacy-unit watch-image-manager-operation")],
+    "engine-idle": [...tools, start("legacy-unit idle-container-engine")],
+    output: [...tools, start("legacy-unit prepare-renderer-output")],
+    "authentication-recovery": tools,
+    "authentication-recovery-finish": tools,
+  };
+  for (const [name, directives] of Object.entries(commands))
+    await write(`latex-renderer-${name}.service.d/zz-host-policy.conf`,
+      ["[Service]", unsetEnvironment, "ReadWritePaths=/opt/latex-renderer/generation-locks", ...directives, ""].join("\n"));
+}
+
+export async function acquireRootControllerMutationLock({
+  socketDirectory = HOST_SOCKET_DIRECTORY, directory: protectedDirectory = HOST_MUTATION_DIRECTORY,
+  rootUid = 0, gid = applicationRuntimeGroup(),
+} = {}) {
+  const directory = await lstat(socketDirectory, bits);
+  if ((directory.mode & 0o7777n) === 0o1770n) {
+    const paths = { directory: protectedDirectory, socketDirectory, rootUid, gid };
+    await verifyHostMutationLayout(paths);
+    const lock = await acquireMutationLockOnHandle(await openHostMutationLockForPath(protectedDirectory, rootUid));
+    try {
+      await verifyHostMutationLayout(paths);
+      return lock;
+    } catch (error) {
+      await lock.release();
+      throw error;
+    }
+  }
   if (
     !directory.isDirectory() ||
     directory.uid !== 0n ||
     directory.mode & 0o022n
   )
     throw new Error("Root-controller mutation directory must be root managed");
-  const path = join(HOST_SOCKET_DIRECTORY, "mutation.lock");
+  const path = join(socketDirectory, "mutation.lock");
   const handle = await open(
     path,
     constants.O_RDONLY | constants.O_CREAT | noFollow,
@@ -254,24 +325,29 @@ export async function adoptLegacyMutationLock({
         directory,
         constants.O_RDONLY | constants.O_DIRECTORY | noFollow,
       );
+      const provisioning = await acquireMutationLockOnHandle(protectedDirectory);
       try {
         const parent = await protectedDirectory.stat(bits);
         if (parent.uid !== BigInt(rootUid) || parent.mode & 0o022n)
           throw new Error("Invalid protected mutation directory");
         await protectedDirectory.chown(rootUid, gid);
-        await protectedDirectory.chmod(0o750);
+        if (replaced) {
+          await protectedDirectory.chmod(0o700);
+          await requireDrainedMutationReaders(replaced);
+        }
+        await handle.chown(rootUid, gid);
+        restrictMutationAccess(handle, updaterUid);
+        await bindLockEntry(
+          path,
+          join(directory, "mutation.lock"),
+          await handle.stat(bits),
+          bind,
+          replaced,
+        );
       } finally {
-        await protectedDirectory.close();
+        await protectedDirectory.chmod(0o750);
+        await provisioning.release();
       }
-      await handle.chown(rootUid, gid);
-      await handle.chmod(0o440);
-      await bindLockEntry(
-        path,
-        join(directory, "mutation.lock"),
-        await handle.stat(bits),
-        bind,
-        replaced,
-      );
       mounted = true;
     } finally {
       await handle.close();
@@ -293,7 +369,7 @@ export async function adoptLegacyMutationLock({
 
 export async function installHostMutationPolicy(
   release,
-  { activation = false, direct = false, fd } = {},
+  { activation = false, direct = false, rollback = false, fd } = {},
 ) {
   if (process.getuid() !== 0)
     throw new Error("Host mutation policy installation requires root");
@@ -302,36 +378,72 @@ export async function installHostMutationPolicy(
   const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
   await slots.initialize();
   await policyDirectory(policyRoot);
+  await policyDirectory("/opt/latex-renderer/generation-locks");
+  await chmod("/opt/latex-renderer/generation-locks", 0o755);
   return withHostMutationPolicyLock(async () => {
-    const bootstrap = await installUpdaterBootstrap(
-      release,
-      slots,
-      async () => {
-        await installHostTools(slots, release);
-        if (activation) {
-          const stage = await mkdtemp(join(slots.root, ".gh-check-"));
-          try {
-            await ensureActivationVerifier(await githubCliEnvironment(stage));
-          } finally {
-            await rm(stage, { recursive: true, force: true });
-          }
-        }
-        await prepareHostMutationPolicy(slots, {
-          activation,
-          direct,
-          fd,
-          gid,
-          updaterUid,
-        });
+    const version = join(policyRoot, "policy-version");
+    if (await optionalStat(version) && (await readFile(version, "utf8")) !== "1\n")
+      throw new Error("Use an Updater compatible with the installed host policy");
+    const preflight = join(policyRoot, "preflight.json");
+    if ((await optionalStat(preflight) && JSON.parse(await readFile(preflight, "utf8")).phase !== "complete") ||
+        await optionalStat(join(policyRoot, "intent.json")) || await optionalStat(join(policyRoot, "completing")))
+      throw new Error("Complete update preflight before installing host policy");
+    const journal = await hostPolicyJournal();
+    if (journal.owner === "preflight") throw new Error("Complete host policy preflight first");
+    if (journal.owner) {
+      await journal.restore();
+      systemctl("daemon-reload");
+    }
+    const atomic = slots.atomic.bind(slots);
+    await journal.begin("installer", []);
+    slots.atomic = (path, bytes, mode) => journal.publish(path, bytes, mode, atomic);
+    try {
+      if (rollback && await optionalStat(join(slots.root, "host-policy-verified.json"))) {
         await verifyHostMutationLayout({ gid });
-        // Boot must be able to provision the protected lock before the frozen
-        // accessor starts using it. Candidate health also needs the final marker.
-        await slots.atomic(policyLayoutReady, policyReadyContents);
-      },
-    );
-    await slots.atomic(hostToolsReady, policyReadyContents);
-    await slots.atomic(policyReady, policyReadyContents);
-    return bootstrap;
+        await journal.commit();
+        systemctl("daemon-reload");
+        return join(slots.root, "bootstrap-v1");
+      }
+      const bootstrap = await installUpdaterBootstrap(
+        release,
+        slots,
+        async () => {
+          await installHostTools(slots, release);
+          if (activation) {
+            const stage = await mkdtemp(join(slots.root, ".gh-check-"));
+            try {
+              await ensureActivationVerifier(await githubCliEnvironment(stage));
+            } finally {
+              await rm(stage, { recursive: true, force: true });
+            }
+          }
+          await prepareHostMutationPolicy(slots, {
+            activation,
+            direct,
+            fd,
+            gid,
+            updaterUid,
+          });
+          await verifyHostMutationLayout({ gid });
+          execFileSync("/usr/bin/python3", [
+            "-I", "-B", "-S", join(hostToolDirectory, "privileged-runtime.py"), "mutation-permissions",
+          ], { timeout: 10_000 });
+          // Boot must be able to provision the protected lock before the frozen
+          // accessor starts using it. Candidate health also needs the final marker.
+          await slots.atomic(policyLayoutReady, policyReadyContents);
+        },
+      );
+      systemctl("daemon-reload");
+      await slots.atomic(version, policyReadyContents);
+      await slots.atomic(hostToolsReady, policyReadyContents);
+      await slots.atomic(policyReady, policyReadyContents);
+      await journal.commit();
+      return bootstrap;
+    } catch (error) {
+      await journal.restore();
+      systemctl("daemon-reload");
+      throw error;
+    }
   });
 }
 
@@ -366,6 +478,21 @@ async function installHostTools(slots, release) {
   const bundled = dirname(release) === join(slots.root, "slots")
     ? await readHostToolBundle(await checked("host-tools.mjs"))
     : null;
+  // Fresh setup, standalone activation and retries publish the entry before
+  // the matching guard and the host tools completion record.
+  const entry = await checked("updater-slot-entry.mjs");
+  if ((await lstat(entry)).nlink !== 1)
+    throw new Error("Expected a dedicated Updater host entry");
+  await slots.atomic(join(hostToolDirectory, "latex-renderer-updater-slot-entry.mjs"), await readFile(entry));
+  for (const name of ["activation", "transport"]) {
+    const input = await checked("updater-" + name + ".mjs");
+    if ((await lstat(input)).nlink !== 1) throw new Error("Expected a dedicated transport adapter");
+    execFileSync("/proc/self/exe", ["--check", input]);
+    await slots.atomic(join(hostToolDirectory, "latex-renderer-updater-" + name + ".mjs"), await readFile(input));
+  }
+  if (!bundled)
+    await slots.atomic(join(hostToolDirectory, "latex-renderer-update-helper"),
+      await readFile(await checked("update-manager-helper-launcher.sh")), 0o755);
   for (const name of hostToolNames) {
     const bytes = bundled ? bundled[name] : await readFile(await checked(name));
     await slots.atomic(join(hostToolDirectory, name), bytes, 0o755);
@@ -402,7 +529,6 @@ async function prepareHostMutationPolicy(
       "# Runtime is prepared by latex-renderer-host-mutation.service.\n",
     );
 
-  systemctl("daemon-reload");
   const directory = HOST_MUTATION_DIRECTORY;
   const socketDirectory = HOST_SOCKET_DIRECTORY;
   const paths = { directory, socketDirectory, rootUid: 0, gid, updaterUid };

@@ -16,6 +16,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 
+import { upstream } from "../scripts/github-cli.mjs";
+import { stageLegacyUnitPolicy } from "../scripts/host-mutation-policy.mjs";
+
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 process.umask(0o022);
 const [architecture, destination] = process.argv.slice(2);
@@ -140,7 +143,13 @@ try {
     "release-attestation.mjs",
     "release-version.mjs",
     "release-archive.mjs",
+    "updater-slot-entry.mjs",
     "privileged-runtime.py",
+    "prepare-legacy-upgrade.py",
+    "host-mutation-boot.mjs",
+    "update-manager-helper-launcher.sh",
+    "updater-activation.mjs",
+    "updater-transport.mjs",
     "install-github-cli.py",
     "mutation-lock.mjs",
     "inherited-mutation-lock.mjs",
@@ -152,6 +161,11 @@ try {
     // group write permissions from shared development checkouts.
     await chmod(path, name.endsWith(".py") ? 0o755 : 0o644);
   }
+  const units = {};
+  await stageLegacyUnitPolicy((name, contents) => { units[name] = contents; });
+  await writeFile(join(server, "deploy/scripts/preflight.json"), JSON.stringify({
+    version, units, verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
+  }));
   const setupCore = "packages/server-setup-core/src";
   await mkdir(join(server, setupCore), { recursive: true });
   for (const name of await readdir(join(repository, setupCore))) {

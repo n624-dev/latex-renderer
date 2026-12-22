@@ -225,28 +225,11 @@ async function main() {
     },
     readController: readControllerState,
     stopController: () => stopUpdaterForActivation(systemctl),
-    recover: () =>
-      execute(
-        "/usr/local/bin/node",
-        [
-          "--max-old-space-size=64",
-          join(bootstrapRoot, "updater-bootstrap.mjs"),
-          "recover",
-        ],
-        { timeout: 120_000 },
-      ),
-    startController: () =>
-      systemctl("start", "latex-renderer-update-manager.service"),
-    activate: () =>
-      execute(
-        "/usr/local/bin/node",
-        [
-          "--max-old-space-size=64",
-          join(bootstrapRoot, "updater-bootstrap.mjs"),
-          "activate",
-        ],
-        { timeout: 240_000 },
-      ),
+    // The isolated host parent owns retry and the next bootstrap step.
+    wait: () => process.exit(75),
+    activate: () => process.exit(76),
+    recover: async () => {},
+    startController: async () => {},
   });
 }
 if (

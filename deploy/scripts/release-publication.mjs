@@ -19,7 +19,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { acquireMutationLockForPath } from "./mutation-lock.mjs";
+import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import {
   assertSealedControlTree,
@@ -452,7 +452,7 @@ async function publicationLock(journalRoot, uid) {
     (await realpath(lockPath)) !== lockPath
   )
     throw new Error("Unsafe release publication lock");
-  return acquireMutationLockForPath(lockPath);
+  return acquireInheritedMutationLockForPath(lockPath);
 }
 
 async function publishLocked({

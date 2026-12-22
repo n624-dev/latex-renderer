@@ -6,6 +6,59 @@ case "${0##*/}" in
   n624-latex)
     if [ "${1-}" = server ]; then
       shift
+      case "${1-}" in
+        setup|chatgpt|config|auth|recovery|update-preflight) ;;
+        *)
+          echo 'Usage: n624-latex server {setup|chatgpt|config|auth|recovery|update-preflight} ...' >&2
+          exit 64
+          ;;
+      esac
+      uid=$(/usr/bin/id -u)
+      if [ "$1" = update-preflight ]; then
+        [ "$#" -eq 1 ] || exit 64
+        [ "$uid" -eq 0 ] || exit 77
+        guard=$root/server/deploy/scripts/privileged-runtime.py
+        [ -f "$guard" ] && [ -f "$root/server/deploy/scripts/prepare-legacy-upgrade.py" ] || exit 69
+        exec /usr/bin/env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin \
+          /usr/bin/python3 -I -B -S "$guard" update-preflight
+      fi
+      if [ "${1-}" = recovery ]; then
+        shift
+        case "${1-}:$#" in
+          status:1) ;;
+          acknowledge:2)
+            [ "${#2}" -eq 29 ] && printf '%s\n' "$2" | LC_ALL=C /usr/bin/grep -Eq '^rp-[0-9]{13}-[a-f0-9]{12}$' || exit 64
+            ;;
+          *) exit 64 ;;
+        esac
+        [ "$uid" -eq 0 ] || exit 77
+        guard=/usr/local/libexec/privileged-runtime.py
+        if [ ! -f "$guard" ]; then
+          echo "Install the verified LaTeX Renderer host guard at $guard before running this command." >&2
+          exit 69
+        fi
+        exec /usr/bin/env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin NODE_USE_SYSTEM_CA=1 \
+          /usr/bin/python3 -I -B -S "$guard" recovery-point "$@"
+      fi
+      if [ -L /opt/latex-renderer/current ]; then
+        if [ "$uid" -eq 0 ]; then
+          exec /usr/bin/env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin NODE_USE_SYSTEM_CA=1 \
+            TERM="${TERM:-dumb}" SUDO_USER="${SUDO_USER:-}" SUDO_UID="${SUDO_UID:-}" \
+            /usr/bin/python3 -I -B -S "$root/server/deploy/scripts/privileged-runtime.py" setup-server "$@"
+        fi
+        if [ "$1" = config ] || [ "$1" = auth ]; then
+          managed=/usr/local/bin/n624-latex
+          # The managed launcher falls back here on legacy releases.
+          if [ -f /opt/latex-renderer/current/deploy/scripts/n624-latex-server.mjs ] &&
+             [ ! -L "$managed" ] && [ -f "$managed" ] && [ -x "$managed" ] &&
+             [ "$(/usr/bin/stat -c '%u:%a' "$managed")" = 0:755 ] &&
+             /usr/bin/grep -Fxq '# Managed LaTeX Renderer server launcher' "$managed"; then
+            exec "$managed" server "$@"
+          fi
+          echo "Ask an administrator to restore the managed launcher and run $managed server $1." >&2
+          exit 69
+        fi
+      fi
       # Node options inherited from a login session must not affect root.
       exec /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
         NODE_USE_SYSTEM_CA=1 \

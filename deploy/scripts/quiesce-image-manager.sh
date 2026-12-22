@@ -7,7 +7,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 script_root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-http_control() { /usr/local/bin/node "$script_root/http-services.mjs" "$@"; }
+http_control() { "${LATEX_RENDERER_DEPLOY_NODE:-/usr/local/bin/node}" "$script_root/http-services.mjs" "$@"; }
 manager_unit=latex-renderer-image-manager.service
 admin_unit=latex-renderer-admin-api.service
 refresh_timer=latex-renderer-image-refresh.timer

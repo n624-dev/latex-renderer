@@ -38,10 +38,9 @@ assert.equal(
   await import("node:fs/promises").then((fs) => fs.realpath(script)),
   script,
 );
-assert(
-  resolve(dirname(script), "../..").startsWith(
-    "/opt/latex-renderer/update-staging/ci-",
-  ),
+assert.match(
+  resolve(dirname(script), "../.."),
+  /^\/opt\/latex-renderer\/update-staging\/bootstrap-[A-Za-z0-9]{6}\/latex-renderer-server-[0-9][0-9a-z.-]*$/,
 );
 
 const work = await mkdtemp(

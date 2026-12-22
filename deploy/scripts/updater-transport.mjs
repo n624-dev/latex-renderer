@@ -40,6 +40,9 @@ export async function prepareUpdaterTransport({
   }
   try {
     const state = await slots.state();
+    const selected = process.env.LATEX_RENDERER_UPDATER_SLOT;
+    if (selected && selected !== state.current)
+      throw new Error("Updater selection changed during transport setup");
     const { root } = await slots.verify(state.current);
     const capable = await updaterSocketCapable(root);
     if (action === "check") {

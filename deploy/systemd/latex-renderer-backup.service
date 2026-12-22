@@ -2,6 +2,7 @@
 Description=Encrypted LaTeX renderer database backup
 
 [Service]
+UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT LD_BIND_NOW LD_BIND_NOT LD_DYNAMIC_WEAK LD_HWCAP_MASK LD_ORIGIN_PATH LD_PROFILE LD_SHOW_AUXV LD_TRACE_LOADED_OBJECTS LD_USE_LOAD_BIAS GLIBC_TUNABLES GCONV_PATH MALLOC_CHECK_ MALLOC_PERTURB_ MALLOC_TRACE MALLOC_ARENA_MAX MALLOC_ARENA_TEST MALLOC_MMAP_MAX_ MALLOC_MMAP_THRESHOLD_ MALLOC_TOP_PAD_ MALLOC_TRIM_THRESHOLD_ BASH_ENV ENV PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONUSERBASE PYTHONINSPECT PYTHONWARNINGS PYTHONBREAKPOINT PYTHONPLATLIBDIR PYTHONPYCACHEPREFIX NODE_OPTIONS NODE_PATH
 Type=oneshot
 User=latex-renderer-backup
 Group=latex-renderer
@@ -15,9 +16,10 @@ LoadCredential=age-recipient:/etc/latex-renderer/secrets/backup-age-recipient
 ExecStart=/usr/local/bin/node deploy/scripts/backup.mjs --create-only
 # The post-backup command needs root to write the verification state directory.
 # The ! prefix retains the filesystem sandbox while bypassing User= and Group=.
-ExecStartPost=!/usr/local/bin/node deploy/scripts/backup.mjs --retention-only
+ExecStartPost=!/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py backup --retention-only
 NoNewPrivileges=true
 ProtectSystem=strict
+ReadWritePaths=/opt/latex-renderer/generation-locks
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true

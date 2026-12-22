@@ -360,7 +360,9 @@ function checkCompactTransport(source) {
   const options = { timeout: 30000, stdio: ["ignore", "pipe", "pipe"] };
   const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
   if (guarded) return guarded(args, options);
-  return execFileSync("/usr/local/bin/node", args, options);
+  return execFileSync("/usr/bin/python3", [
+    "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-check",
+  ], options);
 }
 
 // Called only inside the existing privileged, quiesced host preparation. An

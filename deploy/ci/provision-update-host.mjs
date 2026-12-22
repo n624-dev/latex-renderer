@@ -1,3 +1,4 @@
+import { provisionCiRuntime } from "./host-runtime.mjs";
 import { execFileSync } from "node:child_process";
 import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -85,7 +86,8 @@ for (const format of ["list", "sources"]) {
   }
 }
 await sealHostToolDirectories();
-run("/bin/sh", [resolve(source, "deploy/scripts/install-host.sh")]);
+const sealed = await provisionCiRuntime(source, "24.15.0");
+run("/bin/sh", [resolve(sealed, "deploy/scripts/install-host.sh")]);
 run("/usr/local/bin/node", [
   resolve(source, "deploy/ci/check-database-access.mjs"),
 ]);
@@ -107,7 +109,7 @@ execFileSync(
 // Prepare Docker using the current account-isolated setup. The immutable RC.5
 // baseline then reuses the existing service without executing its old installer.
 run("/bin/sh", [
-  resolve(source, "deploy/scripts/configure-rootless-docker.sh"),
+  resolve(sealed, "deploy/scripts/configure-rootless-docker.sh"),
 ]);
 // Do not expose a local HTTPS peer while acquiring the external baseline.
 // E2E activates the fixture only after immutable download verification finishes.

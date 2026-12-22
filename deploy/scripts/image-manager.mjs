@@ -9,7 +9,7 @@ import {
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
 import { baseDigestIdentities, baseRepository, periodPinStore, registryClient } from "./ghcr-base-publication.mjs";
 import { readLocalBaseMetadata, resolveBaseIdentity } from "./base-native-identity.mjs";
-import { deploymentScript, loadRestoreSettings, shellArgs, stageRenderer } from "./image-manager-recovery.mjs";
+import { deploymentScript, shellArgs, stageRenderer } from "./image-manager-recovery.mjs";
 import { runCapture, runGitHubCli } from "./command-output.mjs";
 import { currentPeriodTags } from "./ghcr-period-tags.mjs";
 import {
@@ -77,11 +77,12 @@ import {
 } from "./image-cleanup-policy.mjs";
 import {
   boundedIntegerEnvironment,
+  loadRestoreSettings,
   validPortEnvironment,
 } from "./environment.mjs";
 
 const guardedRecovery = Boolean(globalThis[Symbol.for("latex-renderer.runRecovery")]);
-if (guardedRecovery && ["--restore-runtime", "--confirm-initial-runtime"].includes(process.argv[2]))
+if (["--restore-runtime", "--confirm-initial-runtime"].includes(process.argv[2]))
   await loadRestoreSettings();
 
 const host = process.env.IMAGE_MANAGER_HOST ?? "127.0.0.1";

@@ -29,7 +29,7 @@ import {
   rendererOutputStatus,
   tmpfsOutputWarning,
 } from "./renderer-output-settings.mjs";
-import { runServerConfigCommand } from "./server-config-cli.mjs";
+import { applyPreparedInitial, runServerConfigCommand } from "./server-config-cli.mjs";
 import {
   assertFreshInstallationBinding,
   freshInstallationBinding,
@@ -40,7 +40,7 @@ import { isReleaseCandidate } from "./release-version.mjs";
 
 const root = "/opt/latex-renderer";
 const current = join(root, "current");
-const recovery = "/usr/local/libexec/latex-renderer-update-recovery.mjs";
+const recovery = "/usr/local/libexec/privileged-runtime.py";
 const localNode = "/usr/local/bin/node";
 const scriptRoot = fileURLToPath(new URL("../../", import.meta.url));
 const bootstrapRoot = "/usr/lib/n624-latex/server";
@@ -125,8 +125,13 @@ async function secureDirectory(path, mode) {
 }
 
 async function installedRelease() {
+  const selected = scriptRoot.replace(/\/$/, "");
+  if (selected.startsWith(root + "/releases/")) return selected;
   const link = await optional(current);
   if (!link) return undefined;
+  // A concurrent first setup may have published current after package dispatch.
+  if (selected === bootstrapRoot)
+    throw new Error("The installed release changed. Retry through the guarded server launcher.");
   if (!link.isSymbolicLink() || link.uid !== 0)
     throw new Error("Invalid current release link");
   const path = await realpath(current);
@@ -223,6 +228,13 @@ async function readState(path) {
   }
 }
 
+async function setupCommand(args, options) {
+  const guard = scriptRoot.replace(/\/$/, "") === bootstrapRoot
+    ? join(bootstrapRoot, "deploy/scripts/privileged-runtime.py")
+    : recovery;
+  return run("/usr/bin/python3", ["-I", "-B", "-S", await controlled(guard), ...args], options);
+}
+
 async function ensureLocalRuntime() {
   const target = join(root, "host-runtime");
   if (
@@ -238,9 +250,7 @@ async function ensureLocalRuntime() {
       await secureDirectory(target, 0o755);
       await secureDirectory(join(target, "bin"), 0o755);
     }
-    const version = read(node, ["--version"]);
-    if (!/^v(?:24|26)\./.test(version))
-      throw new Error("The existing service Node.js is incompatible");
+    await setupCommand(["setup-check"]);
     return;
   }
   const library = "/usr/lib/n624-latex/runtime";
@@ -281,9 +291,7 @@ async function ensureLocalRuntime() {
     if (!(await optional(path)))
       await symlink(await controlled(join(target, relative)), path);
   }
-  if (!/^v(?:24|26)\./.test(read(await controlled(localNode), ["--version"])))
-    throw new Error("The service Node.js is incompatible");
-  await controlled("/usr/local/bin/corepack");
+  await setupCommand(["setup-check"]);
 }
 
 async function downloadSetupRelease(version, stage, quiet) {
@@ -461,27 +469,12 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
 }
 
 async function prepareInitialApplication(
-  scripts,
-  node,
+  release,
   { announce = false, rendererImage } = {},
 ) {
   const options = announce ? {} : { stdio: "ignore" };
-  run(
-    "/bin/sh",
-    [await controlled(join(scripts, "configure-rootless-docker.sh"))],
-    options,
-  );
-  run(
-    node,
-    [
-      "--input-type=module",
-      "-e",
-      "import(process.argv[1]).then((value) => value.prepareServerApplication())",
-      pathToFileURL(await controlled(join(scripts, "server-setup-prepare.mjs")))
-        .href,
-    ],
-    options,
-  );
+  await setupCommand(["setup", "docker", release], options);
+  await setupCommand(["setup", "prepare", release], options);
   if (rendererImage) return rendererImage;
   if (announce)
     console.log(
@@ -489,18 +482,11 @@ async function prepareInitialApplication(
     );
   const proxyEnvironment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     /^(?:HTTPS?|FTP|ALL|NO)_PROXY$|^(?:https?|ftp|all|no)_proxy$/.test(key)));
-  const image = run(
-    node,
-    [
-      await controlled(join(scripts, "image-manager.mjs")),
-      "--prepare-initial-runtime",
-    ],
-    {
-      env: { ...environment, ...proxyEnvironment },
-      stdio: ["ignore", "pipe", announce ? "inherit" : "ignore"],
-      encoding: "utf8",
-    },
-  ).trim();
+  const image = (await setupCommand(["setup", "image", release], {
+    env: { ...environment, ...proxyEnvironment },
+    stdio: ["ignore", "pipe", announce ? "inherit" : "ignore"],
+    encoding: "utf8",
+  })).trim();
   if (!/^sha256:[a-f0-9]{64}$/.test(image))
     throw new Error("Invalid prepared TeX Runtime identity");
   return image;
@@ -517,11 +503,7 @@ async function finishSetup(release, quiet = false) {
       "deploy/scripts/install-n624-latex.sh",
     );
     if (await optional(launcherInstaller)) {
-      run(
-        "/bin/sh",
-        [await controlled(launcherInstaller)],
-        quiet ? { stdio: "ignore" } : {},
-      );
+      await setupCommand(["setup", "install-launcher", release], quiet ? { stdio: "ignore" } : {});
     }
     await rm(preparationJournal, {
       force: true,
@@ -557,7 +539,19 @@ const configContext = {
       preparation: (await readState(preparationJournal)) ?? null,
     };
   },
+  // Provisioning can publish current during a config apply. Continue in a
+  // new guarded process so the original package process never imports it.
+  async applyPublished(release, request) {
+    const output = await setupCommand(["setup", "apply-published", release], {
+      input: JSON.stringify(request),
+      stdio: ["pipe", "pipe", "inherit"],
+      encoding: "utf8",
+    });
+    return JSON.parse(output);
+  },
   async installed(release) {
+    if (release !== scriptRoot.replace(/\/$/, "") && release !== process.env.LATEX_RENDERER_PREPARED_RELEASE)
+      throw new Error("Expected a guarded application release");
     return import(
       pathToFileURL(
         await controlled(
@@ -636,8 +630,7 @@ const configContext = {
     }
     const image = candidate.runtime.rendererImage;
     const rendererImage = await prepareInitialApplication(
-      join(release, "deploy/scripts"),
-      await controlled(localNode),
+      release,
       {
         rendererImage: image === `sha256:${"0".repeat(64)}` ? undefined : image,
       },
@@ -655,8 +648,16 @@ const configContext = {
 
 async function main() {
   const args = process.argv.slice(2);
+  const published = process.env.LATEX_RENDERER_PREPARED_RELEASE;
+  if (published && args.length === 0 && configContext.authorized) {
+    const api = await configContext.installed(published);
+    const request = JSON.parse(await text(process.stdin));
+    const result = await applyPreparedInitial(configContext, api, published, request);
+    process.stdout.write(JSON.stringify(result));
+    return;
+  }
   const usage =
-    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server config --help | server auth --help | server recovery status";
+    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server config --help | server auth --help | server recovery status | server recovery acknowledge POINT_ID";
   if (args.join(" ") === "setup --help") {
     console.log([usage, "", ...rendererOutputModeHelp, tmpfsOutputWarning].join("\n"));
     return;
@@ -672,8 +673,11 @@ async function main() {
     throw new Error(
       "Run server commands from the system installation with sudo on Debian or Ubuntu",
     );
-  if (args.join(" ") === "recovery status") {
-    run(await controlled(localNode), [await controlled(recovery), "status"]);
+  if (args[0] === "recovery" && (
+    (args.length === 2 && args[1] === "status") ||
+    (args.length === 3 && args[1] === "acknowledge")
+  )) {
+    run("/usr/bin/python3", ["-I", "-B", "-S", await controlled(recovery), "recovery-point", ...args.slice(1)]);
     return;
   }
   if (args[0] === "chatgpt") {
@@ -698,11 +702,7 @@ async function main() {
     if (args.length === 2 && action === "--retire-key") {
       const release = await installedRelease();
       if (!release) throw new Error("Complete Renderer setup first.");
-      run(await controlled(localNode), [
-        await controlled(join(release, "apps/public-mcp-agent/dist/setup.js")),
-        action,
-        "/etc/latex-renderer/chatgpt",
-      ]);
+      await setupCommand(["setup", "agent", release, action]);
       run("/usr/bin/systemctl", ["disable", "--now", unit]);
       return;
     }
@@ -714,13 +714,8 @@ async function main() {
       );
     const release = await installedRelease();
     if (!release) throw new Error("Complete Renderer setup first.");
-    run(await controlled(localNode), [
-      await controlled(join(release, "apps/public-mcp-agent/dist/setup.js")),
-      "--connect",
-      origin,
-      "/etc/latex-renderer/chatgpt",
-      ...(rotate ? ["--rotate-agent-key"] : []),
-    ]);
+    await setupCommand(["setup", "agent", release, "--connect", origin,
+      ...(rotate ? ["--rotate-agent-key"] : [])]);
     return;
   }
   if (args[0] !== "setup") throw new Error(usage);
@@ -864,21 +859,15 @@ async function main() {
   } finally {
     prompt.close();
   }
-  const node = await controlled(localNode);
-  const scripts = join(release, "deploy/scripts");
   const env = {
     ...environment,
     UPDATE_DEPLOY_USER: process.env.SUDO_USER ?? "",
   };
   if (scope === "--initial" && !pending)
-    env.N624_INITIAL_RUNTIME = await prepareInitialApplication(scripts, node, {
+    env.N624_INITIAL_RUNTIME = await prepareInitialApplication(release, {
       announce: true,
     });
-  run(
-    node,
-    [await controlled(join(scripts, "server-setup.mjs")), frontend, scope],
-    { env },
-  );
+  await setupCommand(["setup", "wizard", release, frontend, scope], { env });
   await finishSetup(release);
 }
 
@@ -886,5 +875,7 @@ try {
   await main();
 } catch (error) {
   console.error(`n624-latex: ${error.message}`);
-  process.exitCode = 1;
+  process.exitCode = Number.isInteger(error.status) && error.status > 0 && error.status <= 255
+    ? error.status
+    : 1;
 }

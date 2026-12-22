@@ -14,4 +14,4 @@ NoNewPrivileges=true
 ProtectHome=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=-/opt/latex-renderer/host-runtime /usr/local/bin /run/latex-renderer
+ReadWritePaths=/opt/latex-renderer/generation-locks -/opt/latex-renderer/host-runtime /usr/local/bin /run/latex-renderer

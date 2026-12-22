@@ -568,6 +568,41 @@ function previewResult(
   };
 }
 
+export async function applyPreparedInitial(context, api, release, {
+  candidate, credentials, machineId, reviewed, resumed,
+}) {
+  const scope = "initial";
+  let expected = reviewed;
+  if (!resumed)
+    expected = await api.inspectSetupOperation(
+      scope,
+      candidate,
+      credentials,
+    );
+  if (
+    expected.binding.envelope.baseSha256 !==
+      (reviewed.binding.preparedBaseSha256 ??
+        reviewed.binding.envelope.baseSha256) ||
+    expected.binding.pendingId !== reviewed.binding.pendingId
+  )
+    fail("STALE_APPROVAL");
+  const result = await api.applySetupOperation(
+    scope,
+    candidate,
+    credentials,
+    async (actual) => {
+      if (machineId !== (await context.machineIdentity())) fail("STALE_APPROVAL");
+      if (
+        JSON.stringify(expected.binding) !== JSON.stringify(actual.binding)
+      )
+        fail("STALE_APPROVAL");
+    },
+    release,
+  );
+  await context.finish(release);
+  return { status: result.unchanged ? "unchanged" : "applied", scope, output: outputStatus(api, candidate.runtime) };
+}
+
 async function execute(parsed, context, input, phase) {
   const { action, values = {}, name } = parsed;
   if (action === "help")
@@ -588,7 +623,7 @@ async function execute(parsed, context, input, phase) {
       ],
     };
   phase.value = "host";
-  let state = await context.state();
+  const state = await context.state();
   let api = state.release ? await context.installed(state.release) : null;
   phase.api = api;
   if (action === "backup-retention") {
@@ -952,38 +987,12 @@ async function execute(parsed, context, input, phase) {
             candidate,
             reviewed.binding,
           );
-      state = { ...state, release: prepared.release };
-      api = await context.installed(state.release);
+      const request = { candidate: prepared.candidate, credentials, machineId, reviewed, resumed: Boolean(resumed) };
+      if (!state.release && context.applyPublished)
+        return context.applyPublished(prepared.release, request);
+      api = await context.installed(prepared.release);
       phase.api = api;
-      let expected = reviewed;
-      if (!resumed)
-        expected = await api.inspectSetupOperation(
-          scope,
-          prepared.candidate,
-          credentials,
-        );
-      if (
-        expected.binding.envelope.baseSha256 !==
-          (reviewed.binding.preparedBaseSha256 ??
-            reviewed.binding.envelope.baseSha256) ||
-        expected.binding.pendingId !== reviewed.binding.pendingId
-      )
-        fail("STALE_APPROVAL");
-      const result = await api.applySetupOperation(
-        scope,
-        prepared.candidate,
-        credentials,
-        async (actual) => {
-          await verifyMachine();
-          if (
-            JSON.stringify(expected.binding) !== JSON.stringify(actual.binding)
-          )
-            fail("STALE_APPROVAL");
-        },
-        state.release,
-      );
-      await context.finish(state.release);
-      return { status: result.unchanged ? "unchanged" : "applied", scope, output: outputStatus(api, prepared.candidate.runtime) };
+      return await applyPreparedInitial(context, api, prepared.release, request);
     }
     const result = await api.applySetupOperation(
       scope,
@@ -1032,6 +1041,6 @@ export async function runServerConfigCommand(args, context, { input, output }) {
       ok: false,
       error: { code, message: error.publicMessage ?? message },
     });
-    return exit;
+    return error.status === 75 ? 75 : exit;
   }
 }

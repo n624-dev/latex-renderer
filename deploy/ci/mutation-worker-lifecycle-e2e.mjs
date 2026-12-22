@@ -34,7 +34,10 @@ assert.equal(
   (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim(),
 );
 const candidate = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-assert(candidate.startsWith("/opt/latex-renderer/update-staging/ci-"));
+assert.match(
+  candidate,
+  /^\/opt\/latex-renderer\/update-staging\/bootstrap-[A-Za-z0-9]{6}\/latex-renderer-server-[0-9][0-9a-z.-]*$/,
+);
 const current = "/opt/latex-renderer/current";
 assert.equal(
   JSON.parse(

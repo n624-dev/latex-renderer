@@ -8,7 +8,7 @@ import {
   symlink,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 import {
@@ -99,8 +99,10 @@ it("supplies validated proxy and trust settings to the isolated package commands
         process: {
           argv: ["node", "worker", "/archive", "1.7.4", "digest"],
           getuid: () => 1000,
+          execPath: "/host/bin/node",
           env: {
             STATE_DIRECTORY: join(root, "state"),
+            LATEX_RENDERER_COREPACK: "/host/corepack/dist/entrypoint.cjs",
             CREDENTIALS_DIRECTORY: root,
             NODE_OPTIONS: "unexpected",
             ALL_PROXY: "unexpected",
@@ -112,6 +114,7 @@ it("supplies validated proxy and trust settings to the isolated package commands
           path.endsWith("package.json")
             ? '{"packageManager":"pnpm@11.24.0"}'
             : readFile(path, encoding),
+        dirname,
         join,
         access,
         constants,
@@ -122,6 +125,8 @@ it("supplies validated proxy and trust settings to the isolated package commands
           options: { env?: object },
         ) => {
           if (args.includes("install")) {
+            expect(_command).toBe("/host/bin/node");
+            expect(args[0]).toBe("/host/corepack/dist/entrypoint.cjs");
             expect(options.env).toMatchObject({
               ...proxy,
               NODE_EXTRA_CA_CERTS: caPath,

@@ -52,7 +52,7 @@ it("uses OS CA trust for the deployment driver's first public asset check", asyn
       "/bin/sh",
       ["-eu", "-c", `
         ${setup}
-        ${verify.replace("/usr/local/bin/node", '"$node_binary"')}
+        ${verify.replace("\"$LATEX_RENDERER_DEPLOY_NODE\"", '"$node_binary"')}
         printf '%s' "$actual_hash"
       `, "fixture", version],
       {
@@ -239,12 +239,12 @@ it("labels each previously silent post-MCPB check before executing it", () => {
     ],
     ["client-install", 'deployment_json "$temporary_root/client-setup.json"'],
     ["client-doctor", 'deployment_json "$temporary_root/client-doctor.json"'],
-    ["client-install-doctor-json", "/usr/local/bin/node -e '"],
+    ["client-install-doctor-json", "\"$LATEX_RENDERER_DEPLOY_NODE\" -e '"],
     [
       "client-uninstall",
       'deployment_json "$temporary_root/client-remove.json"',
     ],
-    ["client-uninstall-json", "/usr/local/bin/node -e '"],
+    ["client-uninstall-json", "\"$LATEX_RENDERER_DEPLOY_NODE\" -e '"],
     ["client-uninstall-directory", 'test ! -e "$client_smoke_root/client"'],
     ["local-home", "deployment_expect_body http://127.0.0.1:3101/ "],
     ["local-admin", "deployment_expect_body http://127.0.0.1:3101/admin/ "],
