@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.8.0-rc.1 - 2026-12-23
+
 - Harden privileged setup, update, and recovery. Check host tool ownership and permissions and add a required preflight for upgrades from v1.7.4. Use verified Node.js and Corepack installations, keep tools in use during updates and recovery, and try the next supported GitHub CLI if the first is unavailable (#582).
 - For v1.7.4–v1.7.8, install the matching `n624-latex` package from the signed APT repository, run `sudo /usr/bin/n624-latex server update-preflight`, then `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Once the Updater is active, apply the same `VERSION` to the application. Returning to an earlier release requires the verified pre-upgrade database and complete storage with the matching application release.
 - Server archives after v1.7.8 use `latex-renderer-server-X-managed.tar.gz`. For older starting points, including the one-time v1.2.x migration and preparation before `bootstrap-v1`, follow the [update guide](https://latex-render.n624.jp/en/docs/updates/#update-preflight).
