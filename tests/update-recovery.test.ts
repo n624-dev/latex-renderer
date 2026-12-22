@@ -574,11 +574,9 @@ it("restores predecessor ingress, systemd configuration and active units, client
   unitsStart = true;
   run.mockClear();
   restorePredecessorUnits(host, run);
-  expect(run).toHaveBeenCalledWith("/usr/bin/systemctl", [
-    "start",
-    socket,
-    pathUnit,
-    timer,
+  expect(run.mock.calls.map(([, args]) => args).filter(([action]) => action === "start")).toEqual([
+    ["start", socket],
+    ["start", pathUnit, timer],
   ]);
   await expect(verifyPredecessorHost(options)).resolves.toBeUndefined();
   active.delete(socket);

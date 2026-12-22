@@ -374,7 +374,11 @@ function verifyPredecessorUnits(host, run) {
 export function restorePredecessorUnits(host, run) {
   const stopped = missingUnits(host.activeUnits, activeRendererUnits(run));
   if (!stopped.length) return;
-  run("/usr/bin/systemctl", ["start", ...stopped]);
+  // systemd refuses a socket whose service is already running.
+  const sockets = stopped.filter((unit) => unit.endsWith(".socket"));
+  const others = stopped.filter((unit) => !unit.endsWith(".socket"));
+  for (const units of [sockets, others])
+    if (units.length) run("/usr/bin/systemctl", ["start", ...units]);
   verifyPredecessorUnits(host, run);
 }
 
@@ -916,8 +920,9 @@ export async function restorePredecessor({
       encoding: "utf8",
       stdio: "pipe",
     }).trim(),
-    baseline.version,
-    "Host launcher did not run the predecessor client",
+    // The launcher prefers the installed package, which recovery leaves alone.
+    (retainedUpdater ?? baseline).version,
+    "Host launcher did not run the expected client",
   );
   const token = (
     await readFile("/etc/latex-renderer/secrets/image-manager-token", "utf8")
