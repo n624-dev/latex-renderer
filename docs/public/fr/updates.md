@@ -16,6 +16,7 @@ since: "v1.3.6"
 | Version ou langues de TeX Live | **Administration → Environnement TeX**. Consultez [Modifier l’environnement TeX](/fr/docs/self-hosting/#tex環境の初期設定). |
 | Paquet APT local `n624-latex` | [Mettre à jour le paquet APT](/fr/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/fr/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Créez et vérifiez une sauvegarde chiffrée](/fr/docs/backups/#手動で作成する).
 2. Choisissez un moment où peu de conversions sont en cours.
 3. Laissez le mode de maintenance sur `normal`. Le programme de mise à jour arrête et démarre les services nécessaires et effectue une conversion de test.
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## Versions antérieures
 
-Appliquez les versions dans l’ordre et vérifiez à chaque étape que l’Updater correspondant est actif.
+Vérifiez la version active d’Updater après chaque étape.
 
-1. [v1.2.x (root) → v1.3.6](/fr/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (sans `bootstrap-v1`) → v1.3.4
-3. v1.7.2 ou antérieure → v1.7.3
-4. v1.7.3 → v1.7.4 → [étapes ci-dessus](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([Garder une copie · v1.7.2](/fr/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [étapes ci-dessus](#update-preflight)
 
 ## Si la mise à jour s’interrompt {#更新が失敗した場合}
 

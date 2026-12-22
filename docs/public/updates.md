@@ -16,6 +16,7 @@ since: "v1.3.6"
 | TeX Live の版や言語 | **管理 → TeX環境**。[TeX 環境を変更する](/docs/self-hosting/#tex環境の初期設定) |
 | 端末の APT パッケージ `n624-latex` | [APT 版の更新](/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [暗号化バックアップを手動作成して検証](/docs/backups/#手動で作成する)しておく。
 2. 利用者の変換ジョブが落ち着いている時間帯を選ぶ。
 3. 保守モードを通常（`normal`）のままにする。更新処理が必要なサービスの停止と起動、変換テストを行います。
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## 旧版からの更新
 
-各段階で指定の版を適用し、Updater がその版に切り替わったことを確認します。
+各更新後に Updater の稼働版を確認します。
 
-1. [v1.2.x (root) → v1.3.6](/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (`bootstrap-v1` なし) → v1.3.4
-3. v1.7.2 以前 → v1.7.3
-4. v1.7.3 → v1.7.4 → [上の手順](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([復旧点を保存 · v1.7.2](/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [上の手順](#update-preflight)
 
 ## 更新が止まったら {#更新が失敗した場合}
 

@@ -89,32 +89,46 @@ since: "v1.0.0"
 
 > [!DETAILS] 履歴資料　旧版更新程序迁移和解压错误
 >
-> ### 从 v1.2.x 的 root 更新程序迁移到权限分离架构 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### 从 v1.2.x 的 root 更新程序迁移到权限分离架构 · v1.3.0–v1.3.2 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
-> v1.2.x 及更早的 Update Manager 作为 root 守护进程运行。自 v1.3.0 起，常驻控制器以 `latex-renderer-update` 用户运行，短时 root 辅助进程仅接受固定操作。旧更新程序通过 Web 更新时可能报 `Application Update Manager must use a separate non-root build tree`，请勿反复执行同一网页操作。
+> 本指南不涵盖 v1.0.0–v1.1.6 / v1.3.0 的原地升级。请保留原服务器及其数据，并[另行搭建新服务器](/zh-CN/docs/self-hosting/#初回導入の順序)。
 >
-> 此一次性迁移使用 [v1.3.6 服务器发行包](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6)。以普通用户按[下载和验证步骤](/zh-CN/docs/self-hosting/#v1-6-9をダウンロードして検証)操作，将开头的 `version=` 行替换为 `version=1.3.6`。请根据 `version=` 调整 `asset=` (`asset="latex-renderer-server-$version.tar.gz"`)。 在同一终端中继续使用验证和解压时设置的 `bundle_root`。
+> **v1.2.x / v1.3.1–v1.3.2** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+>
+> 在 `/etc/latex-renderer/update-manager.env` 中将 `UPDATE_DEPLOY_USER` 设为已有的非 root 账号。该账号须具备部署凭据，且 UID 与 `latex-renderer-update` 不同。
+>
+> 每一步前都要单独备份存储内容和配置。使用已安装且可信的版本验证 `BACKUP_DIRECTORY` 中的新归档，确认出现 `restore_test.completed`。v1.2.x 仅备份 SQLite。
 >
 > ```bash
-> VERSION=1.3.6
-> cd "$bundle_root"
-> sudo sh deploy/scripts/bootstrap-update-manager-transition.sh "$VERSION"
+> sudo apt-get install acl libarchive-tools unzip
+> sudo systemctl start latex-renderer-backup.service
+> sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
+> ARCHIVE=/path/to/backup.tar.age  # backup.completed → file
+> sudo BACKUP_AGE_IDENTITY_FILE=/etc/latex-renderer/secrets/backup-age-identity \
+>   /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/restore-test.mjs "$ARCHIVE"
 > ```
 >
-> 脚本以 root 身份重新获取同一不可变发行包，复核摘要、标签与提交、Sigstore bundle、归档上限及元数据。`gh` 仅允许来自 `/usr/local/bin/gh` 或 `/usr/bin/gh`，并须归 root 所有且组和其他用户不可写。构建时分离 root 所有的 `verified`、非 root 的 `bootstrap-build`（专用 Corepack shim 使用固定 pnpm）和 root 所有的 `assembly` 目录。仅在取得共享变更锁后停止旧管理器，失败时重新启动旧管理器。成功后用以下命令确认 `User=latex-renderer-update` 和各服务的 `active` 状态，之后使用正常的 Web 或 Admin CLI 更新。
+> **v1.2.x (User=root) → v1.3.3**
+>
+> 此一次性迁移使用 [v1.3.3 服务器发行包](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.3)。以普通用户按[下载和验证步骤](/zh-CN/docs/self-hosting/#v1-6-9をダウンロードして検証)操作，将开头的 `version=` 行替换为 `version=1.3.3`。请根据 `version=` 调整 `asset=` (`asset="latex-renderer-server-$version.tar.gz"`)。 在同一终端中继续使用验证和解压时设置的 `bundle_root`。
+>
+> ```bash
+> VERSION=1.3.3
+> sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
+> ```
+>
+> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → 更新 → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+>
 > 不向 Web 或 API 提供 sudo 权限或 GitHub 令牌。
+>
+> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
-> systemctl show latex-renderer-update-manager.service \
->   --property=User --property=ActiveState --property=SubState
-> systemctl is-active \
->   latex-renderer-image-manager.service \
->   latex-renderer-api.service \
->   latex-renderer-admin-api.service \
->   latex-renderer-admin-web.service \
->   latex-renderer-worker.service
+> systemctl show latex-renderer-update-manager.service -p User -p ActiveState
 > ```
+>
+> [更新](/zh-CN/docs/updates/#正式版を適用する) → v1.3.4 (`bootstrap-v1`) → v1.7.3 → v1.7.4 → [APT](/zh-CN/docs/updates/#update-preflight)
 >
 > ### GNU tar 解压时报 Function not implemented {#gnu-tarの展開がfunction-not-implementedで停止する場合}
 >

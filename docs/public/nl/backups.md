@@ -45,9 +45,27 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 De melding `restore_test.completed` betekent dat de verificatie voltooid is. De test controleert de samenhang van SQLite en de invoer-ZIP's in tijdelijke opslag. Je kunt ook een externe back-up verifiëren door deze weer op te halen uit de opslaglocatie.
 
+## v1.7.2 · Kopie bewaren {#save-172}
+
+Kopieer na de eerste update naar v1.7.3 het gecontroleerde herstelpunt van v1.7.2 buiten de automatisch opgeschoonde map voordat je doorgaat. Standaard blijven twee punten bewaard. Vervang `POINT_ID` door de ID voor `release.version = 1.7.2`.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Een herstelpunt na een fout beoordelen {#更新失敗後の復旧点を確認する}
 
 Verschijnt `RECOVERY_REVIEW_REQUIRED` na een mislukte update, controleer dan met beheerdersrechten de status van het herstelpunt.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery status
@@ -55,24 +73,26 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　De status in eerdere versies controleren
 >
-> Vóór de voorafgaande controle (v1.7.4–v1.7.8)
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Vóór de voorafgaande controle)
 >
-> Bestaat `n624-latex server recovery status` niet, voer dan `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status` uit.
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Vergelijk het herstelpunt-ID (`POINT_ID`), de versies van applicatie en updater, het databaseschema en de actieve diensten. Moet je gegevens herstellen, stel dan eerst het archief en de huidige configuratie elders veilig.
 2. Voer `acknowledge` alleen uit nadat je hebt vastgesteld dat er geen gegevens hoeven te worden hersteld en de bescherming van het herstelpunt kan worden opgeheven.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-Gebruik deze opdracht alleen op oudere hosts die nog op de voorafgaande controle wachten en aan de bovenstaande voorwaarden voldoen. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Vóór de voorafgaande controle) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` voltooit de beoordeling en hervat de diensten als aan de voorwaarden is voldaan. Wil je gegevens herstellen, houd het herstelpunt dan beschermd en volg de procedure hieronder.
 
 ## Gegevens herstellen {#データを復旧する場合}
 
-Wijzigingen sinds de back-up gaan verloren. Is de database compatibel en volstaat de vorige applicatieversie, gebruik dan [terugzetten via Updates](/nl/docs/updates/#前の版へ戻す). Oefen het gegevensherstel op een testhost voordat je productiegegevens terugzet.
+Wijzigingen sinds de back-up gaan verloren. Bij deze release kun je de toepassing niet afzonderlijk terugzetten. Oefen het gegevensherstel op een testhost voordat je productiegegevens terugzet.
 
 1. **Bepaal het hersteldoel en bewaar de huidige toestand.** Zoek de back-up en de applicatieversie die het databaseschema ondersteunt. Bewaar de huidige database, opslag en configuratie apart voordat je de productieomgeving wijzigt.
 2. **Stop de diensten.** Gebruik het gedeelde beheerslot en stop alle diensten en timers die naar de database of opslag schrijven, zodat er geen conflict ontstaat met updates of opschoning.

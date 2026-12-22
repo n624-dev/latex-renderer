@@ -90,32 +90,46 @@ When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater
 
 > [!DETAILS] 履歴資料　Migrate an older updater or recover from extraction errors
 >
-> ### Migrate the v1.2.x root updater to the privilege-separated updater {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Migrate the v1.2.x root updater to the privilege-separated updater · v1.3.0–v1.3.2 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
-> Through v1.2.x the Update Manager ran as a root daemon. Since v1.3.0, its persistent controller runs as `latex-renderer-update` and a short-lived root helper accepts fixed verbs. A web update from the old updater can stop with `Application Update Manager must use a separate non-root build tree`. Do not repeat that web operation.
+> No in-place upgrade is covered for v1.0.0–v1.1.6 / v1.3.0. Keep the old host and its data intact. [Set up a separate server](/en/docs/self-hosting/#初回導入の順序).
 >
-> Use the [v1.3.6 server distribution](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6) for this one-time migration. As a regular user, follow [Download and verify the release](/en/docs/self-hosting/#v1-6-9をダウンロードして検証), setting `version=1.3.6` and `asset="latex-renderer-server-$version.tar.gz"`. Stay in the same terminal to reuse the `bundle_root` set during verification and extraction.
+> **v1.2.x / v1.3.1–v1.3.2** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+>
+> In `/etc/latex-renderer/update-manager.env`, set `UPDATE_DEPLOY_USER` to an existing non-root account with deployment credentials and a different UID from `latex-renderer-update`.
+>
+> Before each step, save storage and configuration separately. Verify the new archive from `BACKUP_DIRECTORY` with the trusted installed version. Wait for `restore_test.completed`. v1.2.x backs up only SQLite.
 >
 > ```bash
-> VERSION=1.3.6
-> cd "$bundle_root"
-> sudo sh deploy/scripts/bootstrap-update-manager-transition.sh "$VERSION"
+> sudo apt-get install acl libarchive-tools unzip
+> sudo systemctl start latex-renderer-backup.service
+> sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
+> ARCHIVE=/path/to/backup.tar.age  # backup.completed → file
+> sudo BACKUP_AGE_IDENTITY_FILE=/etc/latex-renderer/secrets/backup-age-identity \
+>   /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/restore-test.mjs "$ARCHIVE"
 > ```
 >
-> The script retrieves the same immutable release again as root and rechecks its digest, tag/commit, Sigstore bundle, archive limits, and metadata. It accepts `gh` only at `/usr/local/bin/gh` or `/usr/bin/gh`, owned by root and not writable by group or others. Builds use separate root-owned `verified`, non-root `bootstrap-build` (pinned pnpm through a dedicated Corepack shim), and root-owned `assembly` trees. The old manager stops only after the shared mutation lock is acquired and restarts on failure. On success, use the following commands to confirm `User=latex-renderer-update` and `active` for each service. Afterward use normal web or Admin CLI updates.
+> **v1.2.x (User=root) → v1.3.3**
+>
+> Use the [v1.3.3 server distribution](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.3) for this one-time migration. As a regular user, follow [Download and verify the release](/en/docs/self-hosting/#v1-6-9をダウンロードして検証), setting `version=1.3.3` and `asset="latex-renderer-server-$version.tar.gz"`. Stay in the same terminal to reuse the `bundle_root` set during verification and extraction.
+>
+> ```bash
+> VERSION=1.3.3
+> sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
+> ```
+>
+> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Updates → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+>
 > The web interface and API receive neither sudo privileges nor GitHub tokens.
+>
+> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
-> systemctl show latex-renderer-update-manager.service \
->   --property=User --property=ActiveState --property=SubState
-> systemctl is-active \
->   latex-renderer-image-manager.service \
->   latex-renderer-api.service \
->   latex-renderer-admin-api.service \
->   latex-renderer-admin-web.service \
->   latex-renderer-worker.service
+> systemctl show latex-renderer-update-manager.service -p User -p ActiveState
 > ```
+>
+> [Updates](/en/docs/updates/#正式版を適用する) → v1.3.4 (`bootstrap-v1`) → v1.7.3 → v1.7.4 → [APT](/en/docs/updates/#update-preflight)
 >
 > ### GNU tar extraction stops with Function not implemented {#gnu-tarの展開がfunction-not-implementedで停止する場合}
 >

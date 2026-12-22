@@ -16,6 +16,7 @@ since: "v1.3.6"
 | Wersja TeX Live lub języki | **Administracja → Środowisko TeX**. Zobacz [Zmiana środowiska TeX](/pl/docs/self-hosting/#tex環境の初期設定). |
 | Lokalny pakiet APT `n624-latex` | [Aktualizacja pakietu APT](/pl/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/pl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Utwórz i zweryfikuj zaszyfrowaną kopię zapasową](/pl/docs/backups/#手動で作成する).
 2. Wybierz porę, gdy trwa niewiele zadań konwersji.
 3. Pozostaw tryb konserwacji w stanie `normal`. Aktualizator zatrzyma i uruchomi odpowiednie usługi oraz wykona konwersję testową.
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## Starsze wersje
 
-Instaluj wersje po kolei i za każdym razem sprawdzaj, czy odpowiedni Updater jest aktywny.
+Po każdym kroku sprawdź aktywną wersję Updatera.
 
-1. [v1.2.x (root) → v1.3.6](/pl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (bez `bootstrap-v1`) → v1.3.4
-3. v1.7.2 lub starsza → v1.7.3
-4. v1.7.3 → v1.7.4 → [kroki powyżej](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([Zapisz kopię · v1.7.2](/pl/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [kroki powyżej](#update-preflight)
 
 ## Gdy aktualizacja się zatrzyma {#更新が失敗した場合}
 

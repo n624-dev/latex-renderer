@@ -16,6 +16,7 @@ since: "v1.3.6"
 | Versión o idiomas de TeX Live | **Administración → Entorno TeX**. Consulta [Cambiar el entorno TeX](/es/docs/self-hosting/#tex環境の初期設定). |
 | Paquete APT local `n624-latex` | [Actualizar el paquete APT](/es/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/es/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Crea y verifica una copia de seguridad cifrada](/es/docs/backups/#手動で作成する).
 2. Elige un momento con pocos trabajos de conversión activos.
 3. Mantén el modo de mantenimiento en `normal`. El actualizador detiene e inicia los servicios necesarios y realiza una conversión de prueba.
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## Versiones anteriores
 
-Aplica las versiones en orden y comprueba en cada paso que el Updater correspondiente esté activo.
+Compruebe la versión activa de Updater tras cada paso.
 
-1. [v1.2.x (root) → v1.3.6](/es/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (sin `bootstrap-v1`) → v1.3.4
-3. v1.7.2 o anterior → v1.7.3
-4. v1.7.3 → v1.7.4 → [pasos anteriores](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([Guardar una copia · v1.7.2](/es/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [pasos anteriores](#update-preflight)
 
 ## Si se detiene la actualización {#更新が失敗した場合}
 

@@ -16,6 +16,7 @@ since: "v1.3.6"
 | Versie of talen van TeX Live | **Beheer → TeX-omgeving**. Zie [De TeX-omgeving wijzigen](/nl/docs/self-hosting/#tex環境の初期設定). |
 | Lokaal APT-pakket `n624-latex` | [Het APT-pakket bijwerken](/nl/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/nl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Maak een versleutelde back-up en verifieer deze](/nl/docs/backups/#手動で作成する).
 2. Kies een moment met weinig actieve conversietaken.
 3. Laat de onderhoudsmodus op `normal` staan. De updater stopt en start de benodigde diensten en voert een testconversie uit.
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## Oudere versies
 
-Pas de versies in volgorde toe en controleer telkens of de bijbehorende Updater actief is.
+Controleer na elke stap de actieve Updater-versie.
 
-1. [v1.2.x (root) → v1.3.6](/nl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (zonder `bootstrap-v1`) → v1.3.4
-3. v1.7.2 of ouder → v1.7.3
-4. v1.7.3 → v1.7.4 → [bovenstaande stappen](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([Kopie bewaren · v1.7.2](/nl/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [bovenstaande stappen](#update-preflight)
 
 ## Als de update stopt {#更新が失敗した場合}
 

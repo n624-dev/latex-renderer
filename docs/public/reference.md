@@ -90,32 +90,46 @@ v1.7.4～v1.7.8 から更新する場合は、先に事前確認と Updater の�
 
 > [!DETAILS] 履歴資料　旧 Updater からの移行と展開エラー
 >
-> ### v1.2.xのroot Updaterから権限分離Updaterへ移行する場合
+> ### v1.2.xのroot Updaterから権限分離Updaterへ移行する場合 · v1.3.0–v1.3.2 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
-> v1.2.x までの Update Manager は root デーモンでしたが、v1.3.0 以降は常駐 controller を `latex-renderer-update` ユーザーへ分離し、固定 verb のみを受け取る短命 root helper 構成になりました。旧 Updater から Web 更新すると `Application Update Manager must use a separate non-root build tree` で止まる場合があります（同じ Web 操作を繰り返さないでください）。
+> v1.0.0–v1.1.6 / v1.3.0 の上書き更新は対象外です。元のホストとデータを残し、[別のサーバーを新規構築します](/docs/self-hosting/#初回導入の順序)。
 >
-> この一度限りの移行には [v1.3.6 のサーバー配布物](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6)を使います。通常ユーザーで [配布物のダウンロードと検証](/docs/self-hosting/#v1-6-9をダウンロードして検証)を開き、`version=1.3.6` と `asset="latex-renderer-server-$version.tar.gz"` を指定してから実行します。検証と展開で設定された `bundle_root` は同じ端末で引き継ぎます。
+> **v1.2.x / v1.3.1–v1.3.2** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+>
+> `/etc/latex-renderer/update-manager.env` の `UPDATE_DEPLOY_USER` には、デプロイ用の認証情報を持ち、`latex-renderer-update` とは異なる専用 UID を使う既存の非 root アカウントを指定します。
+>
+> 各更新前にストレージと設定を別途保存し、`BACKUP_DIRECTORY` にある新しいアーカイブを信頼できる現行のインストールで検証します。`restore_test.completed` を確認してください。v1.2.x の対象は SQLite のみです。
 >
 > ```bash
-> VERSION=1.3.6
-> cd "$bundle_root"
-> sudo sh deploy/scripts/bootstrap-update-manager-transition.sh "$VERSION"
+> sudo apt-get install acl libarchive-tools unzip
+> sudo systemctl start latex-renderer-backup.service
+> sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
+> ARCHIVE=/path/to/backup.tar.age  # backup.completed → file
+> sudo BACKUP_AGE_IDENTITY_FILE=/etc/latex-renderer/secrets/backup-age-identity \
+>   /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/restore-test.mjs "$ARCHIVE"
 > ```
 >
-> このスクリプトは root 側で同じ Immutable Release を再取得して digest・tag/commit・Sigstore bundle・archive 上限・metadata を再検証し（`gh` は root 所有かつ group/other 書込不可の `/usr/local/bin/gh` または `/usr/bin/gh` のみ許可）、ビルドごとの専用 UID と固定 pnpm を使用します。アーカイブとビルド結果の digest を、root 所有 `assembly` に取り込んだ内容と照合します。共有 mutation lock 取得後にのみ旧 manager を止め、失敗時は旧 manager を再開します。成功後は以下で `User=latex-renderer-update` と各サービスの `active` を確認し、以降は通常の Web / Admin CLI 更新を使ってください。
+> **v1.2.x (User=root) → v1.3.3**
+>
+> この一度限りの移行には [v1.3.3 のサーバー配布物](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.3)を使います。通常ユーザーで [配布物のダウンロードと検証](/docs/self-hosting/#v1-6-9をダウンロードして検証)を開き、`version=1.3.3` と `asset="latex-renderer-server-$version.tar.gz"` を指定してから実行します。検証と展開で設定された `bundle_root` は同じ端末で引き継ぎます。
+>
+> ```bash
+> VERSION=1.3.3
+> sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
+> ```
+>
+> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → 更新 → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+>
 > Web や API に sudo 権限や GitHub トークンを渡しません。
+>
+> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
-> systemctl show latex-renderer-update-manager.service \
->   --property=User --property=ActiveState --property=SubState
-> systemctl is-active \
->   latex-renderer-image-manager.service \
->   latex-renderer-api.service \
->   latex-renderer-admin-api.service \
->   latex-renderer-admin-web.service \
->   latex-renderer-worker.service
+> systemctl show latex-renderer-update-manager.service -p User -p ActiveState
 > ```
+>
+> [更新](/docs/updates/#正式版を適用する) → v1.3.4 (`bootstrap-v1`) → v1.7.3 → v1.7.4 → [APT](/docs/updates/#update-preflight)
 >
 > ### GNU tarの展開がFunction not implementedで停止する場合
 >

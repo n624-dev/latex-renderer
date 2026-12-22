@@ -16,6 +16,7 @@ since: "v1.3.6"
 | TeX Liven versio tai kielituki | **Hallinta → TeX-ympäristö**. Katso [TeX-ympäristön vaihtaminen](/fi/docs/self-hosting/#tex環境の初期設定). |
 | Paikallinen APT-paketti `n624-latex` | [APT-paketin päivittäminen](/fi/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/fi/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Luo ja tarkista salattu varmuuskopio](/fi/docs/backups/#手動で作成する).
 2. Valitse ajankohta, jolloin aktiivisia muunnostöitä on vähän.
 3. Jätä huoltotilan asetukseksi `normal`. Päivitysohjelma pysäyttää ja käynnistää tarvittavat palvelut sekä suorittaa koemuunnoksen.
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## Vanhemmat versiot
 
-Asenna versiot järjestyksessä ja tarkista joka vaiheessa, että vastaava Updater on käytössä.
+Tarkista Updaterin aktiivinen versio joka vaiheessa.
 
-1. [v1.2.x (root) → v1.3.6](/fi/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (ei `bootstrap-v1`-työkalua) → v1.3.4
-3. v1.7.2 tai vanhempi → v1.7.3
-4. v1.7.3 → v1.7.4 → [yllä olevat vaiheet](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([Tallenna kopio · v1.7.2](/fi/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [yllä olevat vaiheet](#update-preflight)
 
 ## Jos päivitys keskeytyy {#更新が失敗した場合}
 

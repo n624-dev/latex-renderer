@@ -16,6 +16,7 @@ since: "v1.3.6"
 | TeX Live sürümü veya dilleri | **Yönetim → TeX ortamı**. [TeX ortamını değiştirme](/tr/docs/self-hosting/#tex環境の初期設定) bölümüne bakın. |
 | Yerel APT paketi `n624-latex` | [APT paketini güncelleme](/tr/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/tr/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Şifrelenmiş bir yedek oluşturun ve doğrulayın](/tr/docs/backups/#手動で作成する).
 2. Az sayıda etkin dönüştürme işi olan bir zaman seçin.
 3. Bakım modunu `normal` olarak bırakın. Güncelleyici gerekli hizmetleri durdurup başlatır ve bir deneme dönüştürmesi yapar.
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## Önceki sürümler
 
-Sürümleri sırayla uygulayın ve her adımda ilgili Updater’ın etkin olduğunu doğrulayın.
+Her adımda etkin Updater sürümünü kontrol edin.
 
-1. [v1.2.x (root) → v1.3.6](/tr/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (`bootstrap-v1` yok) → v1.3.4
-3. v1.7.2 veya öncesi → v1.7.3
-4. v1.7.3 → v1.7.4 → [yukarıdaki adımlar](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([Kopyasını kaydet · v1.7.2](/tr/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [yukarıdaki adımlar](#update-preflight)
 
 ## Güncelleme durursa {#更新が失敗した場合}
 

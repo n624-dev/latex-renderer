@@ -45,9 +45,27 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 Meddelelsen `restore_test.completed` betyder, at verificeringen er færdig. Testen kontrollerer SQLite-databasens konsistens og de input-ZIP'er, som er udpakket på midlertidig lagerplads. Du kan også verificere en ekstern kopi ved at hente den fra opbevaringsstedet.
 
+## v1.7.2 · Gem en kopi {#save-172}
+
+Efter første opdatering til v1.7.3 skal du kopiere det verificerede gendannelsespunkt for v1.7.2 uden for automatisk oprydning, før du fortsætter. Som standard gemmes to punkter. Erstat `POINT_ID` med ID’et for `release.version = 1.7.2`.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Kontroller gendannelsespunktet efter en fejl {#更新失敗後の復旧点を確認する}
 
 Hvis `RECOVERY_REVIEW_REQUIRED` vises efter en mislykket opdatering, skal du kontrollere gendannelsespunktets status med administratorrettigheder.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery status
@@ -55,24 +73,26 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Kontroller status i tidligere versioner
 >
-> Før forhåndskontrollen (v1.7.4–v1.7.8)
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen)
 >
-> Findes `n624-latex server recovery status` ikke, skal du køre `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Sammenlign punktets ID (`POINT_ID`), applikationens og opdateringsværktøjets version, databaseskemaet og de kørende tjenester. Skal du gendanne data, så gem først arkivet og den aktuelle konfiguration et andet sted.
 2. Kør først `acknowledge`, når du har undersøgt fejlen og bekræftet, at data ikke skal gendannes, og at punktets beskyttelse kan ophæves.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-Brug kun denne kommando på ældre værter, der afventer forhåndskontrol, når ovenstående betingelser er opfyldt. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` afslutter gennemgangen og genoptager tjenesterne, hvis betingelserne er opfyldt. Skal du gendanne data, så behold punktet beskyttet, og følg næste fremgangsmåde.
 
 ## Gendan data {#データを復旧する場合}
 
-Ændringer efter sikkerhedskopien går tabt. Hvis databasen er kompatibel, og det er nok at gendanne applikationens forrige version, kan du bruge [tilbagerulning under Opdateringer](/da/docs/updates/#前の版へ戻す). Afprøv gendannelsen på en testvært før brug i produktion.
+Ændringer efter sikkerhedskopien går tabt. I denne version kan du ikke nøjes med at rulle programmet tilbage. Afprøv gendannelsen på en testvært før brug i produktion.
 
 1. **Fastlæg målet, og bevar den aktuelle tilstand.** Find kopien og en applikationsversion, som understøtter dens skema. Gem den nuværende database, lager og konfiguration separat før indgreb i produktion.
 2. **Stop tjenesterne.** Tag den fælles administrationslås, og stop alle tjenester og timere, som skriver til databasen eller lageret, så opdateringer eller oprydning ikke kan kollidere med gendannelsen.

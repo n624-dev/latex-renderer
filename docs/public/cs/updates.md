@@ -16,6 +16,7 @@ since: "v1.3.6"
 | Verze nebo jazyky TeX Live | **Správa → Prostředí TeX**. Viz [Změna prostředí TeX](/cs/docs/self-hosting/#tex環境の初期設定). |
 | Místní balíček APT `n624-latex` | [Aktualizace balíčku APT](/cs/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/cs/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Vytvořte a ověřte šifrovanou zálohu](/cs/docs/backups/#手動で作成する).
 2. Zvolte dobu, kdy běží málo převodních úloh.
 3. Režim údržby ponechte na `normal`. Aktualizační nástroj zastaví a spustí příslušné služby a provede zkušební převod.
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## Starší verze
 
-Postupně nainstalujte uvedené verze a vždy ověřte, že je příslušný Updater aktivní.
+Po každém kroku ověřte aktivní verzi Updateru.
 
-1. [v1.2.x (root) → v1.3.6](/cs/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (bez `bootstrap-v1`) → v1.3.4
-3. v1.7.2 nebo starší → v1.7.3
-4. v1.7.3 → v1.7.4 → [postup výše](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([Uložit kopii · v1.7.2](/cs/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [postup výše](#update-preflight)
 
 ## Když se aktualizace zastaví {#更新が失敗した場合}
 

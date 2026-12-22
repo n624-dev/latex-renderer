@@ -112,8 +112,25 @@ describe("Markdown public documentation", () => {
     }
     expect(updates).toContain(recoveryWarnings[locale]);
     expect(updates).toContain("/backups/#データを復旧する場合");
-    expect(updates).not.toContain(`**${adminCatalog(locale).rollBackToPrevious}**`);
+    const rollback = adminCatalog(locale).rollBackToPrevious;
+    for (const { slug, markdown } of docs) {
+      expect(markdown, slug).not.toContain(`**${rollback}**`);
+      expect(markdown, slug).not.toContain("/updates/#前の版へ戻す");
+    }
+    const reference = docs.find(({ slug }) => slug === "reference")?.markdown;
+    expect(updates).toContain("/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合");
+    expect(updates).toContain("v1.3.3 → v1.3.4");
+    expect(reference).toContain("version=1.3.3");
+    expect(reference).toContain("VERSION=1.3.3");
+    expect(reference).toContain("v1.3.1–v1.3.2 → v1.3.3");
+    expect(reference).toContain("sudo apt-get install acl libarchive-tools unzip");
+    expect(reference).toContain("/opt/latex-renderer/current/deploy/scripts/restore-test.mjs");
     const backups = docs.find(({ slug }) => slug === "backups")?.markdown;
+    expect(backups).toContain(recoveryWarnings[locale]);
+    expect(updates).toContain("/backups/#save-172");
+    expect(backups).toContain('sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/"');
+    expect(backups).toContain("v1.7.2–v1.7.3");
+    expect(backups).toContain("v1.7.4–v1.7.8");
     expect(backups).toContain("sudo /usr/bin/n624-latex server recovery status");
     expect(backups).toContain("sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID");
     expect(backups).toContain(

@@ -45,9 +45,27 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 Il messaggio `restore_test.completed` conferma il completamento della verifica. Il test controlla la coerenza di SQLite e degli ZIP di input estratti in uno spazio temporaneo. Puoi verificare anche un backup esterno recuperando l’archivio dal luogo di conservazione.
 
+## v1.7.2 · Salvare una copia {#save-172}
+
+Dopo il primo aggiornamento alla v1.7.3, prima di proseguire copiare il punto verificato della v1.7.2 fuori dalla cartella soggetta a pulizia automatica. Per impostazione predefinita si conservano due punti. Sostituire `POINT_ID` con l’ID di `release.version = 1.7.2`.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Esaminare un punto di recupero dopo un errore {#更新失敗後の復旧点を確認する}
 
 Se dopo un aggiornamento fallito compare `RECOVERY_REVIEW_REQUIRED`, controlla lo stato del punto di recupero con privilegi amministrativi.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery status
@@ -55,24 +73,26 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Consultare lo stato nelle versioni precedenti
 >
-> Prima del controllo preliminare (v1.7.4–v1.7.8)
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Prima del controllo preliminare)
 >
-> Se `n624-latex server recovery status` non esiste, esegui `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Confronta l’ID del punto (`POINT_ID`), le versioni dell’applicazione e del programma di aggiornamento, lo schema del database e i servizi in esecuzione. Se devi ripristinare i dati, conserva prima l’archivio e la configurazione attuale altrove.
 2. Esegui `acknowledge` solo dopo avere verificato che non occorra ripristinare i dati e che sia possibile rimuovere la protezione del punto.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-Usa questo comando solo sui vecchi server in attesa del controllo preliminare e una volta soddisfatte le condizioni indicate sopra. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Prima del controllo preliminare) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` chiude la verifica e riattiva i servizi se sono soddisfatte le condizioni necessarie. Per ripristinare i dati, mantieni protetto il punto e segui la procedura successiva.
 
 ## Ripristinare i dati {#データを復旧する場合}
 
-Le modifiche successive al backup andranno perse. Se il database è compatibile e basta ripristinare l’applicazione precedente, usa il [ripristino dalla pagina Aggiornamenti](/it/docs/updates/#前の版へ戻す). Prova il recupero dei dati su un host di test prima di intervenire in produzione.
+Le modifiche successive al backup andranno perse. Questa versione non consente di ripristinare la sola applicazione. Prova il recupero dei dati su un host di test prima di intervenire in produzione.
 
 1. **Identifica la destinazione e conserva lo stato attuale.** Individua l’archivio e la versione dell’applicazione compatibile con il relativo schema. Prima di intervenire in produzione, salva separatamente database, archiviazione e configurazione attuali.
 2. **Arresta i servizi.** Con il blocco amministrativo condiviso, arresta tutti i servizi e i timer che scrivono nel database o nello spazio di archiviazione per evitare conflitti con aggiornamenti e pulizia.

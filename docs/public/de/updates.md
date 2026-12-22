@@ -16,6 +16,7 @@ since: "v1.3.6"
 | TeX-Live-Version oder Sprachen | **Verwaltung → TeX-Umgebung**. Siehe [TeX-Umgebung ändern](/de/docs/self-hosting/#tex環境の初期設定). |
 | Lokales APT-Paket `n624-latex` | [APT-Paket aktualisieren](/de/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/de/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Erstellen und prüfen Sie ein verschlüsseltes Backup](/de/docs/backups/#手動で作成する).
 2. Wählen Sie einen Zeitpunkt mit wenigen aktiven Umwandlungsaufträgen.
 3. Belassen Sie den Wartungsmodus auf `normal`. Der Updater stoppt und startet die erforderlichen Dienste und führt eine Testumwandlung durch.
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## Ältere Versionen
 
-Installieren Sie die Zielversionen der Reihe nach und prüfen Sie jeweils, ob der zugehörige Updater aktiv ist.
+Prüfen Sie nach jedem Schritt die aktive Updater-Version.
 
-1. [v1.2.x (root) → v1.3.6](/de/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (ohne `bootstrap-v1`) → v1.3.4
-3. v1.7.2 oder älter → v1.7.3
-4. v1.7.3 → v1.7.4 → [Schritte oben](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([Kopie sichern · v1.7.2](/de/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [Schritte oben](#update-preflight)
 
 ## Wenn das Update anhält {#更新が失敗した場合}
 

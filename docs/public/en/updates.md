@@ -16,6 +16,7 @@ since: "v1.3.6"
 | TeX Live version or languages | **Administration → TeX environment**. See [Configure the TeX environment](/en/docs/self-hosting/#tex環境の初期設定). |
 | Local `n624-latex` APT package | [Update the APT package](/en/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/en/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Create and verify an encrypted backup](/en/docs/backups/#手動で作成する).
 2. Choose a time when few users have active conversion jobs.
 3. Leave maintenance mode at `normal`. The updater stops and starts the necessary services and runs a test conversion.
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## Older versions
 
-Apply each target in order and confirm its Updater is active before continuing.
+Check the active Updater version after each step.
 
-1. [v1.2.x (root) → v1.3.6](/en/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (without `bootstrap-v1`) → v1.3.4
-3. v1.7.2 or earlier → v1.7.3
-4. v1.7.3 → v1.7.4 → [steps above](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([Save a copy · v1.7.2](/en/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [steps above](#update-preflight)
 
 ## If an update stops {#更新が失敗した場合}
 

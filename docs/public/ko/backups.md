@@ -45,9 +45,27 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 `restore_test.completed`가 표시되면 검증이 끝난 것입니다. 테스트는 임시 공간에 푼 SQLite와 입력 ZIP의 무결성을 검사합니다. 외부 저장소에 보관한 백업도 그 위치에서 꺼내 검증할 수 있습니다.
 
+## v1.7.2 · 복사본 저장 {#save-172}
+
+처음 v1.7.3으로 업데이트한 후 다음 단계로 넘어가기 전에 검증된 v1.7.2 복구 지점을 자동 삭제 대상이 아닌 위치에 복사하세요. 기본 보존 개수는 두 개입니다. `POINT_ID` 대신 `release.version = 1.7.2`의 ID를 입력하세요.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## 업데이트 실패 후 복구 지점 확인 {#更新失敗後の復旧点を確認する}
 
 애플리케이션 업데이트에 실패한 뒤 `RECOVERY_REVIEW_REQUIRED`가 표시되면 관리자 권한으로 복구 지점 상태를 확인합니다.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery status
@@ -55,24 +73,26 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　이전 버전에서 상태 확인
 >
-> 사전 점검 전 (v1.7.4–v1.7.8)
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (사전 점검 전)
 >
-> `n624-latex server recovery status`를 지원하지 않는 버전에서는 `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`를 실행합니다.
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. 복구 지점 ID(`POINT_ID`), 애플리케이션과 업데이터 버전, DB 스키마, 실행 중인 서비스를 대조합니다. 데이터 복구가 필요하다면 먼저 아카이브와 현재 설정을 별도 위치에 보존합니다.
 2. 조사를 마치고 데이터 복원이 필요 없으며 이 복구 지점의 보호를 해제해도 된다고 판단한 경우에만 `acknowledge`를 실행합니다.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-사전 점검을 앞둔 이전 서버에서만 위 조건을 충족한 후 다음 명령을 사용하세요. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (사전 점검 전) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge`는 복구 검토를 종료하고 조건이 맞으면 서비스를 재개합니다. 데이터를 되돌려야 한다면 복구 지점을 보호한 채 다음 절차를 따릅니다.
 
 ## 데이터 복구 {#データを復旧する場合}
 
-백업 이후의 변경 사항은 사라집니다. DB가 호환되고 애플리케이션만 되돌리면 충분한 경우 [업데이트 화면의 롤백](/ko/docs/updates/#前の版へ戻す)을 사용합니다. 데이터를 되돌리려면 먼저 검증용 호스트에서 연습하세요.
+백업 이후의 변경 사항은 사라집니다. 이 릴리스에서는 애플리케이션만 이전 버전으로 되돌릴 수 없습니다. 데이터를 되돌리려면 먼저 검증용 호스트에서 연습하세요.
 
 1. **대상 확인과 현 상태 보존.** 복구할 백업과 해당 DB 스키마에 맞는 애플리케이션 버전을 확인합니다. 운영 작업 전에 현재 DB, 저장소, 설정도 별도 위치에 보관합니다.
 2. **서비스 중지.** 업데이트와 정기 정리를 피하기 위해 공유 관리 잠금을 확보한 상태에서 DB나 저장소에 쓰는 모든 서비스 및 타이머를 중지합니다.

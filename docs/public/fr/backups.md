@@ -45,9 +45,27 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 Le message `restore_test.completed` confirme la fin de la vérification. Le test vérifie la cohérence de SQLite et des ZIP d’entrée extraits dans un espace temporaire. Pour vérifier une sauvegarde externalisée, récupérez-la depuis son lieu de stockage.
 
+## v1.7.2 · Garder une copie {#save-172}
+
+Après la première mise à jour vers la v1.7.3, copiez le point vérifié de la v1.7.2 hors du répertoire soumis au nettoyage automatique avant de poursuivre. Par défaut, deux points sont conservés. Remplacez `POINT_ID` par l’identifiant de `release.version = 1.7.2`.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Examiner un point de récupération après un échec {#更新失敗後の復旧点を確認する}
 
 Si `RECOVERY_REVIEW_REQUIRED` apparaît après l’échec d’une mise à jour, vérifiez l’état du point de récupération avec les privilèges d’administration.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery status
@@ -55,24 +73,26 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Consulter l’état avec les anciennes versions
 >
-> Avant le contrôle préalable (v1.7.4–v1.7.8)
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Avant le contrôle préalable)
 >
-> Si `n624-latex server recovery status` n’existe pas, exécutez `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Recoupez l’identifiant du point (`POINT_ID`), les versions de l’application et du programme de mise à jour, le schéma de la base et l’état des services. Si une restauration des données est nécessaire, préservez d’abord l’archive et la configuration actuelle dans un autre emplacement.
 2. Exécutez `acknowledge` uniquement après avoir vérifié que la restauration des données est inutile et que vous pouvez lever la protection du point.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-Utilisez cette commande uniquement sur les anciens serveurs en attente du contrôle préalable, une fois les conditions ci-dessus remplies. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Avant le contrôle préalable) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` clôt l’examen et redémarre les services si les conditions sont remplies. Pour restaurer les données, gardez le point protégé et suivez la procédure ci-dessous.
 
 ## Restaurer les données {#データを復旧する場合}
 
-Les modifications apportées depuis la sauvegarde seront perdues. Si la base est compatible et qu’il suffit de revenir à la version précédente de l’application, utilisez le [retour à la version précédente depuis Mises à jour](/fr/docs/updates/#前の版へ戻す). Répétez la restauration sur un hôte de test avant de l’appliquer en production.
+Les modifications apportées depuis la sauvegarde seront perdues. Cette version ne permet pas de rétablir uniquement l’application. Répétez la restauration sur un hôte de test avant de l’appliquer en production.
 
 1. **Identifiez la cible et conservez l’état actuel.** Identifiez l’archive et la version de l’application compatible avec son schéma. Avant toute intervention en production, conservez séparément la base, le stockage et la configuration actuels.
 2. **Arrêtez les services.** Sous le verrou administratif partagé, arrêtez tous les services et minuteurs qui écrivent dans la base ou le stockage pour éviter les conflits avec les mises à jour ou le nettoyage.

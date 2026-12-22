@@ -45,9 +45,27 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 Zpráva `restore_test.completed` označuje dokončené ověření. Test kontroluje konzistenci SQLite a vstupních ZIP rozbalených v dočasném prostoru. Zálohu mimo server můžete ověřit také jejím stažením z úložiště.
 
+## v1.7.2 · Uložit kopii {#save-172}
+
+Po první aktualizaci na v1.7.3 zkopírujte ověřený bod obnovy v1.7.2 mimo automatickou správu ještě před dalším krokem. Standardně se uchovávají dva body. `POINT_ID` nahraďte ID pro `release.version = 1.7.2`.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Kontrola bodu obnovení po selhání {#更新失敗後の復旧点を確認する}
 
 Pokud se po selhání aktualizace zobrazí `RECOVERY_REVIEW_REQUIRED`, zkontrolujte stav bodu obnovení s oprávněním správce.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery status
@@ -55,24 +73,26 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Kontrola stavu ve starších verzích
 >
-> Před vstupní kontrolou (v1.7.4–v1.7.8)
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Před vstupní kontrolou)
 >
-> Pokud `n624-latex server recovery status` není k dispozici, spusťte `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Porovnejte ID bodu (`POINT_ID`), verze aplikace a aktualizačního nástroje, schéma databáze a stav služeb. Potřebujete-li obnovit data, nejprve uchovejte archiv a současná nastavení na jiném místě.
 2. `acknowledge` spusťte až po prověření situace a potvrzení, že obnova dat není potřeba a ochranu bodu lze zrušit.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-Pouze na starších serverech před vstupní kontrolou použijte po splnění výše uvedených podmínek tento příkaz. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Před vstupní kontrolou) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` dokončí kontrolu a při splnění podmínek obnoví provoz služeb. Při obnově dat nechte bod chráněný a pokračujte následujícím postupem.
 
 ## Obnova dat {#データを復旧する場合}
 
-Změny provedené po záloze budou ztraceny. Pokud je databáze kompatibilní a stačí vrátit aplikaci, použijte [návrat k předchozí verzi v Aktualizacích](/cs/docs/updates/#前の版へ戻す). Než obnovíte data v produkci, vyzkoušejte postup na testovacím hostiteli.
+Změny provedené po záloze budou ztraceny. Tato verze neumožňuje návrat samotné aplikace. Než obnovíte data v produkci, vyzkoušejte postup na testovacím hostiteli.
 
 1. **Určete cílový stav a uchovejte současný.** Najděte zálohu a verzi aplikace kompatibilní s jejím schématem. Před zásahem v produkci uložte současnou databázi, úložiště a konfiguraci zvlášť.
 2. **Zastavte služby.** Pod společným zámkem správy zastavte všechny služby a časovače zapisující do databáze nebo úložiště, abyste vyloučili souběh s aktualizací či čištěním.

@@ -16,6 +16,7 @@ since: "v1.3.6"
 | TeX Live 버전 또는 언어 | **관리 → TeX 환경**. [TeX 환경 변경](/ko/docs/self-hosting/#tex環境の初期設定) 참고 |
 | 로컬 APT 패키지 `n624-latex` | [APT 패키지 업데이트](/ko/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/ko/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [암호화된 백업을 수동으로 만들고 검증](/ko/docs/backups/#手動で作成する)합니다.
 2. 변환 작업이 적을 때 진행하세요.
 3. 유지보수 모드는 정상(`normal`)으로 둡니다. 업데이트 시 서비스를 재시작하고 변환을 테스트합니다.
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## 이전 버전
 
-각 버전을 순서대로 적용하고 매번 해당 Updater가 활성화되었는지 확인하세요.
+각 단계 후 활성 Updater 버전을 확인하세요.
 
-1. [v1.2.x (root) → v1.3.6](/ko/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (`bootstrap-v1` 없음) → v1.3.4
-3. v1.7.2 이하 → v1.7.3
-4. v1.7.3 → v1.7.4 → [위 절차](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([복사본 저장 · v1.7.2](/ko/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [위 절차](#update-preflight)
 
 ## 업데이트가 중단된 경우 {#更新が失敗した場合}
 

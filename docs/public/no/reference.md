@@ -89,32 +89,46 @@ Ved oppgradering fra v1.7.4 til og med v1.7.8 må du først kjøre forhåndskont
 
 > [!DETAILS] 履歴資料　Migrer eldre oppdateringsverktøy og løs utpakkingsfeil
 >
-> ### Migrer fra root-oppdatereren i v1.2.x til oppdateringsverktøyet med atskilte rettigheter {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Migrer fra root-oppdatereren i v1.2.x til oppdateringsverktøyet med atskilte rettigheter · v1.3.0–v1.3.2 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
-> Til og med v1.2.x kjørte Update Manager som en root-tjeneste. Fra v1.3.0 kjører den permanente kontrolleren som `latex-renderer-update`, og en kortlivet root-hjelpeprosess tar imot faste operasjoner. En nettoppdatering fra det eldre verktøyet kan stoppe med `Application Update Manager must use a separate non-root build tree`. Ikke gjenta samme operasjon fra nettgrensesnittet.
+> Denne veiledningen dekker ikke oppgradering på samme vert fra v1.0.0–v1.1.6 / v1.3.0. Behold den gamle serveren og dataene, og [sett opp en egen server](/no/docs/self-hosting/#初回導入の順序).
 >
-> Bruk [serverdistribusjonen v1.3.6](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.6) for denne engangsmigreringen. Som vanlig bruker følger du [Last ned og verifiser distribusjonen](/no/docs/self-hosting/#v1-6-9をダウンロードして検証) og erstatter første linje `version=` med `version=1.3.6`. Tilpass `asset=` til `version=` (`asset="latex-renderer-server-$version.tar.gz"`). Bruk samme terminal slik at `bundle_root` fra verifiseringen og utpakkingen beholdes.
+> **v1.2.x / v1.3.1–v1.3.2** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+>
+> I `/etc/latex-renderer/update-manager.env` setter du `UPDATE_DEPLOY_USER` til en eksisterende konto uten root-rettigheter med påloggingsinformasjon for utrulling og en annen UID enn `latex-renderer-update`.
+>
+> Lagre innholdet i lagringsområdet og konfigurasjonen separat før hvert trinn. Kontroller det nye arkivet fra `BACKUP_DIRECTORY` med den installerte versjonen du stoler på. Vent på `restore_test.completed`. v1.2.x sikkerhetskopierer bare SQLite.
 >
 > ```bash
-> VERSION=1.3.6
-> cd "$bundle_root"
-> sudo sh deploy/scripts/bootstrap-update-manager-transition.sh "$VERSION"
+> sudo apt-get install acl libarchive-tools unzip
+> sudo systemctl start latex-renderer-backup.service
+> sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
+> ARCHIVE=/path/to/backup.tar.age  # backup.completed → file
+> sudo BACKUP_AGE_IDENTITY_FILE=/etc/latex-renderer/secrets/backup-age-identity \
+>   /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/restore-test.mjs "$ARCHIVE"
 > ```
 >
-> Skriptet laster som root på nytt ned samme uforanderlige versjon og verifiserer kontrollsum, tagg/commit, Sigstore-pakke, arkivgrenser og metadata. Det godtar bare `gh` i `/usr/local/bin/gh` eller `/usr/bin/gh` eid av root og uten skrivetilgang for gruppe eller andre. Det skiller mellom det root-eide treet `verified`, `bootstrap-build` uten root-rettigheter (fast pnpm via en dedikert Corepack-mellomkommando) og root-eid `assembly`. Det stopper gammel administrasjonstjeneste først etter at felles endringslås er tatt, og starter den på nytt ved feil. Etterpå kontrollerer du `User=latex-renderer-update` og status `active` for hver tjeneste med følgende kommandoer. Deretter bruker du vanlige oppdateringer fra nett eller administrasjons-CLI.
+> **v1.2.x (User=root) → v1.3.3**
+>
+> Bruk [serverdistribusjonen v1.3.3](https://github.com/n624-dev/latex-renderer/releases/tag/v1.3.3) for denne engangsmigreringen. Som vanlig bruker følger du [Last ned og verifiser distribusjonen](/no/docs/self-hosting/#v1-6-9をダウンロードして検証) og erstatter første linje `version=` med `version=1.3.3`. Tilpass `asset=` til `version=` (`asset="latex-renderer-server-$version.tar.gz"`). Bruk samme terminal slik at `bundle_root` fra verifiseringen og utpakkingen beholdes.
+>
+> ```bash
+> VERSION=1.3.3
+> sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
+> ```
+>
+> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Oppdateringer → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+>
 > Nettappen og API-et får ikke sudo-rettigheter eller GitHub-token.
+>
+> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
-> systemctl show latex-renderer-update-manager.service \
->   --property=User --property=ActiveState --property=SubState
-> systemctl is-active \
->   latex-renderer-image-manager.service \
->   latex-renderer-api.service \
->   latex-renderer-admin-api.service \
->   latex-renderer-admin-web.service \
->   latex-renderer-worker.service
+> systemctl show latex-renderer-update-manager.service -p User -p ActiveState
 > ```
+>
+> [Oppdateringer](/no/docs/updates/#正式版を適用する) → v1.3.4 (`bootstrap-v1`) → v1.7.3 → v1.7.4 → [APT](/no/docs/updates/#update-preflight)
 >
 > ### GNU tar avbryter utpakkingen med Function not implemented {#gnu-tarの展開がfunction-not-implementedで停止する場合}
 >

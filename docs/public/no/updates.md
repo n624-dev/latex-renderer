@@ -16,6 +16,7 @@ since: "v1.3.6"
 | TeX Live-versjon eller språk | **Administrasjon → TeX-miljø**. Se [Endre TeX-miljøet](/no/docs/self-hosting/#tex環境の初期設定). |
 | Lokal APT-pakke `n624-latex` | [Oppdater APT-pakken](/no/docs/client/#apt-版の更新) |
 
+[≤ v1.3.2](/no/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Opprett og kontroller en kryptert sikkerhetskopi](/no/docs/backups/#手動で作成する).
 2. Velg et tidspunkt med få aktive konverteringsjobber.
 3. La vedlikeholdsmodus stå på `normal`. Oppdateringsverktøyet stopper og starter de nødvendige tjenestene og kjører en testkonvertering.
@@ -28,12 +29,11 @@ since: "v1.3.6"
 
 ## Eldre versjoner
 
-Installer versjonene i rekkefølge og kontroller hver gang at den tilhørende Updater er aktiv.
+Sjekk aktiv Updater-versjon etter hvert trinn.
 
-1. [v1.2.x (root) → v1.3.6](/no/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
-2. v1.3.0–v1.3.3 (uten `bootstrap-v1`) → v1.3.4
-3. v1.7.2 eller eldre → v1.7.3
-4. v1.7.3 → v1.7.4 → [trinnene ovenfor](#update-preflight)
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([Lagre en kopi · v1.7.2](/no/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [trinnene ovenfor](#update-preflight)
 
 ## Hvis oppdateringen stopper {#更新が失敗した場合}
 

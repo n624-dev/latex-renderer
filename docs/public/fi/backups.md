@@ -45,9 +45,27 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 Kun näkyviin tulee `restore_test.completed`, tarkistus on valmistunut. Testi tarkistaa SQLiten eheyden ja väliaikaistilaan puretut syöte-ZIP-tiedostot. Myös muualla säilytetyn kopion voi tarkistaa noutamalla sen tallennuspaikastaan.
 
+## v1.7.2 · Tallenna kopio {#save-172}
+
+Kun olet päivittänyt versioon v1.7.3, kopioi version v1.7.2 tarkistettu palautuspiste automaattisen siivouksen ulkopuolelle ennen jatkamista. Oletuksena säilytetään kaksi pistettä. Korvaa `POINT_ID` kohteen `release.version = 1.7.2` tunnuksella.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Palautuspisteen tarkistaminen virheen jälkeen {#更新失敗後の復旧点を確認する}
 
 Jos epäonnistuneen päivityksen jälkeen näkyy `RECOVERY_REVIEW_REQUIRED`, tarkista palautuspisteen tila ylläpitäjän oikeuksin.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery status
@@ -55,24 +73,26 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Tilan tarkistaminen vanhemmissa versioissa
 >
-> Ennen ennakkotarkistusta (v1.7.4–v1.7.8)
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Ennen ennakkotarkistusta)
 >
-> Jos komentoa `n624-latex server recovery status` ei ole, suorita `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Vertaa pisteen tunnusta (`POINT_ID`), sovelluksen ja päivitysohjelman versioita, tietokantamallia ja käynnissä olevia palveluja. Jos joudut palauttamaan tietoja, kopioi ensin arkisto ja nykyiset asetukset toiseen paikkaan.
 2. Suorita `acknowledge` vasta, kun olet selvittänyt tilanteen ja varmistanut, että tietoja ei tarvitse palauttaa ja pisteen suojauksen voi poistaa.
+
+**APT**
 
 ```sh
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-Käytä tätä komentoa vain ennakkotarkistusta odottavilla vanhoilla palvelimilla, kun yllä olevat ehdot täyttyvät. `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Ennen ennakkotarkistusta) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` päättää tarkistuksen ja jatkaa palvelujen toimintaa, jos tarvittavat ehdot täyttyvät. Jos palautat tietoja, jätä piste suojatuksi ja jatka seuraavaan kohtaan.
 
 ## Tietojen palauttaminen {#データを復旧する場合}
 
-Kopioinnin jälkeiset muutokset menetetään. Jos tietokanta on yhteensopiva ja pelkän sovelluksen palautus riittää, käytä [Päivitykset-näkymän palautusta](/fi/docs/updates/#前の版へ戻す). Harjoittele tietojen palauttamista testikoneella ennen tuotantopalautusta.
+Kopioinnin jälkeiset muutokset menetetään. Tässä versiossa pelkkää sovellusta ei voi palauttaa. Harjoittele tietojen palauttamista testikoneella ennen tuotantopalautusta.
 
 1. **Valitse kohde ja säilytä nykytila.** Selvitä palautettava kopio ja sen tietokantamallia vastaava sovellusversio. Tallenna nykyinen tietokanta, tallennustila ja asetukset erikseen ennen tuotantoon tehtäviä muutoksia.
 2. **Pysäytä palvelut.** Käytä yhteistä hallintalukkoa ja pysäytä kaikki tietokantaan tai tallennustilaan kirjoittavat palvelut ja ajastimet. Näin päivitys tai siivous ei muuta tietoja samaan aikaan.
