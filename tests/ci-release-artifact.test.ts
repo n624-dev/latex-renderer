@@ -330,6 +330,12 @@ it("requires the same run's native transition matrix before uploading a draft", 
   expect(matrix).toMatch(/cell:\s+type: string\s+default: all/);
   for (const axis of [["amd64", "arm64"], ["classic", "compact"], ["debian", "ubuntu"]])
     expect(matrix).toContain(`inputs.cell == 'all' && '${JSON.stringify(axis)}'`);
+  expect(matrix).toContain("baseline: [earliest]");
+  const latest = /fromJSON\(inputs\.cell == 'all' && '(\[[^']+\])' \|\| '\[\]'\)/.exec(matrix)?.[1] ?? "";
+  expect(JSON.parse(latest)).toEqual([
+    { architecture: "amd64", mode: "classic", image: "debian", baseline: "latest" },
+    { architecture: "arm64", mode: "compact", image: "ubuntu", baseline: "latest" },
+  ]);
   for (const image of ["debian", "ubuntu"])
     for (const arch of ["amd64", "arm64"])
       for (const mode of ["classic", "compact"])

@@ -10,6 +10,7 @@ import {
   acquireUpdateBaseline,
   predecessorSeedTag,
   readUpdateBuildPolicy,
+  transitionBaselineTag,
   updateBaselineTag,
   updateTransitionTag,
 } from "../deploy/ci/update-baseline.mjs";
@@ -518,6 +519,8 @@ it("starts predecessor hosts from an earlier stable release reached by update", 
   expect(predecessorSeedTag("managed-predecessor")).toBe("v1.5.7");
   expect(predecessorSeedTag("policy-predecessor")).toBeNull();
   expect(predecessorSeedTag("transition")).toBeNull();
+  expect(transitionBaselineTag("latest")).toBe(`v${[1, 7, 8].join(".")}`);
+  expect(() => transitionBaselineTag("other")).toThrow("transition baseline");
   expect(() => updateBaselineTag("transition", "riscv64")).toThrow(/architecture/);
   expect(predecessorSeedTag("previous-stable")).toBeNull();
   const predecessor = { ...baseline, version: "1.7.2" };
