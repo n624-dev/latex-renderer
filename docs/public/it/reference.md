@@ -89,18 +89,27 @@ Se parti da una versione tra v1.7.4 e v1.7.8, esegui il controllo preliminare e 
 
 > [!DETAILS] 履歴資料　Migrare un vecchio programma di aggiornamento e risolvere gli errori di estrazione
 >
-> ### Migrare dal programma di aggiornamento root v1.2.x alla separazione dei privilegi · v1.3.0–v1.3.2 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Requisiti per l’aggiornamento da versioni precedenti · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Questa guida non copre l’aggiornamento sul posto da v1.0.0–v1.1.6 / v1.3.0. Conservare il server originale e i dati e [configurare un server separato](/it/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.2** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > In `/etc/latex-renderer/update-manager.env` impostare `UPDATE_DEPLOY_USER` su un account esistente non root con le credenziali di distribuzione e un UID diverso da quello di `latex-renderer-update`.
+>
+> Per distribuire v1.3.3–v1.3.4, l’account di distribuzione deve poter eseguire `$HOME/.local/share/pnpm/bin/pnpm` nella versione `11.24.0`.
+>
+> **v1.2.x / v1.3.1–v1.3.9** · Installare questi pacchetti prima del primo aggiornamento. La versione v1.7.3 richiede `/usr/bin/bsdtar`.
+>
+> ```bash
+> sudo apt-get install acl libarchive-tools unzip
+> ```
+>
+> **v1.2.x / v1.3.1–v1.6.9** · Per creare e verificare il backup, usare i comandi seguenti al posto dell’interfaccia di amministrazione.
 >
 > Prima di ogni passaggio salvare separatamente i dati archiviati e la configurazione. Verificare il nuovo archivio in `BACKUP_DIRECTORY` con la versione attendibile installata. Attendere `restore_test.completed`. La v1.2.x salva solo SQLite.
 >
 > ```bash
-> sudo apt-get install acl libarchive-tools unzip
 > sudo systemctl start latex-renderer-backup.service
 > sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
 > ARCHIVE=/path/to/backup.tar.age  # backup.completed → file

@@ -118,13 +118,35 @@ describe("Markdown public documentation", () => {
       expect(markdown, slug).not.toContain("/updates/#前の版へ戻す");
     }
     const reference = docs.find(({ slug }) => slug === "reference")?.markdown;
-    expect(updates).toContain("/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合");
+    expect(updates).toContain(
+      `[≤ v1.6.9](${locale === "ja" ? "" : `/${locale}`}/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)`,
+    );
     expect(updates).toContain("v1.3.3 → v1.3.4");
     expect(reference).toContain("version=1.3.3");
     expect(reference).toContain("VERSION=1.3.3");
     expect(reference).toContain("v1.3.1–v1.3.2 → v1.3.3");
-    expect(reference).toContain("sudo apt-get install acl libarchive-tools unzip");
-    expect(reference).toContain("/opt/latex-renderer/current/deploy/scripts/restore-test.mjs");
+    const prerequisites = (through: string) =>
+      reference
+        ?.split(`**v1.2.x / v1.3.1–${through}**`)[1]
+        ?.split("\n> **")[0];
+    const deployment = prerequisites("v1.3.3");
+    expect(deployment).toContain("`UPDATE_DEPLOY_USER`");
+    expect(deployment).toMatch(
+      /v1\.3\.3–v1\.3\.4.*`\$HOME\/\.local\/share\/pnpm\/bin\/pnpm`.*`11\.24\.0`/,
+    );
+    expect(reference).toContain("`/usr/local/bin/pnpm` 11.24.0");
+    const packages = prerequisites("v1.3.9");
+    expect(packages).toMatch(/v1\.7\.3.*`\/usr\/bin\/bsdtar`/);
+    expect(packages).toContain(
+      "sudo apt-get install acl libarchive-tools unzip",
+    );
+    const backup = prerequisites("v1.6.9");
+    expect(backup).toContain(
+      "sudo systemctl start latex-renderer-backup.service",
+    );
+    expect(backup).toContain(
+      "/opt/latex-renderer/current/deploy/scripts/restore-test.mjs",
+    );
     const backups = docs.find(({ slug }) => slug === "backups")?.markdown;
     expect(backups).toContain(recoveryWarnings[locale]);
     expect(updates).toContain("/backups/#save-172");

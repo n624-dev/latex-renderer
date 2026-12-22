@@ -16,7 +16,7 @@ since: "v1.3.6"
 | Verze nebo jazyky TeX Live | **Správa → Prostředí TeX**. Viz [Změna prostředí TeX](/cs/docs/self-hosting/#tex環境の初期設定). |
 | Místní balíček APT `n624-latex` | [Aktualizace balíčku APT](/cs/docs/client/#apt-版の更新) |
 
-[≤ v1.3.2](/cs/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[≤ v1.6.9](/cs/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Vytvořte a ověřte šifrovanou zálohu](/cs/docs/backups/#手動で作成する).
 2. Zvolte dobu, kdy běží málo převodních úloh.
 3. Režim údržby ponechte na `normal`. Aktualizační nástroj zastaví a spustí příslušné služby a provede zkušební převod.

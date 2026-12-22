@@ -90,18 +90,27 @@ v1.7.4～v1.7.8 から更新する場合は、先に事前確認と Updater の�
 
 > [!DETAILS] 履歴資料　旧 Updater からの移行と展開エラー
 >
-> ### v1.2.xのroot Updaterから権限分離Updaterへ移行する場合 · v1.3.0–v1.3.2 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### 旧版からの更新準備 · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > v1.0.0–v1.1.6 / v1.3.0 の上書き更新は対象外です。元のホストとデータを残し、[別のサーバーを新規構築します](/docs/self-hosting/#初回導入の順序)。
 >
-> **v1.2.x / v1.3.1–v1.3.2** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > `/etc/latex-renderer/update-manager.env` の `UPDATE_DEPLOY_USER` には、デプロイ用の認証情報を持ち、`latex-renderer-update` とは異なる専用 UID を使う既存の非 root アカウントを指定します。
+>
+> v1.3.3–v1.3.4 の導入時には、デプロイ用アカウントで `$HOME/.local/share/pnpm/bin/pnpm` を実行でき、バージョンが `11.24.0` である必要があります。
+>
+> **v1.2.x / v1.3.1–v1.3.9** · 最初の更新前に以下をインストールします。v1.7.3 には `/usr/bin/bsdtar` が必要です。
+>
+> ```bash
+> sudo apt-get install acl libarchive-tools unzip
+> ```
+>
+> **v1.2.x / v1.3.1–v1.6.9** · 管理画面の代わりに以下のコマンドでバックアップを作成・検証します。
 >
 > 各更新前にストレージと設定を別途保存し、`BACKUP_DIRECTORY` にある新しいアーカイブを信頼できる現行のインストールで検証します。`restore_test.completed` を確認してください。v1.2.x の対象は SQLite のみです。
 >
 > ```bash
-> sudo apt-get install acl libarchive-tools unzip
 > sudo systemctl start latex-renderer-backup.service
 > sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
 > ARCHIVE=/path/to/backup.tar.age  # backup.completed → file

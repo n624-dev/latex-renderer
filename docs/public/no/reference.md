@@ -89,18 +89,27 @@ Ved oppgradering fra v1.7.4 til og med v1.7.8 må du først kjøre forhåndskont
 
 > [!DETAILS] 履歴資料　Migrer eldre oppdateringsverktøy og løs utpakkingsfeil
 >
-> ### Migrer fra root-oppdatereren i v1.2.x til oppdateringsverktøyet med atskilte rettigheter · v1.3.0–v1.3.2 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Forberedelser til oppdatering fra eldre versjoner · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Denne veiledningen dekker ikke oppgradering på samme vert fra v1.0.0–v1.1.6 / v1.3.0. Behold den gamle serveren og dataene, og [sett opp en egen server](/no/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.2** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > I `/etc/latex-renderer/update-manager.env` setter du `UPDATE_DEPLOY_USER` til en eksisterende konto uten root-rettigheter med påloggingsinformasjon for utrulling og en annen UID enn `latex-renderer-update`.
+>
+> Ved installasjon av v1.3.3–v1.3.4 må utrullingskontoen kunne kjøre `$HOME/.local/share/pnpm/bin/pnpm` i versjon `11.24.0`.
+>
+> **v1.2.x / v1.3.1–v1.3.9** · Installer disse pakkene før den første oppdateringen. v1.7.3 krever `/usr/bin/bsdtar`.
+>
+> ```bash
+> sudo apt-get install acl libarchive-tools unzip
+> ```
+>
+> **v1.2.x / v1.3.1–v1.6.9** · Bruk kommandoene nedenfor til å opprette og kontrollere sikkerhetskopien i stedet for å bruke administrasjonssiden.
 >
 > Lagre innholdet i lagringsområdet og konfigurasjonen separat før hvert trinn. Kontroller det nye arkivet fra `BACKUP_DIRECTORY` med den installerte versjonen du stoler på. Vent på `restore_test.completed`. v1.2.x sikkerhetskopierer bare SQLite.
 >
 > ```bash
-> sudo apt-get install acl libarchive-tools unzip
 > sudo systemctl start latex-renderer-backup.service
 > sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
 > ARCHIVE=/path/to/backup.tar.age  # backup.completed → file

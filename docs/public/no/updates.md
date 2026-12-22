@@ -16,7 +16,7 @@ since: "v1.3.6"
 | TeX Live-versjon eller språk | **Administrasjon → TeX-miljø**. Se [Endre TeX-miljøet](/no/docs/self-hosting/#tex環境の初期設定). |
 | Lokal APT-pakke `n624-latex` | [Oppdater APT-pakken](/no/docs/client/#apt-版の更新) |
 
-[≤ v1.3.2](/no/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[≤ v1.6.9](/no/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Opprett og kontroller en kryptert sikkerhetskopi](/no/docs/backups/#手動で作成する).
 2. Velg et tidspunkt med få aktive konverteringsjobber.
 3. La vedlikeholdsmodus stå på `normal`. Oppdateringsverktøyet stopper og starter de nødvendige tjenestene og kjører en testkonvertering.

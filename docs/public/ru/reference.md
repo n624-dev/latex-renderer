@@ -89,18 +89,27 @@ since: "v1.0.0"
 
 > [!DETAILS] 履歴資料　Миграция старой программы обновления и устранение ошибок распаковки
 >
-> ### Переход с программы обновления v1.2.x под root на разделение привилегий · v1.3.0–v1.3.2 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Подготовка к обновлению с предыдущих версий · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Обновление v1.0.0–v1.1.6 / v1.3.0 на том же сервере здесь не рассматривается. Сохраните старый сервер со всеми данными и [настройте отдельный сервер](/ru/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.2** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > В `/etc/latex-renderer/update-manager.env` укажите для `UPDATE_DEPLOY_USER` существующую учётную запись без прав root с данными для развёртывания и UID, отличным от UID `latex-renderer-update`.
+>
+> При развёртывании v1.3.3–v1.3.4 из учётной записи развёртывания должен быть доступен запуск `$HOME/.local/share/pnpm/bin/pnpm` версии `11.24.0`.
+>
+> **v1.2.x / v1.3.1–v1.3.9** · Установите эти пакеты до первого обновления. Для версии v1.7.3 требуется `/usr/bin/bsdtar`.
+>
+> ```bash
+> sudo apt-get install acl libarchive-tools unzip
+> ```
+>
+> **v1.2.x / v1.3.1–v1.6.9** · Для создания и проверки резервной копии используйте следующие команды вместо панели администрирования.
 >
 > Перед каждым шагом отдельно сохраните содержимое хранилища и конфигурацию. Проверьте новый архив из `BACKUP_DIRECTORY` с помощью установленной доверенной версии. Дождитесь `restore_test.completed`. В v1.2.x в копию входит только база SQLite.
 >
 > ```bash
-> sudo apt-get install acl libarchive-tools unzip
 > sudo systemctl start latex-renderer-backup.service
 > sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
 > ARCHIVE=/path/to/backup.tar.age  # backup.completed → file

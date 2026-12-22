@@ -16,7 +16,7 @@ since: "v1.3.6"
 | Versão ou idiomas do TeX Live | **Administração → Ambiente TeX**. Consulte [Alterar o ambiente TeX](/pt/docs/self-hosting/#tex環境の初期設定). |
 | Pacote APT local `n624-latex` | [Atualizar o pacote APT](/pt/docs/client/#apt-版の更新) |
 
-[≤ v1.3.2](/pt/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[≤ v1.6.9](/pt/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Crie e verifique um backup criptografado](/pt/docs/backups/#手動で作成する).
 2. Escolha um horário com poucos trabalhos de conversão ativos.
 3. Mantenha o modo de manutenção em `normal`. O atualizador para e inicia os serviços necessários e executa uma conversão de teste.

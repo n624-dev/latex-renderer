@@ -16,7 +16,7 @@ since: "v1.3.6"
 | TeX Live 버전 또는 언어 | **관리 → TeX 환경**. [TeX 환경 변경](/ko/docs/self-hosting/#tex環境の初期設定) 참고 |
 | 로컬 APT 패키지 `n624-latex` | [APT 패키지 업데이트](/ko/docs/client/#apt-版の更新) |
 
-[≤ v1.3.2](/ko/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[≤ v1.6.9](/ko/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [암호화된 백업을 수동으로 만들고 검증](/ko/docs/backups/#手動で作成する)합니다.
 2. 변환 작업이 적을 때 진행하세요.
 3. 유지보수 모드는 정상(`normal`)으로 둡니다. 업데이트 시 서비스를 재시작하고 변환을 테스트합니다.

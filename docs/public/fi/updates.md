@@ -16,7 +16,7 @@ since: "v1.3.6"
 | TeX Liven versio tai kielituki | **Hallinta → TeX-ympäristö**. Katso [TeX-ympäristön vaihtaminen](/fi/docs/self-hosting/#tex環境の初期設定). |
 | Paikallinen APT-paketti `n624-latex` | [APT-paketin päivittäminen](/fi/docs/client/#apt-版の更新) |
 
-[≤ v1.3.2](/fi/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[≤ v1.6.9](/fi/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Luo ja tarkista salattu varmuuskopio](/fi/docs/backups/#手動で作成する).
 2. Valitse ajankohta, jolloin aktiivisia muunnostöitä on vähän.
 3. Jätä huoltotilan asetukseksi `normal`. Päivitysohjelma pysäyttää ja käynnistää tarvittavat palvelut sekä suorittaa koemuunnoksen.

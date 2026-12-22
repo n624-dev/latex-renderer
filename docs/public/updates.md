@@ -16,7 +16,7 @@ since: "v1.3.6"
 | TeX Live の版や言語 | **管理 → TeX環境**。[TeX 環境を変更する](/docs/self-hosting/#tex環境の初期設定) |
 | 端末の APT パッケージ `n624-latex` | [APT 版の更新](/docs/client/#apt-版の更新) |
 
-[≤ v1.3.2](/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[≤ v1.6.9](/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [暗号化バックアップを手動作成して検証](/docs/backups/#手動で作成する)しておく。
 2. 利用者の変換ジョブが落ち着いている時間帯を選ぶ。
 3. 保守モードを通常（`normal`）のままにする。更新処理が必要なサービスの停止と起動、変換テストを行います。

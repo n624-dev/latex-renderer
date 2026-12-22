@@ -89,18 +89,27 @@ Si vous partez d’une version comprise entre v1.7.4 et v1.7.8, effectuez le con
 
 > [!DETAILS] 履歴資料　Migrer un ancien programme de mise à jour et résoudre les erreurs d’extraction
 >
-> ### Migrer du programme de mise à jour root v1.2.x vers la séparation des privilèges · v1.3.0–v1.3.2 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Prérequis pour la mise à jour depuis une ancienne version · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Ce guide ne couvre pas la mise à niveau sur place depuis v1.0.0–v1.1.6 / v1.3.0. Conservez le serveur initial et ses données et [configurez un serveur distinct](/fr/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.2** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > Dans `/etc/latex-renderer/update-manager.env`, affectez à `UPDATE_DEPLOY_USER` un compte non root existant disposant des identifiants de déploiement et d’un UID différent de celui de `latex-renderer-update`.
+>
+> Pour déployer v1.3.3–v1.3.4, le compte de déploiement doit pouvoir exécuter `$HOME/.local/share/pnpm/bin/pnpm` en version `11.24.0`.
+>
+> **v1.2.x / v1.3.1–v1.3.9** · Installez ces paquets avant la première mise à jour. La version v1.7.3 nécessite `/usr/bin/bsdtar`.
+>
+> ```bash
+> sudo apt-get install acl libarchive-tools unzip
+> ```
+>
+> **v1.2.x / v1.3.1–v1.6.9** · Créez et vérifiez la sauvegarde avec les commandes ci-dessous plutôt que dans l’interface d’administration.
 >
 > Avant chaque étape, sauvegardez séparément le contenu du stockage et la configuration. Vérifiez la nouvelle archive de `BACKUP_DIRECTORY` avec la version de confiance installée. Attendez `restore_test.completed`. La v1.2.x ne sauvegarde que SQLite.
 >
 > ```bash
-> sudo apt-get install acl libarchive-tools unzip
 > sudo systemctl start latex-renderer-backup.service
 > sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
 > ARCHIVE=/path/to/backup.tar.age  # backup.completed → file

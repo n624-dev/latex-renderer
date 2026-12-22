@@ -89,18 +89,27 @@ Při přechodu z verzí v1.7.4 až v1.7.8 nejprve spusťte vstupní kontrolu a a
 
 > [!DETAILS] 履歴資料　Migrace starého aktualizačního nástroje a řešení chyb rozbalení
 >
-> ### Migrace z aktualizačního nástroje root v1.2.x na oddělená oprávnění · v1.3.0–v1.3.2 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Příprava na aktualizaci starších verzí · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Pro v1.0.0–v1.1.6 / v1.3.0 zde není postup přímé aktualizace. Zachovejte původní server i data a [nastavte samostatný server](/cs/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.2** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > V `/etc/latex-renderer/update-manager.env` nastavte `UPDATE_DEPLOY_USER` na existující účet bez práv roota s přihlašovacími údaji pro nasazení a jiným UID než `latex-renderer-update`.
+>
+> Při nasazování verzí v1.3.3–v1.3.4 musí mít účet pro nasazení možnost spustit `$HOME/.local/share/pnpm/bin/pnpm` ve verzi `11.24.0`.
+>
+> **v1.2.x / v1.3.1–v1.3.9** · Před první aktualizací nainstalujte následující balíčky. Verze v1.7.3 vyžaduje `/usr/bin/bsdtar`.
+>
+> ```bash
+> sudo apt-get install acl libarchive-tools unzip
+> ```
+>
+> **v1.2.x / v1.3.1–v1.6.9** · Místo administračního rozhraní použijte k vytvoření a ověření zálohy následující příkazy.
 >
 > Před každým krokem uložte úložiště a konfiguraci zvlášť. Nový archiv z `BACKUP_DIRECTORY` ověřte pomocí důvěryhodné nainstalované verze. Vyčkejte na `restore_test.completed`. Verze v1.2.x zálohuje jen SQLite.
 >
 > ```bash
-> sudo apt-get install acl libarchive-tools unzip
 > sudo systemctl start latex-renderer-backup.service
 > sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
 > ARCHIVE=/path/to/backup.tar.age  # backup.completed → file

@@ -16,7 +16,7 @@ since: "v1.3.6"
 | TeX Live version or languages | **Administration → TeX environment**. See [Configure the TeX environment](/en/docs/self-hosting/#tex環境の初期設定). |
 | Local `n624-latex` APT package | [Update the APT package](/en/docs/client/#apt-版の更新) |
 
-[≤ v1.3.2](/en/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[≤ v1.6.9](/en/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Create and verify an encrypted backup](/en/docs/backups/#手動で作成する).
 2. Choose a time when few users have active conversion jobs.
 3. Leave maintenance mode at `normal`. The updater stops and starts the necessary services and runs a test conversion.

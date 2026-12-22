@@ -89,18 +89,27 @@ v1.7.4–v1.7.8 sürümlerinden yükseltirken önce ön denetimi çalıştırıp
 
 > [!DETAILS] 履歴資料　Eski güncelleyiciyi taşıma ve çıkarma hatalarını giderme
 >
-> ### v1.2.x root güncelleyiciden ayrıcalıkları ayrılmış güncelleyiciye geçiş · v1.3.0–v1.3.2 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Eski sürümlerden güncelleme için ön koşullar · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Bu kılavuz v1.0.0–v1.1.6 / v1.3.0 sürümlerinden yerinde yükseltmeyi kapsamaz. Eski sunucuyu ve verilerini koruyup [ayrı bir sunucu kurun](/tr/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.2** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > `/etc/latex-renderer/update-manager.env` dosyasında `UPDATE_DEPLOY_USER` için dağıtım kimlik bilgilerine sahip, UID değeri `latex-renderer-update` hesabından farklı olan mevcut bir kullanıcı hesabı seçin. Bu hesap root olmamalıdır.
+>
+> v1.3.3–v1.3.4 dağıtımı için dağıtım hesabı `$HOME/.local/share/pnpm/bin/pnpm` dosyasının `11.24.0` sürümünü çalıştırabilmelidir.
+>
+> **v1.2.x / v1.3.1–v1.3.9** · İlk güncellemeden önce bu paketleri kurun. v1.7.3 için `/usr/bin/bsdtar` gereklidir.
+>
+> ```bash
+> sudo apt-get install acl libarchive-tools unzip
+> ```
+>
+> **v1.2.x / v1.3.1–v1.6.9** · Yedek oluşturmak ve doğrulamak için yönetim paneli yerine aşağıdaki komutları kullanın.
 >
 > Her adımdan önce depolama içeriğini ve yapılandırmayı ayrı olarak kaydedin. `BACKUP_DIRECTORY` içindeki yeni arşivi güvenilir kurulu sürümle doğrulayın. `restore_test.completed` iletisini bekleyin. v1.2.x yalnızca SQLite veritabanını yedekler.
 >
 > ```bash
-> sudo apt-get install acl libarchive-tools unzip
 > sudo systemctl start latex-renderer-backup.service
 > sudo journalctl -u latex-renderer-backup.service -n 10 -o cat
 > ARCHIVE=/path/to/backup.tar.age  # backup.completed → file

@@ -16,7 +16,7 @@ since: "v1.3.6"
 | TeX Live 版本或语言 | **管理 → TeX 环境**。参见[更改 TeX 环境](/zh-CN/docs/self-hosting/#tex環境の初期設定)。 |
 | 本机 APT 软件包 `n624-latex` | [更新 APT 版](/zh-CN/docs/client/#apt-版の更新) |
 
-[≤ v1.3.2](/zh-CN/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[≤ v1.6.9](/zh-CN/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [手动创建并验证加密备份](/zh-CN/docs/backups/#手動で作成する)。
 2. 选择用户转换作业较少的时间段。
 3. 维护模式保持 `normal`。

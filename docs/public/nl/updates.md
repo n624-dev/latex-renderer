@@ -16,7 +16,7 @@ since: "v1.3.6"
 | Versie of talen van TeX Live | **Beheer → TeX-omgeving**. Zie [De TeX-omgeving wijzigen](/nl/docs/self-hosting/#tex環境の初期設定). |
 | Lokaal APT-pakket `n624-latex` | [Het APT-pakket bijwerken](/nl/docs/client/#apt-版の更新) |
 
-[≤ v1.3.2](/nl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[≤ v1.6.9](/nl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Maak een versleutelde back-up en verifieer deze](/nl/docs/backups/#手動で作成する).
 2. Kies een moment met weinig actieve conversietaken.
 3. Laat de onderhoudsmodus op `normal` staan. De updater stopt en start de benodigde diensten en voert een testconversie uit.
