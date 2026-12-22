@@ -4,7 +4,7 @@ category: Vlastní server
 title: HTTPS v místní síti pomocí Akebi
 description: Přistupujte k serveru přes adresu HTTPS odvozenou z jeho místní IP adresy.
 navOrder: 66
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.6.0"
 ---
 
@@ -35,7 +35,7 @@ Klient musí mít přístup do sítě LAN serveru. Pokud se název nepodaří p�
 
 ## Nastavení přístupu z LAN {#lan-向けに設定する}
 
-1. U nové instalace [připravte server](/cs/docs/self-hosting/#準備するもの) a příkazem `sudo n624-latex server setup --web` otevřete [průvodce](/cs/docs/server-setup/#ブラウザで開く). Pro změnu stávajícího serveru se spravovaným vyhrazeným HTTPS použijte `sudo n624-latex server setup --ingress --web`.
+1. U nové instalace [připravte server](/cs/docs/self-hosting/#準備するもの) a příkazem `sudo /usr/bin/n624-latex server setup --web` otevřete [průvodce](/cs/docs/server-setup/#ブラウザで開く). Pro změnu stávajícího serveru se spravovaným vyhrazeným HTTPS použijte `sudo /usr/bin/n624-latex server setup --ingress --web`.
 2. Jako způsob přístupu vyberte **LAN** a zadejte síťové rozhraní, soukromou IP adresu, povolené podsítě klientů a port HTTPS.
 3. Zvolte certifikační službu a metodu. U sdílené služby se nastaví adresa URL `https://akebi.n624.net` a doména LAN `lan.n624.net`. Při použití změn se server zaregistruje bez pozvánky. Pro veřejnou CA si přečtěte a přijměte podmínky. Používáte-li vlastní službu s pozvánkami, zadejte kód od správce.
 4. Před použitím ověřte vytvořenou adresu HTTPS a povolené podsítě. Pro aplikaci nadále platí přihlášení heslem nebo přes OIDC.

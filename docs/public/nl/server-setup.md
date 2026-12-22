@@ -4,7 +4,7 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 [Bereid de server voor](/nl/docs/self-hosting/#準備するもの) bij een nieuwe installatie en open de wizard in een **browser**. Bij een bestaande installatie kun je met dezelfde wizard de aanmeldmethode en uitvoeringslimieten wijzigen.
 
-- Voer `sudo n624-latex server setup --plan` uit op de server om de vereiste pakketten en vrije ruimte te controleren. Verhelp gemelde tekorten en herhaal de controle.
+- Voer `sudo /usr/bin/n624-latex server setup --plan` uit op de server om de vereiste pakketten en vrije ruimte te controleren. Verhelp gemelde tekorten en herhaal de controle.
 - Voeg `--ingress` toe aan de startopdracht als je een bestaande installatie met eigen HTTPS of HTTPS op het LAN (Akebi) wilt wijzigen.
 - Meldt Docker op een minimale host dat er kernelmodules ontbreken, volg dan de aanwijzingen en probeer het opnieuw. Is bijvoorbeeld `nf_tables` vereist, dan moet een beheerder `sudo modprobe nf_tables` uitvoeren.
 
@@ -21,7 +21,7 @@ since: "v1.4.0"
 Maak via SSH verbinding met het implementatieaccount zonder rootrechten en voer de volgende opdracht uit. **Houd de terminal open tot de configuratie is voltooid.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. Bekijk bij de eerste installatie de voorbereidende stappen en typ `PREPARE` om door te gaan. Wacht tot het ondertekende pakket is gedownload, de diensten zijn voorbereid en de eerste TeX-omgeving is gebouwd en geverifieerd.
@@ -53,7 +53,7 @@ Schakel je bij een nieuwe installatie wachtwoorden en OIDC in, registreer de eig
 ## Openen in een terminal {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Open een categorie en selecteer de instellingen die je wilt wijzigen. Druk op Enter om een waarde te behouden. Ga terug naar het menu om de wijzigingen te controleren. Automatische HTTPS op het LAN stel je in bij netwerk en HTTPS.

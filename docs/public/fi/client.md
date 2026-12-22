@@ -4,7 +4,7 @@ category: Asennus
 title: Komentorivityökalun asentaminen
 description: Asenna komentorivityökalu Windowsiin, macOS:ään tai Linuxiin ja luo ensimmäinen PDF päätteessä.
 navOrder: 15
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -31,6 +31,8 @@ sudo apt install n624-latex
 ```
 
 3. Jatka kohtaan [Ensimmäisen PDF:n luominen](#最初の-pdf-を作る). Jos asennat palvelimen, katso [oman palvelimen ohjeet](/fi/docs/self-hosting/).
+
+Pelkkä paketin asennus ei muuta palvelinta.
 
 ## Asennus Homebrew’lla {#homebrew-でインストール}
 
@@ -108,7 +110,7 @@ sudo apt update
 sudo apt install --only-upgrade n624-latex
 ```
 
-Tallennettu yhteys ja API-avain säilyvät. Päivitä oma palvelin [hallinnan päivitysnäkymässä](/fi/docs/updates/).
+Tallennettu yhteys ja API-avain säilyvät. [Ennen päivitystä](/fi/docs/updates/#update-preflight)
 
 ### Homebrew-paketin päivittäminen {#homebrew-版の更新}
 

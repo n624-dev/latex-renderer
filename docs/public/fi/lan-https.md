@@ -4,7 +4,7 @@ category: Oma palvelin
 title: HTTPS lähiverkossa Akebilla
 description: Käytä palvelinta sen paikallisesta IP-osoitteesta muodostetulla HTTPS-osoitteella.
 navOrder: 66
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.6.0"
 ---
 
@@ -35,7 +35,7 @@ Asiakaslaitteen on päästävä palvelimen lähiverkkoon. Jos nimi ei ratkea, ta
 
 ## Lähiverkkoyhteyden määrittäminen {#lan-向けに設定する}
 
-1. [Valmistele palvelin](/fi/docs/self-hosting/#準備するもの) uutta asennusta varten ja avaa [ohjattu määritys](/fi/docs/server-setup/#ブラウザで開く) komennolla `sudo n624-latex server setup --web`. Käytä komentoa `sudo n624-latex server setup --ingress --web` muuttaaksesi palvelinta, jossa on hallittu erillinen HTTPS.
+1. [Valmistele palvelin](/fi/docs/self-hosting/#準備するもの) uutta asennusta varten ja avaa [ohjattu määritys](/fi/docs/server-setup/#ブラウザで開く) komennolla `sudo /usr/bin/n624-latex server setup --web`. Käytä komentoa `sudo /usr/bin/n624-latex server setup --ingress --web` muuttaaksesi palvelinta, jossa on hallittu erillinen HTTPS.
 2. Valitse yhteystavaksi **LAN** ja anna verkkoliitäntä, yksityinen IP-osoite, sallitut asiakkaiden aliverkot ja HTTPS-portti.
 3. Valitse varmennepalvelu ja menetelmä. Jaettu palvelu määrittää osoitteen `https://akebi.n624.net` ja lähiverkon verkkotunnuksen `lan.n624.net` sekä rekisteröi palvelimen, kun otat asetukset käyttöön. Kutsua ei tarvita. Tarkista ja hyväksy julkisen varmentajan ehdot. Jos oma palvelu käyttää kutsuja, anna ylläpitäjältä saamasi koodi.
 4. Tarkista muodostettu HTTPS-osoite ja sallitut aliverkot ennen käyttöönottoa. Sovelluksen salasana- tai OIDC-tunnistautuminen pysyy käytössä.

@@ -4,7 +4,7 @@ category: Vlastní server
 title: Provoz LaTeX Renderer na vlastním serveru
 description: Vyberte podporovanou konfiguraci, připravte hostitele a nainstalujte službu s aktualizacemi a zálohami.
 navOrder: 63
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.2.0"
 ---
 
@@ -16,7 +16,7 @@ Server zprovozníte instalací [balíčku APT](/cs/docs/client/#debian-ubuntu-�
 
 1. **Připravte server.** Ověřte [podporované systémy a způsoby přístupu](#対応する構成) a [nainstalujte Docker Engine a Nginx](#準備するもの).
 2. **Nainstalujte balíček APT.** Nainstalujte `n624-latex` podle [pokynů pro Debian a Ubuntu](/cs/docs/client/#debian-ubuntu-の-apt-パッケージ).
-3. **Nastavte server.** Z účtu pro nasazení bez práv roota spusťte `sudo n624-latex server setup --plan`. Doplňte chybějící požadavky a pokračujte [nastavením v prohlížeči](/cs/docs/server-setup/#ブラウザで開く).
+3. **Nastavte server.** Z účtu pro nasazení bez práv roota spusťte `sudo /usr/bin/n624-latex server setup --plan`. Doplňte chybějící požadavky a pokračujte [nastavením v prohlížeči](/cs/docs/server-setup/#ブラウザで開く).
 4. **Vytvořte první PDF.** Otevřete nastavenou adresu HTTPS, [přihlaste se a převeďte zkušební dokument](#導入完了の確認). Průvodce připraví první prostředí TeX.
 
 U existujícího serveru viz [Aktualizace ze správy](/cs/docs/updates/). Instalaci z archivu tar popisuje [ruční postup](#v1-6-9をダウンロードして検証).
@@ -40,6 +40,10 @@ APT podporuje novou instalaci na jediném hostiteli s `systemd` v Debianu 12 neb
 - **Hesla a OIDC.** Zapněte obojí pomocí nativního přihlášení s `AUTH_BACKEND=native`, `AUTH_PASSWORD_ENABLED=true` a `AUTH_OIDC_ENABLED=true`. Pro starší konfigurace s jedinou metodou použijte `AUTH_MODE`.
 
 ## Příprava serveru {#準備するもの}
+
+Nástroje správce instalujte z důvěryhodných balíčků do adresářů, kam může zapisovat pouze root. Samostatně nainstalované [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) předem zaregistrujte. Před vstupní kontrolou ověřte registraci nástrojem z podepsaného balíčku. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+
+Pro Updater ponechte 4 GiB volného místa. Pokud odesíláte zálohy, nastavte `BACKUP_UPLOAD_EXECUTABLE` na cestu k důvěryhodnému programu mimo `/usr/local/bin`.
 
 - **Pracovní účet.** Připojte se účtem bez práv roota a příkazy pro nastavení spouštějte pomocí `sudo`.
 - **Disk.** Úvodní kontrola vyžaduje **nejméně 5 GiB volného prostoru** v každém souborovém systému obsahujícím `/opt` nebo `/var/lib`. Vyhraďte další prostor na obrazy TeX, vydání, výsledky a šifrované zálohy.
@@ -79,6 +83,8 @@ Po přihlášení vlastníka do `/admin/` zaregistrujte uživatele.
 ## Aktualizace a návrat k předchozí verzi {#更新とロールバック}
 
 ### Aktualizace aplikace {#アプリケーションを更新する}
+
+[Před aktualizací](/cs/docs/updates/#update-preflight)
 
 - Jako vlastník otevřete **Správa → Aktualizace**. Viz [Aktualizace serveru a návrat k předchozí verzi](/cs/docs/updates/).
 - Pro změnu verze nebo jazyků TeX Live otevřete **Správa → Prostředí TeX**. Viz [Nastavení prostředí TeX](#tex環境の初期設定).
@@ -176,13 +182,15 @@ Konfiguraci a tajné údaje daného hostitele uchovávejte mimo aplikaci a praco
 
 ## Ruční instalace z archivu tar a starší verze {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Při použití APT a `sudo n624-latex server setup` průvodce provede rozbalení, přípravu hostitele a registraci vlastníka nebo vás jimi provede. Následující části otevřete při ručním nasazení `v1.7.8` nebo kontrole hranic přístupu a změny přihlášení.
+Při použití APT a `sudo /usr/bin/n624-latex server setup` průvodce provede rozbalení, přípravu hostitele a registraci vlastníka nebo vás jimi provede. Následující části otevřete při ručním nasazení `v1.7.8` nebo kontrole hranic přístupu a změny přihlášení.
 
 > [!DETAILS] Stažení, ověření, nasazení a registrace vlastníka pro v1.7.8
 >
 > Pro novou ruční instalaci použijte stabilní vydání [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8), archiv `latex-renderer-server-1.7.8.tar.gz`. Značka a soubory se po zveřejnění nemění. Přímé nasazení z vývojové větve `main` a místní `docker build` pro TeX nejsou podporovaným způsobem provozu.
 >
 > ### Stažení a ověření v1.7.8 {#v1-6-9をダウンロードして検証}
+>
+> Přizpůsobte `asset=` hodnotě `version=`. Po verzi 1.7.8 použijte `latex-renderer-server-$version-managed.tar.gz`, do verze 1.7.8 včetně `latex-renderer-server-$version.tar.gz`.
 >
 > Připravte `curl`, `jq`, `tar`, `sha256sum` a GitHub CLI podporující `gh attestation verify`. Node.js a Corepack se instalují později při přípravě hostitele.
 >

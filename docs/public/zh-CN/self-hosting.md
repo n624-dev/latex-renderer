@@ -4,7 +4,7 @@ category: 自托管
 title: 在自己的服务器上运行
 description: 了解支持的部署架构，准备服务器，并完成初始设置、更新和备份。
 navOrder: 63
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.2.0"
 ---
 
@@ -16,7 +16,7 @@ since: "v1.2.0"
 
 1. **准备服务器。** 检查[支持的系统和访问方式](#対応する構成)，然后[准备 Docker Engine 和 Nginx](#準備するもの)。
 2. **安装 APT 软件包。** 按 [Debian 或 Ubuntu 的步骤](/zh-CN/docs/client/#debian-ubuntu-の-apt-パッケージ)安装 `n624-latex`。
-3. **运行设置向导。** 从非 root 部署账号运行 `sudo n624-latex server setup --plan`。解决列出的缺项后，[在浏览器中继续设置](/zh-CN/docs/server-setup/#ブラウザで開く)。
+3. **运行设置向导。** 从非 root 部署账号运行 `sudo /usr/bin/n624-latex server setup --plan`。解决列出的缺项后，[在浏览器中继续设置](/zh-CN/docs/server-setup/#ブラウザで開く)。
 4. **生成第一份 PDF。** 打开已配置的 HTTPS URL，[登录并转换测试文档](#導入完了の確認)。设置过程会准备初始 TeX 运行环境。
 
 如要升级现有服务器，请[在管理页面更新](/zh-CN/docs/updates/)。如需从 tarball 安装，请参见[手动部署步骤](#v1-6-9をダウンロードして検証)。
@@ -40,6 +40,10 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 - **并用密码和 OIDC。** 通过原生认证的 `AUTH_BACKEND=native`、`AUTH_PASSWORD_ENABLED=true` 和 `AUTH_OIDC_ENABLED=true` 启用两者。原有的单一认证方式可用 `AUTH_MODE` 指定。
 
 ## 准备服务器 {#準備するもの}
+
+请使用可信软件包将管理工具安装到仅 root 可写的目录。如果单独安装了 [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572)，请先完成注册。 预检前，请使用签名软件包中的工具验证注册信息。 `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+
+为 Updater 预留 4 GiB 可用空间。如需上传备份，请将 `BACKUP_UPLOAD_EXECUTABLE` 设为 `/usr/local/bin` 以外的可信程序的路径。
 
 - **操作账号。** 使用非 root 账号连接，以 `sudo` 运行服务器设置命令。
 - **磁盘空间。** 初始检查要求 `/opt` 和 `/var/lib` 所在的每个文件系统均有**至少 5 GiB 可用空间**。还要为 TeX 镜像、发行包、输出和加密备份预留空间。
@@ -79,6 +83,8 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 ## 更新与回滚 {#更新とロールバック}
 
 ### 更新应用 {#アプリケーションを更新する}
+
+[升级前检查](/zh-CN/docs/updates/#update-preflight)
 
 - 更新应用本身时，以所有者身份打开**管理 → 更新**。参见[更新正式版本及回滚](/zh-CN/docs/updates/)。
 - 更改 TeX Live 版本或语言时，打开**管理 → TeX 环境**。参见[配置 TeX 环境](#tex環境の初期設定)。
@@ -176,13 +182,15 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 
 ## 手动及旧版部署（tarball 安装） {#手動配置-旧版向けの構築手順-tarball-導入}
 
-通过 APT 软件包和 `sudo n624-latex server setup` 安装时，手动解压、准备主机及运行所有者注册脚本均由向导引导或执行。如需从 `v1.7.8` 发行包手动部署，或查看公开入口和更改认证方法的细节，请展开以下内容。
+通过 APT 软件包和 `sudo /usr/bin/n624-latex server setup` 安装时，手动解压、准备主机及运行所有者注册脚本均由向导引导或执行。如需从 `v1.7.8` 发行包手动部署，或查看公开入口和更改认证方法的细节，请展开以下内容。
 
 > [!DETAILS] 手动下载、验证和部署 v1.7.8 并注册所有者
 >
 > 新的手动安装使用正式版 [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8)（`latex-renderer-server-1.7.8.tar.gz`）。发布后无法替换标签或发行文件。常规运维不支持直接从开发分支 `main` 部署或在本地通过 `docker build` 构建 TeX 镜像。
 >
 > ### 下载并验证 v1.7.8 {#v1-6-9をダウンロードして検証}
+>
+> 请根据 `version=` 调整 `asset=`。 1.7.8 之后的版本使用 `latex-renderer-server-$version-managed.tar.gz`，1.7.8 及更早版本使用 `latex-renderer-server-$version.tar.gz`。
 >
 > 准备 `curl`、`jq`、`tar`、`sha256sum` 及支持 `gh attestation verify` 的 GitHub CLI。服务器所用的 Node.js 和 Corepack 将在下文准备主机时安装。
 >

@@ -4,7 +4,7 @@ category: Selbsthosting
 title: Backups erstellen, prüfen und wiederherstellen
 description: Unterscheiden Sie regelmäßige Backups von Update-Wiederherstellungspunkten, prüfen Sie ein Archiv und stellen Sie Daten wieder her.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Kopieren Sie die Datei `.tar.age` auf einen Linux-Prüfhost. Sie benötigen GNU `tar`, `age`, eine unterstützte Node.js-Version (24 oder 26) mit `node:sqlite` und den Entschlüsselungsschlüssel. Bewahren Sie das Archiv und den Schlüssel langfristig getrennt auf.
-3. [Laden Sie die Serverdistribution in der Version herunter, mit der das Backup erstellt wurde, prüfen Sie sie und entpacken Sie sie](/de/docs/self-hosting/#v1-6-9をダウンロードして検証). Tragen Sie die Version in die erste `version=` ein, setzen Sie `release_dir` auf den entpackten Ordner und führen Sie das Skript der Distribution aus.
+3. [Laden Sie die Serverdistribution in der Version herunter, mit der das Backup erstellt wurde, prüfen Sie sie und entpacken Sie sie](/de/docs/self-hosting/#v1-6-9をダウンロードして検証). Passen Sie `asset=` an `version=` an. Tragen Sie die Version in die erste `version=` ein, setzen Sie `release_dir` auf den entpackten Ordner und führen Sie das Skript der Distribution aus.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -45,30 +45,54 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 Die Meldung `restore_test.completed` bestätigt die erfolgreiche Prüfung. Der Test prüft die Konsistenz von SQLite und der in einem temporären Bereich entpackten Eingabe-ZIPs. Eine externe Sicherung können Sie prüfen, indem Sie das Archiv vom Sicherungsort abrufen.
 
+## v1.7.2 · Kopie sichern {#save-172}
+
+Kopieren Sie nach dem ersten Update auf v1.7.3 den geprüften Wiederherstellungspunkt für v1.7.2 vor dem nächsten Schritt aus dem automatisch bereinigten Verzeichnis. Standardmäßig bleiben zwei Punkte erhalten. Ersetzen Sie `POINT_ID` durch die ID für `release.version = 1.7.2`.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Wiederherstellungspunkt nach einem Fehler prüfen {#更新失敗後の復旧点を確認する}
 
 Erscheint nach einem fehlgeschlagenen Update `RECOVERY_REVIEW_REQUIRED`, prüfen Sie mit administrativen Rechten den Zustand des Wiederherstellungspunkts.
 
+**APT**
+
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Zustand bei älteren Versionen abfragen
 >
-> Fehlt `n624-latex server recovery status`, führen Sie `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status` aus.
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Vor der Vorabprüfung)
+>
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Gleichen Sie Punkt-ID (`POINT_ID`), Anwendungs- und Updater-Versionen, Datenbankschema und laufende Dienste ab. Ist eine Datenwiederherstellung nötig, sichern Sie zunächst das Archiv und die aktuelle Konfiguration an anderer Stelle.
 2. Führen Sie `acknowledge` erst aus, wenn die Untersuchung ergeben hat, dass keine Daten wiederhergestellt werden müssen und Sie den Schutz des Punkts aufheben können.
 
+**APT**
+
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Vor der Vorabprüfung) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` beendet die Prüfung und nimmt die Dienste bei erfüllten Voraussetzungen wieder in Betrieb. Möchten Sie Daten wiederherstellen, lassen Sie den Punkt geschützt und fahren Sie wie folgt fort.
 
 ## Daten wiederherstellen {#データを復旧する場合}
 
-Änderungen seit dem Backup gehen verloren. Ist die Datenbank kompatibel und genügt ein Zurücksetzen der Anwendung, verwenden Sie die [Rückkehr zur vorherigen Version unter Updates](/de/docs/updates/#前の版へ戻す). Erproben Sie die Datenwiederherstellung vor dem Produktionseinsatz auf einem Testhost.
+Änderungen seit dem Backup gehen verloren. Bei dieser Version lässt sich die Anwendung allein nicht zurücksetzen. Erproben Sie die Datenwiederherstellung vor dem Produktionseinsatz auf einem Testhost.
 
 1. **Ziel bestimmen und aktuellen Zustand sichern.** Ermitteln Sie das Archiv und die zum Schema passende Anwendungsversion. Sichern Sie vor dem Eingriff in Produktion die aktuelle Datenbank, den Speicher und die Konfiguration separat.
 2. **Dienste stoppen.** Halten Sie unter der gemeinsamen administrativen Sperre alle Dienste und Timer an, die in die Datenbank oder den Speicher schreiben. So vermeiden Sie Konflikte mit Updates und Bereinigung.

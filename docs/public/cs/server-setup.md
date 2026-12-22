@@ -4,7 +4,7 @@ category: Vlastní server
 title: Průvodce nastavením serveru
 description: Nastavte přihlášení, HTTPS a provozní limity připraveného serveru z prohlížeče nebo terminálu.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 Pro novou instalaci [připravte server](/cs/docs/self-hosting/#準備するもの) a otevřete průvodce v **prohlížeči**. U stávající instalace stejným průvodcem změníte metodu přihlášení a provozní limity.
 
-- Na serveru spusťte `sudo n624-latex server setup --plan` a zkontrolujte potřebné balíčky a volné místo. Doplňte uvedené požadavky a kontrolu zopakujte.
+- Na serveru spusťte `sudo /usr/bin/n624-latex server setup --plan` a zkontrolujte potřebné balíčky a volné místo. Doplňte uvedené požadavky a kontrolu zopakujte.
 - Při změně existující instalace s vyhrazeným HTTPS nebo HTTPS v LAN (Akebi) přidejte ke spouštěcímu příkazu `--ingress`.
 - Pokud Docker na minimálním hostiteli hlásí chybějící moduly jádra, postupujte podle pokynů a zkuste to znovu. Pokud například vyžaduje `nf_tables`, správce musí spustit `sudo modprobe nf_tables`.
 
@@ -21,7 +21,7 @@ Pro novou instalaci [připravte server](/cs/docs/self-hosting/#準備するも�
 Připojte se přes SSH jako uživatel pro nasazení bez práv roota a spusťte následující příkaz. **Ponechte terminál otevřený až do dokončení nastavení.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. Při první instalaci si projděte přípravné kroky a pro pokračování napište `PREPARE`. Vyčkejte na stažení podepsané verze, přípravu služeb a vytvoření a ověření prvního prostředí TeX.
@@ -53,7 +53,7 @@ Pokud v nové instalaci zapínáte hesla i OIDC, nejprve zaregistrujte vlastník
 ## Otevření v terminálu {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Otevřete kategorii a vyberte položky, které chcete změnit. Enter zachová stávající hodnotu. Poté se vraťte do nabídky a zkontrolujte změny. Automatické HTTPS v LAN nastavíte v kategorii sítě a HTTPS.

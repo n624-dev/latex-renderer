@@ -4,7 +4,7 @@ category: セルフホスト
 title: 自分のサーバーで運用する
 description: 対応するサーバー構成、導入前の準備、初期設定、更新とバックアップを説明します。
 navOrder: 63
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.2.0"
 ---
 
@@ -16,7 +16,7 @@ since: "v1.2.0"
 
 1. **サーバーを準備する。** [対応 OS と公開方法](#対応する構成)を確認し、[Docker Engine と Nginx を準備](#準備するもの)します。
 2. **APT パッケージを入れる。** [Debian / Ubuntu の手順](/docs/client/#debian-ubuntu-の-apt-パッケージ)で `n624-latex` をインストールします。
-3. **構築する。** 非 root のデプロイ用アカウントで `sudo n624-latex server setup --plan` を実行します。表示された不足項目を解消したら、[ブラウザでセットアップ](/docs/server-setup/#ブラウザで開く)を進めます。
+3. **構築する。** 非 root のデプロイ用アカウントで `sudo /usr/bin/n624-latex server setup --plan` を実行します。表示された不足項目を解消したら、[ブラウザでセットアップ](/docs/server-setup/#ブラウザで開く)を進めます。
 4. **最初の PDF を作る。** 設定した HTTPS URL を開き、[ログインしてテスト文書を変換](#導入完了の確認)します。最初の TeX 実行環境はセットアップで用意されます。
 
 既存サーバーのバージョンを上げる場合は [管理画面で更新する](/docs/updates/)に進みます。tarball から構築する場合は [手動配置の手順](#v1-6-9をダウンロードして検証)を参照してください。
@@ -40,6 +40,10 @@ APT で新規構築できるのは、`systemd` が動作する単一の Debian 1
 - **パスワードと OIDC の併用**：ネイティブ認証（`AUTH_BACKEND=native`、`AUTH_PASSWORD_ENABLED=true`、`AUTH_OIDC_ENABLED=true`）で両方を有効化できます（従来の単一方式は `AUTH_MODE` で指定）。
 
 ## 準備するもの
+
+管理用ツールは信頼できるパッケージから root だけが書き込めるディレクトリに導入します。個別に導入した [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) は事前に登録してください。事前確認を実行する前に、署名済みパッケージの次のコマンドで登録を確かめます。 `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+
+Updater 用に 4 GiB の空きを確保します。バックアップを送信する場合は、`BACKUP_UPLOAD_EXECUTABLE` に `/usr/local/bin` 以外の場所にある信頼できるプログラムを指定します。
 
 - **作業アカウント。** 非 root のアカウントで接続し、サーバー設定コマンドを `sudo` で実行します。
 - **ディスク。** 初回の事前確認では `/opt` と `/var/lib` の各ファイルシステムに **5 GiB 以上の空き**が必要です。これに加えて TeX イメージ、リリース、成果物、暗号化バックアップの分を確保してください。
@@ -95,6 +99,8 @@ latex-render-admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ## 更新とロールバック
 
 ### アプリケーションを更新する
+
+[更新前の確認](/docs/updates/#update-preflight)
 
 - アプリ本体を更新するには、所有者として **管理 → 更新** を開きます。[正式版への更新とロールバック](/docs/updates/)
 - TeX Live の版や言語を変更するには **管理 → TeX環境** を開きます。[TeX 環境の設定](#tex環境の初期設定)
@@ -154,9 +160,9 @@ latex-render-admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 
 ZFS、Btrfs、外部ストレージを使う場合は、保存領域と分けて `/var/lib/latex-renderer/output-storage` を用意します。そのパスは root が所有し、グループやその他のユーザーに書き込み権限を与えず、Worker と rootless Docker のコンテナに対応する UID が親ディレクトリを通過できるようにします。セットアップが管理するのはその中の作業領域と権限です。ホスト全体のパーティション、ファイルシステム、マウント、クォータ設定は変更しません。LXC 内でも Docker は rootless のまま動作します。
 
-Admin Web の **システム → 状態** で、**設定された出力方式**、**実効出力方式**、**出力ファイルシステム**、出力容量と出力ファイル数の上限、**出力の保護状態**、**最終検証**を確認します。**代替方式または失敗の理由**が表示されていれば、その内容も確認します。`n624-latex admin system status --json` では `rendering.output`、ホスト上の `sudo n624-latex server config status` では `output` に表示されます。`sudo n624-latex server setup --plan` でも状態と警告を確認できます。
+Admin Web の **システム → 状態** で、**設定された出力方式**、**実効出力方式**、**出力ファイルシステム**、出力容量と出力ファイル数の上限、**出力の保護状態**、**最終検証**を確認します。**代替方式または失敗の理由**が表示されていれば、その内容も確認します。`n624-latex admin system status --json` では `rendering.output`、ホスト上の `sudo n624-latex server config status` では `output` に表示されます。`sudo /usr/bin/n624-latex server setup --plan` でも状態と警告を確認できます。
 
-方式を変えるには、`sudo n624-latex server setup --web` または `--cui` の **容量と時間の制限 → 出力ストレージ方式** を選びます。確認画面から適用した後、Admin Web で実効方式と上限を確認してください。非対話 CLI では `server config preview` に `--set runtime.outputMode=MODE` を渡し、同じ変更内容と返された `--approval` ID を `server config apply` に渡します。
+方式を変えるには、`sudo /usr/bin/n624-latex server setup --web` または `--cui` の **容量と時間の制限 → 出力ストレージ方式** を選びます。確認画面から適用した後、Admin Web で実効方式と上限を確認してください。非対話 CLI では `server config preview` に `--set runtime.outputMode=MODE` を渡し、同じ変更内容と返された `--approval` ID を `server config apply` に渡します。
 
 ## TeX 環境を変更する {#tex環境の初期設定}
 
@@ -217,13 +223,15 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 
 ## 手動配置・旧版向けの構築手順（tarball 導入）
 
-APT パッケージと `sudo n624-latex server setup` を使う標準手順では、以下の手動展開・ホスト準備・所有者スクリプト実行はウィザードが案内・処理します。手動で `v1.7.8` 配布物から構築する場合や、内部の公開境界・認証変更手順を確認したい場合は以下を開いてください。
+APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準手順では、以下の手動展開・ホスト準備・所有者スクリプト実行はウィザードが案内・処理します。手動で `v1.7.8` 配布物から構築する場合や、内部の公開境界・認証変更手順を確認したい場合は以下を開いてください。
 
 > [!DETAILS] v1.7.8 の手動ダウンロード・検証・配置・Owner 登録の詳細手順を表示
 >
 > 新規の手動導入には、正式版リリース [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8)（`latex-renderer-server-1.7.8.tar.gz`）を使用します。このリリースは公開後にタグや配布ファイルを差し替えできない設定です。開発中の `main` ブランチからの直接配置やローカルでの TeX 用 `docker build` は一般運用ではサポート対象外です。
 >
 > ### v1.7.8をダウンロードして検証 {#v1-6-9をダウンロードして検証}
+>
+> 版を変えたら `asset=` も合わせます。 1.7.8 より後は `latex-renderer-server-$version-managed.tar.gz`、1.7.8 までは `latex-renderer-server-$version.tar.gz` を使います。
 >
 > ダウンロード用に `curl`、`jq`、`tar`、`sha256sum`、`gh attestation verify` が使える GitHub CLI を準備します。サーバー用の Node.js と Corepack は、後述のホスト準備で導入します。
 >

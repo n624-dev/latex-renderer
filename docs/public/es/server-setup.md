@@ -4,7 +4,7 @@ category: Alojamiento propio
 title: Asistente de configuración del servidor
 description: Configura la autenticación, HTTPS y los límites de ejecución en un servidor preparado desde un navegador o una terminal.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 Para una instalación nueva, [prepara el servidor](/es/docs/self-hosting/#準備するもの) y abre el asistente en un **navegador**. En una instalación existente, el mismo asistente permite cambiar el inicio de sesión y los límites de ejecución.
 
-- Ejecuta `sudo n624-latex server setup --plan` en el servidor para comprobar los paquetes necesarios y el espacio libre. Resuelve las carencias indicadas y repite la comprobación.
+- Ejecuta `sudo /usr/bin/n624-latex server setup --plan` en el servidor para comprobar los paquetes necesarios y el espacio libre. Resuelve las carencias indicadas y repite la comprobación.
 - Para cambiar una instalación existente con HTTPS dedicado o HTTPS en la LAN (Akebi), añade `--ingress` al comando de inicio.
 - Si Docker indica que faltan módulos del kernel en un host mínimo, sigue las instrucciones y vuelve a intentarlo. Por ejemplo, si requiere `nf_tables`, un administrador debe ejecutar `sudo modprobe nf_tables`.
 
@@ -21,7 +21,7 @@ Para una instalación nueva, [prepara el servidor](/es/docs/self-hosting/#準備
 Conéctate por SSH con la cuenta de despliegue sin privilegios de root y ejecuta lo siguiente. **Mantén la terminal abierta hasta finalizar la configuración.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. En la instalación inicial, revisa las tareas de preparación y escribe `PREPARE` para continuar. Espera a que termine la descarga de la versión firmada, la preparación de los servicios y la creación y verificación del primer entorno TeX.
@@ -53,7 +53,7 @@ Si habilitas contraseñas y OIDC en una instalación nueva, registra primero al 
 ## Abrir en una terminal {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Abre una categoría y selecciona los ajustes que quieras cambiar. Pulsa Enter para conservar un valor. Vuelve al menú para revisar los cambios. Puedes activar el HTTPS automático en la LAN desde la categoría de red y HTTPS.

@@ -4,7 +4,7 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.2.0"
 ---
 
@@ -16,7 +16,7 @@ Asenna [APT-paketti](/fi/docs/client/#debian-ubuntu-の-apt-パッケージ) ja 
 
 1. **Valmistele palvelin.** Tarkista [tuetut järjestelmät ja yhteystavat](#対応する構成) ja [asenna Docker Engine ja Nginx](#準備するもの).
 2. **Asenna APT-paketti.** Asenna `n624-latex` [Debianin ja Ubuntun ohjeella](/fi/docs/client/#debian-ubuntu-の-apt-パッケージ).
-3. **Määritä palvelin.** Aja tavallisella, käyttöönottoon tarkoitetulla käyttäjätilillä `sudo n624-latex server setup --plan`. Täytä puuttuvat vaatimukset ja jatka [selaimessa tehtävään määritykseen](/fi/docs/server-setup/#ブラウザで開く).
+3. **Määritä palvelin.** Aja tavallisella, käyttöönottoon tarkoitetulla käyttäjätilillä `sudo /usr/bin/n624-latex server setup --plan`. Täytä puuttuvat vaatimukset ja jatka [selaimessa tehtävään määritykseen](/fi/docs/server-setup/#ブラウザで開く).
 4. **Luo ensimmäinen PDF.** Avaa määritetty HTTPS-osoite, [kirjaudu ja muunna testiasiakirja](#導入完了の確認). Ohjattu määritys valmistelee ensimmäisen TeX-ympäristön.
 
 Jos palvelin on jo käytössä, katso [päivitys hallinnasta](/fi/docs/updates/). Jos asennat tar-arkistosta, seuraa [käsinasennusohjetta](#v1-6-9をダウンロードして検証).
@@ -40,6 +40,10 @@ APT tukee uutta asennusta yhteen `systemd`-palvelimeen, jossa on Debian 12 tai 1
 - **Salasanat ja OIDC.** Ota molemmat käyttöön palvelun omassa tunnistautumisessa asetuksilla `AUTH_BACKEND=native`, `AUTH_PASSWORD_ENABLED=true` ja `AUTH_OIDC_ENABLED=true`. Käytä vanhoihin yhden menetelmän kokoonpanoihin asetusta `AUTH_MODE`.
 
 ## Palvelimen valmistelu {#準備するもの}
+
+Asenna ylläpitotyökalut luotettavista paketeista hakemistoihin, joihin vain root voi kirjoittaa. Rekisteröi erikseen asennetut [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) etukäteen. Tarkista rekisteröinti ennen ennakkotarkistusta allekirjoitetun paketin työkalulla. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+
+Varaa Updaterille 4 GiB vapaata tilaa. Jos lähetät varmuuskopioita, määritä muuttujan `BACKUP_UPLOAD_EXECUTABLE` arvoksi luotettavan ohjelman polku hakemiston `/usr/local/bin` ulkopuolella.
 
 - **Käyttäjätili.** Kirjaudu tavalliselle käyttäjätilille ja aja määrityskomennot komennolla `sudo`.
 - **Levytila.** Alkutarkistus vaatii **vähintään 5 GiB vapaata tilaa** jokaisessa tiedostojärjestelmässä, jossa `/opt` tai `/var/lib` sijaitsee. Varaa lisätilaa TeX-levykuville, julkaisuille, tuloksille ja salatuille varmuuskopioille.
@@ -79,6 +83,8 @@ Kun pystyt kirjautumaan omistajana kohteeseen `/admin/`, rekisteröi käyttäjä
 ## Päivitykset ja palauttaminen {#更新とロールバック}
 
 ### Sovelluksen päivittäminen {#アプリケーションを更新する}
+
+[Ennen päivitystä](/fi/docs/updates/#update-preflight)
 
 - Avaa omistajana **Hallinta → Päivitykset**. Katso [palvelimen päivittäminen ja edellisen version palauttaminen](/fi/docs/updates/).
 - Muuta TeX Liven versiota tai kieliä kohdassa **Hallinta → TeX-ympäristö**. Katso [TeX-ympäristön määrittäminen](#tex環境の初期設定).
@@ -176,13 +182,15 @@ Isäntäkonekohtaiset asetukset ja salaisuudet säilytetään sovelluksen ja Git
 
 ## Tar-arkiston käsinasennus ja aiemmat versiot {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Kun käytät APT:tä ja komentoa `sudo n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.7.8`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
+Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.7.8`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
 
 > [!DETAILS] Version v1.7.8 lataaminen, tarkistaminen ja käyttöönotto sekä omistajan rekisteröinti
 >
 > Käytä uudessa käsinasennuksessa vakaan julkaisun [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8) arkistoa `latex-renderer-server-1.7.8.tar.gz`. Julkaisun tunniste ja tiedostot ovat julkaisun jälkeen muuttumattomia. Suoraa käyttöönottoa kehityshaarasta `main` ja paikallista TeX-toimintoa `docker build` ei tueta normaalissa käytössä.
 >
 > ### Version v1.7.8 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
+>
+> Muuta `asset=` vastaamaan arvoa `version=`. Käytä version 1.7.8 jälkeen tiedostoa `latex-renderer-server-$version-managed.tar.gz` ja versioon 1.7.8 asti tiedostoa `latex-renderer-server-$version.tar.gz`.
 >
 > Tarvitset työkalut `curl`, `jq`, `tar` ja `sha256sum` sekä GitHub CLI:n, joka tukee komentoa `gh attestation verify`. Node.js ja Corepack asennetaan myöhemmin isäntäkoneen valmistelussa.
 >

@@ -4,7 +4,7 @@ category: Hosting in proprio
 title: Assistente di configurazione del server
 description: Configura autenticazione, HTTPS e limiti di esecuzione su un server preparato, dal browser o dal terminale.
 navOrder: 64
-updated: "2026-11-28"
+updated: "2026-12-22"
 since: "v1.4.0"
 ---
 
@@ -12,7 +12,7 @@ since: "v1.4.0"
 
 Per una nuova installazione, [prepara il server](/it/docs/self-hosting/#準備するもの) e apri l’assistente in un **browser**. Su un’installazione esistente, lo stesso assistente permette di modificare l’accesso e i limiti di esecuzione.
 
-- Esegui `sudo n624-latex server setup --plan` sul server per verificare i pacchetti richiesti e lo spazio libero. Risolvi i problemi segnalati e ripeti la verifica.
+- Esegui `sudo /usr/bin/n624-latex server setup --plan` sul server per verificare i pacchetti richiesti e lo spazio libero. Risolvi i problemi segnalati e ripeti la verifica.
 - Per modificare un’installazione esistente con HTTPS dedicato o HTTPS nella LAN (Akebi), aggiungi `--ingress` al comando di avvio.
 - Se Docker segnala moduli del kernel mancanti su un host minimale, segui le indicazioni e riprova. Per esempio, se è richiesto `nf_tables`, un amministratore deve eseguire `sudo modprobe nf_tables`.
 
@@ -21,7 +21,7 @@ Per una nuova installazione, [prepara il server](/it/docs/self-hosting/#準備�
 Collegati via SSH con l’account di deployment senza privilegi di root ed esegui il comando seguente. **Tieni aperto il terminale fino al termine della configurazione.**
 
 ```sh
-sudo n624-latex server setup --web
+sudo /usr/bin/n624-latex server setup --web
 ```
 
 1. Alla prima installazione, verifica le attività preparatorie e digita `PREPARE` per proseguire. Attendi il completamento del download della versione firmata, della preparazione dei servizi e della creazione e verifica del primo ambiente TeX.
@@ -53,7 +53,7 @@ Se abiliti password e OIDC in una nuova installazione, registra prima il proprie
 ## Aprire nel terminale {#端末で開く}
 
 ```sh
-sudo n624-latex server setup --cui
+sudo /usr/bin/n624-latex server setup --cui
 ```
 
 Apri una categoria e seleziona le impostazioni da modificare. Premi Invio per conservare un valore. Torna al menu per rivedere le modifiche. Configura HTTPS automatico nella LAN nella categoria rete e HTTPS.

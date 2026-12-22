@@ -4,7 +4,7 @@ category: 자체 호스팅
 title: LAN에서 HTTPS 사용하기(Akebi)
 description: 서버의 LAN IP 주소에서 생성한 HTTPS URL로 연결합니다.
 navOrder: 66
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.6.0"
 ---
 
@@ -35,7 +35,7 @@ Akebi는 서버의 사설 IP 주소를 호스트 이름으로 변환하여 HTTPS
 
 ## LAN 접속 설정 {#lan-向けに設定する}
 
-1. 새 설치라면 [서버 준비](/ko/docs/self-hosting/#準備するもの) 후 `sudo n624-latex server setup --web`으로 [마법사](/ko/docs/server-setup/#ブラウザで開く)를 시작합니다. 관리 중인 전용 HTTPS 서버를 전환하려면 `sudo n624-latex server setup --ingress --web`를 사용합니다.
+1. 새 설치라면 [서버 준비](/ko/docs/self-hosting/#準備するもの) 후 `sudo /usr/bin/n624-latex server setup --web`으로 [마법사](/ko/docs/server-setup/#ブラウザで開く)를 시작합니다. 관리 중인 전용 HTTPS 서버를 전환하려면 `sudo /usr/bin/n624-latex server setup --ingress --web`를 사용합니다.
 2. 공개 경로로 **LAN**을 선택하고 네트워크 인터페이스, 사설 IP, 접속 허용 서브넷, HTTPS 포트를 지정합니다.
 3. 인증서 서비스와 방식을 선택합니다. 공용 서비스를 선택하면 서비스 URL은 `https://akebi.n624.net`, LAN 도메인은 `lan.n624.net`로 설정되며 적용 시 자동 등록됩니다. 초대 코드는 필요하지 않습니다. 공개 CA는 약관을 확인하고 동의합니다. 초대 방식의 자체 서비스는 관리자에게 받은 코드를 입력합니다.
 4. 미리 보기에 표시된 HTTPS URL과 허용 서브넷을 확인하고 적용합니다. 앱의 암호 및 OIDC 인증은 계속 적용됩니다.

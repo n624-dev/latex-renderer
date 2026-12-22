@@ -4,7 +4,7 @@ category: Egen server
 title: HTTPS i lokalnettet med Akebi
 description: Koble til serveren med en HTTPS-adresse avledet fra den lokale IP-adressen.
 navOrder: 66
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.6.0"
 ---
 
@@ -35,7 +35,7 @@ Klienten må kunne nå serverens lokalnett. Hvis navnet ikke kan slås opp, kont
 
 ## Konfigurer tilgang fra lokalnettet {#lan-向けに設定する}
 
-1. For en ny installasjon, [klargjør serveren](/no/docs/self-hosting/#準備するもの) og bruk `sudo n624-latex server setup --web` til å åpne [veiviseren](/no/docs/server-setup/#ブラウザで開く). For å endre en eksisterende server med administrert, dedikert HTTPS, bruk `sudo n624-latex server setup --ingress --web`.
+1. For en ny installasjon, [klargjør serveren](/no/docs/self-hosting/#準備するもの) og bruk `sudo /usr/bin/n624-latex server setup --web` til å åpne [veiviseren](/no/docs/server-setup/#ブラウザで開く). For å endre en eksisterende server med administrert, dedikert HTTPS, bruk `sudo /usr/bin/n624-latex server setup --ingress --web`.
 2. Velg **LAN** som tilgangsvei og angi nettverksgrensesnitt, privat IP-adresse, tillatte klientundernett og HTTPS-port.
 3. Velg sertifikattjeneste og metode. Med den delte tjenesten konfigureres nettadressen `https://akebi.n624.net` og LAN-domenet `lan.n624.net`, og serveren registreres når du bruker endringene. Du trenger ingen invitasjon. For en offentlig CA, les og godta vilkårene. Krever din egen tjeneste invitasjon, oppgi koden fra administratoren.
 4. Kontroller den genererte HTTPS-adressen og tillatte undernett før du tar oppsettet i bruk. Applikasjonen krever fortsatt innlogging med passord eller OIDC.

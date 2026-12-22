@@ -4,7 +4,7 @@ category: インストール
 title: CLI のインストール
 description: Windows、macOS、LinuxにCLIを導入し、ターミナルから最初のPDFを作ります。
 navOrder: 15
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -31,6 +31,8 @@ sudo apt install n624-latex
 ```
 
 3. [最初の PDF を作る](#最初の-pdf-を作る)へ進みます。サーバーを構築する場合は[セルフホストの導入手順](/docs/self-hosting/)へ進みます。
+
+パッケージを入れただけでは稼働中のサーバーは変わりません。
 
 ## Homebrew でインストール
 
@@ -108,7 +110,7 @@ sudo apt update
 sudo apt install --only-upgrade n624-latex
 ```
 
-保存済みの接続設定や API キーはそのまま引き継がれます（セルフホストのサーバー本体を更新する場合は[管理画面の更新操作](/docs/updates/)を使います）。
+保存済みの接続設定や API キーはそのまま引き継がれます。[更新前の確認](/docs/updates/#update-preflight)
 
 ### Homebrew 版の更新
 

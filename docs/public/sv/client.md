@@ -4,7 +4,7 @@ category: Installation
 title: Installera CLI
 description: Installera kommandoradsverktyget i Windows, macOS eller Linux och skapa din första PDF från terminalen.
 navOrder: 15
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
 ---
 
@@ -31,6 +31,8 @@ sudo apt install n624-latex
 ```
 
 3. Fortsätt med [Skapa din första PDF](#最初の-pdf-を作る). Vill du installera en server, följ [anvisningarna för egen server](/sv/docs/self-hosting/).
+
+Att enbart installera paketet ändrar inget på servern.
 
 ## Installera med Homebrew {#homebrew-でインストール}
 
@@ -108,7 +110,7 @@ sudo apt update
 sudo apt install --only-upgrade n624-latex
 ```
 
-Anslutningen och den sparade API-nyckeln behålls. Använd [administrationens uppdateringssida](/sv/docs/updates/) för att uppdatera din egen server.
+Anslutningen och den sparade API-nyckeln behålls. [Före uppgraderingen](/sv/docs/updates/#update-preflight)
 
 ### Uppdatera Homebrew-paketet {#homebrew-版の更新}
 

@@ -4,7 +4,7 @@ category: Hosting in proprio
 title: Aggiornare il server o tornare alla versione precedente
 description: Applica una versione stabile, verifica il risultato e scegli una procedura di recupero in caso di errore.
 navOrder: 68
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -16,17 +16,40 @@ since: "v1.3.6"
 | Versione o lingue di TeX Live | **Amministrazione → Ambiente TeX**. Consulta [Modificare l’ambiente TeX](/it/docs/self-hosting/#tex環境の初期設定). |
 | Pacchetto APT locale `n624-latex` | [Aggiornare il pacchetto APT](/it/docs/client/#apt-版の更新) |
 
-Prima di iniziare, verifica questi tre punti.
-
+[≤ v1.6.9](/it/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
 1. [Crea e verifica un backup cifrato](/it/docs/backups/#手動で作成する).
 2. Scegli un momento con pochi processi di conversione attivi.
 3. Mantieni la modalità di manutenzione su `normal`. Il programma di aggiornamento arresta e avvia i servizi necessari ed esegue una conversione di prova.
 
+## Prima dell’aggiornamento (v1.7.4–v1.7.8) {#update-preflight}
+
+1. Installa [`n624-latex`](/it/docs/client/#debian-ubuntu-の-apt-パッケージ) dal repository APT firmato. La sola installazione del pacchetto lascia invariato il server. [Preparare il server](/it/docs/self-hosting/#準備するもの)
+2. Esegui `sudo /usr/bin/n624-latex server update-preflight` e poi `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` sostituendo `VERSION` con la versione pubblicata desiderata.
+3. Quando l’Updater è attivo, applica la stessa [`VERSION`](#正式版を適用する) all’applicazione. Rimane selezionata la modalità **Solo verifica e notifica** finché non riattivi l’applicazione automatica.
+
+## Versioni precedenti
+
+Verificare la versione attiva di Updater dopo ogni passaggio.
+
+1. v1.3.3 → v1.3.4
+2. v1.3.4–v1.7.2 → v1.7.3 ([Salvare una copia · v1.7.2](/it/docs/backups/#save-172))
+3. v1.7.3 → v1.7.4 → [passaggi precedenti](#update-preflight)
+
+## Se l’aggiornamento si interrompe {#更新が失敗した場合}
+
+Controlla l’ID operazione e la fase del guasto nel log dettagliato.
+
+- Se la vecchia pagina mostra `Release vX has no latex-renderer-server-X.tar.gz asset`, serve il controllo preliminare. Se hai tentato l’installazione, verifica prima che la ricerca degli aggiornamenti vada a buon fine.
+- `Update preflight paused.` Se il controllo si interrompe, completa le operazioni in corso o il ripristino richiesto e ripetilo. Ripara o reinstalla lo strumento segnalato da un pacchetto affidabile prima di riprovare.
+- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- **`UPDATE_MAINTENANCE_ACTIVE`.** Verifica se è in corso una manutenzione e torna alla modalità `normal` prima di avviare l’aggiornamento.
+- **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Segui le istruzioni per [esaminare il punto di recupero dopo un errore](/it/docs/backups/#更新失敗後の復旧点を確認する).
+
 ## Applicare una versione stabile {#正式版を適用する}
 
 1. Accedi come proprietario e apri **Amministrazione → Aggiornamenti** (`/admin/updates/`).
-2. Lascia vuoto il campo della versione e fai clic su **Controlla aggiornamenti** per visualizzare la versione attuale e quella stabile disponibile.
-3. Seleziona **Scarica, verifica e aggiorna**, indica il motivo del cambiamento e avvia l’aggiornamento.
+2. Per ogni aggiornamento inserisci la versione di destinazione esatta e seleziona **Controlla aggiornamenti**. Inseriscila di nuovo subito prima di applicarla e controllala nella finestra di dialogo.
+3. Seleziona **Scarica, verifica e aggiorna**, indica il motivo del cambiamento e seleziona **Avvia aggiornamento**.
 4. Annota l’**ID operazione** e verifica che lo stato indichi il completamento con successo.
    - Se l’applicazione è aggiornata ma occorre aggiornare il programma di aggiornamento, consulta il risultato della stessa operazione e i relativi dettagli.
    - L’operazione prosegue anche se chiudi il browser. Se compare `502` durante un riavvio, attendi la riconnessione dell’interfaccia.
@@ -39,16 +62,8 @@ Nei criteri di aggiornamento puoi scegliere tra controllo con notifica (predefin
 - L’applicazione automatica riguarda solo le versioni stabili.
 - Per provare una versione candidata in un ambiente di test dedicato, specifica il tag pubblicato nel formato `vX.Y.Z-rc.N`.
 
-## Se l’aggiornamento fallisce {#更新が失敗した場合}
-
-Controlla l’ID operazione e la fase del guasto nel log dettagliato. Verifica le versioni di applicazione e programma di aggiornamento, l’accesso, la conversione e l’eventuale richiesta di esaminare il punto di recupero. Il solo numero di versione non basta.
-
-- **`UPDATE_MAINTENANCE_ACTIVE`.** Verifica se è in corso una manutenzione e torna alla modalità `normal` prima di avviare l’aggiornamento.
-- **`RECOVERY_REVIEW_REQUIRED`.** Segui le istruzioni per [esaminare il punto di recupero dopo un errore](/it/docs/backups/#更新失敗後の復旧点を確認する).
-
 ## Tornare alla versione precedente {#前の版へ戻す}
 
-- **Se basta ripristinare la versione dell’applicazione**, controlla la destinazione in **Amministrazione → Aggiornamenti** e, se disponibile, scegli **Ripristina versione precedente**. Al termine prova l’accesso e la conversione in PDF.
-- **Se la modifica al database è incompatibile**, ripristina il database e lo spazio di archiviazione dello stesso punto di recupero. Segui la procedura di [ripristino dei dati](/it/docs/backups/#データを復旧する場合).
+Questa versione non consente di ripristinare la sola applicazione. Ripristina il database e l’intero spazio di archiviazione dal punto di ripristino verificato precedente all’aggiornamento insieme alla versione corrispondente dell’applicazione. [ripristino dei dati](/it/docs/backups/#データを復旧する場合)
 
 Consulta [Migrazione e recupero da versioni precedenti](/it/docs/reference/#旧版からの移行と特殊復旧) e la [specifica e i criteri di conservazione del programma di aggiornamento](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

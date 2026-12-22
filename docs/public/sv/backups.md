@@ -4,7 +4,7 @@ category: Egen server
 title: Skapa, verifiera och återställ säkerhetskopior
 description: Jämför regelbundna säkerhetskopior och återställningspunkter vid uppdatering, verifiera ett arkiv och återställ data.
 navOrder: 69
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.3.6"
 ---
 
@@ -35,7 +35,7 @@ sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
 ```
 
 2. Kopiera arkivet `.tar.age` till en Linuxvärd för verifiering. Förbered GNU `tar`, `age`, en version av Node.js som stöds (24 eller 26) med `node:sqlite` samt dekrypteringsnyckeln. Förvara arkiv och nyckel separat vid långtidslagring.
-3. [Hämta, verifiera och packa upp serverdistributionen](/sv/docs/self-hosting/#v1-6-9をダウンロードして検証) som motsvarar versionen som skapade kopian. Ange versionen i det första `version=`, sätt `release_dir` till den uppackade mappen och kör distributionens skript.
+3. [Hämta, verifiera och packa upp serverdistributionen](/sv/docs/self-hosting/#v1-6-9をダウンロードして検証) som motsvarar versionen som skapade kopian. Anpassa `asset=` efter `version=`. Ange versionen i det första `version=`, sätt `release_dir` till den uppackade mappen och kör distributionens skript.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -45,30 +45,54 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 Meddelandet `restore_test.completed` anger att verifieringen är klar. Testet kontrollerar SQLite-databasens konsistens och ZIP-indata som packats upp i tillfälligt utrymme. Du kan även verifiera en extern kopia genom att hämta den från lagringsplatsen.
 
+## v1.7.2 · Spara en kopia {#save-172}
+
+Efter den första uppdateringen till v1.7.3 kopierar du den verifierade återställningspunkten för v1.7.2 utanför katalogen som rensas automatiskt innan du fortsätter. Som standard sparas två punkter. Ersätt `POINT_ID` med ID:t för `release.version = 1.7.2`.
+
+```sh
+sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status
+id=POINT_ID
+src=/var/lib/latex-renderer-update-recovery/points/$id
+sudo jq -e '.release.version == "1.7.2" and .storageIncluded' "$src/summary.json" &&
+  dst=$(sudo mktemp -d /root/recovery-1.7.2.XXXXXX) &&
+  sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/" &&
+  sudo cmp "$src/recovery.tar.age" "$dst/recovery.tar.age" &&
+  sudo cmp "$src/summary.json" "$dst/summary.json" &&
+  echo "$dst"
+```
+
 ## Granska återställningspunkten efter ett fel {#更新失敗後の復旧点を確認する}
 
 Om `RECOVERY_REVIEW_REQUIRED` visas efter en misslyckad uppdatering, kontrollera återställningspunktens status med administratörsrättigheter.
 
+**APT**
+
 ```sh
-sudo n624-latex server recovery status
+sudo /usr/bin/n624-latex server recovery status
 ```
 
 > [!DETAILS] 履歴資料　Kontrollera status i tidigare versioner
 >
-> Om `n624-latex server recovery status` saknas, kör `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`.
+> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Före förhandskontrollen)
+>
+> `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
 1. Jämför punktens ID (`POINT_ID`), applikationens och uppdaterarens versioner, databasschemat och tjänsterna som körs. Behöver data återställas, spara först arkivet och den nuvarande konfigurationen på en annan plats.
 2. Kör `acknowledge` först när du har undersökt läget och bekräftat att data inte behöver återställas och att skyddet av punkten kan släppas.
 
+**APT**
+
 ```sh
-sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID
+sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
+
+v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Före förhandskontrollen) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` avslutar granskningen och återupptar tjänsterna om villkoren är uppfyllda. Ska du återställa data, behåll punktens skydd och fortsätt enligt följande.
 
 ## Återställ data {#データを復旧する場合}
 
-Ändringar som gjorts efter kopian går förlorade. Om databasen är kompatibel och det räcker att återgå till föregående applikation, använd [återgång från Uppdateringar](/sv/docs/updates/#前の版へ戻す). Öva dataåterställningen på en testvärd innan du utför den i produktion.
+Ändringar som gjorts efter kopian går förlorade. I den här versionen går det inte att återställa enbart programmet. Öva dataåterställningen på en testvärd innan du utför den i produktion.
 
 1. **Fastställ målet och bevara nuläget.** Leta fram kopian och en applikationsversion som stöder dess schema. Spara nuvarande databas, lagring och konfiguration separat före ingrepp i produktion.
 2. **Stoppa tjänsterna.** Ta det gemensamma administrationslåset och stoppa alla tjänster och timers som skriver till databasen eller lagringen för att undvika kollision med uppdatering eller rensning.

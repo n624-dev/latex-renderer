@@ -4,7 +4,7 @@ category: Eigen server
 title: HTTPS op het LAN met Akebi
 description: Open de server via een HTTPS-URL die is afgeleid van het lokale IP-adres.
 navOrder: 66
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.6.0"
 ---
 
@@ -35,7 +35,7 @@ De client moet het LAN van de server kunnen bereiken. Wordt de naam niet omgezet
 
 ## Toegang vanaf het LAN instellen {#lan-向けに設定する}
 
-1. [Bereid bij een nieuwe installatie de server voor](/nl/docs/self-hosting/#準備するもの) en open met `sudo n624-latex server setup --web` de [wizard](/nl/docs/server-setup/#ブラウザで開く). Gebruik voor een bestaande server met beheerde eigen HTTPS `sudo n624-latex server setup --ingress --web`.
+1. [Bereid bij een nieuwe installatie de server voor](/nl/docs/self-hosting/#準備するもの) en open met `sudo /usr/bin/n624-latex server setup --web` de [wizard](/nl/docs/server-setup/#ブラウザで開く). Gebruik voor een bestaande server met beheerde eigen HTTPS `sudo /usr/bin/n624-latex server setup --ingress --web`.
 2. Kies **LAN** als toegangsroute en geef de netwerkinterface, het privé-IP-adres, de toegestane clientsubnetten en de HTTPS-poort op.
 3. Kies de certificaatdienst en de methode. Bij de gedeelde dienst worden de URL `https://akebi.n624.net` en het LAN-domein `lan.n624.net` ingevuld en wordt de server bij het toepassen geregistreerd. Een uitnodiging is niet nodig. Lees en accepteer bij een openbare CA de voorwaarden. Gebruikt je eigen dienst uitnodigingen, voer dan de code van de beheerder in.
 4. Controleer vóór het toepassen de gegenereerde HTTPS-URL en de toegestane subnetten. Wachtwoord- of OIDC-authenticatie van de applicatie blijft van kracht.

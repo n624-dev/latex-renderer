@@ -4,10 +4,13 @@
 
 ## 1.8.0-rc.1 - 2026-12-22
 
-- Check installed servers at v1.7.4 before upgrading and retain the legacy units needed for recovery.
-- Package the server in a managed archive and coordinate Updater upgrades and recovery through the host guard.
-- Require installed-server transition and recovery checks before release, and publish APT packages before promoting a Stable release.
-- Allow ordinary service accounts to use the same names as internal Web and Remote MCP accounts. Existing credentials and account IDs stay the same.
+- Harden privileged setup, update, and recovery. Check host tool ownership and permissions and add a required preflight for upgrades from v1.7.4. Use verified Node.js and Corepack installations, keep tools in use during updates and recovery, and try the next supported GitHub CLI if the first is unavailable (#582).
+- For v1.7.4–v1.7.8, install the matching `n624-latex` package from the signed APT repository, run `sudo /usr/bin/n624-latex server update-preflight`, then `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Once the Updater is active, apply the same `VERSION` to the application. Returning to an earlier release requires the verified pre-upgrade database and complete storage with the matching application release.
+- Server archives after v1.7.8 use `latex-renderer-server-X-managed.tar.gz`. For older starting points, including the one-time v1.2.x migration and preparation before `bootstrap-v1`, follow the [update guide](https://latex-render.n624.jp/en/docs/updates/#update-preflight).
+- Verify installed upgrades and rollback on Debian and Ubuntu. Make amd64 and arm64 packages available from the signed APT repository before a maintainer marks the server release Latest (#582).
+- Resume interrupted host lock setup, check the lock again after acquisition and wait for earlier operations to finish before switching locks (#581, #590). Allow the transition from the old root Update Manager to be retried after host policy installation (#587).
+- Prevent internal Web and Remote MCP accounts from reserving service account names such as `Web` (#634, #701).
+- Use the saved TeX languages for the first runtime of a deployment that does not go through server setup.
 
 ## 1.7.8 - 2026-12-16
 

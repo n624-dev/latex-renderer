@@ -4,7 +4,7 @@ category: 자체 호스팅
 title: 자체 서버에서 운영하기
 description: 지원되는 서버 구성과 준비 사항을 확인하고 초기 설정, 업데이트 및 백업을 수행합니다.
 navOrder: 63
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.2.0"
 ---
 
@@ -16,7 +16,7 @@ since: "v1.2.0"
 
 1. **서버 준비.** [지원 OS와 공개 방식](#対応する構成)을 확인하고 [Docker Engine 및 Nginx를 준비](#準備するもの)합니다.
 2. **APT 패키지 설치.** [Debian 및 Ubuntu 설치 방법](/ko/docs/client/#debian-ubuntu-の-apt-パッケージ)에 따라 `n624-latex`를 설치합니다.
-3. **서버 구축.** root가 아닌 배포용 계정에서 `sudo n624-latex server setup --plan`을 실행합니다. 누락된 항목을 준비한 뒤 [브라우저에서 설정](/ko/docs/server-setup/#ブラウザで開く)을 진행합니다.
+3. **서버 구축.** root가 아닌 배포용 계정에서 `sudo /usr/bin/n624-latex server setup --plan`을 실행합니다. 누락된 항목을 준비한 뒤 [브라우저에서 설정](/ko/docs/server-setup/#ブラウザで開く)을 진행합니다.
 4. **첫 PDF 생성.** 구성한 HTTPS URL을 열어 [로그인하고 테스트 문서를 변환](#導入完了の確認)합니다. 첫 TeX 런타임은 설정 과정에서 준비됩니다.
 
 기존 서버는 [관리 화면에서 업데이트](/ko/docs/updates/)하세요. tarball을 사용한다면 [수동 배포 절차](#v1-6-9をダウンロードして検証)를 따르세요.
@@ -40,6 +40,10 @@ APT 신규 설치는 `systemd`를 실행하는 단일 호스트에서 지원합�
 - **암호와 OIDC 병행.** 네이티브 인증에서 `AUTH_BACKEND=native`, `AUTH_PASSWORD_ENABLED=true`, `AUTH_OIDC_ENABLED=true`로 둘 다 사용할 수 있습니다. 이전 단일 인증 방식은 `AUTH_MODE`로 지정합니다.
 
 ## 서버 준비 {#準備するもの}
+
+관리 도구는 신뢰할 수 있는 패키지로 root만 쓸 수 있는 디렉터리에 설치하세요. [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) 구성 요소를 별도로 설치했다면 미리 등록하세요. 사전 점검 전에는 서명된 패키지의 도구로 등록을 확인하세요. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+
+Updater용 여유 공간을 4 GiB 확보하세요. 백업을 업로드한다면 `BACKUP_UPLOAD_EXECUTABLE` 값으로 `/usr/local/bin` 밖에 있는 신뢰할 수 있는 프로그램의 경로를 지정하세요.
 
 - **작업 계정.** root가 아닌 계정으로 연결하여 서버 설정 명령을 `sudo`로 실행합니다.
 - **디스크.** 초기 검사에서 `/opt`와 `/var/lib`가 있는 각 파일시스템에 **5 GiB 이상**의 여유 공간이 필요합니다. TeX 이미지, 릴리스, 결과 파일 및 암호화 백업을 위한 공간도 추가로 확보하세요.
@@ -79,6 +83,8 @@ APT 신규 설치는 `systemd`를 실행하는 단일 호스트에서 지원합�
 ## 업데이트와 롤백 {#更新とロールバック}
 
 ### 애플리케이션 업데이트 {#アプリケーションを更新する}
+
+[업그레이드 전 확인](/ko/docs/updates/#update-preflight)
 
 - 앱을 업데이트하려면 소유자로 **관리 → 업데이트**를 엽니다. [정식 버전 업데이트 및 롤백](/ko/docs/updates/)을 참고하세요.
 - TeX Live 버전이나 언어를 바꾸려면 **관리 → TeX 환경**을 엽니다. [TeX 환경 설정](#tex環境の初期設定)을 참고하세요.
@@ -176,13 +182,15 @@ APT 신규 설치는 `systemd`를 실행하는 단일 호스트에서 지원합�
 
 ## tarball 수동 설치와 이전 버전 배포 {#手動配置-旧版向けの構築手順-tarball-導入}
 
-APT 패키지와 `sudo n624-latex server setup`를 쓰는 표준 설치에서는 마법사가 아래의 압축 해제, 호스트 준비, 소유자 등록을 안내하거나 처리합니다. `v1.7.8` 배포본을 수동 설치하거나 공개 경계 및 인증 변경을 검토하려면 아래 절차를 여세요.
+APT 패키지와 `sudo /usr/bin/n624-latex server setup`를 쓰는 표준 설치에서는 마법사가 아래의 압축 해제, 호스트 준비, 소유자 등록을 안내하거나 처리합니다. `v1.7.8` 배포본을 수동 설치하거나 공개 경계 및 인증 변경을 검토하려면 아래 절차를 여세요.
 
 > [!DETAILS] v1.7.8 수동 다운로드, 검증, 배포 및 소유자 등록
 >
 > 새 수동 설치에는 정식 릴리스 [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8) 배포 파일 `latex-renderer-server-1.7.8.tar.gz`을 사용합니다. 이 릴리스는 공개 후 태그나 배포 파일을 교체할 수 없습니다. 개발 중인 `main` 브랜치에서 직접 배포하거나 TeX용 `docker build`를 로컬에서 실행하는 것은 일반 운영 지원 범위 밖입니다.
 >
 > ### v1.7.8 다운로드 및 검증 {#v1-6-9をダウンロードして検証}
+>
+> `version=`에 맞게 `asset=`도 변경하세요. 1.7.8 이후에는 `latex-renderer-server-$version-managed.tar.gz` 파일을, 1.7.8 이하에서는 `latex-renderer-server-$version.tar.gz` 파일을 사용하세요.
 >
 > `curl`, `jq`, `tar`, `sha256sum` 및 `gh attestation verify`를 지원하는 GitHub CLI를 준비합니다. 서버용 Node.js와 Corepack은 아래 호스트 준비 단계에서 설치합니다.
 >
