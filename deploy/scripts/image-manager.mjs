@@ -2400,7 +2400,7 @@ async function rememberInitialSource(prepared, source) {
 async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupRebuild, source) {
   const selector = validateSelector(state.desired.selector);
   const current = state.current;
-  const languages = validateLanguages((rebuild ? current?.languages : state.desired.languages) ?? []);
+  const languages = validateLanguages((rebuild && current ? current.languages : state.desired.languages) ?? []);
   const runtimeMatches = !startupRebuild && await currentRuntimeMatches(languages);
 
   let initialCheckpoint;
