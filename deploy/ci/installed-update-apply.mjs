@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
   chmod,
+  chown,
   copyFile,
   cp,
   link,
@@ -29,6 +30,18 @@ const repository = "n624-dev/latex-renderer";
 const controller = "latex-renderer-update-manager.service";
 const staging = "/opt/latex-renderer/update-staging";
 const operations = "/var/lib/latex-renderer/update-manager/operations";
+
+// copyFile keeps the owner of its source when it runs as root.
+export async function copyAsCaller(source, destination) {
+  await copyFile(source, destination);
+  await chown(destination, process.getuid(), process.getgid());
+}
+
+export async function stageCandidateArchive(root, input, tag) {
+  const artifact = join(root, serverArchive(tag.slice(1)));
+  await copyAsCaller(input, artifact);
+  return artifact;
+}
 
 /**
  * @param {{ artifact: string, attestationBundle: string, tag: string,

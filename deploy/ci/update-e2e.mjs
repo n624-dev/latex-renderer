@@ -1,5 +1,6 @@
 import { managedRelease, serverArchive, serverDirectory } from "../scripts/release-build-policy.mjs";
 import assert from "node:assert/strict";
+import { publishRollbackFixture } from "./application-rollback.mjs";
 import { registerCiRuntime } from "./host-runtime.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -15,6 +16,7 @@ import {
   realpath,
   rename,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -66,10 +68,12 @@ import {
 import {
   applyWithInstalledController,
   checkAutomaticPolicy,
+  copyAsCaller,
   githubRateLimitGate,
   installedController,
   requireAppliedOperation,
   runUpdatePreflight,
+  stageCandidateArchive,
   verifyControllerIdentity,
   verifySelectedUpdater,
   waitForInstalledController,
@@ -220,7 +224,6 @@ let settingsRoot;
 async function runUpdate() {
   const stage = transitionHost ? (await import("./test-hosts/transition.mjs")).stage : async () => {};
   await stage("candidate-verification");
-  const artifact = join(root, serverArchive(tag.slice(1)));
   const attestationBundle = join(root, "candidate-attestation.jsonl");
   for (const [path, maximum] of [
     [input, 1024 ** 3],
@@ -231,8 +234,8 @@ async function runUpdate() {
       throw new Error("Unbounded CI release input");
   }
   // CI inputs become private root-owned bytes before any verification or use.
-  await copyFile(input, artifact);
-  await copyFile(proofInput, attestationBundle);
+  const artifact = await stageCandidateArchive(root, input, tag);
+  await copyAsCaller(proofInput, attestationBundle);
   await (
     validationSourceRef ? verifyCiValidationArtifact : verifyCiReleaseArtifact
   )({
@@ -319,8 +322,6 @@ async function runUpdate() {
       "/opt/latex-renderer/update-staging/initial-",
     );
     try {
-      const watcher = setInterval(() => { try { console.log("DIAG " + execFileSync("/bin/sh", ["-c", `stat -c '%A %U:%G %n' ${stage} ${stage}/build-input/* 2>/dev/null; id -u; umask; getfacl -p ${stage}/build-input/source.tar.gz 2>/dev/null | tr '\\n' ' '`], { encoding: "utf8" }).replaceAll("\n", " | ").slice(0, 900)); } catch {} }, 20_000);
-      const showTree = () => { clearInterval(watcher); console.log("DIAG-FAIL " + execFileSync("/bin/sh", ["-c", `stat -c '%a %u:%g %F %n' /opt /opt/latex-renderer /opt/latex-renderer/update-staging ${stage} ${stage}/build-input ${stage}/build-input/* 2>&1; umask; getfacl -p /opt/latex-renderer/update-staging ${stage}/build-input/source.tar.gz 2>&1`], { encoding: "utf8" }).replaceAll("\n", " | ").slice(0, 3000)); };
       const assembly = await deployer.buildBootstrapRelease(
         stage,
         source,
@@ -336,8 +337,7 @@ async function runUpdate() {
                   serverArchive(release.version),
                 ),
         },
-      ).catch((error) => { showTree(); throw error; });
-      clearInterval(watcher);
+      );
       if (source === candidate && deployer === helper)
         await verifyRuntimeAssembly({
           assembly,
@@ -1674,13 +1674,16 @@ async function runUpdate() {
     "latex-renderer-update-manager.service",
   ]);
   await verifyCandidateController();
-  for (const [name, node] of [["image-manager", managerNode], ["update-manager", "/usr/local/bin/node"]]) {
-    const pid = run("/usr/bin/systemctl", [
-      "show", `latex-renderer-${name}.service`, "--property=MainPID", "--value",
-    ], { encoding: "utf8", stdio: "pipe" }).trim();
-    assert.match(pid, /^[1-9]\d*$/);
-    assert.equal(await realpath(`/proc/${pid}/exe`), node);
-  }
+  const verifyManagerExecutables = async (imageNode) => {
+    for (const [name, node] of [["image-manager", imageNode], ["update-manager", "/usr/local/bin/node"]]) {
+      const pid = run("/usr/bin/systemctl", [
+        "show", `latex-renderer-${name}.service`, "--property=MainPID", "--value",
+      ], { encoding: "utf8", stdio: "pipe" }).trim();
+      assert.match(pid, /^[1-9]\d*$/);
+      assert.equal(await realpath(`/proc/${pid}/exe`), node);
+    }
+  };
+  await verifyManagerExecutables(managerNode);
   await runCiProcessGroup("/usr/bin/env", smokeArgs);
   if (process.env.CI_UPDATE_BASELINE === "installed") {
     // Preserve the original single-update recovery/activation assertions above
@@ -1739,56 +1742,8 @@ async function runUpdate() {
     const baselineManifest = JSON.parse(
       await readFile(join(baselineRoot, ".latex-renderer-release.json"), "utf8"),
     );
-    const schemaFixture =
-      manifest.rollbackCompatible &&
-      (!baselineManifest.rollbackCompatible || !baselineManifest.supportedNodeMajors?.includes(26));
-    let rollbackRoot = baselineRoot;
-    if (schemaFixture) {
-      // Use the same application schema with the predecessor installer on this
-      // disposable host. The published release policy stays as declared.
-      const rollbackFixture = join(root, "rollback-predecessor");
-      run("/usr/bin/rsync", ["-a", `${publishedRoot}/`, `${rollbackFixture}/`]);
-      for (const path of [
-        "deploy/scripts/install-updater.mjs",
-        "deploy/systemd/latex-renderer-update-manager.service",
-      ])
-        await copyFile(join(baselineRoot, path), join(rollbackFixture, path));
-      const fixtureCommit = randomBytes(20).toString("hex");
-      const version = manifest.version;
-      const releaseId = `v${version}-${fixtureCommit.slice(0, 12)}`;
-      await writeFile(
-        join(rollbackFixture, ".latex-renderer-release.json"),
-        JSON.stringify({ ...manifest, commit: fixtureCommit }),
-      );
-      await writeFile(
-        join(rollbackFixture, ".latex-renderer-updater.json"),
-        JSON.stringify(
-          await updaterEnvelope(rollbackFixture, { version, commit: fixtureCommit }),
-        ) + "\n",
-      );
-      // The fixture is a new source identity. Record its build receipt with the
-      // published build's archive and signer, as the Updater does for a build.
-      const { recordTrustedBuild, readTrustedBuildReceipt } = await import(
-        pathToFileURL(join(candidate, "deploy/scripts/release-assembly.mjs"))
-      );
-      const publishedBuild = await readTrustedBuildReceipt(
-        publishedRoot,
-        basename(publishedRoot),
-      );
-      await recordTrustedBuild(rollbackFixture, publishedBuild, { replace: true });
-      const { publishRelease } = await import(
-        pathToFileURL(join(candidate, "deploy/scripts/release-publication.mjs"))
-      );
-      await publishRelease({
-        source: rollbackFixture,
-        releaseId,
-        releasesRoot: "/opt/latex-renderer/releases",
-        journalRoot: "/opt/latex-renderer/update-staging/release-publications",
-        gid: (await lstat(publishedRoot)).gid,
-      });
-      rollbackRoot = join("/opt/latex-renderer/releases", releaseId);
-    }
-
+    const schemaFixture = !manifest.rollbackCompatible ||
+      !baselineManifest.rollbackCompatible || !baselineManifest.supportedNodeMajors?.includes(26);
     const { policyReady, verifyHostMutationLayout } = await import(
       pathToFileURL(join(installed.root, "deploy/scripts/host-mutation-boot.mjs")),
     );
@@ -1800,9 +1755,9 @@ async function runUpdate() {
     const beforeRollback = await slots.state();
     const policyPath = join(slots.root, "host-policy-verified.json");
     const policyBefore = await readFile(policyPath);
-    const rollback = (from, to) =>
+    const rollback = (from, to, stdio = ["pipe", "inherit", "inherit"]) =>
       run("/usr/local/libexec/latex-renderer-update-helper", [], {
-        stdio: "pipe",
+        stdio,
         input:
           JSON.stringify({
             verb: "rollback-locked",
@@ -1811,46 +1766,69 @@ async function runUpdate() {
             releaseId: basename(to),
           }) + "\n",
       });
-    // Test the signed schema decision without editing either publication.
-    if (manifest.rollbackCompatible) rollback(publishedRoot, rollbackRoot);
-    else assert.throws(() => rollback(publishedRoot, rollbackRoot), schemaRollbackRefused);
-    const afterRollback = await slots.state();
-    await verifyHostMutationLayout();
-    const rolledBackLock = await lstat(mutationPath);
-    if (
-      (await realpath("/opt/latex-renderer/current")) !==
-        (manifest.rollbackCompatible ? rollbackRoot : publishedRoot) ||
-      afterRollback.current !== beforeRollback.current ||
-      afterRollback.candidate ||
-      afterRollback.pending ||
-      (await lstat(policyReady)).ino !== markerBefore.ino ||
-      !policyBefore.equals(await readFile(policyPath)) ||
-      !manifestBytes.equals(await readFile(manifestPath)) ||
-      !bootstrapBefore.equals(await readFile(bootstrapLock)) ||
-      !controllerBefore.equals(await readFile(controllerUnit)) ||
-      mutationAfter.dev !== rolledBackLock.dev ||
-      mutationAfter.ino !== rolledBackLock.ino ||
-      (await readFile(sentinel, "utf8")) !== data
-    )
-      throw new Error(
-        "Application rollback did not preserve the active Updater and host mutation lock",
-      );
-    assert.deepEqual(afterRollback, beforeRollback);
-    if (manifest.rollbackCompatible) rollback(rollbackRoot, publishedRoot);
+    const current = "/opt/latex-renderer/current";
+    const verifyRollback = async (expected) => {
+      assert.equal(await realpath(current), expected);
+      const afterRollback = await slots.state();
+      assert.deepEqual(afterRollback, beforeRollback);
+      assert.equal(afterRollback.candidate, null);
+      assert.equal(afterRollback.pending, null);
+      await verifyHostMutationLayout();
+      const rolledBackLock = await lstat(mutationPath);
+      assert.equal(rolledBackLock.dev, mutationAfter.dev);
+      assert.equal(rolledBackLock.ino, mutationAfter.ino);
+      assert.equal((await lstat(policyReady)).ino, markerBefore.ino);
+      assert.deepEqual(await readFile(policyPath), policyBefore);
+      assert.deepEqual(await readFile(manifestPath), manifestBytes);
+      assert.deepEqual(await readFile(bootstrapLock), bootstrapBefore);
+      assert.deepEqual(await readFile(controllerUnit), controllerBefore);
+      assert.equal(await readFile(sentinel, "utf8"), data);
+    };
+    let from = publishedRoot;
+    let rollbackRoot = baselineRoot;
+    if (!manifest.rollbackCompatible) {
+      assert.throws(() => rollback(publishedRoot, baselineRoot, "pipe"), schemaRollbackRefused);
+      await verifyRollback(publishedRoot);
+    }
+    if (schemaFixture) {
+      const options = {
+        root, candidate, publishedRoot,
+        journalRoot: "/opt/latex-renderer/update-staging/release-publications",
+      };
+      const { acquireMutationLock } = await import(pathToFileURL(bootstrapLock));
+      const lock = await retryCiMutation(acquireMutationLock);
+      try {
+        rollbackRoot = await publishRollbackFixture({ ...options, baselineRoot });
+        if (!manifest.rollbackCompatible) {
+          from = await publishRollbackFixture(options);
+          const link = join(root, "compatible-current");
+          await symlink(from, link);
+          assert.equal(await realpath(current), publishedRoot);
+          await rename(link, current);
+        }
+      } finally {
+        await lock.release();
+      }
+    }
+    // The helper checks the active application's schema on each request.
+    // Return directly to the unchanged publication under test.
+    rollback(from, rollbackRoot);
+    await verifyRollback(rollbackRoot);
+    rollback(rollbackRoot, publishedRoot);
+    await verifyRollback(publishedRoot);
     console.log(
       JSON.stringify({
         event: "ci.application_rollback.passed",
-        outcome: manifest.rollbackCompatible ? "round-trip" : "full-recovery-required",
+        outcome: "round-trip",
         schemaFixture,
+        schemaRefusal: !manifest.rollbackCompatible,
       }),
     );
-    if ((await realpath("/opt/latex-renderer/current")) !== publishedRoot)
-      throw new Error("Host did not return to the release under test");
   }
   if (fixture) {
     if (!firstRecovery)
       throw new Error("Missing first recovery point identity");
-    await switchRuntime("24.15.0");
+    const restoredNode = await switchRuntime("24.15.0");
     const { recovered } = await verifyUpdateRecoveryPoint(firstRecovery);
     await restorePredecessor({
       run,
@@ -1867,6 +1845,11 @@ async function runUpdate() {
       sentinel,
       data,
     });
+    const { state } = await verifySelectedUpdater(slots, baseline);
+    const controller = await waitForInstalledController(await installedController());
+    verifyControllerIdentity(controller, { ...baseline, tag: baselineTag }, state.current);
+    if (firstManaged) assert.equal(controller.policy.mode, "notify");
+    await verifyManagerExecutables(restoredNode);
   }
   console.log(
     JSON.stringify({
