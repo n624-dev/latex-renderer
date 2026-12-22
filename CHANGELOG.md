@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.8.0-rc.1 - 2026-12-22
+
+- Check installed servers at v1.7.4 before upgrading and retain the legacy units needed for recovery.
+- Package the server in a managed archive and coordinate Updater upgrades and recovery through the host guard.
+- Require installed-server transition and recovery checks before release, and publish APT packages before promoting a Stable release.
+- Allow ordinary service accounts to use the same names as internal Web and Remote MCP accounts. Existing credentials and account IDs stay the same.
+
 ## 1.7.8 - 2026-12-16
 
 - Show the status page check time in UTC with its time zone label, and in the reader's own time zone, also labelled, once the page script runs. It was shown in Japan time without a label.
