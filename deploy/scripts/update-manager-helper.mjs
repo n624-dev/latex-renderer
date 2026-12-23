@@ -1002,7 +1002,6 @@ export async function deploySealedAssembly(
   if (importedLock) helperMutationLock = importedLock;
   try {
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
-    onDeploymentStart?.();
     if (initialInstall) {
       const identity = applicationDatabaseIdentity();
       await prepareInitialDeploymentDatabase(
@@ -1016,6 +1015,9 @@ export async function deploySealedAssembly(
         "restart",
         "latex-renderer-backup.service",
       ]);
+    // The installed backup can fail before the application changes. Allow a
+    // fresh apply without asking the controller to roll back the running release.
+    onDeploymentStart?.();
     await deployFromAssembly(assembly, deployment, releaseId, {
       ownsParentMutationLock: !initialInstall,
     });

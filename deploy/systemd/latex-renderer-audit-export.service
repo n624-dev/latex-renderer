@@ -1,5 +1,7 @@
 [Unit]
 Description=Encrypted append-only audit log export
+Requires=latex-renderer-sqlite-wal-reader.service
+After=latex-renderer-sqlite-wal-reader.service
 
 [Service]
 Type=oneshot

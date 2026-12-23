@@ -435,7 +435,7 @@ it.each(preparationFailures)(
   },
 );
 
-it.each(["lock", "installed-release"] as const)(
+it.each(["lock", "installed-release", "backup-restart"] as const)(
   "records an apply refused at %s as a failed preparation that a later attempt completes",
   async (failAt) => {
     const f = fixture({ failAt, failTimes: 1 });
@@ -463,10 +463,10 @@ it.each(["lock", "installed-release"] as const)(
   },
 );
 
-it.each(["backup-restart", "deployment"] as const)(
-  "still requests rollback when the helper fails at %s after host changes began",
-  async (failAt) => {
-    const f = fixture({ failAt });
+it(
+  "still requests rollback when deployment fails after host changes began",
+  async () => {
+    const f = fixture({ failAt: "deployment" });
     const failed = await f.operate();
     expect(failed).toMatchObject({
       status: "failed",

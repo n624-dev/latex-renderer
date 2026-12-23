@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep backups, retention checks, audit exports and host runtime updates working after the last database connection closes in compact mode.
+
 ## 1.8.0-rc.2 - 2026-12-23
 
 - Continue the update preflight when the installed Updater still remembers a finished activation. Every retry used to stop with the same message. The message now includes the HTTP status (#582).

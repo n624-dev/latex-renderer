@@ -3,6 +3,8 @@ Description=Apply the installed APT Node.js and Corepack update to LaTeX Rendere
 Requires=latex-renderer-host-runtime-recovery.service
 After=latex-renderer-host-runtime-recovery.service
 ConditionPathExists=/opt/latex-renderer/current/deploy/scripts/refresh-host-runtime.mjs
+Requires=latex-renderer-sqlite-wal-reader.service
+After=latex-renderer-sqlite-wal-reader.service
 
 [Service]
 Type=oneshot

@@ -69,6 +69,45 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true });
 });
 
+it.skipIf(!linuxDescriptorAccess || !ageAvailable).each(["idle", "writer"])(
+  "backs up a WAL database from a read-only directory after last close (%s)",
+  (scenario) => {
+    const fixture = backupFixture();
+    const result = spawnSync(
+      "/usr/bin/python3",
+      ["-I", "-B", "-S", "tests/fixtures/restricted-backup.py", process.execPath, scenario],
+      {
+        env: backupEnvironment(fixture, { TMPDIR: join(fixture.root, "tmp") }),
+        encoding: "utf8",
+        timeout: 35_000,
+      },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr).toBe(0);
+    const { uid, gid } = statSync(fixture.databasePath);
+    for (const suffix of ["-wal", "-shm"]) {
+      const file = statSync(fixture.databasePath + suffix);
+      expect(file).toMatchObject({ uid, gid });
+      expect(file.mode & 0o777).toBe(0o660);
+    }
+    const snapshot = new DatabaseSync(join(decryptBackup(fixture), "renderer.sqlite3"));
+    try {
+      expect(snapshot.prepare("PRAGMA integrity_check").get()?.integrity_check).toBe("ok");
+      if (scenario === "writer")
+        expect(snapshot.prepare("SELECT value FROM generations").all()).toEqual([
+          { value: 1 }, { value: 1 },
+        ]);
+    } finally {
+      snapshot.close();
+    }
+    // The application can resume writes with the files the reader left behind.
+    const application = new DatabaseSync(fixture.databasePath);
+    application.exec("CREATE TABLE resumed(id INTEGER)");
+    application.close();
+  },
+  40_000,
+);
+
 describe("backup capacity preflight", () => {
   it.each([
     {
