@@ -70,8 +70,8 @@ Bei dieser Version lässt sich die Anwendung allein nicht zurücksetzen. Stellen
 
 Der Höchstwert von `schema_migrations.version` muss der Nummer der letzten Datei in `deploy/migrations` dieser Version entsprechen (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Diese Versionen unterstützen signierte TeX-Sicherheitshinweise. Entfernen Sie etwaige alte Überschreibungen. Der Image Manager hebt eine bestehende Pause nach erneuter Prüfung auf. Solange kein Katalog mit Sicherheitshinweisen veröffentlicht ist, bleibt die Pause in diesen Versionen bestehen. Sie endet nach der Veröffentlichung oder nach der Aktualisierung auf v1.8 oder neuer.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Diese Versionen unterstützen signierte TeX-Sicherheitshinweise. Entfernen Sie etwaige verbliebene Runtime-Überschreibungen für v1.7.2. Der Image Manager hebt eine bestehende Pause nach erneuter Prüfung auf. Solange kein Katalog mit Sicherheitshinweisen veröffentlicht ist, kann die Pause bestehen bleiben. Sie endet dann nach der Veröffentlichung oder nach der Aktualisierung auf v1.8 oder neuer.
 
-Nur bei der Rückkehr zu **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** müssen Sie die Runtime mit Überschreibungen beibehalten und die Pause mit `--record-recovery-pause` protokollieren.
+Nur bei der Rückkehr zu **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** müssen Sie die Runtime mit Überschreibungen beibehalten und die Ausgabe von `--record-recovery-pause` im Wiederherstellungsprotokoll speichern.
 
 Siehe [Migration und Wiederherstellung älterer Versionen](/de/docs/reference/#旧版からの移行と特殊復旧) und die [Updater-Spezifikation und Aufbewahrungsrichtlinie](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

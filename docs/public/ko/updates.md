@@ -70,8 +70,8 @@ since: "v1.3.6"
 
 `schema_migrations.version`의 최댓값은 해당 릴리스의 `deploy/migrations`에 있는 마지막 파일 번호와 일치해야 합니다 (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** 서명된 TeX 보안 권고를 지원합니다. 기존 재정의 설정이 남아 있으면 제거하세요. 보호가 일시 중지된 경우 Image Manager가 재확인 후 중지를 해제합니다. 보안 권고 카탈로그가 공개되기 전까지 이 버전에서는 중지 상태가 유지됩니다. 카탈로그가 공개되거나 v1.8 이상으로 업데이트하면 해제됩니다.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** 서명된 TeX 보안 권고를 지원합니다. v1.7.2용 Runtime 재정의 설정이 남아 있으면 제거하세요. 보호가 일시 중지된 경우 Image Manager가 재확인 후 중지를 해제합니다. 보안 권고 카탈로그가 공개되기 전에는 중지 상태가 계속될 수 있습니다. 이 경우 카탈로그가 공개되거나 v1.8 이상으로 업데이트하면 해제됩니다.
 
-**[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** 버전으로 돌아갈 때만 재정의 설정으로 Runtime을 유지하고 `--record-recovery-pause` 옵션으로 일시 중지를 기록하세요.
+**[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** 버전으로 돌아갈 때만 재정의 설정으로 Runtime을 유지하고 `--record-recovery-pause`의 출력을 복구 로그에 저장하세요.
 
 [이전 버전 마이그레이션 및 특수 복구](/ko/docs/reference/#旧版からの移行と特殊復旧)와 [업데이터 구현 규격 및 보관 정책](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)도 참고하세요.

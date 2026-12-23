@@ -821,8 +821,9 @@ export async function requestJobAction(
 }
 
 function checkDownloadAvailability(job: JobResponse): void {
+  // A published PDF expires with the Job, even if a later stage failed.
   if (
-    job.status === "succeeded" &&
+    (job.status === "succeeded" || job.stages?.pdf.status === "succeeded") &&
     job.artifacts.length === 0 &&
     job.previews.length === 0
   )

@@ -70,8 +70,8 @@ since: "v1.3.6"
 
 `schema_migrations.version` 的最大值必须与该版本 `deploy/migrations` 中最后一个文件的编号一致（v1.7.8 → 49、v1.7.3–v1.7.7 → 48、v1.7.2 → 32）。
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** 这些版本支持已签名的 TeX 安全公告。如有遗留的覆盖配置，请将其移除。如果保护已暂停，Image Manager 会在重新检查后解除暂停。在公告目录发布之前，这些版本会保持暂停状态。目录发布后或更新到 v1.8 及更高版本后，暂停即会解除。
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** 这些版本支持已签名的 TeX 安全公告。如有为 v1.7.2 设置的 Runtime 覆盖配置，请将其移除。如果保护已暂停，Image Manager 会在重新检查后解除暂停。在公告目录发布之前，暂停可能会持续。这种情况下，目录发布后或更新到 v1.8 及更高版本后即会解除。
 
-仅在恢复到 **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** 时，才需要通过覆盖配置保留 Runtime，并使用 `--record-recovery-pause` 记录暂停状态。
+仅在恢复到 **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** 时，才需要通过覆盖配置保留 Runtime，并将 `--record-recovery-pause` 的输出保存到恢复日志中。
 
 参见[旧版迁移与特殊恢复](/zh-CN/docs/reference/#旧版からの移行と特殊復旧)和[更新程序实现规范及保留策略](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)。

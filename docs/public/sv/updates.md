@@ -70,8 +70,8 @@ I den här versionen går det inte att återställa enbart programmet. Återstä
 
 Det högsta värdet för `schema_migrations.version` måste motsvara numret på den sista filen i versionens `deploy/migrations` (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Dessa versioner stöder signerade säkerhetsmeddelanden för TeX. Ta bort eventuella gamla åsidosättningar och låt Image Manager avsluta en eventuell paus efter en ny kontroll. Så länge ingen katalog med säkerhetsmeddelanden har publicerats fortsätter pausen i dessa versioner. Den upphör när katalogen har publicerats eller när du uppdaterar till v1.8 eller senare.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Dessa versioner stöder signerade säkerhetsmeddelanden för TeX. Ta bort eventuella kvarvarande Runtime-åsidosättningar för v1.7.2 och låt Image Manager avsluta en eventuell paus efter en ny kontroll. Pausen kan fortsätta tills katalogen med säkerhetsmeddelanden har publicerats. I så fall upphör den efter publiceringen eller när du uppdaterar till v1.8 eller senare.
 
-Bara när du återgår till **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** ska du bevara Runtime med åsidosättningar och registrera pausen med `--record-recovery-pause`.
+Bara när du återgår till **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** ska du bevara Runtime med åsidosättningar och spara utdata från `--record-recovery-pause` i återställningsloggen.
 
 Se [Migrering och återställning av tidigare versioner](/sv/docs/reference/#旧版からの移行と特殊復旧) och [specifikationen och lagringspolicyn för uppdateraren](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

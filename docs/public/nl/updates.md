@@ -70,8 +70,8 @@ Bij deze release kun je de toepassing niet afzonderlijk terugzetten. Herstel de 
 
 De hoogste waarde van `schema_migrations.version` moet gelijk zijn aan het nummer van het laatste bestand in `deploy/migrations` van die release (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Deze versies ondersteunen ondertekende TeX-beveiligingsadviezen. Verwijder eventuele oude overrides en laat Image Manager een eventuele pauze na een nieuwe controle opheffen. Zolang er geen catalogus met beveiligingsadviezen is gepubliceerd, blijft de pauze in deze versies bestaan. Ze eindigt na publicatie van de catalogus of na een update naar v1.8 of nieuwer.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Deze versies ondersteunen ondertekende TeX-beveiligingsadviezen. Verwijder eventuele resterende Runtime-overrides voor v1.7.2 en laat Image Manager een eventuele pauze na een nieuwe controle opheffen. De pauze kan voortduren zolang er geen catalogus met beveiligingsadviezen is gepubliceerd. In dat geval eindigt ze na de publicatie of na een update naar v1.8 of nieuwer.
 
-Alleen bij terugkeer naar **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** behoud je de Runtime met overrides en leg je de pauze vast met `--record-recovery-pause`.
+Alleen bij terugkeer naar **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** behoud je de Runtime met overrides en bewaar je de uitvoer van `--record-recovery-pause` in het herstellogboek.
 
 Zie [Migratie en herstel van eerdere versies](/nl/docs/reference/#旧版からの移行と特殊復旧) en de [specificatie en het bewaarbeleid van de updater](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

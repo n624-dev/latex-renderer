@@ -1171,7 +1171,8 @@ From v1.7.3 onward, signed TeX advisories are supported. Use
 `--configure-runtime-restore` with the target release to remove any remaining
 v1.7.2 overrides, then run `systemctl daemon-reload`. Leave any existing pause
 for Image Manager to clear on recheck with the image refresh timer active.
-These releases keep the pause until a signed advisory catalog is published.
+In these releases, the pause can persist until a signed advisory catalog is
+published. Inspect the recorded result even after the pause clears.
 
 #### Recovering v1.7.2
 

@@ -355,6 +355,32 @@ describe("client core", () => {
     );
   });
 
+  it.each([{ pdfOnly: true }, {}])(
+    "keeps another Job's files when the PDF of a failed SVG render has expired (%o)",
+    async (options) => {
+      const output = join(await temporaryRoot(), "out");
+      const other = { ...job("succeeded"), id: "job_other" };
+      const expired = {
+        ...job("failed"),
+        artifacts: [],
+        stages: {
+          pdf: { status: "succeeded", sha256: "a".repeat(64) },
+          svg: { status: "failed", attempt: 1 },
+        },
+      } as unknown as JobResponse;
+      const client = new FakeClient([other, expired]);
+      const { artifacts } = await downloadJobArtifacts(client, other.id, output);
+      const previous = await readFile(artifacts.job, "utf8");
+      await expect(
+        downloadJobArtifacts(client, expired.id, output, options),
+      ).rejects.toMatchObject({ code: "ARTIFACTS_EXPIRED" });
+      expect(await readFile(artifacts.job, "utf8")).toBe(previous);
+      expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
+        "result.pdf",
+      );
+    },
+  );
+
   it("keeps another Job's files when a replayed render has only expired results", async () => {
     const output = join(await temporaryRoot(), "out");
     const other = { ...job("succeeded"), id: "job_other" };

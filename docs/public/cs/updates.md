@@ -70,8 +70,8 @@ Tato verze neumožňuje návrat samotné aplikace. Z ověřeného bodu obnovení
 
 Nejvyšší hodnota `schema_migrations.version` musí odpovídat číslu posledního souboru v `deploy/migrations` dané verze (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Tyto verze podporují podepsaná bezpečnostní upozornění pro TeX. Odstraňte případná stará přepsání nastavení a nechte Image Manager po nové kontrole zrušit případné pozastavení ochrany. Dokud není zveřejněn katalog upozornění, pozastavení v těchto verzích trvá. Skončí po zveřejnění katalogu nebo po aktualizaci na v1.8 či novější.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Tyto verze podporují podepsaná bezpečnostní upozornění pro TeX. Odstraňte případná zbývající přepsání Runtime pro v1.7.2 a nechte Image Manager po nové kontrole zrušit případné pozastavení ochrany. Dokud není zveřejněn katalog upozornění, může pozastavení trvat. V takovém případě skončí po zveřejnění katalogu nebo po aktualizaci na v1.8 či novější.
 
-Pouze při návratu k **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** zachovejte Runtime pomocí přepsání nastavení a zaznamenejte pozastavení ochrany pomocí `--record-recovery-pause`.
+Pouze při návratu k **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** zachovejte Runtime pomocí přepsání nastavení a výstup příkazu `--record-recovery-pause` uložte do záznamu o obnově.
 
 Viz [Migrace a obnova starších verzí](/cs/docs/reference/#旧版からの移行と特殊復旧) a [specifikace aktualizačního nástroje a uchovávání dat](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

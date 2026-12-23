@@ -70,8 +70,8 @@ I denne versjonen kan du ikke rulle tilbake bare programmet. Gjenopprett databas
 
 Den høyeste verdien av `schema_migrations.version` må samsvare med nummeret på den siste filen i versjonens `deploy/migrations` (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Disse versjonene støtter signerte sikkerhetsvarsler for TeX. Fjern eventuelle gamle overstyringer og la Image Manager avslutte en eventuell pause etter en ny kontroll. Så lenge ingen katalog med sikkerhetsvarsler er publisert, fortsetter pausen i disse versjonene. Den avsluttes når katalogen er publisert, eller når du oppdaterer til v1.8 eller nyere.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Disse versjonene støtter signerte sikkerhetsvarsler for TeX. Fjern eventuelle gjenværende Runtime-overstyringer for v1.7.2 og la Image Manager avslutte en eventuell pause etter en ny kontroll. Pausen kan fortsette til katalogen med sikkerhetsvarsler er publisert. I så fall avsluttes den etter publiseringen, eller når du oppdaterer til v1.8 eller nyere.
 
-Bare når du går tilbake til **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, skal du beholde Runtime med overstyringer og registrere pausen med `--record-recovery-pause`.
+Bare når du går tilbake til **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, skal du beholde Runtime med overstyringer og lagre utdataene fra `--record-recovery-pause` i gjenopprettingsloggen.
 
 Se [Migrering og gjenoppretting av eldre versjoner](/no/docs/reference/#旧版からの移行と特殊復旧) og [spesifikasjon og lagringsregler for oppdateringsverktøyet](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

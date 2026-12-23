@@ -686,9 +686,10 @@ console.log(JSON.stringify(process.argv.slice(1)));
         for operation, args, script, flags in (
             ("server", ["setup", "--plan"], "n624-latex-server", ["setup", "--plan"]),
             ("server", ["config", "preview", "--file", "current/../patch.json", "--set", "X=a.json",
-                        "--tls-key-file=/keys/../key.pem", "--secrets-file=secrets", "--file"], "n624-latex-server",
+                        "--tls-key-file=/keys/../key.pem", "--secrets-file=secrets", "--file", "-", "--file"], "n624-latex-server",
              ["config", "preview", "--file", f"{caller}/current/../patch.json", "--set", "X=a.json",
-              "--tls-key-file=/keys/../key.pem", f"--secrets-file={caller}/secrets", "--file"]),
+              "--tls-key-file=/keys/../key.pem", f"--secrets-file={caller}/secrets",
+              "--file", f"{caller}/-", "--file"]),
             ("server", ["config", "get", "--", "--file", "a"], "n624-latex-server",
              ["config", "get", "--", "--file", "a"]),
             ("prepare", [], "server-setup-prepare", []),

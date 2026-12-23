@@ -993,6 +993,7 @@ describe("non-interactive approval and secret channels", () => {
         "release",
         request,
       );
+      expect(JSON.stringify(result)).not.toContain(error.message);
       try {
         publishedInitialResult(JSON.parse(JSON.stringify(result)) as Record<string, unknown>);
       } catch (failure) {

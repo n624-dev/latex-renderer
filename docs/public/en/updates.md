@@ -80,7 +80,7 @@ This release does not allow application-only rollback. Restore the database and 
 
 The highest `schema_migrations.version` must match the last file number in that release’s `deploy/migrations` (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Signed TeX advisories are supported. Remove any remaining v1.7.2 Runtime overrides and let Image Manager clear any existing pause after rechecking. Until an advisory catalog has been published, these releases stay paused. The pause ends once a catalog is available or after you update to v1.8 or later.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Signed TeX advisories are supported. Remove any remaining v1.7.2 Runtime overrides and let Image Manager clear any existing pause after rechecking. The pause can persist until an advisory catalog is published. In that case, it ends after publication or after you update to v1.8 or later.
 
 Only when restoring **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, use the overrides to preserve the Runtime and save the output of `--record-recovery-pause` in the recovery log.
 

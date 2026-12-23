@@ -2765,7 +2765,7 @@ def caller_file_options(args):
             return result + args[index:]
         name, separator, path = arg.partition("=")
         option = re.fullmatch(r"--(?:[a-z]+-)*file", name)
-        if value and arg and not arg.startswith("-"):
+        if value and arg and (arg == "-" or not arg.startswith("-")):
             arg = os.path.join(os.getcwd(), arg)
         elif option and path:
             arg = name + separator + os.path.join(os.getcwd(), path)

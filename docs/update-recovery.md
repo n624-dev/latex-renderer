@@ -257,10 +257,11 @@ Image Manager rechecks the Runtime, records the result and clears the pause.
 Check the result in **TeX environment** or the operation log even if the
 pause has cleared.
 
-These releases keep the pause while no signed advisory catalog has been
-published. Automatic image refresh then stays paused. The pause clears after a
-catalog is published or after an upgrade to v1.8 or later. Leave the state file
-unchanged in the meantime.
+The pause can persist in these releases while no signed advisory catalog has
+been published. Automatic image refresh then stays paused until a catalog is
+published or you upgrade to v1.8 or later. Leave the state file unchanged in
+the meantime. A failed check, such as a network error, also clears the pause,
+so always inspect the recorded result.
 
 ### Recovering v1.7.2
 
