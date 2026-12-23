@@ -597,6 +597,7 @@
   "texUpdateMonthly": "Kuukausittain",
   "texUpdateManual": "Manuaalinen",
   "texSecurityAwaitingEvidence": "Odotetaan luotettavaa näyttöä soveltuvista tietoturvakorjauksista.",
+  "texSecurityCatalogUnpublished": "Allekirjoitettua tietoturvatiedotteiden luetteloa ei ole vielä julkaistu.",
   "texSecurityNoApplicableAdvisory": "Allekirjoitetussa luettelossa ei ole tiedotetta aktiiviselle perusnäköistiedostolle.",
   "texSecurityBaseUnidentified": "Aktiivista perusnäköistiedostoa ei voitu yhdistää projektin rekisteriin.",
   "texSecurityUpdateApplied": "Allekirjoitettu tietoturvakorjaus on käytössä.",

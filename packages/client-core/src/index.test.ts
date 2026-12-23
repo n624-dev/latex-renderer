@@ -234,6 +234,127 @@ describe("client core", () => {
       result.artifacts.previews.map((p) => p.split(/[\\/]/).at(-1)),
     ).toEqual(["page-1.png", "page-3.png"]);
   });
+  it("keeps same-Job files across partial downloads until another Job replaces them", async () => {
+    const output = join(await temporaryRoot(), "out");
+    const first = job("succeeded");
+    first.previews = [artifact("preview", "previews/page-01.png")];
+    first.artifacts.push(artifact("log", "svg/compile.log"));
+    const retry = {
+      ...first,
+      artifacts: [artifact("svg", "svg/objects/math-000001.svg")],
+      previews: [artifact("preview", "previews/page-2.png")],
+    };
+    const final = {
+      ...first,
+      retentionExpiresAt: null,
+      artifacts: [artifact("pdf", "result.pdf"), ...retry.artifacts],
+      previews: [],
+    };
+    const other = { ...job("failed"), id: "job_other", artifacts: [] };
+    const client = new FakeClient([first, retry, retry, final, other]);
+    await downloadJobArtifacts(client, first.id, output);
+    const names: string[] = [];
+    const onEvent = (event: ClientCoreEvent) => {
+      if (event.type === "artifact.downloaded") names.push(event.name);
+    };
+    const selected = await downloadJobArtifacts(client, first.id, output, {
+      previewPages: [2],
+      onEvent,
+    });
+    expect(selected.job).toEqual(retry);
+    expect(selected.artifacts.pdf).toBeUndefined();
+    expect(selected.artifacts.log).toBeUndefined();
+    expect(selected.artifacts.previews).toEqual([
+      join(output, "previews/page-2.png"),
+    ]);
+    expect(names).toEqual([
+      "previews/page-2.png",
+      "svg/objects/math-000001.svg",
+      "job.json",
+    ]);
+    expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
+      "result.pdf",
+    );
+
+    names.length = 0;
+    const pdf = await downloadJobArtifacts(client, first.id, output, {
+      pdfOnly: true,
+      onEvent,
+    });
+    expect(pdf.artifacts.svg).toEqual([]);
+    expect(names).toEqual(["result.pdf", "job.json"]);
+    const files = [
+      "result.pdf",
+      "compile.log",
+      "errors.json",
+      "svg/compile.log",
+      "previews/page-1.png",
+      "previews/page-2.png",
+      "svg/objects/math-000001.svg",
+    ];
+    for (const name of files)
+      expect(await readFile(join(output, name), "utf8")).toBe(
+        name === "previews/page-1.png"
+          ? "page-01.png"
+          : name.replace(/^previews\//, ""),
+      );
+    const failed = await downloadJobArtifacts(client, other.id, output);
+    expect(failed.job.status).toBe("failed");
+    for (const name of files)
+      await expect(readFile(join(output, name))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+  });
+
+  it("cleans an older manifest without a Job ID on a preview-only download", async () => {
+    const output = join(await temporaryRoot(), "out");
+    await mkdir(output, { mode: 0o700 });
+    await writeFile(join(output, "result.pdf"), "old");
+    await writeFile(join(output, "notes.txt"), "keep");
+    await writeFile(
+      join(output, "job.json"),
+      JSON.stringify({
+        artifacts: [{ relativePath: "result.pdf" }],
+        retainedPaths: ["notes.txt"],
+      }),
+    );
+    const preview = { ...job("succeeded"), artifacts: [] };
+    const result = await downloadJobArtifacts(
+      new FakeClient([preview]),
+      preview.id,
+      output,
+    );
+    expect(result.artifacts.previews).toHaveLength(1);
+    await expect(readFile(join(output, "result.pdf"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(await readFile(join(output, "notes.txt"), "utf8")).toBe("keep");
+  });
+
+  it("reports expired results before replacing files or requesting previews", async () => {
+    const output = join(await temporaryRoot(), "out");
+    const first = job("succeeded");
+    const expired = { ...first, artifacts: [], previews: [] };
+    const client = new FakeClient([first, expired, expired]);
+    const { artifacts } = await downloadJobArtifacts(client, first.id, output);
+    const previous = await readFile(artifacts.job, "utf8");
+    const events: ClientCoreEvent[] = [];
+    for (const options of [{}, { previewPages: [1] }])
+      await expect(
+        downloadJobArtifacts(client, first.id, output, {
+          ...options,
+          onEvent: (event) => events.push(event),
+        }),
+      ).rejects.toMatchObject({ code: "ARTIFACTS_EXPIRED", status: 410 });
+    expect(events.some((event) => event.type === "artifact.downloaded")).toBe(
+      false,
+    );
+    expect(await readFile(artifacts.job, "utf8")).toBe(previous);
+    expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
+      "result.pdf",
+    );
+  });
+
   it("leaves prior artifacts untouched when a requested preview is still pending", async () => {
     const root = await temporaryRoot(),
       output = join(root, "out"),

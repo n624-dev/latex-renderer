@@ -4,7 +4,7 @@ category: CLI
 title: Konvertér dokumenter og hent resultater med CLI
 description: Kompilér TeX i terminalen, og hent PDF-filer, logfiler og forhåndsvisninger.
 navOrder: 30
-updated: "2026-11-22"
+updated: "2026-12-23"
 since: "v1.0.0"
 ---
 
@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Oprydning i destinationen, udeladelser og gentagne uploads
 >
-> - **Oprydning i tidligere output.** Når en destination genbruges, fjernes kun PDF-filer, forhåndsvisninger og SVG-filer, som stod i den tidligere `job.json` og mangler i det nye resultat. Brugerens øvrige filer bevares.
+> - **Oprydning i tidligere output.** Når du henter resultaterne for samme job igen, bevares lokale filer, som serveren ikke længere viser. Hvis opbevaringsperioden er udløbet for alle resultater, afsluttes kommandoen med kode `1` uden at ændre filerne. Ved et andet job fjernes kun genererede filer, som står i den tidligere `job.json` og mangler i det nye resultat.
 > - **Kontrol af destination.** Stier med symbolske links afvises. På POSIX-systemer kontrolleres også ejerskab og skriverettigheder for gruppe og andre. Windows springer kontrollen af POSIX-tilstandsbitter over.
 > - **Udelad outputmappen.** Hvis `--output` peger på en undermappe i projektet, udelades præcis denne mappe fra næste ZIP-arkiv. Mapper med lignende navne medtages. Projektets rodmappe må ikke bruges som destination.
 > - **Gentagne uploads.** Har serveren et gyldigt ZIP-arkiv fra samme ejer med samme SHA-256, returnerer den `uploadRequired: false` og springer overførslen over. Kun ejeren kan bruge input-ID'et i efterfølgende job.

@@ -598,6 +598,7 @@
   "texUpdateMonthly": "毎月",
   "texUpdateManual": "手動",
   "texSecurityAwaitingEvidence": "適用可能なセキュリティ修正の信頼できる証拠を待っています。",
+  "texSecurityCatalogUnpublished": "署名済みのアドバイザリカタログはまだ公開されていません。",
   "texSecurityNoApplicableAdvisory": "署名済みカタログに稼働中の Base に該当するアドバイザリはありません。",
   "texSecurityBaseUnidentified": "稼働中の Base をプロジェクトのレジストリと照合できませんでした。",
   "texSecurityUpdateApplied": "署名済みのセキュリティ修正が適用されています。",

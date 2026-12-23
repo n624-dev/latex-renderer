@@ -2637,7 +2637,7 @@ function securityIdentity(current) {
   ])).digest("hex");
 }
 
-function recordSecurityDecision(value, decision = decideReplacement(recordedBase(value.current), null, replacementCheckpoint(value)), failure) {
+function recordSecurityDecision(value, decision = decideReplacement(recordedBase(value.current), null, replacementCheckpoint(value)), statusOverride) {
   const { affected, unresolved, identified } = decision.warnings.source;
   const warning = affectedImageWarning(unresolved);
   const current = value.current;
@@ -2650,7 +2650,7 @@ function recordSecurityDecision(value, decision = decideReplacement(recordedBase
   } else {
     delete value.unresolvedAdvisoryApplicability;
   }
-  const status = failure ?? (unresolved.length ? "base-unidentified" : affected.length ? "affected" :
+  const status = statusOverride ?? (unresolved.length ? "base-unidentified" : affected.length ? "affected" :
     !identified ? "base-unidentified" :
     current?.securityUpdate && hasTrustedRuntimeBuildProof(current, recordedBase(current))
       ? "security-update-applied" : "no-applicable-advisory");
@@ -2990,9 +2990,13 @@ async function scheduleAffectedRuntimeRetry(op) {
 async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
   let failure = "advisory-check-failed";
   try {
-    await refreshAdvisoryCheckpoint();
+    const checkpoint = await refreshAdvisoryCheckpoint();
     const source = await prepareReplacementSource(op);
     const decision = decideReplacement(source, null, replacementCheckpoint());
+    // Source preparation can return without recording a check. Only a confirmed
+    // missing publication returns null. Fetch and verification errors throw.
+    if (checkpoint === null) recordSecurityDecision(state, decision, "catalog-unpublished");
+    else if (!source) recordSecurityDecision(state, decision);
     const { affected, unresolved, identified } = decision.warnings.source;
     await auditAffectedRuntime(op);
     await appendLog(op, `Security automatic update: ${state.securityCheck?.status ?? "base-unidentified"}.\n`);
@@ -3046,6 +3050,8 @@ async function resumeSecurityAfterDowngrade(op) {
   try {
     await refreshSecurityUpdate(op, { applyFixes: state.desired.securityAutoUpdateEnabled === true });
   } finally {
+    // A failed check is also a completed attempt. Leave retries to the normal
+    // refresh schedule instead of the recovery monitor.
     const { status, checkedAt } = state.securityCheck;
     const next = {
       ...state,

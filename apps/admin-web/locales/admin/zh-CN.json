@@ -598,6 +598,7 @@
   "texUpdateMonthly": "每月",
   "texUpdateManual": "手动",
   "texSecurityAwaitingEvidence": "正在等待有关适用安全修复的可信证据。",
+  "texSecurityCatalogUnpublished": "尚未发布经过签名的安全公告目录。",
   "texSecurityNoApplicableAdvisory": "已签名的目录中没有适用于当前基础镜像的公告。",
   "texSecurityBaseUnidentified": "无法将当前基础镜像与项目镜像仓库中的记录匹配。",
   "texSecurityUpdateApplied": "已应用经过签名验证的安全修复。",

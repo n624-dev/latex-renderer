@@ -598,6 +598,7 @@
   "texUpdateMonthly": "매월",
   "texUpdateManual": "수동",
   "texSecurityAwaitingEvidence": "적용 가능한 보안 수정 사항에 대한 신뢰할 수 있는 증거를 기다리는 중입니다.",
+  "texSecurityCatalogUnpublished": "서명된 보안 권고 목록이 아직 게시되지 않았습니다.",
   "texSecurityNoApplicableAdvisory": "서명된 카탈로그에 현재 Base에 해당하는 권고가 없습니다.",
   "texSecurityBaseUnidentified": "현재 Base를 프로젝트 레지스트리와 일치시킬 수 없습니다.",
   "texSecurityUpdateApplied": "서명된 보안 수정이 적용되었습니다.",

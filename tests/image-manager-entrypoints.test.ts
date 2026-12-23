@@ -468,6 +468,57 @@ it.each([
   expect(await f.state()).toMatchObject({ current: active, securityCheck: { status, baseDigest: active.baseDigest } });
 }, 15_000);
 
+it.each([
+  { publication: "unpublished", status: "catalog-unpublished", error: undefined },
+  { publication: "unavailable", status: "advisory-check-failed", error: "Advisory catalog unavailable" },
+  { publication: "stale", status: "advisory-check-failed", error: "Signed advisory checkpoint is stale" },
+])("resumes scheduled refreshes after recovery without a checkpoint (catalog $publication)", async ({ publication, status, error }) => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\nIMAGE_MANAGER_STATE_ROOT=${f.stateRoot}\n`);
+  await writeFile(f.statePath, JSON.stringify({
+    version: 1, desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages },
+    current,
+  }));
+  const recovery = spawnSync(process.execPath, [
+    join(repo, "deploy/scripts/image-update-policy.mjs"), "--record-recovery-pause", f.envPath, "v1.7.2",
+  ], { encoding: "utf8" });
+  expect(recovery.status, recovery.stderr).toBe(0);
+  const pause = (await f.state()).securityDowngradePause;
+  if (!pause) throw new Error("Missing downgrade pause record");
+  if (publication === "unpublished") await unpublishAdvisories(f);
+  else if (publication === "unavailable") await f.publish(false, true);
+  else await writeFile(join(f.root, "publication.json"), JSON.stringify({
+    commit: "a".repeat(40),
+    catalog: { version: 2, sourceCommit: "c".repeat(40), publishedAt: new Date(Date.now() - 8 * 86_400_000).toISOString(), advisories: [] },
+  }));
+  await f.service(async (request) => {
+    const check = await operation(request, "refresh", { scheduled: true });
+    expect(check.status, check.log).toBe(error ? "failed" : "succeeded");
+    if (error) expect(check.error).toContain(error);
+    const saved = await f.state();
+    expect(saved).not.toHaveProperty("securityDowngradePause");
+    expect(saved.securityCatalog).toBeUndefined();
+    expect(saved.advisoryPublicationAbsentAt !== undefined).toBe(!error);
+    const checkedAt = saved.securityCheck?.checkedAt;
+    expect(Date.parse(checkedAt ?? "")).toBeGreaterThanOrEqual(Date.parse(pause.pausedAt));
+    const lastSecurityDowngradeCheck = { ...pause, operationId: check.id, status, checkedAt };
+    expect(await conform("GET /tex-environment/state", await request("/v1/state"), 200)).toMatchObject({
+      lastSecurityDowngradeCheck,
+      updatePolicy: {
+        securityAutoUpdateStatus: error ? status : "awaiting-trusted-evidence",
+        lastSecurityCheckStatus: status, securityCheckedAt: checkedAt,
+      },
+    });
+    await f.publish();
+    const next = await operation(request, "refresh", { scheduled: true });
+    expect(next.status, next.log).toBe("succeeded");
+    expect(next.log).toContain("Normal automatic updates are disabled.");
+    expect(await f.state()).toMatchObject({
+      lastSecurityDowngradeCheck, securityCheck: { status: "no-applicable-advisory" },
+    });
+  });
+});
+
 it("keeps the affected Runtime configured during the production startup rebuild", async () => {
   const f = await fixture();
   await writeFile(f.envPath, `RENDERER_IMAGE=${seeded}\n`);

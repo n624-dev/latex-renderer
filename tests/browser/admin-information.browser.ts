@@ -1854,20 +1854,23 @@ it.each([true, false])("shows the advisory warning and retry time (confirmed aff
   expect(errors).toEqual([]);
 });
 
-it("shows the advisory recheck result after recovery to v1.7.2", async () => {
+it.each([
+  ["no-applicable-advisory", "texSecurityNoApplicableAdvisory"],
+  ["catalog-unpublished", "texSecurityCatalogUnpublished"],
+] as const)("shows the %s recheck result after recovery to v1.7.2", async (status, label) => {
   const { page, errors } = await fixture("tex");
   const reason = "Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active.";
   await page.route(origin + texApi + "/state", (route) => route.fulfill({
     json: {
       lastSecurityDowngradeCheck: {
         reason, releaseId: "v1.7.2", pausedAt: "2026-12-03T11:00:00.000Z",
-        checkedAt: "2026-12-03T12:00:00.000Z", status: "no-applicable-advisory",
+        checkedAt: "2026-12-03T12:00:00.000Z", status,
       },
     },
   }));
   await page.locator("#refresh").click();
   const notice = page.locator("#tex-update-policy-form .notice").filter({ hasText: reason });
-  await expect.poll(() => notice.textContent()).toContain(messages("texSecurityNoApplicableAdvisory"));
+  await expect.poll(() => notice.textContent()).toContain(messages(label));
   expect(await notice.textContent()).toContain("v1.7.2");
   expect(errors).toEqual([]);
 });

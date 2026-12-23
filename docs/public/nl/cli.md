@@ -4,7 +4,7 @@ category: CLI
 title: Converteren en resultaten downloaden met de CLI
 description: Compileer TeX vanuit de terminal en download PDF's, logboeken en voorbeelden.
 navOrder: 30
-updated: "2026-11-22"
+updated: "2026-12-23"
 since: "v1.0.0"
 ---
 
@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Oude uitvoer opruimen, mappen uitsluiten en dubbele uploads
 >
-> - **Oude uitvoer opruimen.** Bij hergebruik van een bestemming worden alleen PDF's, voorbeelden en SVG's verwijderd die wel in de vorige `job.json` maar niet in het nieuwe resultaat staan. Andere bestanden van de gebruiker blijven behouden.
+> - **Oude uitvoer opruimen.** Als je de resultaten van dezelfde taak opnieuw downloadt, blijven lokale bestanden behouden die de server niet meer vermeldt. Als de bewaartermijn voor alle resultaten is verstreken, stopt de opdracht met afsluitcode `1` en blijven de bestanden ongewijzigd. Bij een andere taak verwijdert de CLI alleen gegenereerde bestanden die in het vorige bestand `job.json` staan en in het nieuwe resultaat ontbreken.
 > - **Bestemming controleren.** Paden met symbolische koppelingen worden geweigerd. Op POSIX worden ook eigendom en schrijfrechten voor de groep en anderen gecontroleerd. Windows slaat de controle op POSIX-modusbits over.
 > - **Uitvoermap uitsluiten.** Wijst `--output` naar een submap van het project, dan wordt uitsluitend die map uitgesloten van de volgende ZIP. Mappen met vergelijkbare namen blijven inbegrepen. De projecthoofdmap kan geen bestemming zijn.
 > - **Dubbele uploads.** Heeft de server een geldige ZIP van dezelfde eigenaar met dezelfde SHA-256, dan geeft hij `uploadRequired: false` terug en slaat de overdracht over. Alleen deze eigenaar kan het invoer-ID voor latere taken gebruiken.

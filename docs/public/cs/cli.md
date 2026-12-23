@@ -4,7 +4,7 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-11-22"
+updated: "2026-12-23"
 since: "v1.0.0"
 ---
 
@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Čištění cíle, vyloučení a duplicitní nahrávání
 >
-> - **Čištění předchozích výstupů.** Při opětovném použití cíle se odstraní pouze PDF, náhledy a SVG uvedené v předchozím `job.json`, které v novém výsledku chybějí. Ostatní soubory uživatele zůstanou zachovány.
+> - **Čištění předchozích výstupů.** Při opětovném stažení výsledků téže úlohy se zachovají i místní soubory, které už server neuvádí. Pokud doba uchování všech výsledků vypršela, příkaz skončí s kódem `1` a soubory ponechá beze změny. U jiné úlohy se odstraní jen vygenerované soubory uvedené v předchozím souboru `job.json`, které v novém výsledku chybějí.
 > - **Ověření cíle.** Cesty se symbolickými odkazy se odmítají. Na systémech POSIX se kontroluje také vlastnictví a oprávnění k zápisu pro skupinu a ostatní. Ve Windows se kontrola bitů režimu POSIX vynechává.
 > - **Vyloučení výstupního adresáře.** Pokud `--output` odkazuje na podsložku projektu, bude právě tato složka z dalšího ZIP vyloučena. Podobně pojmenované složky se zahrnou. Kořen projektu nesmí sloužit jako cíl.
 > - **Duplicitní nahrávání.** Pokud server již má platný ZIP stejného vlastníka se stejným SHA-256, vrátí `uploadRequired: false` a přenos přeskočí. ID vstupu může v dalších úlohách použít jen vlastník.

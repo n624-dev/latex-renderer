@@ -4,7 +4,7 @@ category: Komentorivityökalu
 title: Asiakirjojen muuntaminen ja tulosten lataaminen komentoriviltä
 description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esikatselukuvat.
 navOrder: 30
-updated: "2026-11-22"
+updated: "2026-12-23"
 since: "v1.0.0"
 ---
 
@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Kohteen siivous, pois jätettävät tiedostot ja päällekkäiset lähetykset
 >
-> - **Aiemmat tulokset.** Jos käytät samaa tallennuskohdetta uudelleen, työkalu poistaa vain aiemmassa `job.json`-tiedostossa luetellut PDF:t, esikatselut ja SVG:t, jotka puuttuvat uudesta tuloksesta. Työhön kuulumattomat käyttäjän tiedostot säilyvät.
+> - **Aiemmat tulokset.** Kun lataat saman työn tulokset uudelleen, paikalliset tiedostot säilyvät, vaikka palvelin ei enää luettelisi niitä. Jos kaikkien tulosten säilytysaika on päättynyt, komento palauttaa lopetuskoodin `1` ja jättää tiedostot ennalleen. Toisen työn yhteydessä poistetaan vain ne aiemmassa `job.json`-tiedostossa luetellut luodut tiedostot, jotka puuttuvat uudesta tuloksesta.
 > - **Kohteen tarkistus.** Symbolisia linkkejä sisältäviä polkuja ei sallita. POSIX-järjestelmissä tarkistetaan myös omistaja sekä ryhmän ja muiden käyttäjien kirjoitusoikeudet. Windowsissa POSIX-oikeusbittejä ei tarkisteta.
 > - **Tuloskansion jättäminen pois.** Jos `--output` osoittaa projektin alikansioon, juuri tämä kansio jätetään pois seuraavasta ZIP-tiedostosta. Samankaltaisesti nimetyt kansiot otetaan mukaan. Projektin juurta ei voi käyttää tuloskansiona.
 > - **Päällekkäiset lähetykset.** Jos palvelimella on saman omistajan kelvollinen ZIP samalla SHA-256-tiivisteellä, se palauttaa arvon `uploadRequired: false` ja ohittaa siirron. Vain sama omistaja voi käyttää syötteen tunnusta myöhemmissä töissä.

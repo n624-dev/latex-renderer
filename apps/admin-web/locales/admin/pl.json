@@ -598,6 +598,7 @@
   "texUpdateMonthly": "Co miesiąc",
   "texUpdateManual": "Ręcznie",
   "texSecurityAwaitingEvidence": "Oczekiwanie na wiarygodne potwierdzenie dostępności odpowiednich poprawek zabezpieczeń.",
+  "texSecurityCatalogUnpublished": "Nie opublikowano jeszcze podpisanego katalogu komunikatów o zabezpieczeniach.",
   "texSecurityNoApplicableAdvisory": "Podpisany katalog nie zawiera komunikatu dla aktywnego obrazu bazowego.",
   "texSecurityBaseUnidentified": "Nie udało się dopasować aktywnego obrazu bazowego do rejestru projektu.",
   "texSecurityUpdateApplied": "Podpisana poprawka bezpieczeństwa jest aktywna.",

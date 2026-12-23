@@ -598,6 +598,7 @@
   "texUpdateMonthly": "Mensile",
   "texUpdateManual": "Manuale",
   "texSecurityAwaitingEvidence": "In attesa di prove affidabili di correzioni di sicurezza applicabili.",
+  "texSecurityCatalogUnpublished": "Non è ancora stato pubblicato alcun catalogo firmato degli avvisi di sicurezza.",
   "texSecurityNoApplicableAdvisory": "Il catalogo firmato non contiene avvisi per l’immagine di base attiva.",
   "texSecurityBaseUnidentified": "Non è stato possibile associare l’immagine di base attiva al registro del progetto.",
   "texSecurityUpdateApplied": "È attiva una correzione di sicurezza firmata.",

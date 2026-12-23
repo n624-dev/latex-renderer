@@ -4,7 +4,7 @@ category: CLI
 title: Konwersja dokumentów i pobieranie wyników w CLI
 description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
-updated: "2026-11-22"
+updated: "2026-12-23"
 since: "v1.0.0"
 ---
 
@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Czyszczenie katalogu docelowego, wykluczenia i powtarzające się przesyłanie
 >
-> - **Usuwanie wcześniejszych wyników.** Przy ponownym użyciu katalogu docelowego usuwane są tylko PDF, podglądy i SVG wymienione w poprzednim `job.json`, których nie ma w nowym wyniku. Pozostałe pliki użytkownika są zachowywane.
+> - **Usuwanie wcześniejszych wyników.** Przy ponownym pobieraniu wyników tego samego zadania lokalne pliki pozostają na miejscu, nawet jeśli serwer już ich nie wyświetla. Jeśli upłynął okres przechowywania wszystkich wyników, polecenie kończy się kodem `1` i nie zmienia plików. W przypadku innego zadania usuwane są tylko wygenerowane pliki wymienione w poprzednim pliku `job.json`, których brakuje w nowym wyniku.
 > - **Weryfikacja miejsca docelowego.** Ścieżki zawierające dowiązania symboliczne są odrzucane. W systemach POSIX sprawdzany jest również właściciel i uprawnienia do zapisu dla grupy i innych użytkowników. W Windows pomijane jest sprawdzenie bitów uprawnień POSIX.
 > - **Wykluczanie katalogu wyników.** Jeśli `--output` wskazuje podkatalog projektu, dokładnie ten katalog zostanie pominięty w kolejnym ZIP. Katalogi o podobnych nazwach będą uwzględnione. Katalog główny projektu nie może być miejscem docelowym.
 > - **Ponowne przesłanie tych samych danych.** Jeśli serwer ma prawidłowy ZIP tego samego właściciela i o tej samej sumie SHA-256, zwraca `uploadRequired: false` i pomija przesyłanie. Tylko właściciel może użyć identyfikatora wejścia w kolejnych zadaniach.

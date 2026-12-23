@@ -1895,7 +1895,7 @@ components:
     TexSecurityCheckStatus:
       description: The affected result records a signed advisory that applies to the running Base when the catalog offers no fixed digest for an applicable advisory or automatic fixes are disabled.
       type: string
-      enum: [affected, no-applicable-advisory, base-unidentified, security-update-applied, advisory-check-failed, security-update-failed]
+      enum: [affected, catalog-unpublished, no-applicable-advisory, base-unidentified, security-update-applied, advisory-check-failed, security-update-failed]
     TexSecurityDowngradePause:
       description: Recorded when downgrading to a release without signed-advisory support. Automatic TeX image refresh remains paused until the re-upgraded Image Manager runs its security recheck.
       type: object

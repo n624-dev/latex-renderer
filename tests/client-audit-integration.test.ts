@@ -82,14 +82,14 @@ describe("client audit integration", () => {
     await assert.rejects(downloadJobArtifacts(client(() => value), value.id, root), { code: "INVALID_ARTIFACT_PATH" });
   }));
 
-  it("cleans recorded old outputs after a terminal job with no artifacts", async () => fixture(async root => {
+  it("cleans recorded old outputs for a different terminal job with no artifacts", async () => fixture(async root => {
     let current = job();
     current.artifacts = [artifact("result.pdf", "pdf"), artifact("svg/manifest.json", "svg_manifest"), artifact("svg/objects/math-000001.svg", "svg")];
     current.previews = [artifact("previews/page-01.png", "preview")];
     const transport = client(() => current);
     await downloadJobArtifacts(transport, current.id, root);
     await writeFile(join(root, "notes.txt"), "keep");
-    current = job("canceled");
+    current = { ...job("canceled"), id: "job_other" };
     await downloadJobArtifacts(transport, current.id, root);
     for (const name of ["result.pdf", "previews/page-1.png", "svg/manifest.json", "svg/objects/math-000001.svg"]) {
       await assert.rejects(readFile(join(root, name)), { code: "ENOENT" });

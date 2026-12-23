@@ -4,7 +4,7 @@ category: CLI
 title: Converter documentos e baixar resultados com a CLI
 description: Compile TeX no terminal e baixe o PDF, o registro e as prévias.
 navOrder: 30
-updated: "2026-11-22"
+updated: "2026-12-23"
 since: "v1.0.0"
 ---
 
@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Limpeza do destino, exclusões e envios duplicados
 >
-> - **Limpeza de saídas anteriores.** Ao reutilizar um destino, são removidos somente PDFs, prévias e SVGs que constavam no `job.json` anterior e estão ausentes do novo resultado. Os arquivos do usuário alheios ao trabalho são preservados.
+> - **Limpeza de saídas anteriores.** Ao baixar de novo os resultados do mesmo trabalho, a CLI mantém os arquivos locais que o servidor já não lista. Se todos os resultados tiverem expirado, o comando retorna o código `1` sem alterar os arquivos. Para outro trabalho, a CLI remove apenas os arquivos gerados que constam no `job.json` anterior e estão ausentes do novo resultado.
 > - **Verificação do destino.** Caminhos com links simbólicos são rejeitados. Em sistemas POSIX, também são verificados o proprietário e as permissões de gravação do grupo e de outros usuários. No Windows, a verificação dos bits de modo POSIX é ignorada.
 > - **Exclusão do diretório de saída.** Se `--output` apontar para um subdiretório do projeto, somente esse diretório será excluído do ZIP seguinte. Diretórios com nomes parecidos continuam incluídos. A raiz do projeto não pode ser o destino.
 > - **Envios duplicados.** Se o servidor mantiver um ZIP válido com o mesmo proprietário e SHA-256, retornará `uploadRequired: false` e dispensará a transferência. Somente esse proprietário poderá usar o ID da entrada em outros trabalhos.
