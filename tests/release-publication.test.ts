@@ -17,7 +17,7 @@ import {
 } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -31,6 +31,8 @@ import {
   recordTrustedBuild,
 } from "../deploy/scripts/release-assembly.mjs";
 
+import { publishRollbackFixture } from "../deploy/ci/application-rollback.mjs";
+import { updaterEnvelope } from "../deploy/scripts/updater-slots.mjs";
 import { githubCliEnvironment } from "../deploy/scripts/github-cli.mjs";
 import { defined } from "./helpers/assert-defined.js";
 
@@ -210,6 +212,53 @@ async function verifiedFixture() {
 describe.skipIf(process.platform !== "linux")(
   "atomic release publication",
   () => {
+    it("publishes compatible rollback copies while preserving the original release", async () => {
+      const f = await verifiedFixture();
+      const installer = "deploy/scripts/install-updater.mjs";
+      const unit = "deploy/systemd/latex-renderer-update-manager.service";
+      const policy = "deploy/release-policy.json";
+      const manifest = ".latex-renderer-release.json";
+      const read = async (root: string, name: string): Promise<Record<string, unknown>> =>
+        JSON.parse(await readFile(join(root, name), "utf8")) as Record<string, unknown>;
+      const baselineRoot = join(dirname(f.source), "baseline");
+      for (const path of [installer, unit]) {
+        for (const root of [baselineRoot, f.source]) {
+          await mkdir(dirname(join(root, path)), { recursive: true });
+          await writeFile(join(root, path), basename(root));
+        }
+      }
+      const original = { ...await read(f.source, manifest), rollbackCompatible: false };
+      await writeFile(join(f.source, manifest), JSON.stringify(original));
+      await writeFile(join(f.source, policy), JSON.stringify({ rollbackCompatible: false }));
+      await writeFile(join(f.source, "deploy/updater-files.json"), JSON.stringify([
+        installer, "deploy/scripts/deploy-production-release.sh",
+      ]));
+      await recordTrustedBuild(f.source, {
+        archiveSha256: "a".repeat(64), buildOutputTreeSha256: "b".repeat(64), signerSha256: null,
+      });
+      await publishRelease(f);
+      const publishedRoot = join(f.releasesRoot, f.releaseId);
+      const options = { publishedRoot, journalRoot: f.journalRoot, candidate: resolve("."), root: dirname(f.source) };
+      const from = await publishRollbackFixture(options);
+      const target = await publishRollbackFixture({ ...options, baselineRoot });
+      expect(from).not.toBe(target);
+      for (const root of [from, target]) {
+        const id = basename(root);
+        const metadata = await read(root, manifest);
+        expect(metadata.rollbackCompatible).toBe(true);
+        expect((await read(root, policy)).rollbackCompatible).toBe(true);
+        for (const path of [installer, unit])
+          expect(await readFile(join(root, path), "utf8")).toBe(root === from ? "source" : "baseline");
+        expect(await read(root, ".latex-renderer-updater.json")).toEqual(
+          await updaterEnvelope(root, { version: fixtureVersion, commit: String(metadata.commit) }),
+        );
+        await assertRollbackPublication(root, id, process.getuid?.());
+        await assertTrustedBuild(root, id);
+        await verifyPublishedRelease(root, id);
+      }
+      expect(await read(publishedRoot, manifest)).toEqual(original);
+      await verifyPublishedRelease(publishedRoot, f.releaseId);
+    });
     it("offers rollback only for publications with the matching build receipt", async () => {
       const f = await verifiedFixture();
       await publishRelease(f);

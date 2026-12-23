@@ -1,4 +1,4 @@
-import { managedCandidate } from "./fixtures/managed-version.js";
+import { managedCandidate, managedStable } from "./fixtures/managed-version.js";
 import { createHash } from "node:crypto";
 import { createServer, request } from "node:https";
 import { once } from "node:events";
@@ -293,6 +293,8 @@ it("keeps the v1.7.2 predecessor and its transition hop when another predecessor
     expect(() =>
       updateBaselineTag("configured-predecessor", "x64", tag),
     ).toThrow();
+  expect(() => updateBaselineTag("configured-predecessor", "x64", `v${managedStable}`))
+    .toThrow("managed archive is not supported yet");
   expect(() =>
     updateTransitionTag(
       "configured-predecessor",

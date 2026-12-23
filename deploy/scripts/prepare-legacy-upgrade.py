@@ -72,6 +72,10 @@ class Busy(Exception):
     pass
 
 
+class ActivationPending(Busy):
+    """A released controller still needs to confirm its startup activation."""
+
+
 class RestoreMismatch(Busy):
     """Readiness passed, but systemd did not retain the requested configuration."""
 
@@ -202,6 +206,18 @@ if sys.argv[1] in ('notify', 'confirm'):
             os.close(fd)
 print(json.dumps(s['policy']))
 """
+
+
+def check_response(response, notify):
+    unavailable = f"Controller state is unavailable (HTTP {response.status})."
+    if notify and response.status == 409:
+        data = response.read(LIMIT + 1)
+        try:
+            if len(data) <= LIMIT and json.loads(data)["error"]["code"] == "UPDATE_ACTIVATION_PENDING":
+                raise ActivationPending(unavailable)
+        except (KeyError, TypeError, ValueError):
+            pass
+    require(response.status == 200, unavailable)
 
 
 class Preflight:
@@ -437,7 +453,7 @@ class Preflight:
                         for level, kind, value in controls), "Controller response identity changed.")
             response = http.client.HTTPResponse(client)
             response.begin()
-            require(response.status == 200, "Controller state is unavailable.")
+            check_response(response, notify)
             data = response.read(LIMIT + 1)
             require(len(data) <= LIMIT, "Controller state exceeds the service limit.")
             state = json.loads(data)
@@ -462,19 +478,57 @@ class Preflight:
     def close_admission(self):
         # Released controllers serialize /v1/policy with startOperation. Commit
         # through the running owner before exposing the first incomplete phase.
-        slot = self.record["slot"]["current"]
         refresh = PREFIX + "update-refresh.timer"
         current = self.units((*TRANSPORT, refresh))
+        if self.record.pop("restartController", False):
+            return self.restart_for_policy()
         if any(unit["active"] for unit in current.values()):
             if not current[MANAGER]["active"]:
                 self.start(MANAGER)
-            self.wait_controller(notify=True)
+            try:
+                self.wait_controller(notify=True)
+            except ActivationPending:
+                # The first POST after activation needs the lock we hold.
+                # Retain the original snapshot across a partial transport stop.
+                # Every published preflight understands restartController, so it needs no version check.
+                atomic(POLICY / "intent.json", encode(dict(self.record, restartController=True)), 0o600)
+                return self.restart_for_policy()
         else:
             self.state("notify")
+        self.confirm_admission()
+
+    def confirm_admission(self):
         self.state("confirm")
         current = self.units([MANAGER])[MANAGER]
         if current["active"]:
+            slot = self.record["slot"]["current"]
             require(self.query(slot, current["pid"])["mode"] == "notify", "Check controller admission.")
+
+    def restart_for_policy(self):
+        self.selection()
+        self.state()
+        self.idle()
+        self.fence(WORK + TRANSPORT, True)
+        current = self.units()
+        require(not any(current[name]["active"] for name in WORK), "Wait for host maintenance to finish.")
+        if current[MANAGER]["active"]:
+            self.query(self.record["slot"]["current"], current[MANAGER]["pid"])
+        self.stop(TRANSPORT)
+        try:
+            self.selection()
+            self.fence(TRANSPORT, False)
+            if self.record["units"][LISTENER]["active"]:
+                self.start(LISTENER)
+            self.start(MANAGER)
+            pid = self.wait_controller(ready=False)
+            self.query(self.record["slot"]["current"], pid, notify=True)
+            self.confirm_admission()
+        except Exception:
+            try:
+                self.fence(TRANSPORT, True)
+            finally:
+                self.stop(TRANSPORT)
+            raise
 
     def affected(self, units):
         # Follow the effective reverse dependencies, including compact-mode
@@ -757,14 +811,14 @@ class Preflight:
         self.selection()
         self.ctl("start", *names, timeout=timeout)
 
-    def wait_controller(self, *, notify=False):
+    def wait_controller(self, *, notify=False, ready=True):
         deadline = time.monotonic() + 30
         while True:
             try:
                 pid = self.units([MANAGER])[MANAGER]["pid"]
                 require(pid > 0, "Wait for the controller process.")
-                self.query(self.record["slot"]["current"], pid, not notify, notify=notify)
-                return
+                self.query(self.record["slot"]["current"], pid, ready and not notify, notify=notify)
+                return pid
             except (ConnectionError, FileNotFoundError):
                 if time.monotonic() >= deadline:
                     raise Busy("Controller readiness timed out.") from None
@@ -840,7 +894,9 @@ class Preflight:
                     atomic(POLICY / "last-verified.json", encode(self.record), 0o600)
                 intent = POLICY / "intent.json"
                 if intent.exists():
-                    self.record = json.loads(self.read(intent))
+                    raw = self.read(intent)
+                    reconcile(intent, digest(raw), 0o600)
+                    self.record = json.loads(raw)
                     self.check_package(self.record)
                     require(self.record["slot"] == self.pending["slot"] and
                             self.record["release"] == self.pending["release"], "Check preflight intent.")

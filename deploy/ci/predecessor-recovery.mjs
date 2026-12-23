@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  cp,
   lstat,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
+  readlink,
   realpath,
   rename,
   rm,
@@ -18,7 +20,8 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual, parseEnv } from "node:util";
 import { acquireMutationLock } from "../scripts/mutation-lock.mjs";
 import { verifyHostMutationLayout } from "../scripts/host-mutation-boot.mjs";
-import { stageHostMutationBoot } from "../scripts/host-mutation-policy.mjs";
+import { stageLegacyUnitPolicy } from "../scripts/host-mutation-policy.mjs";
+import { startStandaloneNginx } from "./standalone-https.mjs";
 import { assertRetainedManagedIngress } from "./retained-ingress-fixture.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
 import {
@@ -407,7 +410,7 @@ export async function capturePredecessorHost({
   // Accepted connections and transient cutover jobs cannot be replayed.
   const activeUnits = activeRendererUnits(run).filter(
     (unit) =>
-      !/^latex-renderer-(?:status|backup-control)@/.test(unit) &&
+      !/^latex-renderer-(?:status|backup-control|output-quota)@/.test(unit) &&
       run(
         "/usr/bin/systemctl",
         ["show", "--property=Transient", "--value", unit],
@@ -452,6 +455,23 @@ export async function capturePredecessorHost({
   };
 }
 
+// A data restore reinstalls the predecessor units but retains the independent
+// host policy. Verify every retained file before merging it into the expected
+// systemd tree. The normal checksum and mode comparison still covers all files.
+export async function retainUnitPolicy(snapshot, tools, system = "/etc/systemd/system", uid = 0) {
+  assert.match(tools, /^\/opt\/latex-renderer\/legacy-tools\/[a-f0-9]{64}$/);
+  await stageLegacyUnitPolicy(async (name, template) => {
+    const installed = join(system, name);
+    const info = await lstat(installed);
+    assert(info.isFile() && info.uid === uid && info.nlink === 1 && (info.mode & 0o7777) === 0o644, name);
+    const expected = template.replaceAll("@TOOLS@", tools);
+    assert.equal(await readFile(installed, "utf8"), expected, name);
+    const target = join(snapshot, "system", name);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, expected, { mode: 0o644 });
+  });
+}
+
 export async function restorePredecessorHost({
   run,
   baselineRoot,
@@ -459,30 +479,10 @@ export async function restorePredecessorHost({
   managerRoot = host.managerRoot,
   proxyPath = ciProxyPath,
   systemdPath = systemdRoot,
-  runtimeSystemdPath,
 }) {
   run("/bin/sh", [join(baselineRoot, "deploy/scripts/install-n624-latex.sh")]);
   syncImageManagerState(run, host.snapshot, managerRoot);
   syncSystemdConfig(run, host.systemd, systemdPath);
-  if (runtimeSystemdPath !== undefined) {
-    // Keep the migrated bootstrap and lock usable while restoring and
-    // comparing the predecessor's persistent systemd configuration.
-    await mkdir(runtimeSystemdPath, { recursive: true });
-    await stageHostMutationBoot(async (name, contents) => {
-      // /etc can already supply the earlier unit and its 30- overrides.
-      // Use a later drop-in for each service, including the provider itself.
-      const provider = name.endsWith(".service");
-      if (provider)
-        await writeFile(join(runtimeSystemdPath, name), contents, { mode: 0o644 });
-      const service = provider ? name : name.split(".d/")[0];
-      const path = join(runtimeSystemdPath, service + ".d", "90-ci-host-mutation.conf");
-      await mkdir(dirname(path), { recursive: true });
-      const override = provider
-        ? contents.replace("ExecStart=", "ExecStart=\nExecStart=")
-        : contents;
-      await writeFile(path, override, { mode: 0o644 });
-    });
-  }
   await writeFile(proxyPath, host.proxy);
 }
 
@@ -692,7 +692,11 @@ export async function verifyRestoredOwnerLogin(
 export async function startPredecessorRecovery(
   run,
   version,
-  { runtime = "/opt/latex-renderer/host-runtime", node = "/usr/local/bin/node" } = {},
+  {
+    runtime = "/opt/latex-renderer/host-runtime",
+    node = "/usr/local/bin/node",
+    corepack = "/usr/local/bin/corepack",
+  } = {},
 ) {
   const start = (...units) => run("/usr/bin/systemctl", ["start", ...units]);
   const authentication = "latex-renderer-authentication-recovery.service";
@@ -706,6 +710,8 @@ export async function startPredecessorRecovery(
   for (const [unit, action] of [
     ["latex-renderer-host-mutation.service", "host-boot provision"],
     [authentication, "host-boot auth"],
+    [updater, "updater-recover"],
+    ["latex-renderer-update-manager.service", "updater-controller"],
     [recovery, "runtime-refresh --recover"],
     [refresh, "runtime-refresh"],
   ]) {
@@ -714,24 +720,47 @@ export async function startPredecessorRecovery(
       ["show", "--property=ExecStart", "--value", unit],
       systemctlOutput,
     );
-    assert(
-      command.includes(`/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py ${action}`),
+    assert.deepEqual(
+      Array.from(command.matchAll(/path=(\S+) ; argv\[\]=(.*?) ; ignore_errors=(\w+)/g),
+        ([, path, args, ignore]) => [path, args, ignore]),
+      [["/usr/bin/python3", `/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py ${action}`, "no"]],
       `Expected the installed recovery command for ${unit}`,
     );
   }
-  // Exercise the original direct Node layout for both runtime services.
-  const saved = node + ".ci-saved";
-  await mkdir(runtime);
+  // Both direct launchers must belong to the managed runtime.
+  const active = join(runtime, "active");
+  const result = join(runtime, "last-result.json");
+  await mkdir(runtime, { mode: 0o755 });
   try {
-    await mkdir(join(runtime, "bin"));
+    await mkdir(join(runtime, "bin"), { mode: 0o755 });
     run("/usr/bin/install", ["-m", "0755", node, join(runtime, "bin/node")]);
-    await rename(node, saved);
+    const entry = await realpath(corepack);
+    assert(entry.endsWith("/dist/corepack.js"));
+    await cp(dirname(dirname(entry)), join(runtime, "corepack"), { recursive: true });
+    await rename(node, node + ".ci-saved");
     try {
       await symlink(join(runtime, "bin/node"), node);
-      start(recovery, updater, authentication);
-      start(refresh);
+      await rename(corepack, corepack + ".ci-saved");
+      try {
+        await symlink(join(runtime, "corepack/dist/corepack.js"), corepack);
+        // Exercise the original layout before either selector exists.
+        start(recovery, updater, authentication);
+        start(refresh);
+        // Then interrupt migration after confirming the direct layout.
+        // Each service must independently restore the missing selector.
+        await symlink(".", join(runtime, "confirmed"));
+        for (const unit of [recovery, refresh]) {
+          run("/usr/bin/systemctl", ["restart", unit]);
+          assert.equal(await readlink(active), ".");
+          assert.equal(JSON.parse(await readFile(result, "utf8")).status, "rolled-back");
+          await rm(active);
+          await rm(result);
+        }
+      } finally {
+        await rename(corepack + ".ci-saved", corepack);
+      }
     } finally {
-      await rename(saved, node);
+      await rename(node + ".ci-saved", node);
     }
   } finally {
     await rm(runtime, { recursive: true, force: true });
@@ -822,20 +851,9 @@ export async function restorePredecessor({
       settingsPath,
     ]);
     if (!retainedUpdater) {
-      run("/usr/bin/install", [
-        "-o",
-        "root",
-        "-g",
-        "root",
-        "-m",
-        "0755",
-        "/usr/local/bin/latex-renderer-ci-node24",
-        "/usr/local/bin/.latex-renderer-ci-node.next",
-      ]);
-      await rename(
-        "/usr/local/bin/.latex-renderer-ci-node.next",
-        "/usr/local/bin/node",
-      );
+      const record = JSON.parse(await readFile(join(slots.root, "host-mutation-v1/preflight.json"), "utf8"));
+      assert.equal(record.phase, "complete");
+      await retainUnitPolicy(host.systemd, record.tools);
     }
     const link = join(root, "restored-current");
     await symlink(baselineRoot, link);
@@ -844,7 +862,6 @@ export async function restorePredecessor({
       run,
       baselineRoot,
       host,
-      runtimeSystemdPath: retainedUpdater ? undefined : "/run/systemd/system",
     });
     if (managedIngress !== null) await assertRetainedManagedIngress(managedIngress);
     systemctl("daemon-reload");
@@ -864,9 +881,8 @@ export async function restorePredecessor({
       "latex-renderer-authentication-recovery.service");
   } else {
     await startPredecessorRecovery(run, baseline.version);
-    run("/usr/local/bin/node", [
-      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
-      "activate",
+    run("/usr/bin/python3", [
+      "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-activate",
     ]);
   }
   const restored = await slots.state();
@@ -905,8 +921,7 @@ export async function restorePredecessor({
     systemctl("start", "latex-renderer-ingress.service");
     await assertRetainedManagedIngress(managedIngress);
   } else {
-    run("/usr/sbin/nginx", ["-t"]);
-    systemctl("start", "nginx");
+    startStandaloneNginx(run);
   }
   run("/usr/bin/env", standaloneSmokeArgs);
   await verifyRestoredOwnerLogin({ passwordFile, fixture });

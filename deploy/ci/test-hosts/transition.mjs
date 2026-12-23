@@ -53,6 +53,17 @@ const show = (unit, key) => output("/usr/bin/systemctl", "show", "-p", key, "--v
 const active = (unit) => show(unit, "ActiveState") === "active";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+export async function retryBusy(action, { attempts = 24, wait = () => delay(5_000) } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return action();
+    } catch (error) {
+      if (error?.status !== 75 || attempt >= attempts) throw error;
+      await wait();
+    }
+  }
+}
+
 // The product reads public GitHub data without credentials. Hosted runners
 // share that hourly allowance. A cell can wait 30 minutes before it starts and
 // 12 minutes later, which leaves its usual duration within the time limit.
@@ -121,7 +132,9 @@ export function rendererUnits(command = output) {
     "--no-legend", "--no-pager", "latex-renderer-*").split("\n").filter(Boolean);
   const files = list("list-unit-files").sort();
   const names = [...new Set([...files, ...list("list-units")]
-    .map((line) => line.trim().split(/\s+/)[0]).filter((name) => !name.includes("@.")))].sort();
+    .map((line) => line.trim().split(/\s+/)[0])
+    // Each quota query is a short-lived instance for one Worker connection.
+    .filter((name) => !name.includes("@.") && !name.startsWith("latex-renderer-output-quota@")))].sort();
   assert(names.includes(manager) && names.includes(image) && names.includes(timer));
   const states = command("/usr/bin/systemctl", "show", "--all",
     "--property=Id,LoadState,UnitFileState,ActiveState,SubState,InvocationID", ...names);
@@ -399,8 +412,10 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
     root, recovery: store, release: baseline, databaseBefore, data, run,
   });
   await stage("recovery-journal");
-  const status = () => JSON.parse(output(cli, "server", "recovery", "status"));
-  const checked = status();
+  // Scheduled maintenance can hold the host lock for a moment.
+  const guarded = (...args) => retryBusy(() => output(cli, "server", "recovery", ...args));
+  const status = async () => JSON.parse(await guarded("status"));
+  const checked = await status();
   assert(!checked.pending && checked.points.some(({ id }) => id === retained.id));
   // Rehearse the documented review of an interrupted recovery journal on
   // the verified point. Never acknowledge a real pending operation.
@@ -408,9 +423,9 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
     format: 1, owner: { pid: 1, boot: "previous-boot", start: "1" },
     pointId: retained.id, units: [],
   }), { flag: "wx", mode: 0o600 });
-  assert(status().pending);
-  output(cli, "server", "recovery", "acknowledge", retained.id);
-  assert.equal(status().pending, false);
+  assert((await status()).pending);
+  await guarded("acknowledge", retained.id);
+  assert.equal((await status()).pending, false);
   await stage("rollback");
   const route = await rollbackApplication(target, () => restorePredecessor({
     run, root, recovered, baseline, baselineRoot, retainedUpdater: target,

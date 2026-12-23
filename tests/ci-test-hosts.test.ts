@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 function runContainerRestart(startResult: "timeout" | "success", exitCode = 130) {
   return spawnSync(
@@ -136,6 +136,19 @@ it("accepts a verified advisory checkpoint or a newly recorded absence", async (
   ]) expect(() => verifyAdvisoryRefresh(state, 1000, 2000)).toThrow();
 });
 
+it("repeats only a busy host command for a bounded time", async () => {
+  const { retryBusy } = await import("../deploy/ci/test-hosts/transition.mjs");
+  const wait = vi.fn(() => Promise.resolve());
+  const fail = (status: number) => Object.assign(new Error("exit"), { status });
+  const action = vi.fn().mockImplementationOnce(() => { throw fail(75); }).mockReturnValue("ready");
+  expect(await retryBusy(action, { wait })).toBe("ready");
+  expect(wait).toHaveBeenCalledTimes(1);
+  await expect(retryBusy(() => { throw fail(75); }, { attempts: 3, wait })).rejects.toMatchObject({ status: 75 });
+  expect(wait).toHaveBeenCalledTimes(3);
+  await expect(retryBusy(() => { throw fail(1); }, { wait })).rejects.toMatchObject({ status: 1 });
+  expect(wait).toHaveBeenCalledTimes(3);
+});
+
 it("waits a bounded time for the shared public request allowance", async () => {
   const { awaitPublicQuota } = await import("../deploy/ci/test-hosts/transition.mjs");
   let time = 0;
@@ -155,10 +168,12 @@ it("compares installed definitions and live renderer instances across package in
     if (verb === "list-unit-files")
       return ["update-manager.service", "image-manager.service", "backup.timer", "update-refresh.timer",
         "status@.service"].map((unit) => "latex-renderer-" + unit + " enabled").join("\n");
-    if (verb === "list-units") return "latex-renderer-status@1.service loaded active running";
+    if (verb === "list-units") return "latex-renderer-status@1.service loaded active running\n" +
+      "latex-renderer-output-quota@5-10-994.service loaded inactive dead";
     expect(args).toEqual(expect.arrayContaining(["latex-renderer-status@1.service",
       "latex-renderer-backup.timer", "latex-renderer-image-manager.service"]));
     expect(args).not.toContain("latex-renderer-status@.service");
+    expect(args.join(" ")).not.toContain("output-quota@");
     expect(args.join(" ")).toContain("InvocationID");
     return "Id=latex-renderer-image-manager.service\nActiveState=active\nInvocationID=" + id;
   });

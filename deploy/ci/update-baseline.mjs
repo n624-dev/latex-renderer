@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { downloadPublishedRelease } from "./published-release.mjs";
 import { activateStandaloneHttps } from "./standalone-https.mjs";
 import { reportBaselineTransportFailure } from "./baseline-transport-diagnostics.mjs";
+import { managedRelease } from "../scripts/release-build-policy.mjs";
 import {
   compareReleaseVersions,
   validReleaseVersion,
@@ -44,7 +45,12 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
     throw new Error(
       "Configured predecessor must be a stable release tag (vX.Y.Z)",
     );
-  return `v${validStableVersion(predecessorTag.slice(1))}`;
+  const version = validStableVersion(predecessorTag.slice(1));
+  // These hosts keep legacy units bound to a private tool generation. The
+  // driver can refresh that generation only on the first managed update.
+  if (managedRelease(version))
+    throw new Error("A configured predecessor with a managed archive is not supported yet");
+  return `v${version}`;
 }
 
 // A first installation of v1.7.2 cannot use its update deployment path: its

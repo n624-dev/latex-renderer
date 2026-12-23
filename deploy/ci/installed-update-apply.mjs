@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
   chmod,
+  chown,
   copyFile,
   cp,
   link,
@@ -29,6 +30,18 @@ const repository = "n624-dev/latex-renderer";
 const controller = "latex-renderer-update-manager.service";
 const staging = "/opt/latex-renderer/update-staging";
 const operations = "/var/lib/latex-renderer/update-manager/operations";
+
+// When run as root, copyFile can preserve the source owner.
+export async function copyAsCaller(source, destination) {
+  await copyFile(source, destination);
+  await chown(destination, process.getuid(), process.getgid());
+}
+
+export async function stageCandidateArchive(root, input, tag) {
+  const artifact = join(root, serverArchive(tag.slice(1)));
+  await copyAsCaller(input, artifact);
+  return artifact;
+}
 
 /**
  * @param {{ artifact: string, attestationBundle: string, tag: string,
@@ -137,7 +150,25 @@ async function prepareInstalledHost(release, run) {
     verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
   }), { flag: "wx" });
   run("/usr/bin/chmod", ["-R", "go-w", library]);
-  run("/usr/bin/python3", ["-I", "-B", "-S", join(scripts, "privileged-runtime.py"), "update-preflight"]);
+  await runUpdatePreflight(run);
+}
+
+// Repeat only the operator command. A paused preflight owns its journal and
+// resumes it on the next invocation. Never repeat bootstrap or Apply here.
+export async function runUpdatePreflight(run, wait = (ms) => setTimeout(ms)) {
+  const deadline = performance.now() + 120_000;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      run("/usr/bin/python3", [
+        "-I", "-B", "-S", join(scripts, "privileged-runtime.py"), "update-preflight",
+      ]);
+      return;
+    } catch (error) {
+      if (error?.status !== 75 || attempt >= 25 || performance.now() + 5000 > deadline)
+        throw error;
+      await wait(5000);
+    }
+  }
 }
 
 // Supply a fixed import before the guard installs its module and process
@@ -205,7 +236,7 @@ async function withReleaseFixture(release, run, historicalHop, legacyVerifier, b
       fixture.responses[api + "/releases/latest"] = fixture.responses[api + "/releases/tags/" + release.tag];
     }
     const preload = join(root, "transport.mjs");
-    await copyFile(
+    await copyAsCaller(
       new URL("./update-fixture-transport.mjs", import.meta.url),
       preload,
     );
@@ -679,8 +710,10 @@ export async function applyWithInstalledController({
       assert(Object.hasOwn(updater.envelope.files, "deploy/scripts/updater-slot-entry.mjs"));
     }
     const call = await installedController();
+    const ready = await waitForInstalledController(call);
+    if (firstManaged) assert.equal(ready.policy.mode, "notify");
     verifyControllerIdentity(
-      await waitForInstalledController(call),
+      ready,
       from,
       before.current,
       { legacy: legacy && !firstManaged, expectedUpdater },
@@ -693,6 +726,7 @@ export async function applyWithInstalledController({
       ...(automatic ? { automatic, lockBusyRetryMs: 60_000 } : {}),
     });
     assert.equal(committed.lastOperationId, operation.id);
+    if (firstManaged) assert.equal(committed.policy.mode, "notify");
     assert.equal(
       committed.available?.digest,
       fixture.digest,

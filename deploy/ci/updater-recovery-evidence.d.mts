@@ -12,3 +12,4 @@ export function assertStartupRecovery(input: {
   };
   before: { current: string; previous: string | null };
 }): void;
+export function schemaRollbackRefused(error: unknown): boolean;

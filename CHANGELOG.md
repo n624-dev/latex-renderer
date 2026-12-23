@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.8.0-rc.2 - 2026-12-23
+
+- Continue the update preflight when the installed Updater still remembers a finished activation. Every retry used to stop with the same message. The message now includes the HTTP status (#582).
+- Bring the update tests of the release workflow up to date with the new Updater. They stopped 1.8.0-rc.1, which was tagged but not published.
+
 ## 1.8.0-rc.1 - 2026-12-23
 
 - Harden privileged setup, update, and recovery. Check host tool ownership and permissions and add a required preflight for upgrades from v1.7.4. Use verified Node.js and Corepack installations, keep tools in use during updates and recovery, and try the next supported GitHub CLI if the first is unavailable (#582).
