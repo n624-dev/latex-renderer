@@ -1208,6 +1208,47 @@ console.log('authenticated installer');
                 self.assertNotIn("UNVERIFIED", result.stdout)
                 self.write(slot / name, body)
 
+    def test_helper_backup_reader_in_verified_slot(self):
+        import pwd
+        import sqlite3
+        node, _, policy = self.updater()
+        local = self.root / "local"
+        local.mkdir()
+        (local / "node").symlink_to(node)
+        (local / "corepack").symlink_to(self.package(node.parent.parent))
+        user = pwd.getpwuid(os.getuid()) if os.getuid() else pwd.getpwnam("nobody")
+        self.root.chmod(0o755)
+        directory = self.root / "database"
+        directory.mkdir()
+        path = directory / "renderer.sqlite3"
+        db = sqlite3.connect(path)
+        db.executescript("PRAGMA journal_mode=WAL; CREATE TABLE projects(id);")
+        db.close()
+        if not os.getuid():
+            for item in (directory, path):
+                os.chown(item, user.pw_uid, user.pw_gid)
+        path.chmod(0o660)
+        entry = policy.read_text().replace("/var/lib/latex-renderer/renderer.sqlite3", str(path))
+        policy.write_text(entry.replace('join(app, "updater"), 0', f'join(app, "updater"), {os.getuid()}')
+                          .replace('process.getuid() === 0', 'true')
+                          .replace('[flag, "latex-renderer"]', f'[flag, "{user.pw_name}"]'))
+        self.slot_fixture(extra={"deploy/scripts/updater-slot-entry.mjs": entry,
+                                 "deploy/scripts/update-manager-helper.mjs": f"""
+import assert from 'node:assert/strict';
+import {{spawn}} from 'node:child_process';
+import {{once}} from 'node:events';
+import {{backupReaderArgs}} from './updater-slot-entry.mjs';
+const read = (args, uid = {user.pw_uid}) => spawn('/usr/bin/python3', args, {{uid, gid: {user.pw_gid}, env: {{}}}});
+assert.throws(() => read(backupReaderArgs, 0), /supported host/);
+assert.throws(() => read([...backupReaderArgs, 'extra']), /supported host/);
+const reader = read(backupReaderArgs);
+const closed = once(reader, 'close');
+assert.equal(String((await once(reader.stdout, 'data'))[0]), '1');
+reader.stdin.end();
+assert.deepEqual(await closed, [0, null]);
+"""})
+        self.run_installed(["updater-helper"])
+
     def test_gc_publication_with_tagged_lock_helpers(self):
         _, _, policy = self.updater()
         policy.write_text(policy.read_text().replace('join(app, "updater"), 0', f'join(app, "updater"), {os.getuid()}')
