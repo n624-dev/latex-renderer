@@ -190,7 +190,7 @@ since: "v1.2.0"
 >
 > ### Скачивание и проверка v1.7.8 {#v1-6-9をダウンロードして検証}
 >
-> Приведите `asset=` в соответствие с `version=`. После версии 1.7.8 используйте `latex-renderer-server-$version-managed.tar.gz`, до 1.7.8 включительно — `latex-renderer-server-$version.tar.gz`.
+> Приведите `asset=` в соответствие с `version=`. Начиная с v1.8 используйте `latex-renderer-server-$version-managed.tar.gz`. Для более ранних версий уберите `-managed` из имени файла.
 >
 > Подготовьте `curl`, `jq`, `tar`, `sha256sum` и GitHub CLI с поддержкой `gh attestation verify`. Node.js и Corepack устанавливаются позже, при подготовке хоста.
 >

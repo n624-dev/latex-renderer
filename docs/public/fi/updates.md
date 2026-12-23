@@ -66,6 +66,12 @@ Voit valita päivityskäytännöksi tarkistuksen ja ilmoituksen (oletus) tai pä
 
 ## Edelliseen versioon palaaminen {#前の版へ戻す}
 
-Tässä versiossa pelkkää sovellusta ei voi palauttaa. Palauta tietokanta ja koko tallennustila päivitystä edeltävästä varmennetusta palautuspisteestä yhdessä vastaavan sovellusversion kanssa. [tietojen palautusohjetta](/fi/docs/backups/#データを復旧する場合)
+Tässä versiossa pelkkää sovellusta ei voi palauttaa. Palauta tietokanta ja koko tallennustila päivitystä edeltävästä varmennetusta palautuspisteestä yhdessä palautuspisteen manifestissa mainitun, alkuperältään varmennetun version kanssa. [tietojen palautusohjetta](/fi/docs/backups/#データを復旧する場合)
+
+Kentän `schema_migrations.version` suurimman arvon on vastattava kyseisen version `deploy/migrations`-hakemiston viimeisen tiedoston numeroa (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Nämä versiot tukevat TeXin allekirjoitettuja tietoturvatiedotteita. Poista mahdolliset vanhat ohitusasetukset. Image Manager päättää mahdollisen tauon uuden tarkistuksen jälkeen.
+
+Vain versioon **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** palattaessa Runtime säilytetään ohitusasetuksilla ja tauko kirjataan valitsimella `--record-recovery-pause`.
 
 Katso [vanhojen versioiden siirto ja palautus](/fi/docs/reference/#旧版からの移行と特殊復旧) sekä [päivitysohjelman määritys ja säilytyskäytäntö](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

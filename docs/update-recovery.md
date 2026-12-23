@@ -155,10 +155,10 @@ The manually triggered point uses the same format as an automatic point. Its
 files are `recovery.tar.age` and the root-owned `summary.json` under
 `/var/lib/latex-renderer-update-recovery/points/<point-id>/`. The `status`
 command checks the encrypted archive's size and SHA-256 against
-`summary.json`. For v1.7.2 rollback, confirm `release.version` is `1.7.2`,
-`release.commit` matches its attested commit, and the summary records
-`applicationSchemaVersion: 32` and
-`storageIncluded: true`. Retain both files together in private, root-owned
+`summary.json`. Confirm that `release.version` and `release.commit` match the
+attested release running before the upgrade, `applicationSchemaVersion` matches
+the [release schema](#recovering-v17x), and `storageIncluded` is `true`.
+Retain both files together in private, root-owned
 storage outside the managed recovery directory before applying the RC. Keep
 the age identity available and back up any required host configuration separately.
 
@@ -200,10 +200,13 @@ migration. There is no unbounded failure retry or automatic data rollback.
 
 For a release with `rollbackCompatible=false` in its signed manifest, the
 Updater skips automatic application rollback after a failed deployment and
-refuses application-only rollback from that active release. To return from the
-RC to v1.7.2, use the matching pre-upgrade schema-32 database and complete
-application storage, the attested v1.7.2 application, and any required host
-configuration from its independent backup.
+refuses application-only rollback from that active release.
+
+### Recovering v1.7.x
+
+Select a verified full recovery point taken **before** the upgrade. If the
+older helper did not create one, use the manual full point saved beforehand.
+Restoring it discards subsequent writes. Test on a disposable host first.
 
 To recover data, first stop writers under the shared mutation lock, verify the
 selected `recovery.tar.age` size and SHA-256 against `archive.bytes` and
@@ -212,26 +215,51 @@ selected `recovery.tar.age` size and SHA-256 against `archive.bytes` and
 storage tree against the file sizes, SHA-256 hashes, and directory list in the
 embedded `manifest.json`. Run `PRAGMA integrity_check` and
 `PRAGMA foreign_key_check` on the private database. Require `ok` from the first
-check and zero rows from the second. Confirm the highest
-`schema_migrations.version` is 32 for v1.7.2. Restore DB and complete storage
-as one coordinated operation with the attested application release recorded in
-the manifest. Reapply that release's service ownership and storage ACL setup.
+check and zero rows from the second. The highest `schema_migrations.version`
+must match the number of the last SQL file in `deploy/migrations` of the
+attested release recorded in the point's `manifest.json`.
+
+| Release | Highest migration |
+| --- | ---: |
+| v1.7.8 | 49 |
+| v1.7.3–v1.7.7 | 48 |
+| v1.7.2 | 32 |
+
+Restore the database, complete storage and attested release from the manifest
+as one coordinated operation. Reapply that release's service ownership and
+storage ACL setup.
 Restore any required external configuration from the host's independent backup.
-This intentionally remains an explicit operator procedure: replacing live data
-can lose writes made after the recovery point. Test it on a disposable host first.
 
 Regular age collection may leave no points after a week without updates; this is
 not a permanent backup archive. A pending failed deployment is the exception and
 requires review rather than forced deletion. All temporary plaintext is below
 the managed root, normally removed immediately, and covered by admission.
 
+### Recovering v1.7.3 through v1.7.8
+
+These releases support signed TeX advisories. Skip the v1.7.2 overrides and
+`--record-recovery-pause`. If either `preserve-runtime.conf` override remains
+from v1.7.2, run the following as root after restoring host configuration and
+before restarting services. Set `advisory_release` to the verified installed
+RC directory and `recovery_release` to the attested target release directory.
+The helper detects the target's `deploy/scripts/security-advisories.mjs` and
+removes both the Image Manager and image refresh overrides.
+
+```sh
+/usr/local/bin/node "$advisory_release/deploy/scripts/install-manager-tmpfiles.mjs" \
+  --configure-runtime-restore "$recovery_release"
+systemctl daemon-reload
+```
+
+Leave any existing `securityDowngradePause` in Image Manager state. After
+restart, ensure `latex-renderer-image-refresh.timer` is active. Once idle,
+Image Manager rechecks the Runtime, records the result and clears the pause.
+Check the result in **TeX environment** or the operation log even if the
+pause has cleared.
+
 ### Recovering v1.7.2
 
-The active release declares `rollbackCompatible: false`. Use the coordinated
-recovery above with the verified pre-upgrade SQLite database and complete
-storage from the same point and the attested v1.7.2 release recorded in its
-manifest. If the update ran with an older helper, use the verified manual full
-recovery point taken before the upgrade.
+Only this target requires the following overrides and pause.
 
 Before switching to v1.7.2 or restarting services, keep application writers and
 TeX mutations quiesced under the shared mutation lock. Preserve the configured
@@ -277,7 +305,7 @@ The verifier selects the newest completed backup. Identify the intended archive
 and wait for any current verification to finish. Before the request, save the
 current `latestVerification` from `n624-latex admin backup status`, then record
 the validation host's UTC time with millisecond precision
-(`date -u +%Y-%m-%dT%H:%M:%S.%3NZ`) immediately before running
+(`node -p 'new Date().toISOString()'`) immediately before running
 `n624-latex admin backup verify`. The command queues the service asynchronously.
 Poll `n624-latex admin backup status` until `latestVerification` differs from
 the saved receipt, `latestVerification.archive` names the intended archive, and

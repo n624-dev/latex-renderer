@@ -66,6 +66,12 @@ W zasadach aktualizacji możesz wybrać sprawdzanie z powiadomieniem (domyślnie
 
 ## Powrót do poprzedniej wersji {#前の版へ戻す}
 
-W tej wersji nie można cofnąć aktualizacji samej aplikacji. Przywróć bazę danych i całą zawartość magazynu ze zweryfikowanego punktu odzyskiwania sprzed aktualizacji wraz z odpowiednią wersją aplikacji. [odtwarzania danych](/pl/docs/backups/#データを復旧する場合)
+W tej wersji nie można cofnąć aktualizacji samej aplikacji. Przywróć bazę danych i całą zawartość magazynu ze zweryfikowanego punktu odzyskiwania sprzed aktualizacji wraz z wskazaną w manifeście punktu odzyskiwania wersją o potwierdzonym pochodzeniu. [odtwarzania danych](/pl/docs/backups/#データを復旧する場合)
+
+Najwyższa wartość `schema_migrations.version` musi odpowiadać numerowi ostatniego pliku w katalogu `deploy/migrations` tej wersji (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Te wersje obsługują podpisane komunikaty bezpieczeństwa TeX. Usuń pozostałe nadpisania ustawień. Jeśli ochrona jest wstrzymana, Image Manager wznowi ją po ponownej kontroli.
+
+Tylko przy powrocie do **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** zachowaj Runtime przez nadpisanie ustawień i odnotuj wstrzymanie ochrony za pomocą `--record-recovery-pause`.
 
 Zobacz [Migracja i odzyskiwanie wcześniejszych wydań](/pl/docs/reference/#旧版からの移行と特殊復旧) oraz [Specyfikacja aktualizatora i zasady przechowywania](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

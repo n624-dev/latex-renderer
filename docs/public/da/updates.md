@@ -66,6 +66,12 @@ I opdateringspolitikken kan du vælge kontrol med meddelelse (standard) eller au
 
 ## Gå tilbage til forrige version {#前の版へ戻す}
 
-I denne version kan du ikke nøjes med at rulle programmet tilbage. Gendan databasen og hele lageret fra det verificerede gendannelsespunkt før opdateringen sammen med den tilsvarende programversion. [Gendan data](/da/docs/backups/#データを復旧する場合)
+I denne version kan du ikke nøjes med at rulle programmet tilbage. Gendan databasen og hele lageret fra det verificerede gendannelsespunkt før opdateringen sammen med den attesterede version i gendannelsespunktets manifest. [Gendan data](/da/docs/backups/#データを復旧する場合)
+
+Den højeste værdi af `schema_migrations.version` skal svare til nummeret på den sidste fil i versionens `deploy/migrations` (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Disse versioner understøtter signerede sikkerhedsmeddelelser for TeX. Fjern eventuelle gamle tilsidesættelser, og lad Image Manager ophæve en eventuel pause efter en ny kontrol.
+
+Kun ved tilbagevenden til **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** skal du bevare Runtime med tilsidesættelser og registrere pausen med `--record-recovery-pause`.
 
 Se [Migrering og gendannelse af tidligere versioner](/da/docs/reference/#旧版からの移行と特殊復旧) og [specifikationen og opbevaringspolitikken for opdateringsværktøjet](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

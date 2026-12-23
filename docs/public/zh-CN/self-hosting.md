@@ -190,7 +190,7 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 >
 > ### 下载并验证 v1.7.8 {#v1-6-9をダウンロードして検証}
 >
-> 请根据 `version=` 调整 `asset=`。 1.7.8 之后的版本使用 `latex-renderer-server-$version-managed.tar.gz`，1.7.8 及更早版本使用 `latex-renderer-server-$version.tar.gz`。
+> 请根据 `version=` 调整 `asset=`。 v1.8 及更高版本使用 `latex-renderer-server-$version-managed.tar.gz`，更早的版本请去掉文件名中的 `-managed`。
 >
 > 准备 `curl`、`jq`、`tar`、`sha256sum` 及支持 `gh attestation verify` 的 GitHub CLI。服务器所用的 Node.js 和 Corepack 将在下文准备主机时安装。
 >

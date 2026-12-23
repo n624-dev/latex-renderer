@@ -231,7 +231,7 @@ APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準�
 >
 > ### v1.7.8をダウンロードして検証 {#v1-6-9をダウンロードして検証}
 >
-> 版を変えたら `asset=` も合わせます。 1.7.8 より後は `latex-renderer-server-$version-managed.tar.gz`、1.7.8 までは `latex-renderer-server-$version.tar.gz` を使います。
+> 版を変えたら `asset=` も合わせます。 v1.8 以降は `latex-renderer-server-$version-managed.tar.gz` を使い、それ以前の版では `-managed` を省きます。
 >
 > ダウンロード用に `curl`、`jq`、`tar`、`sha256sum`、`gh attestation verify` が使える GitHub CLI を準備します。サーバー用の Node.js と Corepack は、後述のホスト準備で導入します。
 >

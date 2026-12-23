@@ -77,9 +77,13 @@ Nginx、Caddy、Apache を独自に管理している場合は、更新後のリ
 
 ## 前の版へ戻す
 
-このリリースではアプリだけを前の版に戻せません。検証済みの更新前の復旧点からデータベースとストレージ全体を、対応するアプリの版と一緒に復元します。 [データを復旧する場合](/docs/backups/#データを復旧する場合)
+このリリースではアプリだけを前の版に戻せません。検証済みの更新前の復旧点からデータベースとストレージ全体を、復旧点のマニフェストに記載された証明済みのリリースと一緒に復元します。 [データを復旧する場合](/docs/backups/#データを復旧する場合)
 
-設定済みの Runtime の維持と、保護の停止理由・時刻の復旧ログへの記録は、[v1.7.2 の復旧手順](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)に従ってください。
+`schema_migrations.version` の最大値が、その版の `deploy/migrations` の最後のファイル番号と一致することを確認します（v1.7.8 → 49、v1.7.3–v1.7.7 → 48、v1.7.2 → 32）。
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** TeX の署名付き勧告に対応しています。以前のオーバーライドが残っていれば解除し、保護が停止中なら Image Manager の再確認による解除を待ちます。
+
+**[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** に戻す場合に限り、オーバーライドで Runtime を維持し、`--record-recovery-pause` の出力を復旧ログに保存します。
 
 v1.7.2 の稼働中は、TeX の署名付きセキュリティ勧告の確認、Runtime 切り替え時の保護、修正の自動適用と再試行、イメージの自動確認が停止します。**最新版を確認**、**変更を適用**、**TeX 環境のロールバック** を避けてください。これらの手動操作は、署名付き勧告の確認なしに Runtime を切り替えることがあります。
 

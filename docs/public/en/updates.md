@@ -76,9 +76,13 @@ Under **Update policy**, choose between checking and notifying only (the default
 
 ## Roll back to the previous version {#前の版へ戻す}
 
-This release does not allow application-only rollback. Restore the database and all storage from the verified pre-upgrade recovery point with the matching application release. [Restore data](/en/docs/backups/#データを復旧する場合)
+This release does not allow application-only rollback. Restore the database and all storage from the verified pre-upgrade recovery point with the attested release recorded in its manifest. [Restore data](/en/docs/backups/#データを復旧する場合)
 
-Follow the [v1.7.2 recovery procedure](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172) to preserve the configured Runtime and record the pause in the recovery log.
+The highest `schema_migrations.version` must match the last file number in that release’s `deploy/migrations` (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Signed TeX advisories are supported. Remove any remaining v1.7.2 Runtime overrides and let Image Manager clear any existing pause after rechecking.
+
+Only when restoring **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, use the overrides to preserve the Runtime and save the output of `--record-recovery-pause` in the recovery log.
 
 While v1.7.2 is active, signed TeX advisory checks, activation safeguards, automatic fixes and retries, and automatic image refresh are paused. Avoid **Check for the latest version**, **Apply**, and **TeX rollback**. These manual operations can replace the Runtime without a signed check.
 

@@ -190,7 +190,7 @@ Med APT og `sudo /usr/bin/n624-latex server setup` utfører eller beskriver veiv
 >
 > ### Last ned og verifiser v1.7.8 {#v1-6-9をダウンロードして検証}
 >
-> Tilpass `asset=` til `version=`. Bruk `latex-renderer-server-$version-managed.tar.gz` etter 1.7.8 og `latex-renderer-server-$version.tar.gz` til og med 1.7.8.
+> Tilpass `asset=` til `version=`. Fra og med v1.8 bruker du `latex-renderer-server-$version-managed.tar.gz`. Utelat `-managed` for eldre versjoner.
 >
 > Klargjør `curl`, `jq`, `tar`, `sha256sum` og GitHub CLI med støtte for `gh attestation verify`. Node.js og Corepack installeres senere under klargjøringen av verten.
 >

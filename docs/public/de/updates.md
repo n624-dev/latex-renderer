@@ -66,6 +66,12 @@ In der Update-Richtlinie wählen Sie zwischen Prüfen und Benachrichtigen (Stand
 
 ## Zur vorherigen Version zurückkehren {#前の版へ戻す}
 
-Bei dieser Version lässt sich die Anwendung allein nicht zurücksetzen. Stellen Sie Datenbank und gesamten Speicher aus dem geprüften Wiederherstellungspunkt vor dem Update zusammen mit der passenden Anwendungsversion wieder her. [Datenwiederherstellung](/de/docs/backups/#データを復旧する場合)
+Bei dieser Version lässt sich die Anwendung allein nicht zurücksetzen. Stellen Sie Datenbank und gesamten Speicher aus dem geprüften Wiederherstellungspunkt vor dem Update zusammen mit der im Manifest des Wiederherstellungspunkts angegebenen attestierten Version wieder her. [Datenwiederherstellung](/de/docs/backups/#データを復旧する場合)
+
+Der Höchstwert von `schema_migrations.version` muss der Nummer der letzten Datei in `deploy/migrations` dieser Version entsprechen (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Diese Versionen unterstützen signierte TeX-Sicherheitshinweise. Entfernen Sie etwaige alte Überschreibungen. Der Image Manager hebt eine bestehende Pause nach erneuter Prüfung auf.
+
+Nur bei der Rückkehr zu **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** müssen Sie die Runtime mit Überschreibungen beibehalten und die Pause mit `--record-recovery-pause` protokollieren.
 
 Siehe [Migration und Wiederherstellung älterer Versionen](/de/docs/reference/#旧版からの移行と特殊復旧) und die [Updater-Spezifikation und Aufbewahrungsrichtlinie](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

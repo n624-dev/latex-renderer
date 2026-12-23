@@ -66,6 +66,12 @@ I oppdateringspolicyen kan du velge mellom å sjekke og varsle (standard) eller 
 
 ## Gå tilbake til forrige versjon {#前の版へ戻す}
 
-I denne versjonen kan du ikke rulle tilbake bare programmet. Gjenopprett databasen og hele lagringsområdet fra det verifiserte gjenopprettingspunktet før oppdateringen sammen med den tilhørende programversjonen. [Gjenopprett data](/no/docs/backups/#データを復旧する場合)
+I denne versjonen kan du ikke rulle tilbake bare programmet. Gjenopprett databasen og hele lagringsområdet fra det verifiserte gjenopprettingspunktet før oppdateringen sammen med den attesterte versjonen i manifestet til gjenopprettingspunktet. [Gjenopprett data](/no/docs/backups/#データを復旧する場合)
+
+Den høyeste verdien av `schema_migrations.version` må samsvare med nummeret på den siste filen i versjonens `deploy/migrations` (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Disse versjonene støtter signerte sikkerhetsvarsler for TeX. Fjern eventuelle gamle overstyringer og la Image Manager avslutte en eventuell pause etter en ny kontroll.
+
+Bare når du går tilbake til **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, skal du beholde Runtime med overstyringer og registrere pausen med `--record-recovery-pause`.
 
 Se [Migrering og gjenoppretting av eldre versjoner](/no/docs/reference/#旧版からの移行と特殊復旧) og [spesifikasjon og lagringsregler for oppdateringsverktøyet](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

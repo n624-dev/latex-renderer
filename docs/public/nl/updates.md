@@ -66,6 +66,12 @@ In het updatebeleid kun je kiezen tussen controleren en melden (standaard) of au
 
 ## De vorige versie terugzetten {#前の版へ戻す}
 
-Bij deze release kun je de toepassing niet afzonderlijk terugzetten. Herstel de database en alle opslag vanuit het geverifieerde herstelpunt van vóór de update, samen met de bijbehorende toepassingsversie. [gegevensherstel](/nl/docs/backups/#データを復旧する場合)
+Bij deze release kun je de toepassing niet afzonderlijk terugzetten. Herstel de database en alle opslag vanuit het geverifieerde herstelpunt van vóór de update, samen met de in het manifest van het herstelpunt vermelde release waarvan de herkomst is geverifieerd. [gegevensherstel](/nl/docs/backups/#データを復旧する場合)
+
+De hoogste waarde van `schema_migrations.version` moet gelijk zijn aan het nummer van het laatste bestand in `deploy/migrations` van die release (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Deze versies ondersteunen ondertekende TeX-beveiligingsadviezen. Verwijder eventuele oude overrides en laat Image Manager een eventuele pauze na een nieuwe controle opheffen.
+
+Alleen bij terugkeer naar **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** behoud je de Runtime met overrides en leg je de pauze vast met `--record-recovery-pause`.
 
 Zie [Migratie en herstel van eerdere versies](/nl/docs/reference/#旧版からの移行と特殊復旧) en de [specificatie en het bewaarbeleid van de updater](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

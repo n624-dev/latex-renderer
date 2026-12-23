@@ -190,7 +190,7 @@ APT 패키지와 `sudo /usr/bin/n624-latex server setup`를 쓰는 표준 설치
 >
 > ### v1.7.8 다운로드 및 검증 {#v1-6-9をダウンロードして検証}
 >
-> `version=`에 맞게 `asset=`도 변경하세요. 1.7.8 이후에는 `latex-renderer-server-$version-managed.tar.gz` 파일을, 1.7.8 이하에서는 `latex-renderer-server-$version.tar.gz` 파일을 사용하세요.
+> `version=`에 맞게 `asset=`도 변경하세요. v1.8부터는 `latex-renderer-server-$version-managed.tar.gz` 파일을 사용하세요. 이전 버전에서는 파일 이름에서 `-managed` 부분을 빼세요.
 >
 > `curl`, `jq`, `tar`, `sha256sum` 및 `gh attestation verify`를 지원하는 GitHub CLI를 준비합니다. 서버용 Node.js와 Corepack은 아래 호스트 준비 단계에서 설치합니다.
 >

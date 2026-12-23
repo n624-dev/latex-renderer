@@ -190,7 +190,7 @@ APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arş
 >
 > ### v1.7.8 sürümünü indirip doğrulama {#v1-6-9をダウンロードして検証}
 >
-> `asset=` değerini `version=` ile eşleştirin. 1.7.8 sonrasında `latex-renderer-server-$version-managed.tar.gz`, 1.7.8 ve öncesinde `latex-renderer-server-$version.tar.gz` kullanın.
+> `asset=` değerini `version=` ile eşleştirin. v1.8 ve sonraki sürümlerde `latex-renderer-server-$version-managed.tar.gz` kullanın. Önceki sürümlerde dosya adından `-managed` kısmını çıkarın.
 >
 > `curl`, `jq`, `tar`, `sha256sum` ve `gh attestation verify` destekleyen GitHub CLI hazırlayın. Node.js ve Corepack daha sonra ana makine hazırlanırken kurulur.
 >

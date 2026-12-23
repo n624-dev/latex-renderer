@@ -66,6 +66,12 @@ Nei criteri di aggiornamento puoi scegliere tra controllo con notifica (predefin
 
 ## Tornare alla versione precedente {#前の版へ戻す}
 
-Questa versione non consente di ripristinare la sola applicazione. Ripristina il database e l’intero spazio di archiviazione dal punto di ripristino verificato precedente all’aggiornamento insieme alla versione corrispondente dell’applicazione. [ripristino dei dati](/it/docs/backups/#データを復旧する場合)
+Questa versione non consente di ripristinare la sola applicazione. Ripristina il database e l’intero spazio di archiviazione dal punto di ripristino verificato precedente all’aggiornamento insieme alla versione con attestazione di provenienza indicata nel manifesto del punto di ripristino. [ripristino dei dati](/it/docs/backups/#データを復旧する場合)
+
+Il valore massimo di `schema_migrations.version` deve corrispondere al numero dell’ultimo file in `deploy/migrations` di quella versione (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Queste versioni supportano gli avvisi di sicurezza firmati di TeX. Rimuovi eventuali override precedenti e lascia che Image Manager annulli l’eventuale sospensione dopo una nuova verifica.
+
+Solo per **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, mantieni il Runtime con gli override e registra la sospensione con `--record-recovery-pause`.
 
 Consulta [Migrazione e recupero da versioni precedenti](/it/docs/reference/#旧版からの移行と特殊復旧) e la [specifica e i criteri di conservazione del programma di aggiornamento](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

@@ -66,6 +66,12 @@ En la política de actualización puedes escoger entre comprobar y notificar (op
 
 ## Volver a la versión anterior {#前の版へ戻す}
 
-Esta versión no permite revertir solo la aplicación. Restaura la base de datos y todo el almacenamiento desde el punto de recuperación verificado previo a la actualización junto con la versión correspondiente de la aplicación. [restauración de datos](/es/docs/backups/#データを復旧する場合)
+Esta versión no permite revertir solo la aplicación. Restaura la base de datos y todo el almacenamiento desde el punto de recuperación verificado previo a la actualización junto con la versión con certificación de procedencia indicada en el manifiesto del punto de recuperación. [restauración de datos](/es/docs/backups/#データを復旧する場合)
+
+El valor máximo de `schema_migrations.version` debe coincidir con el número del último archivo de `deploy/migrations` de esa versión (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Estas versiones admiten avisos de seguridad firmados de TeX. Elimina las anulaciones anteriores que queden y deja que Image Manager levante cualquier pausa tras volver a comprobar el Runtime.
+
+Solo al volver a **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** debes conservar el Runtime mediante anulaciones de configuración y registrar la pausa con `--record-recovery-pause`.
 
 Consulta [Migración y recuperación de versiones anteriores](/es/docs/reference/#旧版からの移行と特殊復旧) y la [especificación y política de conservación del actualizador](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

@@ -66,6 +66,12 @@ La politique de mise à jour permet de choisir entre la vérification avec notif
 
 ## Revenir à la version précédente {#前の版へ戻す}
 
-Cette version ne permet pas de rétablir uniquement l’application. Restaurez la base de données et tout le stockage à partir du point de récupération vérifié précédant la mise à jour, avec la version correspondante de l’application. [restauration des données](/fr/docs/backups/#データを復旧する場合)
+Cette version ne permet pas de rétablir uniquement l’application. Restaurez la base de données et tout le stockage à partir du point de récupération vérifié précédant la mise à jour, avec la version dont la provenance est attestée et qui figure dans le manifeste du point de récupération. [restauration des données](/fr/docs/backups/#データを復旧する場合)
+
+La valeur maximale de `schema_migrations.version` doit correspondre au numéro du dernier fichier de `deploy/migrations` de cette version (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Ces versions prennent en charge les avis de sécurité signés de TeX. Supprimez les éventuelles dérogations de configuration restantes. Image Manager lèvera toute suspension en cours après une nouvelle vérification.
+
+Uniquement pour **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, conservez le Runtime à l’aide de dérogations de configuration et consignez la suspension avec `--record-recovery-pause`.
 
 Consultez [Migration et récupération d’anciennes versions](/fr/docs/reference/#旧版からの移行と特殊復旧) et la [spécification et la politique de conservation du programme de mise à jour](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

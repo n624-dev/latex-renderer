@@ -190,7 +190,7 @@ Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpak
 >
 > ### v1.7.8 downloaden en verifiëren {#v1-6-9をダウンロードして検証}
 >
-> Stem `asset=` af op `version=`. Gebruik na 1.7.8 `latex-renderer-server-$version-managed.tar.gz` en tot en met 1.7.8 `latex-renderer-server-$version.tar.gz`.
+> Stem `asset=` af op `version=`. Gebruik vanaf v1.8 `latex-renderer-server-$version-managed.tar.gz`. Laat bij eerdere versies `-managed` weg.
 >
 > Zorg voor `curl`, `jq`, `tar`, `sha256sum` en een GitHub CLI met ondersteuning voor `gh attestation verify`. Node.js en Corepack installeer je later bij de hostvoorbereiding.
 >

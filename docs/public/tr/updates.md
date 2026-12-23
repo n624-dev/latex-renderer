@@ -66,6 +66,12 @@ Güncelleme ilkesinde denetleyip bildirme (varsayılan) veya doğrulamadan sonra
 
 ## Önceki sürüme dönme {#前の版へ戻す}
 
-Bu sürümde yalnızca uygulamayı geri alamazsınız. Güncelleme öncesinde doğrulanan kurtarma noktasından veritabanını ve depolama alanının tamamını ilgili uygulama sürümüyle birlikte geri yükleyin. [Verileri geri yükleme](/tr/docs/backups/#データを復旧する場合)
+Bu sürümde yalnızca uygulamayı geri alamazsınız. Güncelleme öncesinde doğrulanan kurtarma noktasından veritabanını ve depolama alanının tamamını kurtarma noktasının manifestinde belirtilen, kaynağı doğrulanmış sürümle birlikte geri yükleyin. [Verileri geri yükleme](/tr/docs/backups/#データを復旧する場合)
+
+En yüksek `schema_migrations.version` değeri, o sürümün `deploy/migrations` dizinindeki son dosyanın numarasıyla eşleşmelidir (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Bu sürümler imzalı TeX güvenlik duyurularını destekler. Varsa eski geçersiz kılma ayarlarını kaldırın. Koruma duraklatılmışsa Image Manager yeniden denetimden sonra duraklatmayı kaldırır.
+
+Yalnızca **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** sürümüne dönerken geçersiz kılma ayarlarıyla Runtime’ı koruyun ve `--record-recovery-pause` ile duraklatmayı kaydedin.
 
 [Eski sürümlerden geçiş ve kurtarma](/tr/docs/reference/#旧版からの移行と特殊復旧) ile [güncelleyici belirtimi ve saklama ilkesine](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md) bakın.

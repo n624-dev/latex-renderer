@@ -66,6 +66,12 @@ since: "v1.3.6"
 
 ## 回滚到上一版本 {#前の版へ戻す}
 
-此版本不支持单独回滚应用。请使用更新前已验证的恢复点还原数据库和全部存储内容，并恢复与之匹配的应用版本。 [恢复数据](/zh-CN/docs/backups/#データを復旧する場合)
+此版本不支持单独回滚应用。请使用更新前已验证的恢复点还原数据库和全部存储内容，并恢复恢复点清单中记录的、已通过来源验证的发行版。 [恢复数据](/zh-CN/docs/backups/#データを復旧する場合)
+
+`schema_migrations.version` 的最大值必须与该版本 `deploy/migrations` 中最后一个文件的编号一致（v1.7.8 → 49、v1.7.3–v1.7.7 → 48、v1.7.2 → 32）。
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** 这些版本支持已签名的 TeX 安全公告。如有遗留的覆盖配置，请将其移除。如果保护已暂停，Image Manager 会在重新检查后解除暂停。
+
+仅在恢复到 **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** 时，才需要通过覆盖配置保留 Runtime，并使用 `--record-recovery-pause` 记录暂停状态。
 
 参见[旧版迁移与特殊恢复](/zh-CN/docs/reference/#旧版からの移行と特殊復旧)和[更新程序实现规范及保留策略](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)。
