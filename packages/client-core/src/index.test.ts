@@ -364,13 +364,16 @@ describe("client core", () => {
     { pdfOnly: true, stages: true },
     { stages: true },
     { stages: false },
+    { stages: false, status: "timeout" as const },
+    { stages: false, status: "canceled" as const },
   ])(
-    "keeps another Job's files when the results of a failed Job have expired (%o)",
-    async ({ stages, ...options }) => {
+    "keeps another Job's files when the results of an unsuccessful Job have expired (%o)",
+    async ({ stages, status = "failed", ...options }) => {
       const output = join(await temporaryRoot(), "out");
       const other = { ...job("succeeded"), id: "job_other" };
       const expired = {
         ...job("failed"),
+        status,
         artifacts: [],
         ...(stages
           ? {
@@ -1099,7 +1102,8 @@ function job(status: JobResponse["status"]): JobResponse {
     updatedAt: "2026-08-11T00:00:00.000Z",
     errorCode: status === "failed" ? "LATEX_ERROR" : null,
     errorMessage: status === "failed" ? "Compilation failed" : null,
-    retentionExpiresAt: "2026-08-12T00:00:00.000Z",
+    retentionExpiresAt:
+      status === "canceled" ? null : "2026-08-12T00:00:00.000Z",
     artifacts: status === "canceled" ? [] : artifacts,
     previews:
       status === "succeeded"
