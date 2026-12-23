@@ -986,9 +986,12 @@ async function apply(request) {
         },
       );
       await writeOutput(`${JSON.stringify({ ok: true, releaseId })}\n`);
-    } finally {
-      await rm(rootStage, { recursive: true, force: true });
+    } catch (error) {
+      // Report this failure even if the staging tree cannot be removed.
+      await rm(rootStage, { recursive: true, force: true }).catch(() => {});
+      throw error;
     }
+    await rm(rootStage, { recursive: true, force: true });
   } catch (error) {
     if (preparationFailed(error, deploymentStarted))
       throw new ApplyPreparationError(error);
@@ -1285,9 +1288,11 @@ async function rollbackPublishedRelease(request, onDeploymentStart) {
     await writeOutput(
       `${JSON.stringify({ ok: true, previousReleaseId: current.releaseId })}\n`,
     );
-  } finally {
-    await rm(rootStage, { recursive: true, force: true });
+  } catch (error) {
+    await rm(rootStage, { recursive: true, force: true }).catch(() => {});
+    throw error;
   }
+  await rm(rootStage, { recursive: true, force: true });
 }
 
 async function scheduleManagerRestart() {

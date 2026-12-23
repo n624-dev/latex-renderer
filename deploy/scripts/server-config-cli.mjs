@@ -4,7 +4,6 @@ import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import { resolve } from "node:path";
 import { parseArgs, TextDecoder } from "node:util";
 import { setTimeout, clearTimeout } from "node:timers";
 import {
@@ -251,7 +250,7 @@ export function parseServerConfigArgs(args) {
 
 async function readFileInput(path, maximum, secret, invokingUid) {
   const handle = await open(
-    resolve(process.env.N624_LATEX_WORKING_DIRECTORY ?? "", path),
+    path,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
   );
   const bytes = Buffer.alloc(maximum + 1);
@@ -1035,7 +1034,6 @@ export async function runPublishedInitial(context, api, release, request) {
         code: (await classifyFailure(error, { value: "apply", api })) ?? "OPERATION_FAILED",
         publicMessage: error.publicMessage,
         status: error.status,
-        detail: error.message,
       },
     };
   }
@@ -1043,8 +1041,8 @@ export async function runPublishedInitial(context, api, release, request) {
 
 export function publishedInitialResult(result) {
   if (!result.failure) return result;
-  const { code, publicMessage, status, detail } = result.failure;
-  throw Object.assign(new Error(detail), { setupCode: code, publicMessage, status });
+  const { code, publicMessage, status } = result.failure;
+  throw Object.assign(new Error("The first configuration could not be applied"), { setupCode: code, publicMessage, status });
 }
 
 export async function runServerConfigCommand(args, context, { input, output }) {

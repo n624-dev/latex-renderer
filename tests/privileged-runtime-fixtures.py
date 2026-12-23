@@ -681,13 +681,16 @@ console.log(JSON.stringify(process.argv.slice(1)));
             self.write(scripts / (name + ".mjs"), check)
         caller = self.root / "caller"
         caller.mkdir()
-        self.write(scripts / "n624-latex-server.mjs", check + f"""
-assert.equal(process.env.N624_LATEX_WORKING_DIRECTORY, '{caller}');
-""")
         # A fixture-only shim changes the alias after the version probe.
         # The real execve must still consume the very same descriptor.
         for operation, args, script, flags in (
             ("server", ["setup", "--plan"], "n624-latex-server", ["setup", "--plan"]),
+            ("server", ["config", "preview", "--file", "current/../patch.json", "--set", "X=a.json",
+                        "--tls-key-file=/keys/../key.pem", "--secrets-file=secrets", "--file"], "n624-latex-server",
+             ["config", "preview", "--file", f"{caller}/current/../patch.json", "--set", "X=a.json",
+              "--tls-key-file=/keys/../key.pem", f"--secrets-file={caller}/secrets", "--file"]),
+            ("server", ["config", "get", "--", "--file", "a"], "n624-latex-server",
+             ["config", "get", "--", "--file", "a"]),
             ("prepare", [], "server-setup-prepare", []),
             ("wizard", ["--web", "--initial"], "server-setup", ["--web", "--initial"]),
             ("existing", ["--inspect"], "server-setup", ["--existing-operation", "--inspect"]),

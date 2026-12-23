@@ -2752,6 +2752,28 @@ def check_setup_node(fd, pins):
     return version[1:]
 
 
+def caller_file_options(args):
+    """Name files relative to the directory where the command was run.
+
+    Node starts in the release, whose CLI may be older than this guard.
+    Keep every path component so that the kernel resolves symbolic links.
+    """
+    result = []
+    value = False
+    for index, arg in enumerate(args):
+        if arg == "--" and not value:
+            return result + args[index:]
+        name, separator, path = arg.partition("=")
+        option = re.fullmatch(r"--(?:[a-z]+-)*file", name)
+        if value and arg and not arg.startswith("-"):
+            arg = os.path.join(os.getcwd(), arg)
+        elif option and path:
+            arg = name + separator + os.path.join(os.getcwd(), path)
+        value = bool(option and not separator)
+        result.append(arg)
+    return result
+
+
 def launch_setup(pins, operation, expected, args):
     with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
         if expected is not None and expected != release:
@@ -2765,12 +2787,7 @@ def launch_setup(pins, operation, expected, args):
             case "server", [verb, *_] if verb in ("setup", "chatgpt", "config", "auth"):
                 entry = scripts + "n624-latex-server.mjs"
                 allowed += ["SUDO_USER", "SUDO_UID"]
-                # Node starts in the release. Resolve file options against the
-                # directory from which the administrator ran the command.
-                try:
-                    settings["N624_LATEX_WORKING_DIRECTORY"] = os.getcwd()
-                except FileNotFoundError:
-                    pass
+                args = caller_file_options(args)
             case "apply-published", []:
                 # Keep the package's approval logic for the continuation.
                 # Include the newly published release in the same snapshot.

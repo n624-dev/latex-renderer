@@ -301,7 +301,7 @@ function fixture({
             return "/assembly";
           },
           writeOutput: () => {},
-          rm: () => {},
+          rm: () => Promise.resolve(),
           redact: (text: string) => text,
         },
       );
@@ -601,6 +601,7 @@ it.skipIf(process.platform !== "linux")("admits persisted preparation failures t
     ]) {
       await check(refused(detail), 0);
       await check(refused("RECOVERY_REVIEW_REQUIRED: deployment failed\n    Error: " + detail), 75);
+      await check(refused(detail + "\n    [cause]: RECOVERY_REVIEW_REQUIRED"), 75);
     }
     await check(refused("Recovery writers did not quiesce"), 75);
     await check(earlier("/bin/sh", [run, tick, sealed, apply]), 75);
@@ -786,9 +787,11 @@ it.each([
     directChild: join,
     assertSealedControlTree: noop, assertRollbackPublication: noop, assertTrustedBuild: noop,
     verifyPublishedRelease: noop, requireRollbackVerifier: noop, createRootStage: () => "/stage",
-    mkdir: noop, runLogged: noop, assertContainedSymlinks: noop, rm: noop, copyFile: noop,
+    mkdir: noop, runLogged: noop, assertContainedSymlinks: noop, copyFile: noop,
     sealControlTree: noop, assembleBuildArtifacts: noop, recordTrustedBuild: noop,
     prepareDeploymentTrees: noop, writeOutput: noop,
+    // A failed cleanup must not replace the original error.
+    rm: (path: string) => path === "/stage" ? Promise.reject(new Error("cleanup")) : Promise.resolve(),
     restartBackup: step("backup"),
     deployFromAssembly: (_assembly: string, _trees: unknown, _id: string, options: { onDeploymentStart: () => void }) => {
       step("check")();

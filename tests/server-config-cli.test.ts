@@ -1001,37 +1001,14 @@ describe("non-interactive approval and secret channels", () => {
       return undefined;
     };
     expect(await attempt(new Error("health"), true)).toMatchObject({ setupCode: "RECOVERY_REQUIRED" });
-    expect(await attempt(new Error("health"))).toMatchObject({ setupCode: "OPERATION_FAILED", message: "health" });
+    expect(await attempt(new Error("health"))).toMatchObject({
+      setupCode: "OPERATION_FAILED", message: "The first configuration could not be applied",
+    });
     expect(await attempt(Object.assign(new Error("busy"), { code: "MUTATION_LOCK_BUSY" })))
       .toMatchObject({ setupCode: "MUTATION_LOCK_BUSY" });
     expect(await attempt(Object.assign(new Error("changed"), { setupCode: "STALE_APPROVAL", publicMessage: "Again" })))
       .toMatchObject({ setupCode: "STALE_APPROVAL", publicMessage: "Again" });
     expect(publishedInitialResult({ status: "applied" })).toEqual({ status: "applied" });
-  });
-
-  it("resolves private files against the directory of the calling command", async () => {
-    const root = await directory();
-    // A symbolic link is refused only when the file is found.
-    await symlink("target.json", join(root, "patch.json"));
-    const run = async (cwd: string | undefined) => {
-      vi.stubEnv("N624_LATEX_WORKING_DIRECTORY", cwd);
-      const output = vi.fn<(result: Record<string, unknown>) => void>();
-      await runServerConfigCommand(
-        ["config", "preview", "--scope", "initial", "--file", "patch.json"],
-        {
-          authorized: true, invokingUid: 0, installed: () => ({}), machineIdentity: () => "m",
-          state: () => ({ release: null, configured: false, hasDb: false }),
-        },
-        { output, input: Readable.from([]) },
-      );
-      return output.mock.calls[0]?.[0];
-    };
-    try {
-      expect(await run(root)).toMatchObject({ error: { code: "PERMISSION_DENIED" } });
-      expect(await run(join(root, "other"))).toMatchObject({ error: { code: "INVALID_INPUT" } });
-    } finally {
-      vi.unstubAllEnvs();
-    }
   });
 
   it("rejects a staged initial approval if preparation changes the reviewed file snapshot", async () => {
