@@ -5,6 +5,7 @@ import sys
 if not (sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site):
     sys.exit("Start with /usr/bin/python3 -I -B -S")
 
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import os
@@ -156,6 +157,13 @@ def publish(stage_fd, directory_fd, name, stage):
 
 
 def install(runtime, destination):
+    with prepare(runtime, destination) as commit:
+        commit()
+
+
+@contextmanager
+def prepare(runtime, destination):
+    """Keep the checked verifier and installation lock until publication."""
     if os.geteuid() != 0:
         raise ValueError("GitHub CLI installation requires root")
     machine = platform.machine()
@@ -182,7 +190,7 @@ def install(runtime, destination):
                     if remaining <= 0:
                         raise TimeoutError("Timed out acquiring the GitHub CLI installation lock") from None
                     time.sleep(min(remaining, 0.1))
-            install_locked(runtime, directory, fd, name, cpu, digest)
+            yield from install_locked(runtime, directory, fd, name, cpu, digest)
 
 
 def reusable(runtime, path, digest, state):
@@ -222,6 +230,7 @@ def install_locked(runtime, directory, fd, name, cpu, digest):
         os.mkdir(state, 0o700)
         binary_digest = BINARY_SHA256[cpu]
         if reusable(runtime, os.path.join(directory, name), binary_digest, state):
+            yield lambda: None
             return
         archive_root = f"gh_{VERSION}_linux_{cpu}"
         asset = os.path.join(stage, "asset.tar.gz")
@@ -239,17 +248,22 @@ def install_locked(runtime, directory, fd, name, cpu, digest):
             probe(binary_fd, state, runtime.clean_environment())
             shutil.rmtree(state)
             os.fsync(binary_fd)
-            if not os.path.samestat(os.fstat(binary_fd), os.stat("gh", dir_fd=stage_fd, follow_symlinks=False)):
-                raise ValueError("Staged GitHub CLI changed during validation")
-            signals = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
-            mask = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
-            try:
-                publish(stage_fd, fd, name, stage)
-            except UnrestoredEntry:
-                retain_stage = True
-                raise
-            finally:
-                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+            def commit():
+                nonlocal retain_stage
+                if not os.path.samestat(os.fstat(binary_fd), os.stat("gh", dir_fd=stage_fd, follow_symlinks=False)):
+                    raise ValueError("Staged GitHub CLI changed during validation")
+                signals = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+                mask = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+                try:
+                    publish(stage_fd, fd, name, stage)
+                except UnrestoredEntry:
+                    retain_stage = True
+                    raise
+                finally:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+            yield commit
     finally:
         if not retain_stage:
             shutil.rmtree(stage)

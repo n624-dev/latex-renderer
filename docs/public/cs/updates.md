@@ -27,7 +27,7 @@ since: "v1.3.6"
 2. Spusťte `sudo /usr/bin/n624-latex server update-preflight` a poté `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Místo `VERSION` uveďte požadovanou vydanou verzi.
 3. Po aktivaci nástroje Updater nainstalujte stejnou verzi [`VERSION`](#正式版を適用する) aplikace. Volba **Pouze zkontrolovat a upozornit** zůstane aktivní, dokud znovu nezapnete automatickou instalaci.
 
-Pokud spustitelný soubor Node.js a celý balíček Corepack odpovídají určeným oficiálním archivům, vstupní kontrola tyto samostatně nainstalované nástroje automaticky zaregistruje. U jiných podporovaných verzí nebo bez připojení k internetu [zaregistrujte ověřené nástroje ručně](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) a kontrolu zopakujte.
+Pokud spustitelný soubor Node.js a celý balíček Corepack odpovídají určeným oficiálním archivům, vstupní kontrola tyto samostatně nainstalované nástroje automaticky zaregistruje. U jiných podporovaných verzí nebo bez připojení k internetu [zaregistrujte ověřené nástroje ručně](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) a kontrolu zopakujte. Pokud vstupní kontrola nemůže použít již nainstalovanou požadovanou verzi GitHub CLI, potřebuje ke stažení přístup ke službě GitHub Releases.
 
 ## Starší verze
 

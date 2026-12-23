@@ -27,7 +27,7 @@ since: "v1.3.6"
 2. Run `sudo /usr/bin/n624-latex server update-preflight`. Then run `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` with the published target version in place of `VERSION`.
 3. Once the Updater is active, [update the application](#正式版を適用する) to the same `VERSION`. Updates stay in **Check and notify only** until you choose to restore automatic apply.
 
-Preflight automatically registers separately installed tools when the Node.js executable and the entire Corepack package match the specified official archives. For other supported versions or offline hosts, [register verified tools manually](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) and rerun preflight.
+Preflight automatically registers separately installed tools when the Node.js executable and the entire Corepack package match the specified official archives. For other supported versions or offline hosts, [register verified tools manually](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) and rerun preflight. If preflight cannot reuse the required GitHub CLI, it needs access to GitHub Releases to download it.
 
 ## Older versions
 

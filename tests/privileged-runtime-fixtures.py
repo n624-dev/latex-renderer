@@ -4715,6 +4715,9 @@ class PreflightFixture(RuntimeFixture):
             def check_runtime(self):
                 pass
 
+            def stage_verifier(self, stack):
+                return lambda: None
+
             def tools(self):
                 return str(test.root / "local")
 
@@ -4824,13 +4827,25 @@ class PreflightRegistration(PreflightFixture):
         self.fetch = self.enterContext(patch.object(runtime, "bootstrap_download",
             side_effect=lambda url, path, limit: shutil.copyfile(self.root / Path(path).name, path)))
 
+        self.enterContext(patch.object(pf, "os", self.host))
+        self.enterContext(patch.object(installer, "os", self.host))
+        self.enterContext(patch.object(self.host, "geteuid", return_value=0))
+        self.download = self.enterContext(patch.object(installer, "download",
+            side_effect=ValueError("Could not download the pinned GitHub CLI")))
+        self.verifier = self.write(runtime.GH, "#!/bin/sh\necho 'gh version 2.98.0'\n", 0o755)
+        verifier_hash = pf.digest(self.verifier.read_bytes())
+        self.enterContext(patch.dict(installer.BINARY_SHA256, dict.fromkeys(installer.BINARY_SHA256, verifier_hash)))
+
         class Installed(self.host_class):
             check_runtime = pf.Preflight.check_runtime
             tools = pf.Preflight.tools
 
             def __init__(self):
                 super().__init__()
-                self.package.update(version="1.8.0-rc.3", verifier={os.uname().machine: pf.digest(b"verified")})
+                self.package.update(version="1.8.0-rc.3", verifier={os.uname().machine: verifier_hash})
+
+            def stage_verifier(self, stack):
+                return stack.enter_context(installer.prepare(runtime, runtime.GH))
 
         self.installed = Installed
 
@@ -4853,13 +4868,16 @@ class PreflightRegistration(PreflightFixture):
         self.installed().execute()
         self.assertEqual(self.fetch.call_count, 2)
 
-    def unavailable(self, reason):
-        expected = self.host_class().units()
+    def failure_message(self):
         with patch.object(self.pf, "Preflight", return_value=self.installed()), \
                 patch.object(runtime, "run_preflight", side_effect=lambda: self.pf.main(runtime)), \
                 self.assertRaises(SystemExit) as stopped:
             runtime.cli(["update-preflight"])
-        message = str(stopped.exception)
+        return str(stopped.exception)
+
+    def unavailable(self, reason):
+        expected = self.host_class().units()
+        message = self.failure_message()
         for text in (reason, str(self.node), str(self.shim), "26.13.0", "0.34.6", self.pf.GUIDE):
             self.assertIn(text, message)
         self.assertNotIn("..", message)
@@ -4918,14 +4936,93 @@ class PreflightRegistration(PreflightFixture):
         self.assertEqual(self.registration.read_text(), "{}")
         self.assertFalse(self.pf.RECORD.exists())
 
-    def test_registers_on_resume_from_quiesced(self):
+    def test_reclaims_only_private_runtime_stages_after_sigkill(self):
+        def download(url, target, limit):
+            self.write(target, "partial")
+            self.hit("download")
+
+        with patch.object(runtime, "bootstrap_download", side_effect=download):
+            self.interrupt(self.installed, "download")
+        stage, = self.root.glob(".preflight-runtime-*")
+        self.assertTrue((stage / "node.tar.xz").exists())
+        other = self.root / ".preflight-runtime-other123"
+        other.mkdir(mode=0o700)
+        self.host.owners[str(other)] = 1000
+        public = self.root / ".preflight-runtime-open_123"
+        public.mkdir(mode=0o755)
+        unrelated = self.root / ".preflight-runtime-keep"
+        unrelated.mkdir(mode=0o700)
+        link = self.root / ".preflight-runtime-link_123"
+        link.symlink_to(unrelated)
+        self.installed().execute()
+        self.assertFalse(stage.exists())
+        self.assertTrue(all(path.is_dir() for path in (other, public, unrelated, link)))
+
+    def verifier_failure(self):
+        self.verifier.write_text("previous")
+        message = self.failure_message()
+        self.download.assert_called_once()
+        self.assertIn("Could not download the pinned GitHub CLI", message)
+        self.assertEqual(self.verifier.read_text(), "previous")
+        self.assertFalse(list(self.verifier.parent.glob(".latex-renderer-gh.*")))
+        return message
+
+    def test_verifier_download_failure_precedes_policy_and_service_changes(self):
+        expected = self.host_class().units()
+        self.assertNotIn("remain stopped", self.verifier_failure())
+        self.assertEqual(self.live, expected)
+        self.assertEqual(self.mode, "automatic")
+        self.assertFalse(list(self.units.iterdir()))
+        self.assertFalse((self.policy / "intent.json").exists())
+        self.assertFalse(self.pf.RECORD.exists())
+
+    def test_retries_staged_verifier_after_sigkill_before_publication(self):
+        machine = os.uname().machine
+        cpu = installer.ASSETS[machine][0]
+        binary = self.verifier.read_bytes()
+        asset = self.root / "gh.tar.gz"
+        with tarfile.open(asset, "w:gz") as archive:
+            archive.add(self.verifier, arcname=f"gh_{installer.VERSION}_linux_{cpu}/bin/gh")
+        self.verifier.write_text("previous")
+        self.download.side_effect = lambda url, target, *_: shutil.copyfile(asset, target)
+        with (patch.dict(installer.ASSETS, {machine: (cpu, self.pf.digest(asset.read_bytes()))}),
+              patch.object(self.host, "fchown")):
+            self.interrupt(self.installed, "started")
+            stage, = self.verifier.parent.glob(".latex-renderer-gh.*")
+            self.assertEqual((stage / "gh").read_bytes(), binary)
+            self.assertEqual(self.verifier.read_text(), "previous")
+            self.installed().execute()
+        self.download.assert_called_once()
+        self.assertFalse(stage.exists())
+        self.assertEqual(self.verifier.read_bytes(), binary)
+
+    def test_retries_tool_checks_on_resume_from_quiesced(self):
         host = self.host_class()
+        expected = host.units()
         host.package["version"] = "1.8.0-rc.2"
         self.crash = "quiesced"
         with self.assertRaises(SystemExit):
             host.execute()
         self.assertFalse(self.registration.exists())
+        def paused(failure):
+            self.assertIn("earlier preflight is still paused", failure)
+            self.assertIn("services remain stopped", failure)
+            self.assertIn(self.pf.RETRY, failure)
+            self.assertFalse(any(unit["active"] for unit in self.live.values()))
+            self.assertEqual(json.loads(self.pf.RECORD.read_text())["phase"], "quiesced")
+
+        self.dependency.write_text("changed")
+        message = self.failure_message()
+        paused(message)
+        self.assertIn("Corepack file", message)
+        self.assertIn(self.pf.GUIDE, message)
+        self.dependency.write_text("library")
+        original = self.verifier.read_bytes()
+        paused(self.verifier_failure())
+        self.verifier.write_bytes(original)
         self.installed().execute()
+        self.assertEqual(self.live, expected)
+        self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
         self.assertTrue(self.registration.exists())
         self.assertEqual(json.loads(self.pf.RECORD.read_text())["phase"], "complete")
 
@@ -6080,6 +6177,8 @@ install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
             with patch.object(installer, "LOCK_TIMEOUT", 0.1):
                 with self.assertRaisesRegex(TimeoutError, "Timed out acquiring"):
                     self.install()
+
+            yield lambda: None
 
         with patch.object(installer, "install_locked", side_effect=contend):
             self.install()

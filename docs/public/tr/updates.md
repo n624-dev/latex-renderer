@@ -27,7 +27,7 @@ since: "v1.3.6"
 2. Önce `sudo /usr/bin/n624-latex server update-preflight`, ardından `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` komutunu çalıştırın. `VERSION` yerine yayımlanmış hedef sürümü yazın.
 3. Updater etkinleşince uygulamaya da aynı [`VERSION`](#正式版を適用する) sürümünü uygulayın. Otomatik uygulamayı yeniden açana kadar **Yalnızca denetle ve bildir** seçili kalır.
 
-Node.js çalıştırılabilir dosyası ve Corepack paketinin tamamı belirtilen resmî arşivlerle eşleşirse ön kontrol sırasında ayrı kurulan bu araçlar otomatik olarak kaydedilir. Desteklenen başka sürümleri kullanıyorsanız veya sunucu çevrimdışıysa [doğrulanmış araçları elle kaydedin](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ve ön kontrolü yeniden çalıştırın.
+Node.js çalıştırılabilir dosyası ve Corepack paketinin tamamı belirtilen resmî arşivlerle eşleşirse ön kontrol sırasında ayrı kurulan bu araçlar otomatik olarak kaydedilir. Desteklenen başka sürümleri kullanıyorsanız veya sunucu çevrimdışıysa [doğrulanmış araçları elle kaydedin](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ve ön kontrolü yeniden çalıştırın. Ön kontrol, GitHub CLI’nin gerekli sürümünü yeniden kullanamıyorsa sunucunun bu sürümü indirmek için GitHub Releases’a erişebilmesi gerekir.
 
 ## Önceki sürümler
 

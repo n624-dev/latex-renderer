@@ -227,6 +227,8 @@ def check_response(response, notify):
 
 
 class Preflight:
+    paused_services = False
+
     def __init__(self, runtime):
         self.rt = runtime
         self.package = json.loads(self.read(SOURCE / "preflight.json"))
@@ -624,6 +626,22 @@ class Preflight:
         self.idle()
         require(not any(unit["active"] for unit in self.units(self.selected(UNITS)).values()), "Host services are still draining.")
 
+    def reclaim_runtime_stages(self):
+        with self.rt.open_sealed(str(APP), stat.S_ISDIR) as (_, fd):
+            for name in os.listdir(fd):
+                if not re.fullmatch(r"\.preflight-runtime-[a-z0-9_]{8}", name):
+                    continue
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if (stat.S_ISDIR(info.st_mode) and info.st_uid == 0
+                        and stat.S_IMODE(info.st_mode) in (0o700, 0o2700)):
+                    shutil.rmtree(name, dir_fd=fd)
+
+    def stage_verifier(self, stack):
+        path = SOURCE / "install-github-cli.py"
+        installer = {"__name__": "installer", "__file__": str(path)}
+        exec(compile(self.read(path), str(path), "exec"), installer)
+        return stack.enter_context(installer["prepare"](self.rt, self.rt.GH))
+
     def check_runtime(self):
         if not self.rt.independent_runtime():
             return
@@ -779,7 +797,7 @@ class Preflight:
         self.policy_batch("begin", capture=self.restorable_verifier())
         self.record["verifier"] = "installing"
         self.save()
-        self.run("/usr/bin/python3", "-I", "-B", "-S", str(SOURCE / "install-github-cli.py"), timeout=180)
+        self.install_verifier()
         self.record["verifier"] = "verified"
         tools = self.tools()
         self.record["tools"] = tools
@@ -904,8 +922,17 @@ class Preflight:
     def execute(self):
         with ExitStack() as stack:
             helper = self.admission(stack)
+            self.reclaim_runtime_stages()
             self.check_backup_upload()
-            self.check_runtime()
+            verifier = stack.enter_context(ExitStack())
+            try:
+                self.check_runtime()
+                self.install_verifier = self.stage_verifier(verifier)
+            except Exception:
+                self.paused_services = (
+                    (self.record and self.record["phase"] in ("fenced", "quiesced", "installed", "notify"))
+                    or any(SYSTEM.glob("*/90-update-preflight.conf")))
+                raise
             if self.record is None or self.record["phase"] == "complete":
                 if self.record and self.record.get("tools"):
                     if (self.record["package"] == self.package["version"]
@@ -957,6 +984,7 @@ class Preflight:
                 self.selection()
                 if phase < 3 or self.record["package"] != self.package["version"] or not self.installed():
                     self.publish()
+                verifier.close()
                 if phase < 3:
                     self.save("installed")
                 self.state("notify")
@@ -986,21 +1014,24 @@ class Preflight:
 
 
 def main(runtime):
-    def retry(error):
+    def message(status, error):
+        if host and host.paused_services:
+            return f"The earlier preflight is still paused. Affected services remain stopped.\n{error}\n{RETRY}"
+        if isinstance(error, RegistrationError):
+            return f"{status} {error}"
         detail = str(error).rstrip(".")
-        return f"{detail}. {RETRY}" if detail else RETRY
+        return f"{status} {detail}. {RETRY}" if detail else f"{status} {RETRY}"
 
     host = None
     try:
         host = Preflight(runtime)
         host.execute()
-    except RegistrationError as error:
-        raise ValueError(f"Update preflight paused. {error}") from None
     except (Busy, TimeoutError, subprocess.TimeoutExpired, runtime.GenerationBusy) as error:
         paused = ((POLICY / "intent.json").exists() or (POLICY / "completing").exists()
                   or (RECORD.exists() and (not host or not host.record or host.record["phase"] != "complete")))
         status = "Update preflight paused." if paused else "Update preflight unavailable."
-        raise runtime.GenerationBusy(f"{status} {retry(error)}") from None
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, http.client.HTTPException) as error:
-        raise ValueError(f"Update preflight paused. {retry(error)}") from None
+        raise runtime.GenerationBusy(message(status, error)) from None
+    except (OSError, ValueError, KeyError, TypeError, tarfile.TarError,
+            subprocess.SubprocessError, http.client.HTTPException) as error:
+        raise ValueError(message("Update preflight paused.", error)) from None
     print("Update preflight complete. Keep updates in Check and notify only until cutover.")

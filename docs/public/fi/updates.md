@@ -27,7 +27,7 @@ since: "v1.3.6"
 2. Suorita `sudo /usr/bin/n624-latex server update-preflight` ja sitten `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Korvaa `VERSION` haluamallasi julkaistulla versionumerolla.
 3. Kun Updater on käytössä, asenna sovellukseen sama [`VERSION`](#正式版を適用する). **Vain tarkistus ja ilmoitus** pysyy valittuna, kunnes otat automaattisen asennuksen uudelleen käyttöön.
 
-Ennakkotarkistus rekisteröi erikseen asennetut työkalut automaattisesti, jos Node.js-ohjelmatiedosto ja koko Corepack-paketti vastaavat määritettyjen virallisten arkistojen sisältöä. Jos käytät muita tuettuja versioita tai palvelimella ei ole verkkoyhteyttä, [rekisteröi varmennetut työkalut käsin](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ja suorita tarkistus uudelleen.
+Ennakkotarkistus rekisteröi erikseen asennetut työkalut automaattisesti, jos Node.js-ohjelmatiedosto ja koko Corepack-paketti vastaavat määritettyjen virallisten arkistojen sisältöä. Jos käytät muita tuettuja versioita tai palvelimella ei ole verkkoyhteyttä, [rekisteröi varmennetut työkalut käsin](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ja suorita tarkistus uudelleen. Jos ennakkotarkistus ei voi käyttää valmiiksi asennettua GitHub CLI:n versiota, palvelin tarvitsee pääsyn GitHub Releases -palveluun vaaditun version lataamista varten.
 
 ## Vanhemmat versiot
 

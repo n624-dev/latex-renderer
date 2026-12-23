@@ -65,6 +65,9 @@ class Probe(pf.Preflight):
         # This guest simulates publication without a Node.js installation.
         pass
 
+    def stage_verifier(self, stack):
+        pass
+
     def selection(self):
         return {"current": "test"}
 
