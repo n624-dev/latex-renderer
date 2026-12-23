@@ -567,13 +567,13 @@ it.skipIf(process.platform !== "linux")("admits persisted preparation failures t
     await check({ ...legacy, error: "Deployment failed. " + failed.error }, 75);
     await check({ ...legacy, error: failed.error.replace("code 75", "code 1") }, 75);
     // Releases through 1.8.0-rc.2 recorded a failed backup as a failed deployment.
-    const earlier = (command: string, frames: string[]) => ({
+    const earlier = (command: string, frames: string[], code = "1") => ({
       ...legacy,
       error: "Deployment failed and this release declares its migration non-rollback-compatible. " +
         "Application-only rollback is unavailable. Use the full recovery procedure. " +
         "Privileged Update Manager helper exited with code 1: file:///updater/deploy/scripts/update-manager-helper.mjs:336\n" +
         "    if (code !== 0) throw new Error(`${command} exited with code ${code}`);\n                          ^\n\n" +
-        [`Error: ${command} exited with code 1`, ...frames].join("\n    at ") + "\n\nNode.js v24.15.0",
+        [`Error: ${command} exited with code ${code}`, ...frames].join("\n    at ") + "\n\nNode.js v24.15.0",
     });
     const at = "(file:///updater/deploy/scripts/update-manager-helper.mjs:336:27)";
     const [run, tick, sealed, deploying, apply] = [
@@ -585,6 +585,7 @@ it.skipIf(process.platform !== "linux")("admits persisted preparation failures t
         await check(earlier(command, [run, ...ticks, sealed, apply]), 0);
         await check(earlier(command, [run, ...ticks, deploying, sealed, apply]), 75);
       }
+    await check(earlier("systemctl", [run, sealed, apply], "null"), 0);
     await check(earlier("/bin/sh", [run, tick, sealed, apply]), 75);
     await check({ ...earlier("systemctl", [run, sealed, apply]), type: "rollback" } as typeof legacy, 75);
     // A refused rollback may name the recovery guide without needing recovery.

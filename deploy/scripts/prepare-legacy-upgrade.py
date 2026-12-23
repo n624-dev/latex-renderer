@@ -188,7 +188,7 @@ if op is not None:
             backup = re.compile(
                 r'Deployment failed(?: and this release declares its migration non-rollback-compatible)?\. ' +
                 re.escape(unavailable) + r' Privileged Update Manager helper exited with code 1: .*'
-                r'\nError: (?:/usr/bin/)?systemctl exited with code \d+'
+                r'\nError: (?:/usr/bin/)?systemctl exited with code (?:\d+|null)'
                 r'\n +at runLogged \([^\n]+\)(?:\n +at process\.[^\n]+)?'
                 r'\n +at async deploySealedAssembly \([^\n]+\)\n', re.S)
             refused = (
@@ -197,8 +197,9 @@ if op is not None:
                     (backup.match(message) and 'deployFromAssembly' not in message))
             ) or (
                 entry['type'] == 'rollback' and (
-                    message.startswith(helper + 'rollback preparation failed: ') or message in (
-                        'Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable.',
+                    message.startswith(helper + 'rollback preparation failed: ') or
+                    message == 'Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable.' or
+                    entry['expectedUpdater'] is None and message in (
                         'The active release does not declare its schema rollback-compatible. Recover from the '
                         'verified pre-upgrade database and storage point (docs/update-recovery.md).',
                         'No previous known-good application release is available. ' + unavailable,

@@ -5878,6 +5878,10 @@ class PreflightRestore(PreflightFixture):
             journal.write_text(json.dumps({**entry, "type": kind, "error": message}))
             self.assertEqual(read("recover").returncode, 0)
             for action in ("compare", "read", "notify"):
+                self.assertEqual(read(action).returncode, 0 if kind == "rollback" else 75, (kind, action))
+            journal.write_text(json.dumps({**entry, "type": kind, "error": message,
+                                           "expectedUpdater": {"slotId": "candidate"}}))
+            for action in ("recover", "compare", "read", "notify"):
                 self.assertEqual(read(action).returncode, 75, (kind, action))
         journal.unlink()
         self.assertEqual(read("recover").returncode, 1)
