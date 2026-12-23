@@ -183,9 +183,18 @@ if op is not None:
             # some messages point the owner to the recovery guide.
             unavailable = 'Application-only rollback is unavailable. Use the full recovery procedure.'
             helper = 'Privileged Update Manager helper exited with code 75: Application '
+            # Releases through 1.8.0-rc.2 reported a failed pre-deployment backup
+            # as a failed deployment. Its stack has no deployFromAssembly call.
+            backup = re.compile(
+                r'Deployment failed(?: and this release declares its migration non-rollback-compatible)?\. ' +
+                re.escape(unavailable) + r' Privileged Update Manager helper exited with code 1: .*'
+                r'\nError: (?:/usr/bin/)?systemctl exited with code \d+'
+                r'\n +at runLogged \([^\n]+\)(?:\n +at process\.[^\n]+)?'
+                r'\n +at async deploySealedAssembly \([^\n]+\)\n', re.S)
             refused = (
-                entry['type'] in ('apply', 'automatic-apply') and
-                message.startswith(helper + 'update preparation failed: ')
+                entry['type'] in ('apply', 'automatic-apply') and (
+                    message.startswith(helper + 'update preparation failed: ') or
+                    (backup.match(message) and 'deployFromAssembly' not in message))
             ) or (
                 entry['type'] == 'rollback' and (
                     message.startswith(helper + 'rollback preparation failed: ') or message in (

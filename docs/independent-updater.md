@@ -817,7 +817,8 @@ operator review, follow [update recovery](update-recovery.md) first.
 If Apply stopped because the backup failed, correct the backup error and
 run a successful update check in Admin Web. Preflight accepts a failed
 `latex-renderer-backup.service` once the process has exited and no job is
-queued. It restores the backup timer without rerunning the backup. The next
+queued, including a failure recorded by an earlier Updater. It restores the
+backup timer without rerunning the backup. The next
 Apply requires a successful backup before deployment.
 
 Run
