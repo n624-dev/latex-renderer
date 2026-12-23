@@ -178,19 +178,27 @@ if op is not None:
             message = entry['error']
             if not isinstance(message, str) or not message:
                 sys.exit(75)
-            # Earlier controllers saved the target before the apply helper's
-            # preparation result or the controller's rollback verifier check.
+            # These requests ended before the application changed. Earlier
+            # controllers saved the target before some of these results, and
+            # some messages point the owner to the recovery guide.
+            unavailable = 'Application-only rollback is unavailable. Use the full recovery procedure.'
+            helper = 'Privileged Update Manager helper exited with code 75: Application '
             refused = (
                 entry['type'] in ('apply', 'automatic-apply') and
-                message.startswith('Privileged Update Manager helper exited with code 75: '
-                                   'Application update preparation failed: ')
+                message.startswith(helper + 'update preparation failed: ')
             ) or (
-                entry['type'] == 'rollback' and
-                message == 'Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable.'
+                entry['type'] == 'rollback' and (
+                    message.startswith(helper + 'rollback preparation failed: ') or message in (
+                        'Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable.',
+                        'The active release does not declare its schema rollback-compatible. Recover from the '
+                        'verified pre-upgrade database and storage point (docs/update-recovery.md).',
+                        'No previous known-good application release is available. ' + unavailable,
+                        unavailable,
+                    ))
             )
             if (entry['type'] not in ('apply', 'automatic-apply', 'rollback') or
                     (entry['expectedUpdater'] is not None and not refused) or error not in (None, message) or
-                    (not recover and
+                    (not recover and not refused and
                      re.search('recovery|operator review|unconfirmed|inspect the active release', message, re.I))):
                 sys.exit(75)
             error = None

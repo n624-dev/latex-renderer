@@ -84,7 +84,9 @@ type FailurePoint =
   | "backup-restart"
   | "deployment"
   | "rollback-backup"
-  | "rollback-deployment";
+  | "rollback-deployment"
+  | "rollback-schema"
+  | "automatic-rollback";
 
 function fixture({
   controllerEnvironment = {},
@@ -158,6 +160,7 @@ function fixture({
   const deployFromAssembly = vi.fn(() => {
     installed = after;
     failIf("deployment", "Deployment check failed");
+    if (failAt === "automatic-rollback") throw new Error("Deployment check failed");
     return after.releaseId;
   });
   const runLogged = vi.fn((command: string, args: string[]) => {
@@ -178,6 +181,8 @@ function fixture({
     }
   });
   const rollback = vi.fn((_request: unknown, onDeploymentStart: () => void) => {
+    failIf("rollback-schema", "Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).");
+    failIf("automatic-rollback", "Backup service did not restart");
     failIf("rollback-backup", "Backup service did not restart");
     onDeploymentStart();
     failIf("rollback-deployment", "Rollback deployment failed");
@@ -561,6 +566,29 @@ it.skipIf(process.platform !== "linux")("admits persisted preparation failures t
     await check(legacy, 0);
     await check({ ...legacy, error: "Deployment failed. " + failed.error }, 75);
     await check({ ...legacy, error: failed.error.replace("code 75", "code 1") }, 75);
+    // A refused rollback may name the recovery guide without needing recovery.
+    for (const options of [
+      { failAt: "rollback-schema" as const, compatible: true },
+      { failAt: "rollback-backup" as const, compatible: true },
+      { failAt: undefined, compatible: false },
+      { failAt: undefined, compatible: true, previousHasReceipt: false },
+      { failAt: undefined, compatible: undefined },
+    ]) {
+      const running = { version: managedStable, commit: "b".repeat(40), slotId: "a".repeat(64) };
+      const f = fixture({
+        failAt: options.failAt, previousHasReceipt: options.previousHasReceipt ?? true,
+        guarded: { source: "/source", pendingAtHelper: false, status: {
+          status: "ready", running, selectedSlotId: running.slotId, pending: false, candidateSlotId: null,
+        } },
+      });
+      if (options.compatible !== undefined)
+        f.managerState.current = { previousReleaseId: f.before.releaseId, previousRollbackCompatible: options.compatible };
+      const refused = await f.operate("rollback");
+      expect(refused).toMatchObject({ status: "failed", expectedUpdater: null });
+      await check({ ...refused, type: "rollback" } as typeof refused, 0);
+      await check({ ...refused, error: "Deployment failed. Use the full recovery procedure." }, 75);
+    }
+    await check(await fixture({ failAt: "automatic-rollback" }).operate(), 75);
     const deployed = await fixture({ failAt: "deployment" }).operate();
     expect(deployed).toMatchObject({ status: "failed", expectedUpdater: {} });
     await check(deployed, 75);
@@ -668,6 +696,16 @@ it.each([
     expectedUpdater: expected && running,
   });
   await expect(f.operate("rollback")).resolves.toMatchObject({ status: "succeeded", expectedUpdater: running });
+});
+
+it("keeps the target and recovery guidance when an automatic rollback cannot begin", async () => {
+  const f = fixture({ failAt: "automatic-rollback" });
+  const result = await f.operate();
+  expect(result).toMatchObject({ status: "failed", expectedUpdater: {} });
+  expect(result.error).toMatch(
+    /automatic rollback also failed: .*Application rollback preparation failed: .*Use the full recovery procedure\. Original failure: .*Deployment check failed/,
+  );
+  expect(f.rollback).toHaveBeenCalledTimes(1);
 });
 
 it.each([
