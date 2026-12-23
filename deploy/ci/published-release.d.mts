@@ -2,7 +2,6 @@ export function downloadPublishedRelease(
   requested: string,
   stage: string,
   options?: {
-    apiToken?: string | undefined;
     // Test seam for the bounded retry delay.
     sleep?:
       | ((

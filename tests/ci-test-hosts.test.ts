@@ -149,17 +149,36 @@ it("repeats only a busy host command for a bounded time", async () => {
   expect(wait).toHaveBeenCalledTimes(3);
 });
 
-it("waits a bounded time for the shared public request allowance", async () => {
-  const { awaitPublicQuota } = await import("../deploy/ci/test-hosts/transition.mjs");
+it("retries preflight only on the specific host job refusal and stops at the deadline", async () => {
+  const { retryHostJob } = await import("../deploy/ci/test-hosts/transition.mjs");
+  const busy = Object.assign(new Error("busy"), {
+    status: 75,
+    stderr: "Update preflight unavailable. Wait for the current host job to finish. Retry sudo /usr/bin/n624-latex server update-preflight.\n",
+  });
   let time = 0;
-  const wait = (ms: number) => { time += ms; return Promise.resolve(); };
-  const quota = (remaining: number) => Promise.resolve(Response.json({ resources: { core: { remaining, reset: 90 } } }));
-  const options = { wait, now: () => time, limitMs: 600_000 };
-  await awaitPublicQuota({ ...options, request: () => quota(time > 90_000 ? 60 : 0) });
-  expect(time).toBe(95_000);
-  await expect(awaitPublicQuota({ ...options, request: () => Promise.reject(new Error("offline")) }))
-    .rejects.toThrow("Rerun this cell later");
-  expect(time).toBe(695_000);
+  const options = { now: () => time, wait: (ms: number) => { time += ms; return Promise.resolve(); } };
+  const action = vi.fn().mockImplementationOnce(() => { throw busy; }).mockReturnValue("killed");
+  expect(await retryHostJob(action, options)).toBe("killed");
+  expect(time).toBe(5000);
+  for (const failure of [{ status: 1, stderr: busy.stderr }, { status: 75, stderr: "Host operation in progress." },
+    { status: 75, stderr: busy.stderr + "other failure" }]) {
+    const error = Object.assign(new Error("preflight"), failure);
+    await expect(retryHostJob(() => { throw error; }, options)).rejects.toBe(error);
+    expect(time).toBe(5000);
+  }
+  await expect(retryHostJob(() => { throw busy; }, options)).rejects.toBe(busy);
+  expect(time).toBe(125_000);
+});
+
+it("accepts only a vanished renderer unit when stopping transient jobs", async () => {
+  const { stopRendererUnits } = await import("../deploy/ci/predecessor-recovery.mjs");
+  const unit = "latex-renderer-update-manager-restart-123.timer";
+  const missing = { status: 5, stderr: `Failed to stop ${unit}: Unit ${unit} not loaded.\n` };
+  const stop = (error: unknown) => stopRendererUnits(() => { throw error; }, "latex-renderer-*.timer");
+  expect(() => stop(missing)).not.toThrow();
+  for (const error of [{ ...missing, stderr: "" }, { ...missing, stderr: missing.stderr + "Failed to stop another unit" },
+    { ...missing, signal: "SIGTERM" }, { ...missing, stderr: "Access denied" }])
+    expect(() => stop(error)).toThrow();
 });
 
 it.each(["success", "stop", "timeout", "checkpoint"])(

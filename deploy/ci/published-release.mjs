@@ -1,4 +1,5 @@
-// CI-only authenticated transport. Share the package verifier after the transport boundary.
+// CI-only asset transport. Share the package verifier after the transport boundary.
+import { githubFailure, networkFailure } from "./release-failure.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { downloadPublishedRelease as downloadVerified } from "../scripts/managed-release.mjs";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -170,6 +171,7 @@ async function fetchAsset(request, signal, { asset, sleep, stage }) {
       if (response.ok && response.body)
         return await spoolAsset(response, asset.size, stage, signal);
       failure = new Error(httpFailure("Release download failed", response));
+      failure.releaseFailure = githubFailure(response.status, response.headers.get("x-ratelimit-remaining"));
       await response.body?.cancel().catch(() => {});
       if (!retryableStatus(response.status)) throw failure;
       wait = retryAfterMs(response, Date.now()) ?? wait;
@@ -218,7 +220,11 @@ function installDispatcher() {
         url === context.asset?.browser_download_url
       ) {
         const signal = options?.signal ?? request?.signal;
-        return fetchAsset(() => original.apply(this, args), signal, context);
+        return fetchAsset(() => original.apply(this, args), signal, context).catch((error) => {
+          const reason = networkFailure(error);
+          if (reason) error.releaseFailure = reason;
+          throw error;
+        });
       }
     }
     return original.apply(this, args);
@@ -228,13 +234,12 @@ function installDispatcher() {
   return storage;
 }
 
-async function responseBytes(url, maximum, apiToken) {
+async function responseBytes(url, maximum) {
   const response = await globalThis.fetch(url, {
     signal: globalThis.AbortSignal.timeout(120_000),
     redirect: "error",
     headers: {
       "User-Agent": "latex-renderer-bootstrap",
-      ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {}),
     },
   });
   if (!response.ok || !response.body)
@@ -248,13 +253,12 @@ async function responseBytes(url, maximum, apiToken) {
   }
   return Buffer.concat(chunks);
 }
-const githubRequest = async (path, apiToken) =>
+const githubRequest = async (path) =>
   JSON.parse(
     (
       await responseBytes(
         `https://api.github.com/repos/${repo}/${path}`,
         8 * 1024 ** 2,
-        apiToken,
       )
     ).toString(),
   );
@@ -262,32 +266,22 @@ const githubRequest = async (path, apiToken) =>
 export async function downloadPublishedRelease(
   requested,
   stage,
-  { sleep = defaultSleep, apiToken } = {},
+  { sleep = defaultSleep } = {},
 ) {
   const context = { sleep, stage, asset: undefined };
   return installDispatcher().run(context, async () => {
     try {
-      return await verifiedDownload(requested, stage, apiToken, context);
+      return await verifiedDownload(requested, stage, context);
     } finally {
       context.asset = undefined;
     }
   });
 }
 
-async function verifiedDownload(requested, stage, apiToken, context) {
-  if (
-    apiToken !== undefined &&
-    // RFC 6750 section 2.1: opaque b64token, not a GitHub prefix/format.
-    // Explicit whitespace rejection also excludes a final newline before `$`.
-    (typeof apiToken !== "string" ||
-      /\s/.test(apiToken) ||
-      !/^[-A-Za-z0-9._~+/]+=*$/.test(apiToken))
-  )
-    throw new Error("Invalid release API credential");
-  // Explicit opt-in for CI only. Never read ambient host credentials.
+async function verifiedDownload(requested, stage, context) {
   const releasePath = "releases/tags/v";
   const github = async (path) => {
-    const metadata = await githubRequest(path, apiToken);
+    const metadata = await githubRequest(path);
     if (path.startsWith(releasePath) && Array.isArray(metadata?.assets)) {
       // The tail below checks the asset's identity, size and digest metadata
       // before fetching it. Pass its advertised size to the transport so a

@@ -41,6 +41,7 @@ copy_evidence() {
 
 transition_failure() {
     local status=$1 evidence="$RUNNER_TEMP/transition.jsonl" failure
+    guest cat /run/ci-release-failure > "$RUNNER_TEMP/ci-release-failure" 2>/dev/null || true
     copy_evidence 2>/dev/null || true
     rm -f "$evidence.next"
     if ! failure=$(run_docker 15s exec -i "$name" /usr/bin/python3 -I -B -S - "$stage" "$status" \

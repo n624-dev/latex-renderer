@@ -40,22 +40,10 @@ afterEach(async () => {
   );
 });
 
-// Synthetic, unsigned JWT-shaped input: never a real credential. Generate its
-// encoded segments from readable fixture data instead of storing a token literal.
-const fixtureJwt = [
-  Buffer.from(JSON.stringify({ alg: "HS256" })).toString("base64url"),
-  Buffer.from(JSON.stringify({ sub: "fixture" })).toString("base64url"),
-  "fixture-signature_123",
-].join(".");
-
-it.each([
-  undefined,
-  "github_ci_test_token",
-  fixtureJwt,
-  "fixture-._~+/0123456789==",
-])(
-  "scopes explicit API authentication (%s) to metadata, never asset downloads",
-  async (apiToken) => {
+it.each([undefined, "ambient_ci_credential"])(
+  "sends no credentials to either metadata or asset downloads",
+  async (ambient) => {
+    vi.stubEnv("CI_RELEASE_GITHUB_TOKEN", ambient);
     const stage = await mkdtemp(join(tmpdir(), "published-release-test-"));
     stages.push(stage);
     vi.stubEnv("GH_TOKEN", "must_not_be_used");
@@ -75,9 +63,7 @@ it.each([
       }
       expect(new URL(url).origin).toBe("https://api.github.com");
       expect(options?.redirect).toBe("error");
-      expect(new Headers(options?.headers).get("Authorization")).toBe(
-        apiToken ? `Bearer ${apiToken}` : null,
-      );
+      expect(new Headers(options?.headers).get("Authorization")).toBeNull();
       if (url.includes("/releases/tags/"))
         return Response.json({
           draft: false,
@@ -106,7 +92,7 @@ it.each([
       return Response.json({ attestations: [] });
     });
     await expect(
-      downloadPublishedRelease("v1.3.4-rc.5", stage, { apiToken }),
+      downloadPublishedRelease("v1.3.4-rc.5", stage),
     ).rejects.toThrow("Release attestation missing");
     expect(calls).toHaveLength(5);
     expect(calls[4]).toContain("/attestations/");
@@ -126,9 +112,7 @@ it("reports only bounded numeric API failure diagnostics and stops immediately",
       }),
   );
   await expect(
-    downloadPublishedRelease("1.3.4-rc.5", "/unused", {
-      apiToken: "secret_token",
-    }),
+    downloadPublishedRelease("1.3.4-rc.5", "/unused"),
   ).rejects.toThrow(
     "Release request failed: HTTP 403 (x-ratelimit-remaining=0, x-ratelimit-reset=1234567890)",
   );
@@ -210,9 +194,7 @@ it("reports the HTTP status and bounded numeric headers for asset download failu
       "retry-after": "secret response header",
     }),
   ]);
-  const error = await downloadPublishedRelease("1.3.4-rc.5", stage, {
-    apiToken: "secret_token",
-  }).catch((reason: unknown) => reason);
+  const error = await downloadPublishedRelease("1.3.4-rc.5", stage).catch((reason: unknown) => reason);
   expect(error).toBeInstanceOf(Error);
   expect((error as Error).message).toBe(
     "Release download failed: HTTP 403 (x-ratelimit-remaining=0, x-ratelimit-reset=1234567890)",
@@ -849,50 +831,27 @@ it("rejects API redirects without requesting the external destination", async ()
     });
   });
   await expect(
-    downloadPublishedRelease("1.3.4", "/unused", { apiToken: "ci_token" }),
+    downloadPublishedRelease("1.3.4", "/unused"),
   ).rejects.toThrow("HTTP 302");
   expect(originalFetch).toHaveBeenCalledTimes(1);
 });
 
-it.each([
-  "bad\r\nheader",
-  "",
-  "bad token",
-  "bad\n",
-  "bad\r",
-  "bad\t",
-  "bad\0token",
-  "bad\u007ftoken",
-  "非ASCII",
-  "=",
-  "bad=middle",
-  "bad:token",
-])(
-  "rejects malformed explicit credentials before network access",
-  async (apiToken) => {
-    await expect(
-      downloadPublishedRelease("1.3.4", "/unused", { apiToken }),
-    ).rejects.toThrow("Invalid release API credential");
-    expect(originalFetch).not.toHaveBeenCalled();
-  },
-);
-
-it("both E2E workflows pass only the named environment variable across sudo, consumed before children run", async () => {
-  for (const name of ["server-release", "server-update-validation"]) {
+it("keeps the relay credential out of every driver and reports failures last", async () => {
+  for (const name of ["server-release", "server-update-validation", "installed-transition"]) {
     const workflow = await readFile(`.github/workflows/${name}.yml`, "utf8");
     expect(workflow).toContain("CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}");
-    expect(workflow).toContain(
-      "sudo --preserve-env=CI_RELEASE_GITHUB_TOKEN env RUNNER_ENVIRONMENT=",
-    );
-    expect(workflow).not.toContain("$CI_RELEASE_GITHUB_TOKEN");
+    expect(workflow).not.toContain("--preserve-env=CI_RELEASE_GITHUB_TOKEN");
+    expect(workflow).toContain("Classify failed hosted cell\n        if: failure()");
+    expect(workflow).toContain("report-release-failure.sh");
+    if (name !== "installed-transition") {
+      expect(workflow).toContain('provision-update-host.mjs "$BASELINE"');
+      expect(workflow).toContain("install-github-relay.mjs");
+      expect(workflow.indexOf("install-github-relay.mjs")).toBeLessThan(workflow.indexOf("update-e2e.mjs"));
+    }
   }
-  const entry = await readFile("deploy/ci/update-e2e.mjs", "utf8");
-  expect(
-    entry.indexOf("delete process.env.CI_RELEASE_GITHUB_TOKEN;"),
-  ).toBeLessThan(entry.indexOf("const run ="));
-  expect(entry).toMatch(/acquireUpdateBaseline\(\s*\{[^}]*\bapiToken,/);
-  const acquisition = await readFile("deploy/ci/update-baseline.mjs", "utf8");
-  expect(acquisition).toContain(
-    "await download(baselineTag, stage, { apiToken })",
-  );
+  const guest = await readFile("deploy/ci/test-hosts/transition-container.sh", "utf8");
+  expect(guest).not.toContain("-e CI_RELEASE_GITHUB_TOKEN");
+  expect(guest).toContain("unset CI_RELEASE_GITHUB_TOKEN");
+  for (const entry of ["update-e2e", "published-release", "update-baseline"])
+    expect(await readFile(`deploy/ci/${entry}.mjs`, "utf8")).not.toMatch(/CI_RELEASE_GITHUB_TOKEN|apiToken/);
 });

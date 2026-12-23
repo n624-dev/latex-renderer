@@ -1169,16 +1169,19 @@ process termination. Existing-host maintenance checks and signed baseline bytes 
 unchanged. An interrupted first installation with a remaining database is not
 silently retried as a clean installation.
 
-Both E2E workflows fetch each baseline's release metadata, tag and
-attestation using their short-lived, read-only Actions token. Only the named
-`CI_RELEASE_GITHUB_TOKEN` environment variable is preserved across sudo; the
-entry point removes it from the environment before spawning children. It is
-passed explicitly to GitHub API requests, never to release asset downloads or
-the isolated provenance verifier. API redirects fail closed. Production
-bootstrap does not consume ambient GitHub credentials.
-Only `deploy/ci/published-release.mjs` supplies authenticated API transport.
-It calls the same `deploy/scripts/managed-release.mjs` verifier as package
-setup and the guarded bootstrap.
+The hosted update and installed-transition tests run a root-only HTTPS
+relay on a separate loopback address. It resolves api.github.com before
+installing the test hosts entry and verifies upstream TLS against Node's
+bundled roots. Only GET requests for the project's release metadata, tag
+references and objects, attestations, advisory publication branch, and
+`/rate_limit` can use the read-only Actions token. The workflow supplies
+`CI_RELEASE_GITHUB_TOKEN` on standard input to the relay installer. Only
+the rebooting guest retains the root-only credential across boots.
+The relay never follows redirects. The application, release downloader,
+asset requests and provenance verifier receive no credential.
+
+The CI downloader uses the same `deploy/scripts/managed-release.mjs` verifier
+as package setup and guarded bootstrap.
 On the first download, the CI helper wraps the process's current `fetch` and
 leaves the wrapper installed for the life of the process. `AsyncLocalStorage`
 limits retries to the matching asset request in each active download. Metadata
@@ -1211,32 +1214,18 @@ permission. Passing this workflow does not replace the release-only E2E: the
 final tagged, signed bytes still pass that gate before Draft creation, followed
 by separate designated-host validation after publication.
 
-### Legacy baseline GitHub rate limit
+### Hosted GitHub checks
 
-Both E2E workflows run the legacy case, where the installed `v1.3.3` Updater
-applies the published `v1.3.4` through api.github.com without a token. It shares
-the runner IP's unauthenticated REST budget of 60 requests per hour. One such
-apply makes six counted requests: release, tag ref and attestations, once in the
-controller and once in the privileged helper. Their `gh attestation verify
---bundle` reads the attestations from the file and its trust roots from TUF
-mirrors, which are outside that budget.
+Before enabling the relay, the legacy cell exercises the product's anonymous
+metadata lookup for v1.3.4. It accepts an exhausted public allowance only on
+HTTP 403 or 429 with `x-ratelimit-remaining: 0`. Installed controllers and
+helpers then use the relay. The sealed fixtures still supply simulated
+releases. The harness never repeats a failed Apply. It can repeat a request
+refused before an operation starts because the host mutation lock is busy.
 
-Before that apply, the E2E reads the uncounted `/rate_limit` endpoint. When
-fewer than eight requests remain, it waits until the reset plus five seconds,
-measured on GitHub's clock from the response `Date` header. If the apply still
-fails with exactly `GitHub release lookup failed: HTTP 403` or `HTTP 429`, and
-`/rate_limit` confirms the budget is below that threshold, it waits for the
-reset, reads `/rate_limit` once more and waits again if the new window is
-already below the threshold. It then issues one new apply after the controller
-reports the failed one idle. The release lookup is the first step of that
-apply, before staging or any host change, and the next apply clears the
-controller's last error itself. While the host mutation lock is still held,
-only the apply request is repeated, with backoff for up to 60 seconds. Any other
-failure, or a 403 while budget remains, fails as before. All rate-limit waits
-together are bounded to 65 minutes, and the legacy jobs allow 155 minutes. Each
-wait, retry and failed retry logs one `ci.github_rate_limit.*` or
-`ci.update_apply.*` line. Later hops resolve their pinned release through the
-sealed fixture transport and do not read GitHub.
+The final log line and job summary distinguish confirmed GitHub allowance,
+GitHub 5xx and runner network failures from product/test failures. Unknown
+causes count as product/test failures. Both categories fail the cell.
 
 ### Node.js 24 compatibility phase
 

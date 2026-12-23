@@ -12,8 +12,9 @@ import {
 } from "../installed-update-apply.mjs";
 import {
   capturePredecessorHost, expectedSchema, readPredecessorFixture, readRecoveryDatabase,
-  restorePredecessor, verifyPredecessorFixture, verifyUpdateRecoveryPoint,
+  stopRendererUnits, restorePredecessor, verifyPredecessorFixture, verifyUpdateRecoveryPoint,
 } from "../predecessor-recovery.mjs";
+import { recordUpdateFailure } from "../release-failure.mjs";
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
 import { transitionBaselineTag } from "../update-baseline.mjs";
 import { prepareUnregisteredRuntime } from "../host-runtime.mjs";
@@ -63,26 +64,6 @@ export async function retryBusy(action, { attempts = 24, wait = () => delay(5_00
       await wait();
     }
   }
-}
-
-// The product reads public GitHub data without credentials. Hosted runners
-// share that hourly allowance. A cell can wait 30 minutes before it starts and
-// 12 minutes later, which leaves its usual duration within the time limit.
-export async function awaitPublicQuota({
-  request = (signal) => globalThis.fetch("https://api.github.com/rate_limit", { signal }),
-  wait = (ms) => delay(ms), now = Date.now, limitMs = 12 * 60_000,
-} = {}) {
-  const deadline = now() + limitMs;
-  for (let left = limitMs; left > 0; left = deadline - now()) {
-    const reply = await request(globalThis.AbortSignal.timeout(Math.min(left, 30_000)))
-      .then((response) => response.json()).catch(() => null);
-    const core = reply?.resources?.core;
-    if (core?.remaining >= 15) return;
-    console.log(JSON.stringify({ event: "ci.public_quota.waiting", remaining: core?.remaining ?? null }));
-    const reset = core ? core.reset * 1000 + 5_000 - now() : 60_000;
-    await wait(Math.max(0, Math.min(Math.max(reset, 15_000), 120_000, deadline - now())));
-  }
-  throw new Error("The shared public GitHub API allowance is exhausted. Rerun this cell later.");
 }
 
 export function verifyAdvisoryRefresh(state, started, finished) {
@@ -199,6 +180,21 @@ async function installPackage(run, target) {
   return before;
 }
 
+// A status of 75 can also mean a paused journal, an invalid host or a timeout.
+export async function retryHostJob(action, { now = () => globalThis.performance.now(), wait = (ms) => delay(ms) } = {}) {
+  const deadline = now() + 120_000;
+  for (;;) {
+    try {
+      return action({ stdio: ["ignore", "inherit", "pipe"], encoding: "utf8" });
+    } catch (error) {
+      if (error.status !== 75 || now() + 5000 > deadline ||
+          !/^(?:Update preflight (?:unavailable|paused)\. )?Wait for the current host job to finish\.(?: Retry sudo \/usr\/bin\/n624-latex server update-preflight\.)?$/.test(error.stderr?.trim()))
+        throw error;
+      await wait(5000);
+    }
+  }
+}
+
 export async function pauseTransition({ run, slots, target, fixture, data, baseline: published }) {
   const { state } = await verifySelectedUpdater(slots, baseline);
   await stage("installed-latest");
@@ -220,18 +216,23 @@ export async function pauseTransition({ run, slots, target, fixture, data, basel
   if (mode === "classic") await symlink(system, local);
   // Stop the public process after its durable fence, before the first
   // policy publication. No installed file or production code path changes.
-  run("/usr/bin/python3", ["-I", "-B", "-S", "-c", `
-import json, pathlib, subprocess, time
+  await retryHostJob((options) => run("/usr/bin/python3", ["-I", "-B", "-S", "-c", `
+import json, pathlib, subprocess, sys, time
 record = pathlib.Path("${policy}")
 with subprocess.Popen(["${cli}", "server", "update-preflight"]) as child:
     deadline = time.monotonic() + ${unregistered ? 450 : 90}
+    fenced = False
     while child.poll() is None and time.monotonic() < deadline:
         if record.exists() and json.loads(record.read_bytes())["phase"] == "fenced":
+            fenced = True
             child.kill()
             break
         time.sleep(.01)
-    assert child.wait(timeout=30) == -9
-`], { timeout: unregistered ? 510_000 : 150_000 });
+    status = child.wait(timeout=30)
+    if not fenced and status == 75:
+        sys.exit(75)
+    assert fenced and status == -9
+`], { ...options, timeout: unregistered ? 510_000 : 150_000 }));
   assert.equal((await json(policy)).phase, "fenced");
   if (unregistered) {
     const pins = await json("/usr/lib/n624-latex/server/node-runtime.json");
@@ -342,10 +343,17 @@ async function verifyLegacyServices(run) {
       body: JSON.stringify({ securityAutoUpdateEnabled: true }),
     });
     assert.equal(response.status, 200);
-    await awaitPublicQuota();
+    const prior = (await json(path)).lastOperationId;
     const started = Date.now();
-    run("/usr/bin/systemctl", ["start", "latex-renderer-image-refresh.service"]);
-    verifyAdvisoryRefresh(await json(path), started, Date.now());
+    try {
+      run("/usr/bin/systemctl", ["start", "latex-renderer-image-refresh.service"]);
+      verifyAdvisoryRefresh(await json(path), started, Date.now());
+    } catch (error) {
+      const state = await json(path).catch(() => null);
+      if (state?.lastOperationId && state.lastOperationId !== prior)
+        await recordUpdateFailure(error, state.lastApplyError);
+      throw error;
+    }
   } finally {
     await rename(saved, local);
   }
@@ -388,7 +396,7 @@ export async function idleDatabase(run, { limitMs = 60_000, wait = () => delay(2
     if (sockets.length || triggers.length) ctl("start", ...sockets, ...triggers);
   };
   try {
-    if (triggers.length) ctl("stop", ...triggers);
+    if (triggers.length) stopRendererUnits(run, ...triggers);
     // A timer may already have queued a job. Let reconciliation finish any
     // Worker wake before stopping the activation sockets and their services.
     const jobs = [...maintenance.map((name) => `latex-renderer-${name}.service`),
@@ -482,7 +490,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   // The v1.7.4 provider owns the two /run lock paths even on a fenced boot.
   run("/usr/bin/systemctl", ["start", "latex-renderer-host-mutation.service"]);
   await stage("preflight-retry");
-  run(cli, ["server", "update-preflight"]);
+  await retryHostJob((options) => run(cli, ["server", "update-preflight"], options));
   // recovery-allowed defers this oneshot until preflight is complete.
   run("/usr/bin/systemctl", ["start", recovery]);
   assert.deepEqual(units(), before.units);

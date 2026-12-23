@@ -767,6 +767,21 @@ export async function startPredecessorRecovery(
   }
 }
 
+// systemctl expands globs before it queues the stop jobs. A transient unit
+// may have been collected in between. Mixed failures must still fail the cell.
+export function stopRendererUnits(run, ...units) {
+  try {
+    run("/usr/bin/systemctl", ["stop", ...units], {
+      stdio: ["ignore", "inherit", "pipe"], encoding: "utf8", timeout: 120_000,
+    });
+  } catch (error) {
+    if (!(error.status > 0) || error.signal || error.code ||
+        !String(error.stderr ?? "").trim().split("\n").every((line) =>
+          /^Failed to stop (latex-renderer-[\w@.-]+): Unit \1 not loaded\.$/.test(line)))
+      throw error;
+  }
+}
+
 // Called only after all candidate gates on the sealed disposable host. The
 // recovery format contains data, so use the verified baseline release and the
 // separately saved host settings to restart against the restored database.
@@ -794,13 +809,12 @@ export async function restorePredecessor({
   assert.equal(await realpath(baselineRoot), baselineRoot);
   const systemctl = (...args) => run("/usr/bin/systemctl", args);
   systemctl("stop", "nginx");
-  systemctl(
-    "stop",
+  stopRendererUnits(run,
     "latex-renderer-*.timer",
     "latex-renderer-*.path",
     "latex-renderer-*.socket",
   );
-  systemctl("stop", "latex-renderer-*.service");
+  stopRendererUnits(run, "latex-renderer-*.service");
   const lock = await retryCiMutation(acquireMutationLock);
   try {
     const storage = "/var/lib/latex-renderer/storage";
@@ -881,9 +895,9 @@ export async function restorePredecessor({
       "latex-renderer-authentication-recovery.service");
   } else {
     await startPredecessorRecovery(run, baseline.version);
-    run("/usr/bin/python3", [
+    await retryCiMutation(() => run("/usr/bin/python3", [
       "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-activate",
-    ]);
+    ], { stdio: ["ignore", "inherit", "pipe"] }));
   }
   const restored = await slots.state();
   const { envelope } = await slots.verify(restored.current);

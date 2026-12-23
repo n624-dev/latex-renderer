@@ -98,3 +98,11 @@ jobs:
           path: ${{ runner.temp }}/transition.jsonl
           retention-days: 7
           if-no-files-found: error
+      - name: Classify failed hosted cell
+        if: failure()
+        run: |
+          if [[ -f deploy/ci/report-release-failure.sh ]]; then
+            bash deploy/ci/report-release-failure.sh "$RUNNER_TEMP/ci-release-failure"
+          else
+            echo 'Hosted release cell failed — product/test failure' | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

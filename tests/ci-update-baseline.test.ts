@@ -226,7 +226,6 @@ const options = {
   variant: "legacy",
   architecture: "x64",
   stage: "/fixture",
-  apiToken: "ci_fixture",
   run: vi.fn(),
 };
 const legacyPolicy = {
@@ -488,14 +487,11 @@ it("verifies both immutable releases before activating the HTTPS fixture", async
     baselineTag: "v1.7.2",
     intermediate,
   });
-  expect(download).toHaveBeenNthCalledWith(1, "v1.7.2", options.stage, {
-    apiToken: options.apiToken,
-  });
+  expect(download).toHaveBeenNthCalledWith(1, "v1.7.2", options.stage);
   expect(download).toHaveBeenNthCalledWith(
     2,
     transition.tag,
     transition.stage,
-    { apiToken: options.apiToken },
   );
   expect(activateHttps).toHaveBeenCalledOnce();
   expect(activateHttps).toHaveBeenCalledWith(options.run, predecessor);
@@ -547,9 +543,7 @@ it("starts predecessor hosts from an earlier stable release reached by update", 
       { download, activateHttps },
     ),
   ).resolves.toEqual({ baseline: predecessor, baselineTag: "v1.7.2", seed: seedRelease });
-  expect(download).toHaveBeenNthCalledWith(2, "v1.5.7", seed.stage, {
-    apiToken: options.apiToken,
-  });
+  expect(download).toHaveBeenNthCalledWith(2, "v1.5.7", seed.stage);
   expect(activateHttps).toHaveBeenCalledOnce();
 });
 
@@ -611,18 +605,6 @@ it.each([
   expect(download).toHaveBeenCalledOnce();
   expect(activateHttps).not.toHaveBeenCalled();
   expect(reportFailure).toHaveBeenCalledWith(failure);
-});
-it("does not start any work without the explicitly supplied CI credential", async () => {
-  const download = vi.fn(),
-    activateHttps = vi.fn();
-  await expect(
-    acquireUpdateBaseline(
-      { ...options, apiToken: undefined },
-      { download, activateHttps },
-    ),
-  ).rejects.toThrow("read-only API token");
-  expect(download).not.toHaveBeenCalled();
-  expect(activateHttps).not.toHaveBeenCalled();
 });
 it("restricts failure identity to known codes and certificate categories", () => {
   const secret = "must_not_appear_in_diagnostics";

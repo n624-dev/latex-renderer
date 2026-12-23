@@ -390,9 +390,7 @@ jobs:
           - baseline: policy-predecessor
             architecture: amd64
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    # The legacy v1.3.3 Updater reads GitHub without a token. Its apply may wait
-    # up to 65 minutes for the runner IP's unauthenticated REST budget to reset.
-    timeout-minutes: ${{ matrix.baseline == 'legacy' && 155 || 90 }}
+    timeout-minutes: 90
     permissions:
       contents: read
       attestations: read
@@ -419,6 +417,7 @@ jobs:
           digest-mismatch: error
       - name: Provision disposable standalone validation host
         env:
+          BASELINE: ${{ matrix.baseline }}
           CI_ARCHITECTURE: ${{ matrix.architecture }}
         run: |
           set -euo pipefail
@@ -429,13 +428,20 @@ jobs:
           mkdir -p "$HOME/.local/share/pnpm/bin"
           sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
-            /usr/local/bin/node deploy/ci/provision-update-host.mjs
+            /usr/local/bin/node deploy/ci/provision-update-host.mjs "$BASELINE"
           /usr/local/bin/corepack enable --install-directory "$HOME/.local/share/pnpm/bin" pnpm
+      - name: Start the disposable GitHub API relay
+        env:
+          CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf %s "$CI_RELEASE_GITHUB_TOKEN" | sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            /usr/local/bin/node deploy/ci/install-github-relay.mjs
       - name: Upgrade installed server, validate data and rendering, exercise recovery
         env:
           CI_UPDATE_BASELINE: ${{ matrix.baseline }}
           CI_UPDATE_PREDECESSOR_TAG: ${{ matrix.baseline == 'configured-predecessor' && vars.SERVER_UPDATE_PREDECESSOR_TAG || '' }}
-          CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.version }}
           RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
@@ -444,7 +450,7 @@ jobs:
           [[ "$(printf '%s\n' "$RUNNER_TEMP/release-assets/latex-renderer-server-"*.tar.gz)" == "$RUNNER_TEMP/release-assets/latex-renderer-server-${RELEASE_TAG#v}-managed.tar.gz" ]]
           (cd "$RUNNER_TEMP/release-assets" && sha256sum --strict --check VERIFIED-SHA256SUMS)
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
-          sudo --preserve-env=CI_RELEASE_GITHUB_TOKEN env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+          sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             CI_UPDATE_BASELINE="$CI_UPDATE_BASELINE" \
             CI_UPDATE_PREDECESSOR_TAG="$CI_UPDATE_PREDECESSOR_TAG" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
@@ -455,6 +461,14 @@ jobs:
         run: |
           sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_RUN_ID="$GITHUB_RUN_ID" \
             /usr/local/bin/node deploy/ci/update-diagnostics.mjs
+      - name: Classify failed hosted cell
+        if: failure()
+        run: |
+          if [[ -f deploy/ci/report-release-failure.sh ]]; then
+            bash deploy/ci/report-release-failure.sh /run/ci-release-failure
+          else
+            echo 'Hosted release cell failed — product/test failure' | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
   client-migration:
     needs: [build, verify]

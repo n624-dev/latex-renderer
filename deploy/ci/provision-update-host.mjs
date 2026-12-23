@@ -1,3 +1,6 @@
+import { publicLookup } from "./install-github-relay.mjs";
+import { networkFailure, recordFailure } from "./release-failure.mjs";
+import { prepareCiCertificate } from "./standalone-https.mjs";
 import { provisionCiRuntime } from "./host-runtime.mjs";
 import { execFileSync } from "node:child_process";
 import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -55,7 +58,12 @@ const environment = standaloneEnvironment(
 // Pin one public index/image for the entire baseline -> candidate sequence.
 const baseDigest = await nativeBaseDigest(
   process.arch === "arm64" ? "arm64" : "amd64",
-);
+).catch(async (error) => {
+  await recordFailure(networkFailure(error));
+  throw error;
+});
+// This workflow step has no relay credential, even on stdin.
+if (process.argv[2] === "legacy") await publicLookup();
 const run = (program, args) =>
   execFileSync(program, args, { stdio: "inherit", timeout: 600_000 });
 await writeFile(
@@ -112,7 +120,7 @@ execFileSync(
 run("/bin/sh", [
   resolve(sealed, "deploy/scripts/configure-rootless-docker.sh"),
 ]);
-// Do not expose a local HTTPS peer while acquiring the external baseline.
+// Keep the standalone application proxy offline while acquiring the external baseline.
 // E2E activates the fixture only after immutable download verification finishes.
 run("/usr/bin/systemctl", ["stop", "nginx"]);
 await writeFile(
@@ -123,32 +131,7 @@ await writeFile(
 // storage. No production user/group, ACL or co-hosted Nginx is changed.
 run("/bin/chown", ["-R", "latex-renderer:latex-renderer", "/var/lib/nginx"]);
 await mkdir("/etc/latex-renderer/ci", { mode: 0o700 });
-const cert = ciCertificate;
-run("/usr/bin/openssl", [
-  "req",
-  "-x509",
-  "-newkey",
-  "rsa:2048",
-  "-nodes",
-  "-days",
-  "2",
-  "-subj",
-  `/CN=${ciHostname}`,
-  "-addext",
-  `subjectAltName=DNS:${ciHostname}`,
-  // A server leaf, not a CA: managed custom TLS rejects CA certificates, and
-  // the trust store still accepts this self-signed leaf as its own anchor.
-  "-addext",
-  "basicConstraints=critical,CA:FALSE",
-  "-addext",
-  "keyUsage=critical,digitalSignature,keyEncipherment",
-  "-addext",
-  "extendedKeyUsage=serverAuth",
-  "-keyout",
-  ciPrivateKey,
-  "-out",
-  cert,
-]);
+prepareCiCertificate(run, ciHostname, ciPrivateKey, ciCertificate);
 await writeFile(ciProxyPath, await readStandaloneProxy(source));
 run("/usr/sbin/nginx", ["-t"]);
 await writeFile("/etc/latex-renderer/renderer.env", environment, {

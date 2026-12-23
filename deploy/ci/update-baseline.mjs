@@ -167,7 +167,7 @@ export function updateTransitionTag(variant, baselineTag, manifest, policy) {
 }
 
 export async function acquireUpdateBaseline(
-  { variant, architecture, stage, predecessorTag, transition, seed, apiToken, run },
+  { variant, architecture, stage, predecessorTag, transition, seed, run },
   {
     download = downloadPublishedRelease,
     activateHttps = activateStandaloneHttps,
@@ -175,19 +175,15 @@ export async function acquireUpdateBaseline(
   } = {},
 ) {
   const baselineTag = updateBaselineTag(variant, architecture, predecessorTag);
-  if (!apiToken)
-    throw new Error("CI baseline download requires its read-only API token");
   let baseline, intermediate, seedRelease;
   try {
     // The real downloader retains immutable identity, checksum, attestation and
-    // archive checks. No local fixture DNS entry or HTTPS listener exists yet.
-    baseline = await download(baselineTag, stage, { apiToken });
+    // archive checks. The standalone application proxy is still stopped.
+    baseline = await download(baselineTag, stage);
     if (transition)
-      intermediate = await download(transition.tag, transition.stage, {
-        apiToken,
-      });
+      intermediate = await download(transition.tag, transition.stage);
     if (seed)
-      seedRelease = await download(seed.tag, seed.stage, { apiToken });
+      seedRelease = await download(seed.tag, seed.stage);
   } catch (error) {
     // Diagnostics must never mask the original failure or turn it into a retry.
     try {

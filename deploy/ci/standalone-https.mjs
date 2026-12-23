@@ -2,6 +2,33 @@ import { readFile, writeFile } from "node:fs/promises";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { ciCertificate, ciHostname } from "./standalone-fixture.mjs";
 
+export function prepareCiCertificate(run, hostname, privateKey, cert) {
+  run("/usr/bin/openssl", [
+    "req",
+    "-x509",
+    "-newkey",
+    "rsa:2048",
+    "-nodes",
+    "-days",
+    "2",
+    "-subj",
+    `/CN=${hostname}`,
+    "-addext",
+    `subjectAltName=DNS:${hostname}`,
+    // Managed custom TLS requires a leaf. The host trusts this leaf directly.
+    "-addext",
+    "basicConstraints=critical,CA:FALSE",
+    "-addext",
+    "keyUsage=critical,digitalSignature,keyEncipherment",
+    "-addext",
+    "extendedKeyUsage=serverAuth",
+    "-keyout",
+    privateKey,
+    "-out",
+    cert,
+  ]);
+}
+
 // Called only after the CI entry has checked its sealed run/boot marker and
 // finished downloading and verifying the baseline. Never used by an installer.
 export async function activateStandaloneHttps(run) {
