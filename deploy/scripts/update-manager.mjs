@@ -434,10 +434,15 @@ async function runLogged(operation, command, args, options = {}) {
   }
 }
 
-async function runPrivileged(operation, request) {
+async function runPrivileged(operation, request, rollbackUpdater) {
   if (request.verb === "rollback") {
     await requireRollbackVerifier(join(releaseRoot, request.releaseId), stagingRoot);
     await managerState.update(({ policy }) => ({ policy: { ...policy, mode: "notify" } }));
+    // Automatic rollback retains the original deployment identity.
+    if (rollbackUpdater) {
+      operation.expectedUpdater = rollbackUpdater;
+      await saveOperation(operation);
+    }
   }
   await appendLog(
     operation,
@@ -1005,8 +1010,10 @@ async function deployPrepared(operation, release, prepared) {
       expectedReleaseId: before?.releaseId,
     });
   } catch (deploymentError) {
-    if (deploymentError?.code === "UPDATE_PREPARATION_FAILED")
+    if (deploymentError?.code === "UPDATE_PREPARATION_FAILED") {
+      operation.expectedUpdater = null;
       throw deploymentError;
+    }
     if (String(deploymentError).includes("RECOVERY_REVIEW_REQUIRED"))
       throw new Error(
         `Deployment recovery requires operator review; no automatic code rollback was attempted: ${deploymentError.message}`,
@@ -1112,13 +1119,11 @@ async function rollbackRelease(operation) {
     updater.running.slotId !== updater.selectedSlotId
   )
     throw new Error("Application rollback requires a ready Updater");
-  operation.expectedUpdater = updater.running;
-  await saveOperation(operation);
   await runPrivileged(operation, {
     verb: "rollback",
     releaseId,
     expectedReleaseId: current?.releaseId,
-  });
+  }, updater.running);
   const after = await installedRelease();
   if (after?.releaseId !== releaseId)
     throw new Error("Rollback did not activate the requested release");

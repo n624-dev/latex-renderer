@@ -171,15 +171,25 @@ if op is not None:
         if recover:
             raise
     else:
-        # v1.7.4–v1.7.8 record expectedUpdater before invoking apply or rollback.
         # A release check can clear lastError while retaining this journal.
         if entry['id'] != op or not entry.get('finishedAt') or entry.get('interrupted'):
             sys.exit(75)
         if entry['status'] == 'failed':
             message = entry['error']
+            if not isinstance(message, str) or not message:
+                sys.exit(75)
+            # Earlier controllers saved the target before the apply helper's
+            # preparation result or the controller's rollback verifier check.
+            refused = (
+                entry['type'] in ('apply', 'automatic-apply') and
+                message.startswith('Privileged Update Manager helper exited with code 75: '
+                                   'Application update preparation failed: ')
+            ) or (
+                entry['type'] == 'rollback' and
+                message == 'Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable.'
+            )
             if (entry['type'] not in ('apply', 'automatic-apply', 'rollback') or
-                    entry['expectedUpdater'] is not None or not isinstance(message, str) or not message or
-                    error not in (None, message) or
+                    (entry['expectedUpdater'] is not None and not refused) or error not in (None, message) or
                     (not recover and
                      re.search('recovery|operator review|unconfirmed|inspect the active release', message, re.I))):
                 sys.exit(75)
@@ -929,9 +939,9 @@ class Preflight:
                 self.check_runtime()
                 self.install_verifier = self.stage_verifier(verifier)
             except Exception:
-                self.paused_services = (
-                    (self.record and self.record["phase"] in ("fenced", "quiesced", "installed", "notify"))
-                    or any(SYSTEM.glob("*/90-update-preflight.conf")))
+                self.fences = any(SYSTEM.glob("*/90-update-preflight.conf"))
+                self.paused_services = self.fences or (
+                    self.record and self.record["phase"] in ("fenced", "quiesced", "installed", "notify"))
                 raise
             if self.record is None or self.record["phase"] == "complete":
                 if self.record and self.record.get("tools"):
@@ -1016,7 +1026,10 @@ class Preflight:
 def main(runtime):
     def message(status, error):
         if host and host.paused_services:
-            return f"The earlier preflight is still paused. Affected services remain stopped.\n{error}\n{RETRY}"
+            phase = host.record["phase"] if host.record else "unknown"
+            fences = "Maintenance fences are active. " if host.fences else ""
+            return (f"The earlier preflight is still paused (recorded phase: {phase}). "
+                    f"{fences}Affected services may be stopped.\n{error}\n{RETRY}")
         if isinstance(error, RegistrationError):
             return f"{status} {error}"
         detail = str(error).rstrip(".")

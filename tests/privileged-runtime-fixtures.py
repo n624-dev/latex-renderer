@@ -5010,7 +5010,7 @@ class PreflightRegistration(PreflightFixture):
 
     def test_verifier_download_failure_precedes_policy_and_service_changes(self):
         expected = self.host_class().units()
-        self.assertNotIn("remain stopped", self.verifier_failure())
+        self.assertNotIn("still paused", self.verifier_failure())
         self.assertEqual(self.live, expected)
         self.assertEqual(self.mode, "automatic")
         self.assertFalse(list(self.units.iterdir()))
@@ -5037,6 +5037,17 @@ class PreflightRegistration(PreflightFixture):
         self.assertFalse(stage.exists())
         self.assertEqual(self.verifier.read_bytes(), binary)
 
+    def test_verifier_failure_before_draining_services(self):
+        self.crash = "fenced"
+        with self.assertRaises(SystemExit):
+            self.installed().execute()
+        failure = self.verifier_failure()
+        self.assertIn("recorded phase: fenced", failure)
+        self.assertIn("Maintenance fences are active", failure)
+        self.assertIn("services may be stopped", failure)
+        self.assertIn(self.pf.RETRY, failure)
+        self.assertTrue(self.live[self.pf.MANAGER]["active"])
+
     def test_retries_tool_checks_on_resume_from_quiesced(self):
         host = self.host_class()
         expected = host.units()
@@ -5047,7 +5058,8 @@ class PreflightRegistration(PreflightFixture):
         self.assertFalse(self.registration.exists())
         def paused(failure):
             self.assertIn("earlier preflight is still paused", failure)
-            self.assertIn("services remain stopped", failure)
+            self.assertIn("recorded phase: quiesced", failure)
+            self.assertIn("services may be stopped", failure)
             self.assertIn(self.pf.RETRY, failure)
             self.assertFalse(any(unit["active"] for unit in self.live.values()))
             self.assertEqual(json.loads(self.pf.RECORD.read_text())["phase"], "quiesced")
@@ -5829,6 +5841,12 @@ class PreflightRestore(PreflightFixture):
             self.assertEqual(json.loads(journal.read_text()), entry)
         journal.write_text(json.dumps({**entry, "type": "automatic-apply", "error": "Release bundle download failed"}))
         self.assertEqual(read().returncode, 0)
+        verifier = "Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable."
+        rollback = dict(entry, type="rollback", expectedUpdater={"slotId": "candidate"}, error=verifier)
+        journal.write_text(json.dumps(rollback))
+        self.assertEqual(read().returncode, 0)
+        journal.write_text(json.dumps(dict(rollback, error="Rollback failed: " + verifier)))
+        self.assertEqual(read().returncode, 75)
         for change in (dict(status="running"), dict(status="unconfirmed"), dict(interrupted=True),
                        dict(finishedAt=None), dict(expectedUpdater={"slotId": "candidate"}),
                        dict(error="RECOVERY_REVIEW_REQUIRED"), dict(error="Deployment requires operator review")):

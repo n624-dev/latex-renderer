@@ -1,5 +1,6 @@
 [Unit]
 Description=LaTeX Renderer local backup control
+StartLimitIntervalSec=0
 # Status and archive verification remain available without a live database.
 Wants=latex-renderer-sqlite-wal-reader.service
 After=latex-renderer-sqlite-wal-reader.service

@@ -216,20 +216,28 @@ chmod 0640 /etc/latex-renderer/backup.env
 
 install -o root -g latex-renderer -m 0644 "$source_root/deploy/security/seccomp.json" /etc/latex-renderer/seccomp.json
 install -o root -g root -m 0644 "$source_root/deploy/security/latex-renderer.apparmor" /etc/apparmor.d/latex-renderer
+# Publish the self-contained reader before any consumer, even if preparation
+# stops before switching current. Older rollback targets have no reader.
+reader=latex-renderer-sqlite-wal-reader.service
+if [ "$application_rollback" != 1 ] || [ -f "$source_root/deploy/systemd/$reader" ]; then
+  target=/etc/systemd/system/$reader
+  install -o root -g root -m 0644 "$source_root/deploy/systemd/$reader" "$target.new"
+  sync "$target.new"
+  mv -fT "$target.new" "$target"
+  sync /etc/systemd/system
+fi
 # Install the gateway journal policy before its service unit.
 if [ -f "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" ]; then
   install -o root -g root -m 0644 "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" /etc/systemd/
 fi
-if [ "$application_rollback" = 1 ]; then
-  for unit in "$source_root"/deploy/systemd/*.service "$source_root"/deploy/systemd/*.timer "$source_root"/deploy/systemd/*.socket; do
-    case "${unit##*/}" in
-      latex-renderer-update-manager.*|latex-renderer-updater-*|latex-renderer-update-refresh.*|latex-renderer-update-recovery-gc.*) continue ;;
-    esac
-    install -o root -g root -m 0644 "$unit" /etc/systemd/system/
-  done
-else
-  install -o root -g root -m 0644 "$source_root"/deploy/systemd/*.service "$source_root"/deploy/systemd/*.timer "$source_root"/deploy/systemd/*.socket /etc/systemd/system/
-fi
+for unit in "$source_root"/deploy/systemd/*.service "$source_root"/deploy/systemd/*.timer "$source_root"/deploy/systemd/*.socket; do
+  case "${unit##*/}" in
+    latex-renderer-sqlite-wal-reader.service) continue ;;
+    latex-renderer-update-manager.*|latex-renderer-updater-*|latex-renderer-update-refresh.*|latex-renderer-update-recovery-gc.*)
+      if [ "$application_rollback" = 1 ]; then continue; fi ;;
+  esac
+  install -o root -g root -m 0644 "$unit" /etc/systemd/system/
+done
 if ! command -v sudo >/dev/null 2>&1; then
   echo "sudo is required for the non-root Update Manager controller" >&2
   exit 69

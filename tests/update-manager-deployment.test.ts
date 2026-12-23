@@ -1,7 +1,7 @@
 import { managedStable } from "./fixtures/managed-version.js";
 import { readExpectedUpdater, requireTargetUpdater, type UpdaterStatus } from "../deploy/scripts/updater-status.mjs";
 import { managedRelease } from "../deploy/scripts/release-build-policy.mjs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { runtimeEnvironment } from "../deploy/scripts/runtime-mode.mjs";
 import { backupReaderArgs } from "../deploy/scripts/updater-slot-entry.mjs";
@@ -338,23 +338,23 @@ ${privilegedController}\n${applyController}\n${operationController}
     rollbackRelease: (operation: object) => Promise<void>;
     startOperation: (
       type: string,
-      requestedVersion: string,
-      task: (operation: object) => Promise<object>,
+      requestedVersion: string | null,
+      task: (operation: object) => Promise<unknown>,
     ) => Promise<{ id: string }>;
   };
   return {
     deploy: () => deployPrepared(operation, release, prepared),
     // Runs the update as a recorded operation and returns its journal entry.
-    operate: async () => {
+    operate: async (type: "apply" | "rollback" = "apply") => {
       const { id } = await startOperation(
-        "apply",
-        release.version,
-        (started) => deployPrepared(started, release, prepared),
+        type,
+        type === "apply" ? release.version : null,
+        type === "apply" ? (started) => deployPrepared(started, release, prepared) : rollbackRelease,
       );
       await background;
       return JSON.parse(
         journal.get(join("/operations", `${id}.json`)) ?? "null",
-      ) as { status: string; error: string | null; finishedAt?: string };
+      ) as { id: string; status: string; error: string | null; finishedAt?: string };
     },
     installed: () => installed,
     rollbackRelease: () => rollbackRelease(operation),
@@ -486,6 +486,7 @@ it.each(["lock", "installed-release", "backup-restart"] as const)(
         `exited with code ${applyPreparationExitCode}: Application update preparation failed: `,
       ) as string,
     });
+    expect(refused).toHaveProperty("expectedUpdater", null);
     expect(refused.error).not.toMatch(/restored|recovery procedure/);
     expect(f.rollback).not.toHaveBeenCalled();
     expect(f.deployFromAssembly).not.toHaveBeenCalled();
@@ -505,6 +506,44 @@ it.each(["lock", "installed-release", "backup-restart"] as const)(
     });
   },
 );
+
+it.skipIf(process.platform !== "linux")("admits persisted preparation failures to preflight and bootstrap after a release check", async () => {
+  const root = await mkdtemp(join(tmpdir(), "preparation-journal-"));
+  try {
+    await mkdir(join(root, "operations"));
+    const reader = readFileSync("deploy/scripts/prepare-legacy-upgrade.py", "utf8")
+      .replace("/var/lib/latex-renderer/update-manager", root);
+    const check = async (entry: { id: string; error: string | null }, expected: number) => {
+      await writeFile(join(root, "operations", entry.id + ".json"), JSON.stringify(entry));
+      await writeFile(join(root, "state.json"), JSON.stringify({
+        version: 1, policy: { channel: "stable", mode: "notify" },
+        lastOperationId: entry.id, lastError: null,
+      }));
+      // Preflight commits notify mode, then bootstrap reads the stopped controller's policy.
+      for (const action of ["notify", "read"]) {
+        const result = spawnSync("/usr/bin/python3", [
+          "-I", "-B", "-S", "-c", reader + "\nexec(STATE_PROGRAM)", action,
+        ], { encoding: "utf8" });
+        expect(result.status, result.stderr).toBe(expected);
+      }
+    };
+    const failed = await fixture({ failAt: "backup-restart" }).operate();
+    expect(failed).toMatchObject({ status: "failed", expectedUpdater: null });
+    if (!failed.error) throw new Error("Missing preparation error");
+    await check(failed, 0);
+    const legacy = { ...failed, expectedUpdater: {
+      version: managedStable, commit: "b".repeat(40), slotId: "a".repeat(64),
+    } };
+    await check(legacy, 0);
+    await check({ ...legacy, error: "Deployment failed. " + failed.error }, 75);
+    await check({ ...legacy, error: failed.error.replace("code 75", "code 1") }, 75);
+    const deployed = await fixture({ failAt: "deployment" }).operate();
+    expect(deployed).toMatchObject({ status: "failed", expectedUpdater: {} });
+    await check(deployed, 75);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it.skipIf(process.platform !== "linux")("keeps WAL access through an installed compact backup failure and retry", async () => {
   const root = await mkdtemp(join(tmpdir(), "compact-backup-"));
@@ -605,7 +644,11 @@ it("rechecks first Apply under the helper lock and keeps the guarded Updater acr
     await expect(f.operate()).resolves.toMatchObject({ status: "succeeded", expectedUpdater: running });
     expect(f.installed().version).toBe(managedStable);
     f.verifier.mockRejectedValueOnce(new Error("Restore the legacy verifier"));
-    await expect(f.rollbackRelease()).rejects.toThrow("Restore the legacy verifier");
+    await expect(f.operate("rollback")).resolves.toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("Restore the legacy verifier") as string,
+      expectedUpdater: null,
+    });
     expect(f.verifier).toHaveBeenCalledWith(join("/releases", f.before.releaseId), "/staging");
     expect(f.rollback).not.toHaveBeenCalled();
     expect(f.installed().version).toBe(managedStable);

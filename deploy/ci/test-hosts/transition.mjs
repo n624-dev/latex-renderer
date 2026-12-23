@@ -350,6 +350,10 @@ async function verifyLegacyServices(run) {
     await rename(saved, local);
   }
   await stage("backup");
+  await verifyBackup(run);
+}
+
+async function verifyBackup(run) {
   const directory = "/var/lib/latex-renderer/backups";
   const before = await listBackupArchives(directory);
   const started = Date.now();
@@ -361,6 +365,62 @@ async function verifyLegacyServices(run) {
   run("/usr/bin/systemctl", ["start", verify]);
   assert.equal(show(verify, "Result"), "success");
   verifyNewBackup(before, after, started, await json(verificationReceiptPath));
+}
+
+// Exercise both the predecessor backup during Apply and the installed
+// dependency after cutover on the compact v1.7.8 transition.
+const idleBackup = mode === "compact" && tag === transitionBaselineTag("latest");
+
+function idleDatabase(run) {
+  const timers = ["engine-idle", "worker-reconcile", "cleanup", "audit-export", "backup"]
+    .map((name) => `latex-renderer-${name}.timer`).filter(active);
+  const services = ["worker", "api", "internal-api", "admin-api", "remote-mcp"]
+    .map((name) => `latex-renderer-${name}.service`);
+  run("/usr/bin/systemctl", ["stop", ...timers, ...services]);
+  for (const unit of services) assert.equal(show(unit, "ActiveState"), "inactive", unit);
+  // Let SQLite perform last-close cleanup under the application identity.
+  // Never unlink live sidecars to manufacture an idle database.
+  run("/usr/sbin/runuser", ["-u", "latex-renderer", "--", "/usr/bin/python3", "-I", "-B", "-S", "-c", `
+from pathlib import Path
+import sqlite3
+path = "/var/lib/latex-renderer/renderer.sqlite3"
+db = sqlite3.connect("file:" + path + "?mode=rw", uri=True)
+assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+assert db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0)
+db.close()
+for suffix in ("-wal", "-shm"):
+    assert not Path(path + suffix).exists(), suffix
+`]);
+  return () => {
+    if (timers.length) run("/usr/bin/systemctl", ["start", ...timers]);
+  };
+}
+
+async function verifyIdleBackup(run) {
+  await stage("idle-backup");
+  const reader = "latex-renderer-sqlite-wal-reader.service";
+  assert.match(show(reader, "StartLimitIntervalUSec"), /^0s?$/);
+  for (let i = 0; i < 6; i++) {
+    run("/usr/bin/python3", ["-I", "-B", "-S", "-c", String.raw`
+import json, socket
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout(15)
+    client.connect("/run/latex-renderer-backup-control.sock")
+    client.sendall(b"status\n")
+    assert "backup" in json.loads(client.makefile().readline())
+`]);
+    const deadline = Date.now() + 15_000;
+    while (show(reader, "ActiveState") !== "inactive") {
+      assert(Date.now() < deadline, "Reader did not return to idle");
+      await delay(100);
+    }
+  }
+  const resume = idleDatabase(run);
+  try {
+    await verifyBackup(run);
+  } finally {
+    resume();
+  }
 }
 
 export function verifyNewBackup(before, after, started, receipt) {
@@ -406,7 +466,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   const fixture = readPredecessorFixture(schema);
   assert.equal(hash(JSON.stringify(fixture)), fixtureHash);
   const databaseBefore = readRecoveryDatabase(undefined, fixture.job.id);
-  let host;
+  let host, resumeTimers;
   await stage("bootstrap");
   await applyWithInstalledController({
     run, slots, from: baseline, release: target,
@@ -415,8 +475,9 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
       host = await capturePredecessorHost({ root, run, baselineSource: baselineRoot });
       await stage("controller-apply");
       await evidence(target, "ready", slot, { notify: true, restoredUnits: true });
+      if (idleBackup) resumeTimers = idleDatabase(run);
     },
-  });
+  }).finally(() => resumeTimers?.());
   await stage("runtime-rebuild");
   await completeDeferredRuntimeRebuild();
   await stage("candidate-smoke");
@@ -425,6 +486,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   assert.equal(await readFile(sentinel, "utf8"), data);
   run("/usr/bin/env", standaloneSmokeArgs);
   await evidence(target, "applied", slot, { data: true, render: true });
+  if (idleBackup) await verifyIdleBackup(run);
   await stage("recovery-point");
   const store = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
   const { recovered, retained } = await verifyUpdateRecoveryPoint({

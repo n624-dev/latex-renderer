@@ -50,13 +50,17 @@ describe("production hardening", () => {
     expect(reader).toContain("StopWhenUnneeded=yes");
     expect(reader).toContain("Type=notify");
     expect(reader).toContain("User=latex-renderer\nGroup=latex-renderer\n");
-    expect(reader).toContain(
-      "ExecStart=/usr/bin/python3 -I -B -S /opt/latex-renderer/current/deploy/scripts/sqlite-wal-reader.py /var/lib/latex-renderer/renderer.sqlite3",
-    );
+    expect(reader).toContain("ExecStart=/usr/bin/python3 -I -B -S -c ");
+    expect(reader).not.toContain("/opt/latex-renderer/current");
+    for (const unit of [reader, read("deploy/systemd/latex-renderer-backup-control@.service")])
+      expect(unit.split("[Service]")[0]).toMatch(/^StartLimitIntervalSec=0$/m);
     expect(reader).toContain("ReadOnlyPaths=/var/lib/latex-renderer/renderer.sqlite3");
-    expect(read("deploy/scripts/server-setup-prepare.mjs")).toContain(name);
+    const setup = read("deploy/scripts/server-setup-prepare.mjs");
+    expect(setup).toContain(name);
     for (const job of ["backup", "backup-control@", "audit-export", "host-runtime-refresh"]) {
       const unit = read(`deploy/systemd/latex-renderer-${job}.service`);
+      if (job !== "host-runtime-refresh")
+        expect(setup.indexOf(`latex-renderer-${job}.service`)).toBeGreaterThan(setup.indexOf(name));
       const dependency = job === "backup-control@" ? "Wants" : "Requires";
       expect(unit).toContain(`${dependency}=${name}\nAfter=${name}`);
       expect(unit).toContain("ProtectSystem=strict");

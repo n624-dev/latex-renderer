@@ -2,6 +2,7 @@
 import fcntl
 import os
 from pathlib import Path
+import shlex
 import shutil
 import socket
 import sqlite3
@@ -24,7 +25,33 @@ mount = ["bwrap", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev"]
 bind = shutil.which("bwrap") and subprocess.run(
     [*mount, "true"], stderr=subprocess.DEVNULL).returncode == 0
 backup = [sys.argv[1], "deploy/scripts/backup.mjs"]
-reader = ["/usr/bin/python3", "-I", "-B", "-S", "deploy/scripts/sqlite-wal-reader.py", str(database)]
+# Stop host preparation after unit publication with the predecessor still
+# selected. Run the installed command without access to a new release tree.
+system = temporary / "systemd/system"
+system.mkdir(parents=True)
+current = temporary / "current"
+current.symlink_to("predecessor")
+(temporary / "predecessor").mkdir()
+prepare = Path("deploy/scripts/prepare-host.sh").read_text()
+publish = prepare[prepare.index("# Publish the self-contained reader"):prepare.index("if ! command -v sudo")]
+subprocess.run(["/bin/sh", "-eu", "-c", """
+install() {
+    test "$1 $2 $3 $4 $5 $6" = '-o root -g root -m 0644'
+    shift 6
+    if [ "${1##*/}" = "$reader" ]; then test ! -e "$system/$reader"; fi
+    if grep -Eq '^(Requires|Wants)=latex-renderer-sqlite-wal-reader.service' "$1"; then
+        test -s "$system/$reader"
+    fi
+    command install -m 0644 "$@"
+}
+""" + publish.replace("/etc/systemd", shlex.quote(str(system.parent)))], check=True,
+    env={**os.environ, "source_root": os.getcwd(), "application_rollback": "", "system": str(system)})
+unit = (system / "latex-renderer-sqlite-wal-reader.service").read_text().replace("\\\n", " ")
+assert "Requires=latex-renderer-sqlite-wal-reader.service" in (system / "latex-renderer-backup.service").read_text()
+reader = shlex.split(next(line[10:] for line in unit.splitlines() if line.startswith("ExecStart=")))
+assert reader[:5] == ["/usr/bin/python3", "-I", "-B", "-S", "-c"]
+assert reader[-1] == "/var/lib/latex-renderer/renderer.sqlite3"
+reader[-1] = str(database)
 if bind:
     backup = [*mount, "--bind", destination, destination, "--bind", temporary, temporary, *backup]
     reader = [*mount, "--bind", database.parent, database.parent, "--ro-bind", database, database, *reader]
@@ -46,7 +73,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
     name = "wal-test-" + str(os.getpid())
     notify.bind("\0" + name)
     notify.settimeout(5)
-    holder = subprocess.Popen(reader, env={**os.environ, "NOTIFY_SOCKET": "@" + name})
+    holder = subprocess.Popen(reader, cwd=current, env={**os.environ, "NOTIFY_SOCKET": "@" + name})
     try:
         assert notify.recv(128) == b"READY=1"
         if not bind:

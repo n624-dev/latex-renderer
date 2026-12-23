@@ -272,7 +272,7 @@ it.each([
           throw new Error("prepare failed");
       },
       initializePublishedHostImagePolicy: () => events.push("image-policy"),
-      runLogged: () => events.push("backup"),
+      restartBackup: () => events.push("backup"),
       deployFromAssembly: (
         _assembly: string,
         _deployment: unknown,

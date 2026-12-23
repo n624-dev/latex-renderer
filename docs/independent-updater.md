@@ -572,9 +572,9 @@ the installer. The installer never replaces an existing registration.
    Repeat verification and registration when changing either package.
 
 For manual registration, choose the procedure below that matches your source.
-Both require the updated signed APT package and an existing installation
-without a registration. If a record already exists, check it against the
-verified packages and resolve any discrepancy before continuing.
+Both require the updated signed APT package and installed Node.js and Corepack
+tools. If a registration already exists, check it against the verified
+packages and resolve any discrepancy before continuing.
 
 #### Manual registration from official upstream archives
 
@@ -648,8 +648,12 @@ After the registration command succeeds, check the reported Corepack version.
 sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check
 ```
 
-If the version matches, check the [preflight connectivity requirements](#installed-v174-update-preflight)
-and rerun `sudo /usr/bin/n624-latex server update-preflight`.
+Once the version matches, continue with the command for your host.
+
+- **Fresh setup** — Run `sudo /usr/bin/n624-latex server setup --plan` and
+  follow the [setup guide](public/en/self-hosting.md).
+- **Upgrade from v1.7.4–v1.7.8** — Check the [preflight connectivity requirements](#installed-v174-update-preflight)
+  and run `sudo /usr/bin/n624-latex server update-preflight`.
 
 The guard checks the Node alias and digest, then runs `--version` on the
 verified descriptor. Its result must match the exact registered version.

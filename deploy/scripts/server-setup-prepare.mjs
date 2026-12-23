@@ -61,6 +61,7 @@ export const INITIAL_APPLICATION_UNITS = Object.freeze([
   "latex-renderer-image-operation-watchdog.timer",
   "latex-renderer-image-refresh.service",
   "latex-renderer-image-refresh.timer",
+  "latex-renderer-sqlite-wal-reader.service",
   "latex-renderer-backup.service",
   "latex-renderer-backup-control.socket",
   "latex-renderer-backup-control@.service",
@@ -78,7 +79,6 @@ export const INITIAL_APPLICATION_UNITS = Object.freeze([
   "latex-renderer-update-refresh.timer",
   "latex-renderer-update-recovery-gc.service",
   "latex-renderer-update-recovery-gc.timer",
-  "latex-renderer-sqlite-wal-reader.service",
 ]);
 
 // Templates are installed but cannot be queried as live instances by systemd.

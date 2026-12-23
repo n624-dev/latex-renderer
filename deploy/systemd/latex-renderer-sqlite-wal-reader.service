@@ -1,13 +1,23 @@
 [Unit]
 Description=Coordinate SQLite WAL access for read-only LaTeX Renderer jobs
 StopWhenUnneeded=yes
+# Each sequential control connection can require a new activation.
+StartLimitIntervalSec=0
 
 [Service]
 UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT LD_BIND_NOW LD_BIND_NOT LD_DYNAMIC_WEAK LD_HWCAP_MASK LD_ORIGIN_PATH LD_PROFILE LD_SHOW_AUXV LD_TRACE_LOADED_OBJECTS LD_USE_LOAD_BIAS GLIBC_TUNABLES GCONV_PATH MALLOC_CHECK_ MALLOC_PERTURB_ MALLOC_TRACE MALLOC_ARENA_MAX MALLOC_ARENA_TEST MALLOC_MMAP_MAX_ MALLOC_MMAP_THRESHOLD_ MALLOC_TOP_PAD_ MALLOC_TRIM_THRESHOLD_ BASH_ENV ENV PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONUSERBASE PYTHONINSPECT PYTHONWARNINGS PYTHONBREAKPOINT PYTHONPLATLIBDIR PYTHONPYCACHEPREFIX NODE_OPTIONS NODE_PATH
 Type=notify
 User=latex-renderer
 Group=latex-renderer
-ExecStart=/usr/bin/python3 -I -B -S /opt/latex-renderer/current/deploy/scripts/sqlite-wal-reader.py /var/lib/latex-renderer/renderer.sqlite3
+# Keep the reader independent of the selected release. Finish the query
+# before notifying systemd so checkpoints can proceed while it stays open.
+ExecStart=/usr/bin/python3 -I -B -S -c 'import os, signal, socket, sqlite3, sys; \
+    db = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True, timeout=30); \
+    db.execute("PRAGMA schema_version").fetchall(); \
+    address = os.environ["NOTIFY_SOCKET"]; \
+    notify = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); \
+    notify.sendto(b"READY=1", chr(0) + address[1:] if address.startswith("@") else address); \
+    notify.close(); signal.pause()' /var/lib/latex-renderer/renderer.sqlite3
 UMask=0007
 NoNewPrivileges=yes
 ProtectSystem=strict
