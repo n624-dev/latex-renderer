@@ -598,7 +598,6 @@
   "texUpdateMonthly": "Maandelijks",
   "texUpdateManual": "Handmatig",
   "texSecurityAwaitingEvidence": "Wacht op betrouwbaar bewijs van toepasselijke beveiligingsoplossingen.",
-  "texSecurityCatalogUnpublished": "Er is nog geen ondertekende catalogus met beveiligingsadviezen gepubliceerd.",
   "texSecurityNoApplicableAdvisory": "De ondertekende catalogus bevat geen advies voor de actieve basisimage.",
   "texSecurityBaseUnidentified": "De actieve basisimage kon niet worden gekoppeld aan het projectregister.",
   "texSecurityUpdateApplied": "Er is een ondertekende beveiligingsoplossing actief.",

@@ -2637,7 +2637,7 @@ function securityIdentity(current) {
   ])).digest("hex");
 }
 
-function recordSecurityDecision(value, decision = decideReplacement(recordedBase(value.current), null, replacementCheckpoint(value)), statusOverride) {
+function recordSecurityDecision(value, decision = decideReplacement(recordedBase(value.current), null, replacementCheckpoint(value)), failure) {
   const { affected, unresolved, identified } = decision.warnings.source;
   const warning = affectedImageWarning(unresolved);
   const current = value.current;
@@ -2650,10 +2650,13 @@ function recordSecurityDecision(value, decision = decideReplacement(recordedBase
   } else {
     delete value.unresolvedAdvisoryApplicability;
   }
-  const status = statusOverride ?? (unresolved.length ? "base-unidentified" : affected.length ? "affected" :
+  const status = failure ?? (unresolved.length ? "base-unidentified" : affected.length ? "affected" :
     !identified ? "base-unidentified" :
     current?.securityUpdate && hasTrustedRuntimeBuildProof(current, recordedBase(current))
-      ? "security-update-applied" : "no-applicable-advisory");
+      ? "security-update-applied" :
+    // Earlier releases can also display this status after a downgrade.
+    !value.securityCatalog && value.advisoryPublicationAbsentAt !== undefined ? "awaiting-trusted-evidence" :
+    "no-applicable-advisory");
   value.securityCheck = {
     status, checkedAt: new Date().toISOString(), baseDigest: current?.baseDigest ?? null,
     runtimeImageId: current?.runtimeImageId, identity: securityIdentity(current),
@@ -2990,13 +2993,11 @@ async function scheduleAffectedRuntimeRetry(op) {
 async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
   let failure = "advisory-check-failed";
   try {
-    const checkpoint = await refreshAdvisoryCheckpoint();
+    await refreshAdvisoryCheckpoint();
     const source = await prepareReplacementSource(op);
     const decision = decideReplacement(source, null, replacementCheckpoint());
-    // Source preparation can return without recording a check. Only a confirmed
-    // missing publication returns null. Fetch and verification errors throw.
-    if (checkpoint === null) recordSecurityDecision(state, decision, "catalog-unpublished");
-    else if (!source) recordSecurityDecision(state, decision);
+    // Source preparation can return without recording a check.
+    if (!source || !state.securityCatalog) recordSecurityDecision(state, decision);
     const { affected, unresolved, identified } = decision.warnings.source;
     await auditAffectedRuntime(op);
     await appendLog(op, `Security automatic update: ${state.securityCheck?.status ?? "base-unidentified"}.\n`);

@@ -70,7 +70,7 @@ Tässä versiossa pelkkää sovellusta ei voi palauttaa. Palauta tietokanta ja k
 
 Kentän `schema_migrations.version` suurimman arvon on vastattava kyseisen version `deploy/migrations`-hakemiston viimeisen tiedoston numeroa (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Nämä versiot tukevat TeXin allekirjoitettuja tietoturvatiedotteita. Poista mahdolliset vanhat ohitusasetukset. Image Manager päättää mahdollisen tauon uuden tarkistuksen jälkeen.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Nämä versiot tukevat TeXin allekirjoitettuja tietoturvatiedotteita. Poista mahdolliset vanhat ohitusasetukset. Image Manager päättää mahdollisen tauon uuden tarkistuksen jälkeen. Tauko jatkuu näissä versioissa, kunnes tiedoteluettelo on julkaistu. Se päättyy luettelon julkaisun jälkeen tai kun päivität versioon v1.8 tai uudempaan.
 
 Vain versioon **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** palattaessa Runtime säilytetään ohitusasetuksilla ja tauko kirjataan valitsimella `--record-recovery-pause`.
 

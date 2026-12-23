@@ -1856,7 +1856,7 @@ it.each([true, false])("shows the advisory warning and retry time (confirmed aff
 
 it.each([
   ["no-applicable-advisory", "texSecurityNoApplicableAdvisory"],
-  ["catalog-unpublished", "texSecurityCatalogUnpublished"],
+  ["awaiting-trusted-evidence", "texSecurityAwaitingEvidence"],
 ] as const)("shows the %s recheck result after recovery to v1.7.2", async (status, label) => {
   const { page, errors } = await fixture("tex");
   const reason = "Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active.";

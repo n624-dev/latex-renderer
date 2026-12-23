@@ -1329,6 +1329,7 @@ async function downloadArtifacts(
   outputDirectory: string,
   options: ClientCoreOptions,
 ): Promise<ArtifactPaths> {
+  checkDownloadAvailability(job);
   const advertised = [...job.artifacts, ...job.previews];
   if (
     advertised.length > 10_000 ||

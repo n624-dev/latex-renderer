@@ -240,8 +240,8 @@ the managed root, normally removed immediately, and covered by admission.
 These releases support signed TeX advisories. Skip the v1.7.2 overrides and
 `--record-recovery-pause`. If either `preserve-runtime.conf` override remains
 from v1.7.2, run the following as root after restoring host configuration and
-before restarting services. Set `advisory_release` to the verified installed
-RC directory and `recovery_release` to the attested target release directory.
+before restarting services. Set `advisory_release` to the verified release you
+upgraded to, under `/opt/latex-renderer/releases`, and `recovery_release` to the attested target release directory.
 The helper detects the target's `deploy/scripts/security-advisories.mjs` and
 removes both the Image Manager and image refresh overrides.
 
@@ -256,6 +256,11 @@ restart, ensure `latex-renderer-image-refresh.timer` is active. Once idle,
 Image Manager rechecks the Runtime, records the result and clears the pause.
 Check the result in **TeX environment** or the operation log even if the
 pause has cleared.
+
+These releases keep the pause while no signed advisory catalog has been
+published. Automatic image refresh then stays paused. The pause clears after a
+catalog is published or after an upgrade to v1.8 or later. Leave the state file
+unchanged in the meantime.
 
 ### Recovering v1.7.2
 

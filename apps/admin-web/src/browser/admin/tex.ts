@@ -27,7 +27,6 @@ export const cadenceLabels = {
 const securityStatusLabels = {
   "paused-for-downgrade": "texSecurityAwaitingEvidence",
   "awaiting-trusted-evidence": "texSecurityAwaitingEvidence",
-  "catalog-unpublished": "texSecurityCatalogUnpublished",
   "no-applicable-advisory": "texSecurityNoApplicableAdvisory",
   "base-unidentified": "texSecurityBaseUnidentified",
   "security-update-applied": "texSecurityUpdateApplied",

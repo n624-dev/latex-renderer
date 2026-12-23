@@ -598,7 +598,6 @@
   "texUpdateMonthly": "Månedlig",
   "texUpdateManual": "Manuelt",
   "texSecurityAwaitingEvidence": "Venter på pålitelig dokumentasjon på relevante sikkerhetsrettelser.",
-  "texSecurityCatalogUnpublished": "Det er ennå ikke publisert noen signert katalog med sikkerhetsvarsler.",
   "texSecurityNoApplicableAdvisory": "Den signerte katalogen har ingen varsler for det aktive basisbildet.",
   "texSecurityBaseUnidentified": "Det aktive basisbildet kunne ikke kobles til prosjektets register.",
   "texSecurityUpdateApplied": "En signert sikkerhetsrettelse er aktiv.",

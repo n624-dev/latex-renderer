@@ -355,6 +355,31 @@ describe("client core", () => {
     );
   });
 
+  it("keeps another Job's files when a replayed render has only expired results", async () => {
+    const output = join(await temporaryRoot(), "out");
+    const other = { ...job("succeeded"), id: "job_other" };
+    const { artifacts } = await downloadJobArtifacts(
+      new FakeClient([other]),
+      other.id,
+      output,
+    );
+    const previous = await readFile(artifacts.job, "utf8");
+    const expired = { ...job("succeeded"), artifacts: [], previews: [] };
+    await expect(
+      renderSource(new FakeClient([expired]), "source_test", {
+        outputDirectory: output,
+      }),
+    ).rejects.toMatchObject({
+      code: "ARTIFACTS_EXPIRED",
+      status: 410,
+      details: { jobId: "job_test" },
+    });
+    expect(await readFile(artifacts.job, "utf8")).toBe(previous);
+    expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
+      "result.pdf",
+    );
+  });
+
   it("leaves prior artifacts untouched when a requested preview is still pending", async () => {
     const root = await temporaryRoot(),
       output = join(root, "out"),

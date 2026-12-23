@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Nettoyage de la destination, exclusions et doublons
 >
-> - **Nettoyage des sorties précédentes.** Si vous téléchargez à nouveau les résultats de la même tâche, la CLI conserve les fichiers locaux que le serveur ne répertorie plus. Si tous les résultats ont expiré, la commande se termine avec le code `1` sans modifier les fichiers. Pour une autre tâche, seuls les fichiers générés figurant dans le précédent `job.json` et absents du nouveau résultat sont supprimés.
+> - **Nettoyage des sorties précédentes.** Si vous téléchargez à nouveau les résultats de la même tâche, la CLI conserve les fichiers locaux que le serveur ne répertorie plus. Si tous les résultats d’une tâche réussie ont expiré, la commande se termine avec le code `1` sans modifier les fichiers. Pour une autre tâche, seuls les fichiers générés figurant dans le précédent `job.json` et absents du nouveau résultat sont supprimés.
 > - **Contrôle de la destination.** Les chemins contenant des liens symboliques sont refusés. Sous POSIX, le propriétaire et les permissions d’écriture du groupe et des autres utilisateurs sont également contrôlés. Sous Windows, les bits de mode POSIX ne sont pas vérifiés.
 > - **Exclusion du dossier de sortie.** Si `--output` désigne un sous-dossier du projet, seul ce dossier est exclu du ZIP suivant. Les dossiers de nom similaire restent inclus. La racine du projet ne peut pas servir de destination.
 > - **Envois en double.** Si le serveur conserve un ZIP valide du même propriétaire avec le même SHA-256, il renvoie `uploadRequired: false` et évite le transfert. Seul ce propriétaire peut utiliser l’identifiant des sources pour d’autres tâches.

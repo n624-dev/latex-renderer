@@ -155,7 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] How the CLI handles output cleanup, exclusions, and duplicate uploads
 >
-> - **Old output files.** When you download the same job again, the CLI keeps local files the server no longer lists. If all results have expired, the command exits with code `1` and leaves the files intact. For a different job, the CLI removes only generated files recorded in the previous `job.json` that are missing from the new result.
+> - **Old output files.** When you download the same job again, the CLI keeps local files the server no longer lists. If all results of a successful job have expired, the command exits with code `1` and leaves the files intact. For a different job, the CLI removes only generated files recorded in the previous `job.json` that are missing from the new result.
 > - **Destination checks.** The CLI rejects destinations containing symbolic links. On POSIX it also checks ownership and write permissions for group and other users. Windows skips POSIX mode-bit checks.
 > - **Output exclusion.** If `--output` names a project subfolder, the CLI excludes that exact folder from the next input ZIP. Similarly named folders remain eligible. The project root itself cannot be the output directory.
 > - **Duplicate uploads.** When a valid ZIP with the same owner and SHA-256 already exists, the server returns `uploadRequired: false` and skips the upload. Only that owner can use the returned source ID for later jobs.

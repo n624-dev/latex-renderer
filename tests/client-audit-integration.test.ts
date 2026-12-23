@@ -46,7 +46,7 @@ describe("client audit integration", () => {
     const project = join(root, "project"), output = join(project, "build", "preview");
     await mkdir(project);
     await writeFile(join(project, "main.tex"), "project source");
-    const transport = client(() => job());
+    const transport = client(() => ({ ...job(), artifacts: [artifact("result.pdf", "pdf")] }));
 
     await renderProject(transport, project, { outputDirectory: output });
     await renderProject(transport, project, { outputDirectory: output });

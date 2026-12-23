@@ -598,7 +598,6 @@
   "texUpdateMonthly": "Månadsvis",
   "texUpdateManual": "Manuellt",
   "texSecurityAwaitingEvidence": "Väntar på tillförlitliga belägg för tillämpliga säkerhetskorrigeringar.",
-  "texSecurityCatalogUnpublished": "Ingen signerad katalog med säkerhetsmeddelanden har publicerats ännu.",
   "texSecurityNoApplicableAdvisory": "Den signerade katalogen har inget meddelande för den aktiva basavbildningen.",
   "texSecurityBaseUnidentified": "Den aktiva basavbildningen kunde inte matchas mot projektets register.",
   "texSecurityUpdateApplied": "En signerad säkerhetskorrigering är aktiv.",

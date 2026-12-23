@@ -70,7 +70,7 @@ Bu sürümde yalnızca uygulamayı geri alamazsınız. Güncelleme öncesinde do
 
 En yüksek `schema_migrations.version` değeri, o sürümün `deploy/migrations` dizinindeki son dosyanın numarasıyla eşleşmelidir (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Bu sürümler imzalı TeX güvenlik duyurularını destekler. Varsa eski geçersiz kılma ayarlarını kaldırın. Koruma duraklatılmışsa Image Manager yeniden denetimden sonra duraklatmayı kaldırır.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Bu sürümler imzalı TeX güvenlik duyurularını destekler. Varsa eski geçersiz kılma ayarlarını kaldırın. Koruma duraklatılmışsa Image Manager yeniden denetimden sonra duraklatmayı kaldırır. Duyuru kataloğu yayımlanana kadar bu sürümlerde duraklatma sürer. Katalog yayımlandığında veya v1.8 ya da sonrasına güncellediğinizde sona erer.
 
 Yalnızca **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** sürümüne dönerken geçersiz kılma ayarlarıyla Runtime’ı koruyun ve `--record-recovery-pause` ile duraklatmayı kaydedin.
 

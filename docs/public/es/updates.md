@@ -70,7 +70,7 @@ Esta versión no permite revertir solo la aplicación. Restaura la base de datos
 
 El valor máximo de `schema_migrations.version` debe coincidir con el número del último archivo de `deploy/migrations` de esa versión (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Estas versiones admiten avisos de seguridad firmados de TeX. Elimina las anulaciones anteriores que queden y deja que Image Manager levante cualquier pausa tras volver a comprobar el Runtime.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Estas versiones admiten avisos de seguridad firmados de TeX. Elimina las anulaciones anteriores que queden y deja que Image Manager levante cualquier pausa tras volver a comprobar el Runtime. Mientras no se haya publicado un catálogo de avisos, la pausa continúa en estas versiones. Termina cuando se publique el catálogo o al actualizar a v1.8 o posterior.
 
 Solo al volver a **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** debes conservar el Runtime mediante anulaciones de configuración y registrar la pausa con `--record-recovery-pause`.
 

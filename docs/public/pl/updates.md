@@ -70,7 +70,7 @@ W tej wersji nie można cofnąć aktualizacji samej aplikacji. Przywróć bazę 
 
 Najwyższa wartość `schema_migrations.version` musi odpowiadać numerowi ostatniego pliku w katalogu `deploy/migrations` tej wersji (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Te wersje obsługują podpisane komunikaty bezpieczeństwa TeX. Usuń pozostałe nadpisania ustawień. Jeśli ochrona jest wstrzymana, Image Manager wznowi ją po ponownej kontroli.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Te wersje obsługują podpisane komunikaty bezpieczeństwa TeX. Usuń pozostałe nadpisania ustawień. Jeśli ochrona jest wstrzymana, Image Manager wznowi ją po ponownej kontroli. Dopóki katalog komunikatów nie zostanie opublikowany, wstrzymanie w tych wersjach trwa. Kończy się po publikacji katalogu lub po aktualizacji do v1.8 albo nowszej.
 
 Tylko przy powrocie do **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** zachowaj Runtime przez nadpisanie ustawień i odnotuj wstrzymanie ochrony za pomocą `--record-recovery-pause`.
 

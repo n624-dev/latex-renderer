@@ -673,7 +673,6 @@ export const english = {
   texUpdateMonthly: "Monthly",
   texUpdateManual: "Manual",
   texSecurityAwaitingEvidence: "Waiting for trusted evidence of applicable security fixes.",
-  texSecurityCatalogUnpublished: "No signed advisory catalog has been published yet.",
   texSecurityNoApplicableAdvisory: "The signed catalog has no advisory for the active Base.",
   texSecurityBaseUnidentified: "The active Base could not be matched to the project registry.",
   texSecurityUpdateApplied: "A signed security fix is active.",

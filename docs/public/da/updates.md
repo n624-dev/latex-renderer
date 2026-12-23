@@ -70,7 +70,7 @@ I denne version kan du ikke nøjes med at rulle programmet tilbage. Gendan datab
 
 Den højeste værdi af `schema_migrations.version` skal svare til nummeret på den sidste fil i versionens `deploy/migrations` (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Disse versioner understøtter signerede sikkerhedsmeddelelser for TeX. Fjern eventuelle gamle tilsidesættelser, og lad Image Manager ophæve en eventuel pause efter en ny kontrol.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Disse versioner understøtter signerede sikkerhedsmeddelelser for TeX. Fjern eventuelle gamle tilsidesættelser, og lad Image Manager ophæve en eventuel pause efter en ny kontrol. Så længe der ikke er udgivet et katalog over sikkerhedsmeddelelser, fortsætter pausen i disse versioner. Den ophører, når kataloget udgives, eller når du opdaterer til v1.8 eller nyere.
 
 Kun ved tilbagevenden til **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** skal du bevare Runtime med tilsidesættelser og registrere pausen med `--record-recovery-pause`.
 

@@ -598,7 +598,6 @@
   "texUpdateMonthly": "Monatlich",
   "texUpdateManual": "Manuell",
   "texSecurityAwaitingEvidence": "Wartet auf einen vertrauenswürdigen Nachweis relevanter Sicherheitskorrekturen.",
-  "texSecurityCatalogUnpublished": "Bisher wurde kein signierter Katalog mit Sicherheitshinweisen veröffentlicht.",
   "texSecurityNoApplicableAdvisory": "Der signierte Katalog enthält keinen Hinweis für das aktive Basisimage.",
   "texSecurityBaseUnidentified": "Das aktive Basisimage konnte der Projekt-Registry nicht zugeordnet werden.",
   "texSecurityUpdateApplied": "Eine signierte Sicherheitskorrektur ist aktiv.",

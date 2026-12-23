@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Zielbereinigung, Ausschlüsse und doppelte Uploads
 >
-> - **Frühere Ausgaben bereinigen.** Beim erneuten Herunterladen desselben Auftrags bleiben lokale Dateien erhalten, die der Server nicht mehr auflistet. Ist die Aufbewahrungsfrist für alle Ergebnisse abgelaufen, endet der Befehl mit Code `1` und lässt die Dateien unverändert. Bei einem anderen Auftrag entfernt die CLI nur erzeugte Dateien, die in der bisherigen `job.json` stehen und im neuen Ergebnis fehlen.
+> - **Frühere Ausgaben bereinigen.** Beim erneuten Herunterladen desselben Auftrags bleiben lokale Dateien erhalten, die der Server nicht mehr auflistet. Ist die Aufbewahrungsfrist für alle Ergebnisse eines erfolgreichen Auftrags abgelaufen, endet der Befehl mit Code `1` und lässt die Dateien unverändert. Bei einem anderen Auftrag entfernt die CLI nur erzeugte Dateien, die in der bisherigen `job.json` stehen und im neuen Ergebnis fehlen.
 > - **Ziel prüfen.** Pfade mit symbolischen Links werden abgewiesen. Auf POSIX-Systemen werden außerdem Eigentümer und Schreibrechte für Gruppe und andere geprüft. Windows überspringt die Prüfung der POSIX-Modusbits.
 > - **Ausgabeordner ausschließen.** Zeigt `--output` auf einen Unterordner des Projekts, wird genau dieser Ordner vom nächsten ZIP ausgeschlossen. Ähnlich benannte Ordner bleiben enthalten. Der Projektstamm darf nicht das Ausgabeziel sein.
 > - **Doppelte Uploads.** Liegt beim Server ein gültiges ZIP desselben Eigentümers mit demselben SHA-256 vor, gibt er `uploadRequired: false` zurück und überspringt die Übertragung. Nur dieser Eigentümer kann die Quellenkennung für spätere Aufträge verwenden.

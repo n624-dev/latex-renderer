@@ -81,7 +81,7 @@ Nginx、Caddy、Apache を独自に管理している場合は、更新後のリ
 
 `schema_migrations.version` の最大値が、その版の `deploy/migrations` の最後のファイル番号と一致することを確認します（v1.7.8 → 49、v1.7.3–v1.7.7 → 48、v1.7.2 → 32）。
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** TeX の署名付き勧告に対応しています。以前のオーバーライドが残っていれば解除し、保護が停止中なら Image Manager の再確認による解除を待ちます。
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** TeX の署名付き勧告に対応しています。以前のオーバーライドが残っていれば解除し、保護が停止中なら Image Manager の再確認による解除を待ちます。TeX の勧告カタログが未公開の間は、これらの版では停止が続きます。カタログの公開後か v1.8 以降への更新後に解除されます。
 
 **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** に戻す場合に限り、オーバーライドで Runtime を維持し、`--record-recovery-pause` の出力を復旧ログに保存します。
 

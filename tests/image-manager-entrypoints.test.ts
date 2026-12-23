@@ -469,7 +469,7 @@ it.each([
 }, 15_000);
 
 it.each([
-  { publication: "unpublished", status: "catalog-unpublished", error: undefined },
+  { publication: "unpublished", status: "awaiting-trusted-evidence", error: undefined },
   { publication: "unavailable", status: "advisory-check-failed", error: "Advisory catalog unavailable" },
   { publication: "stale", status: "advisory-check-failed", error: "Signed advisory checkpoint is stale" },
 ])("resumes scheduled refreshes after recovery without a checkpoint (catalog $publication)", async ({ publication, status, error }) => {

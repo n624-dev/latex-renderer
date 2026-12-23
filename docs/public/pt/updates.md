@@ -70,7 +70,7 @@ Esta versão não permite reverter apenas a aplicação. Restaure o banco de dad
 
 O valor máximo de `schema_migrations.version` deve corresponder ao número do último arquivo em `deploy/migrations` dessa versão (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Essas versões aceitam avisos de segurança assinados do TeX. Remova as substituições de configuração que restarem e deixe o Image Manager encerrar qualquer pausa após uma nova verificação.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Essas versões aceitam avisos de segurança assinados do TeX. Remova as substituições de configuração que restarem e deixe o Image Manager encerrar qualquer pausa após uma nova verificação. Enquanto nenhum catálogo de avisos for publicado, a pausa continua nessas versões. Ela termina após a publicação do catálogo ou a atualização para a v1.8 ou posterior.
 
 Somente ao voltar à **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, preserve o Runtime com substituições de configuração e registre a pausa com `--record-recovery-pause`.
 

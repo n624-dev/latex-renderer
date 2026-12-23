@@ -598,7 +598,6 @@
   "texUpdateMonthly": "Aylık",
   "texUpdateManual": "Elle",
   "texSecurityAwaitingEvidence": "Uygulanabilir güvenlik düzeltmelerine ilişkin güvenilir kanıt bekleniyor.",
-  "texSecurityCatalogUnpublished": "Henüz imzalı bir güvenlik duyuruları kataloğu yayımlanmadı.",
   "texSecurityNoApplicableAdvisory": "İmzalı katalogda etkin temel imaj için bir duyuru yok.",
   "texSecurityBaseUnidentified": "Etkin temel imaj proje kayıt defteriyle eşleştirilemedi.",
   "texSecurityUpdateApplied": "İmzalı bir güvenlik düzeltmesi etkin.",

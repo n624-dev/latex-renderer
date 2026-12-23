@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Kohteen siivous, pois jätettävät tiedostot ja päällekkäiset lähetykset
 >
-> - **Aiemmat tulokset.** Kun lataat saman työn tulokset uudelleen, paikalliset tiedostot säilyvät, vaikka palvelin ei enää luettelisi niitä. Jos kaikkien tulosten säilytysaika on päättynyt, komento palauttaa lopetuskoodin `1` ja jättää tiedostot ennalleen. Toisen työn yhteydessä poistetaan vain ne aiemmassa `job.json`-tiedostossa luetellut luodut tiedostot, jotka puuttuvat uudesta tuloksesta.
+> - **Aiemmat tulokset.** Kun lataat saman työn tulokset uudelleen, paikalliset tiedostot säilyvät, vaikka palvelin ei enää luettelisi niitä. Jos onnistuneen työn kaikkien tulosten säilytysaika on päättynyt, komento palauttaa lopetuskoodin `1` ja jättää tiedostot ennalleen. Toisen työn yhteydessä poistetaan vain ne aiemmassa `job.json`-tiedostossa luetellut luodut tiedostot, jotka puuttuvat uudesta tuloksesta.
 > - **Kohteen tarkistus.** Symbolisia linkkejä sisältäviä polkuja ei sallita. POSIX-järjestelmissä tarkistetaan myös omistaja sekä ryhmän ja muiden käyttäjien kirjoitusoikeudet. Windowsissa POSIX-oikeusbittejä ei tarkisteta.
 > - **Tuloskansion jättäminen pois.** Jos `--output` osoittaa projektin alikansioon, juuri tämä kansio jätetään pois seuraavasta ZIP-tiedostosta. Samankaltaisesti nimetyt kansiot otetaan mukaan. Projektin juurta ei voi käyttää tuloskansiona.
 > - **Päällekkäiset lähetykset.** Jos palvelimella on saman omistajan kelvollinen ZIP samalla SHA-256-tiivisteellä, se palauttaa arvon `uploadRequired: false` ja ohittaa siirron. Vain sama omistaja voi käyttää syötteen tunnusta myöhemmissä töissä.

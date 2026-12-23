@@ -70,7 +70,7 @@ Questa versione non consente di ripristinare la sola applicazione. Ripristina il
 
 Il valore massimo di `schema_migrations.version` deve corrispondere al numero dell’ultimo file in `deploy/migrations` di quella versione (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
 
-**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Queste versioni supportano gli avvisi di sicurezza firmati di TeX. Rimuovi eventuali override precedenti e lascia che Image Manager annulli l’eventuale sospensione dopo una nuova verifica.
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Queste versioni supportano gli avvisi di sicurezza firmati di TeX. Rimuovi eventuali override precedenti e lascia che Image Manager annulli l’eventuale sospensione dopo una nuova verifica. Finché non viene pubblicato un catalogo degli avvisi, in queste versioni la sospensione continua. Termina dopo la pubblicazione del catalogo o l’aggiornamento alla v1.8 o successiva.
 
 Solo per **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, mantieni il Runtime con gli override e registra la sospensione con `--record-recovery-pause`.
 

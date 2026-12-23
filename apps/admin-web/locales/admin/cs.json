@@ -598,7 +598,6 @@
   "texUpdateMonthly": "Měsíčně",
   "texUpdateManual": "Ručně",
   "texSecurityAwaitingEvidence": "Čeká se na důvěryhodné potvrzení dostupnosti příslušných bezpečnostních oprav.",
-  "texSecurityCatalogUnpublished": "Podepsaný katalog bezpečnostních upozornění zatím nebyl zveřejněn.",
   "texSecurityNoApplicableAdvisory": "Podepsaný katalog neobsahuje oznámení pro aktivní základní obraz.",
   "texSecurityBaseUnidentified": "Aktivní základní obraz se nepodařilo přiřadit k registru projektu.",
   "texSecurityUpdateApplied": "Je aktivní podepsaná bezpečnostní oprava.",
