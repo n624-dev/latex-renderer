@@ -839,7 +839,7 @@ async function deployFromAssembly(
   assembly,
   deployment,
   releaseId,
-  { ownsParentMutationLock = true, applicationRollback = false } = {},
+  { ownsParentMutationLock = true, applicationRollback = false, onDeploymentStart } = {},
 ) {
   // Legacy entry points cannot inherit activation sockets or notify-only units.
   // This runs under the same full-data quiescence as the deployment itself.
@@ -869,6 +869,8 @@ async function deployFromAssembly(
   await withInheritedMutationLock(helperMutationLock, () =>
     withHostRecovery(
       () => {
+        // Recovery checks can refuse before any application file changes.
+        onDeploymentStart?.();
         prepareLegacy();
         return runLogged(
           "/bin/sh",
@@ -917,6 +919,11 @@ class ApplyPreparationError extends Error {
     );
   }
 }
+
+// An interrupted deployment or a failed service restoration needs a review
+// even when this request did not reach its own deployment.
+const preparationFailed = (error, deploymentStarted) =>
+  !deploymentStarted && !String(error).includes("RECOVERY_REVIEW_REQUIRED");
 
 async function prepareApplicationUpdate(request, rootStage) {
   const installed = await installedRelease();
@@ -983,7 +990,8 @@ async function apply(request) {
       await rm(rootStage, { recursive: true, force: true });
     }
   } catch (error) {
-    if (!deploymentStarted) throw new ApplyPreparationError(error);
+    if (preparationFailed(error, deploymentStarted))
+      throw new ApplyPreparationError(error);
     throw error;
   }
 }
@@ -1046,11 +1054,12 @@ export async function deploySealedAssembly(
       );
       await initializePublishedHostImagePolicy(identity.gid);
     } else await restartBackup();
-    // The installed backup can fail before the application changes. Allow a
-    // fresh apply without asking the controller to roll back the running release.
-    onDeploymentStart?.();
+    // The installed backup or the recovery checks can fail before the
+    // application changes. Allow a fresh apply without asking the controller
+    // to roll back the running release.
     await deployFromAssembly(assembly, deployment, releaseId, {
       ownsParentMutationLock: !initialInstall,
+      onDeploymentStart,
     });
     return releaseId;
   } finally {
@@ -1216,7 +1225,8 @@ async function rollback(request) {
       deploymentStarted = true;
     });
   } catch (error) {
-    if (!deploymentStarted) throw new ApplyPreparationError(error, "rollback");
+    if (preparationFailed(error, deploymentStarted))
+      throw new ApplyPreparationError(error, "rollback");
     throw error;
   }
 }
@@ -1265,9 +1275,9 @@ async function rollbackPublishedRelease(request, onDeploymentStart) {
     await sealControlTree(assembly, 0);
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
     await restartBackup();
-    onDeploymentStart();
     await deployFromAssembly(assembly, deployment, releaseId, {
       applicationRollback: true,
+      onDeploymentStart,
     });
     const after = await installedRelease();
     if (after.releaseId !== releaseId)

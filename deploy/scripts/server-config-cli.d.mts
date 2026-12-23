@@ -22,9 +22,19 @@ export function runServerConfigCommand(
     initialState?: (...args: unknown[]) => unknown;
     prepare?: (...args: unknown[]) => unknown;
     finish?: (release: string) => unknown;
+    applyPublished?: (release: string, request: never) => unknown;
   },
   io: {
     input: Readable & { isTTY?: boolean };
     output: (result: Record<string, unknown>) => void;
   },
 ): Promise<number>;
+export function runPublishedInitial(
+  context: unknown,
+  api: unknown,
+  release: string,
+  request: unknown,
+): Promise<Record<string, unknown>>;
+export function publishedInitialResult(
+  result: Record<string, unknown>,
+): Record<string, unknown>;

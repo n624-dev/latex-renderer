@@ -30,7 +30,7 @@ import {
   rendererOutputStatus,
   tmpfsOutputWarning,
 } from "./renderer-output-settings.mjs";
-import { applyPreparedInitial, runServerConfigCommand } from "./server-config-cli.mjs";
+import { publishedInitialResult, runPublishedInitial, runServerConfigCommand } from "./server-config-cli.mjs";
 import {
   assertFreshInstallationBinding,
   freshInstallationBinding,
@@ -543,12 +543,18 @@ const configContext = {
   // Provisioning can publish current during a config apply. Continue in a
   // new guarded process so the original package process never imports it.
   async applyPublished(release, request) {
-    const output = await setupCommand(["setup", "apply-published", release], {
-      input: JSON.stringify(request),
-      stdio: ["pipe", "pipe", "inherit"],
-      encoding: "utf8",
-    });
-    return JSON.parse(output);
+    let output;
+    try {
+      output = await setupCommand(["setup", "apply-published", release], {
+        input: JSON.stringify(request),
+        stdio: ["pipe", "pipe", "inherit"],
+        encoding: "utf8",
+      });
+    } catch (error) {
+      if (await optional(initialJournal)) error.setupCode = "RECOVERY_REQUIRED";
+      throw error;
+    }
+    return publishedInitialResult(JSON.parse(output));
   },
   async installed(release) {
     if (release !== scriptRoot.replace(/\/$/, "") && release !== process.env.LATEX_RENDERER_PREPARED_RELEASE)
@@ -653,7 +659,7 @@ async function main() {
   if (published && args.length === 0 && configContext.authorized) {
     const api = await configContext.installed(published);
     const request = JSON.parse(await text(process.stdin));
-    const result = await applyPreparedInitial(configContext, api, published, request);
+    const result = await runPublishedInitial(configContext, api, published, request);
     process.stdout.write(JSON.stringify(result));
     return;
   }

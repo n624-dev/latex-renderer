@@ -185,16 +185,23 @@ if op is not None:
             helper = 'Privileged Update Manager helper exited with code 75: Application '
             # Releases through 1.8.0-rc.2 reported a failed pre-deployment backup
             # as a failed deployment. Its stack has no deployFromAssembly call.
-            backup = re.compile(
+            # They did the same when a check refused to begin the deployment.
+            earlier = (
                 r'Deployment failed(?: and this release declares its migration non-rollback-compatible)?\. ' +
-                re.escape(unavailable) + r' Privileged Update Manager helper exited with code 1: .*'
-                r'\nError: (?:/usr/bin/)?systemctl exited with code (?:\d+|null)'
+                re.escape(unavailable) + r' Privileged Update Manager helper exited with code 1: .*\nError: ')
+            backup = re.compile(
+                earlier + r'(?:/usr/bin/)?systemctl exited with code (?:\d+|null)'
                 r'\n +at runLogged \([^\n]+\)(?:\n +at process\.[^\n]+)?'
                 r'\n +at async deploySealedAssembly \([^\n]+\)\n', re.S)
+            check = re.compile(
+                earlier + r'(?:Recovery waits for active backup/cleanup/export to finish|'
+                r'RECOVERY_CAPACITY_BLOCKED: [^\n]+|'
+                r'Application update requires normal maintenance mode [^\n]+)\n +at ', re.S)
             refused = (
                 entry['type'] in ('apply', 'automatic-apply') and (
                     message.startswith(helper + 'update preparation failed: ') or
-                    (backup.match(message) and 'deployFromAssembly' not in message))
+                    (backup.match(message) and 'deployFromAssembly' not in message) or
+                    (check.match(message) and 'RECOVERY_REVIEW_REQUIRED' not in message))
             ) or (
                 entry['type'] == 'rollback' and (
                     message.startswith(helper + 'rollback preparation failed: ') or

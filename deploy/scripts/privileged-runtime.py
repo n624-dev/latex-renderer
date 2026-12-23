@@ -2765,6 +2765,12 @@ def launch_setup(pins, operation, expected, args):
             case "server", [verb, *_] if verb in ("setup", "chatgpt", "config", "auth"):
                 entry = scripts + "n624-latex-server.mjs"
                 allowed += ["SUDO_USER", "SUDO_UID"]
+                # Node starts in the release. Resolve file options against the
+                # directory from which the administrator ran the command.
+                try:
+                    settings["N624_LATEX_WORKING_DIRECTORY"] = os.getcwd()
+                except FileNotFoundError:
+                    pass
             case "apply-published", []:
                 # Keep the package's approval logic for the continuation.
                 # Include the newly published release in the same snapshot.

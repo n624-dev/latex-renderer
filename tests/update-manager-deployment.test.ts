@@ -85,6 +85,8 @@ type FailurePoint =
   | "deployment"
   | "rollback-backup"
   | "rollback-deployment"
+  | "recovery-check"
+  | "recovery-review"
   | "rollback-schema"
   | "automatic-rollback";
 
@@ -153,7 +155,11 @@ function fixture({
     if (fails("version")) return { ...request, version: undefined };
     return request;
   });
-  const withHostRecovery = vi.fn((action: () => void) => action());
+  const withHostRecovery = vi.fn((action: () => void) => {
+    failIf("recovery-check", "Recovery waits for active backup/cleanup/export to finish");
+    failIf("recovery-review", "RECOVERY_REVIEW_REQUIRED: Recovery could not restore units: latex-renderer-api.service");
+    return action();
+  });
   const prepareHttpActivation = vi.fn();
   const readers: ReturnType<typeof spawn>[] = [];
   let simulatedReader: EventEmitter | undefined;
@@ -586,6 +592,17 @@ it.skipIf(process.platform !== "linux")("admits persisted preparation failures t
         await check(earlier(command, [run, ...ticks, deploying, sealed, apply]), 75);
       }
     await check(earlier("systemctl", [run, sealed, apply], "null"), 0);
+    // They recorded the checks before deployment in the same way.
+    const refused = (detail: string) => ({ ...legacy, error: earlier("x", []).error.replace(/\nError: .*/, `\nError: ${detail}\n    at ${deploying}`) });
+    for (const detail of [
+      "Recovery waits for active backup/cleanup/export to finish",
+      "RECOVERY_CAPACITY_BLOCKED: verified recovery point cannot fit its working peak",
+      "Application update requires normal maintenance mode for its production render smoke; disable maintenance and drain active jobs first",
+    ]) {
+      await check(refused(detail), 0);
+      await check(refused("RECOVERY_REVIEW_REQUIRED: deployment failed\n    Error: " + detail), 75);
+    }
+    await check(refused("Recovery writers did not quiesce"), 75);
     await check(earlier("/bin/sh", [run, tick, sealed, apply]), 75);
     await check({ ...earlier("systemctl", [run, sealed, apply]), type: "rollback" } as typeof legacy, 75);
     // A refused rollback may name the recovery guide without needing recovery.
@@ -680,6 +697,25 @@ async function checkIdleBackup(mode: string) {
   }
 }
 
+it("reports a refusing recovery check as a failed preparation that a later attempt completes", async () => {
+  const f = fixture({ failAt: "recovery-check", failTimes: 1, rollbackCompatible: false });
+  const refused = await f.operate();
+  expect(refused).toMatchObject({ status: "failed", expectedUpdater: null });
+  expect(refused.error).toMatch(/exited with code 75: Application update preparation failed: .*Recovery waits/);
+  expect(refused.error).not.toMatch(/recovery procedure/);
+  expect(f.deployFromAssembly).not.toHaveBeenCalled();
+  expect(f.installed()).toEqual(f.before);
+  expect(await f.operate()).toMatchObject({ status: "succeeded" });
+});
+
+it("keeps asking for a review when recovery cannot restore services before deployment", async () => {
+  const f = fixture({ failAt: "recovery-review" });
+  const failed = await f.operate();
+  expect(failed.error).toContain("requires operator review");
+  expect(f.deployFromAssembly).not.toHaveBeenCalled();
+  expect(f.rollback).not.toHaveBeenCalled();
+});
+
 it(
   "still requests rollback when deployment fails after host changes began",
   async () => {
@@ -733,7 +769,8 @@ it("keeps the target and recovery guidance when an automatic rollback cannot beg
 it.each([
   ["schema", "preparation failed: Application schema does not permit rollback", []],
   ["backup", /preparation failed: .*backup$/, ["backup"]],
-  ["deploy", /^deploy$/, ["backup", "deploy"]],
+  ["check", /preparation failed: .*check$/, ["backup", "check"]],
+  ["deploy", /^deploy$/, ["backup", "check", "deploy"]],
 ] as const)("reports a real helper rollback failure at %s by whether deployment began", async (failAt, message, expected) => {
   const events: string[] = [];
   const step = (name: string) => () => {
@@ -752,7 +789,12 @@ it.each([
     mkdir: noop, runLogged: noop, assertContainedSymlinks: noop, rm: noop, copyFile: noop,
     sealControlTree: noop, assembleBuildArtifacts: noop, recordTrustedBuild: noop,
     prepareDeploymentTrees: noop, writeOutput: noop,
-    restartBackup: step("backup"), deployFromAssembly: step("deploy"),
+    restartBackup: step("backup"),
+    deployFromAssembly: (_assembly: string, _trees: unknown, _id: string, options: { onDeploymentStart: () => void }) => {
+      step("check")();
+      options.onDeploymentStart();
+      step("deploy")();
+    },
   }) as (request: { releaseId: string }) => Promise<void>;
   await expect(run({ releaseId: "previous" })).rejects.toThrow(message);
   expect(events).toEqual(expected);

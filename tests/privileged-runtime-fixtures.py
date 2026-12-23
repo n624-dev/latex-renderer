@@ -679,6 +679,11 @@ console.log(JSON.stringify(process.argv.slice(1)));
 """
         for name in ("n624-latex-server", "server-setup-prepare", "image-manager", "server-setup", "prepare-renderer-output"):
             self.write(scripts / (name + ".mjs"), check)
+        caller = self.root / "caller"
+        caller.mkdir()
+        self.write(scripts / "n624-latex-server.mjs", check + f"""
+assert.equal(process.env.N624_LATEX_WORKING_DIRECTORY, '{caller}');
+""")
         # A fixture-only shim changes the alias after the version probe.
         # The real execve must still consume the very same descriptor.
         for operation, args, script, flags in (
@@ -694,7 +699,7 @@ console.log(JSON.stringify(process.argv.slice(1)));
                 request = ["setup-server"] if operation == "server" else ["setup", operation, str(release)]
                 result = subprocess.run(["/usr/bin/python3", "-I", "-B", "-S", __file__, "exec-setup",
                                          str(self.root), *request, *args], env={"NODE_OPTIONS": "--invalid"},
-                                        capture_output=True, text=True, timeout=10)
+                                        cwd=caller, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr[-1000:])
                 self.assertEqual(json.loads(result.stdout), [str(scripts / (script + ".mjs")), *flags])
                 (local / "node").symlink_to(node)
