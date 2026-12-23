@@ -457,7 +457,14 @@ async function runPrivileged(operation, request, rollbackUpdater) {
     request = { ...request, verb: `${request.verb}-locked`, lockProtocol: 2 };
     await operation.mutationLock.release();
   }
-  await callPrivilegedHelper(request, (value) => appendLog(operation, value));
+  try {
+    await callPrivilegedHelper(request, (value) => appendLog(operation, value));
+  } catch (error) {
+    // A refused manual rollback leaves nothing for a later update to confirm.
+    if (rollbackUpdater && error?.code === "UPDATE_PREPARATION_FAILED")
+      operation.expectedUpdater = null;
+    throw error;
+  }
 }
 
 async function callPrivilegedHelper(request, onOutput) {
@@ -472,7 +479,10 @@ async function callPrivilegedHelper(request, onOutput) {
     const error = new Error(
       `Privileged Update Manager helper exited with code ${code}${detail ? `: ${detail}` : ""}`,
     );
-    if (request.verb === "apply-locked" && code === applyPreparationExitCode)
+    if (
+      ["apply-locked", "rollback-locked"].includes(request.verb) &&
+      code === applyPreparationExitCode
+    )
       error.code = "UPDATE_PREPARATION_FAILED";
     throw error;
   }

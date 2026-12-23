@@ -9,6 +9,7 @@ const busy = () =>
 it.each([
   busy(),
   Object.assign(new Error("busy"), { code: "MUTATION_LOCK_BUSY" }),
+  Object.assign(new Error("exit"), { status: 75, stderr: Buffer.from("Host operation in progress.\n") }),
 ])(
   "waits for a transient CI reconciliation conflict without treating it as success: %s",
   async (error) => {
@@ -40,6 +41,14 @@ it.each([
   new Error("checksum mismatch"),
   Object.assign(new Error("different failure"), {
     stderr: "permission denied",
+  }),
+  Object.assign(new Error("other temporary failure"), {
+    status: 75,
+    stderr: "Finish Updater bootstrap first.",
+  }),
+  Object.assign(new Error("failed after starting"), {
+    status: 1,
+    stderr: "Host operation in progress.",
   }),
 ])("does not retry an unrelated failure", async (error) => {
   const action = vi.fn(() => {

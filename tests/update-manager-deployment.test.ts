@@ -33,6 +33,14 @@ const deploymentStages = [
     helper.indexOf("async function installedRelease"),
   ).replace("export ", ""),
 ].join("\n");
+const rollbackEntry = helper.slice(
+  helper.indexOf("async function rollback(request)"),
+  helper.indexOf("async function rollbackPublishedRelease"),
+);
+const rollbackHelper = helper.slice(
+  helper.indexOf("async function rollback(request)"),
+  helper.indexOf("async function scheduleManagerRestart"),
+);
 const helperEntry = helper.slice(
   helper.indexOf("if (\n  isMainModule(import.meta.url)"),
 );
@@ -74,7 +82,9 @@ const preparationFailures = [
 type FailurePoint =
   | (typeof preparationFailures)[number][0]
   | "backup-restart"
-  | "deployment";
+  | "deployment"
+  | "rollback-backup"
+  | "rollback-deployment";
 
 function fixture({
   controllerEnvironment = {},
@@ -167,7 +177,10 @@ function fixture({
       failIf("backup-restart", "Backup service did not restart");
     }
   });
-  const rollback = vi.fn(() => {
+  const rollback = vi.fn((_request: unknown, onDeploymentStart: () => void) => {
+    failIf("rollback-backup", "Backup service did not restart");
+    onDeploymentStart();
+    failIf("rollback-deployment", "Rollback deployment failed");
     installed = before;
   });
   const processUid = process.getuid?.(), processGid = process.getgid?.();
@@ -184,12 +197,12 @@ function fixture({
     };
     try {
       await runInNewContext(
-        `(async () => { let helperMutationLock; ${applyHelper}\n${deploymentStages}\n${helperEntry.replaceAll("import.meta.url", '"/helper"')} })()`,
+        `(async () => { let helperMutationLock; ${applyHelper}\n${deploymentStages}\n${rollbackEntry}\n${helperEntry.replaceAll("import.meta.url", '"/helper"')} })()`,
         {
           applyPreparationExitCode,
           process,
           readRequest,
-          rollback,
+          rollbackPublishedRelease: rollback,
           withHostRecovery,
           withInheritedMutationLock: (_lock: unknown, action: () => void) => action(),
           prepareHttpActivation,
@@ -640,6 +653,50 @@ it(
     expect(f.managerState.current).not.toHaveProperty("previousReleaseId");
   },
 );
+
+it.each([
+  ["rollback-backup", null, /exited with code 75: Application rollback preparation failed: .*Backup service did not restart/],
+  ["rollback-deployment", "running", /exited with code 1: .*Rollback deployment failed/],
+] as const)("keeps the Updater of a manual rollback failing at %s only once deployment began", async (failAt, expected, detail) => {
+  const running = { version: managedStable, commit: "b".repeat(40), slotId: "a".repeat(64) };
+  const status = { status: "ready", running, selectedSlotId: running.slotId, pending: false, candidateSlotId: null } as UpdaterStatus;
+  const f = fixture({ failAt, failTimes: 1, guarded: { source: "/source", status, pendingAtHelper: false } });
+  f.managerState.current = { previousReleaseId: f.before.releaseId, previousRollbackCompatible: true };
+  await expect(f.operate("rollback")).resolves.toMatchObject({
+    status: "failed",
+    error: expect.stringMatching(detail) as string,
+    expectedUpdater: expected && running,
+  });
+  await expect(f.operate("rollback")).resolves.toMatchObject({ status: "succeeded", expectedUpdater: running });
+});
+
+it.each([
+  ["schema", "preparation failed: Application schema does not permit rollback", []],
+  ["backup", /preparation failed: .*backup$/, ["backup"]],
+  ["deploy", /^deploy$/, ["backup", "deploy"]],
+] as const)("reports a real helper rollback failure at %s by whether deployment began", async (failAt, message, expected) => {
+  const events: string[] = [];
+  const step = (name: string) => () => {
+    events.push(name);
+    if (failAt === name) throw new Error(name);
+  };
+  const noop = () => {};
+  const run = runInNewContext(`${applyHelper}\n${rollbackHelper}; rollback`, {
+    installedRelease: () => ({ path: "/current", releaseId: "current" }),
+    readFile: () => JSON.stringify({ rollbackCompatible: failAt !== "schema" }),
+    join, releaseRoot: "/releases", deploymentDriver: "/driver", privilegedStagingRoot: "/staging",
+    validReleaseId: (id: string) => id,
+    directChild: join,
+    assertSealedControlTree: noop, assertRollbackPublication: noop, assertTrustedBuild: noop,
+    verifyPublishedRelease: noop, requireRollbackVerifier: noop, createRootStage: () => "/stage",
+    mkdir: noop, runLogged: noop, assertContainedSymlinks: noop, rm: noop, copyFile: noop,
+    sealControlTree: noop, assembleBuildArtifacts: noop, recordTrustedBuild: noop,
+    prepareDeploymentTrees: noop, writeOutput: noop,
+    restartBackup: step("backup"), deployFromAssembly: step("deploy"),
+  }) as (request: { releaseId: string }) => Promise<void>;
+  await expect(run({ releaseId: "previous" })).rejects.toThrow(message);
+  expect(events).toEqual(expected);
+});
 
 it("rechecks first Apply under the helper lock and keeps the guarded Updater across compatible rollback", async () => {
   const source = await mkdtemp(join(tmpdir(), "guarded-apply-"));

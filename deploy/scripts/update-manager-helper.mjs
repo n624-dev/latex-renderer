@@ -910,9 +910,9 @@ async function createRootStage(prefix) {
 }
 
 class ApplyPreparationError extends Error {
-  constructor(cause) {
+  constructor(cause, action = "update") {
     super(
-      `Application update preparation failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+      `Application ${action} preparation failed: ${cause instanceof Error ? cause.message : String(cause)}`,
       { cause },
     );
   }
@@ -1210,6 +1210,18 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
 }
 
 async function rollback(request) {
+  let deploymentStarted = false;
+  try {
+    await rollbackPublishedRelease(request, () => {
+      deploymentStarted = true;
+    });
+  } catch (error) {
+    if (!deploymentStarted) throw new ApplyPreparationError(error, "rollback");
+    throw error;
+  }
+}
+
+async function rollbackPublishedRelease(request, onDeploymentStart) {
   const current = await installedRelease();
   const activeManifest = JSON.parse(
     await readFile(join(current.path, ".latex-renderer-release.json"), "utf8"),
@@ -1253,6 +1265,7 @@ async function rollback(request) {
     await sealControlTree(assembly, 0);
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
     await restartBackup();
+    onDeploymentStart();
     await deployFromAssembly(assembly, deployment, releaseId, {
       applicationRollback: true,
     });
@@ -1311,11 +1324,12 @@ if (
           );
       } catch (error) {
         // The host is unchanged while a locked request is still being
-        // checked. Report a refused apply as a preparation failure, so the
+        // checked. Report a refusal as a preparation failure, so the
         // controller leaves the running release in place.
-        if (request.verb === "apply-locked")
-          throw new ApplyPreparationError(error);
-        throw error;
+        throw new ApplyPreparationError(
+          error,
+          request.verb === "rollback-locked" ? "rollback" : "update",
+        );
       }
     }
     switch (request.verb) {

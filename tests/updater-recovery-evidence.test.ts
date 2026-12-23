@@ -27,7 +27,7 @@ it("rejects the former false positive: lock busy, unchanged current", () => {
       failure: { status: 1, stderr: "MUTATION_LOCK_BUSY" },
       marker: null,
     }),
-  ).toThrow();
+  ).toThrow(/complete recovery: .*"stderr":"MUTATION_LOCK_BUSY","started":false/);
 });
 it("rejects absent or stale startup evidence even after a health error", () => {
   for (const marker of [
@@ -94,9 +94,9 @@ it("disables automatic CI activation before either baseline or candidate deploym
 });
 
 it("requires the helper's schema refusal and recovery instruction", () => {
-  const stderr = Buffer.from("Error: Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).\n");
-  expect(schemaRollbackRefused({ status: 1, stderr })).toBe(true);
-  for (const status of [0, 64, 75, 77, null])
+  const stderr = Buffer.from("Application rollback preparation failed: Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).\n");
+  expect(schemaRollbackRefused({ status: 75, stderr })).toBe(true);
+  for (const status of [0, 1, 64, 77, null])
     expect(schemaRollbackRefused({ status, stderr })).toBe(false);
-  expect(schemaRollbackRefused({ status: 1, stderr: "Finish Updater activation first" })).toBe(false);
+  expect(schemaRollbackRefused({ status: 75, stderr: "Finish Updater activation first" })).toBe(false);
 });

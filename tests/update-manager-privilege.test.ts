@@ -76,24 +76,17 @@ describe("application updater privilege boundary", () => {
         await run;
         expect(events).toEqual(["locked", "apply", "released"]);
         expect(helperProcess.exitCode).toBe(0);
-      } else if (scenario === "legacy" || scenario === "stale-rollback") {
-        // Only a refused apply is reported as a preparation failure.
-        await expect(run).rejects.toThrow(
-          scenario === "legacy"
-            ? "Legacy unlocked helper request refused"
-            : "Installed release changed",
-        );
+      } else if (scenario === "legacy") {
+        await expect(run).rejects.toThrow("Legacy unlocked helper request refused");
         expect(helperProcess.exitCode).toBe(0);
-        expect(events).toEqual(
-          scenario === "legacy" ? [] : ["locked", "released"],
-        );
+        expect(events).toEqual([]);
       } else {
-        // A locked apply refused before any host change ends as a preparation
+        // A locked request refused before any host change ends as a preparation
         // failure rather than a failed deployment.
         await run;
         expect(helperProcess.exitCode).toBe(applyPreparationExitCode);
         expect(events).toEqual(
-          scenario === "stale" || scenario === "activating" ? ["locked", "released"] : [],
+          stale || scenario === "activating" ? ["locked", "released"] : [],
         );
       }
     },

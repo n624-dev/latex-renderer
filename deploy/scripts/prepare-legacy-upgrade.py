@@ -641,6 +641,7 @@ class Preflight:
         require(not any(unit["active"] for unit in self.units(self.selected(UNITS)).values()), "Host services are still draining.")
 
     def reclaim_runtime_stages(self):
+        # Python's tempfile module uses only a-z, 0-9 and _ in generated names.
         with self.rt.open_sealed(str(APP), stat.S_ISDIR) as (_, fd):
             for name in os.listdir(fd):
                 if not re.fullmatch(r"\.preflight-runtime-[a-z0-9_]{8}", name):
