@@ -154,6 +154,21 @@ const managerPid = ["show", manager, "--property=MainPID", "--value"];
 const mutation = "/run/latex-renderer-mutation/mutation.lock";
 const compatibility = "/run/latex-renderer/mutation.lock";
 
+// The first application upgrade can still use a backup unit without the
+// reader dependency. Carry the fixed reader in the verified slot itself.
+// Finish the query before signalling readiness so checkpoints can proceed.
+// EOF also releases the connection if the helper exits on a signal.
+export const backupReaderArgs = Object.freeze([
+  "-I", "-B", "-S", "-c", `
+import os, sqlite3, sys
+os.umask(0o007)
+db = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True, timeout=30)
+db.execute("PRAGMA schema_version").fetchall()
+os.write(1, b"1")
+os.read(0, 1)
+`, "/var/lib/latex-renderer/renderer.sqlite3",
+]);
+
 function systemctl(action, operation, args) {
   const matches = (...forms) => forms.some((form) => same(args, form));
   const [verb, unit] = args;
@@ -658,6 +673,14 @@ export async function installDispatch(action, app, libexec, sources, manifest) {
       return;
     if (file === "/usr/bin/id" && args.length === 2 && ["-u", "-g"].includes(first) && account.test(second))
       return;
+    if (action === "helper" && file === "/usr/bin/python3" && same(args, backupReaderArgs)) {
+      const id = flag => Number(execFileSync("/usr/bin/id", [flag, "latex-renderer"], {
+        encoding: "utf8", timeout: 5000, env: { PATH: systemPath },
+      }));
+      if (options.uid > 0 && options.gid > 0 && options.uid === id("-u") && options.gid === id("-g"))
+        return;
+      deny();
+    }
     if (file === "/usr/bin/python3" && same(args.slice(0, 4), ["-I", "-B", "-S", guard])) {
       if (
         action === "activation" &&

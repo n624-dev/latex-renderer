@@ -3,7 +3,11 @@ import { readExpectedUpdater, requireTargetUpdater, type UpdaterStatus } from ".
 import { managedRelease } from "../deploy/scripts/release-build-policy.mjs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { readFileSync } from "node:fs";
+import { runtimeEnvironment } from "../deploy/scripts/runtime-mode.mjs";
+import { backupReaderArgs } from "../deploy/scripts/updater-slot-entry.mjs";
+import { spawn, spawnSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import { chmodSync, existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
@@ -22,7 +26,7 @@ const applyHelper = helper.slice(
 const deploymentStages = [
   helper.slice(
     helper.indexOf("async function prepareDeploymentTrees"),
-    helper.indexOf("async function deployFromAssembly"),
+    helper.indexOf("async function createRootStage"),
   ),
   helper.slice(
     helper.indexOf("export async function deploySealedAssembly"),
@@ -77,6 +81,7 @@ function fixture({
   guarded = undefined as { source: string; status: UpdaterStatus; pendingAtHelper: boolean } | undefined,
   failAt = undefined as FailurePoint | undefined,
   failTimes = Infinity,
+  compact = undefined as { database: string; backup: () => void } | undefined,
   previousHasReceipt = true,
   rollbackCompatible = true,
 } = {}) {
@@ -136,20 +141,35 @@ function fixture({
     if (fails("version")) return { ...request, version: undefined };
     return request;
   });
+  const withHostRecovery = vi.fn((action: () => void) => action());
+  const prepareHttpActivation = vi.fn();
+  const readers: ReturnType<typeof spawn>[] = [];
   const deployFromAssembly = vi.fn(() => {
     installed = after;
     failIf("deployment", "Deployment check failed");
     return after.releaseId;
   });
-  const runLogged = vi.fn((command: string) => {
+  const runLogged = vi.fn((command: string, args: string[]) => {
+    if (command === "/bin/sh") return deployFromAssembly();
     if (command === "/usr/bin/rsync" && fails("staging-copy"))
       throw Object.assign(new Error("ENOSPC copying deployment tree"), { code: "ENOSPC" });
-    if (command === "/usr/bin/systemctl")
+    if (command === "/usr/bin/systemctl") {
+      expect(args).toEqual(["restart", "latex-renderer-backup.service"]);
+      compact?.backup();
+      if (compact) {
+        expect(readers.at(-1)?.exitCode).toBeNull();
+        for (const suffix of ["", "-wal", "-shm"]) {
+          const info = statSync(compact.database + suffix);
+          expect([info.uid, info.gid, info.mode & 0o777]).toEqual([processUid, processGid, 0o660]);
+        }
+      }
       failIf("backup-restart", "Backup service did not restart");
+    }
   });
   const rollback = vi.fn(() => {
     installed = before;
   });
+  const processUid = process.getuid?.(), processGid = process.getgid?.();
   const waitPrivilegedProcess = async () => {
     let stderr = "";
     const process = {
@@ -169,7 +189,21 @@ function fixture({
           process,
           readRequest,
           rollback,
-          deployFromAssembly,
+          withHostRecovery,
+          withInheritedMutationLock: (_lock: unknown, action: () => void) => action(),
+          prepareHttpActivation,
+          runtimeEnvironment,
+          backupReaderArgs,
+          setTimeout,
+          clearTimeout,
+          applicationDatabaseIdentity: () => ({ uid: processUid, gid: processGid }),
+          spawn: (file: string, args: string[], options: Parameters<typeof spawn>[2]) => {
+            if (!compact) throw new Error("Unexpected classic reader");
+            expect(options).toMatchObject({ uid: processUid, gid: processGid });
+            const child = spawn(file, [...args.slice(0, -1), compact.database], options);
+            readers.push(child);
+            return child;
+          },
           runLogged,
           scheduleManagerRestart: () => {},
           mkdir: () => {},
@@ -204,7 +238,9 @@ function fixture({
               : installed,
           compareVersions: compareReleaseVersions,
           validReleaseVersion,
-          readFile: () => JSON.stringify({ version: guarded ? release.version : before.version }),
+          readFile: (path: string) => path === "/etc/latex-renderer/renderer.env"
+            ? compact ? "RENDERER_RUNTIME_MODE=compact" : ""
+            : JSON.stringify({ version: guarded ? release.version : before.version }),
           join,
           helperRoot: "/updater",
           createRootStage: () => {
@@ -325,6 +361,10 @@ ${privilegedController}\n${applyController}\n${operationController}
     verifier,
     managerState,
     deployFromAssembly,
+    withHostRecovery,
+    prepareHttpActivation,
+    helperLock,
+    readers,
     runLogged,
     readRequest,
     rollback,
@@ -435,7 +475,7 @@ it.each(preparationFailures)(
   },
 );
 
-it.each(["lock", "installed-release"] as const)(
+it.each(["lock", "installed-release", "backup-restart"] as const)(
   "records an apply refused at %s as a failed preparation that a later attempt completes",
   async (failAt) => {
     const f = fixture({ failAt, failTimes: 1 });
@@ -449,6 +489,9 @@ it.each(["lock", "installed-release"] as const)(
     expect(refused.error).not.toMatch(/restored|recovery procedure/);
     expect(f.rollback).not.toHaveBeenCalled();
     expect(f.deployFromAssembly).not.toHaveBeenCalled();
+    expect(refused.finishedAt).toBeTruthy();
+    expect(f.withHostRecovery).not.toHaveBeenCalled();
+    expect(f.prepareHttpActivation).not.toHaveBeenCalled();
     expect(f.managerState.current).toMatchObject({ lastError: refused.error });
     expect(f.managerState.current).not.toHaveProperty("previousReleaseId");
     expect(f.installed()).toEqual(f.before);
@@ -463,10 +506,66 @@ it.each(["lock", "installed-release"] as const)(
   },
 );
 
-it.each(["backup-restart", "deployment"] as const)(
-  "still requests rollback when the helper fails at %s after host changes began",
-  async (failAt) => {
-    const f = fixture({ failAt });
+it.skipIf(process.platform !== "linux")("keeps WAL access through an installed compact backup failure and retry", async () => {
+  const root = await mkdtemp(join(tmpdir(), "compact-backup-"));
+  const database = join(root, "renderer.sqlite3");
+  const mount = ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev"];
+  const bind = spawnSync("bwrap", [...mount, "true"]).status === 0;
+  const backup = () => {
+    // Model the installed unit before it has a reader dependency.
+    const probe = [process.execPath, "-e", `
+      const db = new (require("node:sqlite").DatabaseSync)(process.argv[1], { readOnly: true });
+      db.prepare("SELECT * FROM projects").all();
+      db.close();
+    `, database];
+    if (bind) probe.unshift("bwrap", ...mount);
+    else if (process.getuid?.() === 0)
+      probe.unshift("setpriv", "--bounding-set=-dac_override,-dac_read_search");
+    if (!bind) chmodSync(root, 0o550);
+    try {
+      const result = spawnSync(probe[0] ?? process.execPath, probe.slice(1), { encoding: "utf8", timeout: 5000 });
+      if (result.status !== 0) throw new Error(result.stderr);
+    } finally {
+      if (!bind) chmodSync(root, 0o700);
+    }
+  };
+  try {
+    const db = new DatabaseSync(database);
+    db.exec("PRAGMA journal_mode=WAL; CREATE TABLE projects(id INTEGER)");
+    db.close();
+    chmodSync(database, 0o660);
+    expect(backup).toThrow(bind ? /errcode: 14,/ : /errcode: (14|1544),/);
+    const f = fixture({ compact: { database, backup }, failAt: "backup-restart", failTimes: 1 });
+    for (const status of ["failed", "succeeded"]) {
+      for (const suffix of ["-wal", "-shm"]) expect(existsSync(database + suffix)).toBe(false);
+      const result = await f.operate();
+      if (status === "failed") {
+        expect(result.error).toContain("Backup service did not restart");
+        expect(f.withHostRecovery).not.toHaveBeenCalled();
+        expect(f.prepareHttpActivation).not.toHaveBeenCalled();
+        expect(f.installed()).toEqual(f.before);
+        expect(f.managerState.current).toMatchObject({ lastError: result.error });
+      }
+      expect(result.status).toBe(status);
+      expect(f.rollback).not.toHaveBeenCalled();
+      expect(f.readers.at(-1)?.signalCode).toBe("SIGKILL");
+      const writer = new DatabaseSync(database);
+      writer.exec("INSERT INTO projects VALUES (1)");
+      writer.close();
+    }
+    expect(f.withHostRecovery).toHaveBeenCalledTimes(1);
+    expect(f.prepareHttpActivation).toHaveBeenCalledTimes(1);
+    expect(f.helperLock.release).toHaveBeenCalledTimes(2);
+    expect(f.managerState.current).toMatchObject({ lastError: null, previousReleaseId: f.before.releaseId });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it(
+  "still requests rollback when deployment fails after host changes began",
+  async () => {
+    const f = fixture({ failAt: "deployment" });
     const failed = await f.operate();
     expect(failed).toMatchObject({
       status: "failed",

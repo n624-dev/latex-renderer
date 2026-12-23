@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+## 1.8.0-rc.3 - 2026-12-23
+
 - Update preflight now registers independently installed Node.js and Corepack automatically when they match the official archives pinned by the package. If verification fails, a new preflight stops before interrupting services and links to the [registration instructions](https://latex-render.n624.jp/en/docs/updates/#update-preflight). Rerun preflight to resume an earlier attempt (#582).
+- Keep backups, retention checks, audit exports and host runtime updates working after the last database connection closes in compact mode. The first upgrade from an older release is covered too, and a failed backup no longer starts a rollback (#582).
 
 ## 1.8.0-rc.2 - 2026-12-23
 

@@ -44,6 +44,25 @@ describe("production hardening", () => {
     expect(backup).not.toContain("ReadWritePaths=/var/lib/latex-renderer ");
     expect(audit).not.toContain("ReadWritePaths=/var/lib/latex-renderer ");
   });
+  it("coordinates restricted SQLite readers only while a job needs them", () => {
+    const name = "latex-renderer-sqlite-wal-reader.service";
+    const reader = read("deploy/systemd/" + name);
+    expect(reader).toContain("StopWhenUnneeded=yes");
+    expect(reader).toContain("Type=notify");
+    expect(reader).toContain("User=latex-renderer\nGroup=latex-renderer\n");
+    expect(reader).toContain(
+      "ExecStart=/usr/bin/python3 -I -B -S /opt/latex-renderer/current/deploy/scripts/sqlite-wal-reader.py /var/lib/latex-renderer/renderer.sqlite3",
+    );
+    expect(reader).toContain("ReadOnlyPaths=/var/lib/latex-renderer/renderer.sqlite3");
+    expect(read("deploy/scripts/server-setup-prepare.mjs")).toContain(name);
+    for (const job of ["backup", "backup-control@", "audit-export", "host-runtime-refresh"]) {
+      const unit = read(`deploy/systemd/latex-renderer-${job}.service`);
+      const dependency = job === "backup-control@" ? "Wants" : "Requires";
+      expect(unit).toContain(`${dependency}=${name}\nAfter=${name}`);
+      expect(unit).toContain("ProtectSystem=strict");
+      expect(unit).not.toMatch(/^ReadWritePaths=(?:.* )?-?\/var\/lib\/latex-renderer(?:\s|$)/m);
+    }
+  });
   it("keeps manager roots scoped below a root-owned group-writable state parent", () => {
     const install = read("deploy/scripts/install-host.sh"),
       prepare = read("deploy/scripts/prepare-host.sh");

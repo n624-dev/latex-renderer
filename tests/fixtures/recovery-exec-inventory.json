@@ -181,16 +181,15 @@
     ["runLogged", "\"/usr/bin/rsync\"", "[\"-a\", `${assembly}/`, `${deploymentBuild}/`]"],
     ["runLogged", "\"/usr/bin/chown\"", "[ \"-hR\", `${identity.uid}:${identity.gid}`, deploymentBuild, ]"],
     ["runLogged", "\"/usr/bin/chown\"", "[`0:${identity.gid}`, rootStage]"],
+    ["runLogged", "\"/usr/bin/systemctl\"", "[\"restart\", \"latex-renderer-backup.service\"]"],
+    ["spawn", "\"/usr/bin/python3\"", "backupReaderArgs"],
     ["runLogged", "\"/bin/sh\"", "[ join(assembly, \"deploy/scripts/deploy-production-release.sh\"), releaseId, ]"],
-    ["runLogged", "\"/usr/bin/systemctl\"", "[ \"restart\", \"latex-renderer-backup.service\", ]"],
     ["runCapture", "\"/usr/bin/systemctl\"", "[ \"show\", \"latex-renderer-update-manager.service\", \"--property=User\", \"--value\", ]"],
     ["runLogged", "\"/usr/bin/systemctl\"", "[ \"stop\", \"latex-renderer-update-manager.service\", ]"],
-    ["runLogged", "\"/usr/bin/systemctl\"", "[\"restart\", \"latex-renderer-backup.service\"]"],
     ["runCapture", "\"/usr/bin/systemctl\"", "[ \"show\", \"latex-renderer-update-manager.service\", \"--property=User\", \"--value\", ]"],
     ["runLogged", "\"/usr/bin/systemctl\"", "[ \"start\", \"latex-renderer-update-manager.service\", ]"],
     ["runLogged", "\"/usr/bin/rsync\"", "[ \"-a\", \"--exclude=.git\", `${target}/`, `${verified}/`, ]"],
     ["runLogged", "command", "args"],
-    ["runLogged", "\"/usr/bin/systemctl\"", "[\"restart\", \"latex-renderer-backup.service\"]"],
     ["runLogged", "\"/usr/bin/systemd-run\"", "[ \"--quiet\", \"--collect\", \"--on-active=3s\", `--unit=latex-renderer-update-manager-restart-${Date.now()}`, \"/usr/bin/systemctl\", \"restart\", \"latex-renderer-update-manager.service\", ]"]
   ],
   "deploy/scripts/update-manager.mjs": [
@@ -237,7 +236,8 @@
     ["execute", "\"/usr/bin/systemd-run\"", "resume"],
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
     ["spawnSync", "\"/usr/sbin/runuser\"", "[ \"-u\", \"latex-renderer-update\", \"--\", \"/usr/bin/python3\", \"-I\", \"-B\", \"-S\", \"-c\", preflight.toString() + \"\\nexec(STATE_PROGRAM)\", action, ]"],
-    ["execFileSync", "\"/usr/bin/python3\"", "[\"-I\", \"-B\", \"-S\", guard, ...args]"]
+    ["execFileSync", "\"/usr/bin/python3\"", "[\"-I\", \"-B\", \"-S\", guard, ...args]"],
+    ["execFileSync", "\"/usr/bin/id\"", "[flag, \"latex-renderer\"]"]
   ],
   "deploy/scripts/updater-transport.mjs": [
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],

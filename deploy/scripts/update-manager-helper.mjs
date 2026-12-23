@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { hasPendingUpdaterActivation, requireTargetUpdater } from "./updater-status.mjs";
+import { backupReaderArgs } from "./updater-slot-entry.mjs";
+import { runtimeEnvironment } from "./runtime-mode.mjs";
 import { prepareHttpActivation } from "./http-services.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 
@@ -35,6 +37,7 @@ import {
 import { createReadStream } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { clearTimeout, setTimeout } from "node:timers";
 import { parseEnv } from "node:util";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import {
@@ -800,6 +803,41 @@ async function prepareDeploymentTrees(rootStage, assembly) {
   return { ...identity, deploymentBuild };
 }
 
+async function restartBackup() {
+  const restart = () => runLogged("/usr/bin/systemctl", ["restart", "latex-renderer-backup.service"]);
+  const settings = runtimeEnvironment(await readFile("/etc/latex-renderer/renderer.env", "utf8"));
+  if (settings.RENDERER_RUNTIME_MODE !== "compact") return restart();
+
+  // Only the application account creates WAL files. Keep the mutation lock
+  // with the helper and systemctl, and the reader lifetime tied to stdin.
+  const reader = spawn("/usr/bin/python3", backupReaderArgs, {
+    ...applicationDatabaseIdentity(),
+    env: {},
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  const closed = new Promise((resolve) => reader.once("close", resolve));
+  try {
+    await new Promise((resolve, reject) => {
+      const failed = () => reject(new Error("SQLite backup reader did not become ready"));
+      const timer = setTimeout(failed, 30_000);
+      reader.once("error", reject);
+      reader.once("close", () => {
+        clearTimeout(timer);
+        failed();
+      });
+      reader.stdout.once("data", (chunk) => {
+        clearTimeout(timer);
+        if (chunk.toString() === "1") resolve();
+        else failed();
+      });
+    });
+    await restart();
+  } finally {
+    reader.kill("SIGKILL");
+    await closed;
+  }
+}
+
 async function deployFromAssembly(
   assembly,
   deployment,
@@ -1002,7 +1040,6 @@ export async function deploySealedAssembly(
   if (importedLock) helperMutationLock = importedLock;
   try {
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
-    onDeploymentStart?.();
     if (initialInstall) {
       const identity = applicationDatabaseIdentity();
       await prepareInitialDeploymentDatabase(
@@ -1011,11 +1048,10 @@ export async function deploySealedAssembly(
         assembly,
       );
       await initializePublishedHostImagePolicy(identity.gid);
-    } else
-      await runLogged("/usr/bin/systemctl", [
-        "restart",
-        "latex-renderer-backup.service",
-      ]);
+    } else await restartBackup();
+    // The installed backup can fail before the application changes. Allow a
+    // fresh apply without asking the controller to roll back the running release.
+    onDeploymentStart?.();
     await deployFromAssembly(assembly, deployment, releaseId, {
       ownsParentMutationLock: !initialInstall,
     });
@@ -1135,7 +1171,7 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
       "latex-renderer-update-manager.service",
     ]);
     managerStopped = true;
-    await runLogged("/usr/bin/systemctl", ["restart", "latex-renderer-backup.service"]);
+    await restartBackup();
     await deployFromAssembly(assembly, deployment, releaseId, {
       ownsParentMutationLock: true,
     });
@@ -1219,7 +1255,7 @@ async function rollback(request) {
     await recordTrustedBuild(assembly, proof, { replace: true });
     await sealControlTree(assembly, 0);
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
-    await runLogged("/usr/bin/systemctl", ["restart", "latex-renderer-backup.service"]);
+    await restartBackup();
     await deployFromAssembly(assembly, deployment, releaseId, {
       applicationRollback: true,
     });
