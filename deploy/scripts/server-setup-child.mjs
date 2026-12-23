@@ -139,9 +139,10 @@ export async function runServerSetupChild(
       child.on("exit", (exitCode) => {
         if (exitCode !== 0) terminate("Prepared setup child failed");
       });
-      child.stdin.on("error", () =>
-        terminate("Prepared setup child input failed"),
-      );
+      child.stdin.on("error", () => {
+        // Without input, a child may exit before its stdin is closed.
+        if (bytes.length) terminate("Prepared setup child input failed");
+      });
       child.stdout?.on("error", () =>
         terminate("Prepared setup child output failed"),
       );

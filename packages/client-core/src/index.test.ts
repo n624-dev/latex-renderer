@@ -250,7 +250,12 @@ describe("client core", () => {
       artifacts: [artifact("pdf", "result.pdf"), ...retry.artifacts],
       previews: [],
     };
-    const other = { ...job("failed"), id: "job_other", artifacts: [] };
+    const other = {
+      ...job("failed"),
+      id: "job_other",
+      artifacts: [],
+      retentionExpiresAt: null,
+    };
     const client = new FakeClient([first, retry, retry, final, other]);
     await downloadJobArtifacts(client, first.id, output);
     const names: string[] = [];
@@ -355,18 +360,27 @@ describe("client core", () => {
     );
   });
 
-  it.each([{ pdfOnly: true }, {}])(
-    "keeps another Job's files when the PDF of a failed SVG render has expired (%o)",
-    async (options) => {
+  it.each([
+    { pdfOnly: true, stages: true },
+    { stages: true },
+    { stages: false },
+  ])(
+    "keeps another Job's files when the results of a failed Job have expired (%o)",
+    async ({ stages, ...options }) => {
       const output = join(await temporaryRoot(), "out");
       const other = { ...job("succeeded"), id: "job_other" };
       const expired = {
         ...job("failed"),
         artifacts: [],
-        stages: {
-          pdf: { status: "succeeded", sha256: "a".repeat(64) },
-          svg: { status: "failed", attempt: 1 },
-        },
+        ...(stages
+          ? {
+              retentionExpiresAt: null,
+              stages: {
+                pdf: { status: "succeeded", sha256: "a".repeat(64) },
+                svg: { status: "failed", attempt: 1 },
+              },
+            }
+          : { retentionExpiresAt: "2026-01-01T00:00:00.000Z" }),
       } as unknown as JobResponse;
       const client = new FakeClient([other, expired]);
       const { artifacts } = await downloadJobArtifacts(client, other.id, output);
