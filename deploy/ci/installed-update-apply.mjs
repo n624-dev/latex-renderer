@@ -163,7 +163,7 @@ export async function retryHostJob(action, { recovery = false, now = () => perfo
     } catch (error) {
       const message = String(error?.stderr ?? "").trim();
       const busy = recovery ? message === "Host operation in progress."
-        : /^Update preflight (?:unavailable|paused)\. (?:Wait for the current host job to finish|Wait for queued host jobs to finish|Host operation in progress)\. Retry sudo \/usr\/bin\/n624-latex server update-preflight\.$/.test(message);
+        : /^Update preflight (?:unavailable|paused)\. (?:Wait for the current host job to finish|Wait for queued host jobs to finish|Wait for the Updater helper service to finish|Host operation in progress)\. Retry sudo \/usr\/bin\/n624-latex server update-preflight\.$/.test(message);
       if (error?.status !== 75 || !busy || attempt >= 25 || now() + 5000 > deadline)
         throw error;
       await wait(5000);

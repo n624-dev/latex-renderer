@@ -11,7 +11,8 @@ export function networkFailure(error) {
   for (let depth = 0; error && depth < 4; depth++, error = error.cause) {
     if (["EAI_AGAIN", "ENOTFOUND", "ENETUNREACH", "EHOSTUNREACH", "ECONNRESET", "ECONNREFUSED",
       "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT",
-      "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET"].includes(error.code)) return "network";
+      "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET", "EPIPE", "ERR_STREAM_PREMATURE_CLOSE",
+      "UND_ERR_RES_CONTENT_LENGTH_MISMATCH"].includes(error.code)) return "network";
   }
   return null;
 }
@@ -63,7 +64,7 @@ export function matchingFailure(message, responses, now = Date.now(), { since = 
   const helper = /^(?:Deployment failed (?:and the previous release was restored|and this release declares its migration non-rollback-compatible; automatic code rollback was not attempted): )?Privileged Update Manager helper exited with code [1-9]\d*: /;
   const wrapped = helper.test(message);
   const detail = wrapped ? terminalError(message.replace(helper, "")) : message;
-  const match = /^([A-Za-z ]+): HTTP (\d{3})(?: \(attempt \d+\/\d+\)|; retry later)?$/.exec(detail) ??
+  const match = /^([A-Za-z ]+): HTTP (\d{3})(?: \(attempt (\d+)\/\d+\)|; retry later)?$/.exec(detail) ??
     /^(Advisory catalog unavailable) \(HTTP (\d{3})\)$/.exec(detail);
   const route = lookups.get(match?.[1]);
   if (!route) return null;
@@ -77,7 +78,9 @@ export function matchingFailure(message, responses, now = Date.now(), { since = 
   const last = candidates.at(-1);
   if (!last || !Number.isFinite(last.time) || last.time > until || last.time < last.started ||
       last.status !== Number(match[2]) ||
-      candidates.slice(0, -1).some(r => !r.time || r.time >= last.started || r.status === last.status))
+      candidates.slice(0, -1).some(r => !r.time || r.time >= last.started) ||
+      // Repeated statuses are unambiguous only as the attempts of one request.
+      candidates.filter(r => r.status === last.status).length > Number(match[3] ?? 1))
     return null;
   return last.reason ?? null;
 }

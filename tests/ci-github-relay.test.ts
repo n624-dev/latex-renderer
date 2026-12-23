@@ -146,6 +146,7 @@ it("requires matching current evidence and defaults unknown failures to product/
   expect(githubFailure(429, "1")).toBeNull();
   expect(githubFailure(503, "0")).toBe("github");
   expect(networkFailure({ cause: { code: "EAI_AGAIN" } })).toBe("network");
+  expect(networkFailure({ cause: { code: "ERR_STREAM_PREMATURE_CLOSE" } })).toBe("network");
   expect(networkFailure({ code: "CERT_HAS_EXPIRED" })).toBeNull();
 });
 
@@ -189,6 +190,11 @@ it("rejects ambiguous, stale, superseded and mismatched evidence", () => {
     [{ ...record, time: 310 }], [{ ...record, route: "git/ref/tags/" + tag }]]) {
     expect(matchingFailure(message, records, 300)).toBeNull();
   }
+  // Repeated statuses can only be the attempts that the message reports.
+  const attempts = [record, next, { ...record, started: 250, time: 260 }];
+  const retried = "GitHub metadata request failed: HTTP 503 (attempt 3/3)";
+  expect(matchingFailure(retried, attempts, 300)).toBe("github");
+  expect(matchingFailure(retried, [...attempts, { ...record, started: 270, time: 280 }], 300)).toBeNull();
   expect(matchingFailure(message, [record], 300, { since: 150 })).toBeNull();
   expect(matchingFailure(message, [record], 300, { until: 190 })).toBeNull();
   expect(matchingFailure(message, [record], 300, { path: "releases/latest" })).toBeNull();
