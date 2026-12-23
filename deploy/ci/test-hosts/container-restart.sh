@@ -14,7 +14,7 @@ if [[ -n $mode ]]; then
     [[ $mode == classic || $mode == compact ]]
     [[ $RUNNER_ENVIRONMENT == github-hosted && $GITHUB_ACTIONS == true ]]
     build=(--build-arg TRANSITION=yes)
-    network=(--network bridge --add-host latex-renderer-ci.test:127.0.0.1)
+    network=(--network bridge --add-host latex-renderer-ci.test:127.0.0.1 --add-host api.github.com:host-gateway)
 fi
 if [[ ! "$base_image" =~ @sha256:[0-9a-f]{64}$ ]]; then
     echo 'The container test host requires a digest-pinned base image.' >&2
@@ -41,6 +41,7 @@ copy_evidence() {
 
 transition_failure() {
     local status=$1 evidence="$RUNNER_TEMP/transition.jsonl" failure
+    guest cat /run/ci-release-failure > "$RUNNER_TEMP/ci-release-failure" 2>/dev/null || true
     copy_evidence 2>/dev/null || true
     rm -f "$evidence.next"
     if ! failure=$(run_docker 15s exec -i "$name" /usr/bin/python3 -I -B -S - "$stage" "$status" \

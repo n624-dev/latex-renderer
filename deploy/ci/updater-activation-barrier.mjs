@@ -141,7 +141,13 @@ export async function verifyActivationCommitBarrier(slots, release) {
     await systemctl("daemon-reload");
     await systemctl("start", "--no-block", unit);
     // Longer than the former 10-second cutover delay, with no helper lock held.
-    for (let elapsed = 0; elapsed < 14; elapsed++) {
+    // A slow host can start the gate late, so also wait for its first request
+    // to time out.
+    const observed = () => readFile(timedOut, "utf8").catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    for (let elapsed = 0; elapsed < 14 || (elapsed < 60 && (await observed()) !== "timed-out"); elapsed++) {
       await setTimeout(1000);
       if (
         (await property(controller, "MainPID")) !== oldPid ||
@@ -152,7 +158,7 @@ export async function verifyActivationCommitBarrier(slots, release) {
           "Updater restarted or switched before application commit",
         );
     }
-    if ((await readFile(timedOut, "utf8")) !== "timed-out")
+    if ((await observed()) !== "timed-out")
       throw new Error("The activation request timeout was not observed");
     // The installed unit's real ExecStopPost must not stop an uncommitted
     // controller even when activation is explicitly interrupted before cutover.

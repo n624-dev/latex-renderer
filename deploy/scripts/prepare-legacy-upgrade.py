@@ -58,7 +58,9 @@ WORK = tuple(PREFIX + name + ".service" for name in (
     "image-refresh", "image-operation-watchdog", "engine-idle", "backup", "backup-verify",
     "authentication-recovery-finish", "worker-reconcile",
 ))
-REPEATED = tuple(PREFIX + name + ".service" for name in ("backup", "image-refresh", "update-refresh"))
+REPEATED = tuple(PREFIX + name + ".service" for name in (
+    "backup", "image-refresh", "update-refresh", "image-operation-watchdog",
+))
 DEPENDENTS = tuple(PREFIX + name + ".service" for name in (
     "internal-api", "remote-mcp", "worker", "standalone-gateway", "public-mcp-agent",
 ))

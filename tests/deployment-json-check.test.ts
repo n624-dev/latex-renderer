@@ -221,6 +221,31 @@ describe("bounded deployment JSON receipts", () => {
     ).toEqual({});
   });
 
+  it.each([
+    ["fetch failed", "CERT_HAS_EXPIRED", false],
+    ["fetch failed", "ERR_TLS_CERT_ALTNAME_INVALID", false],
+    ["fetch failed", "UNKNOWN", false],
+    ["fetch failed", undefined, false],
+    ["fetch failed", "ENOTFOUND", true],
+    ["fetch failed", "ECONNRESET", true],
+    ["terminated", "UND_ERR_SOCKET", true],
+    ["terminated", "UND_ERR_RES_CONTENT_LENGTH_MISMATCH", true],
+    ["Manifest response body is unavailable", undefined, true],
+    ["Archive response length does not match Content-Length", undefined, true],
+    ["Manifest response Content-Length is invalid", undefined, false],
+    ["Archive response exceeds the 26214400-byte download limit", undefined, false],
+  ] as const)("classifies distribution failure %s (%s)", async (message, systemCode, retry) => {
+    const receipt = {
+      success: false,
+      error: { code: "SETUP_FAILED", message, diagnostic: { phase: "distribution", systemCode } },
+    };
+    const result = await request(
+      `console.log(JSON.stringify(${JSON.stringify(receipt)})); process.exitCode = 1;`,
+      { classifyDistribution: true },
+    );
+    expect(Boolean(result.retryable)).toBe(retry);
+  });
+
   it("finds bounded allowlisted causal codes without serializing causes or cycles", () => {
     for (const code of [
       "ENOSPC",
@@ -256,13 +281,11 @@ describe("bounded deployment JSON receipts", () => {
         "deploy/scripts/deployment-json-check.mjs",
       ].map(async (path) => {
         const source = await readFile(path, "utf8");
-        const body =
-          /const systemCodes = new Set\(\[([\s\S]*?)\]\);/.exec(source)?.[1] ??
-          "";
+        const body = source.split("const errorCodes")[0] ?? "";
         return Array.from(
-          body.matchAll(/"([A-Z0-9_]+)"/g),
+          body.matchAll(/^\s+"([A-Z0-9_]+)",$/gm),
           (match) => match[1],
-        );
+        ).sort();
       }),
     );
     expect(lists[0]?.length).toBeGreaterThan(20);
@@ -447,3 +470,128 @@ echo should-not-run
     );
   });
 });
+
+it.each([
+  ["distribution", 404, true, 2],
+  ["distribution", 404, false, 24],
+  ["distribution", 403, false, 1],
+  ["install", 404, false, 1],
+] as const)(
+  "runs %s HTTP %i (recover=%s) with bounded attempts",
+  async (phase, status, recover, count) => {
+    const root = await fixture();
+    const receipt = join(root, "receipt");
+    const attempts = join(root, "attempts");
+    // Skip only the propagation wait in the runner, keeping child deadlines real.
+    const preload = join(root, "delay.cjs");
+    await writeFile(
+      preload,
+      `
+    const timers = require("node:timers/promises");
+    const delay = timers.setTimeout;
+    timers.setTimeout = ms => ms === 5000 ? Promise.resolve() : delay(ms);
+    require("node:module").syncBuiltinESMExports();
+  `,
+    );
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--require",
+        preload,
+        runner,
+        "client-install",
+        receipt,
+        process.execPath,
+        "-e",
+        `
+      const fs = require("node:fs");
+      const file = process.argv[1];
+      const retry = fs.existsSync(file);
+      fs.appendFileSync(file, "x");
+      console.error("private stderr");
+      if (retry && ${recover}) console.log('{"success":true}');
+      else {
+        console.log(JSON.stringify({success:false,error:{
+          code:"SETUP_FAILED", diagnostic:{phase:"${phase}"},
+          message:"Archive download failed: HTTP ${status}", private:"private"
+        }}));
+        process.exitCode = 17;
+      }
+    `,
+        attempts,
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, LATEX_RENDERER_DEPLOYMENT_MODE: "cloudflare" },
+      },
+    );
+    expect(result.status, result.stderr).toBe(recover ? 0 : 17);
+    expect(await readFile(attempts, "utf8")).toBe("x".repeat(count));
+    expect(result.stderr.match(/Retrying deployment/g) ?? []).toHaveLength(
+      count - 1,
+    );
+    expect(result.stderr).not.toContain("private");
+    expect(result.stderr).toContain('"category":"archive-http"');
+    if (recover)
+      expect(await readFile(receipt, "utf8")).toBe('{"success":true}\n');
+    else {
+      expect(result.stderr).toContain("Deployment JSON check failed:");
+      expect(existsSync(receipt)).toBe(false);
+    }
+  },
+);
+
+it.each([
+  { recover: true, count: 2 },
+  { recover: false, count: 24 },
+])(
+  "reinstalls while an older release is served (recover: $recover)",
+  async ({ recover, count }) => {
+    const root = await fixture();
+    const attempts = join(root, "attempts");
+    const receipt = join(root, "receipt.json");
+    const preload = join(root, "delay.cjs");
+    await writeFile(
+      preload,
+      `
+    const timers = require("node:timers/promises");
+    const delay = timers.setTimeout;
+    timers.setTimeout = ms => ms === 5000 ? Promise.resolve() : delay(ms);
+    require("node:module").syncBuiltinESMExports();
+  `,
+    );
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--require",
+        preload,
+        runner,
+        "client-install",
+        receipt,
+        process.execPath,
+        "-e",
+        `
+      const fs = require("node:fs");
+      const file = process.argv[1];
+      const current = fs.existsSync(file) && ${recover};
+      fs.appendFileSync(file, "x");
+      const archiveSha256 = (current ? "b" : "a").repeat(64);
+      console.log(JSON.stringify({success:true,result:{status:{state:{archiveSha256}}}}));
+    `,
+        attempts,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          LATEX_RENDERER_DEPLOYMENT_MODE: "cloudflare",
+          LATEX_RENDERER_EXPECTED_ARCHIVE_SHA256: "b".repeat(64),
+        },
+      },
+    );
+    expect(result.status, result.stderr).toBe(recover ? 0 : 1);
+    expect(await readFile(attempts, "utf8")).toBe("x".repeat(count));
+    expect(result.stderr).toContain('"reason":"release-mismatch"');
+    expect(existsSync(receipt)).toBe(recover);
+  },
+);

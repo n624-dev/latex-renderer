@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.8.0-rc.4 - 2026-12-23
+
+- An update in Cloudflare mode no longer fails because the newly deployed website is not yet available everywhere. The installer and download checks now retry for up to two minutes. Lasting failures still fail the update (#582).
+- Update preflight no longer stops because the periodic check for stale TeX image operations failed, for example while its service was restarting (#582).
+- Run the update tests of the release workflow without depending on the shared GitHub API allowance, and report environment failures separately from product failures.
+
 ## 1.8.0-rc.3 - 2026-12-23
 
 - Update preflight now registers independently installed Node.js and Corepack automatically when they match the official archives pinned by the package. If verification fails, a new preflight stops before interrupting services and links to the [registration instructions](https://latex-render.n624.jp/en/docs/updates/#update-preflight). Rerun preflight to resume an earlier attempt (#582).

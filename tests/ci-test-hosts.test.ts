@@ -136,30 +136,53 @@ it("accepts a verified advisory checkpoint or a newly recorded absence", async (
   ]) expect(() => verifyAdvisoryRefresh(state, 1000, 2000)).toThrow();
 });
 
-it("repeats only a busy host command for a bounded time", async () => {
-  const { retryBusy } = await import("../deploy/ci/test-hosts/transition.mjs");
-  const wait = vi.fn(() => Promise.resolve());
-  const fail = (status: number) => Object.assign(new Error("exit"), { status });
-  const action = vi.fn().mockImplementationOnce(() => { throw fail(75); }).mockReturnValue("ready");
-  expect(await retryBusy(action, { wait })).toBe("ready");
-  expect(wait).toHaveBeenCalledTimes(1);
-  await expect(retryBusy(() => { throw fail(75); }, { attempts: 3, wait })).rejects.toMatchObject({ status: 75 });
-  expect(wait).toHaveBeenCalledTimes(3);
-  await expect(retryBusy(() => { throw fail(1); }, { wait })).rejects.toMatchObject({ status: 1 });
-  expect(wait).toHaveBeenCalledTimes(3);
+it("retries only exact exit-75 refusals through the shared deadline", async () => {
+  const { retryHostJob } = await import("../deploy/ci/installed-update-apply.mjs");
+  const lock = "Host operation in progress.";
+  const job = "Wait for the current host job to finish.";
+  const queued = "Wait for queued host jobs to finish.";
+  const helper = "Wait for the Updater helper service to finish.";
+  const unit = "Check latex-renderer-image-operation-watchdog.service before retrying.";
+  const retry = "Retry sudo /usr/bin/n624-latex server update-preflight.";
+  const busy = (stderr: string, status = 75) => Object.assign(new Error("exit"), { status, stderr });
+  let time = 0;
+  const options = { now: () => time, wait: (ms: number) => { time += ms; return Promise.resolve(); } };
+  for (const detail of [lock, job, queued, helper, unit,
+    "Wait for refresh, activation and maintenance to finish.", "Wait for a ready, idle controller."]) {
+    for (const message of [
+      `Update preflight unavailable. ${detail} ${retry}\n`,
+      `Update preflight paused. ${detail} ${retry}\n`,
+      `The earlier preflight is still paused (recorded phase: fenced). Maintenance fence files are present. Affected services may be stopped.\n${detail}\n${retry}\n`,
+    ]) {
+      const error = busy(message);
+      const action = vi.fn().mockImplementationOnce(() => { throw error; }).mockReturnValue("killed");
+      expect(await retryHostJob(action, options)).toBe("killed");
+      expect(action).toHaveBeenCalledTimes(2);
+    }
+  }
+  const wrapped = `Update preflight unavailable. ${lock} ${retry}`;
+  for (const error of [busy(wrapped, 1), busy(lock), busy(wrapped + "\nother failure"),
+    busy("Update preflight paused. " + retry), busy(wrapped.replace(lock, "Controller readiness timed out."))]) {
+    await expect(retryHostJob(() => { throw error; }, options)).rejects.toBe(error);
+  }
+  expect(time).toBe(105_000);
+  const recovery = { ...options, recovery: true };
+  await expect(retryHostJob(() => { throw busy(wrapped); }, recovery)).rejects.toThrow();
+  await expect(retryHostJob(() => { throw busy(lock); }, recovery)).rejects.toThrow();
+  expect(time).toBe(225_000);
+  await expect(retryHostJob(() => { time += 116_000; throw busy(wrapped); }, options)).rejects.toThrow();
+  expect(time).toBe(341_000);
 });
 
-it("waits a bounded time for the shared public request allowance", async () => {
-  const { awaitPublicQuota } = await import("../deploy/ci/test-hosts/transition.mjs");
-  let time = 0;
-  const wait = (ms: number) => { time += ms; return Promise.resolve(); };
-  const quota = (remaining: number) => Promise.resolve(Response.json({ resources: { core: { remaining, reset: 90 } } }));
-  const options = { wait, now: () => time, limitMs: 600_000 };
-  await awaitPublicQuota({ ...options, request: () => quota(time > 90_000 ? 60 : 0) });
-  expect(time).toBe(95_000);
-  await expect(awaitPublicQuota({ ...options, request: () => Promise.reject(new Error("offline")) }))
-    .rejects.toThrow("Rerun this cell later");
-  expect(time).toBe(695_000);
+it("accepts only a vanished renderer unit when stopping transient jobs", async () => {
+  const { stopRendererUnits } = await import("../deploy/ci/predecessor-recovery.mjs");
+  const unit = "latex-renderer-update-manager-restart-123.timer";
+  const missing = { status: 5, stderr: `Failed to stop ${unit}: Unit ${unit} not loaded.\n` };
+  const stop = (error: unknown) => stopRendererUnits(() => { throw error; }, "latex-renderer-*.timer");
+  expect(() => stop(missing)).not.toThrow();
+  for (const error of [{ ...missing, stderr: "" }, { ...missing, stderr: missing.stderr + "Failed to stop another unit" },
+    { ...missing, signal: "SIGTERM" }, { ...missing, stderr: "Access denied" }])
+    expect(() => stop(error)).toThrow();
 });
 
 it.each(["success", "stop", "timeout", "checkpoint"])(
@@ -254,4 +277,42 @@ it("installs the baseline before compact reconciliation and reloads both barrier
     expect(index, step).toBeGreaterThan(previous);
     previous = index;
   }
+});
+
+it("requires a terminal failure from the same refresh invocation and operation", async () => {
+  const { failedRefresh } = await import("../deploy/ci/test-hosts/transition.mjs");
+  const id = "imgop_1100_test";
+  const invocation = "a".repeat(32);
+  const error = "Advisory catalog unavailable (HTTP 503)";
+  const op = { id, type: "refresh", status: "failed", error,
+    startedAt: new Date(1100).toISOString(), finishedAt: new Date(1900).toISOString() };
+  const journal = JSON.stringify({ event: "image_refresh.status", operationId: id, status: "failed" }) +
+    "\nError: " + error;
+  const check = (changes = {}, log = journal, prior = "previous") =>
+    failedRefresh(prior, 1000, 2000, (path: string) => Promise.resolve(
+      path.endsWith("/state.json") ? { lastOperationId: id, lastApplyError: error } : { ...op, ...changes },
+    ), (cmd: string, ...args: string[]) => {
+      if (cmd === "/usr/bin/systemctl") return invocation;
+      expect(args).toContain("_SYSTEMD_INVOCATION_ID=" + invocation);
+      expect(args).toContain("_SYSTEMD_UNIT=latex-renderer-image-refresh.service");
+      return log;
+    });
+  expect(await check()).toEqual({ since: 1100, until: 1900, message: error });
+  for (const change of [
+    { status: "running" }, { status: "succeeded" }, { type: "apply" }, { id: "other" },
+    { startedAt: new Date(999).toISOString() }, { finishedAt: new Date(2001).toISOString() },
+    { finishedAt: null }, { error: "local failure" },
+  ]) expect(await check(change)).toBeUndefined();
+  for (const log of ["", journal.replace(id, "other"), journal.replace("failed", "running"),
+    journal.replace(error, "local process failure")])
+    expect(await check({}, log)).toBeUndefined();
+  expect(await check({}, journal, id)).toBeUndefined();
+});
+
+it("waits only for outer lock acquisition with a separate timeout status", () => {
+  const source = readFileSync("deploy/ci/test-hosts/transition.mjs", "utf8");
+  const probe = source.slice(source.indexOf('await stage("lock-contention")'), source.indexOf("return before;"));
+  expect(probe).toContain('"--timeout", "120", "--conflict-exit-code", "200"');
+  expect(probe).not.toContain("--nonblock");
+  expect(probe).toContain("assert.equal(busy.status, 75)");
 });

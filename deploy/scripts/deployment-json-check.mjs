@@ -6,6 +6,21 @@ import { setTimeout, clearTimeout } from "node:timers";
 import { setTimeout as delay } from "node:timers/promises";
 import { isMainModule } from "./is-main-module.mjs";
 
+const transportCodes = new Set([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EPIPE",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+  "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
+]);
 const systemCodes = new Set([
   "EACCES",
   "EPERM",
@@ -20,20 +35,8 @@ const systemCodes = new Set([
   "EISDIR",
   "EXDEV",
   "ENOTEMPTY",
-  "ENOTFOUND",
-  "EAI_AGAIN",
-  "ECONNREFUSED",
-  "ECONNRESET",
-  "ETIMEDOUT",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-  "EPIPE",
+  ...transportCodes,
   "ABORT_ERR",
-  "UND_ERR_CONNECT_TIMEOUT",
-  "UND_ERR_HEADERS_TIMEOUT",
-  "UND_ERR_BODY_TIMEOUT",
-  "UND_ERR_SOCKET",
-  "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
   "CERT_HAS_EXPIRED",
   "CERT_NOT_YET_VALID",
   "DEPTH_ZERO_SELF_SIGNED_CERT",
@@ -85,7 +88,11 @@ export function deploymentJsonDiagnostic(value) {
   else if (message === "Client manifest is invalid")
     result.category = "invalid-manifest";
   else if (
-    /^(?:Manifest|Archive) response (?:Content-Length is invalid|body is unavailable|length does not match Content-Length|exceeds the [0-9]{1,9}-byte download limit)$/.test(
+    /^(?:Manifest|Archive) response (?:body is unavailable|length does not match Content-Length)$/.test(message)
+  )
+    result.category = "incomplete-download";
+  else if (
+    /^(?:Manifest|Archive) response (?:Content-Length is invalid|exceeds the [0-9]{1,9}-byte download limit)$/.test(
       message,
     )
   )
@@ -148,7 +155,12 @@ function parseReceipt(output) {
 export async function runDeploymentJsonCheck(
   command,
   args,
-  { timeoutMs = 120_000, maxOutputBytes = 64 * 1024, killGraceMs = 1000 } = {},
+  {
+    timeoutMs = 120_000,
+    maxOutputBytes = 64 * 1024,
+    killGraceMs = 1000,
+    classifyDistribution = false,
+  } = {},
 ) {
   if (
     !Number.isSafeInteger(timeoutMs) ||
@@ -237,24 +249,29 @@ export async function runDeploymentJsonCheck(
       const exitCode =
         forcedCode ??
         (code === null ? 128 + (constants.signals[name] ?? 1) : code);
-      if (failure || exitCode !== 0)
+      if (failure || exitCode !== 0 || value?.success !== true) {
+        const diagnostic = {
+          reason:
+            failure ??
+            (exitCode !== 0
+              ? "child-exit"
+              : value?.success === false
+                ? "reported-failure"
+                : "invalid-json"),
+          ...deploymentJsonDiagnostic(value),
+        };
+        const retryable =
+          classifyDistribution &&
+          !failure &&
+          code !== null &&
+          value?.success === false &&
+          retryableDistribution(diagnostic);
         resolve({
           exitCode: exitCode || 1,
-          diagnostic: {
-            reason: failure ?? "child-exit",
-            ...deploymentJsonDiagnostic(value),
-          },
+          diagnostic,
+          ...(retryable && { retryable }),
         });
-      else if (value?.success !== true)
-        resolve({
-          exitCode: 1,
-          diagnostic: {
-            reason:
-              value?.success === false ? "reported-failure" : "invalid-json",
-            ...deploymentJsonDiagnostic(value),
-          },
-        });
-      else if (/apiKey|uploadTicket|jobTicket|lrk_/i.test(serialized))
+      } else if (/apiKey|uploadTicket|jobTicket|lrk_/i.test(serialized))
         resolve({ exitCode: 1, diagnostic: { reason: "sensitive-output" } });
       else resolve({ exitCode: 0, output });
     };
@@ -262,6 +279,52 @@ export async function runDeploymentJsonCheck(
       void finish(code, name);
     });
   });
+}
+
+function retryableDistribution({ code, phase, category, httpStatus, systemCode }) {
+  if (code !== "SETUP_FAILED" || phase !== "distribution") return false;
+  if (category === "manifest-http" || category === "archive-http")
+    return httpStatus === 404 || httpStatus === 429 || httpStatus >= 500;
+  // A bare "fetch failed" can also mean a TLS or redirect policy failure.
+  if (category === "download-body" || category === "invalid-manifest") return false;
+  if (systemCode) return transportCodes.has(systemCode);
+  return category === "incomplete-download" || category === "archive-verification";
+}
+
+// fetchDistribution only buffers and verifies bytes. Installation starts in
+// the next phase, and only the final success may create the exclusive receipt.
+// Until a new website is available everywhere, the installer can also receive a
+// complete older release. Installing again replaces that managed client.
+async function runCheck(step, command, args) {
+  const retry =
+    step === "client-install" &&
+    process.env.LATEX_RENDERER_DEPLOYMENT_MODE === "cloudflare";
+  const expected = process.env.LATEX_RENDERER_EXPECTED_ARCHIVE_SHA256;
+  const run = async (options) => {
+    const result = await runDeploymentJsonCheck(command, args, options);
+    if (!retry || !expected || result.exitCode !== 0) return result;
+    const installed = JSON.parse(result.output).result?.status?.state;
+    return installed?.archiveSha256 === expected
+      ? result
+      : {
+          exitCode: 1,
+          diagnostic: { reason: "release-mismatch" },
+          retryable: true,
+        };
+  };
+  const deadline = performance.now() + 120_000;
+  let result = await run({ classifyDistribution: retry });
+  for (let attempt = 1; retry && attempt < 24; attempt++) {
+    if (!result.retryable || performance.now() + 5000 >= deadline) break;
+    console.error(
+      `Retrying deployment JSON check: ${JSON.stringify({ step, exit: result.exitCode, ...result.diagnostic })}`,
+    );
+    await delay(5000);
+    const timeoutMs = Math.floor(deadline - performance.now());
+    if (timeoutMs < 1) break;
+    result = await run({ timeoutMs, classifyDistribution: true });
+  }
+  return result;
 }
 
 if (isMainModule(import.meta.url)) {
@@ -273,7 +336,7 @@ if (isMainModule(import.meta.url)) {
   )
     throw new Error("Invalid deployment JSON check request");
   try {
-    const result = await runDeploymentJsonCheck(command, args);
+    const result = await runCheck(step, command, args);
     if (result.exitCode !== 0) {
       console.error(
         `Deployment JSON check failed: ${JSON.stringify({ step, exit: result.exitCode, ...result.diagnostic })}`,

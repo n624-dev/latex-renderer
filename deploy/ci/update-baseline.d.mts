@@ -36,14 +36,12 @@ export function acquireUpdateBaseline(
     predecessorTag?: string;
     transition?: { tag: string; stage: string };
     seed?: { tag: string; stage: string };
-    apiToken: string | undefined;
     run: (command: string, args: string[]) => unknown;
   },
   dependencies?: {
     download?: (
       tag: string,
       stage: string,
-      options: { apiToken: string },
     ) => Promise<Baseline>;
     activateHttps?: (
       run: (command: string, args: string[]) => unknown,

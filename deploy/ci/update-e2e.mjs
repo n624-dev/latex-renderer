@@ -43,6 +43,7 @@ import {
   readPredecessorFixture,
   readRecoveryDatabase,
   restorePredecessor,
+  stopRendererUnits,
   seedPredecessorSettings,
   verifyPredecessorFixture,
   verifyRestoredOwnerLogin,
@@ -69,7 +70,6 @@ import {
   applyWithInstalledController,
   checkAutomaticPolicy,
   copyAsCaller,
-  githubRateLimitGate,
   installedController,
   requireAppliedOperation,
   runUpdatePreflight,
@@ -88,9 +88,8 @@ import {
   assertStartupRecovery,
   schemaRollbackRefused,
 } from "./updater-recovery-evidence.mjs";
+import { deploymentFailure, recordUpdateFailure } from "./release-failure.mjs";
 
-const apiToken = process.env.CI_RELEASE_GITHUB_TOKEN;
-delete process.env.CI_RELEASE_GITHUB_TOKEN;
 const variant = process.env.CI_UPDATE_BASELINE;
 const transitionHost = variant === "transition";
 const predecessorTag = process.env.CI_UPDATE_PREDECESSOR_TAG;
@@ -168,6 +167,7 @@ async function completeDeferredRuntimeRebuild() {
     }),
   );
   if (!deferred(before)) return;
+  const since = Date.now();
   const started = await call("/v1/refresh", "POST");
   if (started.status !== 202)
     throw new Error(`Image Manager refresh was not accepted: ${started.status}`);
@@ -186,10 +186,13 @@ async function completeDeferredRuntimeRebuild() {
     operation.status !== "succeeded" ||
     deferred(after) ||
     after.current?.runtimeImageId === before.current?.runtimeImageId
-  )
-    throw new Error(
+  ) {
+    const error = new Error(
       `Deferred Runtime rebuild did not complete: ${JSON.stringify({ status: operation.status, error: operation.error, lastApplyError: after.lastApplyError })}`,
     );
+    if (operation.status === "failed") error.relay = { since, until: Date.parse(operation.finishedAt), message: operation.error };
+    throw error;
+  }
   console.log(
     JSON.stringify({
       event: "ci.deferred_runtime_rebuild.passed",
@@ -222,6 +225,14 @@ function mcpbSignatureDigest(bytes) {
 }
 let settingsRoot;
 async function runUpdate() {
+  // Check the actual mapping and system trust on every boot, without using
+  // any API budget. The relay rejects this path locally.
+  const probe = await globalThis.fetch("https://api.github.com/ci-probe", {
+    redirect: "error", signal: globalThis.AbortSignal.timeout(5000),
+  });
+  await probe.body?.cancel();
+  assert.equal(probe.status, 403);
+  assert.equal(probe.headers.get("x-ci-relay"), "denied");
   const stage = transitionHost ? (await import("./test-hosts/transition.mjs")).stage : async () => {};
   await stage("candidate-verification");
   const attestationBundle = join(root, "candidate-attestation.jsonl");
@@ -369,6 +380,15 @@ async function runUpdate() {
           publishedRoot: publishedMcpbRoot,
           identity,
         });
+      // The helper streams the deploy script's error to stdout and throws
+      // only its exit status. Keep a bounded tail in memory for classification.
+      const write = process.stdout.write;
+      const since = Date.now();
+      let tail = "";
+      process.stdout.write = function (chunk, ...args) {
+        tail = (tail + chunk).slice(-4096);
+        return write.call(this, chunk, ...args);
+      };
       if (initialInstall) process.env.NODE_USE_SYSTEM_CA = "1";
       try {
         await deployer.deploySealedAssembly(
@@ -378,7 +398,12 @@ async function runUpdate() {
           manifest,
           initialInstall,
         );
+      } catch (error) {
+        const exit = /exited with code ([1-9]\d*)$/.exec(error.message);
+        if (exit) error.relay = { since, until: Date.now(), message: deploymentFailure(tail, exit[1]) };
+        throw error;
       } finally {
+        process.stdout.write = write;
         if (initialInstall) delete process.env.NODE_USE_SYSTEM_CA;
       }
       return builtMcpb;
@@ -396,7 +421,6 @@ async function runUpdate() {
         ...(await downloadPublishedRelease(
           historicalTag,
           await mkdtemp(join(root, "historical-")),
-          { apiToken },
         )),
         tag: historicalTag,
       }
@@ -411,7 +435,7 @@ async function runUpdate() {
   const policyTag = `v${[1, 7, 4].join(".")}`;
   const policyHop = installedApply && managedRelease(candidateManifest.version) &&
     (transitionTag ?? updateBaselineTag(variant, process.arch, predecessorTag)) === `v${[1, 7, 3].join(".")}`
-    ? await downloadPublishedRelease(policyTag, await mkdtemp(join(root, "policy-")), { apiToken })
+    ? await downloadPublishedRelease(policyTag, await mkdtemp(join(root, "policy-")))
     : null;
   const transition = transitionTag
     ? { tag: transitionTag, stage: join(root, "transition") }
@@ -428,7 +452,6 @@ async function runUpdate() {
       stage: oldStage,
       predecessorTag,
       transition,
-      apiToken,
       run,
       ...(seedTag ? { seed: { tag: seedTag, stage: seedStage } } : {}),
     },
@@ -464,8 +487,6 @@ async function runUpdate() {
   }
   if (predecessor) await seedPredecessorSettings();
   await stage("classic-deploy");
-  if (transitionHost)
-    await (await import("./test-hosts/transition.mjs")).awaitPublicQuota({ limitMs: 30 * 60_000 });
   await deploy(
     (seed ?? baseline).source,
     seed ? { ...seed, tag: seedTag } : { ...baseline, tag: baselineTag },
@@ -475,6 +496,13 @@ async function runUpdate() {
     pathToFileURL(join(candidate, "deploy/scripts/updater-slots.mjs"))
   );
   const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
+  const bootstrap = "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs";
+  const activateUpdater = () => retryCiMutation(() =>
+    run("/usr/local/bin/node", [bootstrap, "activate"], {
+      stdio: ["ignore", "inherit", "pipe"],
+      encoding: "utf8",
+    }),
+  );
   if (seed) {
     await stage("baseline-update");
     // Reach the predecessor the way an installed host does: its controller
@@ -493,10 +521,7 @@ async function runUpdate() {
       historicalHop: true,
       automatic: transitionHost,
     });
-    run("/usr/local/bin/node", [
-      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
-      "activate",
-    ]);
+    await activateUpdater();
     verifyControllerIdentity(
       await waitForInstalledController(await installedController()),
       { ...baseline, tag: baselineTag },
@@ -512,8 +537,6 @@ async function runUpdate() {
   }
   let previousRelease = baseline;
   if (historical) {
-    const bootstrap =
-      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs";
     try {
       await lstat(bootstrap);
       throw new Error("Historical baseline already has the bootstrap");
@@ -543,7 +566,6 @@ async function runUpdate() {
         call,
         release: historical,
         timeoutMs: 35 * 60_000,
-        rateLimit: githubRateLimitGate(),
         // Host maintenance timers take the same mutation lock.
         lockBusyRetryMs: 60_000,
       });
@@ -552,12 +574,7 @@ async function runUpdate() {
       run("/usr/bin/systemctl", ["daemon-reload"]);
     }
     await lstat(bootstrap);
-    await retryCiMutation(() =>
-      run("/usr/local/bin/node", [bootstrap, "activate"], {
-        stdio: ["ignore", "inherit", "pipe"],
-        encoding: "utf8",
-      }),
-    );
+    await activateUpdater();
     const { state: selection } = await verifySelectedUpdater(slots, historical);
     verifyControllerIdentity(
       await waitForInstalledController(await installedController()),
@@ -691,7 +708,7 @@ async function runUpdate() {
     // while its listener is being set up. Later releases use the listener.
     const refresh = "latex-renderer-image-refresh";
     if (transitionHost)
-      run("/usr/bin/systemctl", ["stop", refresh + ".timer", refresh + ".service"]);
+      stopRendererUnits(run, refresh + ".timer", refresh + ".service");
     await retryCiMutation(() =>
       run(
         "/usr/local/bin/node",
@@ -957,10 +974,7 @@ async function runUpdate() {
         fixture,
         await expectedSchema(intermediate.source),
       );
-    run("/usr/local/bin/node", [
-      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
-      "activate",
-    ]);
+    await activateUpdater();
     const transitionUpdater = await runningUpdater(intermediate);
     if (predecessor || legacy) {
       verifyControllerIdentity(
@@ -989,9 +1003,7 @@ async function runUpdate() {
       attestationBundle: join(stage, "attestation.jsonl"),
     });
     await checkRecovery(previousRelease, before);
-    run("/usr/local/bin/node", [
-      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs", "activate",
-    ]);
+    await activateUpdater();
     await runningUpdater(policyHop);
     previousRelease = policyHop;
   }
@@ -1898,6 +1910,9 @@ async function runUpdate() {
 
 try {
   await runUpdate();
+} catch (error) {
+  await recordUpdateFailure(error);
+  throw error;
 } finally {
   if (settingsRoot) await rm(settingsRoot, { recursive: true, force: true });
   await rm(root, { recursive: true, force: true });

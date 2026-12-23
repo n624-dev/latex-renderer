@@ -72,9 +72,10 @@ it("uses the same scoped Node CA setting for the restored and installed smoke cl
 });
 it("derives certificate identity and hosts entry from the shared fixture hostname", () => {
   const script = readFileSync("deploy/ci/provision-update-host.mjs", "utf8");
-  expect(script).toContain("`/CN=${ciHostname}`");
-  expect(script).toContain("`subjectAltName=DNS:${ciHostname}`");
+  expect(script).toContain("prepareCiCertificate(run, ciHostname, ciPrivateKey, ciCertificate)");
   const activation = readFileSync("deploy/ci/standalone-https.mjs", "utf8");
+  expect(activation).toContain("`/CN=${hostname}`");
+  expect(activation).toContain("`subjectAltName=DNS:${hostname}`");
   expect(activation).toContain("`\\n127.0.0.1 ${ciHostname}\\n`");
   expect(script).not.toContain('"/etc/hosts"');
   expect(script).not.toContain('run("/usr/sbin/update-ca-certificates"');

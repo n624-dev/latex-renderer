@@ -27,7 +27,7 @@ evidence=$RUNNER_TEMP/transition.jsonl
 driver=(exec --workdir "$work" -e RUNNER_ENVIRONMENT -e GITHUB_ACTIONS -e GITHUB_RUN_ID
     -e GITHUB_WORKFLOW_REF -e SUDO_USER=runner -e DEBIAN_FRONTEND=noninteractive)
 stage=provision
-run_docker 900s "${driver[@]}" "$name" /usr/local/bin/node deploy/ci/provision-update-host.mjs
+run_docker 900s "${driver[@]}" "$name" /usr/local/bin/node deploy/ci/provision-update-host.mjs transition
 guest runuser -u runner -- mkdir -p /home/runner/.local/share/pnpm/bin
 guest runuser -u runner -- /usr/local/bin/corepack enable --install-directory /home/runner/.local/share/pnpm/bin pnpm
 artifact=/assets/latex-renderer-server-${RELEASE_TAG#v}-managed.tar.gz
@@ -42,9 +42,7 @@ fi
 marker=$(guest /usr/bin/python3 -I -B -S /usr/local/lib/stage0-host-state.py seed)
 for phase in pause apply recovered; do
     stage=$phase
-    token=()
-    if [[ $phase == pause ]]; then token=(-e CI_RELEASE_GITHUB_TOKEN); fi
-    run_docker 4200s "${driver[@]}" "${token[@]}" -e CI_UPDATE_BASELINE=transition \
+    run_docker 4200s "${driver[@]}" -e CI_UPDATE_BASELINE=transition \
         -e "TRANSITION_PHASE=$phase" -e "TRANSITION_MODE=$mode" \
         -e "TRANSITION_BASELINE=${TRANSITION_BASELINE:-earliest}" \
         "$name" /usr/local/bin/node --use-system-ca deploy/ci/update-e2e.mjs \

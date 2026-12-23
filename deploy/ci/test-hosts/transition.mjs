@@ -7,15 +7,16 @@ import {
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  applyWithInstalledController, checkAutomaticPolicy, installedController,
+  applyWithInstalledController, checkAutomaticPolicy, installedController, retryHostJob,
   verifyControllerIdentity, verifySelectedUpdater, waitForInstalledController,
 } from "../installed-update-apply.mjs";
 import {
   capturePredecessorHost, expectedSchema, readPredecessorFixture, readRecoveryDatabase,
-  restorePredecessor, verifyPredecessorFixture, verifyUpdateRecoveryPoint,
+  stopRendererUnits, restorePredecessor, verifyPredecessorFixture, verifyUpdateRecoveryPoint,
 } from "../predecessor-recovery.mjs";
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
 import { transitionBaselineTag } from "../update-baseline.mjs";
+import { retryCiMutation } from "../retry-ci-mutation.mjs";
 import { prepareUnregisteredRuntime } from "../host-runtime.mjs";
 import { listBackupArchives, verificationReceiptPath } from "../../scripts/backup-retention.mjs";
 import { UpdaterSlots } from "../../scripts/updater-slots.mjs";
@@ -53,37 +54,6 @@ const output = (cmd, ...args) =>
 const show = (unit, key) => output("/usr/bin/systemctl", "show", "-p", key, "--value", unit);
 const active = (unit) => show(unit, "ActiveState") === "active";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-
-export async function retryBusy(action, { attempts = 24, wait = () => delay(5_000) } = {}) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return action();
-    } catch (error) {
-      if (error?.status !== 75 || attempt >= attempts) throw error;
-      await wait();
-    }
-  }
-}
-
-// The product reads public GitHub data without credentials. Hosted runners
-// share that hourly allowance. A cell can wait 30 minutes before it starts and
-// 12 minutes later, which leaves its usual duration within the time limit.
-export async function awaitPublicQuota({
-  request = (signal) => globalThis.fetch("https://api.github.com/rate_limit", { signal }),
-  wait = (ms) => delay(ms), now = Date.now, limitMs = 12 * 60_000,
-} = {}) {
-  const deadline = now() + limitMs;
-  for (let left = limitMs; left > 0; left = deadline - now()) {
-    const reply = await request(globalThis.AbortSignal.timeout(Math.min(left, 30_000)))
-      .then((response) => response.json()).catch(() => null);
-    const core = reply?.resources?.core;
-    if (core?.remaining >= 15) return;
-    console.log(JSON.stringify({ event: "ci.public_quota.waiting", remaining: core?.remaining ?? null }));
-    const reset = core ? core.reset * 1000 + 5_000 - now() : 60_000;
-    await wait(Math.max(0, Math.min(Math.max(reset, 15_000), 120_000, deadline - now())));
-  }
-  throw new Error("The shared public GitHub API allowance is exhausted. Rerun this cell later.");
-}
 
 export function verifyAdvisoryRefresh(state, started, finished) {
   const during = (time) => time >= started && time <= finished;
@@ -189,9 +159,11 @@ async function installPackage(run, target) {
   assert.equal(output("/usr/bin/dpkg-query", "-W", "-f=${Version}", "n624-latex"), version);
   assert.deepEqual(await passiveSnapshot(), initial);
   await stage("lock-contention");
+  // Let flock wait out scheduled jobs. Run the refusal probe exactly once.
   const busy = spawnSync("/usr/bin/flock", [
-    "--nonblock", "/run/latex-renderer-mutation/mutation.lock", cli, "server", "update-preflight",
-  ], { timeout: 30_000, encoding: "utf8" });
+    "--timeout", "120", "--conflict-exit-code", "200",
+    "/run/latex-renderer-mutation/mutation.lock", cli, "server", "update-preflight",
+  ], { timeout: 150_000, encoding: "utf8" });
   assert.equal(busy.status, 75);
   assert.match(busy.stderr, /Host operation in progress/);
   assert.deepEqual(await passiveSnapshot(), initial);
@@ -220,18 +192,23 @@ export async function pauseTransition({ run, slots, target, fixture, data, basel
   if (mode === "classic") await symlink(system, local);
   // Stop the public process after its durable fence, before the first
   // policy publication. No installed file or production code path changes.
-  run("/usr/bin/python3", ["-I", "-B", "-S", "-c", `
-import json, pathlib, subprocess, time
+  await retryHostJob((options) => run("/usr/bin/python3", ["-I", "-B", "-S", "-c", `
+import json, pathlib, subprocess, sys, time
 record = pathlib.Path("${policy}")
 with subprocess.Popen(["${cli}", "server", "update-preflight"]) as child:
     deadline = time.monotonic() + ${unregistered ? 450 : 90}
+    fenced = False
     while child.poll() is None and time.monotonic() < deadline:
         if record.exists() and json.loads(record.read_bytes())["phase"] == "fenced":
+            fenced = True
             child.kill()
             break
         time.sleep(.01)
-    assert child.wait(timeout=30) == -9
-`], { timeout: unregistered ? 510_000 : 150_000 });
+    status = child.wait(timeout=30)
+    if not fenced and status == 75:
+        sys.exit(75)
+    assert fenced and status == -9
+`], { ...options, timeout: unregistered ? 510_000 : 150_000 }));
   assert.equal((await json(policy)).phase, "fenced");
   if (unregistered) {
     const pins = await json("/usr/lib/n624-latex/server/node-runtime.json");
@@ -280,7 +257,9 @@ async function ready(slots, installed, target) {
 }
 
 async function rollbackRequest(call, refusal) {
-  const { id } = await call("/v1/rollback", {}, 202);
+  // A maintenance timer may hold the mutation lock. A refusal starts nothing.
+  const { id } = await retryCiMutation(() => call("/v1/rollback", {}, 202),
+    { wait: () => delay(2000) });
   const deadline = Date.now() + (refusal ? 75_000 : 15 * 60_000);
   while (Date.now() < deadline) {
     const op = await call("/v1/operations/" + id + "?includeLog=0");
@@ -323,6 +302,28 @@ async function rollbackApplication(target, restore) {
   return "full-recovery";
 }
 
+const refreshUnit = "latex-renderer-image-refresh.service";
+const imageRoot = "/var/lib/latex-renderer-image-manager";
+
+// Both historical refresh clients log the terminal status before throwing.
+// The manager's global lastApplyError can still belong to an earlier job.
+export async function failedRefresh(prior, started, finished, read = json, command = output) {
+  const { lastOperationId: id } = await read(imageRoot + "/state.json");
+  if (typeof id !== "string" || id === prior || !/^imgop_[0-9]+_[a-z0-9]+$/.test(id)) return;
+  const op = await read(join(imageRoot, "operations", id + ".json"));
+  const since = Date.parse(op.startedAt);
+  const until = Date.parse(op.finishedAt);
+  if (op.id !== id || op.type !== "refresh" || op.status !== "failed" ||
+      !(started <= since && since <= until && until <= finished) || typeof op.error !== "string" || !op.error) return;
+  const invocation = command("/usr/bin/systemctl", "show", "-p", "InvocationID", "--value", refreshUnit);
+  if (!/^[a-f0-9]{32}$/.test(invocation)) return;
+  const lines = command("/usr/bin/journalctl", "-b", "--no-pager", "-n", "40", "-o", "cat",
+    "_SYSTEMD_UNIT=" + refreshUnit, "_SYSTEMD_INVOCATION_ID=" + invocation).split("\n");
+  const terminal = JSON.stringify({ event: "image_refresh.status", operationId: id, status: "failed" });
+  if (lines.includes(terminal) && lines.includes("Error: " + op.error))
+    return { since, until, message: op.error };
+}
+
 async function verifyLegacyServices(run) {
   const tools = (await json(policy)).tools;
   const saved = local + ".saved";
@@ -334,7 +335,7 @@ async function verifyLegacyServices(run) {
     const pinned = await lstat(join(tools, "gh"));
     assert.equal(seen.dev, pinned.dev);
     assert.equal(seen.ino, pinned.ino);
-    const path = "/var/lib/latex-renderer-image-manager/state.json";
+    const path = imageRoot + "/state.json";
     const token = (await readFile("/etc/latex-renderer/secrets/image-manager-token", "utf8")).trim();
     const response = await globalThis.fetch("http://127.0.0.1:3110/v1/update-policy", {
       method: "POST", signal: globalThis.AbortSignal.timeout(30_000),
@@ -342,9 +343,15 @@ async function verifyLegacyServices(run) {
       body: JSON.stringify({ securityAutoUpdateEnabled: true }),
     });
     assert.equal(response.status, 200);
-    await awaitPublicQuota();
+    const prior = (await json(path)).lastOperationId;
     const started = Date.now();
-    run("/usr/bin/systemctl", ["start", "latex-renderer-image-refresh.service"]);
+    try {
+      run("/usr/bin/systemctl", ["start", refreshUnit]);
+    } catch (error) {
+      if (error.status === 1)
+        error.relay = await failedRefresh(prior, started, Date.now()).catch(() => undefined);
+      throw error;
+    }
     verifyAdvisoryRefresh(await json(path), started, Date.now());
   } finally {
     await rename(saved, local);
@@ -388,7 +395,7 @@ export async function idleDatabase(run, { limitMs = 60_000, wait = () => delay(2
     if (sockets.length || triggers.length) ctl("start", ...sockets, ...triggers);
   };
   try {
-    if (triggers.length) ctl("stop", ...triggers);
+    if (triggers.length) stopRendererUnits(run, ...triggers);
     // A timer may already have queued a job. Let reconciliation finish any
     // Worker wake before stopping the activation sockets and their services.
     const jobs = [...maintenance.map((name) => `latex-renderer-${name}.service`),
@@ -482,7 +489,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   // The v1.7.4 provider owns the two /run lock paths even on a fenced boot.
   run("/usr/bin/systemctl", ["start", "latex-renderer-host-mutation.service"]);
   await stage("preflight-retry");
-  run(cli, ["server", "update-preflight"]);
+  await retryHostJob((options) => run(cli, ["server", "update-preflight"], options));
   // recovery-allowed defers this oneshot until preflight is complete.
   run("/usr/bin/systemctl", ["start", recovery]);
   assert.deepEqual(units(), before.units);
@@ -523,7 +530,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   });
   await stage("recovery-journal");
   // Scheduled maintenance can hold the host lock for a moment.
-  const guarded = (...args) => retryBusy(() => output(cli, "server", "recovery", ...args));
+  const guarded = (...args) => retryHostJob(() => output(cli, "server", "recovery", ...args), { recovery: true });
   const status = async () => JSON.parse(await guarded("status"));
   const checked = await status();
   assert(!checked.pending && checked.points.some(({ id }) => id === retained.id));

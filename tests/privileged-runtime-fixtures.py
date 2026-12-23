@@ -5293,7 +5293,8 @@ class TaggedPreflight(PreflightFixture):
                     runtime.check_bootstrap_host(pins)
 
         # Repeat admission after a refused update with a completed preflight.
-        repeated = [pf.PREFIX + name + ".service" for name in ("backup", "image-refresh", "update-refresh")]
+        repeated = [pf.PREFIX + name + ".service" for name in (
+            "backup", "image-refresh", "update-refresh", "image-operation-watchdog")]
         for name in repeated:
             self.live[name].update(failed=True, pid=0)
         host = Published()

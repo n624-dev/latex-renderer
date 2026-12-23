@@ -76,16 +76,23 @@ jobs:
           sudo env GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
             "$(command -v node)" --input-type=module -e 'import {prepareUpdateHostDisk} from "./deploy/ci/update-host-disk.mjs"; prepareUpdateHostDisk()'
           bash deploy/ci/test-hosts/transition-package.sh
-      - name: Exercise installed transition and recovery across two restarts
+      - name: Start the GitHub API relay on the runner bridge
+        id: relay
         env:
           CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf %s "$CI_RELEASE_GITHUB_TOKEN" | sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            "$(command -v node)" deploy/ci/install-github-relay.mjs transition "$RUNNER_TEMP/transition-assets/ci-github.crt"
+      - name: Exercise installed transition and recovery across two restarts
         run: |
           timeout --kill-after=90s 75m bash deploy/ci/test-hosts/container-restart.sh \
             "$HOST_LABEL" "$BASE_IMAGE" "$TRANSITION_MODE"
       - name: Record failures before guest diagnostics are available
         if: failure()
         env:
-          FAILED_STAGE: ${{ steps.checkout.outcome == 'failure' && 'checkout' || steps.assets.outcome == 'failure' && 'assets' || steps.runtime.outcome == 'failure' && 'runtime' || steps.package.outcome == 'failure' && 'package' || 'container' }}
+          FAILED_STAGE: ${{ steps.checkout.outcome == 'failure' && 'checkout' || steps.assets.outcome == 'failure' && 'assets' || steps.runtime.outcome == 'failure' && 'runtime' || steps.package.outcome == 'failure' && 'package' || steps.relay.outcome == 'failure' && 'relay' || 'container' }}
         run: |
           evidence="$RUNNER_TEMP/transition.jsonl"
           if ! grep -q '"phase":"failed"' "$evidence" 2>/dev/null; then
@@ -98,3 +105,15 @@ jobs:
           path: ${{ runner.temp }}/transition.jsonl
           retention-days: 7
           if-no-files-found: error
+      - name: Classify failed hosted cell
+        if: failure()
+        env:
+          RELAY_OUTCOME: ${{ steps.relay.outcome }}
+        run: |
+          if [[ -f deploy/ci/report-release-failure.sh ]]; then
+            marker="$RUNNER_TEMP/ci-release-failure"
+            if [[ $RELAY_OUTCOME == failure ]]; then marker=/run/ci-release-failure; fi
+            bash deploy/ci/report-release-failure.sh "$marker"
+          else
+            echo 'Hosted release cell failed — product/test failure' | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
