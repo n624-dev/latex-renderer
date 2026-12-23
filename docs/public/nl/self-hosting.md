@@ -182,13 +182,13 @@ Hostgebonden instellingen en geheimen staan buiten de applicatie en de Git-werkm
 
 ## Handmatige installatie uit een tar-archief en eerdere versies {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpakken, het voorbereiden van de host en het registreren van de eigenaar of begeleidt hij je daarbij. Open de onderstaande onderdelen als je `v1.7.8` handmatig installeert of de toegangsgrenzen of wijziging van authenticatie wilt nagaan.
+Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpakken, het voorbereiden van de host en het registreren van de eigenaar of begeleidt hij je daarbij. Open de onderstaande onderdelen als je `v1.8.0` handmatig installeert of de toegangsgrenzen of wijziging van authenticatie wilt nagaan.
 
-> [!DETAILS] v1.7.8 downloaden, verifiëren en installeren en de eigenaar registreren
+> [!DETAILS] v1.8.0 downloaden, verifiëren en installeren en de eigenaar registreren
 >
-> Gebruik voor een nieuwe handmatige installatie de stabiele release [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8), archief `latex-renderer-server-1.7.8.tar.gz`. Tag en bestanden blijven na publicatie ongewijzigd. Rechtstreeks installeren vanaf de ontwikkeltak `main` en lokale `docker build` voor TeX vallen buiten de ondersteunde werkwijze.
+> Gebruik voor een nieuwe handmatige installatie de stabiele release [v1.8.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.8.0), archief `latex-renderer-server-1.8.0-managed.tar.gz`. Tag en bestanden blijven na publicatie ongewijzigd. Rechtstreeks installeren vanaf de ontwikkeltak `main` en lokale `docker build` voor TeX vallen buiten de ondersteunde werkwijze.
 >
-> ### v1.7.8 downloaden en verifiëren {#v1-6-9をダウンロードして検証}
+> ### v1.8.0 downloaden en verifiëren {#v1-6-9をダウンロードして検証}
 >
 > Stem `asset=` af op `version=`. Gebruik vanaf v1.8 `latex-renderer-server-$version-managed.tar.gz`. Laat bij eerdere versies `-managed` weg.
 >
@@ -197,9 +197,9 @@ Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpak
 > Voer de volgende opdrachten als gewone gebruiker uit in dezelfde Bash-sessie. Zowel de SHA-256 van GitHub Releases als de herkomsthandtekening van GitHub Actions wordt gecontroleerd. Herkomstgegevens gaan vanuit de openbare API naar `gh`, zonder GitHub-account of -token. Mislukt een stap, dan blijft `bundle_root` ongedefinieerd. Los de oorzaak op en probeer het opnieuw.
 >
 > ```bash
-> version=1.7.8
+> version=1.8.0
 > repository=n624-dev/latex-renderer
-> asset="latex-renderer-server-$version.tar.gz"
+> asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root
 > work_dir=$(mktemp -d) &&
 > bash -euo pipefail -s -- "$version" "$repository" "$asset" "$work_dir" <<'BASH' && bundle_root="$work_dir/latex-renderer-server-$version"
