@@ -1169,16 +1169,21 @@ process termination. Existing-host maintenance checks and signed baseline bytes 
 unchanged. An interrupted first installation with a remaining database is not
 silently retried as a clean installation.
 
-The hosted update and installed-transition tests run a root-only HTTPS
-relay on a separate loopback address. It resolves api.github.com before
-installing the test hosts entry and verifies upstream TLS against Node's
-bundled roots. Only GET requests for the project's release metadata, tag
-references and objects, attestations, advisory publication branch, and
-`/rate_limit` can use the read-only Actions token. The workflow supplies
-`CI_RELEASE_GITHUB_TOKEN` on standard input to the relay installer. Only
-the rebooting guest retains the root-only credential across boots.
-The relay never follows redirects. The application, release downloader,
-asset requests and provenance verifier receive no credential.
+The hosted update and installed-transition tests run the HTTPS relay on
+the disposable runner. The transition guest uses Docker's host gateway
+across all three boots. Only the public certificate crosses into the guest.
+The direct update tests use runner loopback. The workflow pipes
+`CI_RELEASE_GITHUB_TOKEN` to the relay once before starting product services.
+The relay holds the token in memory. Root on the runner could inspect that
+memory. The direct tests share this privilege boundary, and the privileged
+Docker guest is unsuitable for untrusted code.
+
+The relay resolves api.github.com before installing the test hosts entry,
+verifies upstream TLS against Node's bundled roots and never follows redirects.
+Only GET requests for the project's release metadata, tag references and
+objects, attestations, advisory publication branch, and `/rate_limit` can use
+the read-only Actions token. The application, release downloader, asset
+requests and provenance verifier receive no relay credential.
 
 The CI downloader uses the same `deploy/scripts/managed-release.mjs` verifier
 as package setup and guarded bootstrap.
@@ -1224,8 +1229,10 @@ releases. The harness never repeats a failed Apply. It can repeat a request
 refused before an operation starts because the host mutation lock is busy.
 
 The final log line and job summary distinguish confirmed GitHub allowance,
-GitHub 5xx and runner network failures from product/test failures. Unknown
-causes count as product/test failures. Both categories fail the cell.
+GitHub 5xx and runner network failures from product/test failures. For
+relayed requests the harness checks the terminal error against the client,
+API route, status and operation window in the relay's last 64 requests.
+Missing or ambiguous evidence counts as a product/test failure. Both categories fail the cell.
 
 ### Node.js 24 compatibility phase
 

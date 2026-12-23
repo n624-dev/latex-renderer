@@ -27,11 +27,7 @@ evidence=$RUNNER_TEMP/transition.jsonl
 driver=(exec --workdir "$work" -e RUNNER_ENVIRONMENT -e GITHUB_ACTIONS -e GITHUB_RUN_ID
     -e GITHUB_WORKFLOW_REF -e SUDO_USER=runner -e DEBIAN_FRONTEND=noninteractive)
 stage=provision
-run_docker 900s "${driver[@]}" "$name" /usr/local/bin/node deploy/ci/provision-update-host.mjs
-stage=relay
-printf %s "$CI_RELEASE_GITHUB_TOKEN" | run_docker 90s "${driver[@]}" -i "$name" \
-    /usr/local/bin/node deploy/ci/install-github-relay.mjs transition
-unset CI_RELEASE_GITHUB_TOKEN
+run_docker 900s "${driver[@]}" "$name" /usr/local/bin/node deploy/ci/provision-update-host.mjs transition
 guest runuser -u runner -- mkdir -p /home/runner/.local/share/pnpm/bin
 guest runuser -u runner -- /usr/local/bin/corepack enable --install-directory /home/runner/.local/share/pnpm/bin pnpm
 artifact=/assets/latex-renderer-server-${RELEASE_TAG#v}-managed.tar.gz

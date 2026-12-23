@@ -1,11 +1,9 @@
-import { execFileSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer, get } from "node:https";
 import { rootCertificates } from "node:tls";
 import { githubFailure, networkFailure } from "./release-failure.mjs";
 
 const hostname = "api.github.com";
-const loopback = "127.0.0.4";
 const repository = "/repos/n624-dev/latex-renderer/";
 
 export function allowedPath(path) {
@@ -22,16 +20,33 @@ export function allowedPath(path) {
 
 // Never follow redirects, inherit client credentials or resolve through the
 // fixture's hosts entry. Authenticate the upstream with Node's bundled roots.
-export function relayHandler(address, token, record, request = get) {
+export function relayHandler(address, token, request = get) {
   if (!/^[-A-Za-z0-9._~+/]+=*$/.test(token) || /\s/.test(token))
     throw new Error("Invalid release API credential");
+  // Keep bounded request evidence in the runner, including successes and
+  // in-flight requests. Never retain arbitrary headers or rejected targets.
+  const recent = [];
   return (req, res) => {
+    if (req.method === "GET" && req.headers.host === hostname && !req.headers.authorization &&
+        req.url === "/ci-responses") {
+      res.writeHead(200, { "cache-control": "no-store" }).end(JSON.stringify(recent));
+      return;
+    }
     if (req.method !== "GET" || req.headers.host !== hostname ||
         req.headers.authorization || !allowedPath(req.url)) {
-      record(403, null);
       res.writeHead(403, { "x-ci-relay": "denied" }).end();
       return;
     }
+    const agent = req.headers["user-agent"];
+    const entry = {
+      route: req.url.slice(repository.length),
+      client: ["latex-renderer-update-manager", "latex-renderer-update-helper", "latex-renderer-bootstrap"].includes(agent)
+        ? agent : "other",
+      started: Date.now(),
+    };
+    recent.push(entry);
+    if (recent.length > 64) recent.shift();
+    const record = (status, reason) => Object.assign(entry, { status, reason, time: Date.now() });
     const headers = { Host: hostname, Authorization: `Bearer ${token}` };
     for (const key of ["accept", "user-agent", "x-github-api-version", "cache-control", "if-none-match"])
       if (req.headers[key]) headers[key] = req.headers[key];
@@ -53,9 +68,9 @@ export function relayHandler(address, token, record, request = get) {
     });
     upstream.on("error", (error) => {
       // Never print a ClientRequest, which contains its Authorization header.
+      if (res.headersSent) return res.destroy();
       record(502, networkFailure(error));
-      if (!res.headersSent) res.writeHead(502).end();
-      else res.destroy();
+      res.writeHead(502).end();
     });
     res.on("close", () => upstream.destroy());
   };
@@ -65,14 +80,6 @@ if (import.meta.main) {
   if (process.getuid() !== 0) throw new Error("CI relay requires root");
   const server = createServer({
     key: readFileSync("key"), cert: readFileSync("cert"),
-  }, relayHandler(process.argv[2], readFileSync("token", "utf8"), (status, reason) => {
-    writeFileSync("/run/ci-github-response", JSON.stringify({ status, reason, time: Date.now() }), { mode: 0o600 });
-  }));
-  server.listen(443, loopback, () => {
-    // Docker can regenerate /etc/hosts on every boot.
-    const entry = `${loopback} ${hostname}`;
-    if (!readFileSync("/etc/hosts", "utf8").split("\n").includes(entry))
-      appendFileSync("/etc/hosts", `\n${entry}\n`);
-    execFileSync("/usr/bin/systemd-notify", ["--ready"]);
-  });
+  }, relayHandler(process.argv[2], readFileSync("stdin", "utf8")));
+  server.listen(443, process.argv[3]);
 }

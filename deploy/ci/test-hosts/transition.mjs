@@ -7,14 +7,13 @@ import {
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  applyWithInstalledController, checkAutomaticPolicy, installedController,
+  applyWithInstalledController, checkAutomaticPolicy, installedController, retryHostJob,
   verifyControllerIdentity, verifySelectedUpdater, waitForInstalledController,
 } from "../installed-update-apply.mjs";
 import {
   capturePredecessorHost, expectedSchema, readPredecessorFixture, readRecoveryDatabase,
   stopRendererUnits, restorePredecessor, verifyPredecessorFixture, verifyUpdateRecoveryPoint,
 } from "../predecessor-recovery.mjs";
-import { recordUpdateFailure } from "../release-failure.mjs";
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
 import { transitionBaselineTag } from "../update-baseline.mjs";
 import { prepareUnregisteredRuntime } from "../host-runtime.mjs";
@@ -54,17 +53,6 @@ const output = (cmd, ...args) =>
 const show = (unit, key) => output("/usr/bin/systemctl", "show", "-p", key, "--value", unit);
 const active = (unit) => show(unit, "ActiveState") === "active";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-
-export async function retryBusy(action, { attempts = 24, wait = () => delay(5_000) } = {}) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return action();
-    } catch (error) {
-      if (error?.status !== 75 || attempt >= attempts) throw error;
-      await wait();
-    }
-  }
-}
 
 export function verifyAdvisoryRefresh(state, started, finished) {
   const during = (time) => time >= started && time <= finished;
@@ -178,21 +166,6 @@ async function installPackage(run, target) {
   assert.deepEqual(await passiveSnapshot(), initial);
   await assert.rejects(lstat(policy), { code: "ENOENT" });
   return before;
-}
-
-// A status of 75 can also mean a paused journal, an invalid host or a timeout.
-export async function retryHostJob(action, { now = () => globalThis.performance.now(), wait = (ms) => delay(ms) } = {}) {
-  const deadline = now() + 120_000;
-  for (;;) {
-    try {
-      return action({ stdio: ["ignore", "inherit", "pipe"], encoding: "utf8" });
-    } catch (error) {
-      if (error.status !== 75 || now() + 5000 > deadline ||
-          !/^(?:Update preflight (?:unavailable|paused)\. )?Wait for the current host job to finish\.(?: Retry sudo \/usr\/bin\/n624-latex server update-preflight\.)?$/.test(error.stderr?.trim()))
-        throw error;
-      await wait(5000);
-    }
-  }
 }
 
 export async function pauseTransition({ run, slots, target, fixture, data, baseline: published }) {
@@ -347,13 +320,13 @@ async function verifyLegacyServices(run) {
     const started = Date.now();
     try {
       run("/usr/bin/systemctl", ["start", "latex-renderer-image-refresh.service"]);
-      verifyAdvisoryRefresh(await json(path), started, Date.now());
     } catch (error) {
       const state = await json(path).catch(() => null);
       if (state?.lastOperationId && state.lastOperationId !== prior)
-        await recordUpdateFailure(error, state.lastApplyError);
+        error.relay = { since: started, until: Date.now(), message: state.lastApplyError };
       throw error;
     }
+    verifyAdvisoryRefresh(await json(path), started, Date.now());
   } finally {
     await rename(saved, local);
   }
@@ -531,7 +504,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   });
   await stage("recovery-journal");
   // Scheduled maintenance can hold the host lock for a moment.
-  const guarded = (...args) => retryBusy(() => output(cli, "server", "recovery", ...args));
+  const guarded = (...args) => retryHostJob(() => output(cli, "server", "recovery", ...args), { recovery: true });
   const status = async () => JSON.parse(await guarded("status"));
   const checked = await status();
   assert(!checked.pending && checked.points.some(({ id }) => id === retained.id));

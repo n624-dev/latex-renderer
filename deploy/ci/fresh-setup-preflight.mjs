@@ -4,6 +4,7 @@ import { provisionCiRuntime } from "./host-runtime.mjs";
 // this CI fixture as a production setup or recovery tool.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import {
   access,
   lstat,
@@ -77,6 +78,8 @@ assert.equal(
   }).trim(),
   commit,
 );
+// Avoid leaving the token in the long-lived driver's initial environment.
+process.env.GH_TOKEN = readFileSync(0, "utf8");
 await (sourceRef ? verifyCiValidationArtifact : verifyCiReleaseArtifact)({
   artifact,
   tag,
@@ -85,6 +88,7 @@ await (sourceRef ? verifyCiValidationArtifact : verifyCiReleaseArtifact)({
   attestationBundle,
   sourceRef,
 });
+delete process.env.GH_TOKEN;
 
 // Clear only fixture-host PAM defaults; service accounts must not inherit the
 // hosted runner's HOME/XDG paths when rootless systemd starts.

@@ -9,7 +9,7 @@ import { rootCertificates } from "node:tls";
 import { afterEach, expect, it, vi } from "vitest";
 import { allowedPath, relayHandler } from "../deploy/ci/github-relay.mjs";
 import { publicLookup } from "../deploy/ci/install-github-relay.mjs";
-import { githubFailure, matchingFailure, networkFailure } from "../deploy/ci/release-failure.mjs";
+import { deploymentFailure, githubFailure, matchingFailure, networkFailure } from "../deploy/ci/release-failure.mjs";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
 const repo = "/repos/n624-dev/latex-renderer/";
@@ -46,13 +46,12 @@ it("forwards only GET to a pinned TLS peer and preserves GitHub's error and redi
       "content-length": body.length, "set-cookie": "private",
     }).end(body);
   });
-  const record = vi.fn();
   const options: RequestOptions[] = [];
   const forward = (input: RequestOptions, callback: (response: IncomingMessage) => void) => {
     options.push(input);
     return get({ ...input, hostname: "127.0.0.1", port: upstreamPort, ca: tls.certificate }, callback);
   };
-  const relay = createServer({ cert: tls.certificate, key: tls.key }, relayHandler("192.0.2.1", token, record, forward as typeof get));
+  const relay = createServer({ cert: tls.certificate, key: tls.key }, relayHandler("192.0.2.1", token, forward as typeof get));
   async function listen(server: typeof relay) {
     await once(server.listen(0, "127.0.0.1"), "listening");
     const address = server.address();
@@ -74,7 +73,6 @@ it("forwards only GET to a pinned TLS peer and preserves GitHub's error and redi
       reply.resume();
     }
     expect(seen).toHaveLength(0);
-    record.mockClear();
     for (const status of [429, 302]) {
       const reply = await read();
       const chunks: Buffer[] = [];
@@ -91,7 +89,16 @@ it("forwards only GET to a pinned TLS peer and preserves GitHub's error and redi
     expect(seen[0]?.headers).toMatchObject({ authorization: "Bearer " + token, host, accept: "application/json" });
     expect(seen[0]?.headers.cookie).toBeUndefined();
     expect(seen[0]?.url).toBe(path);
-    expect(record.mock.calls).toEqual([[429, "allowance"], [302, null]]);
+    const history = await read("GET", host, "/ci-responses");
+    let bodyText = "";
+    for await (const chunk of history) bodyText += String(chunk);
+    expect(bodyText).not.toContain(token);
+    expect(bodyText).not.toContain("private");
+    expect(JSON.parse(bodyText)).toMatchObject([
+      { route: path.slice(repo.length), status: 429, reason: "allowance" },
+      { route: path.slice(repo.length), status: 302, reason: null },
+    ]);
+    expect(seen).toHaveLength(2);
   } finally {
     relay.close();
     upstream.close();
@@ -127,17 +134,83 @@ it.each([[403, "0", true], [429, "0", true], [403, "1", false], [429, "", false]
 
 it("requires matching current evidence and defaults unknown failures to product/test", () => {
   const message = "Advisory catalog unavailable (HTTP 403)";
-  const evidence = { status: 403, time: 100, reason: githubFailure(403, "0") };
+  const evidence = [{ status: 403, started: 80, time: 100, reason: githubFailure(403, "0"),
+    route: path.slice(repo.length), client: "other" }];
   expect(matchingFailure(message, evidence, 1000)).toBe("allowance");
   expect(matchingFailure(message, evidence, 70_000)).toBeNull();
   expect(matchingFailure("HTTP 403", evidence, 1000)).toBeNull();
   expect(matchingFailure("Assertion failed", evidence, 1000)).toBeNull();
-  expect(matchingFailure(message, { ...evidence, status: 200 }, 1000)).toBeNull();
+  expect(matchingFailure(message, [{ ...evidence[0], status: 200 }], 1000)).toBeNull();
   expect(githubFailure(403, null)).toBeNull();
   expect(githubFailure(429, "1")).toBeNull();
   expect(githubFailure(503, "0")).toBe("github");
   expect(networkFailure({ cause: { code: "EAI_AGAIN" } })).toBe("network");
   expect(networkFailure({ code: "CERT_HAS_EXPIRED" })).toBeNull();
+});
+
+const manager = "latex-renderer-update-manager";
+const helper = "latex-renderer-update-helper";
+const tag = "v1.3.4";
+const release = "releases/tags/" + tag;
+const failure = { status: 503, reason: "github", started: 100, time: 200 };
+const helperError = "Privileged Update Manager helper exited with code 1: GitHub request failed: HTTP 503";
+
+it.each([
+  ["GitHub release lookup failed: HTTP 503", manager, release],
+  ["GitHub release tag lookup failed: HTTP 503", manager, "git/ref/tags/" + tag],
+  ["GitHub annotated tag lookup failed: HTTP 503", manager, "git/tags/" + "a".repeat(40)],
+  ["GitHub attestation lookup failed: HTTP 503", manager, "attestations/sha256%3A" + "b".repeat(64)],
+  ["GitHub request failed: HTTP 503", helper, release],
+  [helperError, helper, "git/ref/tags/" + tag],
+  ["Deployment failed and the previous release was restored: Privileged Update Manager helper exited with code 1: " +
+    "file:///opt/update-manager-helper.mjs:285\n    throw new Error(...)\n          ^\n\n" +
+    "Error: GitHub request failed: HTTP 503\n    at githubJson (file:///opt/update-manager-helper.mjs:285:11)\n\nNode.js v24.15.0",
+    helper, release],
+  ["GitHub metadata request failed: HTTP 503 (attempt 3/3)", manager, release],
+  ["GitHub metadata request deferred: HTTP 503; retry later", manager, release],
+  ["Release request failed: HTTP 503", "latex-renderer-bootstrap", release],
+  ["Period pin lookup failed: HTTP 503", "other", "git/ref/tags/ghcr-period/weekly-2026-W50"],
+  ["Period pin object lookup failed: HTTP 503", "other", "git/tags/" + "c".repeat(40)],
+] as const)("correlates %s with the issuing client and API route", (message, client, route) => {
+  const record = { ...failure, client, route };
+  const unrelated = { ...failure, client: "other", route: path.slice(repo.length), time: 220 };
+  expect(matchingFailure(message, [record, unrelated], 300)).toBe("github");
+  expect(matchingFailure(message, [unrelated], 300)).toBeNull();
+  expect(matchingFailure(message, [{ ...record, client: "unrelated" }], 300)).toBeNull();
+});
+
+it("rejects ambiguous, stale, superseded and mismatched evidence", () => {
+  const message = "GitHub release lookup failed: HTTP 503";
+  const record = { ...failure, client: manager, route: release };
+  const next = { ...record, started: 210, time: 240 };
+  for (const records of [[record, next], [record, { ...next, status: 200, reason: null }],
+    [{ ...record, status: 200, time: 230 }, next], [record, { ...next, time: null }],
+    [{ ...record, time: 310 }], [{ ...record, route: "git/ref/tags/" + tag }]]) {
+    expect(matchingFailure(message, records, 300)).toBeNull();
+  }
+  expect(matchingFailure(message, [record], 300, { since: 150 })).toBeNull();
+  expect(matchingFailure(message, [record], 300, { until: 190 })).toBeNull();
+  expect(matchingFailure(message, [record], 300, { path: "releases/latest" })).toBeNull();
+  expect(matchingFailure(message, [record], 300, { tag: "v1.3.3" })).toBeNull();
+  const response = [{ ...failure, client: helper, route: release }];
+  expect(matchingFailure(helperError + "\nlocal error", response, 300)).toBeNull();
+  expect(matchingFailure("Deployment failed and automatic rollback also failed: local; original failure: " +
+    helperError, response, 300)).toBeNull();
+});
+
+it("only uses the terminal error from the failed deployment checkpoint", () => {
+  const message = "Advisory catalog unavailable (HTTP 503)";
+  const step = "quiesce-and-prepare-host";
+  const check = `Deployment check: ${step}\nError: ${message}\n`;
+  const trailer = `Deployment failed: step=${step} exit=1\n`;
+  const evidence = [{ ...failure, client: "other", route: path.slice(repo.length) }];
+  expect(matchingFailure(deploymentFailure(check + trailer, 1), evidence, 300)).toBe("github");
+  for (const output of [
+    check + "Deployment check: local-health\nDeployment failed: step=local-health exit=1",
+    check + "Deployment failed: step=local-health exit=1",
+    check + "Error: local failure\n" + trailer, check + trailer + "error during cleanup",
+    check + trailer.replace("exit=1", "exit=2"), check,
+  ]) expect(matchingFailure(deploymentFailure(output, 1), evidence, 300)).toBeNull();
 });
 
 it("prints a single matching summary line without exposing unknown diagnostics", () => {

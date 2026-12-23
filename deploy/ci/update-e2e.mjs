@@ -88,7 +88,7 @@ import {
   assertStartupRecovery,
   schemaRollbackRefused,
 } from "./updater-recovery-evidence.mjs";
-import { recordUpdateFailure } from "./release-failure.mjs";
+import { deploymentFailure, recordUpdateFailure } from "./release-failure.mjs";
 
 const variant = process.env.CI_UPDATE_BASELINE;
 const transitionHost = variant === "transition";
@@ -167,6 +167,7 @@ async function completeDeferredRuntimeRebuild() {
     }),
   );
   if (!deferred(before)) return;
+  const since = Date.now();
   const started = await call("/v1/refresh", "POST");
   if (started.status !== 202)
     throw new Error(`Image Manager refresh was not accepted: ${started.status}`);
@@ -185,10 +186,13 @@ async function completeDeferredRuntimeRebuild() {
     operation.status !== "succeeded" ||
     deferred(after) ||
     after.current?.runtimeImageId === before.current?.runtimeImageId
-  )
-    throw new Error(
+  ) {
+    const error = new Error(
       `Deferred Runtime rebuild did not complete: ${JSON.stringify({ status: operation.status, error: operation.error, lastApplyError: after.lastApplyError })}`,
     );
+    if (operation.status === "failed") error.relay = { since, until: Date.parse(operation.finishedAt), message: operation.error };
+    throw error;
+  }
   console.log(
     JSON.stringify({
       event: "ci.deferred_runtime_rebuild.passed",
@@ -221,7 +225,6 @@ function mcpbSignatureDigest(bytes) {
 }
 let settingsRoot;
 async function runUpdate() {
-  run("/usr/bin/systemctl", ["is-active", "--quiet", "ci-github.service"]);
   // Check the actual mapping and system trust on every boot, without using
   // any API budget. The relay rejects this path locally.
   const probe = await globalThis.fetch("https://api.github.com/ci-probe", {
@@ -380,6 +383,7 @@ async function runUpdate() {
       // The helper streams the deploy script's error to stdout and throws
       // only its exit status. Keep a bounded tail in memory for classification.
       const write = process.stdout.write;
+      const since = Date.now();
       let tail = "";
       process.stdout.write = function (chunk, ...args) {
         tail = (tail + chunk).slice(-4096);
@@ -395,8 +399,8 @@ async function runUpdate() {
           initialInstall,
         );
       } catch (error) {
-        if (/exited with code [1-9]/.test(error.message))
-          await recordUpdateFailure(error, tail);
+        const exit = /exited with code ([1-9]\d*)$/.exec(error.message);
+        if (exit) error.relay = { since, until: Date.now(), message: deploymentFailure(tail, exit[1]) };
         throw error;
       } finally {
         process.stdout.write = write;

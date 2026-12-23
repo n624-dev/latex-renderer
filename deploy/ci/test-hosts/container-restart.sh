@@ -14,7 +14,7 @@ if [[ -n $mode ]]; then
     [[ $mode == classic || $mode == compact ]]
     [[ $RUNNER_ENVIRONMENT == github-hosted && $GITHUB_ACTIONS == true ]]
     build=(--build-arg TRANSITION=yes)
-    network=(--network bridge --add-host latex-renderer-ci.test:127.0.0.1)
+    network=(--network bridge --add-host latex-renderer-ci.test:127.0.0.1 --add-host api.github.com:host-gateway)
 fi
 if [[ ! "$base_image" =~ @sha256:[0-9a-f]{64}$ ]]; then
     echo 'The container test host requires a digest-pinned base image.' >&2

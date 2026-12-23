@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { lookup } from "node:dns/promises";
-import { readFileSync } from "node:fs";
-import { copyFile, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { isIPv4 } from "node:net";
+import { appendFile, copyFile, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { prepareCiCertificate } from "./standalone-https.mjs";
 import { githubFailure, networkFailure, recordFailure } from "./release-failure.mjs";
 
-const root = "/etc/ci-github-relay";
+const root = "/run/ci-github-relay";
 const system = "/etc/systemd/system";
 const host = "api.github.com";
 
@@ -43,12 +43,31 @@ export async function publicLookup() {
   }
 }
 
+// Both the bridge guest and the direct runner need the public leaf only.
+export async function trustRelay(cert) {
+  await copyFile(cert, "/usr/local/share/ca-certificates/ci-github.crt");
+  execFileSync("/usr/sbin/update-ca-certificates");
+  for (const name of ["image-manager", "update-manager"]) {
+    const dir = `${system}/latex-renderer-${name}.service.d`;
+    await mkdir(dir, { recursive: true });
+    await writeFile(dir + "/90-ci-system-ca.conf", "[Service]\nEnvironment=NODE_USE_SYSTEM_CA=1\n", { flag: "wx" });
+  }
+}
+
 if (import.meta.main) {
-  const marker = JSON.parse(await readFile("/etc/latex-renderer-ci-host.json", "utf8"));
   assert(import.meta.filename.startsWith("/home/runner/work/") &&
-    /^\d+$/.test(marker.runId) && process.getuid() === 0 && process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
-    process.env.GITHUB_ACTIONS === "true" && marker.runId === process.env.GITHUB_RUN_ID &&
-    marker.bootId === (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim());
+    /^\d+$/.test(process.env.GITHUB_RUN_ID) && process.getuid() === 0 &&
+    process.env.RUNNER_ENVIRONMENT === "github-hosted" && process.env.GITHUB_ACTIONS === "true");
+  const transition = process.argv[2] === "transition";
+  const listen = transition ? execFileSync("/usr/bin/docker", [
+    "network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}",
+  ], { encoding: "utf8", timeout: 15_000 }).trim() : "127.0.0.4";
+  assert(isIPv4(listen) && listen !== "0.0.0.0", "Invalid relay address");
+  if (!transition) {
+    const marker = JSON.parse(await readFile("/etc/latex-renderer-ci-host.json", "utf8"));
+    assert(marker.runId === process.env.GITHUB_RUN_ID &&
+      marker.bootId === (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim());
+  }
   const { address } = await lookup(host, { family: 4 }).catch(async (error) => {
     await recordFailure(networkFailure(error));
     throw error;
@@ -60,33 +79,23 @@ if (import.meta.main) {
     await copyFile(new globalThis.URL(file, import.meta.url), root + "/" + file);
   // The standalone key is copied to managed ingress. Keep this key separate.
   prepareCiCertificate(execFileSync, host, root + "/key", root + "/cert");
-  await copyFile(root + "/cert", "/usr/local/share/ca-certificates/ci-github.crt");
-  execFileSync("/usr/sbin/update-ca-certificates");
-  for (const name of ["image-manager", "update-manager"]) {
-    const dir = `${system}/latex-renderer-${name}.service.d`;
-    await mkdir(dir, { recursive: true });
-    await writeFile(dir + "/90-ci-system-ca.conf", "[Service]\nEnvironment=NODE_USE_SYSTEM_CA=1\n", { flag: "wx" });
-  }
-  await writeFile(system + "/ci-github.service", `[Unit]
-Before=latex-renderer-image-manager.service latex-renderer-update-manager.service
-[Service]
-Type=notify
-NotifyAccess=all
-WorkingDirectory=${root}
-ExecStart=/usr/local/bin/latex-renderer-ci-node24 ${root}/github-relay.mjs ${address}
-LimitCORE=0
-[Install]
-WantedBy=multi-user.target
-`, { flag: "wx" });
-  // Only the rebooting guest needs a persistent copy. The unit never has
-  // the token in its command line, environment, or journal.
-  await writeFile(root + "/token", readFileSync(0), { mode: 0o600, flag: "wx" });
-  const guest = process.argv[2] === "transition";
+  // A one-use pipe keeps the token out of files, argv, systemd and the
+  // service environment. Bound the writer in case the reader fails to start.
+  const pipe = root + "/stdin";
+  execFileSync("/usr/bin/mkfifo", ["-m", "600", pipe]);
   try {
-    if (guest) execFileSync("/usr/bin/systemctl", ["enable", "ci-github.service"]);
-    else execFileSync("/usr/bin/systemctl", ["daemon-reload"]);
-    execFileSync("/usr/bin/systemctl", ["start", "ci-github.service"]);
+    execFileSync("/usr/bin/systemd-run", [
+      "--unit=ci-github", "--service-type=exec", "--property=LimitCORE=0", "--working-directory=" + root,
+      process.execPath, root + "/github-relay.mjs", address, listen,
+    ]);
+    execFileSync("/usr/bin/timeout", ["30", "/usr/bin/tee", pipe], { stdio: [0, "ignore", "inherit"] });
   } finally {
-    if (!guest) await unlink(root + "/token");
+    await unlink(pipe);
+  }
+  if (transition) {
+    await copyFile(root + "/cert", process.argv[3]);
+  } else {
+    await trustRelay(root + "/cert");
+    await appendFile("/etc/hosts", `\n${listen} ${host}\n`);
   }
 }

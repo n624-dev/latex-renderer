@@ -1,4 +1,4 @@
-import { publicLookup } from "./install-github-relay.mjs";
+import { publicLookup, trustRelay } from "./install-github-relay.mjs";
 import { networkFailure, recordFailure } from "./release-failure.mjs";
 import { prepareCiCertificate } from "./standalone-https.mjs";
 import { provisionCiRuntime } from "./host-runtime.mjs";
@@ -50,6 +50,7 @@ for (const path of [
 // the baseline or creating any application state. Measure the actual target FS.
 prepareUpdateHostDisk();
 const source = resolve(process.argv[1], "../../..");
+if (process.argv[2] === "transition") await trustRelay("/assets/ci-github.crt");
 // Validate the generated fixture before installing packages or building releases.
 const environment = standaloneEnvironment(
   await readFile(resolve(source, ".env.example"), "utf8"),

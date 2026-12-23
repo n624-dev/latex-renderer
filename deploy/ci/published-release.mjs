@@ -234,16 +234,20 @@ function installDispatcher() {
   return storage;
 }
 
-async function responseBytes(url, maximum) {
-  const response = await globalThis.fetch(url, {
+async function responseBytes(path, maximum) {
+  const since = Date.now();
+  const response = await globalThis.fetch(`https://api.github.com/repos/${repo}/${path}`, {
     signal: globalThis.AbortSignal.timeout(120_000),
     redirect: "error",
     headers: {
       "User-Agent": "latex-renderer-bootstrap",
     },
   });
-  if (!response.ok || !response.body)
-    throw new Error(httpFailure("Release request failed", response));
+  if (!response.ok || !response.body) {
+    const error = new Error(httpFailure("Release request failed", response));
+    error.relay = { since, until: Date.now(), path, message: `Release request failed: HTTP ${response.status}` };
+    throw error;
+  }
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body) {
@@ -254,14 +258,7 @@ async function responseBytes(url, maximum) {
   return Buffer.concat(chunks);
 }
 const githubRequest = async (path) =>
-  JSON.parse(
-    (
-      await responseBytes(
-        `https://api.github.com/repos/${repo}/${path}`,
-        8 * 1024 ** 2,
-      )
-    ).toString(),
-  );
+  JSON.parse((await responseBytes(path, 8 * 1024 ** 2)).toString());
 
 export async function downloadPublishedRelease(
   requested,

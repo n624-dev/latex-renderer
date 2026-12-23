@@ -76,9 +76,15 @@ jobs:
           sudo env GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
             "$(command -v node)" --input-type=module -e 'import {prepareUpdateHostDisk} from "./deploy/ci/update-host-disk.mjs"; prepareUpdateHostDisk()'
           bash deploy/ci/test-hosts/transition-package.sh
-      - name: Exercise installed transition and recovery across two restarts
+      - name: Start the GitHub API relay on the runner bridge
         env:
           CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf %s "$CI_RELEASE_GITHUB_TOKEN" | sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            "$(command -v node)" deploy/ci/install-github-relay.mjs transition "$RUNNER_TEMP/transition-assets/ci-github.crt"
+      - name: Exercise installed transition and recovery across two restarts
         run: |
           timeout --kill-after=90s 75m bash deploy/ci/test-hosts/container-restart.sh \
             "$HOST_LABEL" "$BASE_IMAGE" "$TRANSITION_MODE"

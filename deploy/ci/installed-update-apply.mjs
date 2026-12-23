@@ -153,22 +153,29 @@ async function prepareInstalledHost(release, run) {
   await runUpdatePreflight(run);
 }
 
-// Repeat only the operator command. A paused preflight owns its journal and
-// resumes it on the next invocation. Never repeat bootstrap or Apply here.
-export async function runUpdatePreflight(run, wait = (ms) => setTimeout(ms)) {
-  const deadline = performance.now() + 120_000;
+// Only these refusals precede admission. Other exit-75 errors include
+// controller timeouts and interrupted transactions.
+export async function retryHostJob(action, { recovery = false, now = () => performance.now(), wait = (ms) => setTimeout(ms) } = {}) {
+  const deadline = now() + 120_000;
   for (let attempt = 1; ; attempt++) {
     try {
-      run("/usr/bin/python3", [
-        "-I", "-B", "-S", join(scripts, "privileged-runtime.py"), "update-preflight",
-      ]);
-      return;
+      return action({ stdio: ["ignore", "inherit", "pipe"], encoding: "utf8" });
     } catch (error) {
-      if (error?.status !== 75 || attempt >= 25 || performance.now() + 5000 > deadline)
+      const message = String(error?.stderr ?? "").trim();
+      const busy = recovery ? message === "Host operation in progress."
+        : /^Update preflight (?:unavailable|paused)\. (?:Wait for the current host job to finish|Host operation in progress)\. Retry sudo \/usr\/bin\/n624-latex server update-preflight\.$/.test(message);
+      if (error?.status !== 75 || !busy || attempt >= 25 || now() + 5000 > deadline)
         throw error;
       await wait(5000);
+      if (now() > deadline) throw error;
     }
   }
+}
+
+export function runUpdatePreflight(run, wait = (ms) => setTimeout(ms)) {
+  return retryHostJob((options) => run("/usr/bin/python3", [
+    "-I", "-B", "-S", join(scripts, "privileged-runtime.py"), "update-preflight",
+  ], options), { wait });
 }
 
 // Supply a fixed import before the guard installs its module and process
@@ -451,11 +458,16 @@ export async function requireAppliedOperation({
         ? ` The second hop requires the v${receiptTransitionFrom} transition Updater ` +
           "controller and privileged helper to accept the receipt-format manifest (minimumApplicationVersion)."
         : "";
-      assert.equal(
-        operation.status,
-        "succeeded",
-        `Installed Updater apply ${id} failed for ${release.tag}: ${operation.error ?? operation.status}.${manifestContext}`,
-      );
+      if (operation.status !== "succeeded") {
+        const error = new Error(
+          `Installed Updater apply ${id} failed for ${release.tag}: ${operation.error ?? operation.status}.${manifestContext}`,
+        );
+        if (operation.status === "failed") error.relay = {
+          message: operation.error, tag: release.tag,
+          since: Date.parse(operation.startedAt), until: Date.parse(operation.finishedAt),
+        };
+        throw error;
+      }
       assert.equal(operation.error, null);
       assert(
         Number.isFinite(Date.parse(operation.finishedAt)),

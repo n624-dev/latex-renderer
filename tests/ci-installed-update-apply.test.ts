@@ -364,8 +364,9 @@ it.each(["started", "available"])("requires the automatic policy to start the La
   } else await expect(applied).rejects.toThrow();
 });
 
-it("retries only temporary preflight exits and limits the wait", async () => {
-  const busy = Object.assign(new Error("busy"), { status: 75 });
+it("captures preflight stderr and never retries a controller timeout into success", async () => {
+  const stderr = "Update preflight unavailable. Host operation in progress. Retry sudo /usr/bin/n624-latex server update-preflight.";
+  const busy = Object.assign(new Error("busy"), { status: 75, stderr });
   const wait = vi.fn(() => Promise.resolve());
   const run = vi.fn().mockImplementationOnce(() => { throw busy; });
   await runUpdatePreflight(run, wait);
@@ -373,10 +374,16 @@ it("retries only temporary preflight exits and limits the wait", async () => {
   expect(run.mock.calls[0]).toEqual(run.mock.calls[1]);
   expect(run.mock.calls[0]).toEqual(["/usr/bin/python3", [
     "-I", "-B", "-S", "/usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py", "update-preflight",
-  ]]);
+  ], { encoding: "utf8", stdio: ["ignore", "inherit", "pipe"] }]);
   expect(wait).toHaveBeenCalledWith(5000);
+  const timeout = Object.assign(new Error("timeout"), {
+    status: 75, stderr: stderr.replace("Host operation in progress.", "Controller state request timed out."),
+  });
+  run.mockClear().mockImplementationOnce(() => { throw timeout; }).mockReturnValue("success");
+  await expect(runUpdatePreflight(run, wait)).rejects.toBe(timeout);
+  expect(run).toHaveBeenCalledOnce();
   for (const status of [1, 64, 77, null, 75]) {
-    const failure = Object.assign(new Error("preflight"), { status });
+    const failure = Object.assign(new Error("preflight"), { status, stderr });
     run.mockClear().mockImplementation(() => { throw failure; });
     wait.mockClear();
     await expect(runUpdatePreflight(run, wait)).rejects.toBe(failure);

@@ -843,15 +843,26 @@ it("keeps the relay credential out of every driver and reports failures last", a
     expect(workflow).not.toContain("--preserve-env=CI_RELEASE_GITHUB_TOKEN");
     expect(workflow).toContain("Classify failed hosted cell\n        if: failure()");
     expect(workflow).toContain("report-release-failure.sh");
-    if (name !== "installed-transition") {
+    if (name === "installed-transition") {
+      const step = workflow.split("      - name: ").find(value => value.includes("CI_RELEASE_GITHUB_TOKEN:"));
+      expect(step).toContain('install-github-relay.mjs transition "$RUNNER_TEMP/transition-assets/ci-github.crt"');
+      expect(step).not.toContain("container-restart.sh");
+    } else {
       expect(workflow).toContain('provision-update-host.mjs "$BASELINE"');
       expect(workflow).toContain("install-github-relay.mjs");
       expect(workflow.indexOf("install-github-relay.mjs")).toBeLessThan(workflow.indexOf("update-e2e.mjs"));
     }
   }
   const guest = await readFile("deploy/ci/test-hosts/transition-container.sh", "utf8");
-  expect(guest).not.toContain("-e CI_RELEASE_GITHUB_TOKEN");
-  expect(guest).toContain("unset CI_RELEASE_GITHUB_TOKEN");
+  const docker = await readFile("deploy/ci/test-hosts/container-restart.sh", "utf8");
+  expect(docker).toContain("--add-host api.github.com:host-gateway");
+  expect(guest + docker).not.toMatch(/CI_RELEASE_GITHUB_TOKEN|install-github-relay/);
+  expect(guest).toContain("provision-update-host.mjs transition");
+  const installer = await readFile("deploy/ci/install-github-relay.mjs", "utf8");
+  expect(installer).toContain('"network", "inspect", "bridge"');
+  expect(installer).toContain('"/usr/bin/mkfifo"');
+  expect(installer).toContain("await unlink(pipe)");
+  expect(installer).not.toContain('"/token"');
   for (const entry of ["update-e2e", "published-release", "update-baseline"])
     expect(await readFile(`deploy/ci/${entry}.mjs`, "utf8")).not.toMatch(/CI_RELEASE_GITHUB_TOKEN|apiToken/);
 });
