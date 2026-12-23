@@ -64,7 +64,7 @@ export function matchingFailure(message, responses, now = Date.now(), { since = 
   if (!message || !Array.isArray(responses) || !Number.isFinite(until) || until > now) return null;
   const helper = /^(?:Deployment failed (?:and the previous release was restored|and this release declares its migration non-rollback-compatible; automatic code rollback was not attempted): )?Privileged Update Manager helper exited with code [1-9]\d*: /;
   const wrapped = helper.test(message);
-  const detail = wrapped ? terminalError(message.replace(helper, "")) : message;
+  const detail = wrapped ? terminalError(message.replace(helper, ""))?.replace(/^Application update preparation failed: /, "") : message;
   const match = /^([A-Za-z ]+): (?:HTTP (\d{3})|transient transport failure)(?: \(attempt (\d+)\/\d+\)|; retry later)?$/.exec(detail) ??
     /^(Advisory catalog unavailable) \(HTTP (\d{3})\)$/.exec(detail);
   const route = lookups.get(match?.[1]);

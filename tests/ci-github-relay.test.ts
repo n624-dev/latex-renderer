@@ -173,6 +173,8 @@ it.each([
     "Error: GitHub request failed: HTTP 503\n    at githubJson (file:///opt/update-manager-helper.mjs:285:11)\n\nNode.js v24.15.0",
     helper, release],
   ["GitHub metadata request failed: HTTP 503 (attempt 3/3)", manager, release],
+  ["Privileged Update Manager helper exited with code 75: Error: Application update preparation failed: " +
+    "GitHub metadata request failed: HTTP 503 (attempt 1/3)", helper, release],
   ["GitHub metadata request deferred: HTTP 503; retry later", manager, release],
   ["Release request failed: HTTP 503", "latex-renderer-bootstrap", release],
   ["Period pin lookup failed: HTTP 503", "other", "git/ref/tags/ghcr-period/weekly-2026-W50"],
