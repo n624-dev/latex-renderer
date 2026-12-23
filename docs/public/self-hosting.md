@@ -4,7 +4,7 @@ category: セルフホスト
 title: 自分のサーバーで運用する
 description: 対応するサーバー構成、導入前の準備、初期設定、更新とバックアップを説明します。
 navOrder: 63
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.2.0"
 ---
 
@@ -41,7 +41,7 @@ APT で新規構築できるのは、`systemd` が動作する単一の Debian 1
 
 ## 準備するもの
 
-管理用ツールは信頼できるパッケージから root だけが書き込めるディレクトリに導入します。個別に導入した [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) は事前に登録してください。事前確認を実行する前に、署名済みパッケージの次のコマンドで登録を確かめます。 `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+管理用ツールは信頼できるパッケージから root だけが書き込めるディレクトリに導入します。個別に導入した [Node.js 24/26 と Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) はセットアップ前に登録します。更新時は[更新前の確認](/docs/updates/#update-preflight)に従ってください。
 
 Updater 用に 4 GiB の空きを確保します。バックアップを送信する場合は、`BACKUP_UPLOAD_EXECUTABLE` に `/usr/local/bin` 以外の場所にある信頼できるプログラムを指定します。
 

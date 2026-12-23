@@ -4,7 +4,7 @@ category: Kendi sunucunuzda barındırma
 title: Sunucuyu güncelleme veya önceki sürüme dönme
 description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumunda uygun kurtarma yolunu seçin.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. İmzalı APT deposundan [`n624-latex`](/tr/docs/client/#debian-ubuntu-の-apt-パッケージ) paketini kurun. Yalnızca paketi kurmak sunucuda değişiklik yapmaz. [Sunucuyu hazırlama](/tr/docs/self-hosting/#準備するもの)
 2. Önce `sudo /usr/bin/n624-latex server update-preflight`, ardından `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` komutunu çalıştırın. `VERSION` yerine yayımlanmış hedef sürümü yazın.
 3. Updater etkinleşince uygulamaya da aynı [`VERSION`](#正式版を適用する) sürümünü uygulayın. Otomatik uygulamayı yeniden açana kadar **Yalnızca denetle ve bildir** seçili kalır.
+
+Node.js çalıştırılabilir dosyası ve Corepack paketinin tamamı belirtilen resmî arşivlerle eşleşirse ön kontrol sırasında ayrı kurulan bu araçlar otomatik olarak kaydedilir. Desteklenen başka sürümleri kullanıyorsanız veya sunucu çevrimdışıysa [doğrulanmış araçları elle kaydedin](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ve ön kontrolü yeniden çalıştırın.
 
 ## Önceki sürümler
 

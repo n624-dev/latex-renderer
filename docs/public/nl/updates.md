@@ -4,7 +4,7 @@ category: Eigen server
 title: De server bijwerken of een vorige versie terugzetten
 description: Installeer een stabiele versie, controleer het resultaat en kies een herstelprocedure als het misgaat.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. Installeer [`n624-latex`](/nl/docs/client/#debian-ubuntu-の-apt-パッケージ) uit de ondertekende APT-repository. Alleen het pakket installeren verandert niets aan de server. [De server voorbereiden](/nl/docs/self-hosting/#準備するもの)
 2. Voer eerst `sudo /usr/bin/n624-latex server update-preflight` uit en daarna `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Vervang `VERSION` door de gewenste gepubliceerde versie.
 3. Pas zodra de Updater actief is dezelfde [`VERSION`](#正式版を適用する) toe op de toepassing. **Alleen controleren en melden** blijft geselecteerd totdat je automatisch toepassen weer inschakelt.
+
+De voorafgaande controle registreert apart geïnstalleerde hulpmiddelen automatisch als het uitvoerbare bestand van Node.js en het volledige Corepack-pakket overeenkomen met de opgegeven officiële archieven. Gebruik je andere ondersteunde versies of is de server offline? [Registreer de geverifieerde hulpmiddelen dan handmatig](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) en voer de controle opnieuw uit.
 
 ## Oudere versies
 

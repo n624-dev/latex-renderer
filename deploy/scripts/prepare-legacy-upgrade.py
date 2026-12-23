@@ -18,6 +18,7 @@ import socket
 import struct
 import stat
 import subprocess
+import tarfile
 import tempfile
 import time
 
@@ -34,6 +35,7 @@ BACKUP_ENV = Path("/etc/latex-renderer/backup.env")
 SOCKET = "/run/latex-renderer/update-manager.sock"
 USER = "latex-renderer-update"
 RETRY = "Retry sudo /usr/bin/n624-latex server update-preflight."
+GUIDE = "https://latex-render.n624.jp/en/docs/updates/#update-preflight"
 PREFIX = "latex-renderer-"
 MANAGER = PREFIX + "update-manager.service"
 LISTENER = PREFIX + "update-manager.socket"
@@ -69,6 +71,10 @@ LIMIT = 1024 * 1024
 
 
 class Busy(Exception):
+    pass
+
+
+class RegistrationError(ValueError):
     pass
 
 
@@ -618,6 +624,26 @@ class Preflight:
         self.idle()
         require(not any(unit["active"] for unit in self.units(self.selected(UNITS)).values()), "Host services are still draining.")
 
+    def check_runtime(self):
+        if not self.rt.independent_runtime():
+            return
+        record = self.rt.LIBEXEC + "/latex-renderer-runtime.json"
+        expected = "the registered packages"
+        try:
+            if os.path.lexists(record):
+                with self.rt.GenerationPins() as pins:
+                    self.rt.registered_tools(pins, record, self.rt.LOCAL_BIN)
+                return
+            policy = self.rt.runtime_policy(self.rt.SERVER + "/node-runtime.json")
+            expected = f"Node.js {policy['version']} and Corepack {policy['corepack']['version']}"
+            with tempfile.TemporaryDirectory(dir=APP, prefix=".preflight-runtime-") as stage:
+                self.rt.register_runtime(record, *self.rt.verified_runtime(stage, policy))
+        except (OSError, ValueError, tarfile.TarError) as error:
+            raise RegistrationError(
+                f"Could not verify {self.rt.LOCAL_BIN}/node and {self.rt.LOCAL_BIN}/corepack "
+                f"against {expected}. {str(error).rstrip('.')}. See {GUIDE}"
+            ) from None
+
     def host_tools_current(self):
         try:
             with self.rt.GenerationPins() as pins:
@@ -879,6 +905,7 @@ class Preflight:
         with ExitStack() as stack:
             helper = self.admission(stack)
             self.check_backup_upload()
+            self.check_runtime()
             if self.record is None or self.record["phase"] == "complete":
                 if self.record and self.record.get("tools"):
                     if (self.record["package"] == self.package["version"]
@@ -959,15 +986,21 @@ class Preflight:
 
 
 def main(runtime):
+    def retry(error):
+        detail = str(error).rstrip(".")
+        return f"{detail}. {RETRY}" if detail else RETRY
+
     host = None
     try:
         host = Preflight(runtime)
         host.execute()
+    except RegistrationError as error:
+        raise ValueError(f"Update preflight paused. {error}") from None
     except (Busy, TimeoutError, subprocess.TimeoutExpired, runtime.GenerationBusy) as error:
         paused = ((POLICY / "intent.json").exists() or (POLICY / "completing").exists()
                   or (RECORD.exists() and (not host or not host.record or host.record["phase"] != "complete")))
         status = "Update preflight paused." if paused else "Update preflight unavailable."
-        raise runtime.GenerationBusy(f"{status} {error} {RETRY}") from None
+        raise runtime.GenerationBusy(f"{status} {retry(error)}") from None
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, http.client.HTTPException) as error:
-        raise ValueError(f"Update preflight paused. {error} {RETRY}") from None
+        raise ValueError(f"Update preflight paused. {retry(error)}") from None
     print("Update preflight complete. Keep updates in Check and notify only until cutover.")

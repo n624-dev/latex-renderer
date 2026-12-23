@@ -4,7 +4,7 @@ category: Oma palvelin
 title: Palvelimen päivittäminen ja edellisen version palauttaminen
 description: Ota vakaa versio käyttöön, tarkista päivityksen tulos ja valitse palautustapa, jos päivitys epäonnistuu.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. Asenna [`n624-latex`](/fi/docs/client/#debian-ubuntu-の-apt-パッケージ) allekirjoitetusta APT-pakettilähteestä. Pelkkä paketin asennus ei muuta palvelinta. [Palvelimen valmistelu](/fi/docs/self-hosting/#準備するもの)
 2. Suorita `sudo /usr/bin/n624-latex server update-preflight` ja sitten `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Korvaa `VERSION` haluamallasi julkaistulla versionumerolla.
 3. Kun Updater on käytössä, asenna sovellukseen sama [`VERSION`](#正式版を適用する). **Vain tarkistus ja ilmoitus** pysyy valittuna, kunnes otat automaattisen asennuksen uudelleen käyttöön.
+
+Ennakkotarkistus rekisteröi erikseen asennetut työkalut automaattisesti, jos Node.js-ohjelmatiedosto ja koko Corepack-paketti vastaavat määritettyjen virallisten arkistojen sisältöä. Jos käytät muita tuettuja versioita tai palvelimella ei ole verkkoyhteyttä, [rekisteröi varmennetut työkalut käsin](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ja suorita tarkistus uudelleen.
 
 ## Vanhemmat versiot
 

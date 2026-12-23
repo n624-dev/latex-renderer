@@ -1598,17 +1598,20 @@ def drop_controller_credentials():
 
 def check_node_digest(fd, expected):
     if expected is not None and sha256(fd) != expected:
-        raise ValueError("Node.js does not match the registered package. Verify independent runtime "
-                         f"registration at {LIBEXEC}/latex-renderer-runtime.json")
+        raise ValueError("Node.js does not match the expected executable digest")
 
 
-def registered_tools(pins, record, local_bin):
+def registered_tools(pins, record, local_bin, *, candidate=False):
     try:
         return read_registered_tools(pins, record, local_bin)
     except FileNotFoundError as error:
+        if candidate:
+            raise ValueError("Missing Node.js executable or Corepack package") from error
         raise FileNotFoundError(f"Missing independent Node.js/Corepack registration or package at {record}. "
                                 "Register verified packages before setup or boot") from error
     except (OSError, ValueError) as error:
+        if candidate:
+            raise
         raise ValueError(f"Invalid independent Node.js/Corepack registration at {record}. "
                          f"Recheck against verified packages. {error}") from error
 
@@ -1651,11 +1654,16 @@ def check_registered_corepack(record, *, local_bin=LOCAL_BIN):
                   expected_sha256=digest, trees=(selected.tree,))
 
 
+def independent_runtime():
+    root = APP + "/host-runtime"
+    return not os.path.lexists(root) or (
+        not os.path.lexists(root + "/active") and not os.path.lexists(root + "/confirmed")
+        and os.path.realpath(LOCAL_BIN + "/node") != root + "/bin/node")
+
+
 def build_tools(pins):
     record = LIBEXEC + "/latex-renderer-runtime.json"
-    if not os.path.lexists(APP + "/host-runtime") or (
-            not os.path.lexists(APP + "/host-runtime/active") and
-            os.path.realpath(LOCAL_BIN + "/node") != APP + "/host-runtime/bin/node"):
+    if independent_runtime():
         return registered_tools(pins, record, LOCAL_BIN)
     selections = {}
     node, root, version = managed_runtime(app=APP, selections=selections)
@@ -1738,11 +1746,11 @@ def bootstrap_download(url, target, limit):
     try:
         subprocess.run([
             "/usr/bin/curl", "-q", "--proto", "=https", "--proto-redir", "=https",
-            "--fail", "--silent", "--show-error", "--location", "--max-filesize", str(limit),
+            "--fail", "--silent", "--location", "--max-filesize", str(limit),
             "--output", target, "--", url,
         ], env=clean_environment(), cwd="/", stdin=subprocess.DEVNULL, timeout=180, check=True)
     except subprocess.SubprocessError:
-        raise ValueError("Could not download verified host installation inputs") from None
+        raise ValueError(f"Could not download {url}") from None
 
 
 def bootstrap_directory(path, mode):
@@ -1837,23 +1845,23 @@ def unpack_bootstrap(archive, prefix, target, *, member=None):
                     os.fchmod(output.fileno(), 0o755 if entry.mode & 0o111 else 0o644)
 
 
-def bootstrap_runtime(stage, source):
-    record = LIBEXEC + "/latex-renderer-runtime.json"
-    runtime = APP + "/host-runtime"
-    if os.path.lexists(record) or os.path.lexists(runtime):
-        return  # The normal guard must validate even a partial installation.
-    with open_sealed(source + "/deploy/apt/node-runtime.json") as (_, fd):
+def runtime_policy(path):
+    with open_sealed(path) as (_, fd):
         with os.fdopen(fd, "rb", closefd=False) as metadata:
-            policy = json.load(metadata)
+            return json.load(metadata)
+
+
+def verified_runtime(stage, policy, *, download=True):
     cpu = {"x86_64": ("amd64", "x64"), "aarch64": ("arm64", "arm64")}.get(os.uname().machine)
     version, package = policy["version"], policy["corepack"]
     if not cpu or not re.fullmatch(NODE_VERSION, version) or not re.fullmatch(VERSION, package["version"]):
         raise ValueError("Unsupported bootstrap runtime")
     name = "node-v" + version + "-linux-" + cpu[1]
     node, corepack = stage + "/node.tar.xz", stage + "/corepack.tgz"
-    bootstrap_download(f"https://nodejs.org/dist/v{version}/{name}.tar.xz", node, 80 * 1024**2)
-    bootstrap_download("https://registry.npmjs.org/corepack/-/corepack-" + package["version"] + ".tgz",
-                       corepack, 8 * 1024**2)
+    if download:
+        bootstrap_download(f"https://nodejs.org/dist/v{version}/{name}.tar.xz", node, 80 * 1024**2)
+        bootstrap_download("https://registry.npmjs.org/corepack/-/corepack-" + package["version"] + ".tgz",
+                           corepack, 8 * 1024**2)
     digest = policy["sha256"][cpu[0]]
     with open(node, "rb") as binary, open(corepack, "rb") as archive:
         if (sha256(binary.fileno()) != digest or
@@ -1866,6 +1874,43 @@ def bootstrap_runtime(stage, source):
     entry = selected.entry[len(tools + "/corepack/"):]
     with open_sealed(tools + "/bin/node", executable=True) as (_, fd):
         binary_hash = sha256(fd)
+    # Only the installation paths come from the host.
+    return entry, {
+        "node": {"version": version, "source": "sha256-" + digest, "sha256": binary_hash},
+        "corepack": {"version": package["version"], "source": "sha512-" + package["sha512"],
+                     "files": {p[len(selected.tree.root) + 1:]: h for p, h in selected.tree.digests.items()}},
+    }
+
+
+def register_runtime(record, entry, registration):
+    installed = os.path.realpath(LOCAL_BIN + "/corepack")
+    if not installed.endswith("/" + entry):
+        raise ValueError("Corepack launcher must point directly to " + entry)
+    registration["node"]["path"] = os.path.realpath(LOCAL_BIN + "/node")
+    registration["corepack"]["path"] = installed.removesuffix("/" + entry)
+    bootstrap_directory(LIBEXEC, 0o755)
+    with TemporaryDirectory(dir=LIBEXEC) as private:
+        candidate = private + "/registration"
+        with open(candidate, "x") as output:
+            json.dump(registration, output)
+            output.flush()
+            os.fchmod(output.fileno(), 0o644)
+            os.fsync(output.fileno())
+        with GenerationPins() as pins:
+            registered_tools(pins, candidate, LOCAL_BIN, candidate=True)
+        os.link(candidate, record)
+        with open_sealed(LIBEXEC, stat.S_ISDIR) as (_, fd):
+            os.fsync(fd)
+
+
+def bootstrap_runtime(stage, source):
+    record = LIBEXEC + "/latex-renderer-runtime.json"
+    runtime = APP + "/host-runtime"
+    if os.path.lexists(record) or os.path.lexists(runtime):
+        return  # The normal guard must validate even a partial installation.
+    policy = runtime_policy(source + "/deploy/apt/node-runtime.json")
+    entry, registration = verified_runtime(stage, policy)
+    tools = stage + "/runtime"
     bootstrap_directory(LOCAL_BIN, 0o755)
     alias, shim = LOCAL_BIN + "/node", LOCAL_BIN + "/corepack"
     if not os.path.lexists(alias) and not os.path.lexists(shim):
@@ -1875,29 +1920,8 @@ def bootstrap_runtime(stage, source):
         os.rename(tools, runtime)
         os.symlink(runtime + "/bin/node", alias)
         os.symlink(runtime + "/corepack/" + entry, shim)
-        return
-
-    # Independently installed tools must match the pinned archives exactly.
-    # Build the registration from verified bytes, never the local installation.
-    installed = os.path.realpath(shim)
-    if not installed.endswith("/" + entry):
-        raise ValueError("Register verified independent Node.js and Corepack packages before setup")
-    registration = {
-        "node": {"version": version, "source": "sha256-" + digest,
-                 "path": os.path.realpath(alias), "sha256": binary_hash},
-        "corepack": {"version": package["version"], "source": "sha512-" + package["sha512"],
-                     "path": installed.removesuffix("/" + entry),
-                     "files": {p[len(tools + "/corepack/"):]: h for p, h in selected.tree.digests.items()}},
-    }
-    bootstrap_directory(LIBEXEC, 0o755)
-    with TemporaryDirectory(dir=LIBEXEC) as private:
-        candidate = private + "/registration"
-        with open(candidate, "x") as output:
-            json.dump(registration, output)
-            os.fchmod(output.fileno(), 0o644)
-        with GenerationPins() as pins:
-            registered_tools(pins, candidate, LOCAL_BIN)
-        os.link(candidate, record)
+    else:
+        register_runtime(record, entry, registration)
 
 
 def bootstrap_install(root, env):
@@ -2391,9 +2415,7 @@ def slot_policy():
 
 
 def active_node(pins, *, confirmed=False):
-    root = APP + "/host-runtime"
-    if os.path.lexists(root) and (os.path.lexists(root + "/active") or os.path.lexists(root + "/confirmed")
-                                  or os.path.realpath(LOCAL_BIN + "/node") == root + "/bin/node"):
+    if not independent_runtime():
         node = managed_runtime(app=APP, confirmed=confirmed)[0]
         pins.pin(node)
         return node, None
@@ -3052,6 +3074,8 @@ def cli(args):
         print(error, file=sys.stderr)
         sys.exit(os.EX_TEMPFAIL)
     except (OSError, ValueError) as error:
+        if args == ["update-preflight"]:
+            sys.exit(str(error))
         sys.exit(f"{error}. {REPAIR}")
 
 

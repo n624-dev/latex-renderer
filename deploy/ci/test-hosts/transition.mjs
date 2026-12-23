@@ -16,6 +16,7 @@ import {
 } from "../predecessor-recovery.mjs";
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
 import { transitionBaselineTag } from "../update-baseline.mjs";
+import { prepareUnregisteredRuntime } from "../host-runtime.mjs";
 import { listBackupArchives, verificationReceiptPath } from "../../scripts/backup-retention.mjs";
 import { UpdaterSlots } from "../../scripts/updater-slots.mjs";
 import { RecoveryStore } from "../../scripts/update-recovery.mjs";
@@ -207,6 +208,13 @@ export async function pauseTransition({ run, slots, target, fixture, data, basel
   await checkAutomaticPolicy(run, { ...target, tag: "v" + stable, version: stable }, "unavailable");
   await stage("apt-install");
   const before = await installPackage(run, target);
+  const unregistered = tag === transitionBaselineTag("latest");
+  const registration = "/usr/local/libexec/latex-renderer-runtime.json";
+  if (unregistered) {
+    await prepareUnregisteredRuntime();
+    await assert.rejects(lstat(registration), { code: "ENOENT" });
+    await assert.rejects(lstat(app + "/host-runtime"), { code: "ENOENT" });
+  }
   await stage("fence");
   await rename(local, system);
   if (mode === "classic") await symlink(system, local);
@@ -216,15 +224,26 @@ export async function pauseTransition({ run, slots, target, fixture, data, basel
 import json, pathlib, subprocess, time
 record = pathlib.Path("${policy}")
 with subprocess.Popen(["${cli}", "server", "update-preflight"]) as child:
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + ${unregistered ? 450 : 90}
     while child.poll() is None and time.monotonic() < deadline:
         if record.exists() and json.loads(record.read_bytes())["phase"] == "fenced":
             child.kill()
             break
         time.sleep(.01)
     assert child.wait(timeout=30) == -9
-`], { timeout: 150_000 });
+`], { timeout: unregistered ? 510_000 : 150_000 });
   assert.equal((await json(policy)).phase, "fenced");
+  if (unregistered) {
+    const pins = await json("/usr/lib/n624-latex/server/node-runtime.json");
+    const { node, corepack } = await json(registration);
+    assert.equal(node.version, pins.version);
+    assert.equal(node.source, "sha256-" + pins.sha256[output("/usr/bin/dpkg", "--print-architecture")]);
+    assert.equal(node.path, "/usr/local/bin/node");
+    assert.equal(node.sha256, hash(await readFile(node.path)));
+    assert.equal(corepack.path, "/usr/local/lib/node_modules/corepack");
+    assert.equal(corepack.source, "sha512-" + pins.corepack.sha512);
+    assert.equal(corepack.version, pins.corepack.version);
+  }
   await writeFile("/etc/latex-renderer/ci/transition.json", JSON.stringify({
     before, data, schema: fixture.schema, fixtureHash: hash(JSON.stringify(fixture)),
   }), { mode: 0o600, flag: "wx" });

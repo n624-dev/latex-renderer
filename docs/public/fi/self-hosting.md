@@ -4,7 +4,7 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.2.0"
 ---
 
@@ -41,7 +41,7 @@ APT tukee uutta asennusta yhteen `systemd`-palvelimeen, jossa on Debian 12 tai 1
 
 ## Palvelimen valmistelu {#準備するもの}
 
-Asenna ylläpitotyökalut luotettavista paketeista hakemistoihin, joihin vain root voi kirjoittaa. Rekisteröi erikseen asennetut [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) etukäteen. Tarkista rekisteröinti ennen ennakkotarkistusta allekirjoitetun paketin työkalulla. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+Asenna ylläpitotyökalut luotettavista paketeista hakemistoihin, joihin vain root voi kirjoittaa. Rekisteröi erikseen asennetut [Node.js 24/26 ja Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ennen käyttöönottoa. Noudata päivityksen yhteydessä [ennakkotarkistuksen ohjeita](/fi/docs/updates/#update-preflight).
 
 Varaa Updaterille 4 GiB vapaata tilaa. Jos lähetät varmuuskopioita, määritä muuttujan `BACKUP_UPLOAD_EXECUTABLE` arvoksi luotettavan ohjelman polku hakemiston `/usr/local/bin` ulkopuolella.
 
