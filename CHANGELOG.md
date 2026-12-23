@@ -6,6 +6,7 @@
 
 - Update preflight now registers independently installed Node.js and Corepack automatically when they match the official archives pinned by the package. If verification fails, a new preflight stops before interrupting services and links to the [registration instructions](https://latex-render.n624.jp/en/docs/updates/#update-preflight). Rerun preflight to resume an earlier attempt (#582).
 - Keep backups, retention checks, audit exports and host runtime updates working after the last database connection closes in compact mode. The first upgrade from an older release is covered too, and a failed backup no longer starts a rollback (#582).
+- Update preflight no longer stops because an earlier periodic update check or TeX image check failed (#582).
 - An update or manual rollback refused before it changes anything is reported as a preparation failure. It no longer blocks a later preflight (#582).
 - `n624-latex server` commands resolve relative file paths against your current directory and report the matching error code and exit status when the first setup fails (#582).
 - Downloading a Job again keeps local files whose results have expired on the server. If every result of a successful Job has expired, the CLI exits with code 1 and changes nothing (#582).

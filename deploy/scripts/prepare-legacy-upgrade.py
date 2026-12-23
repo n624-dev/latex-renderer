@@ -58,6 +58,7 @@ WORK = tuple(PREFIX + name + ".service" for name in (
     "image-refresh", "image-operation-watchdog", "engine-idle", "backup", "backup-verify",
     "authentication-recovery-finish", "worker-reconcile",
 ))
+REPEATED = tuple(PREFIX + name + ".service" for name in ("backup", "image-refresh", "update-refresh"))
 DEPENDENTS = tuple(PREFIX + name + ".service" for name in (
     "internal-api", "remote-mcp", "worker", "standalone-gateway", "public-mcp-agent",
 ))
@@ -445,13 +446,13 @@ class Preflight:
         for block in output.strip().split("\n\n"):
             fields = dict(line.split("=", 1) for line in block.splitlines())
             name = fields["Id"]
-            # A finished backup can retain a failure after a refused update.
+            # A finished backup can retain a failure after a refused update, and a
+            # periodic check after a network error. Their next run starts over.
             # WORK is drained, and restoration starts only its triggers.
-            idle_backup = (name == PREFIX + "backup.service" and fields["LoadState"] == "loaded"
-                           and fields.get("MainPID") == "0")
+            idle = (name in REPEATED and fields["LoadState"] == "loaded" and fields.get("MainPID") == "0")
             require(fields["LoadState"] in ("loaded", "not-found") and
                     (fields["ActiveState"] in ("active", "inactive") or
-                     ((retry or idle_backup) and fields["ActiveState"] == "failed")), f"Check {name} before retrying.")
+                     ((retry or idle) and fields["ActiveState"] == "failed")), f"Check {name} before retrying.")
             edges = sorted({unit for key in ("RequiredBy", "BoundBy", "ConsistsOf", "TriggeredBy")
                             for unit in fields.get(key, "").split()
                             if not any(fnmatch.fnmatchcase(unit, pattern) for pattern in INSTANCES)})

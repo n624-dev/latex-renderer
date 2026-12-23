@@ -5293,14 +5293,16 @@ class TaggedPreflight(PreflightFixture):
                     runtime.check_bootstrap_host(pins)
 
         # Repeat admission after a refused update with a completed preflight.
-        backup = pf.PREFIX + "backup.service"
-        self.live[backup].update(failed=True, pid=0)
+        repeated = [pf.PREFIX + name + ".service" for name in ("backup", "image-refresh", "update-refresh")]
+        for name in repeated:
+            self.live[name].update(failed=True, pid=0)
         host = Published()
         with runtime.ExitStack() as stack:
             host.admission(stack)
-        self.assertTrue(host.pending["units"][backup]["failed"])
-        self.assertFalse(host.pending["units"][backup]["active"])
-        for name, pid in ((pf.PREFIX + "backup-verify.service", 0), (backup, 42)):
+        for name in repeated:
+            self.assertTrue(host.pending["units"][name]["failed"])
+            self.assertFalse(host.pending["units"][name]["active"])
+        for name, pid in ((pf.PREFIX + "backup-verify.service", 0), *((name, 42) for name in repeated)):
             self.live[name].update(failed=True, pid=pid)
             with runtime.ExitStack() as stack, self.assertRaisesRegex(pf.Busy, name):
                 Published().admission(stack)
