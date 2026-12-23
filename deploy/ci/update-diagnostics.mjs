@@ -36,6 +36,8 @@ let log = execFileSync(
     "-u",
     "latex-renderer-image-manager",
     "-u",
+    "latex-renderer-image-operation-watchdog",
+    "-u",
     "latex-renderer-worker",
     "-u",
     "latex-renderer-api",
