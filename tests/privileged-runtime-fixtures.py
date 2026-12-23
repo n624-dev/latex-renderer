@@ -4883,7 +4883,7 @@ class PreflightRegistration(PreflightFixture):
 
             def __init__(self):
                 super().__init__()
-                self.package.update(version="1.8.0-rc.3", verifier={os.uname().machine: verifier_hash})
+                self.package.update(version="9.8.7", verifier={os.uname().machine: verifier_hash})
 
             def stage_verifier(self, stack):
                 return stack.enter_context(installer.prepare(runtime, runtime.GH))
@@ -5101,7 +5101,7 @@ class PreflightRegistration(PreflightFixture):
                 current = self.installed()
                 current.execute()
                 record = json.loads(pf.RECORD.read_bytes())
-                self.assertEqual((record["phase"], record["package"]), ("complete", "1.8.0-rc.3"))
+                self.assertEqual((record["phase"], record["package"]), ("complete", "9.8.7"))
                 self.assertEqual(record["units"], previous["units"])
                 self.assertEqual((pf.LIB / "privileged-runtime.py").read_bytes(),
                                  (SCRIPTS / "privileged-runtime.py").read_bytes())
