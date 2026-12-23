@@ -173,7 +173,7 @@ it.each([
 
 it("keeps bounded requests, literal matching and the signed helper in the updater envelope", async () => {
   const source = await readFile(helper, "utf8");
-  expect(source).toContain("--connect-timeout 10 --max-time 30");
+  expect(source).toContain('--connect-timeout 10 --max-time "${3:-30}"');
   expect(source).toContain("--max-filesize 4194304");
   expect(source).toContain("grep -Fq --");
   expect(script).not.toMatch(/curl[^\n]*\|\s*grep/);
@@ -231,11 +231,11 @@ it("labels each previously silent post-MCPB check before executing it", () => {
   for (const [label, command] of [
     [
       "public-installer-content",
-      'deployment_expect_body "$client_base/install.mjs',
+      'deployment_public_asset deployment_expect_body "$client_base/install.mjs',
     ],
     [
       "public-downloads-content",
-      'deployment_expect_body "$public_origin/downloads/',
+      'deployment_public_asset deployment_expect_body "$public_origin/downloads/',
     ],
     ["client-install", 'deployment_json "$temporary_root/client-setup.json"'],
     ["client-doctor", 'deployment_json "$temporary_root/client-doctor.json"'],
@@ -256,3 +256,43 @@ it("labels each previously silent post-MCPB check before executing it", () => {
   ])
     expect(script).toContain(`deployment_checkpoint ${label}\n${command}`);
 });
+
+it.each([
+  ["cloudflare", "recover", 2, 0],
+  ["cloudflare", "persistent", 24, 1],
+  ["standalone", "persistent", 1, 1],
+] as const)(
+  "checks public assets in %s mode (%s)",
+  (mode, scenario, count, status) => {
+    const result = spawnSync(
+      "/bin/sh",
+      ["-eu", "-s", "--", helper, mode, scenario],
+      {
+        encoding: "utf8",
+        input: `
+      . "$1"
+      deployment_mode=$2
+      scenario=$3
+      deployment_checkpoint client-installer-download
+      sleep() { test "$1" = 5; }
+      curl() {
+        for url do :; done
+        echo "$url" >&3
+        if [ "$scenario" = recover ] && [ "\${url##*=}" = 2 ]; then
+          printf 200
+        else
+          printf 404
+          return 22
+        fi
+      }
+      deployment_public_asset deployment_fetch 'https://private/?release=fixture' /dev/null 3>&1
+    `,
+      },
+    );
+    expect(result.status).toBe(status);
+    expect(new Set(result.stdout.trim().split("\n")).size).toBe(count);
+    expect(result.stderr.match(/Retrying:/g) ?? []).toHaveLength(count - 1);
+    expect(result.stderr).toContain("curl_exit=22 http_status=404");
+    expect(result.stderr).not.toContain("private");
+  },
+);

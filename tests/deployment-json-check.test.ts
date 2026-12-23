@@ -447,3 +447,73 @@ echo should-not-run
     );
   });
 });
+
+it.each([
+  ["distribution", 404, true, 2],
+  ["distribution", 404, false, 24],
+  ["distribution", 403, false, 1],
+  ["install", 404, false, 1],
+] as const)(
+  "runs %s HTTP %i (recover=%s) with bounded attempts",
+  async (phase, status, recover, count) => {
+    const root = await fixture();
+    const receipt = join(root, "receipt");
+    const attempts = join(root, "attempts");
+    // Skip only the propagation wait in the runner, keeping child deadlines real.
+    const preload = join(root, "delay.cjs");
+    await writeFile(
+      preload,
+      `
+    const timers = require("node:timers/promises");
+    const delay = timers.setTimeout;
+    timers.setTimeout = ms => ms === 5000 ? Promise.resolve() : delay(ms);
+    require("node:module").syncBuiltinESMExports();
+  `,
+    );
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--require",
+        preload,
+        runner,
+        "client-install",
+        receipt,
+        process.execPath,
+        "-e",
+        `
+      const fs = require("node:fs");
+      const file = process.argv[1];
+      const retry = fs.existsSync(file);
+      fs.appendFileSync(file, "x");
+      console.error("private stderr");
+      if (retry && ${recover}) console.log('{"success":true}');
+      else {
+        console.log(JSON.stringify({success:false,error:{
+          code:"SETUP_FAILED", diagnostic:{phase:"${phase}"},
+          message:"Archive download failed: HTTP ${status}", private:"private"
+        }}));
+        process.exitCode = 17;
+      }
+    `,
+        attempts,
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, LATEX_RENDERER_DEPLOYMENT_MODE: "cloudflare" },
+      },
+    );
+    expect(result.status, result.stderr).toBe(recover ? 0 : 17);
+    expect(await readFile(attempts, "utf8")).toBe("x".repeat(count));
+    expect(result.stderr.match(/Retrying deployment/g) ?? []).toHaveLength(
+      count - 1,
+    );
+    expect(result.stderr).not.toContain("private");
+    expect(result.stderr).toContain('"category":"archive-http"');
+    if (recover)
+      expect(await readFile(receipt, "utf8")).toBe('{"success":true}\n');
+    else {
+      expect(result.stderr).toContain("Deployment JSON check failed:");
+      expect(existsSync(receipt)).toBe(false);
+    }
+  },
+);
