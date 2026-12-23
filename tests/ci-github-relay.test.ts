@@ -302,6 +302,6 @@ it("records a stalled upstream request as a network failure", async () => {
 });
 
 it("replaces earlier host mappings of GitHub only", () => {
-  expect(mapHost("127.0.0.1 localhost\n127.0.0.2 api.github.com # proxy\n# api.github.com\n127.0.0.3 xapi.github.com\n", "127.0.0.4", host))
-    .toBe("127.0.0.1 localhost\n# api.github.com\n127.0.0.3 xapi.github.com\n127.0.0.4 api.github.com\n");
+  expect(mapHost("127.0.0.1 localhost\n127.0.0.2 api.github.com # proxy\n::1 ip6-localhost api.github.com\n# api.github.com\n127.0.0.3 xapi.github.com\n", "127.0.0.4", host))
+    .toBe("127.0.0.1 localhost\n::1 ip6-localhost\n# api.github.com\n127.0.0.3 xapi.github.com\n127.0.0.4 api.github.com\n");
 });

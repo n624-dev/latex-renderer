@@ -148,8 +148,12 @@ it("retries only exact exit-75 refusals through the shared deadline", async () =
   let time = 0;
   const options = { now: () => time, wait: (ms: number) => { time += ms; return Promise.resolve(); } };
   for (const detail of [lock, job, queued, helper, unit]) {
-    for (const state of ["unavailable", "paused"]) {
-      const error = busy(`Update preflight ${state}. ${detail} ${retry}\n`);
+    for (const message of [
+      `Update preflight unavailable. ${detail} ${retry}\n`,
+      `Update preflight paused. ${detail} ${retry}\n`,
+      `The earlier preflight is still paused (recorded phase: fenced). Maintenance fence files are present. Affected services may be stopped.\n${detail}\n${retry}\n`,
+    ]) {
+      const error = busy(message);
       const action = vi.fn().mockImplementationOnce(() => { throw error; }).mockReturnValue("killed");
       expect(await retryHostJob(action, options)).toBe("killed");
       expect(action).toHaveBeenCalledTimes(2);
@@ -160,13 +164,13 @@ it("retries only exact exit-75 refusals through the shared deadline", async () =
     busy("Update preflight paused. " + retry), busy(wrapped.replace(lock, "Controller readiness timed out."))]) {
     await expect(retryHostJob(() => { throw error; }, options)).rejects.toBe(error);
   }
-  expect(time).toBe(50_000);
+  expect(time).toBe(75_000);
   const recovery = { ...options, recovery: true };
   await expect(retryHostJob(() => { throw busy(wrapped); }, recovery)).rejects.toThrow();
   await expect(retryHostJob(() => { throw busy(lock); }, recovery)).rejects.toThrow();
-  expect(time).toBe(170_000);
+  expect(time).toBe(195_000);
   await expect(retryHostJob(() => { time += 116_000; throw busy(wrapped); }, options)).rejects.toThrow();
-  expect(time).toBe(286_000);
+  expect(time).toBe(311_000);
 });
 
 it("accepts only a vanished renderer unit when stopping transient jobs", async () => {

@@ -63,8 +63,12 @@ export async function waitForRelay(address, port = 443, attempts = 100) {
 
 // Earlier entries win, so replace any mapping the runner image already has.
 export function mapHost(hosts, address, name) {
-  const kept = hosts.split("\n").filter((line) =>
-    !line.split("#", 1)[0].trim().split(/\s+/).slice(1).includes(name));
+  const kept = hosts.split("\n").flatMap((line) => {
+    const [mapped, ...names] = line.split("#", 1)[0].trim().split(/\s+/);
+    if (!names.includes(name)) return [line];
+    const others = names.filter((other) => other !== name);
+    return others.length ? [[mapped, ...others].join(" ")] : [];
+  });
   return kept.join("\n").trimEnd() + `\n${address} ${name}\n`;
 }
 

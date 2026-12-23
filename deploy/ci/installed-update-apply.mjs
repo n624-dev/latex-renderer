@@ -153,6 +153,12 @@ async function prepareInstalledHost(release, run) {
   await runUpdatePreflight(run);
 }
 
+const preflightBusy = String.raw`(?:Wait for the current host job to finish|Wait for queued host jobs to finish|Wait for the Updater helper service to finish|Host operation in progress|Check latex-renderer-[a-z-]+\.service before retrying)\.`;
+const preflightRetry = String.raw`Retry sudo /usr/bin/n624-latex server update-preflight\.`;
+const preflightRefusal = new RegExp(`^(?:Update preflight (?:unavailable|paused)\\. ${preflightBusy} ${preflightRetry}|` +
+  String.raw`The earlier preflight is still paused \(recorded phase: [a-z]+\)\. (?:Maintenance fence files are present\. )?Affected services may be stopped\.` +
+  `\\n${preflightBusy}\\n${preflightRetry})$`);
+
 // Only these refusals can be retried. A unit check also refuses while a
 // timer-started service is running; a unit that stays failed ends the wait.
 // Other exit-75 errors include controller timeouts and interrupted transactions.
@@ -164,7 +170,7 @@ export async function retryHostJob(action, { recovery = false, now = () => perfo
     } catch (error) {
       const message = String(error?.stderr ?? "").trim();
       const busy = recovery ? message === "Host operation in progress."
-        : /^Update preflight (?:unavailable|paused)\. (?:Wait for the current host job to finish|Wait for queued host jobs to finish|Wait for the Updater helper service to finish|Host operation in progress|Check latex-renderer-[a-z-]+\.service before retrying)\. Retry sudo \/usr\/bin\/n624-latex server update-preflight\.$/.test(message);
+        : preflightRefusal.test(message);
       if (error?.status !== 75 || !busy || attempt >= 25 || now() + 5000 > deadline)
         throw error;
       await wait(5000);
