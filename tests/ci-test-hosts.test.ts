@@ -147,7 +147,8 @@ it("retries only exact exit-75 refusals through the shared deadline", async () =
   const busy = (stderr: string, status = 75) => Object.assign(new Error("exit"), { status, stderr });
   let time = 0;
   const options = { now: () => time, wait: (ms: number) => { time += ms; return Promise.resolve(); } };
-  for (const detail of [lock, job, queued, helper, unit]) {
+  for (const detail of [lock, job, queued, helper, unit,
+    "Wait for refresh, activation and maintenance to finish.", "Wait for a ready, idle controller."]) {
     for (const message of [
       `Update preflight unavailable. ${detail} ${retry}\n`,
       `Update preflight paused. ${detail} ${retry}\n`,
@@ -164,13 +165,13 @@ it("retries only exact exit-75 refusals through the shared deadline", async () =
     busy("Update preflight paused. " + retry), busy(wrapped.replace(lock, "Controller readiness timed out."))]) {
     await expect(retryHostJob(() => { throw error; }, options)).rejects.toBe(error);
   }
-  expect(time).toBe(75_000);
+  expect(time).toBe(105_000);
   const recovery = { ...options, recovery: true };
   await expect(retryHostJob(() => { throw busy(wrapped); }, recovery)).rejects.toThrow();
   await expect(retryHostJob(() => { throw busy(lock); }, recovery)).rejects.toThrow();
-  expect(time).toBe(195_000);
+  expect(time).toBe(225_000);
   await expect(retryHostJob(() => { time += 116_000; throw busy(wrapped); }, options)).rejects.toThrow();
-  expect(time).toBe(311_000);
+  expect(time).toBe(341_000);
 });
 
 it("accepts only a vanished renderer unit when stopping transient jobs", async () => {

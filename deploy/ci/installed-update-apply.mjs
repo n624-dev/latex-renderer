@@ -153,7 +153,7 @@ async function prepareInstalledHost(release, run) {
   await runUpdatePreflight(run);
 }
 
-const preflightBusy = String.raw`(?:Wait for the current host job to finish|Wait for queued host jobs to finish|Wait for the Updater helper service to finish|Host operation in progress|Check latex-renderer-[a-z-]+\.service before retrying)\.`;
+const preflightBusy = String.raw`(?:Wait for [A-Za-z, ]+|Host operation in progress|Check latex-renderer-[a-z-]+\.service before retrying)\.`;
 const preflightRetry = String.raw`Retry sudo /usr/bin/n624-latex server update-preflight\.`;
 const preflightRefusal = new RegExp(`^(?:Update preflight (?:unavailable|paused)\\. ${preflightBusy} ${preflightRetry}|` +
   String.raw`The earlier preflight is still paused \(recorded phase: [a-z]+\)\. (?:Maintenance fence files are present\. )?Affected services may be stopped\.` +

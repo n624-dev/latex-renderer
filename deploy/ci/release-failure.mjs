@@ -64,7 +64,7 @@ export function matchingFailure(message, responses, now = Date.now(), { since = 
   const helper = /^(?:Deployment failed (?:and the previous release was restored|and this release declares its migration non-rollback-compatible; automatic code rollback was not attempted): )?Privileged Update Manager helper exited with code [1-9]\d*: /;
   const wrapped = helper.test(message);
   const detail = wrapped ? terminalError(message.replace(helper, "")) : message;
-  const match = /^([A-Za-z ]+): HTTP (\d{3})(?: \(attempt (\d+)\/\d+\)|; retry later)?$/.exec(detail) ??
+  const match = /^([A-Za-z ]+): (?:HTTP (\d{3})|transient transport failure)(?: \(attempt (\d+)\/\d+\)|; retry later)?$/.exec(detail) ??
     /^(Advisory catalog unavailable) \(HTTP (\d{3})\)$/.exec(detail);
   const route = lookups.get(match?.[1]);
   if (!route) return null;
@@ -77,7 +77,7 @@ export function matchingFailure(message, responses, now = Date.now(), { since = 
     r.started >= since && r.started <= until && (r.time == null || now - r.time <= 60_000));
   const last = candidates.at(-1);
   if (!last || !Number.isFinite(last.time) || last.time > until || last.time < last.started ||
-      last.status !== Number(match[2]) ||
+      last.status !== Number(match[2] ?? 0) ||
       candidates.slice(0, -1).some(r => !r.time || r.time >= last.started) ||
       // Repeated statuses are unambiguous only as the attempts of one request.
       candidates.filter(r => r.status === last.status).length > Number(match[3] ?? 1))

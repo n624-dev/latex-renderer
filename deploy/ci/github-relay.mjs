@@ -63,7 +63,11 @@ export function relayHandler(address, token, request = get) {
           "etag", "last-modified", "cache-control", "link", "location", "x-github-request-id",
         ].includes(key)) response[key] = value;
       res.writeHead(statusCode, response);
-      reply.on("error", () => res.destroy());
+      reply.on("error", (error) => {
+        // The client sees a transport failure instead of this status.
+        record(0, error.name === "AbortError" ? "network" : networkFailure(error));
+        res.destroy();
+      });
       reply.pipe(res);
     });
     upstream.on("error", (error) => {

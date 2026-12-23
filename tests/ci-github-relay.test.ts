@@ -8,6 +8,7 @@ import { createServer, get, type RequestOptions } from "node:https";
 import type { IncomingMessage } from "node:http";
 import { createServer as createTcpServer } from "node:net";
 import { rootCertificates } from "node:tls";
+import { createServer as createHttpServer, get as httpGet } from "node:http";
 import { afterEach, expect, it, vi } from "vitest";
 import { allowedPath, relayHandler } from "../deploy/ci/github-relay.mjs";
 import { mapHost, publicLookup, waitForRelay } from "../deploy/ci/install-github-relay.mjs";
@@ -304,4 +305,34 @@ it("records a stalled upstream request as a network failure", async () => {
 it("replaces earlier host mappings of GitHub only", () => {
   expect(mapHost("127.0.0.1 localhost\n127.0.0.2 api.github.com # proxy\n::1 ip6-localhost api.github.com\n# api.github.com\n127.0.0.3 xapi.github.com\n", "127.0.0.4", host))
     .toBe("127.0.0.1 localhost\n::1 ip6-localhost\n# api.github.com\n127.0.0.3 xapi.github.com\n127.0.0.4 api.github.com\n");
+});
+
+it("records a response that breaks off and matches the client's transport failure", async () => {
+  const cut = createTcpServer((socket) => socket.once("data", () =>
+    socket.end("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n{")));
+  await once(cut.listen(0, "127.0.0.1"), "listening");
+  const address = cut.address();
+  if (!address || typeof address === "string") throw new Error("Missing port");
+  const handler = relayHandler("192.0.2.1", "fixture", ((input: RequestOptions, callback: (response: IncomingMessage) => void) =>
+    httpGet({ host: "127.0.0.1", port: address.port, path: input.path }, callback)) as typeof get);
+  const relay = createHttpServer(handler);
+  await once(relay.listen(0, "127.0.0.1"), "listening");
+  const local = relay.address();
+  if (!local || typeof local === "string") throw new Error("Missing port");
+  const read = (url: string) => new Promise<string>((resolve, reject) => {
+    httpGet({ host: "127.0.0.1", port: local.port, path: url, headers: { host, "user-agent": manager } }, (response) => {
+      let body = "";
+      response.setEncoding("utf8").on("data", (chunk: string) => { body += chunk; }).on("error", reject).on("end", () => resolve(body));
+    }).on("error", reject);
+  });
+  try {
+    await expect(read(repo + release)).rejects.toMatchObject({ code: "ECONNRESET" });
+    const evidence = JSON.parse(await read("/ci-responses")) as unknown;
+    expect(evidence).toMatchObject([{ status: 0, reason: "network" }]);
+    expect(matchingFailure("GitHub metadata request failed: transient transport failure (attempt 3/3)", evidence)).toBe("network");
+    expect(matchingFailure("GitHub metadata request failed: HTTP 503 (attempt 3/3)", evidence)).toBeNull();
+  } finally {
+    relay.close();
+    cut.close();
+  }
 });
