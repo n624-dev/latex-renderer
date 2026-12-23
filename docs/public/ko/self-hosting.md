@@ -4,7 +4,7 @@ category: 자체 호스팅
 title: 자체 서버에서 운영하기
 description: 지원되는 서버 구성과 준비 사항을 확인하고 초기 설정, 업데이트 및 백업을 수행합니다.
 navOrder: 63
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.2.0"
 ---
 
@@ -41,7 +41,7 @@ APT 신규 설치는 `systemd`를 실행하는 단일 호스트에서 지원합�
 
 ## 서버 준비 {#準備するもの}
 
-관리 도구는 신뢰할 수 있는 패키지로 root만 쓸 수 있는 디렉터리에 설치하세요. [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) 구성 요소를 별도로 설치했다면 미리 등록하세요. 사전 점검 전에는 서명된 패키지의 도구로 등록을 확인하세요. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+관리 도구는 신뢰할 수 있는 패키지로 root만 쓸 수 있는 디렉터리에 설치하세요. [Node.js 24/26과 Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools)을 별도로 설치했다면 초기 설정 전에 등록하세요. 업데이트할 때는 [사전 점검 안내](/ko/docs/updates/#update-preflight)를 따르세요.
 
 Updater용 여유 공간을 4 GiB 확보하세요. 백업을 업로드한다면 `BACKUP_UPLOAD_EXECUTABLE` 값으로 `/usr/local/bin` 밖에 있는 신뢰할 수 있는 프로그램의 경로를 지정하세요.
 

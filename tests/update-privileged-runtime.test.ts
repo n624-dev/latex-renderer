@@ -17,6 +17,7 @@ it
   .skipIf(process.platform !== "linux")
   .each([
     "Preflight",
+    "PreflightRegistration",
     "PreflightJournal",
     "PreflightRestore",
     "HostTools",

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update preflight now registers independently installed Node.js and Corepack automatically when they match the official archives pinned by the package. If verification fails, a new preflight stops before interrupting services and links to the [registration instructions](https://latex-render.n624.jp/en/docs/updates/#update-preflight). Rerun preflight to resume an earlier attempt (#582).
+
 ## 1.8.0-rc.2 - 2026-12-23
 
 - Continue the update preflight when the installed Updater still remembers a finished activation. Every retry used to stop with the same message. The message now includes the HTTP status (#582).

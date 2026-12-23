@@ -4,7 +4,7 @@ category: Egen server
 title: Opdater serveren, eller gå tilbage til en tidligere version
 description: Installér en stabil version, kontroller resultatet, og vælg en gendannelsesmetode ved fejl.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. Installer [`n624-latex`](/da/docs/client/#debian-ubuntu-の-apt-パッケージ) fra det signerede APT-arkiv. Installationen af pakken alene ændrer intet på serveren. [Klargør serveren](/da/docs/self-hosting/#準備するもの)
 2. Kør `sudo /usr/bin/n624-latex server update-preflight` og derefter `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Erstat `VERSION` med den ønskede udgivne version.
 3. Når Updater er aktiv, skal du anvende samme [`VERSION`](#正式版を適用する) på programmet. **Tjek og giv kun besked** forbliver valgt, indtil du slår automatisk anvendelse til igen.
+
+Forhåndskontrollen registrerer automatisk separat installerede værktøjer, hvis den eksekverbare Node.js-fil og hele Corepack-pakken svarer til de angivne officielle arkiver. Bruger du andre understøttede versioner, eller er serveren offline, skal du [registrere de verificerede værktøjer manuelt](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) og køre kontrollen igen. Hvis forhåndskontrollen ikke kan genbruge den krævede version af GitHub CLI, skal serveren have adgang til GitHub Releases for at hente den.
 
 ## Ældre versioner
 

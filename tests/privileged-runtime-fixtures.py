@@ -425,7 +425,7 @@ class HostTools(RuntimeFixture):
         curl = self.write("curl", f"#!/bin/sh\ncat '{self.root}/archive.tgz'\n", 0o755)
         ci = (SCRIPTS.parent / "ci/host-runtime.mjs").read_text()
         denied = self.write("denied.mjs", ci + """
-for (const fn of [registerCiRuntime, provisionCiRuntime])
+for (const fn of [registerCiRuntime, provisionCiRuntime, prepareUnregisteredRuntime])
   await (await import('node:assert/strict')).rejects(fn(), /disposable GitHub-hosted/);
 """)
         subprocess.run([binary, denied], check=True, env={})
@@ -4712,6 +4712,12 @@ class PreflightFixture(RuntimeFixture):
                     test.hit("state")
                 return {"mode": test.mode, "channel": "stable"}
 
+            def check_runtime(self):
+                pass
+
+            def stage_verifier(self, stack):
+                return lambda: None
+
             def tools(self):
                 return str(test.root / "local")
 
@@ -4789,6 +4795,282 @@ class PreflightFixture(RuntimeFixture):
         _, status = os.waitpid(pid, 0)
         self.assertEqual(os.waitstatus_to_exitcode(status), -signal.SIGKILL)
         self.live, self.mode = json.loads(state.read_text())
+
+
+class PreflightRegistration(PreflightFixture):
+    def setUp(self):
+        super().setUp()
+        import base64
+        pf = self.pf
+        self.registration = pf.LIB / "latex-renderer-runtime.json"
+        self.node = self.write("local/node", "#!/bin/sh\necho v26.13.0\n", 0o755)
+        self.corepack = self.root / "lib/node_modules/corepack"
+        self.write(self.corepack / "package.json", json.dumps({
+            "name": "corepack", "version": "0.34.6", "bin": {"corepack": "./dist/corepack.js"},
+        }))
+        self.write(self.corepack / "dist/corepack.js", "entry")
+        self.dependency = self.write(self.corepack / "dist/lib.js", "library")
+        self.shim = self.root / "local/corepack"
+        self.shim.symlink_to("../lib/node_modules/corepack/dist/corepack.js")
+        cpu = {"x86_64": "x64", "aarch64": "arm64"}[os.uname().machine]
+        node, package = self.root / "node.tar.xz", self.root / "corepack.tgz"
+        with tarfile.open(node, "w:xz") as archive:
+            archive.add(self.node, arcname=f"node-v26.13.0-linux-{cpu}/bin/node")
+        with tarfile.open(package, "w:gz") as archive:
+            archive.add(self.corepack, arcname="package")
+        self.digest = pf.digest(node.read_bytes())
+        self.integrity = base64.b64encode(hashlib.sha512(package.read_bytes()).digest()).decode()
+        self.write("server/node-runtime.json", json.dumps({
+            "version": "26.13.0", "sha256": {"amd64": self.digest, "arm64": self.digest},
+            "corepack": {"version": "0.34.6", "sha512": self.integrity},
+        }))
+        self.fetch = self.enterContext(patch.object(runtime, "bootstrap_download",
+            side_effect=lambda url, path, limit: shutil.copyfile(self.root / Path(path).name, path)))
+
+        self.enterContext(patch.object(pf, "os", self.host))
+        self.enterContext(patch.object(installer, "os", self.host))
+        self.enterContext(patch.object(self.host, "geteuid", return_value=0))
+        self.download = self.enterContext(patch.object(installer, "download",
+            side_effect=ValueError("Could not download the pinned GitHub CLI")))
+        self.verifier = self.write(runtime.GH, "#!/bin/sh\necho 'gh version 2.98.0'\n", 0o755)
+        verifier_hash = pf.digest(self.verifier.read_bytes())
+        self.enterContext(patch.dict(installer.BINARY_SHA256, dict.fromkeys(installer.BINARY_SHA256, verifier_hash)))
+
+        class Installed(self.host_class):
+            check_runtime = pf.Preflight.check_runtime
+            tools = pf.Preflight.tools
+
+            def __init__(self):
+                super().__init__()
+                self.package.update(version="1.8.0-rc.3", verifier={os.uname().machine: verifier_hash})
+
+            def stage_verifier(self, stack):
+                return stack.enter_context(installer.prepare(runtime, runtime.GH))
+
+        self.installed = Installed
+
+    def test_registers_archive_identities_before_stopping_services(self):
+        expected = self.host_class().units()
+        self.crash = "started"
+        with self.assertRaises(SystemExit):
+            self.installed().execute()
+        self.assertEqual(self.live, expected)
+        registration = json.loads(self.registration.read_bytes())
+        self.assertEqual(registration["node"], {
+            "path": str(self.node), "source": "sha256-" + self.digest,
+            "version": "26.13.0", "sha256": self.pf.digest(self.node.read_bytes()),
+        })
+        self.assertEqual(registration["corepack"]["source"], "sha512-" + self.integrity)
+        self.assertEqual(registration["corepack"]["path"], str(self.corepack))
+        self.assertEqual(set(registration["corepack"]["files"]), {"package.json", "dist/corepack.js", "dist/lib.js"})
+        self.assertEqual(self.registration.stat().st_mode & 0o777, 0o644)
+        self.assertFalse((self.root / "host-runtime").exists())
+        self.installed().execute()
+        self.assertEqual(self.fetch.call_count, 2)
+
+    def failure_message(self):
+        with patch.object(self.pf, "Preflight", return_value=self.installed()), \
+                patch.object(runtime, "run_preflight", side_effect=lambda: self.pf.main(runtime)), \
+                self.assertRaises(SystemExit) as stopped:
+            runtime.cli(["update-preflight"])
+        return str(stopped.exception)
+
+    def unavailable(self, reason):
+        expected = self.host_class().units()
+        message = self.failure_message()
+        for text in (reason, str(self.node), str(self.shim), "26.13.0", "0.34.6", self.pf.GUIDE):
+            self.assertIn(text, message)
+        self.assertNotIn("..", message)
+        self.assertEqual(self.live, expected)
+        self.assertEqual(self.mode, "automatic")
+        self.assertFalse(list(self.units.iterdir()))
+        self.assertFalse((self.policy / "intent.json").exists())
+        self.assertFalse(self.pf.RECORD.exists())
+        self.assertFalse(self.registration.exists())
+        self.assertFalse((self.root / "host-runtime").exists())
+
+    def test_requires_matching_node_and_complete_corepack(self):
+        original = self.node.read_bytes()
+        self.node.write_text("#!/bin/sh\necho v24.20.0\n")
+        self.unavailable("Node.js does not match")
+        self.assertIn("v24.20.0", self.node.read_text())
+        self.node.write_bytes(original)
+        self.dependency.write_text("changed")
+        self.unavailable("Corepack file")
+        self.assertEqual(self.dependency.read_text(), "changed")
+        self.dependency.unlink()
+        self.unavailable("missing registered files")
+        self.shim.unlink()
+        self.node.unlink()
+        self.unavailable("Corepack launcher")
+        self.assertFalse(self.node.exists() or self.shim.exists())
+
+    def test_download_failure_and_unverified_archives(self):
+        with patch.object(runtime, "bootstrap_download", side_effect=ValueError("Could not download")):
+            self.unavailable("Could not download")
+        (self.root / "corepack.tgz").write_bytes(b"incomplete")
+        self.unavailable("checksum mismatch")
+
+    def test_retry_on_either_side_of_registration_publication(self):
+        def publish(source, target):
+            os.link(source, target)
+            raise SystemExit("interrupted")
+
+        for action in (SystemExit("interrupted"), publish):
+            with patch.object(self.host, "link", side_effect=action), self.assertRaises(SystemExit):
+                self.installed().execute()
+            self.assertEqual(self.registration.exists(), action is publish)
+            self.assertFalse(self.pf.RECORD.exists())
+        inode = self.registration.stat().st_ino
+        self.fetch.reset_mock()
+        self.installed().execute()
+        self.fetch.assert_not_called()
+        self.assertEqual(self.registration.stat().st_ino, inode)
+        self.assertEqual(json.loads(self.pf.RECORD.read_text())["phase"], "complete")
+
+    def test_existing_invalid_registration_is_preserved(self):
+        self.write(self.registration, "{}")
+        with self.assertRaisesRegex(self.pf.RegistrationError, "registration"):
+            self.installed().execute()
+        self.fetch.assert_not_called()
+        self.assertEqual(self.registration.read_text(), "{}")
+        self.assertFalse(self.pf.RECORD.exists())
+
+    def test_reclaims_only_private_runtime_stages_after_sigkill(self):
+        def download(url, target, limit):
+            self.write(target, "partial")
+            self.hit("download")
+
+        with patch.object(runtime, "bootstrap_download", side_effect=download):
+            self.interrupt(self.installed, "download")
+        stage, = self.root.glob(".preflight-runtime-*")
+        self.assertTrue((stage / "node.tar.xz").exists())
+        other = self.root / ".preflight-runtime-other123"
+        other.mkdir(mode=0o700)
+        self.host.owners[str(other)] = 1000
+        public = self.root / ".preflight-runtime-open_123"
+        public.mkdir(mode=0o755)
+        unrelated = self.root / ".preflight-runtime-keep"
+        unrelated.mkdir(mode=0o700)
+        link = self.root / ".preflight-runtime-link_123"
+        link.symlink_to(unrelated)
+        self.installed().execute()
+        self.assertFalse(stage.exists())
+        self.assertTrue(all(path.is_dir() for path in (other, public, unrelated, link)))
+
+    def verifier_failure(self):
+        self.verifier.write_text("previous")
+        message = self.failure_message()
+        self.download.assert_called_once()
+        self.assertIn("Could not download the pinned GitHub CLI", message)
+        self.assertEqual(self.verifier.read_text(), "previous")
+        self.assertFalse(list(self.verifier.parent.glob(".latex-renderer-gh.*")))
+        return message
+
+    def test_verifier_download_failure_precedes_policy_and_service_changes(self):
+        expected = self.host_class().units()
+        self.assertNotIn("remain stopped", self.verifier_failure())
+        self.assertEqual(self.live, expected)
+        self.assertEqual(self.mode, "automatic")
+        self.assertFalse(list(self.units.iterdir()))
+        self.assertFalse((self.policy / "intent.json").exists())
+        self.assertFalse(self.pf.RECORD.exists())
+
+    def test_retries_staged_verifier_after_sigkill_before_publication(self):
+        machine = os.uname().machine
+        cpu = installer.ASSETS[machine][0]
+        binary = self.verifier.read_bytes()
+        asset = self.root / "gh.tar.gz"
+        with tarfile.open(asset, "w:gz") as archive:
+            archive.add(self.verifier, arcname=f"gh_{installer.VERSION}_linux_{cpu}/bin/gh")
+        self.verifier.write_text("previous")
+        self.download.side_effect = lambda url, target, *_: shutil.copyfile(asset, target)
+        with (patch.dict(installer.ASSETS, {machine: (cpu, self.pf.digest(asset.read_bytes()))}),
+              patch.object(self.host, "fchown")):
+            self.interrupt(self.installed, "started")
+            stage, = self.verifier.parent.glob(".latex-renderer-gh.*")
+            self.assertEqual((stage / "gh").read_bytes(), binary)
+            self.assertEqual(self.verifier.read_text(), "previous")
+            self.installed().execute()
+        self.download.assert_called_once()
+        self.assertFalse(stage.exists())
+        self.assertEqual(self.verifier.read_bytes(), binary)
+
+    def test_retries_tool_checks_on_resume_from_quiesced(self):
+        host = self.host_class()
+        expected = host.units()
+        host.package["version"] = "1.8.0-rc.2"
+        self.crash = "quiesced"
+        with self.assertRaises(SystemExit):
+            host.execute()
+        self.assertFalse(self.registration.exists())
+        def paused(failure):
+            self.assertIn("earlier preflight is still paused", failure)
+            self.assertIn("services remain stopped", failure)
+            self.assertIn(self.pf.RETRY, failure)
+            self.assertFalse(any(unit["active"] for unit in self.live.values()))
+            self.assertEqual(json.loads(self.pf.RECORD.read_text())["phase"], "quiesced")
+
+        self.dependency.write_text("changed")
+        message = self.failure_message()
+        paused(message)
+        self.assertIn("Corepack file", message)
+        self.assertIn(self.pf.GUIDE, message)
+        self.dependency.write_text("library")
+        original = self.verifier.read_bytes()
+        paused(self.verifier_failure())
+        self.verifier.write_bytes(original)
+        self.installed().execute()
+        self.assertEqual(self.live, expected)
+        self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
+        self.assertTrue(self.registration.exists())
+        self.assertEqual(json.loads(self.pf.RECORD.read_text())["phase"], "complete")
+
+    def test_new_package_resumes_rc2_with_manual_registration(self):
+        pf = self.pf
+        self.bootstrap_files()
+        self.write(self.policy / "ready", "1\n")
+        self.write("server/deploy/scripts/upgrade-updater.mjs")
+        self.write("server/deploy/scripts/updater-slot-entry.mjs")
+        manual = self.write(self.registration, json.dumps({
+            "node": {"source": "verified node", "path": str(self.node), "version": "26.13.0",
+                     "sha256": pf.digest(self.node.read_bytes())},
+            "corepack": {"source": "verified corepack", "path": str(self.corepack), "version": "0.34.6",
+                         "files": {str(p.relative_to(self.corepack)): pf.digest(p.read_bytes())
+                                   for p in self.corepack.rglob("*") if p.is_file()}},
+        }))
+        original = manual.read_bytes(), manual.stat().st_ino
+        for phase in (*pf.PHASES, "committed"):
+            with self.subTest(phase=phase):
+                self.reset()
+                host = self.installed()
+                host.package["version"] = "1.8.0-rc.2"
+                host.package["units"]["test.service.d/policy.conf"] = "previous @TOOLS@"
+                self.crash = phase
+                read = host.read
+                with patch.object(host, "read", side_effect=lambda path:
+                                  b"# previous guard" if path == pf.SOURCE / "privileged-runtime.py" else read(path)):
+                    if phase == "committed":
+                        host.execute()
+                    else:
+                        with self.assertRaises(SystemExit):
+                            host.execute()
+                previous = json.loads(pf.RECORD.read_bytes())
+                self.assertEqual(previous["package"], "1.8.0-rc.2")
+                current = self.installed()
+                current.execute()
+                record = json.loads(pf.RECORD.read_bytes())
+                self.assertEqual((record["phase"], record["package"]), ("complete", "1.8.0-rc.3"))
+                self.assertEqual(record["units"], previous["units"])
+                self.assertEqual((pf.LIB / "privileged-runtime.py").read_bytes(),
+                                 (SCRIPTS / "privileged-runtime.py").read_bytes())
+                self.assertEqual((self.units / "test.service.d/policy.conf").read_text(), record["tools"])
+                self.assertTrue(current.installed())
+                self.assertEqual((manual.read_bytes(), manual.stat().st_ino), original)
+                self.fetch.assert_not_called()
+                with runtime.GenerationPins() as pins, patch.object(runtime, "_run_node") as launch:
+                    runtime.launch_updater(pins, "bootstrap", ["upgrade", record["package"]])
+                    launch.assert_called_once()
 
 
 class TaggedPreflight(PreflightFixture):
@@ -5895,6 +6177,8 @@ install() {{ /usr/bin/install -m 0755 "$7" "$8"; }}
             with patch.object(installer, "LOCK_TIMEOUT", 0.1):
                 with self.assertRaisesRegex(TimeoutError, "Timed out acquiring"):
                     self.install()
+
+            yield lambda: None
 
         with patch.object(installer, "install_locked", side_effect=contend):
             self.install()

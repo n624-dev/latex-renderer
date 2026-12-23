@@ -4,7 +4,7 @@ category: Самостоятельное размещение
 title: Эксплуатация LaTeX Renderer на своём сервере
 description: Выберите поддерживаемую конфигурацию, подготовьте хост и установите сервис с обновлениями и резервным копированием.
 navOrder: 63
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.2.0"
 ---
 
@@ -41,7 +41,7 @@ since: "v1.2.0"
 
 ## Подготовка сервера {#準備するもの}
 
-Устанавливайте утилиты администрирования из доверенных пакетов в каталоги, доступные для записи только root. Если [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) установлены отдельно, заранее зарегистрируйте их. До предварительной проверки подтвердите регистрацию с помощью утилиты из подписанного пакета. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+Устанавливайте утилиты администрирования из доверенных пакетов в каталоги, доступные для записи только root. Если [Node.js 24/26 и Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) установлены отдельно, зарегистрируйте их перед настройкой. При обновлении следуйте [инструкции по предварительной проверке](/ru/docs/updates/#update-preflight).
 
 Оставьте 4 ГиБ свободного места для Updater. Если отправляете резервные копии, укажите в `BACKUP_UPLOAD_EXECUTABLE` путь к доверенной программе вне `/usr/local/bin`.
 

@@ -4,7 +4,7 @@ category: セルフホスト
 title: サーバーを更新する・前の版に戻す
 description: 正式版の更新方針、適用後の確認、失敗時の確認とロールバックを説明します。
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. 署名付き APT リポジトリから対象版の [`n624-latex`](/docs/client/#debian-ubuntu-の-apt-パッケージ) をインストールします。パッケージを入れただけでは稼働中のサーバーは変わりません。 [準備するもの](/docs/self-hosting/#準備するもの)
 2. `sudo /usr/bin/n624-latex server update-preflight` を実行し、完了したら `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` を実行します。`VERSION` は更新先の公開バージョンです。
 3. Updater が切り替わったら、上のコマンドと同じ `VERSION` を[サーバー本体に適用](#正式版を適用する)します。自動適用を再び選ぶまでは **確認・通知のみ** のままです。
+
+個別に導入した Node.js の実行ファイルと Corepack パッケージ全体が指定の公式アーカイブと一致すれば、事前確認で自動的に登録されます。別の対応バージョンを使う場合やオフラインの場合は、[検証済みのツールを手動で登録](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools)してから、事前確認をやり直してください。指定の GitHub CLI を再利用できない場合は、ダウンロードのために GitHub Releases への接続も必要です。
 
 ## 旧版からの更新
 

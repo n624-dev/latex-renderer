@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import {
   chmod,
   chown,
+  cp,
   lstat,
   mkdir,
   mkdtemp,
@@ -12,6 +13,7 @@ import {
   readdir,
   rename,
   symlink,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
@@ -56,6 +58,22 @@ export async function registerCiRuntime(version) {
     mode: 0o644,
   });
   await rename(record + ".next", record);
+}
+
+// Provisioning needs Node 24. Give the installed predecessor independent
+// copies of both pinned tools without changing the runner's pnpm shim.
+export async function prepareUnregisteredRuntime() {
+  assertCiHost();
+  const runtime = "/usr/lib/n624-latex/runtime";
+  const modules = "/usr/local/lib/node_modules";
+  await mkdir(modules, { recursive: true, mode: 0o755 });
+  await chmod("/usr/local/lib", 0o755);
+  await cp(join(runtime, "corepack"), join(modules, "corepack"), { recursive: true });
+  await symlink("../lib/node_modules/corepack/dist/corepack.js", "/usr/local/bin/corepack.next");
+  await rename("/usr/local/bin/corepack.next", "/usr/local/bin/corepack");
+  await cp(join(runtime, "bin/node"), node + ".next");
+  await rename(node + ".next", node);
+  await unlink(join(libexec, "latex-renderer-runtime.json"));
 }
 
 export async function provisionCiRuntime(source, version) {

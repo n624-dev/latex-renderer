@@ -4,7 +4,7 @@ category: Egen server
 title: Driv LaTeX Renderer på en egen server
 description: Välj en konfiguration som stöds, förbered värden och installera tjänsten med uppdateringar och säkerhetskopiering.
 navOrder: 63
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.2.0"
 ---
 
@@ -41,7 +41,7 @@ APT stöder nyinstallation på en enda värd med `systemd` som kör Debian 12 el
 
 ## Förbered servern {#準備するもの}
 
-Installera administrationsverktyg från betrodda paket i kataloger där bara root kan skriva. Registrera [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) i förväg om de har installerats separat. Verifiera registreringen före förhandskontrollen med verktyget från det signerade paketet. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+Installera administrationsverktyg från betrodda paket i kataloger där bara root kan skriva. Registrera [Node.js 24/26 och Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) före konfigurationen om du har installerat dem separat. Följ [anvisningarna för förhandskontrollen](/sv/docs/updates/#update-preflight) vid uppgradering.
 
 Lämna 4 GiB ledigt för Updater. Om du laddar upp säkerhetskopior ska `BACKUP_UPLOAD_EXECUTABLE` peka på ett betrott program utanför `/usr/local/bin`.
 

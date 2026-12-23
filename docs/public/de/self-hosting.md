@@ -4,7 +4,7 @@ category: Selbsthosting
 title: LaTeX Renderer auf dem eigenen Server betreiben
 description: Wählen Sie eine unterstützte Konfiguration, bereiten Sie den Host vor und richten Sie den Dienst mit Updates und Backups ein.
 navOrder: 63
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.2.0"
 ---
 
@@ -41,7 +41,7 @@ APT unterstützt Neuinstallationen auf einem einzelnen Host mit `systemd` unter 
 
 ## Server vorbereiten {#準備するもの}
 
-Installieren Sie Verwaltungstools aus vertrauenswürdigen Paketen in Verzeichnissen, in die nur root schreiben darf. Registrieren Sie separat installierte Komponenten von [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) vorab. Prüfen Sie die Registrierung vor der Vorabprüfung mit dem Werkzeug aus dem signierten Paket. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+Installieren Sie Verwaltungstools aus vertrauenswürdigen Paketen in Verzeichnissen, in die nur root schreiben darf. Registrieren Sie separat installiertes [Node.js 24/26 und Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) vor der Einrichtung. Folgen Sie bei einem Upgrade der [Anleitung zur Vorabprüfung](/de/docs/updates/#update-preflight).
 
 Halten Sie 4 GiB für den Updater frei. Für Backup-Uploads muss `BACKUP_UPLOAD_EXECUTABLE` auf ein vertrauenswürdiges Programm außerhalb von `/usr/local/bin` zeigen.
 
