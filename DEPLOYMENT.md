@@ -806,10 +806,10 @@ Use this release order:
    [manual full recovery point procedure](docs/update-recovery.md#manual-full-recovery-point)
    before applying the RC.
    With `rollbackCompatible=false`, the Updater refuses application-only
-   rollback. Returning to v1.7.2 requires the matching
-   pre-upgrade schema-32 database and complete application storage, the attested
-   v1.7.2 application, and any required host configuration from its separate
-   backup. Record the effective legacy `ARTIFACT_RETENTION_HOURS` value,
+   rollback. Restore the pre-upgrade database and all application storage
+   from one verified point with the attested release in its manifest. Restore
+   required host configuration from its separate backup. Record the effective
+   legacy `ARTIFACT_RETENTION_HOURS` value,
    renderer image selection, and backup timer schedule. Keep `reject-new-jobs`
    disabled for the production render smoke. The Update Manager quiesces writers
    before taking its full recovery point. For the first managed RC on v1.7.4,
@@ -1158,14 +1158,27 @@ For a trusted MCPB release, set `MCPB_SIGNING_CERT_FILE` and `MCPB_SIGNING_KEY_F
 
 Managed upgrades and rollbacks start from released versions.
 
-### Recovering v1.7.2
+### Recovering v1.7.x
 
-The release's database schema prevents application-only rollback. To return to
-v1.7.2, restore the verified pre-upgrade database and complete storage from the
-same recovery point, together with the attested v1.7.2 release recorded there.
-Follow the [v1.7.2 recovery procedure](docs/update-recovery.md#recovering-v172),
-which preserves the configured TeX Runtime and records the pause in Image
-Manager state and the operator's recovery log. While v1.7.2 is active,
+Follow the [recovery procedure](docs/update-recovery.md#recovering-v17x).
+Application-only rollback is unavailable. Restore the verified database and
+complete storage from one pre-upgrade point with the attested release recorded
+in its manifest. The highest `schema_migrations.version` must match that
+release's last numbered file in `deploy/migrations` (49 for v1.7.8, 48 for
+v1.7.3–v1.7.7, 32 for v1.7.2).
+
+From v1.7.3 onward, signed TeX advisories are supported. Use
+`--configure-runtime-restore` with the target release to remove any remaining
+v1.7.2 overrides, then run `systemctl daemon-reload`. Leave any existing pause
+for Image Manager to clear on recheck with the image refresh timer active.
+In these releases, the pause can persist until a signed advisory catalog is
+published. Inspect the recorded result even after the pause clears.
+
+#### Recovering v1.7.2
+
+Only [v1.7.2 recovery](docs/update-recovery.md#recovering-v172) requires
+installing Runtime overrides and running `--record-recovery-pause`. Save the
+output in the recovery log. While v1.7.2 is active,
 signed-advisory checks, Runtime activation safeguards, automatic fixes and
 retries, and automatic image refresh are paused. The legacy timer can still
 show as active. Avoid **Check for the latest version**, **Apply**, and **TeX

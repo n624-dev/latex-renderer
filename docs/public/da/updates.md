@@ -4,7 +4,7 @@ category: Egen server
 title: Opdater serveren, eller gå tilbage til en tidligere version
 description: Installér en stabil version, kontroller resultatet, og vælg en gendannelsesmetode ved fejl.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. Installer [`n624-latex`](/da/docs/client/#debian-ubuntu-の-apt-パッケージ) fra det signerede APT-arkiv. Installationen af pakken alene ændrer intet på serveren. [Klargør serveren](/da/docs/self-hosting/#準備するもの)
 2. Kør `sudo /usr/bin/n624-latex server update-preflight` og derefter `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Erstat `VERSION` med den ønskede udgivne version.
 3. Når Updater er aktiv, skal du anvende samme [`VERSION`](#正式版を適用する) på programmet. **Tjek og giv kun besked** forbliver valgt, indtil du slår automatisk anvendelse til igen.
+
+Forhåndskontrollen registrerer automatisk separat installerede værktøjer, hvis den eksekverbare Node.js-fil og hele Corepack-pakken svarer til de angivne officielle arkiver. Bruger du andre understøttede versioner, eller er serveren offline, skal du [registrere de verificerede værktøjer manuelt](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) og køre kontrollen igen. Hvis forhåndskontrollen ikke kan genbruge den krævede version af GitHub CLI, skal serveren have adgang til GitHub Releases for at hente den.
 
 ## Ældre versioner
 
@@ -64,6 +66,12 @@ I opdateringspolitikken kan du vælge kontrol med meddelelse (standard) eller au
 
 ## Gå tilbage til forrige version {#前の版へ戻す}
 
-I denne version kan du ikke nøjes med at rulle programmet tilbage. Gendan databasen og hele lageret fra det verificerede gendannelsespunkt før opdateringen sammen med den tilsvarende programversion. [Gendan data](/da/docs/backups/#データを復旧する場合)
+I denne version kan du ikke nøjes med at rulle programmet tilbage. Gendan databasen og hele lageret fra det verificerede gendannelsespunkt før opdateringen sammen med den attesterede version i gendannelsespunktets manifest. [Gendan data](/da/docs/backups/#データを復旧する場合)
+
+Den højeste værdi af `schema_migrations.version` skal svare til nummeret på den sidste fil i versionens `deploy/migrations` (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Disse versioner understøtter signerede sikkerhedsmeddelelser for TeX. Fjern eventuelle resterende Runtime-tilsidesættelser til v1.7.2, og lad Image Manager ophæve en eventuel pause efter en ny kontrol. Pausen kan fortsætte, indtil kataloget over sikkerhedsmeddelelser er udgivet. I så fald ophører den efter udgivelsen, eller når du opdaterer til v1.8 eller nyere.
+
+Kun ved tilbagevenden til **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** skal du bevare Runtime med tilsidesættelser og gemme outputtet fra `--record-recovery-pause` i gendannelsesloggen.
 
 Se [Migrering og gendannelse af tidligere versioner](/da/docs/reference/#旧版からの移行と特殊復旧) og [specifikationen og opbevaringspolitikken for opdateringsværktøjet](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

@@ -16,6 +16,7 @@ import {
 } from "../predecessor-recovery.mjs";
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
 import { transitionBaselineTag } from "../update-baseline.mjs";
+import { prepareUnregisteredRuntime } from "../host-runtime.mjs";
 import { listBackupArchives, verificationReceiptPath } from "../../scripts/backup-retention.mjs";
 import { UpdaterSlots } from "../../scripts/updater-slots.mjs";
 import { RecoveryStore } from "../../scripts/update-recovery.mjs";
@@ -207,6 +208,13 @@ export async function pauseTransition({ run, slots, target, fixture, data, basel
   await checkAutomaticPolicy(run, { ...target, tag: "v" + stable, version: stable }, "unavailable");
   await stage("apt-install");
   const before = await installPackage(run, target);
+  const unregistered = tag === transitionBaselineTag("latest");
+  const registration = "/usr/local/libexec/latex-renderer-runtime.json";
+  if (unregistered) {
+    await prepareUnregisteredRuntime();
+    await assert.rejects(lstat(registration), { code: "ENOENT" });
+    await assert.rejects(lstat(app + "/host-runtime"), { code: "ENOENT" });
+  }
   await stage("fence");
   await rename(local, system);
   if (mode === "classic") await symlink(system, local);
@@ -216,15 +224,26 @@ export async function pauseTransition({ run, slots, target, fixture, data, basel
 import json, pathlib, subprocess, time
 record = pathlib.Path("${policy}")
 with subprocess.Popen(["${cli}", "server", "update-preflight"]) as child:
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + ${unregistered ? 450 : 90}
     while child.poll() is None and time.monotonic() < deadline:
         if record.exists() and json.loads(record.read_bytes())["phase"] == "fenced":
             child.kill()
             break
         time.sleep(.01)
     assert child.wait(timeout=30) == -9
-`], { timeout: 150_000 });
+`], { timeout: unregistered ? 510_000 : 150_000 });
   assert.equal((await json(policy)).phase, "fenced");
+  if (unregistered) {
+    const pins = await json("/usr/lib/n624-latex/server/node-runtime.json");
+    const { node, corepack } = await json(registration);
+    assert.equal(node.version, pins.version);
+    assert.equal(node.source, "sha256-" + pins.sha256[output("/usr/bin/dpkg", "--print-architecture")]);
+    assert.equal(node.path, "/usr/local/bin/node");
+    assert.equal(node.sha256, hash(await readFile(node.path)));
+    assert.equal(corepack.path, "/usr/local/lib/node_modules/corepack");
+    assert.equal(corepack.source, "sha512-" + pins.corepack.sha512);
+    assert.equal(corepack.version, pins.corepack.version);
+  }
   await writeFile("/etc/latex-renderer/ci/transition.json", JSON.stringify({
     before, data, schema: fixture.schema, fixtureHash: hash(JSON.stringify(fixture)),
   }), { mode: 0o600, flag: "wx" });
@@ -331,6 +350,10 @@ async function verifyLegacyServices(run) {
     await rename(saved, local);
   }
   await stage("backup");
+  await verifyBackup(run);
+}
+
+async function verifyBackup(run) {
   const directory = "/var/lib/latex-renderer/backups";
   const before = await listBackupArchives(directory);
   const started = Date.now();
@@ -342,6 +365,91 @@ async function verifyLegacyServices(run) {
   run("/usr/bin/systemctl", ["start", verify]);
   assert.equal(show(verify, "Result"), "success");
   verifyNewBackup(before, after, started, await json(verificationReceiptPath));
+}
+
+// Exercise both the predecessor backup during Apply and the installed
+// dependency after cutover on the compact v1.7.8 transition.
+const idleBackup = mode === "compact" && tag === transitionBaselineTag("latest");
+
+export async function idleDatabase(run, { limitMs = 60_000, wait = () => delay(250) } = {}) {
+  const ctl = (...args) => run("/usr/bin/systemctl", args, {
+    timeout: 30_000, stdio: "pipe", encoding: "utf8",
+  }).trim();
+  const state = (unit) => ctl("show", "-p", "ActiveState", "--value", unit);
+  const running = (unit) => state(unit) === "active";
+  const maintenance = ["engine-idle", "worker-reconcile", "cleanup", "audit-export", "backup", "host-runtime-refresh"];
+  const consumers = ["worker", "api", "internal-api", "admin-api", "remote-mcp", "standalone-gateway"];
+  const triggers = [...maintenance.map((name) => `latex-renderer-${name}.timer`),
+    "latex-renderer-cleanup-follow-up.timer", "latex-renderer-host-runtime-refresh.path",
+    "latex-renderer-backup-control.socket"].filter(running);
+  const sockets = consumers.map((name) => `latex-renderer-${name}.socket`).filter(running);
+  const services = consumers.map((name) => `latex-renderer-${name}.service`);
+  const resume = () => {
+    if (sockets.length || triggers.length) ctl("start", ...sockets, ...triggers);
+  };
+  try {
+    if (triggers.length) ctl("stop", ...triggers);
+    // A timer may already have queued a job. Let reconciliation finish any
+    // Worker wake before stopping the activation sockets and their services.
+    const jobs = [...maintenance.map((name) => `latex-renderer-${name}.service`),
+      "latex-renderer-backup-control@*.service", "latex-renderer-backup-verify.service",
+      "latex-renderer-sqlite-wal-reader.service"];
+    const deadline = Date.now() + limitMs;
+    for (;;) {
+      const busy = ctl("list-jobs", "--no-legend", "--no-pager", ...jobs) ||
+        ctl("list-units", "--plain", "--no-legend", "--no-pager", "--state=active,activating,deactivating", ...jobs);
+      if (!busy) break;
+      assert(Date.now() < deadline, `Timed out waiting for database maintenance to finish: ${busy}`);
+      await wait();
+    }
+    ctl("stop", ...sockets, ...services);
+    for (const unit of [...sockets, ...services])
+      assert.equal(state(unit), "inactive", `Database consumer still running: ${unit}`);
+    // Let SQLite perform last-close cleanup under the application identity.
+    // Never unlink live sidecars to manufacture an idle database.
+    run("/usr/sbin/runuser", ["-u", "latex-renderer", "--", "/usr/bin/python3", "-I", "-B", "-S", "-c", `
+from pathlib import Path
+import sqlite3
+path = "/var/lib/latex-renderer/renderer.sqlite3"
+db = sqlite3.connect("file:" + path + "?mode=rw", uri=True)
+assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+assert db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0)
+db.close()
+for suffix in ("-wal", "-shm"):
+    assert not Path(path + suffix).exists(), suffix
+`], { timeout: 30_000 });
+    return resume;
+  } catch (error) {
+    resume();
+    throw error;
+  }
+}
+
+async function verifyIdleBackup(run) {
+  await stage("idle-backup");
+  const reader = "latex-renderer-sqlite-wal-reader.service";
+  assert.match(show(reader, "StartLimitIntervalUSec"), /^0s?$/);
+  for (let i = 0; i < 6; i++) {
+    run("/usr/bin/python3", ["-I", "-B", "-S", "-c", String.raw`
+import json, socket
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout(15)
+    client.connect("/run/latex-renderer-backup-control.sock")
+    client.sendall(b"status\n")
+    assert "backup" in json.loads(client.makefile().readline())
+`]);
+    const deadline = Date.now() + 15_000;
+    while (show(reader, "ActiveState") !== "inactive") {
+      assert(Date.now() < deadline, "Reader did not return to idle");
+      await delay(100);
+    }
+  }
+  const resume = await idleDatabase(run);
+  try {
+    await verifyBackup(run);
+  } finally {
+    resume();
+  }
 }
 
 export function verifyNewBackup(before, after, started, receipt) {
@@ -387,7 +495,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   const fixture = readPredecessorFixture(schema);
   assert.equal(hash(JSON.stringify(fixture)), fixtureHash);
   const databaseBefore = readRecoveryDatabase(undefined, fixture.job.id);
-  let host;
+  let host, resumeTriggers;
   await stage("bootstrap");
   await applyWithInstalledController({
     run, slots, from: baseline, release: target,
@@ -396,8 +504,9 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
       host = await capturePredecessorHost({ root, run, baselineSource: baselineRoot });
       await stage("controller-apply");
       await evidence(target, "ready", slot, { notify: true, restoredUnits: true });
+      if (idleBackup) resumeTriggers = await idleDatabase(run);
     },
-  });
+  }).finally(() => resumeTriggers?.());
   await stage("runtime-rebuild");
   await completeDeferredRuntimeRebuild();
   await stage("candidate-smoke");
@@ -406,6 +515,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   assert.equal(await readFile(sentinel, "utf8"), data);
   run("/usr/bin/env", standaloneSmokeArgs);
   await evidence(target, "applied", slot, { data: true, render: true });
+  if (idleBackup) await verifyIdleBackup(run);
   await stage("recovery-point");
   const store = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
   const { recovered, retained } = await verifyUpdateRecoveryPoint({

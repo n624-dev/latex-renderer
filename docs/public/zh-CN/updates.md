@@ -4,7 +4,7 @@ category: 自托管
 title: 更新服务器或回滚到上一版本
 description: 应用正式版本、验证更新，并在失败时选择恢复或回滚步骤。
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. 从签名 APT 仓库安装 [`n624-latex`](/zh-CN/docs/client/#debian-ubuntu-の-apt-パッケージ)。仅安装软件包不会更改服务器。 [准备服务器](/zh-CN/docs/self-hosting/#準備するもの)
 2. 运行 `sudo /usr/bin/n624-latex server update-preflight`，成功后运行 `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`。`VERSION` 为已发布的目标版本。
 3. Updater 激活后，将应用更新到同一 [`VERSION`](#正式版を適用する)。重新启用自动应用前保持**仅检查并通知**。
+
+如果单独安装的 Node.js 可执行文件和整个 Corepack 软件包与指定的官方归档文件内容一致，预检时会自动注册这两个工具。如果使用其他受支持的版本，或服务器无法联网，请[手动注册已验证的工具](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools)，然后重新运行预检。如果预检时无法复用所需版本的 GitHub CLI，服务器还需要访问 GitHub Releases 才能下载该版本。
 
 ## 更早的版本
 
@@ -64,6 +66,12 @@ since: "v1.3.6"
 
 ## 回滚到上一版本 {#前の版へ戻す}
 
-此版本不支持单独回滚应用。请使用更新前已验证的恢复点还原数据库和全部存储内容，并恢复与之匹配的应用版本。 [恢复数据](/zh-CN/docs/backups/#データを復旧する場合)
+此版本不支持单独回滚应用。请使用更新前已验证的恢复点还原数据库和全部存储内容，并恢复恢复点清单中记录的、已通过来源验证的发行版。 [恢复数据](/zh-CN/docs/backups/#データを復旧する場合)
+
+`schema_migrations.version` 的最大值必须与该版本 `deploy/migrations` 中最后一个文件的编号一致（v1.7.8 → 49、v1.7.3–v1.7.7 → 48、v1.7.2 → 32）。
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** 这些版本支持已签名的 TeX 安全公告。如有为 v1.7.2 设置的 Runtime 覆盖配置，请将其移除。如果保护已暂停，Image Manager 会在重新检查后解除暂停。在公告目录发布之前，暂停可能会持续。这种情况下，目录发布后或更新到 v1.8 及更高版本后即会解除。
+
+仅在恢复到 **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** 时，才需要通过覆盖配置保留 Runtime，并将 `--record-recovery-pause` 的输出保存到恢复日志中。
 
 参见[旧版迁移与特殊恢复](/zh-CN/docs/reference/#旧版からの移行と特殊復旧)和[更新程序实现规范及保留策略](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)。

@@ -4,7 +4,7 @@ category: Eigen server
 title: LaTeX Renderer op een eigen server beheren
 description: Kies een ondersteunde configuratie, bereid de host voor en installeer de dienst met updates en back-ups.
 navOrder: 63
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.2.0"
 ---
 
@@ -41,7 +41,7 @@ APT ondersteunt nieuwe installaties op één host met `systemd`, onder Debian 12
 
 ## De server voorbereiden {#準備するもの}
 
-Installeer beheerprogramma’s uit vertrouwde pakketten in mappen waarin alleen root kan schrijven. Registreer vooraf [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) als je ze apart hebt geïnstalleerd. Verifieer de registratie vóór de voorafgaande controle met het hulpmiddel uit het ondertekende pakket. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+Installeer beheerprogramma’s uit vertrouwde pakketten in mappen waarin alleen root kan schrijven. Registreer [Node.js 24/26 en Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) vóór de eerste configuratie als je ze apart hebt geïnstalleerd. Volg bij een upgrade de [instructies voor de voorafgaande controle](/nl/docs/updates/#update-preflight).
 
 Houd 4 GiB vrij voor de Updater. Upload je back-ups, laat `BACKUP_UPLOAD_EXECUTABLE` dan verwijzen naar een vertrouwd programma buiten `/usr/local/bin`.
 
@@ -190,7 +190,7 @@ Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpak
 >
 > ### v1.7.8 downloaden en verifiëren {#v1-6-9をダウンロードして検証}
 >
-> Stem `asset=` af op `version=`. Gebruik na 1.7.8 `latex-renderer-server-$version-managed.tar.gz` en tot en met 1.7.8 `latex-renderer-server-$version.tar.gz`.
+> Stem `asset=` af op `version=`. Gebruik vanaf v1.8 `latex-renderer-server-$version-managed.tar.gz`. Laat bij eerdere versies `-managed` weg.
 >
 > Zorg voor `curl`, `jq`, `tar`, `sha256sum` en een GitHub CLI met ondersteuning voor `gh attestation verify`. Node.js en Corepack installeer je later bij de hostvoorbereiding.
 >

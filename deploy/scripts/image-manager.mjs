@@ -2653,7 +2653,10 @@ function recordSecurityDecision(value, decision = decideReplacement(recordedBase
   const status = failure ?? (unresolved.length ? "base-unidentified" : affected.length ? "affected" :
     !identified ? "base-unidentified" :
     current?.securityUpdate && hasTrustedRuntimeBuildProof(current, recordedBase(current))
-      ? "security-update-applied" : "no-applicable-advisory");
+      ? "security-update-applied" :
+    // Earlier releases can also display this status after a downgrade.
+    !value.securityCatalog && value.advisoryPublicationAbsentAt !== undefined ? "awaiting-trusted-evidence" :
+    "no-applicable-advisory");
   value.securityCheck = {
     status, checkedAt: new Date().toISOString(), baseDigest: current?.baseDigest ?? null,
     runtimeImageId: current?.runtimeImageId, identity: securityIdentity(current),
@@ -2993,6 +2996,8 @@ async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
     await refreshAdvisoryCheckpoint();
     const source = await prepareReplacementSource(op);
     const decision = decideReplacement(source, null, replacementCheckpoint());
+    // Source preparation can return without recording a check.
+    if (!source || !state.securityCatalog) recordSecurityDecision(state, decision);
     const { affected, unresolved, identified } = decision.warnings.source;
     await auditAffectedRuntime(op);
     await appendLog(op, `Security automatic update: ${state.securityCheck?.status ?? "base-unidentified"}.\n`);
@@ -3046,6 +3051,8 @@ async function resumeSecurityAfterDowngrade(op) {
   try {
     await refreshSecurityUpdate(op, { applyFixes: state.desired.securityAutoUpdateEnabled === true });
   } finally {
+    // A failed check is also a completed attempt. Leave retries to the normal
+    // refresh schedule instead of the recovery monitor.
     const { status, checkedAt } = state.securityCheck;
     const next = {
       ...state,

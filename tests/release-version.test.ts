@@ -268,7 +268,7 @@ describe("application release versions", () => {
     },
   );
 
-  it("promotes the Stable pins in all 18 guides and rejects functional drift", () => {
+  it("promotes Stable pins, preserves archive guidance in all 18 guides and rejects functional drift", () => {
     const verifier = fileURLToPath(
       new URL(
         "../deploy/scripts/verify-release-candidate-promotion.mjs",
@@ -312,10 +312,18 @@ describe("application release versions", () => {
           const file = join(root, path);
           const guide = readFileSync(file, "utf8");
           expect(guide).toContain(previous);
-          writeFileSync(file, guide
+          const promoted = guide
             .replaceAll(serverArchive(previous), serverArchive(stable))
             .replaceAll(serverArchive(previous).replace(previous, "$version"), serverArchive(stable).replace(stable, "$version"))
-            .replaceAll(previous, stable));
+            .replaceAll(previous, stable);
+          if (guides.includes(path)) {
+            const guidance = guide.split("\n").find((line) => line.includes("`asset=`"));
+            expect(guidance, path).toMatch(/v1\.8.*`latex-renderer-server-\$version-managed\.tar\.gz`.*`-managed`/);
+            expect(promoted.split("\n"), path).toContain(guidance);
+            expect(promoted).toContain(`version=${stable}`);
+            expect(promoted).toContain(`asset="${serverArchive(stable).replace(stable, "$version")}"`);
+          }
+          writeFileSync(file, promoted);
         }
         if (functionalDrift)
           writeFileSync(

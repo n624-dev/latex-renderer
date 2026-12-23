@@ -4,7 +4,7 @@ category: Kendi sunucunuzda barındırma
 title: Sunucuyu güncelleme veya önceki sürüme dönme
 description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumunda uygun kurtarma yolunu seçin.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. İmzalı APT deposundan [`n624-latex`](/tr/docs/client/#debian-ubuntu-の-apt-パッケージ) paketini kurun. Yalnızca paketi kurmak sunucuda değişiklik yapmaz. [Sunucuyu hazırlama](/tr/docs/self-hosting/#準備するもの)
 2. Önce `sudo /usr/bin/n624-latex server update-preflight`, ardından `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` komutunu çalıştırın. `VERSION` yerine yayımlanmış hedef sürümü yazın.
 3. Updater etkinleşince uygulamaya da aynı [`VERSION`](#正式版を適用する) sürümünü uygulayın. Otomatik uygulamayı yeniden açana kadar **Yalnızca denetle ve bildir** seçili kalır.
+
+Node.js çalıştırılabilir dosyası ve Corepack paketinin tamamı belirtilen resmî arşivlerle eşleşirse ön kontrol sırasında ayrı kurulan bu araçlar otomatik olarak kaydedilir. Desteklenen başka sürümleri kullanıyorsanız veya sunucu çevrimdışıysa [doğrulanmış araçları elle kaydedin](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ve ön kontrolü yeniden çalıştırın. Ön kontrol, GitHub CLI’nin gerekli sürümünü yeniden kullanamıyorsa sunucunun bu sürümü indirmek için GitHub Releases’a erişebilmesi gerekir.
 
 ## Önceki sürümler
 
@@ -64,6 +66,12 @@ Güncelleme ilkesinde denetleyip bildirme (varsayılan) veya doğrulamadan sonra
 
 ## Önceki sürüme dönme {#前の版へ戻す}
 
-Bu sürümde yalnızca uygulamayı geri alamazsınız. Güncelleme öncesinde doğrulanan kurtarma noktasından veritabanını ve depolama alanının tamamını ilgili uygulama sürümüyle birlikte geri yükleyin. [Verileri geri yükleme](/tr/docs/backups/#データを復旧する場合)
+Bu sürümde yalnızca uygulamayı geri alamazsınız. Güncelleme öncesinde doğrulanan kurtarma noktasından veritabanını ve depolama alanının tamamını kurtarma noktasının manifestinde belirtilen, kaynağı doğrulanmış sürümle birlikte geri yükleyin. [Verileri geri yükleme](/tr/docs/backups/#データを復旧する場合)
+
+En yüksek `schema_migrations.version` değeri, o sürümün `deploy/migrations` dizinindeki son dosyanın numarasıyla eşleşmelidir (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Bu sürümler imzalı TeX güvenlik duyurularını destekler. Varsa v1.7.2 için kalan Runtime geçersiz kılma ayarlarını kaldırın. Koruma duraklatılmışsa Image Manager yeniden denetimden sonra duraklatmayı kaldırır. Duyuru kataloğu yayımlanana kadar duraklatma sürebilir. Bu durumda yayımdan sonra veya v1.8 ya da sonrasına güncellediğinizde sona erer.
+
+Yalnızca **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** sürümüne dönerken geçersiz kılma ayarlarıyla Runtime’ı koruyun ve `--record-recovery-pause` çıktısını kurtarma günlüğüne kaydedin.
 
 [Eski sürümlerden geçiş ve kurtarma](/tr/docs/reference/#旧版からの移行と特殊復旧) ile [güncelleyici belirtimi ve saklama ilkesine](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md) bakın.

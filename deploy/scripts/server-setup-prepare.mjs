@@ -61,6 +61,7 @@ export const INITIAL_APPLICATION_UNITS = Object.freeze([
   "latex-renderer-image-operation-watchdog.timer",
   "latex-renderer-image-refresh.service",
   "latex-renderer-image-refresh.timer",
+  "latex-renderer-sqlite-wal-reader.service",
   "latex-renderer-backup.service",
   "latex-renderer-backup-control.socket",
   "latex-renderer-backup-control@.service",

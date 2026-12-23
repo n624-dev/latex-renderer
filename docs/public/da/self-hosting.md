@@ -4,7 +4,7 @@ category: Egen server
 title: Drift af LaTeX Renderer på din egen server
 description: Vælg en understøttet konfiguration, klargør værten, og installér tjenesten med opdateringer og sikkerhedskopiering.
 navOrder: 63
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.2.0"
 ---
 
@@ -41,7 +41,7 @@ APT understøtter nyinstallation på én vært med `systemd`, som kører Debian 
 
 ## Klargør serveren {#準備するもの}
 
-Installer administrationsværktøjer fra pålidelige pakker i mapper, hvor kun root kan skrive. Registrer [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) på forhånd, hvis de er installeret separat. Kontrollér registreringen før forhåndskontrollen med værktøjet fra den signerede pakke. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+Installer administrationsværktøjer fra pålidelige pakker i mapper, hvor kun root kan skrive. Registrer [Node.js 24/26 og Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) før opsætningen, hvis du har installeret dem separat. Følg [vejledningen til forhåndskontrollen](/da/docs/updates/#update-preflight) ved opgradering.
 
 Sørg for 4 GiB ledig plads til Updater. Hvis du uploader sikkerhedskopier, skal `BACKUP_UPLOAD_EXECUTABLE` pege på et pålideligt program uden for `/usr/local/bin`.
 
@@ -190,7 +190,7 @@ Med APT og `sudo /usr/bin/n624-latex server setup` udfører eller beskriver guid
 >
 > ### Hent og verificer v1.7.8 {#v1-6-9をダウンロードして検証}
 >
-> Tilpas `asset=` til `version=`. Brug `latex-renderer-server-$version-managed.tar.gz` efter 1.7.8 og `latex-renderer-server-$version.tar.gz` til og med 1.7.8.
+> Tilpas `asset=` til `version=`. Fra og med v1.8 skal du bruge `latex-renderer-server-$version-managed.tar.gz`. Udelad `-managed` i tidligere versioner.
 >
 > Klargør `curl`, `jq`, `tar`, `sha256sum` og et GitHub CLI med understøttelse af `gh attestation verify`. Node.js og Corepack installeres senere under klargøring af værten.
 >

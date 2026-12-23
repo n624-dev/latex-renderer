@@ -4,7 +4,7 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.2.0"
 ---
 
@@ -41,7 +41,7 @@ APT tukee uutta asennusta yhteen `systemd`-palvelimeen, jossa on Debian 12 tai 1
 
 ## Palvelimen valmistelu {#準備するもの}
 
-Asenna ylläpitotyökalut luotettavista paketeista hakemistoihin, joihin vain root voi kirjoittaa. Rekisteröi erikseen asennetut [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) etukäteen. Tarkista rekisteröinti ennen ennakkotarkistusta allekirjoitetun paketin työkalulla. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+Asenna ylläpitotyökalut luotettavista paketeista hakemistoihin, joihin vain root voi kirjoittaa. Rekisteröi erikseen asennetut [Node.js 24/26 ja Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ennen käyttöönottoa. Noudata päivityksen yhteydessä [ennakkotarkistuksen ohjeita](/fi/docs/updates/#update-preflight).
 
 Varaa Updaterille 4 GiB vapaata tilaa. Jos lähetät varmuuskopioita, määritä muuttujan `BACKUP_UPLOAD_EXECUTABLE` arvoksi luotettavan ohjelman polku hakemiston `/usr/local/bin` ulkopuolella.
 
@@ -190,7 +190,7 @@ Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjatt
 >
 > ### Version v1.7.8 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
 >
-> Muuta `asset=` vastaamaan arvoa `version=`. Käytä version 1.7.8 jälkeen tiedostoa `latex-renderer-server-$version-managed.tar.gz` ja versioon 1.7.8 asti tiedostoa `latex-renderer-server-$version.tar.gz`.
+> Muuta `asset=` vastaamaan arvoa `version=`. Käytä versiosta v1.8 alkaen tiedostoa `latex-renderer-server-$version-managed.tar.gz`. Jätä aiemmissa versioissa `-managed` pois.
 >
 > Tarvitset työkalut `curl`, `jq`, `tar` ja `sha256sum` sekä GitHub CLI:n, joka tukee komentoa `gh attestation verify`. Node.js ja Corepack asennetaan myöhemmin isäntäkoneen valmistelussa.
 >

@@ -141,7 +141,8 @@ describe("deployment prerequisite failure boundary", () => {
     expect(deployment).not.toContain("--record-recovery-pause");
     expect(deployment).toContain('--prepare-deployment "$environment_file"\n');
     const runbook = readFileSync("docs/update-recovery.md", "utf8");
-    expect(runbook).toMatch(/verified pre-upgrade SQLite database and complete\s+storage/);
+    expect(runbook).toMatch(/Restore the database, complete storage and attested release from the manifest\s+as one coordinated operation/);
+    expect(runbook).toContain("| v1.7.2 | 32 |");
     expect(runbook).toContain("--record-recovery-pause /etc/latex-renderer/renderer.env");
   });
 

@@ -4,7 +4,7 @@ category: CLI
 title: Konvertera dokument och hämta resultat med CLI
 description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhandsvisningar.
 navOrder: 30
-updated: "2026-11-22"
+updated: "2026-12-23"
 since: "v1.0.0"
 ---
 
@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Rensning av mål, uteslutning och dubbla uppladdningar
 >
-> - **Rensning av tidigare utdata.** Vid återanvändning av ett mål tas endast de PDF-filer, förhandsvisningar och SVG-filer bort som fanns i den tidigare `job.json` men saknas i det nya resultatet. Användarens övriga filer behålls.
+> - **Rensning av tidigare utdata.** När du hämtar resultatet för samma jobb igen behålls lokala filer som servern inte längre listar. Om lagringstiden för alla resultat av ett lyckat jobb har gått ut avslutas kommandot med kod `1` utan att filerna ändras. För ett annat jobb tas bara genererade filer som anges i föregående `job.json` och saknas i det nya resultatet bort.
 > - **Kontroll av målet.** Sökvägar med symboliska länkar avvisas. På POSIX-system kontrolleras även ägare och skrivbehörighet för gruppen och andra. Windows hoppar över kontrollen av POSIX-lägesbitar.
 > - **Uteslut utdatamappen.** Om `--output` pekar på en undermapp till projektet utesluts exakt den mappen från nästa ZIP. Mappar med liknande namn tas med. Projektroten får inte användas som mål.
 > - **Dubbla uppladdningar.** Finns redan ett giltigt ZIP-arkiv med samma ägare och samma SHA-256 returnerar servern `uploadRequired: false` och hoppar över överföringen. Endast ägaren kan använda underlagets ID i senare jobb.

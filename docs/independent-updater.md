@@ -523,13 +523,18 @@ in `/usr/local/libexec` before installing the service definitions. The APT copy
 stays under `/usr/lib/n624-latex` until explicit setup or update preflight. Published
 Updater versions through v1.7.4 still require the shell installer in the release.
 
+### Register independent tools
+
 Ordinary launches select the active runtime. Boot recovery and its children
 use the confirmed runtime. On hosts with independently installed Node.js
 and Corepack, **verified registration is a host requirement for setup,
 boot recovery, deployment and Updater startup**. Earlier installations
 may have working local commands without this record. Complete registration
-before enabling guarded units or rebooting. Missing or mismatched records
-stop the operation.
+before enabling guarded units or rebooting. Update preflight can create a
+missing registration before it changes the update policy or stops services.
+It downloads the official archives pinned in the signed package's
+`/usr/lib/n624-latex/server/node-runtime.json` and compares the executable
+and every Corepack file. It leaves existing registrations and tools in place.
 
 For a first manual installation with the guarded `install-host.sh`, keep the
 verified server archive beside its extracted directory as in the
@@ -561,11 +566,94 @@ the installer. The installer never replaces an existing registration.
    SHA-256 digests from the verified payloads and compare the installed
    files with them. Hashing an unknown local installation cannot establish
    provenance.
-4. Atomically rename a root-owned, mode 0644 file in the sealed
-   `/usr/local/libexec` directory to `latex-renderer-runtime.json`.
-   Run `sudo /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py corepack-check`
-   and check the reported version. Repeat verification and registration
-   when changing either package.
+4. Publish the verified record atomically as a root-owned, mode 0644 file
+   at `/usr/local/libexec/latex-renderer-runtime.json`. Check the reported
+   Corepack version with the signed package's guard as shown below.
+   Repeat verification and registration when changing either package.
+
+For manual registration, choose the procedure below that matches your source.
+Both require the updated signed APT package and installed Node.js and Corepack
+tools. If a registration already exists, check it against the verified
+packages and resolve any discrepancy before continuing.
+
+#### Manual registration from official upstream archives
+
+This block performs steps 3 and 4 only for the official upstream archives.
+Put the official Linux Node.js archive
+for this CPU in `/root/node.tar.xz` and the npm Corepack archive in
+`/root/corepack.tgz`. You can transfer both from another machine.
+For the pinned versions, run the block as is. For other versions, uncomment
+the two assignments and fill in both versions without `v`, the Node.js
+archive's SHA-256 from the verified release checksums and the Corepack
+archive's base64 SHA-512 from the trusted npm integrity value without
+`sha512-`. Use independent checksums even when working offline.
+
+```sh
+sudo /usr/bin/python3 -I -B -S - <<'PY'
+import os, runpy, shutil, tempfile
+server = "/usr/lib/n624-latex/server"
+guard = runpy.run_path(server + "/deploy/scripts/privileged-runtime.py")
+policy = guard["runtime_policy"](server + "/node-runtime.json")
+arch = {"x86_64": "amd64", "aarch64": "arm64"}[os.uname().machine]
+# policy.update(version="NODE_VERSION", sha256={arch: "NODE_SHA256"})
+# policy["corepack"] = {"version": "COREPACK_VERSION", "sha512": "COREPACK_SHA512"}
+with tempfile.TemporaryDirectory(dir="/root") as stage:
+    for name in ("node.tar.xz", "corepack.tgz"):
+        shutil.copyfile("/root/" + name, stage + "/" + name)
+    verified = guard["verified_runtime"](stage, policy, download=False)
+    guard["register_runtime"]("/usr/local/libexec/latex-renderer-runtime.json", *verified)
+PY
+```
+
+#### Manual registration from authenticated distribution packages
+
+Extract the authenticated packages for the installed versions and CPU into
+a fresh root-only directory, for example with `sudo dpkg-deb -x PACKAGE.deb
+/root/payload` for each verified Debian package. Locate the regular Node.js
+executable and the self-contained Corepack directory containing `package.json`
+in the extracted payload. If the distribution splits out dependencies or
+uses links inside that tree, use a complete, link-free package instead.
+
+In the following block, adjust the two payload paths, replace both package
+IDs with the authenticated package names, revisions and architectures, and
+set the exact upstream versions without `v` or distribution suffixes. The
+guard hashes the extracted files, compares them with the installed tools
+from step 2 and publishes the record only if they match.
+
+```sh
+sudo /usr/bin/python3 -I -B -S - <<'PY'
+import runpy
+guard = runpy.run_path("/usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py")
+node = "/root/payload/usr/bin/node"
+root = "/root/payload/usr/lib/node_modules/corepack"
+node_id, node_version = "NODE_PACKAGE_ID", "NODE_VERSION"
+corepack_id, corepack_version = "COREPACK_PACKAGE_ID", "COREPACK_VERSION"
+with guard["open_sealed"](node, executable=True) as (_, fd):
+    digest = guard["sha256"](fd)
+package = guard["select_corepack"](root, corepack_version)
+files = {path.removeprefix(root + "/"): value for path, value in package.tree.digests.items()}
+guard["register_runtime"]("/usr/local/libexec/latex-renderer-runtime.json",
+    package.entry.removeprefix(root + "/"), {
+        "node": {"source": node_id, "version": node_version, "sha256": digest},
+        "corepack": {"source": corepack_id, "version": corepack_version, "files": files},
+    })
+PY
+```
+
+#### Check either registration
+
+After the registration command succeeds, check the reported Corepack version.
+
+```sh
+sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check
+```
+
+Once the version matches, continue with the command for your host.
+
+- **Fresh setup** — Run `sudo /usr/bin/n624-latex server setup --plan` and
+  follow the [setup guide](public/en/self-hosting.md).
+- **Upgrade from v1.7.4–v1.7.8** — Check the [preflight connectivity requirements](#installed-v174-update-preflight)
+  and run `sudo /usr/bin/n624-latex server update-preflight`.
 
 The guard checks the Node alias and digest, then runs `--version` on the
 verified descriptor. Its result must match the exact registered version.
@@ -696,8 +784,23 @@ activation before starting preflight.
 Install the matching `n624-latex` package from the signed APT repository.
 Allow maintenance time for the Update Manager, Image Manager and dependent
 services. Finish any setup, authentication, application recovery or independent
-Updater activation first. Check the Node.js and Corepack registration below
-for independently installed tools. If you use a backup upload hook, set
+Updater activation first. For independently installed tools, see
+[automatic and manual registration](#register-independent-tools).
+
+Automatic registration needs HTTPS access to Node.js and the npm registry.
+Even with registered or managed tools, preflight needs HTTPS access to
+GitHub Releases if it cannot reuse the pinned GitHub CLI. Before working
+offline, install the matching Linux `gh` binary as a regular file at
+`/usr/local/bin/gh` owned by `root:root` with mode 0755. Compare its SHA-256
+with the `verifier` entry for `uname -m` in the signed package's
+`/usr/lib/n624-latex/server/deploy/scripts/preflight.json`. It must report
+the pinned version and support `gh attestation verify --help`.
+Preflight checks or stages the verifier before changing policy or stopping
+services. A failed download leaves a new attempt's services untouched.
+On a paused host, repair the tools or restore connectivity and retry the
+same command to finish restoring services.
+
+If you use a backup upload hook, set
 `BACKUP_UPLOAD_EXECUTABLE` in `/etc/latex-renderer/backup.env` to a trusted
 executable outside `/usr/local/bin`. The backup unit's private tool directory
 hides other programs at that path. Check that the backup account can run
@@ -710,6 +813,13 @@ Preflight accepts a finished failure before deployment, including this
 missing asset, even if the error is still displayed. Complete the check
 before Updater activation. For an interrupted deployment or a request for
 operator review, follow [update recovery](update-recovery.md) first.
+
+If Apply stopped because the backup failed, correct the backup error and
+run a successful update check in Admin Web. Preflight accepts a failed
+`latex-renderer-backup.service` once the process has exited and no job is
+queued, including a failure recorded by an earlier Updater. It restores the
+backup timer without rerunning the backup. The next
+Apply requires a successful backup before deployment.
 
 Run
 
@@ -1137,7 +1247,10 @@ exact Node 24 runtime. The disposable host starts on Node 24. The E2E migrates
 the controller first, then switches the disposable host to Node 26, restarts
 the services and repeats the candidate health and render smoke. The switch runs
 after all historical rollback and recovery checks. This compatibility phase
-does not downgrade the release runtime policy.
+does not downgrade the release runtime policy. The two installed-transition
+cells starting from v1.7.8 switch to the pinned Node.js binary and an
+unregistered npm-style Corepack installation before preflight. Both check
+that preflight publishes the registration before the first reboot.
 
 ### Initial database permissions
 

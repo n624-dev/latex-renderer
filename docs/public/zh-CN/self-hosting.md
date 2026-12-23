@@ -4,7 +4,7 @@ category: 自托管
 title: 在自己的服务器上运行
 description: 了解支持的部署架构，准备服务器，并完成初始设置、更新和备份。
 navOrder: 63
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.2.0"
 ---
 
@@ -41,7 +41,7 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 
 ## 准备服务器 {#準備するもの}
 
-请使用可信软件包将管理工具安装到仅 root 可写的目录。如果单独安装了 [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572)，请先完成注册。 预检前，请使用签名软件包中的工具验证注册信息。 `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+请使用可信软件包将管理工具安装到仅 root 可写的目录。如果单独安装了 [Node.js 24/26 和 Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools)，请在初始配置前完成注册。升级时请按[预检说明](/zh-CN/docs/updates/#update-preflight)操作。
 
 为 Updater 预留 4 GiB 可用空间。如需上传备份，请将 `BACKUP_UPLOAD_EXECUTABLE` 设为 `/usr/local/bin` 以外的可信程序的路径。
 
@@ -190,7 +190,7 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 >
 > ### 下载并验证 v1.7.8 {#v1-6-9をダウンロードして検証}
 >
-> 请根据 `version=` 调整 `asset=`。 1.7.8 之后的版本使用 `latex-renderer-server-$version-managed.tar.gz`，1.7.8 及更早版本使用 `latex-renderer-server-$version.tar.gz`。
+> 请根据 `version=` 调整 `asset=`。 v1.8 及更高版本使用 `latex-renderer-server-$version-managed.tar.gz`，更早的版本请去掉文件名中的 `-managed`。
 >
 > 准备 `curl`、`jq`、`tar`、`sha256sum` 及支持 `gh attestation verify` 的 GitHub CLI。服务器所用的 Node.js 和 Corepack 将在下文准备主机时安装。
 >

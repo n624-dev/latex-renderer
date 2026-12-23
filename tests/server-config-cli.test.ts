@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertSetupApproval,
   parseServerConfigArgs,
+  publishedInitialResult,
+  runPublishedInitial,
   runServerConfigCommand,
   setupApprovalId,
 } from "../deploy/scripts/server-config-cli.mjs";
@@ -975,6 +977,40 @@ describe("non-interactive approval and secret channels", () => {
       expect(context.finish).toHaveBeenCalledWith(state.release);
     },
   );
+
+  it("returns the failure class of a first apply through its own process", async () => {
+    const binding = { envelope: { baseSha256: "a" }, pendingId: null };
+    const request = {
+      candidate: {}, credentials: {}, machineId: "m", reviewed: { binding }, resumed: true,
+    };
+    const attempt = async (error: Error, pending = false) => {
+      const result = await runPublishedInitial(
+        { machineIdentity: () => "m", finish: vi.fn() },
+        {
+          applySetupOperation: () => Promise.reject(error),
+          setupOperationStatus: () => ({ installation: pending }),
+        },
+        "release",
+        request,
+      );
+      expect(JSON.stringify(result)).not.toContain(error.message);
+      try {
+        publishedInitialResult(JSON.parse(JSON.stringify(result)) as Record<string, unknown>);
+      } catch (failure) {
+        return failure;
+      }
+      return undefined;
+    };
+    expect(await attempt(new Error("health"), true)).toMatchObject({ setupCode: "RECOVERY_REQUIRED" });
+    expect(await attempt(new Error("health"))).toMatchObject({
+      setupCode: "OPERATION_FAILED", message: "The first configuration could not be applied",
+    });
+    expect(await attempt(Object.assign(new Error("busy"), { code: "MUTATION_LOCK_BUSY" })))
+      .toMatchObject({ setupCode: "MUTATION_LOCK_BUSY" });
+    expect(await attempt(Object.assign(new Error("changed"), { setupCode: "STALE_APPROVAL", publicMessage: "Again" })))
+      .toMatchObject({ setupCode: "STALE_APPROVAL", publicMessage: "Again" });
+    expect(publishedInitialResult({ status: "applied" })).toEqual({ status: "applied" });
+  });
 
   it("rejects a staged initial approval if preparation changes the reviewed file snapshot", async () => {
     const state = {

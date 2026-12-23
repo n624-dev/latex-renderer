@@ -61,6 +61,13 @@ quota = pf.PREFIX + "output-quota.socket"
 
 
 class Probe(pf.Preflight):
+    def check_runtime(self):
+        # This guest simulates publication without a Node.js installation.
+        pass
+
+    def stage_verifier(self, stack):
+        pass
+
     def selection(self):
         return {"current": "test"}
 

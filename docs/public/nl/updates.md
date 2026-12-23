@@ -4,7 +4,7 @@ category: Eigen server
 title: De server bijwerken of een vorige versie terugzetten
 description: Installeer een stabiele versie, controleer het resultaat en kies een herstelprocedure als het misgaat.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. Installeer [`n624-latex`](/nl/docs/client/#debian-ubuntu-の-apt-パッケージ) uit de ondertekende APT-repository. Alleen het pakket installeren verandert niets aan de server. [De server voorbereiden](/nl/docs/self-hosting/#準備するもの)
 2. Voer eerst `sudo /usr/bin/n624-latex server update-preflight` uit en daarna `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Vervang `VERSION` door de gewenste gepubliceerde versie.
 3. Pas zodra de Updater actief is dezelfde [`VERSION`](#正式版を適用する) toe op de toepassing. **Alleen controleren en melden** blijft geselecteerd totdat je automatisch toepassen weer inschakelt.
+
+De voorafgaande controle registreert apart geïnstalleerde hulpmiddelen automatisch als het uitvoerbare bestand van Node.js en het volledige Corepack-pakket overeenkomen met de opgegeven officiële archieven. Gebruik je andere ondersteunde versies of is de server offline? [Registreer de geverifieerde hulpmiddelen dan handmatig](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) en voer de controle opnieuw uit. Als de voorafgaande controle de vereiste versie van GitHub CLI niet kan hergebruiken, heeft de server toegang tot GitHub Releases nodig om die versie te downloaden.
 
 ## Oudere versies
 
@@ -64,6 +66,12 @@ In het updatebeleid kun je kiezen tussen controleren en melden (standaard) of au
 
 ## De vorige versie terugzetten {#前の版へ戻す}
 
-Bij deze release kun je de toepassing niet afzonderlijk terugzetten. Herstel de database en alle opslag vanuit het geverifieerde herstelpunt van vóór de update, samen met de bijbehorende toepassingsversie. [gegevensherstel](/nl/docs/backups/#データを復旧する場合)
+Bij deze release kun je de toepassing niet afzonderlijk terugzetten. Herstel de database en alle opslag vanuit het geverifieerde herstelpunt van vóór de update, samen met de in het manifest van het herstelpunt vermelde release waarvan de herkomst is geverifieerd. [gegevensherstel](/nl/docs/backups/#データを復旧する場合)
+
+De hoogste waarde van `schema_migrations.version` moet gelijk zijn aan het nummer van het laatste bestand in `deploy/migrations` van die release (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Deze versies ondersteunen ondertekende TeX-beveiligingsadviezen. Verwijder eventuele resterende Runtime-overrides voor v1.7.2 en laat Image Manager een eventuele pauze na een nieuwe controle opheffen. De pauze kan voortduren zolang er geen catalogus met beveiligingsadviezen is gepubliceerd. In dat geval eindigt ze na de publicatie of na een update naar v1.8 of nieuwer.
+
+Alleen bij terugkeer naar **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** behoud je de Runtime met overrides en bewaar je de uitvoer van `--record-recovery-pause` in het herstellogboek.
 
 Zie [Migratie en herstel van eerdere versies](/nl/docs/reference/#旧版からの移行と特殊復旧) en de [specificatie en het bewaarbeleid van de updater](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

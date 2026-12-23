@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { hasPendingUpdaterActivation, requireTargetUpdater } from "./updater-status.mjs";
+import { backupReaderArgs } from "./updater-slot-entry.mjs";
 import { prepareHttpActivation } from "./http-services.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 
@@ -35,6 +36,7 @@ import {
 import { createReadStream } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { clearTimeout, setTimeout } from "node:timers";
 import { parseEnv } from "node:util";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import {
@@ -800,11 +802,44 @@ async function prepareDeploymentTrees(rootStage, assembly) {
   return { ...identity, deploymentBuild };
 }
 
+async function restartBackup() {
+  const restart = () => runLogged("/usr/bin/systemctl", ["restart", "latex-renderer-backup.service"]);
+  // Either runtime can be idle. Only the application account creates WAL files.
+  // Keep the mutation lock with the helper and systemctl, and tie the
+  // reader lifetime to stdin.
+  const reader = spawn("/usr/bin/python3", backupReaderArgs, {
+    ...applicationDatabaseIdentity(),
+    env: {},
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  const closed = new Promise((resolve) => reader.once("close", resolve));
+  try {
+    await new Promise((resolve, reject) => {
+      const failed = () => reject(new Error("SQLite backup reader did not become ready"));
+      const timer = setTimeout(failed, 30_000);
+      reader.once("error", reject);
+      reader.once("close", () => {
+        clearTimeout(timer);
+        failed();
+      });
+      reader.stdout.once("data", (chunk) => {
+        clearTimeout(timer);
+        if (chunk.toString() === "1") resolve();
+        else failed();
+      });
+    });
+    await restart();
+  } finally {
+    reader.kill("SIGKILL");
+    await closed;
+  }
+}
+
 async function deployFromAssembly(
   assembly,
   deployment,
   releaseId,
-  { ownsParentMutationLock = true, applicationRollback = false } = {},
+  { ownsParentMutationLock = true, applicationRollback = false, onDeploymentStart } = {},
 ) {
   // Legacy entry points cannot inherit activation sockets or notify-only units.
   // This runs under the same full-data quiescence as the deployment itself.
@@ -834,6 +869,8 @@ async function deployFromAssembly(
   await withInheritedMutationLock(helperMutationLock, () =>
     withHostRecovery(
       () => {
+        // Recovery checks can refuse before any application file changes.
+        onDeploymentStart?.();
         prepareLegacy();
         return runLogged(
           "/bin/sh",
@@ -875,13 +912,18 @@ async function createRootStage(prefix) {
 }
 
 class ApplyPreparationError extends Error {
-  constructor(cause) {
+  constructor(cause, action = "update") {
     super(
-      `Application update preparation failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+      `Application ${action} preparation failed: ${cause instanceof Error ? cause.message : String(cause)}`,
       { cause },
     );
   }
 }
+
+// An interrupted deployment or a failed service restoration needs a review
+// even when this request did not reach its own deployment.
+const preparationFailed = (error, deploymentStarted) =>
+  !deploymentStarted && !String(error).includes("RECOVERY_REVIEW_REQUIRED");
 
 async function prepareApplicationUpdate(request, rootStage) {
   const installed = await installedRelease();
@@ -944,11 +986,15 @@ async function apply(request) {
         },
       );
       await writeOutput(`${JSON.stringify({ ok: true, releaseId })}\n`);
-    } finally {
-      await rm(rootStage, { recursive: true, force: true });
+    } catch (error) {
+      // Report this failure even if the staging tree cannot be removed.
+      await rm(rootStage, { recursive: true, force: true }).catch(() => {});
+      throw error;
     }
+    await rm(rootStage, { recursive: true, force: true });
   } catch (error) {
-    if (!deploymentStarted) throw new ApplyPreparationError(error);
+    if (preparationFailed(error, deploymentStarted))
+      throw new ApplyPreparationError(error);
     throw error;
   }
 }
@@ -1002,7 +1048,6 @@ export async function deploySealedAssembly(
   if (importedLock) helperMutationLock = importedLock;
   try {
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
-    onDeploymentStart?.();
     if (initialInstall) {
       const identity = applicationDatabaseIdentity();
       await prepareInitialDeploymentDatabase(
@@ -1011,13 +1056,13 @@ export async function deploySealedAssembly(
         assembly,
       );
       await initializePublishedHostImagePolicy(identity.gid);
-    } else
-      await runLogged("/usr/bin/systemctl", [
-        "restart",
-        "latex-renderer-backup.service",
-      ]);
+    } else await restartBackup();
+    // The installed backup or the recovery checks can fail before the
+    // application changes. Allow a fresh apply without asking the controller
+    // to roll back the running release.
     await deployFromAssembly(assembly, deployment, releaseId, {
       ownsParentMutationLock: !initialInstall,
+      onDeploymentStart,
     });
     return releaseId;
   } finally {
@@ -1135,7 +1180,7 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
       "latex-renderer-update-manager.service",
     ]);
     managerStopped = true;
-    await runLogged("/usr/bin/systemctl", ["restart", "latex-renderer-backup.service"]);
+    await restartBackup();
     await deployFromAssembly(assembly, deployment, releaseId, {
       ownsParentMutationLock: true,
     });
@@ -1177,6 +1222,19 @@ async function bootstrapPrivilegeSeparatedUpdater(request) {
 }
 
 async function rollback(request) {
+  let deploymentStarted = false;
+  try {
+    await rollbackPublishedRelease(request, () => {
+      deploymentStarted = true;
+    });
+  } catch (error) {
+    if (preparationFailed(error, deploymentStarted))
+      throw new ApplyPreparationError(error, "rollback");
+    throw error;
+  }
+}
+
+async function rollbackPublishedRelease(request, onDeploymentStart) {
   const current = await installedRelease();
   const activeManifest = JSON.parse(
     await readFile(join(current.path, ".latex-renderer-release.json"), "utf8"),
@@ -1219,9 +1277,10 @@ async function rollback(request) {
     await recordTrustedBuild(assembly, proof, { replace: true });
     await sealControlTree(assembly, 0);
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
-    await runLogged("/usr/bin/systemctl", ["restart", "latex-renderer-backup.service"]);
+    await restartBackup();
     await deployFromAssembly(assembly, deployment, releaseId, {
       applicationRollback: true,
+      onDeploymentStart,
     });
     const after = await installedRelease();
     if (after.releaseId !== releaseId)
@@ -1229,9 +1288,11 @@ async function rollback(request) {
     await writeOutput(
       `${JSON.stringify({ ok: true, previousReleaseId: current.releaseId })}\n`,
     );
-  } finally {
-    await rm(rootStage, { recursive: true, force: true });
+  } catch (error) {
+    await rm(rootStage, { recursive: true, force: true }).catch(() => {});
+    throw error;
   }
+  await rm(rootStage, { recursive: true, force: true });
 }
 
 async function scheduleManagerRestart() {
@@ -1278,11 +1339,12 @@ if (
           );
       } catch (error) {
         // The host is unchanged while a locked request is still being
-        // checked. Report a refused apply as a preparation failure, so the
+        // checked. Report a refusal as a preparation failure, so the
         // controller leaves the running release in place.
-        if (request.verb === "apply-locked")
-          throw new ApplyPreparationError(error);
-        throw error;
+        throw new ApplyPreparationError(
+          error,
+          request.verb === "rollback-locked" ? "rollback" : "update",
+        );
       }
     }
     switch (request.verb) {

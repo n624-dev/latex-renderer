@@ -4,7 +4,7 @@ category: CLI
 title: CLI ile belge dönüştürme ve sonuçları indirme
 description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
-updated: "2026-11-22"
+updated: "2026-12-23"
 since: "v1.0.0"
 ---
 
@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Hedef temizliği, dışlanan dosyalar ve yinelenen yüklemeler
 >
-> - **Önceki çıktıları temizleme.** Aynı hedefi yeniden kullanırken yalnızca önceki `job.json` içinde yer alıp yeni sonuçta bulunmayan PDF, önizleme ve SVG dosyaları kaldırılır. İşle ilgisiz kullanıcı dosyaları korunur.
+> - **Önceki çıktıları temizleme.** Aynı işin sonuçlarını yeniden indirdiğinizde sunucunun artık listelemediği dosyalar yerel olarak korunur. Başarılı bir işin tüm sonuçlarının saklama süresi dolmuşsa komut dosyaları değiştirmeden `1` çıkış koduyla sonlanır. Başka bir iş için yalnızca önceki `job.json` dosyasında kayıtlı olup yeni sonuçta bulunmayan üretilmiş dosyalar silinir.
 > - **Hedefi denetleme.** Sembolik bağlantı içeren yollar reddedilir. POSIX sistemlerinde sahiplik ile grup ve diğerlerinin yazma izinleri de denetlenir. Windows POSIX kip bitlerini denetlemez.
 > - **Çıktı dizinini dışlama.** `--output` projenin bir alt klasörünü gösteriyorsa sonraki ZIP’ten yalnızca o klasör çıkarılır. Benzer adlı klasörler içinde kalır. Proje kökü hedef olamaz.
 > - **Yinelenen yüklemeler.** Aynı sahibin aynı SHA-256 değerine sahip geçerli bir ZIP’i sunucuda duruyorsa sunucu `uploadRequired: false` döndürüp aktarımı atlar. Girdi kimliğini sonraki işlerde yalnızca o sahip kullanabilir.

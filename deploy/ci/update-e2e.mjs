@@ -1517,10 +1517,12 @@ async function runUpdate() {
   await slots.nominate(brokenId);
   let failure = null;
   try {
-    run(
-      "/usr/bin/python3",
-      ["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-activate"],
-      { stdio: "pipe" },
+    await retryCiMutation(() =>
+      run(
+        "/usr/bin/python3",
+        ["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-activate"],
+        { stdio: "pipe" },
+      ),
     );
   } catch (error) {
     failure = error;

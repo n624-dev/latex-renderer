@@ -1007,6 +1007,44 @@ async function execute(parsed, context, input, phase) {
   }
 }
 
+async function classifyFailure(error, phase) {
+  if (["EACCES", "EPERM", "ELOOP"].includes(error.code))
+    return "PERMISSION_DENIED";
+  const code =
+    error.setupCode ??
+    (Object.hasOwn(errorClasses, error.code ?? "") ? error.code : undefined);
+  if (code || phase.value !== "apply") return code;
+  try {
+    const status = await phase.api?.setupOperationStatus();
+    if (status?.installation || status?.authentication)
+      return "RECOVERY_REQUIRED";
+  } catch {
+    return "RECOVERY_REQUIRED";
+  }
+}
+
+// The published release applies the first configuration in its own process.
+// Return a failure with its class, so the calling process can report it.
+export async function runPublishedInitial(context, api, release, request) {
+  try {
+    return await applyPreparedInitial(context, api, release, request);
+  } catch (error) {
+    return {
+      failure: {
+        code: (await classifyFailure(error, { value: "apply", api })) ?? "OPERATION_FAILED",
+        publicMessage: error.publicMessage,
+        status: error.status,
+      },
+    };
+  }
+}
+
+export function publishedInitialResult(result) {
+  if (!result.failure) return result;
+  const { code, publicMessage, status } = result.failure;
+  throw Object.assign(new Error("The first configuration could not be applied"), { setupCode: code, publicMessage, status });
+}
+
 export async function runServerConfigCommand(args, context, { input, output }) {
   const phase = { value: "input" };
   try {
@@ -1020,20 +1058,7 @@ export async function runServerConfigCommand(args, context, { input, output }) {
     output({ format: 1, ok: true, ...result });
     return 0;
   } catch (error) {
-    let code =
-      error.setupCode ??
-      (Object.hasOwn(errorClasses, error.code ?? "") ? error.code : undefined);
-    if (["EACCES", "EPERM", "ELOOP"].includes(error.code))
-      code = "PERMISSION_DENIED";
-    if (!code && phase.value === "apply") {
-      try {
-        const status = await phase.api?.setupOperationStatus();
-        if (status?.installation || status?.authentication)
-          code = "RECOVERY_REQUIRED";
-      } catch {
-        code = "RECOVERY_REQUIRED";
-      }
-    }
+    let code = await classifyFailure(error, phase);
     code ??= phase.value === "input" ? "INVALID_INPUT" : "OPERATION_FAILED";
     const [exit, message] = errorClasses[code];
     output({

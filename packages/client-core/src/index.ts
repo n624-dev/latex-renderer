@@ -820,6 +820,24 @@ export async function requestJobAction(
   return { jobId, action, requested: true };
 }
 
+function checkDownloadAvailability(job: JobResponse): void {
+  // A published PDF expires with the Job, even if a later stage failed.
+  // The deadline covers other terminal Jobs and responses without stages.
+  if (
+    (job.status === "succeeded" ||
+      job.stages?.pdf.status === "succeeded" ||
+      (typeof job.retentionExpiresAt === "string" &&
+        Date.parse(job.retentionExpiresAt) <= Date.now())) &&
+    job.artifacts.length === 0 &&
+    job.previews.length === 0
+  )
+    throw new AppError(
+      "ARTIFACTS_EXPIRED",
+      "The Job results have expired.",
+      410,
+    );
+}
+
 export async function downloadJobArtifacts(
   client: ClientTransport,
   jobId: string,
@@ -843,6 +861,7 @@ export async function downloadJobArtifacts(
       : undefined,
   );
   let job = settled.job;
+  checkDownloadAvailability(job);
   const access = artifactTicketAccess(client, settled, options);
   if (options.previewPages !== undefined) {
     if (
@@ -883,6 +902,7 @@ export async function downloadJobArtifacts(
     job = await access.read((value) =>
       abortable(signal, () => client.job(jobId, value, { signal })),
     );
+    checkDownloadAvailability(job);
     for (const page of new Set(options.previewPages))
       if (
         !job.previews.some(
@@ -1314,6 +1334,7 @@ async function downloadArtifacts(
   outputDirectory: string,
   options: ClientCoreOptions,
 ): Promise<ArtifactPaths> {
+  checkDownloadAvailability(job);
   const advertised = [...job.artifacts, ...job.previews];
   if (
     advertised.length > 10_000 ||
@@ -1468,16 +1489,20 @@ async function stageArtifacts(
       );
       if (path !== undefined) svgDiagnostics.push(path);
     }
-  // Commit the new job metadata only once its advertised artifacts have been
-  // downloaded and leftovers from the previous render have been removed.
   const keep = new Set(
     [pdf, errors, log, ...previews, ...svg, ...svgDiagnostics]
       .filter((path): path is string => path !== undefined)
       .map((path) => relative(outputDirectory, path).replaceAll("\\", "/")),
   );
-  await pruneGeneratedArtifacts(outputDirectory, keep);
+  // Track local files separately from the server listing and this download.
+  const retainedPaths = await pruneGeneratedArtifacts(
+    outputDirectory,
+    keep,
+    job.id,
+  );
+  const manifest = retainedPaths.length ? { ...job, retainedPaths } : job;
   const jobPath = join(outputDirectory, "job.json");
-  await atomicWriteFile(jobPath, `${JSON.stringify(job, null, 2)}\n`);
+  await atomicWriteFile(jobPath, `${JSON.stringify(manifest, null, 2)}\n`);
   options.onEvent?.({
     type: "artifact.downloaded",
     name: "job.json",

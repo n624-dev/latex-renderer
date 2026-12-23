@@ -4,7 +4,7 @@ category: Alojamiento propio
 title: Actualizar el servidor o volver a una versión anterior
 description: Aplica una versión estable, comprueba el resultado y elige una vía de recuperación si falla.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. Instala [`n624-latex`](/es/docs/client/#debian-ubuntu-の-apt-パッケージ) desde el repositorio APT firmado. La instalación del paquete por sí sola no modifica el servidor. [Preparar el servidor](/es/docs/self-hosting/#準備するもの)
 2. Ejecuta `sudo /usr/bin/n624-latex server update-preflight` y después `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Sustituye `VERSION` por la versión publicada que quieres instalar.
 3. Cuando se active el Updater, aplica la misma [`VERSION`](#正式版を適用する) a la aplicación. Se mantiene **Solo comprobar y notificar** hasta que vuelvas a activar la aplicación automática.
+
+La comprobación previa registra automáticamente las herramientas instaladas por separado si el ejecutable de Node.js y todo el paquete de Corepack coinciden con los archivos oficiales indicados. Si usas otras versiones compatibles o el servidor no tiene conexión, [registra manualmente las herramientas verificadas](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) y repite la comprobación. Si la comprobación previa no puede reutilizar la versión requerida de GitHub CLI, el servidor necesita acceso a GitHub Releases para descargarla.
 
 ## Versiones anteriores
 
@@ -64,6 +66,12 @@ En la política de actualización puedes escoger entre comprobar y notificar (op
 
 ## Volver a la versión anterior {#前の版へ戻す}
 
-Esta versión no permite revertir solo la aplicación. Restaura la base de datos y todo el almacenamiento desde el punto de recuperación verificado previo a la actualización junto con la versión correspondiente de la aplicación. [restauración de datos](/es/docs/backups/#データを復旧する場合)
+Esta versión no permite revertir solo la aplicación. Restaura la base de datos y todo el almacenamiento desde el punto de recuperación verificado previo a la actualización junto con la versión con certificación de procedencia indicada en el manifiesto del punto de recuperación. [restauración de datos](/es/docs/backups/#データを復旧する場合)
+
+El valor máximo de `schema_migrations.version` debe coincidir con el número del último archivo de `deploy/migrations` de esa versión (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Estas versiones admiten avisos de seguridad firmados de TeX. Elimina las anulaciones del Runtime para v1.7.2 que queden y deja que Image Manager levante cualquier pausa tras volver a comprobar el Runtime. La pausa puede continuar mientras no se haya publicado un catálogo de avisos. En ese caso, termina tras la publicación o al actualizar a v1.8 o posterior.
+
+Solo al volver a **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** debes conservar el Runtime mediante anulaciones de configuración y guardar la salida de `--record-recovery-pause` en el registro de recuperación.
 
 Consulta [Migración y recuperación de versiones anteriores](/es/docs/reference/#旧版からの移行と特殊復旧) y la [especificación y política de conservación del actualizador](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

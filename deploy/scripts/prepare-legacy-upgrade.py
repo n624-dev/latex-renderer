@@ -18,6 +18,7 @@ import socket
 import struct
 import stat
 import subprocess
+import tarfile
 import tempfile
 import time
 
@@ -34,6 +35,7 @@ BACKUP_ENV = Path("/etc/latex-renderer/backup.env")
 SOCKET = "/run/latex-renderer/update-manager.sock"
 USER = "latex-renderer-update"
 RETRY = "Retry sudo /usr/bin/n624-latex server update-preflight."
+GUIDE = "https://latex-render.n624.jp/en/docs/updates/#update-preflight"
 PREFIX = "latex-renderer-"
 MANAGER = PREFIX + "update-manager.service"
 LISTENER = PREFIX + "update-manager.socket"
@@ -56,6 +58,7 @@ WORK = tuple(PREFIX + name + ".service" for name in (
     "image-refresh", "image-operation-watchdog", "engine-idle", "backup", "backup-verify",
     "authentication-recovery-finish", "worker-reconcile",
 ))
+REPEATED = tuple(PREFIX + name + ".service" for name in ("backup", "image-refresh", "update-refresh"))
 DEPENDENTS = tuple(PREFIX + name + ".service" for name in (
     "internal-api", "remote-mcp", "worker", "standalone-gateway", "public-mcp-agent",
 ))
@@ -69,6 +72,10 @@ LIMIT = 1024 * 1024
 
 
 class Busy(Exception):
+    pass
+
+
+class RegistrationError(ValueError):
     pass
 
 
@@ -165,16 +172,51 @@ if op is not None:
         if recover:
             raise
     else:
-        # v1.7.4–v1.7.8 record expectedUpdater before invoking apply or rollback.
         # A release check can clear lastError while retaining this journal.
         if entry['id'] != op or not entry.get('finishedAt') or entry.get('interrupted'):
             sys.exit(75)
         if entry['status'] == 'failed':
             message = entry['error']
+            if not isinstance(message, str) or not message:
+                sys.exit(75)
+            # These requests ended before the application changed. Earlier
+            # controllers saved the target before some of these results, and
+            # some messages point the owner to the recovery guide.
+            unavailable = 'Application-only rollback is unavailable. Use the full recovery procedure.'
+            helper = 'Privileged Update Manager helper exited with code 75: Application '
+            # Releases through 1.8.0-rc.2 reported a failed pre-deployment backup
+            # as a failed deployment. Its stack has no deployFromAssembly call.
+            # They did the same when a check refused to begin the deployment.
+            earlier = (
+                r'Deployment failed(?: and this release declares its migration non-rollback-compatible)?\. ' +
+                re.escape(unavailable) + r' Privileged Update Manager helper exited with code 1: .*\nError: ')
+            backup = re.compile(
+                earlier + r'(?:/usr/bin/)?systemctl exited with code (?:\d+|null)'
+                r'\n +at runLogged \([^\n]+\)(?:\n +at process\.[^\n]+)?'
+                r'\n +at async deploySealedAssembly \([^\n]+\)\n', re.S)
+            check = re.compile(
+                earlier + r'(?:Recovery waits for active backup/cleanup/export to finish|'
+                r'RECOVERY_CAPACITY_BLOCKED: [^\n]+|'
+                r'Application update requires normal maintenance mode [^\n]+)\n +at ', re.S)
+            refused = (
+                entry['type'] in ('apply', 'automatic-apply') and (
+                    message.startswith(helper + 'update preparation failed: ') or
+                    (backup.match(message) and 'deployFromAssembly' not in message) or
+                    (check.match(message) and 'RECOVERY_REVIEW_REQUIRED' not in message))
+            ) or (
+                entry['type'] == 'rollback' and (
+                    message.startswith(helper + 'rollback preparation failed: ') or
+                    message == 'Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable.' or
+                    entry['expectedUpdater'] is None and message in (
+                        'The active release does not declare its schema rollback-compatible. Recover from the '
+                        'verified pre-upgrade database and storage point (docs/update-recovery.md).',
+                        'No previous known-good application release is available. ' + unavailable,
+                        unavailable,
+                    ))
+            )
             if (entry['type'] not in ('apply', 'automatic-apply', 'rollback') or
-                    entry['expectedUpdater'] is not None or not isinstance(message, str) or not message or
-                    error not in (None, message) or
-                    (not recover and
+                    (entry['expectedUpdater'] is not None and not refused) or error not in (None, message) or
+                    (not recover and not refused and
                      re.search('recovery|operator review|unconfirmed|inspect the active release', message, re.I))):
                 sys.exit(75)
             error = None
@@ -221,6 +263,8 @@ def check_response(response, notify):
 
 
 class Preflight:
+    paused_services = False
+
     def __init__(self, runtime):
         self.rt = runtime
         self.package = json.loads(self.read(SOURCE / "preflight.json"))
@@ -402,9 +446,13 @@ class Preflight:
         for block in output.strip().split("\n\n"):
             fields = dict(line.split("=", 1) for line in block.splitlines())
             name = fields["Id"]
+            # A finished backup can retain a failure after a refused update, and a
+            # periodic check after a network error. Their next run starts over.
+            # WORK is drained, and restoration starts only its triggers.
+            idle = (name in REPEATED and fields["LoadState"] == "loaded" and fields.get("MainPID") == "0")
             require(fields["LoadState"] in ("loaded", "not-found") and
                     (fields["ActiveState"] in ("active", "inactive") or
-                     (retry and fields["ActiveState"] == "failed")), f"Check {name} before retrying.")
+                     ((retry or idle) and fields["ActiveState"] == "failed")), f"Check {name} before retrying.")
             edges = sorted({unit for key in ("RequiredBy", "BoundBy", "ConsistsOf", "TriggeredBy")
                             for unit in fields.get(key, "").split()
                             if not any(fnmatch.fnmatchcase(unit, pattern) for pattern in INSTANCES)})
@@ -618,6 +666,43 @@ class Preflight:
         self.idle()
         require(not any(unit["active"] for unit in self.units(self.selected(UNITS)).values()), "Host services are still draining.")
 
+    def reclaim_runtime_stages(self):
+        # Python's tempfile module uses only a-z, 0-9 and _ in generated names.
+        with self.rt.open_sealed(str(APP), stat.S_ISDIR) as (_, fd):
+            for name in os.listdir(fd):
+                if not re.fullmatch(r"\.preflight-runtime-[a-z0-9_]{8}", name):
+                    continue
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if (stat.S_ISDIR(info.st_mode) and info.st_uid == 0
+                        and stat.S_IMODE(info.st_mode) in (0o700, 0o2700)):
+                    shutil.rmtree(name, dir_fd=fd)
+
+    def stage_verifier(self, stack):
+        path = SOURCE / "install-github-cli.py"
+        installer = {"__name__": "installer", "__file__": str(path)}
+        exec(compile(self.read(path), str(path), "exec"), installer)
+        return stack.enter_context(installer["prepare"](self.rt, self.rt.GH))
+
+    def check_runtime(self):
+        if not self.rt.independent_runtime():
+            return
+        record = self.rt.LIBEXEC + "/latex-renderer-runtime.json"
+        expected = "the registered packages"
+        try:
+            if os.path.lexists(record):
+                with self.rt.GenerationPins() as pins:
+                    self.rt.registered_tools(pins, record, self.rt.LOCAL_BIN)
+                return
+            policy = self.rt.runtime_policy(self.rt.SERVER + "/node-runtime.json")
+            expected = f"Node.js {policy['version']} and Corepack {policy['corepack']['version']}"
+            with tempfile.TemporaryDirectory(dir=APP, prefix=".preflight-runtime-") as stage:
+                self.rt.register_runtime(record, *self.rt.verified_runtime(stage, policy))
+        except (OSError, ValueError, tarfile.TarError) as error:
+            raise RegistrationError(
+                f"Could not verify {self.rt.LOCAL_BIN}/node and {self.rt.LOCAL_BIN}/corepack "
+                f"against {expected}. {str(error).rstrip('.')}. See {GUIDE}"
+            ) from None
+
     def host_tools_current(self):
         try:
             with self.rt.GenerationPins() as pins:
@@ -753,7 +838,7 @@ class Preflight:
         self.policy_batch("begin", capture=self.restorable_verifier())
         self.record["verifier"] = "installing"
         self.save()
-        self.run("/usr/bin/python3", "-I", "-B", "-S", str(SOURCE / "install-github-cli.py"), timeout=180)
+        self.install_verifier()
         self.record["verifier"] = "verified"
         tools = self.tools()
         self.record["tools"] = tools
@@ -878,7 +963,17 @@ class Preflight:
     def execute(self):
         with ExitStack() as stack:
             helper = self.admission(stack)
+            self.reclaim_runtime_stages()
             self.check_backup_upload()
+            verifier = stack.enter_context(ExitStack())
+            try:
+                self.check_runtime()
+                self.install_verifier = self.stage_verifier(verifier)
+            except Exception:
+                self.fences = any(SYSTEM.glob("*/90-update-preflight.conf"))
+                self.paused_services = self.fences or (
+                    self.record and self.record["phase"] in ("fenced", "quiesced", "installed", "notify"))
+                raise
             if self.record is None or self.record["phase"] == "complete":
                 if self.record and self.record.get("tools"):
                     if (self.record["package"] == self.package["version"]
@@ -930,6 +1025,7 @@ class Preflight:
                 self.selection()
                 if phase < 3 or self.record["package"] != self.package["version"] or not self.installed():
                     self.publish()
+                verifier.close()
                 if phase < 3:
                     self.save("installed")
                 self.state("notify")
@@ -959,6 +1055,17 @@ class Preflight:
 
 
 def main(runtime):
+    def message(status, error):
+        if host and host.paused_services:
+            phase = host.record["phase"] if host.record else "unknown"
+            fences = "Maintenance fence files are present. " if host.fences else ""
+            return (f"The earlier preflight is still paused (recorded phase: {phase}). "
+                    f"{fences}Affected services may be stopped.\n{error}\n{RETRY}")
+        if isinstance(error, RegistrationError):
+            return f"{status} {error}"
+        detail = str(error).rstrip(".")
+        return f"{status} {detail}. {RETRY}" if detail else f"{status} {RETRY}"
+
     host = None
     try:
         host = Preflight(runtime)
@@ -967,7 +1074,8 @@ def main(runtime):
         paused = ((POLICY / "intent.json").exists() or (POLICY / "completing").exists()
                   or (RECORD.exists() and (not host or not host.record or host.record["phase"] != "complete")))
         status = "Update preflight paused." if paused else "Update preflight unavailable."
-        raise runtime.GenerationBusy(f"{status} {error} {RETRY}") from None
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, http.client.HTTPException) as error:
-        raise ValueError(f"Update preflight paused. {error} {RETRY}") from None
+        raise runtime.GenerationBusy(message(status, error)) from None
+    except (OSError, ValueError, KeyError, TypeError, tarfile.TarError,
+            subprocess.SubprocessError, http.client.HTTPException) as error:
+        raise ValueError(message("Update preflight paused.", error)) from None
     print("Update preflight complete. Keep updates in Check and notify only until cutover.")

@@ -4,7 +4,7 @@ category: CLI
 title: Konverter dokumenter og last ned resultater med CLI
 description: Kompiler TeX i terminalen og hent PDF-filer, logger og forhåndsvisninger.
 navOrder: 30
-updated: "2026-11-22"
+updated: "2026-12-23"
 since: "v1.0.0"
 ---
 
@@ -154,7 +154,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Opprydding i målet, unntak og dupliserte opplastinger
 >
-> - **Opprydding i tidligere utdata.** Ved gjenbruk av et mål fjernes bare PDF-filer, forhåndsvisninger og SVG-filer som stod i forrige `job.json`, men ikke finnes i det nye resultatet. Brukerens øvrige filer beholdes.
+> - **Opprydding i tidligere utdata.** Når du laster ned resultatene for samme jobb på nytt, beholdes lokale filer som serveren ikke lenger viser. Hvis lagringstiden er utløpt for alle resultatene av en vellykket jobb, avsluttes kommandoen med kode `1` uten å endre filene. For en annen jobb fjernes bare genererte filer som står i forrige `job.json` og mangler i det nye resultatet.
 > - **Kontroll av mål.** Stier med symbolske lenker avvises. På POSIX-systemer kontrolleres også eierskap og skriverett for gruppe og andre. Windows hopper over kontrollen av POSIX-modusbiter.
 > - **Utelat utdatamappen.** Peker `--output` på en undermappe i prosjektet, utelates akkurat denne mappen fra neste ZIP. Mapper med lignende navn blir med. Prosjektroten kan ikke være mål.
 > - **Dupliserte opplastinger.** Har serveren en gyldig ZIP fra samme eier med samme SHA-256, returnerer den `uploadRequired: false` og hopper over overføringen. Bare eieren kan bruke inndata-ID-en i senere jobber.

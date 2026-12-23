@@ -4,7 +4,7 @@ category: Hosting in proprio
 title: Aggiornare il server o tornare alla versione precedente
 description: Applica una versione stabile, verifica il risultato e scegli una procedura di recupero in caso di errore.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. Installa [`n624-latex`](/it/docs/client/#debian-ubuntu-の-apt-パッケージ) dal repository APT firmato. La sola installazione del pacchetto lascia invariato il server. [Preparare il server](/it/docs/self-hosting/#準備するもの)
 2. Esegui `sudo /usr/bin/n624-latex server update-preflight` e poi `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` sostituendo `VERSION` con la versione pubblicata desiderata.
 3. Quando l’Updater è attivo, applica la stessa [`VERSION`](#正式版を適用する) all’applicazione. Rimane selezionata la modalità **Solo verifica e notifica** finché non riattivi l’applicazione automatica.
+
+Il controllo preliminare registra automaticamente gli strumenti installati separatamente se l’eseguibile di Node.js e l’intero pacchetto Corepack corrispondono agli archivi ufficiali indicati. Se usi altre versioni supportate o il server è offline, [registra manualmente gli strumenti verificati](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) e ripeti il controllo. Se il controllo preliminare non può riutilizzare la versione richiesta di GitHub CLI, il server deve poter accedere a GitHub Releases per scaricarla.
 
 ## Versioni precedenti
 
@@ -64,6 +66,12 @@ Nei criteri di aggiornamento puoi scegliere tra controllo con notifica (predefin
 
 ## Tornare alla versione precedente {#前の版へ戻す}
 
-Questa versione non consente di ripristinare la sola applicazione. Ripristina il database e l’intero spazio di archiviazione dal punto di ripristino verificato precedente all’aggiornamento insieme alla versione corrispondente dell’applicazione. [ripristino dei dati](/it/docs/backups/#データを復旧する場合)
+Questa versione non consente di ripristinare la sola applicazione. Ripristina il database e l’intero spazio di archiviazione dal punto di ripristino verificato precedente all’aggiornamento insieme alla versione con attestazione di provenienza indicata nel manifesto del punto di ripristino. [ripristino dei dati](/it/docs/backups/#データを復旧する場合)
+
+Il valore massimo di `schema_migrations.version` deve corrispondere al numero dell’ultimo file in `deploy/migrations` di quella versione (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Queste versioni supportano gli avvisi di sicurezza firmati di TeX. Rimuovi eventuali override del Runtime rimasti per la v1.7.2 e lascia che Image Manager annulli l’eventuale sospensione dopo una nuova verifica. La sospensione può continuare finché non viene pubblicato un catalogo degli avvisi. In tal caso termina dopo la pubblicazione o l’aggiornamento alla v1.8 o successiva.
+
+Solo per **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, mantieni il Runtime con gli override e salva l’output di `--record-recovery-pause` nel registro di ripristino.
 
 Consulta [Migrazione e recupero da versioni precedenti](/it/docs/reference/#旧版からの移行と特殊復旧) e la [specifica e i criteri di conservazione del programma di aggiornamento](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

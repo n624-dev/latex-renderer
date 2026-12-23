@@ -266,7 +266,7 @@ it.skipIf(!hasPreviousRelease)(
             buildBootstrapRelease: build,
             deploySealedAssembly: publish,
             writeOutput: () => {},
-            rm: () => {},
+            rm: () => Promise.resolve(),
           },
         ) as (input: { version: string; stage: string }) => Promise<void>;
 
@@ -309,7 +309,7 @@ it.skipIf(!hasPreviousRelease)(
             assertDiskSpace: () => {},
             stagingRoot: stage,
             releaseRoot: root,
-            rm: () => {},
+            rm: () => Promise.resolve(),
             join,
             releaseBuildPolicy,
             process: { versions: { node: "24.20.0" } },
@@ -478,7 +478,7 @@ it.skipIf(!hasHistoricalRelease)(
               : manifest,
           ),
         mkdtemp: () => "/fixture",
-        rm: () => {},
+        rm: () => Promise.resolve(),
         mkdir: () => {},
         runLogged: () => {},
       };

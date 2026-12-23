@@ -4,7 +4,7 @@ category: Egen server
 title: Uppdatera servern eller återgå till föregående version
 description: Installera en stabil version, verifiera resultatet och välj en återställningsmetod vid fel.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. Installera [`n624-latex`](/sv/docs/client/#debian-ubuntu-の-apt-パッケージ) från det signerade APT-arkivet. Att enbart installera paketet ändrar inget på servern. [Förbered servern](/sv/docs/self-hosting/#準備するもの)
 2. Kör `sudo /usr/bin/n624-latex server update-preflight` och sedan `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Ersätt `VERSION` med den publicerade version du vill installera.
 3. När Updater är aktiv installerar du samma [`VERSION`](#正式版を適用する) av programmet. **Kontrollera och meddela endast** förblir valt tills du aktiverar automatisk tillämpning igen.
+
+Förhandskontrollen registrerar separat installerade verktyg automatiskt om den körbara Node.js-filen och hela Corepack-paketet stämmer överens med de angivna officiella arkiven. Om du använder andra versioner som stöds eller om servern är offline ska du [registrera de verifierade verktygen manuellt](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) och köra kontrollen igen. Om förhandskontrollen inte kan återanvända den version av GitHub CLI som krävs behöver servern åtkomst till GitHub Releases för att hämta den.
 
 ## Äldre versioner
 
@@ -64,6 +66,12 @@ I uppdateringspolicyn kan du välja mellan att kontrollera och avisera (standard
 
 ## Återgå till föregående version {#前の版へ戻す}
 
-I den här versionen går det inte att återställa enbart programmet. Återställ databasen och hela lagringsutrymmet från den verifierade återställningspunkten före uppdateringen tillsammans med motsvarande programversion. [Återställ data](/sv/docs/backups/#データを復旧する場合)
+I den här versionen går det inte att återställa enbart programmet. Återställ databasen och hela lagringsutrymmet från den verifierade återställningspunkten före uppdateringen tillsammans med den attesterade version som anges i återställningspunktens manifest. [Återställ data](/sv/docs/backups/#データを復旧する場合)
+
+Det högsta värdet för `schema_migrations.version` måste motsvara numret på den sista filen i versionens `deploy/migrations` (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Dessa versioner stöder signerade säkerhetsmeddelanden för TeX. Ta bort eventuella kvarvarande Runtime-åsidosättningar för v1.7.2 och låt Image Manager avsluta en eventuell paus efter en ny kontroll. Pausen kan fortsätta tills katalogen med säkerhetsmeddelanden har publicerats. I så fall upphör den efter publiceringen eller när du uppdaterar till v1.8 eller senare.
+
+Bara när du återgår till **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** ska du bevara Runtime med åsidosättningar och spara utdata från `--record-recovery-pause` i återställningsloggen.
 
 Se [Migrering och återställning av tidigare versioner](/sv/docs/reference/#旧版からの移行と特殊復旧) och [specifikationen och lagringspolicyn för uppdateraren](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

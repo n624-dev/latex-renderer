@@ -4,7 +4,7 @@ category: Selbsthosting
 title: Server aktualisieren oder zur vorherigen Version zurückkehren
 description: Installieren Sie eine stabile Version, prüfen Sie das Ergebnis und wählen Sie bei Fehlern einen Wiederherstellungsweg.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. Installieren Sie [`n624-latex`](/de/docs/client/#debian-ubuntu-の-apt-パッケージ) aus dem signierten APT-Repository. Die Paketinstallation allein ändert nichts am Server. [Server vorbereiten](/de/docs/self-hosting/#準備するもの)
 2. Führen Sie erst `sudo /usr/bin/n624-latex server update-preflight` und danach `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` aus. Ersetzen Sie `VERSION` durch die veröffentlichte Zielversion.
 3. Sobald der Updater aktiv ist, installieren Sie dieselbe [`VERSION`](#正式版を適用する) der Anwendung. Bis Sie die automatische Installation wieder einschalten, bleibt **Nur prüfen und benachrichtigen** ausgewählt.
+
+Die Vorabprüfung registriert separat installierte Werkzeuge automatisch, wenn die ausführbare Node.js-Datei und das gesamte Corepack-Paket mit den vorgesehenen offiziellen Archiven übereinstimmen. Bei anderen unterstützten Versionen oder ohne Internetzugang [registrieren Sie die geprüften Werkzeuge manuell](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) und wiederholen Sie die Vorabprüfung. Kann die Vorabprüfung die benötigte Version von GitHub CLI nicht wiederverwenden, braucht der Server zum Herunterladen Zugriff auf GitHub Releases.
 
 ## Ältere Versionen
 
@@ -64,6 +66,12 @@ In der Update-Richtlinie wählen Sie zwischen Prüfen und Benachrichtigen (Stand
 
 ## Zur vorherigen Version zurückkehren {#前の版へ戻す}
 
-Bei dieser Version lässt sich die Anwendung allein nicht zurücksetzen. Stellen Sie Datenbank und gesamten Speicher aus dem geprüften Wiederherstellungspunkt vor dem Update zusammen mit der passenden Anwendungsversion wieder her. [Datenwiederherstellung](/de/docs/backups/#データを復旧する場合)
+Bei dieser Version lässt sich die Anwendung allein nicht zurücksetzen. Stellen Sie Datenbank und gesamten Speicher aus dem geprüften Wiederherstellungspunkt vor dem Update zusammen mit der im Manifest des Wiederherstellungspunkts angegebenen attestierten Version wieder her. [Datenwiederherstellung](/de/docs/backups/#データを復旧する場合)
+
+Der Höchstwert von `schema_migrations.version` muss der Nummer der letzten Datei in `deploy/migrations` dieser Version entsprechen (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Diese Versionen unterstützen signierte TeX-Sicherheitshinweise. Entfernen Sie etwaige verbliebene Runtime-Überschreibungen für v1.7.2. Der Image Manager hebt eine bestehende Pause nach erneuter Prüfung auf. Solange kein Katalog mit Sicherheitshinweisen veröffentlicht ist, kann die Pause bestehen bleiben. Sie endet dann nach der Veröffentlichung oder nach der Aktualisierung auf v1.8 oder neuer.
+
+Nur bei der Rückkehr zu **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** müssen Sie die Runtime mit Überschreibungen beibehalten und die Ausgabe von `--record-recovery-pause` im Wiederherstellungsprotokoll speichern.
 
 Siehe [Migration und Wiederherstellung älterer Versionen](/de/docs/reference/#旧版からの移行と特殊復旧) und die [Updater-Spezifikation und Aufbewahrungsrichtlinie](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

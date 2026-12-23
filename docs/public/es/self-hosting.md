@@ -4,7 +4,7 @@ category: Alojamiento propio
 title: Administrar LaTeX Renderer en tu servidor
 description: Elige una configuración compatible, prepara el host e instala el servicio con actualizaciones y copias de seguridad.
 navOrder: 63
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.2.0"
 ---
 
@@ -41,7 +41,7 @@ APT permite instalaciones nuevas en un único host con `systemd` que ejecute Deb
 
 ## Preparar el servidor {#準備するもの}
 
-Instala las herramientas con privilegios desde paquetes de confianza en directorios donde solo root pueda escribir. Si instalaste [Node.js 24/26 + Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#L526-L572) por separado, regístralos antes de continuar. Antes de la comprobación previa, verifica el registro con la herramienta del paquete firmado. `sudo /usr/bin/python3 -I -B -S /usr/lib/n624-latex/server/deploy/scripts/privileged-runtime.py corepack-check`
+Instala las herramientas con privilegios desde paquetes de confianza en directorios donde solo root pueda escribir. Si instalaste [Node.js 24/26 y Corepack](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) por separado, regístralos antes de la configuración inicial. Para actualizar el servidor, sigue las [instrucciones de la comprobación previa](/es/docs/updates/#update-preflight).
 
 Reserva 4 GiB para el Updater. Si subes copias de seguridad, configura `BACKUP_UPLOAD_EXECUTABLE` con la ruta de un programa de confianza fuera de `/usr/local/bin`.
 
@@ -190,7 +190,7 @@ Con APT y `sudo /usr/bin/n624-latex server setup`, el asistente lleva a cabo o g
 >
 > ### Descargar y verificar v1.7.8 {#v1-6-9をダウンロードして検証}
 >
-> Ajusta `asset=` según `version=`. Después de 1.7.8 usa `latex-renderer-server-$version-managed.tar.gz`. Hasta 1.7.8 inclusive usa `latex-renderer-server-$version.tar.gz`.
+> Ajusta `asset=` según `version=`. A partir de v1.8 usa `latex-renderer-server-$version-managed.tar.gz`. En versiones anteriores, omite `-managed`.
 >
 > Prepara `curl`, `jq`, `tar`, `sha256sum` y una CLI de GitHub compatible con `gh attestation verify`. Node.js y Corepack se instalan al preparar el host más adelante.
 >

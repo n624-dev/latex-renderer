@@ -4,7 +4,7 @@ category: 자체 호스팅
 title: 서버 업데이트 및 이전 버전으로 롤백
 description: 정식 버전을 적용하고 결과를 확인하며 실패 시 복구하거나 롤백합니다.
 navOrder: 68
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.3.6"
 ---
 
@@ -26,6 +26,8 @@ since: "v1.3.6"
 1. 서명된 APT 저장소에서 [`n624-latex`](/ko/docs/client/#debian-ubuntu-の-apt-パッケージ) 패키지를 설치하세요. 패키지만 설치하면 서버는 그대로 유지됩니다. [서버 준비](/ko/docs/self-hosting/#準備するもの)
 2. `sudo /usr/bin/n624-latex server update-preflight` 실행 후 `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`을 실행하세요. `VERSION` 자리에는 설치할 공개 버전을 입력하세요.
 3. Updater가 활성화되면 애플리케이션에도 같은 [`VERSION`](#正式版を適用する)을 적용하세요. 자동 적용을 다시 켤 때까지 **확인 및 알림만** 설정이 유지됩니다.
+
+별도로 설치한 Node.js 실행 파일과 Corepack 패키지 전체가 지정된 공식 배포 파일과 일치하면 사전 점검 시 자동으로 등록됩니다. 지원되는 다른 버전을 사용하거나 서버가 오프라인인 경우 [검증된 도구를 수동으로 등록](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools)한 후 사전 점검을 다시 실행하세요. 사전 점검에서 필요한 버전의 GitHub CLI를 재사용할 수 없으면 서버가 GitHub Releases에 접속해 해당 버전을 다운로드할 수 있어야 합니다.
 
 ## 이전 버전
 
@@ -64,6 +66,12 @@ since: "v1.3.6"
 
 ## 이전 버전으로 되돌리기 {#前の版へ戻す}
 
-이 릴리스에서는 애플리케이션만 이전 버전으로 되돌릴 수 없습니다. 업데이트 전에 검증한 복구 지점에서 데이터베이스와 전체 스토리지를 해당 애플리케이션 버전과 함께 복원하세요. [데이터 복구](/ko/docs/backups/#データを復旧する場合)
+이 릴리스에서는 애플리케이션만 이전 버전으로 되돌릴 수 없습니다. 업데이트 전에 만든 검증된 복구 지점에서 데이터베이스와 전체 스토리지를 복구 지점의 매니페스트에 명시된 출처가 검증된 릴리스와 함께 복원하세요. [데이터 복구](/ko/docs/backups/#データを復旧する場合)
+
+`schema_migrations.version`의 최댓값은 해당 릴리스의 `deploy/migrations`에 있는 마지막 파일 번호와 일치해야 합니다 (v1.7.8 → 49, v1.7.3–v1.7.7 → 48, v1.7.2 → 32).
+
+**[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** 서명된 TeX 보안 권고를 지원합니다. v1.7.2용 Runtime 재정의 설정이 남아 있으면 제거하세요. 보호가 일시 중지된 경우 Image Manager가 재확인 후 중지를 해제합니다. 보안 권고 카탈로그가 공개되기 전에는 중지 상태가 계속될 수 있습니다. 이 경우 카탈로그가 공개되거나 v1.8 이상으로 업데이트하면 해제됩니다.
+
+**[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** 버전으로 돌아갈 때만 재정의 설정으로 Runtime을 유지하고 `--record-recovery-pause`의 출력을 복구 로그에 저장하세요.
 
 [이전 버전 마이그레이션 및 특수 복구](/ko/docs/reference/#旧版からの移行と特殊復旧)와 [업데이터 구현 규격 및 보관 정책](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)도 참고하세요.
