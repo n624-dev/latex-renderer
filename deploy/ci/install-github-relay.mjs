@@ -72,7 +72,9 @@ if (import.meta.main) {
     await recordFailure(networkFailure(error));
     throw error;
   });
-  assert(!address.startsWith("127."));
+  // Some hosted runners send GitHub traffic through their own loopback proxy.
+  // The relay still verifies GitHub's certificate. Only reject our own address.
+  assert.notEqual(address, listen);
 
   await mkdir(root, { mode: 0o700 });
   for (const file of ["github-relay.mjs", "release-failure.mjs"])
