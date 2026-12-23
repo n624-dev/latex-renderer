@@ -250,10 +250,19 @@ async function responseBytes(path, maximum) {
   }
   const chunks = [];
   let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > maximum) throw new Error("Release metadata exceeds limit");
-    chunks.push(Buffer.from(chunk));
+  try {
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > maximum) throw new Error("Release metadata exceeds limit");
+      chunks.push(Buffer.from(chunk));
+    }
+  } catch (error) {
+    // The relay cuts a response only when GitHub's own response breaks off.
+    // A request that never reaches the local relay is a fixture failure, and
+    // the relay answers 502 when it cannot reach GitHub.
+    const reason = networkFailure(error);
+    if (reason) error.releaseFailure = reason;
+    throw error;
   }
   return Buffer.concat(chunks);
 }

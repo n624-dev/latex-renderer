@@ -4,7 +4,7 @@ import { lookup } from "node:dns/promises";
 import { once } from "node:events";
 import { connect, isIPv4 } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
-import { appendFile, copyFile, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { prepareCiCertificate } from "./standalone-https.mjs";
 import { githubFailure, networkFailure, recordFailure } from "./release-failure.mjs";
 
@@ -59,6 +59,13 @@ export async function waitForRelay(address, port = 443, attempts = 100) {
     }
     await delay(100);
   }
+}
+
+// Earlier entries win, so replace any mapping the runner image already has.
+export function mapHost(hosts, address, name) {
+  const kept = hosts.split("\n").filter((line) =>
+    !line.split("#", 1)[0].trim().split(/\s+/).slice(1).includes(name));
+  return kept.join("\n").trimEnd() + `\n${address} ${name}\n`;
 }
 
 // Both the bridge guest and the direct runner need the public leaf only.
@@ -117,6 +124,7 @@ if (import.meta.main) {
     await copyFile(root + "/cert", process.argv[3]);
   } else {
     await trustRelay(root + "/cert");
-    await appendFile("/etc/hosts", `\n${listen} ${host}\n`);
+    await writeFile("/etc/hosts", mapHost(await readFile("/etc/hosts", "utf8"), listen, host));
+    assert.equal((await lookup(host, { family: 4 })).address, listen);
   }
 }

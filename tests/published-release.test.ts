@@ -581,6 +581,17 @@ it("isolates retry state for overlapping downloads", async () => {
   }
 });
 
+it("classifies only a broken metadata body as a network failure", async () => {
+  const reset = Object.assign(new TypeError("terminated"), { cause: Object.assign(new Error("closed"), { code: "UND_ERR_SOCKET" }) });
+  originalFetch.mockResolvedValueOnce(new Response(new ReadableStream({ start: (controller) => controller.error(reset) })));
+  await expect(downloadPublishedRelease("1.3.4-rc.5", "/unused")).rejects.toMatchObject({ releaseFailure: "network" });
+  const refused = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }) });
+  originalFetch.mockRejectedValueOnce(refused);
+  const error = await downloadPublishedRelease("1.3.4-rc.5", "/unused").catch((value: unknown) => value);
+  expect(error).toBe(refused);
+  expect(error).not.toHaveProperty("releaseFailure");
+});
+
 it("passes asset-prefix fetches through untouched outside a download", async () => {
   originalFetch.mockImplementation(failure(403));
   await expect(

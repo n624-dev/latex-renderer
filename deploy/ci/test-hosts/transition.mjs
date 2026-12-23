@@ -16,6 +16,7 @@ import {
 } from "../predecessor-recovery.mjs";
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
 import { transitionBaselineTag } from "../update-baseline.mjs";
+import { retryCiMutation } from "../retry-ci-mutation.mjs";
 import { prepareUnregisteredRuntime } from "../host-runtime.mjs";
 import { listBackupArchives, verificationReceiptPath } from "../../scripts/backup-retention.mjs";
 import { UpdaterSlots } from "../../scripts/updater-slots.mjs";
@@ -256,7 +257,9 @@ async function ready(slots, installed, target) {
 }
 
 async function rollbackRequest(call, refusal) {
-  const { id } = await call("/v1/rollback", {}, 202);
+  // A maintenance timer may hold the mutation lock. A refusal starts nothing.
+  const { id } = await retryCiMutation(() => call("/v1/rollback", {}, 202),
+    { wait: () => delay(2000) });
   const deadline = Date.now() + (refusal ? 75_000 : 15 * 60_000);
   while (Date.now() < deadline) {
     const op = await call("/v1/operations/" + id + "?includeLog=0");

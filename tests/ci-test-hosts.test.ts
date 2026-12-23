@@ -142,11 +142,12 @@ it("retries only exact exit-75 refusals through the shared deadline", async () =
   const job = "Wait for the current host job to finish.";
   const queued = "Wait for queued host jobs to finish.";
   const helper = "Wait for the Updater helper service to finish.";
+  const unit = "Check latex-renderer-image-operation-watchdog.service before retrying.";
   const retry = "Retry sudo /usr/bin/n624-latex server update-preflight.";
   const busy = (stderr: string, status = 75) => Object.assign(new Error("exit"), { status, stderr });
   let time = 0;
   const options = { now: () => time, wait: (ms: number) => { time += ms; return Promise.resolve(); } };
-  for (const detail of [lock, job, queued, helper]) {
+  for (const detail of [lock, job, queued, helper, unit]) {
     for (const state of ["unavailable", "paused"]) {
       const error = busy(`Update preflight ${state}. ${detail} ${retry}\n`);
       const action = vi.fn().mockImplementationOnce(() => { throw error; }).mockReturnValue("killed");
@@ -159,13 +160,13 @@ it("retries only exact exit-75 refusals through the shared deadline", async () =
     busy("Update preflight paused. " + retry), busy(wrapped.replace(lock, "Controller readiness timed out."))]) {
     await expect(retryHostJob(() => { throw error; }, options)).rejects.toBe(error);
   }
-  expect(time).toBe(40_000);
+  expect(time).toBe(50_000);
   const recovery = { ...options, recovery: true };
   await expect(retryHostJob(() => { throw busy(wrapped); }, recovery)).rejects.toThrow();
   await expect(retryHostJob(() => { throw busy(lock); }, recovery)).rejects.toThrow();
-  expect(time).toBe(160_000);
+  expect(time).toBe(170_000);
   await expect(retryHostJob(() => { time += 116_000; throw busy(wrapped); }, options)).rejects.toThrow();
-  expect(time).toBe(276_000);
+  expect(time).toBe(286_000);
 });
 
 it("accepts only a vanished renderer unit when stopping transient jobs", async () => {

@@ -10,7 +10,7 @@ import { createServer as createTcpServer } from "node:net";
 import { rootCertificates } from "node:tls";
 import { afterEach, expect, it, vi } from "vitest";
 import { allowedPath, relayHandler } from "../deploy/ci/github-relay.mjs";
-import { publicLookup, waitForRelay } from "../deploy/ci/install-github-relay.mjs";
+import { mapHost, publicLookup, waitForRelay } from "../deploy/ci/install-github-relay.mjs";
 import { deploymentFailure, githubFailure, matchingFailure, networkFailure } from "../deploy/ci/release-failure.mjs";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
@@ -299,4 +299,9 @@ it("records a stalled upstream request as a network failure", async () => {
   } finally {
     stalled.close();
   }
+});
+
+it("replaces earlier host mappings of GitHub only", () => {
+  expect(mapHost("127.0.0.1 localhost\n127.0.0.2 api.github.com # proxy\n# api.github.com\n127.0.0.3 xapi.github.com\n", "127.0.0.4", host))
+    .toBe("127.0.0.1 localhost\n# api.github.com\n127.0.0.3 xapi.github.com\n127.0.0.4 api.github.com\n");
 });
