@@ -77,6 +77,7 @@ jobs:
             "$(command -v node)" --input-type=module -e 'import {prepareUpdateHostDisk} from "./deploy/ci/update-host-disk.mjs"; prepareUpdateHostDisk()'
           bash deploy/ci/test-hosts/transition-package.sh
       - name: Start the GitHub API relay on the runner bridge
+        id: relay
         env:
           CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}
         run: |
@@ -91,7 +92,7 @@ jobs:
       - name: Record failures before guest diagnostics are available
         if: failure()
         env:
-          FAILED_STAGE: ${{ steps.checkout.outcome == 'failure' && 'checkout' || steps.assets.outcome == 'failure' && 'assets' || steps.runtime.outcome == 'failure' && 'runtime' || steps.package.outcome == 'failure' && 'package' || 'container' }}
+          FAILED_STAGE: ${{ steps.checkout.outcome == 'failure' && 'checkout' || steps.assets.outcome == 'failure' && 'assets' || steps.runtime.outcome == 'failure' && 'runtime' || steps.package.outcome == 'failure' && 'package' || steps.relay.outcome == 'failure' && 'relay' || 'container' }}
         run: |
           evidence="$RUNNER_TEMP/transition.jsonl"
           if ! grep -q '"phase":"failed"' "$evidence" 2>/dev/null; then
@@ -106,9 +107,13 @@ jobs:
           if-no-files-found: error
       - name: Classify failed hosted cell
         if: failure()
+        env:
+          RELAY_OUTCOME: ${{ steps.relay.outcome }}
         run: |
           if [[ -f deploy/ci/report-release-failure.sh ]]; then
-            bash deploy/ci/report-release-failure.sh "$RUNNER_TEMP/ci-release-failure"
+            marker="$RUNNER_TEMP/ci-release-failure"
+            if [[ $RELAY_OUTCOME == failure ]]; then marker=/run/ci-release-failure; fi
+            bash deploy/ci/report-release-failure.sh "$marker"
           else
             echo 'Hosted release cell failed — product/test failure' | tee -a "$GITHUB_STEP_SUMMARY"
           fi

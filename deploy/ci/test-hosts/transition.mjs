@@ -158,9 +158,11 @@ async function installPackage(run, target) {
   assert.equal(output("/usr/bin/dpkg-query", "-W", "-f=${Version}", "n624-latex"), version);
   assert.deepEqual(await passiveSnapshot(), initial);
   await stage("lock-contention");
+  // Let flock wait out scheduled jobs. Run the refusal probe exactly once.
   const busy = spawnSync("/usr/bin/flock", [
-    "--nonblock", "/run/latex-renderer-mutation/mutation.lock", cli, "server", "update-preflight",
-  ], { timeout: 30_000, encoding: "utf8" });
+    "--timeout", "120", "--conflict-exit-code", "200",
+    "/run/latex-renderer-mutation/mutation.lock", cli, "server", "update-preflight",
+  ], { timeout: 150_000, encoding: "utf8" });
   assert.equal(busy.status, 75);
   assert.match(busy.stderr, /Host operation in progress/);
   assert.deepEqual(await passiveSnapshot(), initial);
@@ -297,6 +299,28 @@ async function rollbackApplication(target, restore) {
   return "full-recovery";
 }
 
+const refreshUnit = "latex-renderer-image-refresh.service";
+const imageRoot = "/var/lib/latex-renderer-image-manager";
+
+// Both historical refresh clients log the terminal status before throwing.
+// The manager's global lastApplyError can still belong to an earlier job.
+export async function failedRefresh(prior, started, finished, read = json, command = output) {
+  const { lastOperationId: id } = await read(imageRoot + "/state.json");
+  if (typeof id !== "string" || id === prior || !/^imgop_[0-9]+_[a-z0-9]+$/.test(id)) return;
+  const op = await read(join(imageRoot, "operations", id + ".json"));
+  const since = Date.parse(op.startedAt);
+  const until = Date.parse(op.finishedAt);
+  if (op.id !== id || op.type !== "refresh" || op.status !== "failed" ||
+      !(started <= since && since <= until && until <= finished) || typeof op.error !== "string" || !op.error) return;
+  const invocation = command("/usr/bin/systemctl", "show", "-p", "InvocationID", "--value", refreshUnit);
+  if (!/^[a-f0-9]{32}$/.test(invocation)) return;
+  const lines = command("/usr/bin/journalctl", "-b", "--no-pager", "-n", "40", "-o", "cat",
+    "_SYSTEMD_UNIT=" + refreshUnit, "_SYSTEMD_INVOCATION_ID=" + invocation).split("\n");
+  const terminal = JSON.stringify({ event: "image_refresh.status", operationId: id, status: "failed" });
+  if (lines.includes(terminal) && lines.includes("Error: " + op.error))
+    return { since, until, message: op.error };
+}
+
 async function verifyLegacyServices(run) {
   const tools = (await json(policy)).tools;
   const saved = local + ".saved";
@@ -308,7 +332,7 @@ async function verifyLegacyServices(run) {
     const pinned = await lstat(join(tools, "gh"));
     assert.equal(seen.dev, pinned.dev);
     assert.equal(seen.ino, pinned.ino);
-    const path = "/var/lib/latex-renderer-image-manager/state.json";
+    const path = imageRoot + "/state.json";
     const token = (await readFile("/etc/latex-renderer/secrets/image-manager-token", "utf8")).trim();
     const response = await globalThis.fetch("http://127.0.0.1:3110/v1/update-policy", {
       method: "POST", signal: globalThis.AbortSignal.timeout(30_000),
@@ -319,11 +343,10 @@ async function verifyLegacyServices(run) {
     const prior = (await json(path)).lastOperationId;
     const started = Date.now();
     try {
-      run("/usr/bin/systemctl", ["start", "latex-renderer-image-refresh.service"]);
+      run("/usr/bin/systemctl", ["start", refreshUnit]);
     } catch (error) {
-      const state = await json(path).catch(() => null);
-      if (state?.lastOperationId && state.lastOperationId !== prior)
-        error.relay = { since: started, until: Date.now(), message: state.lastApplyError };
+      if (error.status === 1)
+        error.relay = await failedRefresh(prior, started, Date.now()).catch(() => undefined);
       throw error;
     }
     verifyAdvisoryRefresh(await json(path), started, Date.now());

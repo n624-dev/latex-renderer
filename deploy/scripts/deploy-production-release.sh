@@ -677,7 +677,6 @@ deployment_public_asset deployment_expect_body "$public_origin/downloads/?$cache
 
 deployment_checkpoint client-smoke-directory
 client_smoke_root=$(mktemp -d /tmp/latex-renderer-client-smoke.XXXXXX)
-chown "$sync_user:$sync_group" "$client_smoke_root"
 chmod 0700 "$client_smoke_root"
 deployment_checkpoint client-installer-download
 deployment_public_asset deployment_fetch \
@@ -690,6 +689,7 @@ deployment_public_asset deployment_fetch \
 chown "$sync_user:$sync_group" \
   "$client_smoke_root/client-install.mjs" \
   "$client_smoke_root/client-uninstall.mjs"
+chown "$sync_user:$sync_group" "$client_smoke_root"
 deployment_checkpoint client-install
 deployment_json "$temporary_root/client-setup.json" 8<&- 9<&- \
   runuser -u "$sync_user" -- "$LATEX_RENDERER_USER_NODE" "$client_smoke_root/client-install.mjs" \
@@ -699,6 +699,13 @@ deployment_json "$temporary_root/client-setup.json" 8<&- 9<&- \
   --skill-target none \
   --mcp-target none \
   --json
+deployment_checkpoint client-installed-release
+"$LATEX_RENDERER_DEPLOY_NODE" -e '
+  const { result } = require(process.argv[1]);
+  const { version } = require(process.argv[2]);
+  if (result?.version !== version || result.status?.state?.archiveSha256 !== process.argv[3])
+    process.exit(1);
+' "$temporary_root/client-setup.json" "$local_manifest_path" "$actual_hash"
 deployment_checkpoint client-doctor
 deployment_json "$temporary_root/client-doctor.json" 8<&- 9<&- \
   runuser -u "$sync_user" -- env PATH="$client_smoke_root/bin:${LATEX_RENDERER_USER_NODE%/*}:$PATH" \

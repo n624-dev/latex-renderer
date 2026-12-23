@@ -16,9 +16,11 @@ export function runDeploymentJsonCheck(
     timeoutMs?: number;
     maxOutputBytes?: number;
     killGraceMs?: number;
+    classifyDistribution?: boolean;
   },
 ): Promise<{
   exitCode: number;
   output?: string;
   diagnostic?: DeploymentJsonDiagnostic;
+  retryable?: boolean;
 }>;

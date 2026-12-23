@@ -1,3 +1,4 @@
+import { parse } from "yaml";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -233,5 +234,23 @@ it("prints a single matching summary line without exposing unknown diagnostics",
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("selects the runner marker only when relay startup fails", () => {
+  type Step = { id?: string; run?: string; env?: Record<string, string> };
+  const workflow = parse(readFileSync(".github/workflows/installed-transition.yml", "utf8")) as {
+    jobs: { transition: { steps: Step[] } };
+  };
+  const steps = workflow.jobs.transition.steps;
+  expect(steps.find(step => step.id === "relay")?.run).toContain("install-github-relay.mjs");
+  const report = steps.find(step => step.run?.includes("report-release-failure.sh"));
+  if (!report?.run) throw new Error("Missing failure report");
+  expect(report.env?.RELAY_OUTCOME).toBe("${{ steps.relay.outcome }}");
+  for (const outcome of ["failure", "success", "skipped"]) {
+    const marker = execFileSync("bash", ["-eu", "-c", 'bash() { echo "$2"; }\n' + report.run], {
+      encoding: "utf8", env: { ...process.env, RUNNER_TEMP: "/fixture", RELAY_OUTCOME: outcome },
+    });
+    expect(marker.trim()).toBe((outcome === "failure" ? "/run" : "/fixture") + "/ci-release-failure");
   }
 });

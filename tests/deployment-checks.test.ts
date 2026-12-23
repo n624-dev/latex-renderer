@@ -175,7 +175,7 @@ it("keeps bounded requests, literal matching and the signed helper in the update
   const source = await readFile(helper, "utf8");
   expect(source).toContain('--connect-timeout 10 --max-time "${3:-30}"');
   expect(source).toContain("--max-filesize 4194304");
-  expect(source).toContain("grep -Fq --");
+  expect(source).toContain("grep -F --");
   expect(script).not.toMatch(/curl[^\n]*\|\s*grep/);
   expect(
     JSON.parse(await readFile("deploy/updater-files.json", "utf8")),
@@ -239,7 +239,7 @@ it("labels each previously silent post-MCPB check before executing it", () => {
     ],
     ["client-install", 'deployment_json "$temporary_root/client-setup.json"'],
     ["client-doctor", 'deployment_json "$temporary_root/client-doctor.json"'],
-    ["client-install-doctor-json", "\"$LATEX_RENDERER_DEPLOY_NODE\" -e '"],
+    ["client-installed-release", "\"$LATEX_RENDERER_DEPLOY_NODE\" -e '"],
     [
       "client-uninstall",
       'deployment_json "$temporary_root/client-remove.json"',
@@ -296,3 +296,78 @@ it.each([
     expect(result.stderr).not.toContain("private");
   },
 );
+
+it.each([
+  [22, "403", 0, false], [0, "302", 0, false], [60, "000", 0, false],
+  [23, "200", 0, false], [63, "200", 0, false], [23, "503", 0, false],
+  [0, "200", 2, false], [0, "200", 1, true],
+  [22, "429", 0, true], [22, "503", 0, true],
+  [6, "000", 0, true], [7, "000", 0, true], [18, "200", 0, true],
+  [28, "000", 0, true], [52, "000", 0, true], [56, "200", 0, true],
+] as const)("limits public retries for curl %i HTTP %s grep %i", (curl, http, grep, retry) => {
+  const result = spawnSync("/bin/sh", ["-eu", "-s", "--", helper], {
+    encoding: "utf8",
+    input: `
+      . "$1"
+      deployment_mode=cloudflare deployment_step=fixture temporary_root=fixture
+      sleep() { :; }
+      curl() {
+        echo "$attempt" >&3
+        if [ "$attempt" = 1 ]; then printf %s ${http}; return ${curl}; fi
+        printf 200
+      }
+      grep() { if [ "$attempt" = 1 ]; then return ${grep}; fi; }
+      deployment_public_asset deployment_expect_body 'https://private/?release=fixture' marker 3>&1
+    `,
+  });
+  expect(result.status, result.stderr).toBe(retry ? 0 : 1);
+  expect(result.stdout).toBe(retry ? "1\n2\n" : "1\n");
+});
+
+it("hands off the smoke directory only after downloading and chowning both scripts", () => {
+  const result = spawnSync("/bin/sh", ["-eu"], {
+    encoding: "utf8",
+    input: `
+      sync_user=test sync_group=test client_base=fixture cache_buster=test
+      mktemp() { echo smoke; }
+      deployment_checkpoint() { :; }
+      chmod() { :; }
+      deployment_public_asset() { echo "fetch $3"; }
+      chown() { shift; echo "chown $*"; }
+      ${script.slice(script.indexOf("deployment_checkpoint client-smoke-directory"),
+        script.indexOf("deployment_checkpoint client-install\n"))}
+    `,
+  });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout.trim().split("\n")).toEqual([
+    "fetch smoke/client-install.mjs", "fetch smoke/client-uninstall.mjs",
+    "chown smoke/client-install.mjs smoke/client-uninstall.mjs", "chown smoke",
+  ]);
+});
+
+it("rejects a successful install of another release before doctor", async () => {
+  const root = await mkdtemp(join(tmpdir(), "deployment-release-"));
+  const manifest = join(root, "manifest.json");
+  const hash = "a".repeat(64);
+  const check = script.slice(script.indexOf("deployment_checkpoint client-installed-release"),
+    script.indexOf("deployment_checkpoint client-doctor"));
+  try {
+    await writeFile(manifest, JSON.stringify({ version: "1.2.3" }));
+    for (const [version, archiveSha256, status] of [
+      ["1.2.3", hash, 0], ["1.2.2", hash, 1],
+      ["1.2.3", "b".repeat(64), 1], ["1.2.3", undefined, 1],
+    ] as const) {
+      await writeFile(join(root, "client-setup.json"), JSON.stringify({
+        success: true, result: { version, status: { state: { archiveSha256 } } },
+      }));
+      const result = spawnSync("/bin/sh", ["-eu", "-c", `deployment_checkpoint() { :; }\n${check}`], {
+        encoding: "utf8",
+        env: { temporary_root: root, LATEX_RENDERER_DEPLOY_NODE: process.execPath,
+          local_manifest_path: manifest, actual_hash: hash },
+      });
+      expect(result.status, result.stderr).toBe(status);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

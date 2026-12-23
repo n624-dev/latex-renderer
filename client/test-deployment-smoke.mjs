@@ -104,6 +104,8 @@ try {
     "--json",
   ]);
   assert.equal(installed.success, true);
+  assert.equal(installed.result.version, manifest.version);
+  assert.equal(installed.result.status.state.archiveSha256, manifest.sha256);
   assert.equal(installed.result.credentialStored, false);
   const doctor = await runCheck("client-doctor", join(bin, "latex-render"), [
     "doctor",

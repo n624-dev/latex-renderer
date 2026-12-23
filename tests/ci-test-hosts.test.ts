@@ -270,3 +270,41 @@ it("installs the baseline before compact reconciliation and reloads both barrier
     previous = index;
   }
 });
+
+it("requires a terminal failure from the same refresh invocation and operation", async () => {
+  const { failedRefresh } = await import("../deploy/ci/test-hosts/transition.mjs");
+  const id = "imgop_1100_test";
+  const invocation = "a".repeat(32);
+  const error = "Advisory catalog unavailable (HTTP 503)";
+  const op = { id, type: "refresh", status: "failed", error,
+    startedAt: new Date(1100).toISOString(), finishedAt: new Date(1900).toISOString() };
+  const journal = JSON.stringify({ event: "image_refresh.status", operationId: id, status: "failed" }) +
+    "\nError: " + error;
+  const check = (changes = {}, log = journal, prior = "previous") =>
+    failedRefresh(prior, 1000, 2000, (path: string) => Promise.resolve(
+      path.endsWith("/state.json") ? { lastOperationId: id, lastApplyError: error } : { ...op, ...changes },
+    ), (cmd: string, ...args: string[]) => {
+      if (cmd === "/usr/bin/systemctl") return invocation;
+      expect(args).toContain("_SYSTEMD_INVOCATION_ID=" + invocation);
+      expect(args).toContain("_SYSTEMD_UNIT=latex-renderer-image-refresh.service");
+      return log;
+    });
+  expect(await check()).toEqual({ since: 1100, until: 1900, message: error });
+  for (const change of [
+    { status: "running" }, { status: "succeeded" }, { type: "apply" }, { id: "other" },
+    { startedAt: new Date(999).toISOString() }, { finishedAt: new Date(2001).toISOString() },
+    { finishedAt: null }, { error: "local failure" },
+  ]) expect(await check(change)).toBeUndefined();
+  for (const log of ["", journal.replace(id, "other"), journal.replace("failed", "running"),
+    journal.replace(error, "local process failure")])
+    expect(await check({}, log)).toBeUndefined();
+  expect(await check({}, journal, id)).toBeUndefined();
+});
+
+it("waits only for outer lock acquisition with a separate timeout status", () => {
+  const source = readFileSync("deploy/ci/test-hosts/transition.mjs", "utf8");
+  const probe = source.slice(source.indexOf('await stage("lock-contention")'), source.indexOf("return before;"));
+  expect(probe).toContain('"--timeout", "120", "--conflict-exit-code", "200"');
+  expect(probe).not.toContain("--nonblock");
+  expect(probe).toContain("assert.equal(busy.status, 75)");
+});

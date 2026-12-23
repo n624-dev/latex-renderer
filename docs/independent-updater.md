@@ -1174,9 +1174,9 @@ the disposable runner. The transition guest uses Docker's host gateway
 across all three boots. Only the public certificate crosses into the guest.
 The direct update tests use runner loopback. The workflow pipes
 `CI_RELEASE_GITHUB_TOKEN` to the relay once before starting product services.
-The relay holds the token in memory. Root on the runner could inspect that
-memory. The direct tests share this privilege boundary, and the privileged
-Docker guest is unsuitable for untrusted code.
+The direct tests and privileged Docker guest run only trusted project code
+because both can potentially access the short-lived, read-only job token
+in the runner relay's memory.
 
 The relay resolves api.github.com before installing the test hosts entry,
 verifies upstream TLS against Node's bundled roots and never follows redirects.
