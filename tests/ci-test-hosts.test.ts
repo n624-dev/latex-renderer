@@ -162,6 +162,60 @@ it("waits a bounded time for the shared public request allowance", async () => {
   expect(time).toBe(695_000);
 });
 
+it.each(["success", "stop", "timeout", "checkpoint"])(
+  "drains database jobs and restores active triggers during idle backup (%s)",
+  async (scenario) => {
+    const { idleDatabase } = await import("../deploy/ci/test-hosts/transition.mjs");
+    const reconcile = "latex-renderer-worker-reconcile.service";
+    const worker = "latex-renderer-worker.service";
+    const triggers = ["worker-reconcile.timer", "cleanup.timer", "worker.socket", "api.socket", "backup-control.socket"]
+      .map((name) => "latex-renderer-" + name);
+    const active = new Set(triggers);
+    let queued = true, checkpoint = false;
+    const run = (command: string, [verb, ...args]: string[], options: { timeout: number }) => {
+      expect(options.timeout).toBeGreaterThan(0);
+      if (command === "/usr/sbin/runuser") {
+        expect(active.size).toBe(0);
+        if (scenario === "checkpoint") throw new Error("checkpoint failed");
+        checkpoint = true;
+      } else if (verb === "show") return active.has(args.at(-1) ?? "") ? "active" : "inactive";
+      else if (verb === "stop") {
+        for (const unit of args) active.delete(unit);
+        if (scenario === "stop") throw new Error("stop failed");
+      } else if (verb === "start") {
+        for (const unit of args) active.add(unit);
+      } else if (verb === "list-jobs") {
+        expect(args).toContain(reconcile);
+        expect(active.has("latex-renderer-worker-reconcile.timer")).toBe(false);
+        if (queued) return "123 " + reconcile + " start waiting";
+      } else if (verb === "list-units") {
+        expect(args).toContain("latex-renderer-cleanup.service");
+        if (active.has(reconcile)) return reconcile + " loaded activating start";
+      }
+      return "";
+    };
+    const wait = () => {
+      if (queued) active.add(reconcile);
+      else {
+        active.delete(reconcile);
+        active.add(worker);
+      }
+      queued = false;
+      return Promise.resolve();
+    };
+    const idle = idleDatabase(run, { wait, limitMs: scenario === "timeout" ? 0 : 60_000 });
+    if (scenario === "success") {
+      const resume = await idle;
+      expect(checkpoint).toBe(true);
+      expect(active.size).toBe(0);
+      resume();
+    } else {
+      await expect(idle).rejects.toThrow(scenario === "timeout" ? /Timed out.*worker-reconcile/ : scenario + " failed");
+    }
+    expect(active).toEqual(new Set(triggers));
+  },
+);
+
 it("compares installed definitions and live renderer instances across package installation", async () => {
   const { rendererUnits } = await import("../deploy/ci/test-hosts/transition.mjs");
   const inventory = (id: string) => rendererUnits((_cmd: string, verb: string, ...args: string[]) => {

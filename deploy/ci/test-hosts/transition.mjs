@@ -371,16 +371,43 @@ async function verifyBackup(run) {
 // dependency after cutover on the compact v1.7.8 transition.
 const idleBackup = mode === "compact" && tag === transitionBaselineTag("latest");
 
-function idleDatabase(run) {
-  const timers = ["engine-idle", "worker-reconcile", "cleanup", "audit-export", "backup"]
-    .map((name) => `latex-renderer-${name}.timer`).filter(active);
-  const services = ["worker", "api", "internal-api", "admin-api", "remote-mcp"]
-    .map((name) => `latex-renderer-${name}.service`);
-  run("/usr/bin/systemctl", ["stop", ...timers, ...services]);
-  for (const unit of services) assert.equal(show(unit, "ActiveState"), "inactive", unit);
-  // Let SQLite perform last-close cleanup under the application identity.
-  // Never unlink live sidecars to manufacture an idle database.
-  run("/usr/sbin/runuser", ["-u", "latex-renderer", "--", "/usr/bin/python3", "-I", "-B", "-S", "-c", `
+export async function idleDatabase(run, { limitMs = 60_000, wait = () => delay(250) } = {}) {
+  const ctl = (...args) => run("/usr/bin/systemctl", args, {
+    timeout: 30_000, stdio: "pipe", encoding: "utf8",
+  }).trim();
+  const state = (unit) => ctl("show", "-p", "ActiveState", "--value", unit);
+  const running = (unit) => state(unit) === "active";
+  const maintenance = ["engine-idle", "worker-reconcile", "cleanup", "audit-export", "backup", "host-runtime-refresh"];
+  const consumers = ["worker", "api", "internal-api", "admin-api", "remote-mcp", "standalone-gateway"];
+  const triggers = [...maintenance.map((name) => `latex-renderer-${name}.timer`),
+    "latex-renderer-cleanup-follow-up.timer", "latex-renderer-host-runtime-refresh.path",
+    "latex-renderer-backup-control.socket"].filter(running);
+  const sockets = consumers.map((name) => `latex-renderer-${name}.socket`).filter(running);
+  const services = consumers.map((name) => `latex-renderer-${name}.service`);
+  const resume = () => {
+    if (sockets.length || triggers.length) ctl("start", ...sockets, ...triggers);
+  };
+  try {
+    if (triggers.length) ctl("stop", ...triggers);
+    // A timer may already have queued a job. Let reconciliation finish any
+    // Worker wake before stopping the activation sockets and their services.
+    const jobs = [...maintenance.map((name) => `latex-renderer-${name}.service`),
+      "latex-renderer-backup-control@*.service", "latex-renderer-backup-verify.service",
+      "latex-renderer-sqlite-wal-reader.service"];
+    const deadline = Date.now() + limitMs;
+    for (;;) {
+      const busy = ctl("list-jobs", "--no-legend", "--no-pager", ...jobs) ||
+        ctl("list-units", "--plain", "--no-legend", "--no-pager", "--state=active,activating,deactivating", ...jobs);
+      if (!busy) break;
+      assert(Date.now() < deadline, `Timed out waiting for database maintenance to finish: ${busy}`);
+      await wait();
+    }
+    ctl("stop", ...sockets, ...services);
+    for (const unit of [...sockets, ...services])
+      assert.equal(state(unit), "inactive", `Database consumer still running: ${unit}`);
+    // Let SQLite perform last-close cleanup under the application identity.
+    // Never unlink live sidecars to manufacture an idle database.
+    run("/usr/sbin/runuser", ["-u", "latex-renderer", "--", "/usr/bin/python3", "-I", "-B", "-S", "-c", `
 from pathlib import Path
 import sqlite3
 path = "/var/lib/latex-renderer/renderer.sqlite3"
@@ -390,10 +417,12 @@ assert db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0)
 db.close()
 for suffix in ("-wal", "-shm"):
     assert not Path(path + suffix).exists(), suffix
-`]);
-  return () => {
-    if (timers.length) run("/usr/bin/systemctl", ["start", ...timers]);
-  };
+`], { timeout: 30_000 });
+    return resume;
+  } catch (error) {
+    resume();
+    throw error;
+  }
 }
 
 async function verifyIdleBackup(run) {
@@ -415,7 +444,7 @@ with socket.socket(socket.AF_UNIX) as client:
       await delay(100);
     }
   }
-  const resume = idleDatabase(run);
+  const resume = await idleDatabase(run);
   try {
     await verifyBackup(run);
   } finally {
@@ -466,7 +495,7 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   const fixture = readPredecessorFixture(schema);
   assert.equal(hash(JSON.stringify(fixture)), fixtureHash);
   const databaseBefore = readRecoveryDatabase(undefined, fixture.job.id);
-  let host, resumeTimers;
+  let host, resumeTriggers;
   await stage("bootstrap");
   await applyWithInstalledController({
     run, slots, from: baseline, release: target,
@@ -475,9 +504,9 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
       host = await capturePredecessorHost({ root, run, baselineSource: baselineRoot });
       await stage("controller-apply");
       await evidence(target, "ready", slot, { notify: true, restoredUnits: true });
-      if (idleBackup) resumeTimers = idleDatabase(run);
+      if (idleBackup) resumeTriggers = await idleDatabase(run);
     },
-  }).finally(() => resumeTimers?.());
+  }).finally(() => resumeTriggers?.());
   await stage("runtime-rebuild");
   await completeDeferredRuntimeRebuild();
   await stage("candidate-smoke");

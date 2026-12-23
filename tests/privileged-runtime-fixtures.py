@@ -5038,12 +5038,12 @@ class PreflightRegistration(PreflightFixture):
         self.assertEqual(self.verifier.read_bytes(), binary)
 
     def test_verifier_failure_before_draining_services(self):
-        self.crash = "fenced"
+        self.crash = "fence"  # First file published, before daemon-reload.
         with self.assertRaises(SystemExit):
             self.installed().execute()
         failure = self.verifier_failure()
-        self.assertIn("recorded phase: fenced", failure)
-        self.assertIn("Maintenance fences are active", failure)
+        self.assertIn("recorded phase: started", failure)
+        self.assertIn("Maintenance fence files are present", failure)
         self.assertIn("services may be stopped", failure)
         self.assertIn(self.pf.RETRY, failure)
         self.assertTrue(self.live[self.pf.MANAGER]["active"])
@@ -5213,10 +5213,10 @@ class TaggedPreflight(PreflightFixture):
             def ctl(self, action, *names, **options):
                 if action == "show" and "--all" in names:
                     return "\n\n".join(
-                        f"Id={name}\nActiveState={'active' if test.live[name]['active'] else 'inactive'}"
+                        f"Id={name}\nActiveState={'failed' if unit.get('failed') else 'active' if unit['active'] else 'inactive'}"
                         f"\nLoadState={'loaded' if (test.units / name).exists() else 'not-found'}"
-                        f"\nUnitFileState={test.live[name]['enabled']}\nMainPID=42"
-                        for name in names[2:])
+                        f"\nUnitFileState={unit['enabled']}\nMainPID={unit['pid']}"
+                        for name in names[2:] for unit in [test.live[name]])
                 return super().ctl(action, *names, **options)
 
             def run(self, *args, **options):
@@ -5282,6 +5282,20 @@ class TaggedPreflight(PreflightFixture):
                     self.assertEqual((self.units / name).read_text(), data.replace("@TOOLS@", str(self.root / "local")))
                 with runtime.GenerationPins() as pins:
                     runtime.check_bootstrap_host(pins)
+
+        # Repeat admission after a refused update with a completed preflight.
+        backup = pf.PREFIX + "backup.service"
+        self.live[backup].update(failed=True, pid=0)
+        host = Published()
+        with runtime.ExitStack() as stack:
+            host.admission(stack)
+        self.assertTrue(host.pending["units"][backup]["failed"])
+        self.assertFalse(host.pending["units"][backup]["active"])
+        for name, pid in ((pf.PREFIX + "backup-verify.service", 0), (backup, 42)):
+            self.live[name].update(failed=True, pid=pid)
+            with runtime.ExitStack() as stack, self.assertRaisesRegex(pf.Busy, name):
+                Published().admission(stack)
+            self.live[name]["failed"] = False
 
 
 class Preflight(PreflightFixture):

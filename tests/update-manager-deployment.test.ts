@@ -3,7 +3,7 @@ import { readExpectedUpdater, requireTargetUpdater, type UpdaterStatus } from ".
 import { managedRelease } from "../deploy/scripts/release-build-policy.mjs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { runtimeEnvironment } from "../deploy/scripts/runtime-mode.mjs";
+import { EventEmitter } from "node:events";
 import { backupReaderArgs } from "../deploy/scripts/updater-slot-entry.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
@@ -81,7 +81,7 @@ function fixture({
   guarded = undefined as { source: string; status: UpdaterStatus; pendingAtHelper: boolean } | undefined,
   failAt = undefined as FailurePoint | undefined,
   failTimes = Infinity,
-  compact = undefined as { database: string; backup: () => void } | undefined,
+  restricted = undefined as { mode: string; database: string; backup: () => void } | undefined,
   previousHasReceipt = true,
   rollbackCompatible = true,
 } = {}) {
@@ -144,6 +144,7 @@ function fixture({
   const withHostRecovery = vi.fn((action: () => void) => action());
   const prepareHttpActivation = vi.fn();
   const readers: ReturnType<typeof spawn>[] = [];
+  let simulatedReader: EventEmitter | undefined;
   const deployFromAssembly = vi.fn(() => {
     installed = after;
     failIf("deployment", "Deployment check failed");
@@ -155,14 +156,14 @@ function fixture({
       throw Object.assign(new Error("ENOSPC copying deployment tree"), { code: "ENOSPC" });
     if (command === "/usr/bin/systemctl") {
       expect(args).toEqual(["restart", "latex-renderer-backup.service"]);
-      compact?.backup();
-      if (compact) {
+      if (restricted) {
+        restricted.backup();
         expect(readers.at(-1)?.exitCode).toBeNull();
         for (const suffix of ["", "-wal", "-shm"]) {
-          const info = statSync(compact.database + suffix);
+          const info = statSync(restricted.database + suffix);
           expect([info.uid, info.gid, info.mode & 0o777]).toEqual([processUid, processGid, 0o660]);
         }
-      }
+      } else expect(simulatedReader).toBeDefined();
       failIf("backup-restart", "Backup service did not restart");
     }
   });
@@ -192,15 +193,25 @@ function fixture({
           withHostRecovery,
           withInheritedMutationLock: (_lock: unknown, action: () => void) => action(),
           prepareHttpActivation,
-          runtimeEnvironment,
           backupReaderArgs,
           setTimeout,
           clearTimeout,
           applicationDatabaseIdentity: () => ({ uid: processUid, gid: processGid }),
           spawn: (file: string, args: string[], options: Parameters<typeof spawn>[2]) => {
-            if (!compact) throw new Error("Unexpected classic reader");
             expect(options).toMatchObject({ uid: processUid, gid: processGid });
-            const child = spawn(file, [...args.slice(0, -1), compact.database], options);
+            if (!restricted) {
+              simulatedReader = new EventEmitter();
+              const stdout = new EventEmitter();
+              queueMicrotask(() => stdout.emit("data", "1"));
+              return Object.assign(simulatedReader, {
+                stdout,
+                kill: () => {
+                  simulatedReader?.emit("close");
+                  simulatedReader = undefined;
+                },
+              });
+            }
+            const child = spawn(file, [...args.slice(0, -1), restricted.database], options);
             readers.push(child);
             return child;
           },
@@ -239,7 +250,7 @@ function fixture({
           compareVersions: compareReleaseVersions,
           validReleaseVersion,
           readFile: (path: string) => path === "/etc/latex-renderer/renderer.env"
-            ? compact ? "RENDERER_RUNTIME_MODE=compact" : ""
+            ? restricted ? `RENDERER_RUNTIME_MODE=${restricted.mode}\nHTTP_IDLE_ENABLED=true\nWORKER_IDLE_ENABLED=true` : ""
             : JSON.stringify({ version: guarded ? release.version : before.version }),
           join,
           helperRoot: "/updater",
@@ -545,8 +556,13 @@ it.skipIf(process.platform !== "linux")("admits persisted preparation failures t
   }
 });
 
-it.skipIf(process.platform !== "linux")("keeps WAL access through an installed compact backup failure and retry", async () => {
-  const root = await mkdtemp(join(tmpdir(), "compact-backup-"));
+it.skipIf(process.platform !== "linux").each(["compact", "classic"])(
+  "keeps WAL access through backup failure and retry with %s HTTP and Worker activation",
+  checkIdleBackup,
+);
+
+async function checkIdleBackup(mode: string) {
+  const root = await mkdtemp(join(tmpdir(), "idle-backup-"));
   const database = join(root, "renderer.sqlite3");
   const mount = ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev"];
   const bind = spawnSync("bwrap", [...mount, "true"]).status === 0;
@@ -574,7 +590,7 @@ it.skipIf(process.platform !== "linux")("keeps WAL access through an installed c
     db.close();
     chmodSync(database, 0o660);
     expect(backup).toThrow(bind ? /errcode: 14,/ : /errcode: (14|1544),/);
-    const f = fixture({ compact: { database, backup }, failAt: "backup-restart", failTimes: 1 });
+    const f = fixture({ restricted: { mode, database, backup }, failAt: "backup-restart", failTimes: 1 });
     for (const status of ["failed", "succeeded"]) {
       for (const suffix of ["-wal", "-shm"]) expect(existsSync(database + suffix)).toBe(false);
       const result = await f.operate();
@@ -599,7 +615,7 @@ it.skipIf(process.platform !== "linux")("keeps WAL access through an installed c
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
+}
 
 it(
   "still requests rollback when deployment fails after host changes began",

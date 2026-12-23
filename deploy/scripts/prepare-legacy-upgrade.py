@@ -420,9 +420,13 @@ class Preflight:
         for block in output.strip().split("\n\n"):
             fields = dict(line.split("=", 1) for line in block.splitlines())
             name = fields["Id"]
+            # A finished backup can retain a failure after a refused update.
+            # WORK is drained, and restoration starts only its triggers.
+            idle_backup = (name == PREFIX + "backup.service" and fields["LoadState"] == "loaded"
+                           and fields.get("MainPID") == "0")
             require(fields["LoadState"] in ("loaded", "not-found") and
                     (fields["ActiveState"] in ("active", "inactive") or
-                     (retry and fields["ActiveState"] == "failed")), f"Check {name} before retrying.")
+                     ((retry or idle_backup) and fields["ActiveState"] == "failed")), f"Check {name} before retrying.")
             edges = sorted({unit for key in ("RequiredBy", "BoundBy", "ConsistsOf", "TriggeredBy")
                             for unit in fields.get(key, "").split()
                             if not any(fnmatch.fnmatchcase(unit, pattern) for pattern in INSTANCES)})
@@ -1027,7 +1031,7 @@ def main(runtime):
     def message(status, error):
         if host and host.paused_services:
             phase = host.record["phase"] if host.record else "unknown"
-            fences = "Maintenance fences are active. " if host.fences else ""
+            fences = "Maintenance fence files are present. " if host.fences else ""
             return (f"The earlier preflight is still paused (recorded phase: {phase}). "
                     f"{fences}Affected services may be stopped.\n{error}\n{RETRY}")
         if isinstance(error, RegistrationError):

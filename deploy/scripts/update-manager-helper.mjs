@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { hasPendingUpdaterActivation, requireTargetUpdater } from "./updater-status.mjs";
 import { backupReaderArgs } from "./updater-slot-entry.mjs";
-import { runtimeEnvironment } from "./runtime-mode.mjs";
 import { prepareHttpActivation } from "./http-services.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 
@@ -805,11 +804,9 @@ async function prepareDeploymentTrees(rootStage, assembly) {
 
 async function restartBackup() {
   const restart = () => runLogged("/usr/bin/systemctl", ["restart", "latex-renderer-backup.service"]);
-  const settings = runtimeEnvironment(await readFile("/etc/latex-renderer/renderer.env", "utf8"));
-  if (settings.RENDERER_RUNTIME_MODE !== "compact") return restart();
-
-  // Only the application account creates WAL files. Keep the mutation lock
-  // with the helper and systemctl, and the reader lifetime tied to stdin.
+  // Either runtime can be idle. Only the application account creates WAL files.
+  // Keep the mutation lock with the helper and systemctl, and tie the
+  // reader lifetime to stdin.
   const reader = spawn("/usr/bin/python3", backupReaderArgs, {
     ...applicationDatabaseIdentity(),
     env: {},
