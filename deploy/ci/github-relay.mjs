@@ -69,7 +69,8 @@ export function relayHandler(address, token, request = get) {
     upstream.on("error", (error) => {
       // Never print a ClientRequest, which contains its Authorization header.
       if (res.headersSent) return res.destroy();
-      record(502, networkFailure(error));
+      // Only the 30-second limit above aborts a request with an error.
+      record(502, error.name === "AbortError" ? "network" : networkFailure(error));
       res.writeHead(502).end();
     });
     res.on("close", () => upstream.destroy());

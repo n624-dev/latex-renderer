@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { createServer, get, type RequestOptions } from "node:https";
 import type { IncomingMessage } from "node:http";
+import { createServer as createTcpServer } from "node:net";
 import { rootCertificates } from "node:tls";
 import { afterEach, expect, it, vi } from "vitest";
 import { allowedPath, relayHandler } from "../deploy/ci/github-relay.mjs";
-import { publicLookup } from "../deploy/ci/install-github-relay.mjs";
+import { publicLookup, waitForRelay } from "../deploy/ci/install-github-relay.mjs";
 import { deploymentFailure, githubFailure, matchingFailure, networkFailure } from "../deploy/ci/release-failure.mjs";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
@@ -258,5 +259,44 @@ it("selects the runner marker only when relay startup fails", () => {
       encoding: "utf8", env: { ...process.env, RUNNER_TEMP: "/fixture", RELAY_OUTCOME: outcome },
     });
     expect(marker.trim()).toBe((outcome === "failure" ? "/run" : "/fixture") + "/ci-release-failure");
+  }
+});
+
+it("waits until the relay accepts connections and gives up after its attempts", async () => {
+  const probe = createTcpServer();
+  await once(probe.listen(0, "127.0.0.1"), "listening");
+  const address = probe.address();
+  if (!address || typeof address === "string") throw new Error("Missing port");
+  probe.close();
+  await once(probe, "close");
+  await expect(waitForRelay("127.0.0.1", address.port, 2)).rejects.toMatchObject({ code: "ECONNREFUSED" });
+  const relay = createTcpServer((socket) => socket.destroy());
+  const ready = waitForRelay("127.0.0.1", address.port);
+  setTimeout(() => relay.listen(address.port, "127.0.0.1"), 150);
+  try {
+    await expect(ready).resolves.toBeUndefined();
+  } finally {
+    relay.close();
+  }
+});
+
+it("records a stalled upstream request as a network failure", async () => {
+  const stalled = createTcpServer();
+  await once(stalled.listen(0, "127.0.0.1"), "listening");
+  const address = stalled.address();
+  if (!address || typeof address === "string") throw new Error("Missing port");
+  const handler = relayHandler("192.0.2.1", "fixture", ((input: RequestOptions, callback: (response: IncomingMessage) => void) =>
+    get({ ...input, hostname: "127.0.0.1", port: address.port, signal: AbortSignal.timeout(50) }, callback)) as typeof get);
+  const respond = (url: string) => new Promise<[number, string]>((resolve) => {
+    let status = 0;
+    const response = { headersSent: false, on: vi.fn(), writeHead: (code: number) => { status = code; return response; },
+      end: (body = "") => resolve([status, body]) };
+    handler({ method: "GET", url, headers: { host } }, response);
+  });
+  try {
+    expect((await respond(path))[0]).toBe(502);
+    expect(JSON.parse((await respond("/ci-responses"))[1])).toMatchObject([{ status: 502, reason: "network" }]);
+  } finally {
+    stalled.close();
   }
 });

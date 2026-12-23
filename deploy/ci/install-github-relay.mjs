@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { lookup } from "node:dns/promises";
-import { isIPv4 } from "node:net";
+import { once } from "node:events";
+import { connect, isIPv4 } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
 import { appendFile, copyFile, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { prepareCiCertificate } from "./standalone-https.mjs";
 import { githubFailure, networkFailure, recordFailure } from "./release-failure.mjs";
@@ -40,6 +42,22 @@ export async function publicLookup() {
     throw error;
   } finally {
     globalThis.fetch = fetch;
+  }
+}
+
+// The relay reads its token before it listens. Later steps must not race it.
+export async function waitForRelay(address, port = 443, attempts = 100) {
+  for (let attempt = 1; ; attempt++) {
+    const socket = connect(port, address);
+    try {
+      await once(socket, "connect");
+      return;
+    } catch (error) {
+      if (error.code !== "ECONNREFUSED" || attempt >= attempts) throw error;
+    } finally {
+      socket.destroy();
+    }
+    await delay(100);
   }
 }
 
@@ -94,6 +112,7 @@ if (import.meta.main) {
   } finally {
     await unlink(pipe);
   }
+  await waitForRelay(listen);
   if (transition) {
     await copyFile(root + "/cert", process.argv[3]);
   } else {
