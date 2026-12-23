@@ -5,11 +5,12 @@ export function githubFailure(status, remaining) {
   return status >= 500 && status < 600 ? "github" : null;
 }
 
-// Only call at an external transport boundary. A local socket failure, a
-// failed certificate check or a test deadline isn't proof of a runner outage.
+// Only call at an external transport boundary, where a TimeoutError is the
+// request's own limit. A local socket failure, a failed certificate check or a
+// caller's cancellation isn't proof of a runner outage.
 export function networkFailure(error) {
   for (let depth = 0; error && depth < 4; depth++, error = error.cause) {
-    if (["EAI_AGAIN", "ENOTFOUND", "ENETUNREACH", "EHOSTUNREACH", "ECONNRESET", "ECONNREFUSED",
+    if (error.name === "TimeoutError" || ["EAI_AGAIN", "ENOTFOUND", "ENETUNREACH", "EHOSTUNREACH", "ECONNRESET", "ECONNREFUSED",
       "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT",
       "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET", "EPIPE", "ERR_STREAM_PREMATURE_CLOSE",
       "UND_ERR_RES_CONTENT_LENGTH_MISMATCH"].includes(error.code)) return "network";

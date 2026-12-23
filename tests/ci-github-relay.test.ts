@@ -150,6 +150,8 @@ it("requires matching current evidence and defaults unknown failures to product/
   expect(networkFailure({ cause: { code: "EAI_AGAIN" } })).toBe("network");
   expect(networkFailure({ cause: { code: "ERR_STREAM_PREMATURE_CLOSE" } })).toBe("network");
   expect(networkFailure({ code: "CERT_HAS_EXPIRED" })).toBeNull();
+  expect(networkFailure(new DOMException("timed out", "TimeoutError"))).toBe("network");
+  expect(networkFailure(new DOMException("cancelled", "AbortError"))).toBeNull();
 });
 
 const manager = "latex-renderer-update-manager";
