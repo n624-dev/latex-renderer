@@ -2205,7 +2205,7 @@ export function installRenderWorkflow(
             bytes: new Uint8Array(await blob.arrayBuffer()),
           });
         }
-        const archive = zipStoredFiles(files),
+        const archive = zipStoredFiles(files, files.length),
           url = URL.createObjectURL(
             new Blob([archive.slice().buffer], { type: "application/zip" }),
           ),

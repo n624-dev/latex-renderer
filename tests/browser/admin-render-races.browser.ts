@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -1131,5 +1131,72 @@ it("logs out from the render page", async () => {
   await page.locator(".header-options button").last().click();
   await page.waitForURL(`${origin}/login/`);
   expect(logouts).toEqual(["fixture-csrf"]);
+  expect(errors).toEqual([]);
+});
+
+it("downloads more than 100 successful PDFs together", async () => {
+  const pdf = Buffer.from("%PDF-1.7 fixture"),
+    names = Array.from({ length: 101 }, (_, index) => `doc-${index}.tex`);
+  const { page, errors } = await fixture(async (route) => {
+    const path = new URL(route.request().url()).pathname,
+      id = /^\/api\/v1\/jobs\/(job_[a-f0-9]{32})(\/artifacts\/result\.pdf)?$/.exec(path);
+    if (!id?.[1]) return false;
+    const downloadUrl = `/api/v1/jobs/${id[1]}/artifacts/result.pdf`;
+    await route.fulfill(
+      id[2]
+        ? { contentType: "application/pdf", body: pdf }
+        : {
+            json: {
+              ...job(id[1], "succeeded"),
+              artifacts: [
+                {
+                  type: "pdf",
+                  relativePath: "result.pdf",
+                  size: pdf.length,
+                  sha256: createHash("sha256").update(pdf).digest("hex"),
+                  createdAt: "2026-01-01T00:00:00Z",
+                  downloadUrl,
+                },
+              ],
+            },
+          },
+    );
+    return true;
+  });
+  await page.locator("#project-files").setInputFiles({
+    name: "project.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(
+      zipStoredFiles(
+        names.map((name) => ({ name, bytes: Buffer.from("Fixture") })),
+        names.length,
+      ),
+    ),
+  });
+  await page.locator("#inspect-files").click();
+  await page.locator("#render-target").selectOption("key_fixture");
+  await page.locator("#render-selection input").last().waitFor();
+  await page.evaluate(() => {
+    for (const box of document.querySelectorAll<HTMLInputElement>(
+      "#render-selection input",
+    ))
+      if (!box.checked) box.click();
+  });
+  await expect.poll(() => page.locator("#start-render").isEnabled()).toBe(true);
+  await page.locator("#start-render").click();
+  await expect
+    .poll(() => page.locator("#render-status").textContent(), { timeout: 20_000 })
+    .toBe("すべての処理が終了しました。");
+  const downloading = page.waitForEvent("download").catch(() => undefined);
+  await page.locator("#download-successful-render").click();
+  await expect
+    .poll(() => page.locator("#download-successful-render").isEnabled())
+    .toBe(true);
+  expect(await page.locator("#render-error").textContent()).toBe("");
+  const path = await (await downloading)?.path();
+  if (!path) throw new Error("No archive was downloaded");
+  const archive = await readFile(path);
+  // Total entry count in the end of central directory record.
+  expect(archive.readUInt16LE(archive.length - 12)).toBe(names.length);
   expect(errors).toEqual([]);
 });
