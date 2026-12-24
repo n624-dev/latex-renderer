@@ -233,6 +233,10 @@ function installSetup() {
   };
   const errorMessage = (error: unknown) =>
     error instanceof Error ? error.message : String(error);
+  const withDetail = (message: string, error: unknown) =>
+    error instanceof Error && "detail" in error && typeof error.detail === "string"
+      ? `${message} ${error.detail}`
+      : message;
   // The setup server answers 400 with this code when it checks the submitted
   // inputs before it starts to apply. It changes nothing and keeps the review.
   const inputRejectedBeforeApply = (error: unknown) =>
@@ -269,7 +273,16 @@ function installSetup() {
             ? value.code
             : "REQUEST_FAILED",
         ),
-        { status: response.status },
+        {
+          status: response.status,
+          detail:
+            value &&
+            typeof value === "object" &&
+            "detail" in value &&
+            typeof value.detail === "string"
+              ? value.detail
+              : "",
+        },
       );
     // Successful JSON comes from the same-origin setup server.
     return value as SetupApi[Path][1];
@@ -1151,14 +1164,17 @@ function installSetup() {
         "ACTIVE_OIDC_PROVIDER",
       ].includes(message);
       status(
-        t(
-          needsReview ||
-            [
-              "OWNER_PREPARATION_COMMITTED",
-              "OWNER_PREPARATION_INDETERMINATE",
-            ].includes(message)
-            ? message
-            : "applyUnconfirmed",
+        withDetail(
+          t(
+            needsReview ||
+              [
+                "OWNER_PREPARATION_COMMITTED",
+                "OWNER_PREPARATION_INDETERMINATE",
+              ].includes(message)
+              ? message
+              : "applyUnconfirmed",
+          ),
+          error,
         ),
       );
       if (needsReview) {
@@ -1201,8 +1217,8 @@ function installSetup() {
         el("close").disabled =
           false;
       status(t("reviewRecovery"));
-    } catch {
-      status(t("recoveryFailed"));
+    } catch (error) {
+      status(withDetail(t("recoveryFailed"), error));
     } finally {
       el("recover").disabled = false;
     }

@@ -11,6 +11,11 @@ export function requireInitialRuntimeInventory(
   image: string,
   identity: { uid: number; gid: number },
 ): Promise<void>;
+/** Failures carry a sanitized `setupDiagnostic`. */
+export function restoreRuntimeInventory(
+  release: string,
+  recoveryArgs?: string[],
+): void;
 export function serverSetupEnvironmentFile(
   kind: "initial" | "ingress",
   contents: string,

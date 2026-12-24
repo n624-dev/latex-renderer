@@ -14,7 +14,9 @@ const token = "fixture-credential-not-for-production";
 async function withManager(
   responses: readonly (Record<string, unknown> | null)[],
   exercise: (
-    execute: () => Promise<{ stdout: string; stderr: string }>,
+    execute: (
+      options?: Record<string, number>,
+    ) => Promise<{ stdout: string; stderr: string }>,
     requests: string[],
   ) => Promise<void>,
 ) {
@@ -30,13 +32,16 @@ async function withManager(
     const state = responses[requests.length - 1];
     if (state === null) request.socket.destroy();
     else if (state === undefined) response.writeHead(500).end("{}");
-    else response.writeHead(200).end(JSON.stringify(state));
+    else
+      response
+        .writeHead(state.error && !state.id ? 409 : 200)
+        .end(JSON.stringify(state));
   });
   try {
     server.listen(socketPath);
     await once(server, "listening");
     await exercise(
-      () =>
+      (options) =>
         run(
           process.execPath,
           [
@@ -49,6 +54,7 @@ async function withManager(
               token,
               maximumWaitMs: 5_000,
               pollMs: 10,
+              ...options,
             }),
           ],
           { encoding: "utf8", timeout: 8_000 },
@@ -188,6 +194,54 @@ describe.skipIf(process.platform === "win32")(
           expect(requests).toEqual(["POST /v1/refresh"]);
         },
       );
+    }, 10_000);
+
+    const busy = {
+      error: { code: "MUTATION_LOCK_BUSY", message: "Host operation active" },
+    };
+
+    it("retries while another operation holds the host lock", async () => {
+      await withManager(
+        [busy, busy, { status: "up-to-date" }],
+        async (execute, requests) => {
+          const { stdout } = await execute({
+            lockWaitMs: 5_000,
+            lockRetryMs: 10,
+          });
+          expect(
+            stdout
+              .trim()
+              .split("\n")
+              .map((line): unknown => JSON.parse(line)),
+          ).toEqual([
+            {
+              event: "application_update.deferred",
+              code: "MUTATION_LOCK_BUSY",
+            },
+            { event: "application_update.refresh", status: "up-to-date" },
+          ]);
+          expect(requests).toEqual(Array(3).fill("POST /v1/refresh"));
+        },
+      );
+    }, 10_000);
+
+    it("fails when the host lock stays busy and for every other refusal", async () => {
+      await withManager([busy], async (execute, requests) => {
+        await expect(
+          execute({ lockWaitMs: 0, lockRetryMs: 10 }),
+        ).rejects.toMatchObject({
+          code: 1,
+          stderr: expect.stringContaining("Host operation active") as unknown,
+        });
+        expect(requests).toHaveLength(1);
+      });
+      const other = {
+        error: { code: "UPDATE_ACTIVATION_PENDING", message: "Pending" },
+      };
+      await withManager([other], async (execute, requests) => {
+        await expect(execute()).rejects.toMatchObject({ code: 1 });
+        expect(requests).toHaveLength(1);
+      });
     }, 10_000);
   },
 );

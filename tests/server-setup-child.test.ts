@@ -1,5 +1,5 @@
 import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, type SpawnOptions } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -204,6 +204,32 @@ describe.skipIf(process.platform !== "linux")(
           "private-input",
         ),
       ).rejects.toThrow(/^Prepared setup child failed$/);
+    });
+
+    it("ignores a closed stdin only when there is no input to deliver", async () => {
+      const hook = Symbol.for("latex-renderer.runRecovery");
+      const scope = globalThis as unknown as Record<symbol, unknown>;
+      scope[hook] = {
+        spawnSystem: (command: string, args: string[], options: SpawnOptions) => {
+          const child = spawn(command, args, options);
+          // The caller attaches its handlers before the next tick.
+          process.nextTick(() =>
+            child.stdin?.destroy(
+              Object.assign(new Error("write EPIPE"), { code: "EPIPE" }),
+            ),
+          );
+          return child;
+        },
+      };
+      try {
+        const script = "process.stdout.write('done');";
+        expect(await request(script, "", { maxOutputBytes: 16 })).toBe("done");
+        await expect(
+          request(script, "private-input", { maxOutputBytes: 16 }),
+        ).rejects.toThrow(/^Prepared setup child input failed$/);
+      } finally {
+        Reflect.deleteProperty(scope, hook);
+      }
     });
 
     it("rejects invalid bounds and oversized requests before spawning", async () => {

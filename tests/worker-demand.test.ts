@@ -673,12 +673,44 @@ it("reconciles lost notifications and maintenance without starting stopped liste
   expect(notify).not.toHaveBeenCalled();
   run.mockReturnValue("ActiveState=active\nSubState=listening\n");
   notify.mockResolvedValue(false);
-  await expect(reconcileWorker({ environment, notify, run })).rejects.toThrow(
-    "notification",
-  );
+  const wait = vi.fn(() => Promise.resolve());
+  await expect(
+    reconcileWorker({ environment, notify, run, wait }),
+  ).rejects.toThrow("notification");
+  expect(notify).toHaveBeenCalledTimes(4);
   f.database.exec("UPDATE system_settings SET value_json='broken'");
   await expect(reconcileWorker({ environment, notify, run })).rejects.toThrow();
 });
+
+it.each([
+  ["acknowledges after its start", "activating", "start", "notified"],
+  ["runs without an acknowledgement yet", "active", "running", "started"],
+  ["restarts after a failure", "activating", "auto-restart", undefined],
+])(
+  "reconciles a notification while the Worker %s",
+  async (_name, ActiveState, SubState, state) => {
+    const f = fixture();
+    const environment = { WORKER_IDLE_ENABLED: "true", DATABASE_PATH: f.path };
+    let woken = false;
+    const run = (...args: string[]) =>
+      args.at(-1) === "latex-renderer-worker.socket"
+        ? `ActiveState=active\nSubState=${woken ? "running" : "listening"}\n`
+        : `ActiveState=${ActiveState}\nSubState=${SubState}\n`;
+    const notify = vi.fn(() => {
+      const acknowledged = woken && state === "notified";
+      woken = true;
+      return Promise.resolve(acknowledged);
+    });
+    const result = reconcileWorker({
+      environment,
+      notify,
+      run,
+      wait: () => Promise.resolve(),
+    });
+    if (state) expect(await result).toMatchObject({ state });
+    else await expect(result).rejects.toThrow("notification");
+  },
+);
 
 it("rejects corrupt or future maintenance state rather than discarding recovery work", () => {
   const f = fixture();

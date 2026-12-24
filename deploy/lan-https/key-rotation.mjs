@@ -44,21 +44,25 @@ export async function rotateLanHttpsAccountKeys(
       const issuers = Object.keys(accounts).sort();
       if (!issuers.length || issuers.length > 4)
         throw new Error("Saved CA accounts are required for key rollover");
-      let record;
+      let record, recorded;
       const bytes = groupState.read("account-rotation.json", 32768);
       if (bytes) {
         try {
           record = JSON.parse(bytes.toString());
+          recorded = Object.keys(record.accounts);
           if (
             record.format !== 1 ||
             !["pending", "done"].includes(record.phase) ||
             !/^[a-f0-9]{64}$/.test(record.oldKey) ||
             !/^[a-f0-9]{64}$/.test(record.newKey) ||
             record.oldKey === record.newKey ||
-            JSON.stringify(record.accounts) !== JSON.stringify(accounts) ||
+            // Accounts cannot change while a rollover is pending. Once it is
+            // done, an issuer may have been added before the next rollover.
+            (record.phase === "pending" &&
+              JSON.stringify(record.accounts) !== JSON.stringify(accounts)) ||
             !Array.isArray(record.completed) ||
             record.completed.length > 4 ||
-            record.completed.some((issuer) => !issuers.includes(issuer)) ||
+            record.completed.some((issuer) => !recorded.includes(issuer)) ||
             new Set(record.completed).size !== record.completed.length
           )
             throw new Error();
@@ -72,7 +76,7 @@ export async function rotateLanHttpsAccountKeys(
         const previous = groupState.read("account-previous.pem", 16384);
         const pending = groupState.read("account-next.pem", 16384);
         if (
-          record.completed.length !== issuers.length ||
+          record.completed.length !== recorded.length ||
           fingerprint(groupState.ensureAccountKey()) !== record.newKey ||
           !previous ||
           fingerprint(previous) !== record.oldKey ||

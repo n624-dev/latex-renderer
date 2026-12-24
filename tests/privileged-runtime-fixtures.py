@@ -20,6 +20,7 @@ import tarfile
 import threading
 import time
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -4799,6 +4800,8 @@ class PreflightFixture(RuntimeFixture):
             def ctl(self, action, *names, **options):
                 if action in ("start", "stop"):
                     for name in names:
+                        if name == "--no-block":
+                            continue
                         if action == "start":
                             test.assertFalse((test.units / (name + ".d/90-update-preflight.conf")).exists())
                         test.live[name]["active"] = action == "start"
@@ -5526,6 +5529,94 @@ class Preflight(PreflightFixture):
                 self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
                 self.assertEqual(override.read_text(), str(self.root / "local"))
 
+    def test_waits_briefly_for_queued_jobs_with_released_locks(self):
+        pf = self.pf
+        lock = self.write("queued.lock")
+        for jobs, message in ((2, None), (99, "queued host jobs")):
+            with self.subTest(jobs=jobs):
+                self.reset()
+                expected = self.host_class().units()
+                clock = SimpleNamespace(now=0.0)
+                remaining = jobs
+
+                def sleep(seconds):
+                    nonlocal remaining
+                    clock.now += seconds
+                    # A queued job can only finish while the host lock is free.
+                    with lock.open() as fd:
+                        try:
+                            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        except BlockingIOError:
+                            return
+                    remaining -= 1
+
+                class Queued(self.host_class):
+                    def admission(self, stack):
+                        self.lock(stack, lock)
+                        pf.Preflight.idle(self)
+                        return super().admission(stack)
+
+                    def ctl(self, action, *names, **options):
+                        if action in ("list-jobs", "list-units", "show"):
+                            return "48 job start waiting" if action == "list-jobs" and remaining > 0 else ""
+                        return super().ctl(action, *names, **options)
+
+                fake = SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep)
+                with patch.object(pf, "time", fake):
+                    if message is None:
+                        Queued().execute()
+                        self.assertEqual(json.loads(pf.RECORD.read_text())["phase"], "complete")
+                        continue
+                    with self.assertRaisesRegex(pf.Busy, message):
+                        Queued().execute()
+                self.assertLess(clock.now, 60)
+                self.assertFalse(pf.RECORD.exists())
+                self.assertEqual(self.live, expected)
+                self.assertEqual(self.mode, "automatic")
+
+    def test_waits_for_the_new_controller_to_adopt_the_listener(self):
+        pf = self.pf
+        clock = SimpleNamespace(now=0.0)
+
+        def sleep(seconds):
+            clock.now += seconds
+
+        fake = SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep)
+        for adopted, succeeds in ((1, True), (99, False)):
+            with self.subTest(adopted=adopted), patch.object(pf, "time", fake):
+                clock.now = 0.0
+                host = self.host_class()
+                host.record = {"slot": {"current": "verified"}}
+                host.user = SimpleNamespace(pw_uid=1)
+                self.live[pf.LISTENER]["active"] = True
+                host.read = lambda path: b"x" * 32
+                sent = []
+
+                class Connection:
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *_):
+                        pass
+
+                    def settimeout(self, _):
+                        pass
+
+                    setsockopt = connect = lambda self, *_: None
+
+                    def getsockopt(self, *_):
+                        return struct.pack("3i", 42 if clock.now >= adopted else 41, 1, 1)
+
+                    def sendall(self, data):
+                        sent.append(clock.now)
+                        raise pf.Busy("reached the controller")
+
+                host.query = lambda slot, pid, ready, notify: pf.Preflight.controller(host, slot, pid, ready, notify)
+                with patch.object(pf.socket, "socket", lambda *_: Connection()):
+                    with self.assertRaisesRegex(pf.Busy, "reached the controller" if succeeds else "supervised listener"):
+                        host.wait_controller()
+                self.assertEqual(sent, [1.0] if succeeds else [])
+
     def test_busy_hosts_preserve_live_configuration(self):
         for problem in ("pending", "activation", "refresh"):
             self.reset()
@@ -5995,6 +6086,58 @@ class PreflightRestore(PreflightFixture):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             with self.assertRaises(BlockingIOError):
                 fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def running_render(self):
+        """Activate the user-facing services, with a render that needs ten minutes to finish."""
+        pf = self.pf
+        worker = pf.PREFIX + "worker.service"
+        services = (pf.SOCKETS[1], pf.SOCKETS[3], pf.IMAGE, pf.OUTPUT, pf.DEPENDENTS[0], worker)
+        for name in (*services, pf.LISTENER):
+            self.live[name]["active"] = True
+        host = self.host_class()
+        ctl = host.ctl
+
+        def drain(action, *names, timeout=20):
+            if action == "stop" and worker in names and self.live[worker]["active"] and timeout < 600:
+                raise subprocess.TimeoutExpired("systemctl", timeout)
+            return ctl(action, *names)
+
+        host.ctl = drain
+        return host, services, worker
+
+    def test_waits_for_a_running_render(self):
+        host, services, _ = self.running_render()
+        host.execute()
+        self.assertEqual(host.record["phase"], "complete")
+        self.assertTrue(all(self.live[name]["active"] for name in services))
+
+    def test_unsuccessful_drain_restarts_services_until_retry(self):
+        pf = self.pf
+        for failure in (subprocess.CalledProcessError(1, "systemctl"), KeyboardInterrupt(), pf.Busy("draining")):
+            with self.subTest(failure=repr(failure)):
+                self.reset()
+                host, services, worker = self.running_render()
+                expected = host.units()
+                ctl = host.ctl
+
+                def fail(action, *names, **options):
+                    if action == "stop" and worker in names:
+                        ctl(action, *(name for name in names if name != worker), **options)
+                        raise failure
+                    return ctl(action, *names, **options)
+
+                host.ctl = fail
+                with self.assertRaises((pf.Busy, subprocess.CalledProcessError)):
+                    host.execute()
+                self.assertTrue(all(self.live[name]["active"] for name in services))
+                # Updates and maintenance wait for the retry.
+                self.assertFalse(any(self.live[name]["active"] for name in (*pf.TRANSPORT, self.timer)))
+                for name in (*pf.TRANSPORT, *pf.WORK, self.timer):
+                    self.assertTrue((self.units / (name + ".d/90-update-preflight.conf")).exists())
+                self.assertEqual(json.loads(pf.RECORD.read_text())["phase"], "fenced")
+                self.host_class().execute()
+                self.assertEqual(self.live, expected)
+                self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
 
     def test_timeout_keeps_fence_then_restores_socket(self):
         pf = self.pf

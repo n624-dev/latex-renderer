@@ -15,6 +15,13 @@
 - `download_source` in the local MCP server works on Linux when a parent directory can be entered but not listed.
 - PDF quality reports no longer fail for documents with long text or many links. The report keeps the first part of each long observation and marks it as truncated.
 - The managed ext4 output volume is now large enough for high output size and file count limits, and existing volumes grow accordingly. If the host lacks the free space, the reported reason names the required amount.
+- LAN HTTPS: rotating the ACME account key works again after another certificate issuer was added.
+- `server update-preflight` waits for a running render to finish instead of stopping after 45 seconds. If a service cannot be stopped, the services that were running start again and only updates and maintenance stay paused until you rerun it.
+- `server update-preflight` retries for up to 30 seconds when host jobs are still queued or the Updater has just started, instead of stopping at once.
+- The daily automatic update retries for up to an hour when another host operation is running, instead of waiting until the next day.
+- Upgrading the Updater no longer rolls back when another service reopens the Updater's socket during the switch.
+- The Worker's periodic queue check no longer reports a failure when it runs while the Worker is starting.
+- The interactive first setup shows why restoring the TeX runtime's package and font lists failed, as the noninteractive mode already does.
 
 ## 1.8.0 - 2026-12-24
 

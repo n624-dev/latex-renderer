@@ -1219,8 +1219,9 @@ show as active. Avoid **Check for the latest version**, **Apply**, and **TeX
 rollback** in the legacy Web UI, CLI, or API. These operations remain available
 at the operator's risk and can change the Runtime without a signed check.
 
-Upgrade to a release that supports signed advisories to restore protection.
-After the upgrade, the Image Manager checks the active Runtime against the
+Upgrade to v1.8 or later to restore protection. After an upgrade to
+v1.7.3–v1.7.8, the pause can persist until a signed advisory catalog is
+published. When the check runs, the Image Manager compares the active Runtime with the
 current signed checkpoint, clears the pause, and records the recheck result in
 **TeX environment**, `latex-render-admin tex status`, and the operation log. If an
 affected Runtime cannot be safely replaced, it keeps rendering with a warning

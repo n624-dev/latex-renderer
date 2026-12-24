@@ -140,3 +140,52 @@ it("retains pending keys when a completed rollover journal disagrees with durabl
     expect(groupState.read("account-next.pem")).toEqual(pending);
   });
 });
+
+it("rotates again after another issuer was added, but not while a rotation is pending", async () => {
+  const f = await fixture();
+  const accepted = new Map<string, string>();
+  let lost = false;
+  const factory = ({
+    accountKey,
+    accountUrl,
+  }: {
+    accountKey: Buffer;
+    accountUrl: string;
+  }) =>
+    Promise.resolve({
+      updateAccount: () =>
+        accepted.get(accountUrl) === pub(accountKey)
+          ? Promise.resolve({ status: "valid" })
+          : Promise.reject(new Error("Wrong key")),
+      updateAccountKey: (next: Buffer) => {
+        if (lost) return Promise.reject(new Error("Connection lost"));
+        accepted.set(accountUrl, pub(next));
+        return Promise.resolve({});
+      },
+    } as Pick<Client, "updateAccount" | "updateAccountKey">);
+  const rotate = () =>
+    rotateLanHttpsAccountKeys(f.config, { clientFactory: factory });
+  expect(await rotate()).toEqual({ rotated: true, accounts: 1 });
+  const addIssuer = (id: string) =>
+    withLanHttpsProfile(
+      f.config,
+      ({ groupState }) => {
+        groupState.saveAccount(
+          id,
+          `https://${id}.example.test/directory`,
+          `https://${id}.example.test/account/1`,
+        );
+      },
+      { allowAccountRotation: true },
+    );
+  await addIssuer("second");
+  expect(await rotate()).toEqual({ rotated: true, accounts: 2 });
+  await withLanHttpsProfile(f.config, ({ state }) => {
+    const current = pub(state.ensureKeys().accountKey);
+    expect([...accepted.values()]).toEqual([current, current]);
+  });
+  lost = true;
+  await expect(rotate()).rejects.toThrow(/Connection lost/);
+  await addIssuer("third");
+  await expect(rotate()).rejects.toThrow(/journal is invalid/);
+});

@@ -300,7 +300,7 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 > sudo nginx -t && sudo systemctl reload nginx
 > ```
 >
-> - **使用 `AUTH_MODE=oidc` 时。** 在 IdP 注册 `https://<PUBLIC_ORIGIN的主机名>/auth/oidc/callback`，于 `renderer.env` 中设置 `OIDC_ISSUER` 和 `OIDC_CLIENT_ID`，将客户端密钥另存为不带结尾换行的文件。
+> - **使用 `AUTH_MODE=oidc` 时。** 在 IdP 注册 `https://<PUBLIC_ORIGIN的主机名>/auth/oidc/callback`，于 `renderer.env` 中设置 `OIDC_ISSUER` 和 `OIDC_CLIENT_ID`，将客户端密钥另存为不带结尾换行的文件。登录状态保持到 IdP 签发的 ID 令牌过期为止，最长 8 小时。如果时间太短，请在 IdP 中延长 ID 令牌的有效期。
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0440 /dev/null \

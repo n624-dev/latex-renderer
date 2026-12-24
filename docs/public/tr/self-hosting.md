@@ -300,7 +300,7 @@ APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arş
 > sudo nginx -t && sudo systemctl reload nginx
 > ```
 >
-> - **`AUTH_MODE=oidc` kullanırken.** `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` adresini IdP’ye kaydedin. `renderer.env` içinde `OIDC_ISSUER` ve `OIDC_CLIENT_ID` değerlerini ayarlayıp sırrı sonunda satır sonu olmayan ayrı bir dosyada tutun.
+> - **`AUTH_MODE=oidc` kullanırken.** `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` adresini IdP’ye kaydedin. `renderer.env` içinde `OIDC_ISSUER` ve `OIDC_CLIENT_ID` değerlerini ayarlayıp sırrı sonunda satır sonu olmayan ayrı bir dosyada tutun. Oturum, IdP’nin verdiği kimlik belirtecinin süresi dolana kadar, en fazla 8 saat sürer. Bu süre kısa gelirse IdP’de kimlik belirtecinin geçerlilik süresini uzatın.
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0440 /dev/null \
