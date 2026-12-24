@@ -282,9 +282,11 @@ describe("public supply-chain controls", () => {
     expect(scan).toContain(
       "if: ${{ !cancelled() && github.event_name == 'pull_request' }}",
     );
+    // The base in the event can be older than the base of the test merge.
     expect(scan).toContain(
-      "PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}",
+      'PR_BASE_SHA=$(git rev-parse --verify "$GITHUB_SHA^1")',
     );
+    expect(scan).not.toContain("github.event.pull_request.base.sha");
     expect(scan).toContain(
       "PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
     );

@@ -120,11 +120,13 @@ jobs:
       - name: Scan pull request commits and squash diff for secrets
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |
           set -euo pipefail
+          # The event can name an older base commit after the base branch moved.
+          # GitHub creates the test merge, so its first parent is the actual base.
+          PR_BASE_SHA=$(git rev-parse --verify "$GITHUB_SHA^1")
           controls_dir=$(mktemp -d "$RUNNER_TEMP/pr-leak-controls.XXXXXX")
           trap 'rm -rf -- "$controls_dir"' EXIT
           scanner=deploy/ci/scan-pr-leaks.sh

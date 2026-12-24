@@ -234,7 +234,10 @@ function installSetup() {
   const errorMessage = (error: unknown) =>
     error instanceof Error ? error.message : String(error);
   const withDetail = (message: string, error: unknown) =>
-    error instanceof Error && "detail" in error && typeof error.detail === "string"
+    error instanceof Error &&
+    "detail" in error &&
+    typeof error.detail === "string" &&
+    error.detail
       ? `${message} ${error.detail}`
       : message;
   // The setup server answers 400 with this code when it checks the submitted
