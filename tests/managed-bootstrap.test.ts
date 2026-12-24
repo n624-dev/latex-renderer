@@ -729,6 +729,42 @@ it("rechecks authenticated identity and operation state after idle PID turnover"
   ).rejects.toThrow("authentication");
 });
 
+it.each([1, 3])(
+  "stops the listener again when another unit reopened it (%i times)",
+  async (reopened) => {
+    const { manualTransport } =
+      await import("../deploy/scripts/updater-slot-entry.mjs");
+    const listener = "latex-renderer-update-manager.socket";
+    const service = "latex-renderer-update-manager.service";
+    const active = new Set([listener, service]);
+    let remaining = reopened;
+    const transport = manualTransport(
+      (verb: string, unit: string, property: string) => {
+        if (verb === "show")
+          return property === "--property=ActiveState"
+            ? active.has(unit) ? "active" : "inactive"
+            : "enabled";
+        expect(verb).toBe("stop");
+        active.delete(unit);
+        // Another unit requires the listener, whose first client wakes the
+        // controller again.
+        if (unit === service && remaining > 0) {
+          remaining -= 1;
+          active.add(listener).add(service);
+        }
+        return "";
+      },
+    );
+    if (reopened < 3) {
+      transport("stop");
+      expect(active.size).toBe(0);
+    } else
+      expect(() => transport("stop")).toThrow(
+        "Check the Update Manager socket transport",
+      );
+  },
+);
+
 it("keeps a running controller for the initial authenticated idle check", async () => {
   const { manualTransport } =
     await import("../deploy/scripts/updater-slot-entry.mjs");

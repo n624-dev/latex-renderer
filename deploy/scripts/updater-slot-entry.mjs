@@ -458,7 +458,7 @@ function checkHelper(file, args, app) {
 export function manualTransport(run) {
   const state = (key) => run("show", listener, "--property=" + key, "--value").trim();
   const listening = () => state("ActiveState") === "active";
-  const transport = (verb) => {
+  const transport = (verb, attempts = 3) => {
     if (verb === "stop") run("stop", listener);
     else if (transport.compact && !listening()) {
       // A running controller must pass authenticated admission before any stop.
@@ -466,9 +466,11 @@ export function manualTransport(run) {
       run("start", listener);
     }
     const result = run(verb, manager);
-    if (listening() !== (transport.compact && verb === "start"))
-      throw new Error("Check the Update Manager socket transport");
-    return result;
+    if (listening() === (transport.compact && verb === "start")) return result;
+    // Starting another unit can reopen the listener between the two stops. The
+    // caller holds the host mutation lock, so a woken controller has no operation.
+    if (verb === "stop" && attempts > 1) return transport(verb, attempts - 1);
+    throw new Error("Check the Update Manager socket transport");
   };
   transport.listening = listening;
   transport.compact = listening() || ["enabled", "enabled-runtime"].includes(state("UnitFileState"));

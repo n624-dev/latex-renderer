@@ -11,6 +11,7 @@
 - `server update-preflight` waits for a running render to finish instead of stopping after 45 seconds. If a service cannot be stopped, the services that were running start again and only updates and maintenance stay paused until you rerun it.
 - `server update-preflight` retries for up to 30 seconds when host jobs are still queued or the Updater has just started, instead of stopping at once.
 - The daily automatic update retries for up to an hour when another host operation is running, instead of waiting until the next day.
+- Upgrading the Updater no longer rolls back when another service reopens the Updater's socket during the switch.
 
 ## 1.8.0 - 2026-12-24
 
