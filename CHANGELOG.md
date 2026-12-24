@@ -12,6 +12,7 @@
 - Downloading all successful PDFs together works for more than 100 documents.
 - A render canceled during preparation keeps its canceled state.
 - Downloading a result in the browser continues for as long as data arrives. It stops after 15 seconds without data.
+- `download_source` in the local MCP server works on Linux when a parent directory can be entered but not listed.
 
 ## 1.8.0 - 2026-12-24
 
