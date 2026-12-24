@@ -3,4 +3,6 @@ export function runUpdateRefresh(options: {
   token: string;
   maximumWaitMs: number;
   pollMs: number;
+  lockWaitMs?: number;
+  lockRetryMs?: number;
 }): Promise<void>;
