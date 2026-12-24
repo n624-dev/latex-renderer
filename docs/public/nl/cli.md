@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` toont de gebruikte serveroorsprong en de bron van de inloggegevens: de naam van een opgeslagen profiel, de omgevingsvariabele `LATEX_RENDER_API_KEY` of geen bron. Met `--json` krijg je de velden `origin` en `credentialSource`.
 
 - Als de omgevingsvariabele `LATEX_RENDER_API_KEY` is ingesteld, heeft deze voorrang op de lokale sleutel.
-- `logout` verwijdert alleen de lokaal opgeslagen sleutel. Verwijder zo nodig apart de omgevingsvariabele of trek de sleutel in op de server.
+- `logout` verwijdert het geselecteerde profiel en toont het pad naar het oude bestand met aanmeldgegevens als dit nog bestaat (JSON: `legacyCredentialPath`). Bij succes is `removed` altijd true. `profileRemoved` en `legacyRemoved` geven aan wat er is verwijderd.
+- `n624-latex auth logout --remove-legacy` verwijdert ook dit bestand, zelfs zonder profiel. Andere profielen behouden hun kopieën. De lokale MCP-server controleert de aanmeldgegevens bij elke aanroep. Lopende bewerkingen kunnen nog worden voltooid. Verwijder zo nodig apart de omgevingsvariabele of trek de sleutel in op de server.
 
 ### De server kiezen {#接続先サーバー}
 
@@ -154,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Oude uitvoer opruimen, mappen uitsluiten en dubbele uploads
 >
+> - Gebruik een aparte uitvoermap. De client controleert de bestemming vóór het uploaden of indienen van de taak en opnieuw bij het opslaan. Hij kopieert de inhoud van andere bestanden en vervangt de hele map. De inodenummers veranderen, dus start de bestandsbewaking opnieuw. Bestanden met meerdere harde koppelingen worden geweigerd. Op POSIX-systemen krijgen de nieuwe mappen toegangsrechten 0700. De client herstelt de tijdstempels van bestanden als het bestandssysteem dit ondersteunt. Daarbij kan de nauwkeurigheid afnemen.
 > - **Oude uitvoer opruimen.** Als je de resultaten van dezelfde taak opnieuw downloadt, blijven lokale bestanden behouden die de server niet meer vermeldt. Als de bewaartermijn voor alle resultaten van een geslaagde taak is verstreken, stopt de opdracht met afsluitcode `1` en blijven de bestanden ongewijzigd. Bij een andere taak verwijdert de CLI alleen gegenereerde bestanden die in het vorige bestand `job.json` staan en in het nieuwe resultaat ontbreken.
 > - **Bestemming controleren.** Paden met symbolische koppelingen worden geweigerd. Op POSIX worden ook eigendom en schrijfrechten voor de groep en anderen gecontroleerd. Windows slaat de controle op POSIX-modusbits over.
 > - **Uitvoermap uitsluiten.** Wijst `--output` naar een submap van het project, dan wordt uitsluitend die map uitgesloten van de volgende ZIP. Mappen met vergelijkbare namen blijven inbegrepen. De projecthoofdmap kan geen bestemming zijn.

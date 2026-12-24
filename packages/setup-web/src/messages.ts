@@ -55,7 +55,9 @@ const english = {
   authentication: "Authentication",
   save: "Save",
   run: "Run",
-  delete: "Delete",
+  delete: "Delete profile",
+  deleteLegacy: "Delete legacy file",
+  legacyRemains: "Legacy credential file remains",
 } as const;
 export type SetupMessage = keyof typeof english;
 type Catalog = Readonly<Record<SetupMessage, string>>;
@@ -115,7 +117,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "認証",
     save: "保存",
     run: "実行",
-    delete: "削除",
+    delete: "プロファイルを削除",
+    deleteLegacy: "旧形式のファイルを削除",
+    legacyRemains: "旧形式の認証情報ファイルが残っています",
   }),
   "zh-CN": () => ({
     healthy: "正常",
@@ -170,7 +174,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "身份验证",
     save: "保存",
     run: "执行",
-    delete: "删除",
+    delete: "删除配置文件",
+    deleteLegacy: "删除旧版凭据文件",
+    legacyRemains: "旧版凭据文件仍然存在",
   }),
   ko: () => ({
     healthy: "정상",
@@ -228,7 +234,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "인증",
     save: "저장",
     run: "실행",
-    delete: "삭제",
+    delete: "프로필 삭제",
+    deleteLegacy: "이전 인증 정보 파일 삭제",
+    legacyRemains: "이전 인증 정보 파일이 남아 있습니다",
   }),
   es: () => ({
     healthy: "Normal",
@@ -287,7 +295,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Autenticación",
     save: "Guardar",
     run: "Ejecutar",
-    delete: "Eliminar",
+    delete: "Eliminar perfil",
+    deleteLegacy: "Eliminar archivo anterior",
+    legacyRemains: "Se conserva el archivo de credenciales anterior",
   }),
   pt: () => ({
     healthy: "Normal",
@@ -346,7 +356,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Autenticação",
     save: "Guardar",
     run: "Executar",
-    delete: "Eliminar",
+    delete: "Excluir perfil",
+    deleteLegacy: "Excluir arquivo antigo",
+    legacyRemains: "O arquivo de credenciais antigo foi mantido",
   }),
   fr: () => ({
     healthy: "Normal",
@@ -405,7 +417,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Authentification",
     save: "Enregistrer",
     run: "Exécuter",
-    delete: "Supprimer",
+    delete: "Supprimer le profil",
+    deleteLegacy: "Supprimer l’ancien fichier",
+    legacyRemains: "L’ancien fichier d’identifiants est conservé",
   }),
   de: () => ({
     healthy: "Fehlerfrei",
@@ -464,7 +478,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Authentifizierung",
     save: "Speichern",
     run: "Ausführen",
-    delete: "Löschen",
+    delete: "Profil löschen",
+    deleteLegacy: "Alte Datei löschen",
+    legacyRemains: "Die alte Datei mit Zugangsdaten bleibt erhalten",
   }),
   it: () => ({
     healthy: "Regolare",
@@ -523,7 +539,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Autenticazione",
     save: "Salva",
     run: "Esegui",
-    delete: "Elimina",
+    delete: "Elimina profilo",
+    deleteLegacy: "Elimina il vecchio file",
+    legacyRemains: "Il vecchio file delle credenziali è ancora presente",
   }),
   ru: () => ({
     healthy: "В норме",
@@ -582,7 +600,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Аутентификация",
     save: "Сохранить",
     run: "Выполнить",
-    delete: "Удалить",
+    delete: "Удалить профиль",
+    deleteLegacy: "Удалить старый файл",
+    legacyRemains: "Старый файл учётных данных сохранён",
   }),
   tr: () => ({
     healthy: "Sağlıklı",
@@ -641,7 +661,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Kimlik doğrulama",
     save: "Kaydet",
     run: "Çalıştır",
-    delete: "Sil",
+    delete: "Profili sil",
+    deleteLegacy: "Eski dosyayı sil",
+    legacyRemains: "Eski kimlik bilgisi dosyası hâlâ mevcut",
   }),
   pl: () => ({
     healthy: "Działa poprawnie",
@@ -700,7 +722,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Uwierzytelnianie",
     save: "Zapisz",
     run: "Uruchom",
-    delete: "Usuń",
+    delete: "Usuń profil",
+    deleteLegacy: "Usuń stary plik",
+    legacyRemains: "Stary plik poświadczeń nadal istnieje",
   }),
   cs: () => ({
     healthy: "V pořádku",
@@ -758,7 +782,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Ověřování",
     save: "Uložit",
     run: "Spustit",
-    delete: "Odstranit",
+    delete: "Odstranit profil",
+    deleteLegacy: "Odstranit starý soubor",
+    legacyRemains: "Starý soubor s přihlašovacími údaji zůstal zachován",
   }),
   nl: () => ({
     healthy: "In orde",
@@ -817,7 +843,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Authenticatie",
     save: "Opslaan",
     run: "Uitvoeren",
-    delete: "Verwijderen",
+    delete: "Profiel verwijderen",
+    deleteLegacy: "Oud bestand verwijderen",
+    legacyRemains: "Het oude bestand met aanmeldgegevens blijft behouden",
   }),
   sv: () => ({
     healthy: "Normal",
@@ -876,7 +904,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Autentisering",
     save: "Spara",
     run: "Kör",
-    delete: "Ta bort",
+    delete: "Ta bort profil",
+    deleteLegacy: "Ta bort gammal fil",
+    legacyRemains: "Den gamla filen med inloggningsuppgifter finns kvar",
   }),
   no: () => ({
     healthy: "Normal",
@@ -934,7 +964,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Autentisering",
     save: "Lagre",
     run: "Kjør",
-    delete: "Slett",
+    delete: "Slett profil",
+    deleteLegacy: "Slett gammel fil",
+    legacyRemains: "Den gamle filen med påloggingsinformasjon er fortsatt der",
   }),
   da: () => ({
     healthy: "Normal",
@@ -991,7 +1023,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Godkendelse",
     save: "Gem",
     run: "Kør",
-    delete: "Slet",
+    delete: "Slet profil",
+    deleteLegacy: "Slet gammel fil",
+    legacyRemains: "Den gamle fil med loginoplysninger findes stadig",
   }),
   fi: () => ({
     healthy: "Kunnossa",
@@ -1051,7 +1085,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     authentication: "Tunnistautuminen",
     save: "Tallenna",
     run: "Suorita",
-    delete: "Poista",
+    delete: "Poista profiili",
+    deleteLegacy: "Poista vanha tiedosto",
+    legacyRemains: "Vanha tunnistetiedosto on edelleen olemassa",
   }),
 };
 export function clientSetupMessages(locale: DisplayLocale) {

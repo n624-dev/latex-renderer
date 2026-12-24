@@ -163,9 +163,9 @@ n624-latex doctor --json
 
 ## Odinstalace {#アンインストール}
 
-Odeberte balíček APT pomocí `sudo apt remove n624-latex`. Chcete-li odebrat i klíč uživatele, před odinstalací spusťte `n624-latex auth logout`.
+Odeberte balíček APT pomocí `sudo apt remove n624-latex`. Chcete-li odebrat i klíč uživatele, před odinstalací spusťte `n624-latex auth logout --remove-legacy`. Příkaz odstraní vybraný profil a starý soubor. Ostatní profily odstraňte samostatně.
 
-Odeberte balíček Homebrew pomocí `brew uninstall n624-dev/tap/n624-latex`. Uložený klíč a nastavení MCP v nástroji AI zůstanou zachovány. Jestliže je již nepotřebujete, před odinstalací se odhlaste a v nástroji AI odstraňte konfiguraci MCP.
+Odeberte balíček Homebrew pomocí `brew uninstall n624-dev/tap/n624-latex`. Uložený klíč a nastavení MCP v nástroji AI zůstanou zachovány. Jestliže je již nepotřebujete, před odinstalací spusťte `n624-latex auth logout --remove-legacy` a v nástroji AI odstraňte konfiguraci MCP.
 
 Pro stažený instalátor spusťte tento příkaz.
 

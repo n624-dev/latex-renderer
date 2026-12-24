@@ -1,4 +1,5 @@
-import { chmod, mkdtemp, readFile, rm } from "node:fs/promises";
+import * as storage from "../packages/setup-core/src/credential-storage.js";
+import { chmod, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -7,6 +8,8 @@ import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { createSetupWebActions } from "../packages/setup-web/src/index.js";
 import {
   clientConnections,
+  credentialPath,
+  deleteCredential,
   doctorSetup,
   loadCredential,
   saveCredential,
@@ -315,3 +318,62 @@ it("reports the effective origin for an environment-only Setup credential", asyn
     await rm(home, { recursive: true, force: true });
   }
 });
+
+it.skipIf(process.platform === "win32")(
+  "requires a private regular file for legacy credential removal",
+  async () => {
+    const home = await mkdtemp(join(tmpdir(), "renderer-credential-"));
+    const options = { home, env: { XDG_CONFIG_HOME: home } };
+    const path = credentialPath(options);
+    const saved = join(home, "saved");
+    try {
+      await saveCredential(firstKey, options);
+      await chmod(path, 0o644);
+      const rejected = () => expect(deleteCredential(options)).rejects.toMatchObject({
+        code: "CREDENTIAL_PERMISSIONS",
+      });
+      await rejected();
+      await chmod(path, 0o600);
+      await rename(path, saved);
+      await symlink(saved, path);
+      await rejected();
+      expect((await lstat(path)).isSymbolicLink()).toBe(true);
+      expect(await readFile(saved, "utf8")).toBe(firstKey);
+      await rm(path);
+      await mkdir(path);
+      await rejected();
+      expect((await lstat(path)).isDirectory()).toBe(true);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
+
+it.skipIf(process.platform === "win32").each([2, 3])(
+  "leaves no imported profile if the legacy key changes on read %i",
+  async (changeAt) => {
+    const home = await mkdtemp(join(tmpdir(), "renderer-migration-"));
+    const options = { home, env: { XDG_CONFIG_HOME: home } };
+    const store = clientConnections(options);
+    const read = storage.readCredentialFile;
+    let reads = 0;
+    const spy = vi.spyOn(storage, "readCredentialFile").mockImplementation(async (file) => {
+      if (++reads === changeAt) {
+        if (changeAt === 2) await deleteCredential(options);
+        else await saveCredential(otherKey, options);
+      }
+      return read(file);
+    });
+    try {
+      await saveCredential(firstKey, options);
+      await expect(store.migrate("work", PUBLIC_ORIGIN)).rejects.toMatchObject({
+        code: changeAt === 2 ? "ENOENT" : "CREDENTIAL_CHANGED",
+      });
+      expect(await store.list()).toEqual([]);
+      expect(await store.defaultName()).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);

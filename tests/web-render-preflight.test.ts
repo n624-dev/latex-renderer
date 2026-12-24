@@ -666,7 +666,7 @@ describe("Web render ZIP preflight", () => {
     expect(page).not.toContain("Gateway Worker");
     expect(page).not.toContain("sandbox");
     expect(page).not.toContain("quota");
-    expect(page).toContain('src="/admin/assets/render.js"');
+    expect(page).toContain('src="/admin/assets/render.js?v=');
   });
 
   it("creates an owner-scoped Remote MCP source reference with the admin session", async () => {

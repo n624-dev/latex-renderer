@@ -32,7 +32,7 @@ describe("Language-specific Web fonts", () => {
         const url = new URL(request.url());
         if (url.pathname.startsWith("/assets/fonts/")) requested.add(url.href);
       });
-      await page.route("**/assets/styles.css", async (route) => {
+      await page.route("**/assets/styles.css?*", async (route) => {
         const response = await route.fetch();
         const style = (await response.text())
           .replace('"Inter Variable", Inter, "Inter Web"', '"Inter Web"')

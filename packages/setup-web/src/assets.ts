@@ -54,7 +54,7 @@ export function clientSetupHtml(
         <p>${escapeSetupHtml(t("theKeyIsStoredSecurelyAnd"))}</p>
         <label for="api-key">${escapeSetupHtml(t("renderApiKey"))}</label>
         <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="lrk_…">
-        <div class="actions"><button id="save-key" type="button">${escapeSetupHtml(t("save"))}</button><button id="remove-key" class="quiet" type="button">${escapeSetupHtml(t("delete"))}</button></div>
+        <div class="actions"><button id="save-key" type="button">${escapeSetupHtml(t("save"))}</button><button id="remove-key" class="quiet" type="button">${escapeSetupHtml(t("delete"))}</button><button id="remove-legacy" class="quiet" type="button">${escapeSetupHtml(t("deleteLegacy"))}</button></div>
       </section>
       <section>
         <h2>${escapeSetupHtml(t("aiIntegrations"))}</h2>

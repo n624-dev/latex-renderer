@@ -1030,6 +1030,53 @@ describe("Owned Job detail actions in the selected browser", () => {
 });
 
 describe("App render in the selected browser", () => {
+  it.each([false, true])("loads projects by keyboard with earlier markup: %s", async (earlier) => {
+    const { page, errors } = await fixture(undefined, "en");
+    if (earlier) {
+      await page.route("**/app/", async (route) => {
+        const html = await (await web.request("/app/", {
+          headers: { "Accept-Language": "en" },
+        })).text();
+        await route.fulfill({
+          contentType: "text/html",
+          body: html.replace(/<button [^>]*id="app-project-more".*?<\/span>/, ""),
+        });
+      });
+    }
+    const cursors: (string | null)[] = [];
+    await page.route("**/app/api/v1/projects**", async (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get("cursor");
+      cursors.push(cursor);
+      if (cursors.length === 2)
+        return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+      await route.fulfill({ json: {
+        items: cursor ? [{ id: "older", displayName: "Older" }]
+          : [{ id: "recent", displayName: "Recent" }],
+        hasMore: !cursor,
+        nextCursor: cursor ? null : "next",
+      } });
+    });
+    await page.reload();
+    await page.locator("#app-render-options > summary").click();
+    const select = page.locator("#app-project-select");
+    await select.selectOption("recent");
+    expect(cursors).toEqual([null]);
+    const more = page.getByRole("button", { name: "Load more projects" });
+    const status = page.locator("#app-project-count");
+    const alert = page.locator("#app-error");
+    await alert.evaluate((node) => { node.textContent = "Other message"; });
+    await more.press("Enter");
+    await expect.poll(() => status.textContent()).toContain("Could not complete the operation.");
+    expect(await alert.textContent()).toBe("Other message");
+    await more.press("Enter");
+    await expect.poll(() => status.textContent()).toBe("Projects loaded: 2");
+    expect(cursors).toEqual([null, "next", "next"]);
+    expect(await select.inputValue()).toBe("recent");
+    expect(await select.evaluate((node) => node === document.activeElement)).toBe(true);
+    expect(await alert.textContent()).toBe("Other message");
+    expect(errors).toEqual([]);
+  });
+
   it.each([
     [false, "Les fichiers sélectionnés ne contiennent aucun document TeX."],
     [true, "L'archive ZIP ne doit pas dépasser 1.0 KiB."],

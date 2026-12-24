@@ -163,9 +163,9 @@ n624-latex doctor --json
 
 ## Afinstallation {#アンインストール}
 
-Afinstallér APT-pakken med `sudo apt remove n624-latex`. Vil du også fjerne brugerens nøgle, skal du køre `n624-latex auth logout` før afinstallation.
+Afinstallér APT-pakken med `sudo apt remove n624-latex`. Vil du også fjerne brugerens nøgle, skal du køre `n624-latex auth logout --remove-legacy` før afinstallation. Kommandoen sletter den valgte profil og den gamle fil. Slet andre profiler separat.
 
-Afinstallér Homebrew-pakken med `brew uninstall n624-dev/tap/n624-latex`. Den gemte nøgle og AI-værktøjets MCP-opsætning bevares. Hvis du ikke længere skal bruge dem, skal du logge ud før afinstallation og fjerne MCP-opsætningen i AI-værktøjet.
+Afinstallér Homebrew-pakken med `brew uninstall n624-dev/tap/n624-latex`. Den gemte nøgle og AI-værktøjets MCP-opsætning bevares. Hvis du ikke længere skal bruge dem, skal du køre `n624-latex auth logout --remove-legacy` før afinstallation og fjerne MCP-opsætningen i AI-værktøjet.
 
 For det downloadede installationsprogram skal du køre følgende kommando.
 

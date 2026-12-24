@@ -47,8 +47,10 @@ PowerShell에서 `n624-latex setup`을 실행한 뒤 설정 화면에서 업데�
 클라이언트를 유지하고 저장된 API 키만 삭제하려면 다음 명령을 실행합니다.
 
 ```powershell
-n624-latex auth logout
+n624-latex auth logout --remove-legacy
 ```
+
+선택한 프로필과 이전 인증 정보 파일을 삭제합니다. 다른 프로필은 별도로 삭제하세요.
 
 ## 제거 {#アンインストール}
 

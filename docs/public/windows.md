@@ -47,8 +47,10 @@ PowerShell で `n624-latex setup` を実行し、開いた設定画面から更�
 クライアントを残したまま保存済みの API キーだけを削除したい場合は、次を実行します。
 
 ```powershell
-n624-latex auth logout
+n624-latex auth logout --remove-legacy
 ```
+
+選択中のプロファイルと旧形式のファイルが削除されます。他のプロファイルは個別に削除してください。
 
 ## アンインストール
 

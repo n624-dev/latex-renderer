@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` pokazuje adres używanego serwera i źródło danych uwierzytelniających: nazwę zapisanego profilu, zmienną środowiskową `LATEX_RENDER_API_KEY` lub brak danych. Opcja `--json` udostępnia pola `origin` i `credentialSource`.
 
 - Jeśli ustawiono zmienną środowiskową `LATEX_RENDER_API_KEY`, ma ona pierwszeństwo przed kluczem lokalnym.
-- `logout` usuwa wyłącznie klucz zapisany lokalnie. W razie potrzeby osobno usuń zmienną środowiskową lub unieważnij klucz na serwerze.
+- `logout` usuwa wybrany profil i wyświetla ścieżkę do starego pliku poświadczeń, jeśli nadal istnieje (JSON: `legacyCredentialPath`). Po pomyślnym wykonaniu polecenia `removed` zawsze ma wartość true. Pola `profileRemoved` i `legacyRemoved` pokazują, co usunięto.
+- `n624-latex auth logout --remove-legacy` usuwa też ten plik, nawet bez profilu. Inne profile zachowują swoje kopie. Lokalny serwer MCP sprawdza poświadczenia przy każdym wywołaniu. Rozpoczęte operacje mogą się zakończyć. W razie potrzeby osobno usuń zmienną środowiskową lub unieważnij klucz na serwerze.
 
 ### Wybór serwera {#接続先サーバー}
 
@@ -154,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Czyszczenie katalogu docelowego, wykluczenia i powtarzające się przesyłanie
 >
+> - Używaj osobnego katalogu na wyniki. Klient sprawdza miejsce docelowe przed przesłaniem plików lub zleceniem zadania i ponownie przy zapisie. Kopiuje zawartość pozostałych plików i zastępuje cały katalog. Numery i-węzłów się zmieniają, więc uruchom ponownie monitorowanie plików. Pliki z wieloma dowiązaniami twardymi są odrzucane. W systemach POSIX nowe katalogi mają uprawnienia 0700. Klient przywraca znaczniki czasu plików, jeśli system plików na to pozwala, ale ich dokładność może się zmniejszyć.
 > - **Usuwanie wcześniejszych wyników.** Przy ponownym pobieraniu wyników tego samego zadania lokalne pliki pozostają na miejscu, nawet jeśli serwer już ich nie wyświetla. Jeśli upłynął okres przechowywania wszystkich wyników pomyślnie zakończonego zadania, polecenie kończy się kodem `1` i nie zmienia plików. W przypadku innego zadania usuwane są tylko wygenerowane pliki wymienione w poprzednim pliku `job.json`, których brakuje w nowym wyniku.
 > - **Weryfikacja miejsca docelowego.** Ścieżki zawierające dowiązania symboliczne są odrzucane. W systemach POSIX sprawdzany jest również właściciel i uprawnienia do zapisu dla grupy i innych użytkowników. W Windows pomijane jest sprawdzenie bitów uprawnień POSIX.
 > - **Wykluczanie katalogu wyników.** Jeśli `--output` wskazuje podkatalog projektu, dokładnie ten katalog zostanie pominięty w kolejnym ZIP. Katalogi o podobnych nazwach będą uwzględnione. Katalog główny projektu nie może być miejscem docelowym.

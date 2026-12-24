@@ -47,8 +47,10 @@ PowerShell’de `n624-latex setup` çalıştırıp ayarlar ekranından istemciyi
 İstemciyi koruyup yalnızca kayıtlı anahtarı kaldırmak için şu komutu çalıştırın.
 
 ```powershell
-n624-latex auth logout
+n624-latex auth logout --remove-legacy
 ```
+
+Bu komut seçili profili ve eski dosyayı siler. Diğer profilleri ayrı ayrı silin.
 
 ## Kaldırma {#アンインストール}
 

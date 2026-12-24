@@ -1,3 +1,6 @@
+import { readBrowserAsset } from "./browser-assets.js";
+import { styles } from "./assets/styles.js";
+import { publicAssetUrl } from "./asset-url.js";
 import {
   displayLocales,
   type DisplayLocale,
@@ -36,7 +39,7 @@ export function shell(
   const root = options?.docsRoot ?? (language === "ja" ? "/docs/" : `/${language}/docs/`);
   const languagePicker = options?.languageUrl && siteLanguagePicker(language, options.languageUrl);
   const nav = `<nav aria-label="${escapeHtml(t("navigation"))}"><a href="${root}">${escapeHtml(t("guides"))}</a><a href="${root}api/">API</a><a href="/${language}/downloads/">${escapeHtml(t("downloads"))}</a><a href="/status/?locale=${language}">${escapeHtml(t("status"))}</a></nav>`;
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">${siteMessageMetadata(language)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"><script data-cfasync="false" src="/assets/site.js"></script></head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipContent"))}</a><header class="site-header"><strong><a href="/${language}/">LaTeX Renderer</a></strong>${nav}<div class="header-meta">${languagePicker ?? ""}<button type="button" class="secondary" data-theme-toggle>${escapeHtml(t("themeLabel", { theme: t("themeSystem") }))}</button></div></header><main id="main-content">${body}</main></body></html>`;
+  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">${siteMessageMetadata(language)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title><link rel="stylesheet" href="${publicAssetUrl("/assets/styles.css", styles)}"><script data-cfasync="false" src="${publicAssetUrl("/assets/site.js", readBrowserAsset("site"))}"></script></head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipContent"))}</a><header class="site-header"><strong><a href="/${language}/">LaTeX Renderer</a></strong>${nav}<div class="header-meta">${languagePicker ?? ""}<button type="button" class="secondary" data-theme-toggle>${escapeHtml(t("themeLabel", { theme: t("themeSystem") }))}</button></div></header><main id="main-content">${body}</main></body></html>`;
 }
 
 export function siteMessageMetadata(

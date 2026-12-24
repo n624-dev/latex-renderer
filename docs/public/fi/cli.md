@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` näyttää käytössä olevan palvelimen osoitteen ja tunnistetiedon lähteen: tallennetun profiilin nimen, ympäristömuuttujan `LATEX_RENDER_API_KEY` tai tiedon siitä, ettei tunnistetta ole. Valitsin `--json` näyttää kentät `origin` ja `credentialSource`.
 
 - Jos ympäristömuuttuja `LATEX_RENDER_API_KEY` on asetettu, sen arvo ohittaa paikallisesti tallennetun avaimen.
-- `logout` poistaa vain paikallisesti tallennetun avaimen. Poista tarvittaessa ympäristömuuttuja käytöstä tai mitätöi avain palvelimella erikseen.
+- `logout` poistaa valitun profiilin ja näyttää vanhan tunnistetiedoston polun, jos tiedosto on vielä tallessa (JSON: `legacyCredentialPath`). Kun komento onnistuu, `removed` on aina true. Kentät `profileRemoved` ja `legacyRemoved` kertovat, mitä poistettiin.
+- `n624-latex auth logout --remove-legacy` poistaa myös tiedoston, vaikka profiilia ei olisi. Muut profiilit säilyttävät kopionsa. Paikallinen MCP-palvelin tarkistaa tunnistetiedot jokaisella kutsulla. Käynnissä olevat toiminnot voivat valmistua. Poista tarvittaessa ympäristömuuttuja käytöstä tai mitätöi avain palvelimella erikseen.
 
 ### Palvelimen valitseminen {#接続先サーバー}
 
@@ -154,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Kohteen siivous, pois jätettävät tiedostot ja päällekkäiset lähetykset
 >
+> - Käytä tuloksille omaa hakemistoa. Asiakas tarkistaa kohteen ennen tiedostojen tai työn lähettämistä ja uudelleen tallennuksen yhteydessä. Se kopioi muiden tiedostojen sisällön ja korvaa koko hakemiston. Inode-numerot vaihtuvat, joten käynnistä tiedostojen seuranta uudelleen. Tiedostoja, joilla on useita kovia linkkejä, ei hyväksytä. POSIX-järjestelmissä uusien hakemistojen käyttöoikeudet ovat 0700. Asiakas palauttaa tiedostojen aikaleimat, jos tiedostojärjestelmä tukee sitä, mutta niiden tarkkuus voi heikentyä.
 > - **Aiemmat tulokset.** Kun lataat saman työn tulokset uudelleen, paikalliset tiedostot säilyvät, vaikka palvelin ei enää luettelisi niitä. Jos onnistuneen työn kaikkien tulosten säilytysaika on päättynyt, komento palauttaa lopetuskoodin `1` ja jättää tiedostot ennalleen. Toisen työn yhteydessä poistetaan vain ne aiemmassa `job.json`-tiedostossa luetellut luodut tiedostot, jotka puuttuvat uudesta tuloksesta.
 > - **Kohteen tarkistus.** Symbolisia linkkejä sisältäviä polkuja ei sallita. POSIX-järjestelmissä tarkistetaan myös omistaja sekä ryhmän ja muiden käyttäjien kirjoitusoikeudet. Windowsissa POSIX-oikeusbittejä ei tarkisteta.
 > - **Tuloskansion jättäminen pois.** Jos `--output` osoittaa projektin alikansioon, juuri tämä kansio jätetään pois seuraavasta ZIP-tiedostosta. Samankaltaisesti nimetyt kansiot otetaan mukaan. Projektin juurta ei voi käyttää tuloskansiona.

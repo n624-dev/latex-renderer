@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` viser den anvendte serveradresse og kilden til legitimationsoplysningerne: et gemt profilnavn, miljøvariablen `LATEX_RENDER_API_KEY` eller ingen. Brug `--json` for at få felterne `origin` og `credentialSource`.
 
 - Hvis miljøvariablen `LATEX_RENDER_API_KEY` er angivet, har den forrang for den lokale nøgle.
-- `logout` fjerner kun den lokalt gemte nøgle. Fjern miljøvariablen, eller tilbagekald nøglen på serveren separat, hvis det er nødvendigt.
+- `logout` fjerner den valgte profil og viser stien til den gamle fil med loginoplysninger, hvis den stadig findes (JSON: `legacyCredentialPath`). Når kommandoen lykkes, er `removed` altid true. `profileRemoved` og `legacyRemoved` viser, hvad der blev slettet.
+- `n624-latex auth logout --remove-legacy` sletter også filen, selv uden en profil. Andre profiler beholder deres kopier. Den lokale MCP-server kontrollerer loginoplysningerne ved hvert kald. Igangværende handlinger kan fuldføres. Fjern miljøvariablen, eller tilbagekald nøglen på serveren separat, hvis det er nødvendigt.
 
 ### Vælg server {#接続先サーバー}
 
@@ -154,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Oprydning i destinationen, udeladelser og gentagne uploads
 >
+> - Brug en særskilt mappe til output. Klienten kontrollerer destinationen før upload eller afsendelse af jobbet og igen, når den gemmer. Den kopierer indholdet af de øvrige filer og erstatter hele mappen. Inodenumrene ændres, så genstart filovervågningen. Filer med flere hårde links afvises. På POSIX-systemer får de nye mapper adgangsrettighederne 0700. Filernes tidsstempler gendannes, hvis filsystemet understøtter det, men kan miste præcision.
 > - **Oprydning i tidligere output.** Når du henter resultaterne for samme job igen, bevares lokale filer, som serveren ikke længere viser. Hvis opbevaringsperioden er udløbet for alle resultater af et vellykket job, afsluttes kommandoen med kode `1` uden at ændre filerne. Ved et andet job fjernes kun genererede filer, som står i den tidligere `job.json` og mangler i det nye resultat.
 > - **Kontrol af destination.** Stier med symbolske links afvises. På POSIX-systemer kontrolleres også ejerskab og skriverettigheder for gruppe og andre. Windows springer kontrollen af POSIX-tilstandsbitter over.
 > - **Udelad outputmappen.** Hvis `--output` peger på en undermappe i projektet, udelades præcis denne mappe fra næste ZIP-arkiv. Mapper med lignende navne medtages. Projektets rodmappe må ikke bruges som destination.

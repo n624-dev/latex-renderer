@@ -39,8 +39,15 @@ async function exportedIdentity(imageId, selected, platform, hints, readMetadata
         `sha256:${createHash("sha256").update(bytes).digest("hex")}` !== digest) return null;
     return { digest, size: bytes.length, manifest: JSON.parse(bytes) };
   }
-  await load([selected ?? imageId, ...hints]);
-  const native = await nativeBaseIdentities(selected ?? imageId, platform.architecture, { manifest: read }, { local: true });
+  const rootId = selected ?? imageId;
+  await load([rootId, ...hints]);
+  const root = await read(rootId);
+  // A config-addressed image can be exported without a registry manifest.
+  if (!selected && root?.manifest?.rootfs?.type === "layers" && root.manifest.schemaVersion === undefined)
+    return matchesPlatform(root.manifest, platform) ? { manifest: null, config: imageId } : null;
+  const native = await nativeBaseIdentities(rootId, platform.architecture, {
+    manifest: (digest) => digest === rootId ? root : read(digest),
+  }, { local: true });
   if (selected) return { ...native, index: imageId };
   const config = await read(native.config);
   return matchesPlatform(config?.manifest, platform) ? native : null;
@@ -136,13 +143,18 @@ export async function resolveBaseIdentity(imageId, saved, platform, {
   if (!native && local && readMetadata) {
     const hints = bindings?.[digest] ?? [];
     native = await exportedIdentity(imageId, selected, platform, hints, readMetadata, metadataTimeoutMs).catch(() => null);
+    if (native?.manifest === null) {
+      // Only a unique single-platform binding identifies the manifest for this config.
+      const candidates = boundRoots.filter((root) => root !== imageId && bindings[root].length === 1);
+      if (candidates.length === 1) native = { manifest: candidates[0], config: imageId };
+    }
   }
   if (!native || (selected && selected !== native.manifest) ||
       (savedPair && (manifest !== native.manifest || config !== native.config))) return base;
   return finish(native, imageId === native.config ? "config" : imageId === native.manifest ? "manifest" : "index");
 }
 
-// Docker exports OCI blobs as regular tar entries. Read their fixed headers
+// Docker exports metadata as regular tar entries. Read their fixed headers
 // and skip layer bodies without buffering them or extracting anything to disk.
 const tarBlockSize = 512;
 const maxMetadataBytes = 2 * 1024 * 1024;
@@ -181,12 +193,18 @@ export async function readLocalBaseMetadata(imageId, digests, { env, timeoutMs }
       !Array.isArray(digests) || !digests.every((digest) => typeof digest === "string" && digestPattern.test(digest)))
     throw new Error("Invalid immutable Base metadata request");
   const requested = new Map(digests.map((digest) => [`blobs/sha256/${digest.slice(7)}`, digest]));
+  const legacyName = digests.includes(imageId) ? `${imageId.slice(7)}.json` : null;
+  const seen = new Set();
   const metadata = new Map();
+  let legacyConfig;
+  let oci = false;
   const header = Buffer.alloc(tarBlockSize);
   let headerBytes = 0;
   let remaining = 0;
   let selected;
   let pax;
+  let longName;
+  const globalPax = new Map();
   let ended = false;
 
   await runCapture("/usr/bin/docker", ["image", "save", "--", imageId], {
@@ -203,10 +221,20 @@ export async function readLocalBaseMetadata(imageId, digests, { env, timeoutMs }
           remaining -= length;
           offset += length;
           if (selected && remaining === 0) {
-            if (selected.pax) pax = paxAttributes(selected.bytes);
-            else {
+            if (selected.extension === "L") longName = selected.bytes.toString("utf8").split("\0", 1)[0];
+            else if (selected.extension === "x") pax = paxAttributes(selected.bytes);
+            else if (selected.extension === "g") {
+              for (const [key, value] of paxAttributes(selected.bytes)) {
+                if (key !== "path" && key !== "size") continue;
+                if (value) globalPax.set(key, value);
+                else globalPax.delete(key);
+              }
+            } else {
               const actual = `sha256:${createHash("sha256").update(selected.bytes).digest("hex")}`;
-              if (actual === selected.digest) metadata.set(actual, selected.bytes);
+              if (actual === selected.digest) {
+                if (selected.legacy) legacyConfig = selected.bytes;
+                else metadata.set(actual, selected.bytes);
+              }
             }
             selected = undefined;
           }
@@ -223,29 +251,35 @@ export async function readLocalBaseMetadata(imageId, digests, { env, timeoutMs }
           continue;
         }
 
-        const extended = header[156] === 120; // PAX attributes for the next entry
-        const size = tarEntrySize(header, extended ? undefined : pax?.get("size"));
+        const type = String.fromCharCode(header[156]);
+        const extended = type === "L" || type === "g" || type === "x";
+        const size = tarEntrySize(header, extended ? undefined : pax?.get("size") ?? globalPax.get("size"));
         remaining = Math.ceil(size / tarBlockSize) * tarBlockSize;
         if (extended) {
-          if (size > 64 * 1024) throw new Error("Base archive PAX header exceeds the size limit");
-          pax = undefined;
-          if (size) selected = { pax: true, bytes: Buffer.alloc(size), written: 0 };
+          if (size > 64 * 1024) throw new Error("Base archive extension exceeds the size limit");
+          if (size) selected = { extension: type, bytes: Buffer.alloc(size), written: 0 };
           continue;
         }
         const prefix = header.toString("latin1", 257, 263) === "ustar\0"
           ? header.toString("utf8", 345, 500).split("\0", 1)[0] : "";
         const member = header.toString("utf8", 0, 100).split("\0", 1)[0];
-        const name = pax?.get("path") ?? (prefix ? `${prefix}/${member}` : member);
+        const name = pax?.get("path") ?? longName ?? globalPax.get("path") ?? (prefix ? `${prefix}/${member}` : member);
         pax = undefined;
-        const digest = requested.get(name);
-        if (digest && (header[156] === 0 || header[156] === 48)) {
-          if (size > maxMetadataBytes) throw new Error("Base metadata blob exceeds the size limit");
-          if (size) selected = { digest, bytes: Buffer.alloc(size), written: 0 };
-          else if (digest === `sha256:${createHash("sha256").digest("hex")}`) metadata.set(digest, Buffer.alloc(0));
-        }
+        longName = undefined;
+        if (name === "oci-layout" || name === "index.json" || name.startsWith("blobs/sha256/")) oci = true;
+        const legacy = name === legacyName;
+        const digest = legacy ? imageId : requested.get(name);
+        if (!digest) continue;
+        if (seen.has(name)) throw new Error("Duplicate Base metadata member");
+        seen.add(name);
+        if (header[156] !== 0 && header[156] !== 48) continue;
+        if (size > maxMetadataBytes) throw new Error("Base metadata blob exceeds the size limit");
+        if (size) selected = { digest, legacy, bytes: Buffer.alloc(size), written: 0 };
       }
     },
   });
   if (!ended) throw new Error("Truncated Base image archive");
+  // Select the layout only after the full stream, regardless of member order.
+  if (!oci && legacyConfig) metadata.set(imageId, legacyConfig);
   return metadata;
 }

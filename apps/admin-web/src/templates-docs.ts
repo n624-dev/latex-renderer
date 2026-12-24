@@ -24,7 +24,7 @@ export function legacyWindowsDocsPage(): string {
     "インストール、APIキー登録、更新、削除の手順です。",
     `<section><h2>インストール</h2><p>PowerShellで次を実行します。配布ZIPのサイズとSHA-256はインストーラーが検証します。</p><pre><code>Invoke-WebRequest https://latex-render.n624.jp/downloads/windows/install.ps1 -OutFile $env:TEMP\\install-latex-renderer.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\\install-latex-renderer.ps1</code></pre><p>APIキーは画面に表示されない入力欄へ貼り付け、Windows DPAPIで現在のWindowsユーザーに紐づけて保存します。完了後は新しいPowerShellを開きます。</p></section><section><h2>最初の変換</h2><pre><code>latex-render auth status
-latex-render render C:\\Users\\you\\Documents\\latex-project --open</code></pre><p><code>--open</code> を付けると成功後にPDFを開きます。成果物は指定したプロジェクトの <code>.render</code> フォルダへ保存されます。</p></section><section><h2>更新</h2><p>インストールコマンドを再実行します。以前のクライアントは日時付きのバックアップフォルダへ移動します。</p></section><section><h2>APIキーだけを削除</h2><pre><code>latex-render auth logout</code></pre></section><section><h2>アンインストール</h2><pre><code>Invoke-WebRequest https://latex-render.n624.jp/downloads/windows/uninstall.ps1 -OutFile $env:TEMP\\uninstall-latex-renderer.ps1
+latex-render render C:\\Users\\you\\Documents\\latex-project --open</code></pre><p><code>--open</code> を付けると成功後にPDFを開きます。成果物は指定したプロジェクトの <code>.render</code> フォルダへ保存されます。</p></section><section><h2>更新</h2><p>インストールコマンドを再実行します。以前のクライアントは日時付きのバックアップフォルダへ移動します。</p></section><section><h2>APIキーだけを削除</h2><pre><code>latex-render auth logout --remove-legacy</code></pre><p>選択中のプロファイルと旧形式のファイルを削除します。他のプロファイルは個別に削除してください。</p></section><section><h2>アンインストール</h2><pre><code>Invoke-WebRequest https://latex-render.n624.jp/downloads/windows/uninstall.ps1 -OutFile $env:TEMP\\uninstall-latex-renderer.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\\uninstall-latex-renderer.ps1</code></pre><p>既定ではクライアント、保存済みAPIキー、Codex・ClaudeのSkillを削除します。<code>-KeepCredential</code> または <code>-KeepSkills</code> でそれぞれ保持できます。</p></section>`,
   );
 }
@@ -35,7 +35,7 @@ export function legacyCliDocsPage(): string {
     "実装済みのコマンドと保存される成果物を説明します。",
     `<section><h2>認証</h2><pre><code>$env:LATEX_RENDER_API_KEY | latex-render auth login --api-key-stdin
 latex-render auth status
-latex-render auth logout</code></pre><p><code>login</code> は標準入力だけを受け付けます。コマンドライン引数へAPIキーを含めないでください。環境変数 <code>LATEX_RENDER_API_KEY</code> が設定されている間は、保存済み資格情報より優先されます。</p></section><section><h2>レンダリング</h2><pre><code>latex-render render [directory] [--open]</code></pre><p>ディレクトリを省略すると現在のフォルダを使います。ルートの <code>main.tex</code> と最大500ファイルを送信し、終了状態まで待ちます。</p></section><section><h2>ジョブ操作</h2><pre><code>latex-render jobs get &lt;jobId&gt;
+latex-render auth logout --remove-legacy</code></pre><p>選択中のプロファイルと旧形式のファイルを削除します。他のプロファイルは個別に削除してください。</p><p><code>login</code> は標準入力だけを受け付けます。コマンドライン引数へAPIキーを含めないでください。環境変数 <code>LATEX_RENDER_API_KEY</code> が設定されている間は、保存済み資格情報より優先されます。</p></section><section><h2>レンダリング</h2><pre><code>latex-render render [directory] [--open]</code></pre><p>ディレクトリを省略すると現在のフォルダを使います。ルートの <code>main.tex</code> と最大500ファイルを送信し、終了状態まで待ちます。</p></section><section><h2>ジョブ操作</h2><pre><code>latex-render jobs get &lt;jobId&gt;
 latex-render jobs cancel &lt;jobId&gt;
 latex-render jobs download &lt;jobId&gt; --output .render
 latex-render jobs delete &lt;jobId&gt; --yes</code></pre><p>ジョブ操作時はAPIキーで操作用トークンを更新します。削除は終了済みジョブだけが対象です。</p></section><section><h2>成果物</h2><div class="table-wrap"><table><thead><tr><th>パス</th><th>内容</th></tr></thead><tbody><tr><td><code>.render/result.pdf</code></td><td>成功時のPDF</td></tr><tr><td><code>.render/compile.log</code></td><td>コンパイルログ</td></tr><tr><td><code>.render/errors.json</code></td><td>構造化されたエラー</td></tr><tr><td><code>.render/job.json</code></td><td>最終ジョブ状態</td></tr><tr><td><code>.render/previews/page-N.png</code></td><td>最大100ページのプレビュー</td></tr></tbody></table></div></section>`,
@@ -72,7 +72,7 @@ export function legacyTroubleshootingDocsPage(): string {
   const entries = [
     [
       "APIキーが無効",
-      "保存したキーを latex-render auth logout で削除し、再発行されたキーを登録します。",
+      "latex-render auth logout --remove-legacy で選択中のプロファイルと旧形式のファイルを削除し、再発行されたキーを登録します。他のプロファイルは個別に削除してください。",
     ],
     [
       "APIキーの権限不足",

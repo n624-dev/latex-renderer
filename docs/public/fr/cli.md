@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` affiche l’origine effective de la connexion et la source de l’identifiant : le nom d’un profil enregistré, la variable d’environnement `LATEX_RENDER_API_KEY` ou aucune source. Avec `--json`, consultez les champs `origin` et `credentialSource`.
 
 - Lorsqu’elle est définie, la variable d’environnement `LATEX_RENDER_API_KEY` prime sur la clé locale.
-- `logout` efface uniquement la clé enregistrée localement. Au besoin, désactivez séparément la variable d’environnement ou révoquez la clé sur le serveur.
+- `logout` supprime le profil sélectionné et affiche le chemin de l’ancien fichier d’identifiants s’il existe encore (JSON: `legacyCredentialPath`). En cas de succès, `removed` vaut toujours true. `profileRemoved` et `legacyRemoved` indiquent les suppressions effectuées.
+- `n624-latex auth logout --remove-legacy` supprime aussi ce fichier, même sans profil. Les autres profils conservent leurs copies. Le serveur MCP local vérifie les identifiants à chaque appel. Les opérations en cours peuvent aboutir. Au besoin, désactivez séparément la variable d’environnement ou révoquez la clé sur le serveur.
 
 ### Choisir le serveur {#接続先サーバー}
 
@@ -154,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Nettoyage de la destination, exclusions et doublons
 >
+> - Utilisez un dossier réservé aux résultats. Le client vérifie la destination avant le transfert ou l’envoi de la tâche, puis à l’enregistrement. Il copie le contenu des autres fichiers et remplace tout le dossier. Les inodes changent, pensez donc à relancer la surveillance des fichiers. Les fichiers ayant plusieurs liens physiques sont refusés. Sous POSIX, les nouveaux dossiers ont les permissions 0700. Le client rétablit les horodatages des fichiers si le système le permet, avec une éventuelle perte de précision.
 > - **Nettoyage des sorties précédentes.** Si vous téléchargez à nouveau les résultats de la même tâche, la CLI conserve les fichiers locaux que le serveur ne répertorie plus. Si tous les résultats d’une tâche réussie ont expiré, la commande se termine avec le code `1` sans modifier les fichiers. Pour une autre tâche, seuls les fichiers générés figurant dans le précédent `job.json` et absents du nouveau résultat sont supprimés.
 > - **Contrôle de la destination.** Les chemins contenant des liens symboliques sont refusés. Sous POSIX, le propriétaire et les permissions d’écriture du groupe et des autres utilisateurs sont également contrôlés. Sous Windows, les bits de mode POSIX ne sont pas vérifiés.
 > - **Exclusion du dossier de sortie.** Si `--output` désigne un sous-dossier du projet, seul ce dossier est exclu du ZIP suivant. Les dossiers de nom similaire restent inclus. La racine du projet ne peut pas servir de destination.

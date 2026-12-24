@@ -163,9 +163,9 @@ n624-latex doctor --json
 
 ## Asennuksen poistaminen {#アンインストール}
 
-Poista APT-paketti komennolla `sudo apt remove n624-latex`. Jos haluat poistaa myös käyttäjän avaimen, aja `n624-latex auth logout` ennen paketin poistamista.
+Poista APT-paketti komennolla `sudo apt remove n624-latex`. Jos haluat poistaa myös käyttäjän avaimen, aja `n624-latex auth logout --remove-legacy` ennen paketin poistamista. Komento poistaa valitun profiilin ja vanhan tiedoston. Poista muut profiilit erikseen.
 
-Poista Homebrew-paketti komennolla `brew uninstall n624-dev/tap/n624-latex`. Tallennettu avain ja tekoälytyökalun MCP-asetukset säilyvät. Jos et enää tarvitse niitä, kirjaudu ulos ennen paketin poistamista ja poista MCP-asetukset tekoälytyökalusta.
+Poista Homebrew-paketti komennolla `brew uninstall n624-dev/tap/n624-latex`. Tallennettu avain ja tekoälytyökalun MCP-asetukset säilyvät. Jos et enää tarvitse niitä, suorita `n624-latex auth logout --remove-legacy` ennen paketin poistamista ja poista MCP-asetukset tekoälytyökalusta.
 
 Jos käytit ladattavaa asennusohjelmaa, aja seuraava komento.
 

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import * as commandOutput from "../deploy/scripts/command-output.mjs";
 import { expect, it, vi } from "vitest";
 import { readLocalBaseMetadata, resolveBaseIdentity } from "../deploy/scripts/base-native-identity.mjs";
 import { baseRepository } from "../deploy/scripts/ghcr-base-publication.mjs";
@@ -21,6 +22,123 @@ const indexBytes = JSON.stringify({
 const indexId = hash(indexBytes);
 const shortAlias = hash("registry alias");
 const ref = (digest: string) => `${baseRepository}@${digest}`;
+
+function member(name: string, data: string, type = "0", size = Buffer.byteLength(data)) {
+  const header = Buffer.alloc(512);
+  header.write(name);
+  header.write(size.toString(8).padStart(11, "0"), 124);
+  header.fill(32, 148, 156);
+  header.write(type, 156);
+  header.write("ustar", 257);
+  header.write(header.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, "0") + "\0", 148);
+  return Buffer.concat([header, Buffer.from(data), Buffer.alloc((512 - size % 512) % 512)]);
+}
+
+async function readArchive(entries: Buffer[], id = configId, digests = [id]) {
+  const capture = vi.spyOn(commandOutput, "runCapture").mockImplementation((_, args, options) => {
+    expect(args).toEqual(["image", "save", "--", id]);
+    for (const entry of [...entries, Buffer.alloc(1024)]) {
+      for (let offset = 0; offset < entry.length; offset += 317)
+        options?.onStdout?.(entry.subarray(offset, offset + 317));
+    }
+    return Promise.resolve("");
+  });
+  try {
+    return await readLocalBaseMetadata(id, digests, { env: {}, timeoutMs: 100 });
+  } finally {
+    capture.mockRestore();
+  }
+}
+
+const legacyName = `${configId.slice(7)}.json`;
+const ociName = `blobs/sha256/${configId.slice(7)}`;
+const legacy = member(legacyName, config);
+
+it.each([legacyName, ociName])("streams and verifies %s", async (name) => {
+  const entry = member(name, config);
+  expect(await readArchive([member("layer.tar", "a".repeat(4096)), entry]))
+    .toEqual(new Map([[configId, Buffer.from(config)]]));
+  expect(await readArchive([member(name, "{}")])).toEqual(new Map());
+  await expect(readArchive([entry, entry])).rejects.toThrow("Duplicate Base metadata member");
+  await expect(readArchive([member(name, "", "0", 2 * 1024 * 1024 + 1)])).rejects.toThrow("size limit");
+});
+
+it("uses a GNU long name for just the following member", async () => {
+  const longName = member("././@LongLink", `${"a".repeat(110)}/layer.tar\0`, "L");
+  expect(await readArchive([longName, member(legacyName, "{}"), legacy]))
+    .toEqual(new Map([[configId, Buffer.from(config)]]));
+});
+
+it("reads metadata after global PAX attributes", async () => {
+  expect(await readArchive([member("GlobalHead", "12 uid=1000\n", "g"), legacy]))
+    .toEqual(new Map([[configId, Buffer.from(config)]]));
+});
+
+it("applies a per-entry PAX path only to the next member", async () => {
+  const path = member("PaxHeader", `78 path=${legacyName}\n`, "x");
+  expect(await readArchive([path, member("config", config), member("layer.tar", "data")]))
+    .toEqual(new Map([[configId, Buffer.from(config)]]));
+});
+
+it("selects only the requested image's root config file", async () => {
+  expect(await readArchive([legacy], indexId, [indexId, configId])).toEqual(new Map());
+  expect(await readArchive([legacy], configId, [manifestId])).toEqual(new Map());
+  expect(await readArchive([
+    member(`dir/../${legacyName}`, config), member(`/${legacyName}`, config), member(legacyName, config, "2"),
+  ])).toEqual(new Map());
+});
+
+it("uses OCI metadata in either member order even when verification fails", async () => {
+  const invalid = member(ociName, "{}");
+  expect(await readArchive([legacy, invalid])).toEqual(new Map());
+  expect(await readArchive([invalid, legacy])).toEqual(new Map());
+  expect(await readArchive([legacy, member("oci-layout", "{}")])).toEqual(new Map());
+  expect(await readArchive([member(ociName, config), member(legacyName, "{}")]))
+    .toEqual(new Map([[configId, Buffer.from(config)]]));
+});
+
+const legacyBytes = JSON.stringify({ ...platform, rootfs: { type: "layers", diff_ids: [hash("layer")] } });
+const legacyId = hash(legacyBytes);
+const signedManifest = hash(JSON.stringify({ ...manifest, config: { digest: legacyId } }));
+const legacyEntry = member(`${legacyId.slice(7)}.json`, legacyBytes);
+
+it("recovers a legacy config and requires a signed manifest binding to complete the pair", async () => {
+  const id = legacyId;
+  const resolve = (bindings: Record<string, string[]>, entries = [legacyEntry]) =>
+    resolveBaseIdentity(id, undefined, platform, {
+      inspect: () => Promise.resolve({ Id: id, Os: platform.os, Architecture: platform.architecture,
+        RepoDigests: [ref(signedManifest)] }),
+      bindings, readMetadata: (image, digests) => readArchive(entries, image, digests),
+    });
+  const partial = await resolve({});
+  expect(partial.identity).toEqual({ kind: "config", config: id, manifest: null, platform });
+  expect(needsNativeBaseIdentity(partial)).toBe(true);
+  const bindings = { [signedManifest]: [id] };
+  expect((await resolve(bindings)).nativeDigests).toEqual([signedManifest, id]);
+  expect((await resolve(bindings, [legacyEntry, legacyEntry])).identity).toBeNull();
+});
+
+it.each([
+  { name: "no RepoDigests", aliases: [] },
+  { name: "a saved index", aliases: [signedManifest], saved: indexId },
+  { name: "another alias first", aliases: [shortAlias, signedManifest] },
+  { name: "two matching manifests", aliases: [signedManifest], ambiguous: true },
+])("checks signed bindings for a verified legacy config with $name", async ({ aliases, saved, ambiguous }) => {
+  const id = legacyId;
+  const result = await resolveBaseIdentity(id, saved ? { imageId: id, digest: saved } : undefined, platform, {
+    inspect: () => Promise.resolve({ Id: id, Os: platform.os, Architecture: platform.architecture,
+      RepoDigests: aliases.map(ref) }),
+    registry: { manifest: () => Promise.resolve(null) },
+    bindings: {
+      [indexId]: [signedManifest, id], [signedManifest]: [id],
+      ...(ambiguous ? { [shortAlias]: [id] } : {}),
+    },
+    readMetadata: (image, digests) => readArchive([legacyEntry], image, digests),
+  });
+  expect(result.digest).toBe(saved ?? aliases[0] ?? id);
+  expect(result.nativeDigests).toEqual(ambiguous ? [id] : [signedManifest, id]);
+  expect(needsNativeBaseIdentity(result)).toBe(ambiguous ?? false);
+});
 
 it.each([
   ["--help", [configId]],

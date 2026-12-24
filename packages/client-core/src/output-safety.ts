@@ -1,5 +1,5 @@
-import type { BigIntStats, Stats } from "node:fs";
-import { lstat, mkdir } from "node:fs/promises";
+import { constants, type BigIntStats, type Stats } from "node:fs";
+import { access, lstat, mkdir } from "node:fs/promises";
 import { AppError } from "@latex-renderer/shared";
 
 export function assertOutputDirectory(
@@ -18,8 +18,22 @@ export function assertOutputDirectory(
     );
 }
 
-export function assertOutputFile(info: Stats): void {
-  if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1)
+// Publication creates and renames entries here. Check this before a render.
+export async function assertWritableDirectory(path: string): Promise<void> {
+  try {
+    await access(path, constants.W_OK | constants.X_OK);
+  } catch (error) {
+    if (!["EACCES", "EPERM", "EROFS"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    throw new AppError(
+      "UNSAFE_OUTPUT_DIRECTORY",
+      "Artifact output parent directory must be writable by the current user",
+      400,
+    );
+  }
+}
+
+export function assertOutputFile(info: Stats | BigIntStats): void {
+  if (!info.isFile() || info.isSymbolicLink() || Number(info.nlink) !== 1)
     throw new AppError(
       "UNSAFE_OUTPUT_PATH",
       "Artifact output path must be a regular, single-link file",
