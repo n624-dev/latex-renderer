@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { setTimeout as delay } from "node:timers/promises";
+import { startNginx } from "./helpers/fixture-server.js";
 import { describe, expect, it } from "vitest";
 import {
   renderLanHttpsBackendNginx,
@@ -28,7 +28,7 @@ const review = {
   allowedNetworks: ["192.168.1.0/24"],
   lanHttps: { format: 1, provider, issuerId: "zerossl", termsAccepted: true },
 };
-const nginx = spawnSync("nginx", ["-v"], { timeout: 3000 });
+const nginx = spawnSync("nginx", ["-v"], { timeout: 10_000 });
 if (process.env.CI === "true" && nginx.status !== 0)
   throw new Error("CI requires nginx for actual LAN backend tests");
 function locations(config: string) {
@@ -89,11 +89,7 @@ describe("loopback backend behind LAN TLS bridge", () => {
       upstream.listen(0, "127.0.0.1");
       await once(upstream, "listening");
       const upstreamPort = (upstream.address() as { port: number }).port;
-      const temporary = createServer();
-      temporary.listen(0, "127.0.0.1");
-      await once(temporary, "listening");
-      const port = (temporary.address() as { port: number }).port;
-      await new Promise<void>((resolve) => temporary.close(() => resolve()));
+      let port: number;
       let child: ReturnType<typeof spawn> | undefined;
       const get = (headers: Record<string, string>) =>
         new Promise<{ status: number; headers: Record<string, string> }>(
@@ -104,7 +100,7 @@ describe("loopback backend behind LAN TLS bridge", () => {
                 port,
                 path: "/api/v1/lan-fixture",
                 agent: false,
-                timeout: 2000,
+                timeout: 10_000,
                 headers: { Host: "192-168-1-50.lan.example.test", ...headers },
               },
               (response) => {
@@ -140,39 +136,22 @@ describe("loopback backend behind LAN TLS bridge", () => {
           },
         );
       try {
-        const generated = renderLanHttpsBackendNginx(review, provider)
-          .replace("listen 127.0.0.1:3180;", `listen 127.0.0.1:${port};`)
-          .replace(
-            /http:\/\/127\.0\.0\.1:310[0-5]/g,
-            `http://127.0.0.1:${upstreamPort}`,
+        const started = await startNginx(root, (port) => {
+          const generated = renderLanHttpsBackendNginx(review, provider)
+            .replace("listen 127.0.0.1:3180;", `listen 127.0.0.1:${port};`)
+            .replace(
+              /http:\/\/127\.0\.0\.1:310[0-5]/g,
+              `http://127.0.0.1:${upstreamPort}`,
+            );
+          const path = join(root, "nginx.conf");
+          writeFileSync(
+            path,
+            `daemon off; master_process off; pid ${root}/pid; error_log stderr error; events {} http { access_log off; client_body_temp_path ${root}/body; proxy_temp_path ${root}/proxy; fastcgi_temp_path ${root}/fastcgi; uwsgi_temp_path ${root}/uwsgi; scgi_temp_path ${root}/scgi; set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For; ${generated} }`,
           );
-        const path = join(root, "nginx.conf");
-        writeFileSync(
-          path,
-          `daemon off; master_process off; pid ${root}/pid; error_log stderr error; events {} http { access_log off; client_body_temp_path ${root}/body; proxy_temp_path ${root}/proxy; fastcgi_temp_path ${root}/fastcgi; uwsgi_temp_path ${root}/uwsgi; scgi_temp_path ${root}/scgi; set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For; ${generated} }`,
-        );
-        const nginxArgs = ["-e", "stderr", "-p", root, "-c", path];
-        const check = spawnSync("nginx", ["-t", ...nginxArgs], {
-          encoding: "utf8",
-          timeout: 5000,
-        });
-        expect(check.stderr).not.toMatch(/\[emerg\]/);
-        expect(check.status).toBe(0);
-        child = spawn("nginx", nginxArgs, { stdio: "ignore" });
-        let ready = false;
-        for (let i = 0; i < 40; i++) {
-          try {
-            ready =
-              (await get({ "X-Latex-Renderer-Lan-Peer": "192.168.1.42" }))
-                .status === 200;
-            if (ready) break;
-          } catch {
-            /* bounded startup */
-          }
-          if (child.exitCode !== null) break;
-          await delay(25);
-        }
-        expect(ready).toBe(true);
+        }, upstreamPort);
+        child = started.child;
+        port = started.port;
+        expect(port).not.toBe(upstreamPort);
         const result = await get({
           "X-Latex-Renderer-Lan-Peer": "192.168.1.42",
           "X-Forwarded-For": "8.8.8.8",

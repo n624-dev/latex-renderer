@@ -5,8 +5,8 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
+import { once } from "node:events";
 import {
-  lstat,
   mkdir,
   mkdtemp,
   readFile,
@@ -304,11 +304,13 @@ it("executes the real generated CI controller through timeout, invalid state and
   await writeFile(tokenFile, randomBytes(32).toString("hex"), { mode: 0o600 });
   await writeFile(
     script,
-    activationBarrierControllerSource({ socket, committed, invalid, timedOut }),
+    activationBarrierControllerSource({ socket, committed, invalid, timedOut })
+      .replace("chmodSync(socket, 0o660);", '$& process.send("listening");')
+      .replace("if (reads++ === 0) {", '$& process.send("stalled");'),
   );
   const child = spawn(process.execPath, ["--max-old-space-size=32", script], {
     env: { PATH: process.env.PATH, UPDATE_MANAGER_TOKEN_FILE: tokenFile },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "inherit", "ipc"],
   });
   const closed = new Promise<void>((resolve) =>
     child.once("close", () => resolve()),
@@ -319,32 +321,41 @@ it("executes the real generated CI controller through timeout, invalid state and
       child.kill("SIGTERM");
     await closed;
   });
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (
-      await lstat(socket).then(
-        () => true,
-        () => false,
-      )
-    )
-      break;
-    await delay(20);
+  const message = async (expected: string) => {
+    const event = await once(child, "message", { signal: AbortSignal.timeout(8_000) })
+      .catch((cause: unknown) => {
+        throw new Error(`Waiting for ${expected}, exit=${child.exitCode}, signal=${child.signalCode}`, { cause });
+      });
+    expect(event[0]).toBe(expected);
+  };
+  await message("listening");
+  const options = { socketPath: socket, tokenFile };
+  child.kill("SIGSTOP");
+  const resumed = delay(500).then(() => child.kill("SIGCONT"));
+  // Keep socket I/O real. Advance the request deadline only after the
+  // historical endpoint has installed its stalled response.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const stalled = message("stalled");
+    const pending = readControllerState({ ...options, timeoutMs: 300 });
+    await Promise.race([stalled, pending]);
+    vi.advanceTimersByTime(300);
+    await expect(pending).rejects.toMatchObject({
+      code: "UPDATER_CONTROLLER_UNAVAILABLE",
+    });
+  } finally {
+    vi.useRealTimers();
+    await resumed;
   }
-  await lstat(socket);
-  const options = { socketPath: socket, tokenFile, timeoutMs: 300 };
-  await expect(readControllerState(options)).rejects.toMatchObject({
-    code: "UPDATER_CONTROLLER_UNAVAILABLE",
-  });
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (
-      await lstat(timedOut).then(
-        () => true,
-        () => false,
-      )
-    )
-      break;
-    await delay(10);
-  }
-  expect(await readFile(timedOut, "utf8")).toBe("timed-out");
+  const marker = await vi.waitUntil(async () => {
+    try {
+      return await readFile(timedOut, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return false;
+    }
+  }, { timeout: 5_000, message: "Missing response close marker after /v1/state stalled" });
+  expect(marker).toBe("timed-out");
   expect(controllerIdle(await readControllerState(options))).toBe(false);
   await writeFile(invalid, "invalid");
   await expect(readControllerState(options)).rejects.toThrow();

@@ -22,7 +22,26 @@ import { DRAFT_WORK_CACHE_VERSION } from "@latex-renderer/database";
 import { assertion, createAppApiFixture, mutation } from "../helpers/app-api.js";
 import { defined } from "../helpers/assert-defined.js";
 
-const origin = "http://127.0.0.1:43128";
+const origin = "http://127.0.0.1";
+
+async function listen(server: ReturnType<typeof createServer>) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing editor listener");
+  return `http://127.0.0.1:${address.port}`;
+}
+
+it("keeps concurrent editor fixtures on separate listeners", async () => {
+  const first = createServer(), second = createServer();
+  try {
+    const firstOrigin = await listen(first);
+    expect(await listen(second)).not.toBe(firstOrigin);
+  } finally {
+    first.close();
+    second.close();
+  }
+});
 const projectId = `project_${"a".repeat(32)}`;
 const otherProjectId = `project_${"b".repeat(32)}`;
 const jobId = `job_${"1".repeat(32)}`;
@@ -184,8 +203,7 @@ describe("Project editor", () => {
       }, 20);
       response.on("close", () => clearInterval(timer));
     });
-    server.listen(43128, "127.0.0.1");
-    await once(server, "listening");
+    const editorOrigin = await listen(server);
     try {
       let savedOutputs: unknown;
       let version = 1,
@@ -218,8 +236,8 @@ describe("Project editor", () => {
         if (message.type() === "error")
           failures.push(`${message.text()} (${message.location().url})`);
       });
-      await page.goto(origin + "/cache-check/first");
-      await page.goto(origin + "/cache-check/second");
+      await page.goto(editorOrigin + "/cache-check/first");
+      await page.goto(editorOrigin + "/cache-check/second");
       if (browserSettings().engine === "chromium") expect(cssRequests).toBe(1);
       await page.route("**/*", async (route) => {
         const request = route.request(),
@@ -296,6 +314,9 @@ describe("Project editor", () => {
               });
             text = data.text;
             version++;
+            // Receiving a template update precedes the editor seeing its acknowledgement.
+            if (replacements === 2)
+              await new Promise((resolve) => setTimeout(resolve, 500));
             return json(draft());
           }
           return json({ text, version });
@@ -365,7 +386,7 @@ describe("Project editor", () => {
           body: Buffer.from(await response.arrayBuffer()),
         });
       });
-      await page.goto(origin + "/app/projects/");
+      await page.goto(editorOrigin + "/app/projects/");
       await expect
         .poll(() => page.locator("#app-projects").textContent(), {
           timeout: 8000,
@@ -376,7 +397,7 @@ describe("Project editor", () => {
       expect(observed.some((path) => path.startsWith(assetRoot + "pdf/"))).toBe(
         false,
       );
-      await page.goto(origin + editorPath);
+      await page.goto(editorOrigin + editorPath);
       await page.locator(".cm-content").waitFor({ timeout: 7000 });
       const openOptions = (panel: string) =>
         page.locator(`[data-editor-dialog="editor-${panel}-dialog"]`).click();
@@ -576,7 +597,7 @@ describe("Project editor", () => {
         .toContain("下書き版 1");
       expect(posts).toBe(2);
       const savedRevision =
-        origin + editorPath + "?revision=revision_" + "b".repeat(32);
+        editorOrigin + editorPath + "?revision=revision_" + "b".repeat(32);
       page.once("dialog", (dialog) => void dialog.dismiss());
       await page.goto(savedRevision);
       await page
@@ -748,6 +769,9 @@ describe("Project editor", () => {
           .toBe(
             `${documentClass}\n\\begin{document}\n${choice === "japanese" ? "日本語の文書" : "Hello, LaTeX!"}\n\\end{document}\n`,
           );
+        await expect
+          .poll(() => page.locator("#editor-save-status").getAttribute("data-state"))
+          .toBe("saved");
       }
     } catch (error) {
       throw new Error(

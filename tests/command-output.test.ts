@@ -153,7 +153,7 @@ it.skipIf(process.platform !== "linux")(
 
 it.skipIf(process.platform !== "linux").each([
   ["is still waiting for its child", "wait"],
-  ["has already exited", "exit 0"],
+  ["has already exited", "/bin/sleep 0.6; exit 0"],
 ])(
   "ends the child and the capture when the caller aborts while the wrapper %s",
   async (_state, ending) => {
@@ -166,8 +166,10 @@ it.skipIf(process.platform !== "linux").each([
     );
     await expect.poll(() => existsSync(path) && readFileSync(path, "utf8").endsWith("\n"), { timeout: 5_000 }).toBe(true);
     const pid = startedPid(path);
-    // Let a wrapper that exits be reaped before the caller gives up.
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    const wrapper = vi.mocked(spawn).mock.results.at(-1);
+    if (wrapper?.type !== "return") throw new Error("Missing shell wrapper");
+    if (ending === "wait") expect(wrapper.value.exitCode).toBeNull();
+    else await expect.poll(() => wrapper.value.exitCode, { timeout: 5_000 }).toBe(0);
     expect(running(pid)).toBe(true);
     caller.abort();
     await expect(settled(capture)).rejects.toMatchObject({ name: "AbortError", code: "ABORT_ERR" });

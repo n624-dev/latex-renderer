@@ -92,10 +92,10 @@ export async function verifyHttpApplicationIdle() {
           "/opt/latex-renderer/current/deploy/scripts/http-services.mjs",
           "reconcile",
         ],
-        { encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "pipe"] },
+        { encoding: "utf8", timeout: 16 * 60_000, stdio: ["ignore", "pipe", "pipe"] },
       ),
     );
-  let results;
+  let results, failure;
   try {
     // Exercise the documented environment-only operation in both directions.
     // An unchanged settings-wizard review intentionally does not reload env.
@@ -288,10 +288,21 @@ export async function verifyHttpApplicationIdle() {
       passiveStatus: true,
       idleSettingsReconciled: true,
     };
-  } finally {
+  } catch (error) {
+    failure = { error };
+  }
+  try {
     await writeFile(envPath, before);
     await restart();
+  } catch (restoreError) {
+    if (!failure) throw restoreError;
+    throw new AggregateError(
+      [failure.error, restoreError],
+      "HTTP idle acceptance failed and restoring its settings failed",
+      { cause: restoreError },
+    );
   }
+  if (failure) throw failure.error;
   console.log(
     JSON.stringify({
       event: "http_application_idle.passed",

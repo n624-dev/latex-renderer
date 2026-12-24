@@ -1,3 +1,4 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -240,7 +241,7 @@ async function childProbe(
       JSON.stringify(footprint),
       ...stats,
     ],
-    { timeout: 5_000 },
+    { timeout: fixtureCommandTimeout },
   );
   return stdout;
 }

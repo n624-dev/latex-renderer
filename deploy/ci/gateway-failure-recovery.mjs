@@ -80,13 +80,14 @@ async function failDeployment() {
   }
 }
 
-export async function verifyGatewayFailureRecovery() {
+export async function verifyGatewayFailureRecovery(maintenance) {
   await requireCiHost();
   const environment = await readFile(
     "/etc/latex-renderer/renderer.env",
     "utf8",
   );
   assert.match(environment, /^RENDERER_RUNTIME_MODE=compact$/m);
+  await maintenance.pause();
   let status = 0;
   try {
     run(process.execPath, [fileURLToPath(import.meta.url), "--fail"], {
@@ -100,6 +101,8 @@ export async function verifyGatewayFailureRecovery() {
     77,
     "The intentional failure must finish its real recovery cleanup",
   );
+  // The deployed failure handler starts the refresh timers again.
+  await maintenance.deployed();
   const journalPath = "/var/lib/latex-renderer-update-recovery/operation.json";
   const pending = JSON.parse(await readFile(journalPath, "utf8"));
   assert.match(pending.pointId, /^rp-[0-9]{13}-[a-f0-9]{12}$/);

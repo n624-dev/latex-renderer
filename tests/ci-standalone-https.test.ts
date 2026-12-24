@@ -71,7 +71,28 @@ it("reports a bounded Nginx reason and preserves the start failure", async () =>
     }
     expect(report.mock.calls[0]?.[0]).toContain("[emerg] bind failed");
     expect(report.mock.calls[0]?.[0]).toHaveLength(1200);
-    expect(report.mock.calls[1]?.[0]).toContain("journal unavailable");
+    expect(report.mock.calls[1]?.[0]).toContain("443 unavailable");
+    expect(report.mock.calls[2]?.[0]).toContain("journal unavailable");
+  } finally {
+    report.mockRestore();
+  }
+});
+
+it("shows port owners even when the Nginx journal is missing", async () => {
+  const failure = new Error("bind failed");
+  const report = vi.spyOn(console, "error").mockImplementation(() => {});
+  const commands: string[] = [];
+  try {
+    await expect(activateStandaloneHttps((command, args) => {
+      if (args[0] === "start") throw failure;
+      if (command.endsWith("journalctl")) throw new Error("unavailable");
+      if (command.endsWith("/ss")) {
+        commands.push(args.join(" "));
+        return 'LISTEN 0 1 127.0.0.2:443 *:* users:(("proxy",pid=42,fd=5))';
+      }
+    })).rejects.toBe(failure);
+    expect(commands).toEqual(["-H -ltnp ( sport = :80 or sport = :443 )"]);
+    expect(report.mock.calls.flat().join(" ")).toContain('"proxy",pid=42');
   } finally {
     report.mockRestore();
   }

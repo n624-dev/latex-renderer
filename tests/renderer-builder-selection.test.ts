@@ -1,3 +1,4 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +29,7 @@ esac
     );
     const result = spawnSync("sh", [script, ...args], {
       encoding: "utf8",
-      timeout: 5_000,
+      timeout: fixtureCommandTimeout,
       env: {
         ...process.env,
         PATH: `${root}:${process.env.PATH}`,

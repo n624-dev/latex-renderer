@@ -40,7 +40,7 @@ jobs:
   build:
     if: github.repository == 'n624-dev/latex-renderer' && github.ref_type == 'branch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     outputs:
       artifact-id: ${{ steps.assets.outputs.artifact-id }}
       commit: ${{ steps.source.outputs.commit }}
@@ -68,7 +68,7 @@ jobs:
       - name: Install build and test prerequisites
         run: |
           corepack enable
-          sudo apt-get update
+          bash deploy/ci/prepare-apt.sh
           sudo apt-get install --no-install-recommends --yes age acl libarchive-tools nginx-light unzip
       - name: Validate shipped Caddy configuration with legacy and current releases
         env:
@@ -170,7 +170,7 @@ jobs:
   verify:
     needs: [build, attest]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 180
     permissions:
       actions: read
       attestations: read
@@ -218,11 +218,12 @@ jobs:
       - name: Build the checked-out source for fresh setup
         run: |
           corepack enable
-          sudo apt-get update
+          bash deploy/ci/prepare-apt.sh
           sudo apt-get install --no-install-recommends --yes age acl libarchive-tools nginx-light unzip
           pnpm install --frozen-lockfile
           pnpm build:workspaces
       - name: Check fresh setup with real systemd and an idle rootless engine
+        timeout-minutes: 130
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.build.outputs.version-tag }}
@@ -273,12 +274,13 @@ jobs:
         baseline: >-
           ${{ fromJSON(inputs.baseline == 'previous-stable' && '["previous-stable"]' ||
           inputs.baseline == 'predecessor' && '["previous-stable","predecessor","managed-predecessor","policy-predecessor"]' ||
-          format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}]',
-          vars.SERVER_UPDATE_PREDECESSOR_TAG != '' && ',"configured-predecessor"' || '')) }}
+          format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}{1}]',
+          vars.SERVER_UPDATE_PREDECESSOR_TAG != '' && ',"configured-predecessor"' || '',
+          inputs.measure_idle && ',"idle"' || '')) }}
         architecture: [amd64]
         include: ${{ fromJSON(inputs.baseline == 'all' && '[{"baseline":"native-arm64","architecture":"arm64"}]' || '[]') }}
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ matrix.baseline == 'installed' && inputs.measure_idle && 240 || 90 }}
+    timeout-minutes: 360
     permissions:
       contents: read
       attestations: read
@@ -304,8 +306,11 @@ jobs:
           merge-multiple: true
           digest-mismatch: error
       - name: Provision disposable standalone validation host
+        id: provision
+        timeout-minutes: 115
         env:
-          BASELINE: ${{ matrix.baseline }}
+          BASELINE: ${{ matrix.baseline == 'idle' && 'installed' || matrix.baseline }}
+          MEASURE_IDLE: ${{ matrix.baseline == 'idle' }}
           CI_ARCHITECTURE: ${{ matrix.architecture }}
         run: |
           set -euo pipefail
@@ -318,6 +323,10 @@ jobs:
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
             /usr/local/bin/node deploy/ci/provision-update-host.mjs "$BASELINE"
           /usr/local/bin/corepack enable --install-directory "$HOME/.local/share/pnpm/bin" pnpm
+          # On the optional host, leave 210 minutes for measurement and 10 for setup and evidence.
+          minutes=220
+          if [[ $MEASURE_IDLE == true ]]; then minutes=$((140 - (SECONDS + 59) / 60)); fi
+          echo "update_minutes=$minutes" >> "$GITHUB_OUTPUT"
       - name: Start the disposable GitHub API relay
         env:
           CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}
@@ -327,8 +336,10 @@ jobs:
             GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_RUN_ID="$GITHUB_RUN_ID" \
             /usr/local/bin/node deploy/ci/install-github-relay.mjs
       - name: Run the shared real update and recovery E2E
+        timeout-minutes: ${{ fromJSON(steps.provision.outputs.update_minutes) }}
         env:
-          CI_UPDATE_BASELINE: ${{ matrix.baseline }}
+          UPDATE_MINUTES: ${{ steps.provision.outputs.update_minutes }}
+          CI_UPDATE_BASELINE: ${{ matrix.baseline == 'idle' && 'installed' || matrix.baseline }}
           CI_UPDATE_PREDECESSOR_TAG: ${{ matrix.baseline == 'configured-predecessor' && vars.SERVER_UPDATE_PREDECESSOR_TAG || '' }}
           VERSION_TAG: ${{ needs.build.outputs.version-tag }}
           SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
@@ -339,6 +350,7 @@ jobs:
           (cd "$RUNNER_TEMP/validation-assets" && sha256sum --strict --check SHA256SUMS)
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+            TRANSITION_PHASE=update-e2e TRANSITION_PHASE_SECONDS="$((UPDATE_MINUTES * 60 - SECONDS))" \
             CI_UPDATE_BASELINE="$CI_UPDATE_BASELINE" \
             CI_UPDATE_PREDECESSOR_TAG="$CI_UPDATE_PREDECESSOR_TAG" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
@@ -353,7 +365,7 @@ jobs:
           sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" SOURCE_COMMIT="$SOURCE_COMMIT" RUNNER_TEMP="$RUNNER_TEMP" \
             /usr/local/bin/node deploy/ci/compact-engine-comparison.mjs
-      - name: Keep isolated engine evidence before the long observation
+      - name: Keep isolated engine evidence
         if: always() && matrix.baseline == 'installed'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -362,7 +374,8 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
       - name: Compare real 15-minute and one-hour idle intervals
-        if: matrix.baseline == 'installed' && inputs.measure_idle
+        if: matrix.baseline == 'idle'
+        timeout-minutes: 210
         env:
           SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
@@ -370,13 +383,11 @@ jobs:
             GITHUB_RUN_ID="$GITHUB_RUN_ID" SOURCE_COMMIT="$SOURCE_COMMIT" RUNNER_TEMP="$RUNNER_TEMP" \
             CI_COMPACT_MEASURE_IDLE=1 /usr/bin/python3 -I -B -S deploy/ci/compact-idle-benchmark.py
       - name: Keep bounded, sanitized measurement evidence
-        if: always() && matrix.baseline == 'installed'
+        if: always() && matrix.baseline == 'idle'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compact-measurements-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/compact-engine-comparison.json
-            ${{ runner.temp }}/compact-idle-measurement.json
+          path: ${{ runner.temp }}/compact-idle-measurement.json
           retention-days: 1
           if-no-files-found: ignore
       - name: Diagnose measurement failure without retaining raw application data

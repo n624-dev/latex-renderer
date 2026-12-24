@@ -206,35 +206,23 @@ def verify_mode_transition():
     command = ["/usr/local/bin/node", str(fixture.source / "deploy/scripts/http-services.mjs"), "reconcile"]
     def reconcile(check_boundary=False):
         args = ["/usr/local/bin/node", "--input-type=module", "-e", r"""
-import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 const moduleUrl = pathToFileURL(process.argv[2]);
 const {reconcileHttpServices} = await import(moduleUrl.href);
 const {retryCiMutation} = await import(new URL('../ci/retry-ci-mutation.mjs', moduleUrl).href);
+const {verifyRefreshCutover} = await import(new URL('../ci/host-maintenance.mjs', moduleUrl).href);
 const checkBoundary = process.argv[3] === 'true';
-let checked = false;
-await retryCiMutation(() => reconcileHttpServices({run: (...args) => {
-  const result = execFileSync('/usr/bin/systemctl', args, {
-    encoding: 'utf8', timeout: args[0] === 'show' ? 5000 : 15 * 60000,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  if (checkBoundary && args[0] === 'stop' && args.at(-1) === 'latex-renderer-internal-api.socket') {
-    for (const suffix of ['socket', 'service']) {
-      const state = execFileSync('/usr/bin/systemctl', [
-        'show', `latex-renderer-standalone-gateway.${suffix}`,
-        '--property=ActiveState', '--value',
-      ], {encoding:'utf8', timeout:5000});
-      assert.equal(state.trim(), 'inactive', 'Gateway remained reachable at backend cutover');
-    }
-    checked = true;
-  }
-  return result;
-}}));
-assert(!checkBoundary || checked, 'Backend cutover was not observed');
-console.log(JSON.stringify({boundaryVerified:checked}));
+const run = (...args) => execFileSync('/usr/bin/systemctl', args, {
+  encoding: 'utf8', timeout: args[0] === 'show' ? 5000 : 15 * 60000,
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+const reconcile = (run) => retryCiMutation(() => reconcileHttpServices({run}));
+if (checkBoundary) await verifyRefreshCutover(run, reconcile);
+else await reconcile(run);
+console.log(JSON.stringify({boundaryVerified:checkBoundary}));
 """, "mode-transition-fixture", command[1], str(check_boundary).lower()]
-        output = subprocess.run(args, check=True, capture_output=True, timeout=16 * 60).stdout
+        output = subprocess.run(args, check=True, stdout=subprocess.PIPE, timeout=16 * 60).stdout
         if check_boundary:
             assert json.loads(output.splitlines()[-1])["boundaryVerified"]
         return output

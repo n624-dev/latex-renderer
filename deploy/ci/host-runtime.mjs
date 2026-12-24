@@ -171,3 +171,13 @@ export async function provisionCiRuntime(source, version) {
   execFileSync("/usr/bin/chmod", ["-R", "go-w", root]);
   return root;
 }
+
+export function restoreInitialInventory(run, args) {
+  try {
+    run("/usr/bin/systemd-run", args);
+  } catch (error) {
+    if (error.status !== 75) throw error;
+    throw new Error("Initial Runtime inventory blocked by /run/latex-renderer-mutation/mutation.lock (exit 75)",
+      { cause: error });
+  }
+}

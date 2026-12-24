@@ -25,6 +25,7 @@ export interface InstallationStore {
   clear(): Promise<void>;
 }
 export interface InstallationHost {
+  refreshTimers?: ReturnType<typeof import("./http-services.mjs").refreshTimerGuard>;
   kind?: "initial" | "ingress";
   preflight(
     this: void,

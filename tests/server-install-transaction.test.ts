@@ -20,6 +20,8 @@ import { createServer } from "node:https";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { refreshTimerGuard, resumeFailureReason } from "../deploy/scripts/http-services.mjs";
+import { installationSetupUnits } from "../deploy/scripts/server-setup-units.mjs";
 import { ServerInstallStore } from "../deploy/scripts/server-install-store.mjs";
 import {
   applyInstallation,
@@ -421,7 +423,7 @@ it.each(["invalid image", "unverified checkpoint", "missing Docker"])("keeps %s 
   expect(f.host.createOwner).not.toHaveBeenCalled();
 });
 
-it("rejects a local image without TeX before journaling, then restores inventory during initial apply and recovery", async () => {
+it.each(["classic", "compact"])("rejects a local image without TeX before journaling, then restores %s inventory during initial apply and recovery", async (mode) => {
   const f = await fixture();
   const release = join(f.root, "release");
   const scripts = join(release, "deploy", "scripts");
@@ -459,9 +461,10 @@ esac
     restore
       .replace(
         "set -eu",
-        `set -eu
+        () => `set -eu
 scripts=$(dirname "$0")
 fixture_root="$scripts/../../.."
+export RESTORE_PID=$$
 IMAGE_MANAGER_STATE_ROOT="$fixture_root/image-manager"
 [ "$IMAGE_MANAGER_REPO_ROOT" = "$(cd "$scripts/../.." && pwd)" ]
 RENDERER_ENV_FILE="$fixture_root/environment"
@@ -480,11 +483,23 @@ getent() { echo 'latex-render-worker:x:1980:1980::/home/latex-render-worker:/bin
 import { mkdirSync, writeFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { readFileSync } from "node:fs";
-if (process.argv.slice(2).join(" ") !== "--restore-runtime --cold")
-  throw new Error("Expected a cold Image Manager restore");
+if (process.env.RENDERER_ENV_FILE && readFileSync(process.env.RENDERER_ENV_FILE, "utf8") === "fail") {
+  console.error("initialization details ".repeat(20));
+  console.error("Error: Docker refused inventory run password=private " + "x".repeat(64) + " detail".repeat(80));
+  process.exit(1);
+}
+if (process.pid !== Number(process.env.RESTORE_PID))
+  throw new Error("Setup timeout would kill only the shell");
+if (process.env.LATEX_RENDERER_RESTORE_LOCK_HELD !== "1")
+  throw new Error("Expected setup to own the mutation lock");
+// A rebuild for an older renderer fingerprint would replace the approved image.
+if (!process.argv.includes("--defer-rebuild"))
+  writeFileSync(process.env.RENDERER_ENV_FILE, "RENDERER_IMAGE=sha256:" + "b".repeat(64));
+else if (process.argv.slice(2).join(" ") !== "--restore-runtime --cold --defer-rebuild")
+  throw new Error("Expected a deferred cold Image Manager restore");
 const root = process.env.RENDERER_ENVIRONMENT_ROOT;
 const { RENDERER_IMAGE } = parseEnv(readFileSync(process.env.RENDERER_ENV_FILE, "utf8"));
-mkdirSync(root, { recursive: true });
+mkdirSync(root, { recursive: true, mode: 0o750 });
 for (const [name, value] of [["packages", "amsmath"], ["fonts", "Noto"], ["runtime-image", RENDERER_IMAGE]])
   writeFileSync(root + "/" + name + ".txt", value + "\\n", { mode: 0o640 });
 console.log(RENDERER_IMAGE);
@@ -501,7 +516,7 @@ console.log(RENDERER_IMAGE);
   };
   const runtime = new Script(
     `(() => {
-      ${section("const childEnvironment =", "/** The boot restoration receipt")}
+      ${section("const childEnvironment =", "/** Private replacement")}
       ${section("function command(", "const systemctl =")}
       ${section("function preflightInitialRuntime(", "/** Fresh application setup")}
       return {
@@ -511,6 +526,8 @@ console.log(RENDERER_IMAGE);
     })()`,
   ).runInNewContext({
     runSetupRecoveryCommand,
+    Error,
+    resumeFailureReason,
     setupRuntimeEnvironment,
     kind: "initial",
     managers: [],
@@ -538,9 +555,9 @@ console.log(RENDERER_IMAGE);
   };
   const candidate = importServerSetupReview(
     serverSetupEnvironmentFile("initial", "", model(), 1000) +
-      "RENDERER_RUNTIME_MODE=compact\nHTTP_IDLE_ENABLED=true\nWORKER_IDLE_ENABLED=true\n",
+      `RENDERER_RUNTIME_MODE=${mode}\nHTTP_IDLE_ENABLED=true\nWORKER_IDLE_ENABLED=true\n`,
   );
-  expect(candidate.idle?.runtimeMode).toBe("compact");
+  expect(candidate.idle?.runtimeMode).toBe(mode);
   const environment = serverSetupEnvironmentFile(
     "initial",
     "",
@@ -568,9 +585,17 @@ console.log(RENDERER_IMAGE);
   expect(f.host.createOwner).not.toHaveBeenCalled();
   await expect(lstat(inventory)).rejects.toMatchObject({ code: "ENOENT" });
   await rm(noTeX);
+  await writeFile(join(f.root, "environment"), "fail");
+  const failed = await Promise.resolve(runtime.activateEngine({ environment }, [])).catch((error: unknown) => error);
+  assert(failed instanceof Error);
+  expect(failed.message).toMatch(/inventory restoration.*Docker refused inventory run/i);
+  expect(failed.message).not.toMatch(/private|x{32}|[\r\n]/);
+  expect(failed.message.length).toBeLessThan(300);
+  await rm(join(f.root, "environment"));
   await expect(
     applyInstallation(f.store, f.host, envelope, {}),
   ).rejects.toThrow("INSTALLATION_FAILED_RECOVERY_REQUIRED");
+  expect(await readFile(join(f.root, "environment"), "utf8")).toBe(environment);
   expect(f.host.health).toHaveBeenCalledOnce();
   expect(await readFile(join(inventory, "runtime-image.txt"), "utf8")).toBe(
     candidate.runtime.rendererImage + "\n",
@@ -1707,6 +1732,59 @@ it("holds Ingress boot rollback open until the queued activation is operational"
   expect(await f.store.journal()).toBeNull();
 });
 
+it("leaves no journal when inspecting a refresh timer fails before any change", async () => {
+  const f = await fixture("ingress");
+  f.host.units = () => ["latex-renderer-image-manager.service"];
+  f.host.refreshTimers = refreshTimerGuard(() => { throw new Error("state query failed"); }, f.root);
+  const envelope = await reviewInstallation(f.store, f.host, model());
+  await expect(applyInstallation(f.store, f.host, envelope, {})).rejects.toThrow("state query failed");
+  expect(await f.store.journal()).toBeNull();
+  expect(f.host.stop).not.toHaveBeenCalled();
+});
+
+it("keeps the journal of an earlier attempt when inspecting a refresh timer fails", async () => {
+  const f = await fixture();
+  f.host.units = () => ["latex-renderer-image-manager.service"];
+  const envelope = await reviewInstallation(f.store, f.host, model());
+  const save = f.store.saveJournal.bind(f.store);
+  const interrupted = vi.spyOn(f.store, "saveJournal").mockImplementationOnce(async (journal) => {
+    await save(journal);
+    throw new Error("interrupted");
+  });
+  await expect(applyInstallation(f.store, f.host, envelope, {})).rejects.toThrow("interrupted");
+  interrupted.mockRestore();
+  const earlier = await f.store.journal();
+  expect(earlier).not.toBeNull();
+  f.host.refreshTimers = refreshTimerGuard((action) => {
+    if (action === "show") throw new Error("state query failed");
+    return "";
+  }, f.root);
+  const retry = await reviewInstallation(f.store, f.host, model());
+  await expect(applyInstallation(f.store, f.host, retry, {})).rejects.toThrow("state query failed");
+  expect(await f.store.journal()).toEqual(earlier);
+});
+
+it("reports a committed Ingress repair when recovery finishes timer restoration", async () => {
+  const f = await fixture("ingress");
+  const timer = "latex-renderer-image-refresh.timer";
+  f.host.units = () => ["latex-renderer-image-manager.service"];
+  let running = true;
+  const start = vi.fn().mockImplementationOnce(() => { throw new Error("timer failed"); });
+  f.host.refreshTimers = refreshTimerGuard((action, ...args) => {
+    if (args.at(-1) !== timer) return "LoadState=not-found\n";
+    if (action === "show") return `LoadState=loaded\nActiveState=${running ? "active" : "inactive"}\n`;
+    if (action === "start") start();
+    running = action === "start";
+    return "";
+  }, f.root);
+  const envelope = await reviewInstallation(f.store, f.host, model());
+  await expect(applyInstallation(f.store, f.host, envelope, {})).resolves.toEqual({ installed: true });
+  expect(start).toHaveBeenCalledTimes(2);
+  expect(running).toBe(true);
+  expect(await f.store.read(f.store.slot("environment"))).toBe("new-environment");
+  expect(await f.store.journal()).toBeNull();
+});
+
 it("restores Ingress idle policy and runtime settings together on rollback", async () => {
   const f = await fixture("ingress");
   const previous = model();
@@ -1731,6 +1809,22 @@ it("restores Ingress idle policy and runtime settings together on rollback", asy
   const after = serverSetupEnvironmentFile("ingress", before, candidate, 1001);
   vi.mocked(f.host.files).mockReturnValue({ ...files, environment: after });
   f.host.unchanged = installationSettingsUnchanged;
+  const timer = "latex-renderer-image-refresh.timer";
+  f.host.units = () => installationSetupUnits("ingress", candidate, true);
+  const timerActions: string[] = [];
+  let running = true;
+  f.host.refreshTimers = refreshTimerGuard((action, ...args) => {
+    if (args.at(-1) !== timer) return "LoadState=not-found\n";
+    if (action === "show") return `LoadState=loaded\nActiveState=${running ? "active" : "inactive"}\n`;
+    timerActions.push(action);
+    running = action === "start";
+    return "";
+  }, f.root);
+  const stop = f.host.stop;
+  f.host.stop = (unit) => {
+    if (running) throw new Error("Refresh could restart the manager");
+    return stop(unit);
+  };
   const activation = vi.fn<(files: InstallationFiles) => void>();
   f.host.prepareServices = activation;
   vi.mocked(f.host.health).mockImplementationOnce(() => {
@@ -1742,6 +1836,8 @@ it("restores Ingress idle policy and runtime settings together on rollback", asy
   await expect(
     applyInstallation(f.store, f.host, envelope, {}),
   ).rejects.toThrow(/PREVIOUS_CONFIGURATION_RESTORED/);
+  expect(timerActions).toEqual(["stop", "start"]);
+  expect(running).toBe(true);
   expect(activation.mock.calls.map(([files]) => files.environment)).toEqual([
     after,
     before,

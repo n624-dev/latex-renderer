@@ -2820,8 +2820,9 @@ def launch_setup(pins, operation, expected, args):
             case "agent", ["--retire-key"] | ["--connect", _] | ["--connect", _, "--rotate-agent-key"]:
                 entry = "apps/public-mcp-agent/dist/setup.js"
                 args.insert(1 if len(args) == 1 else 2, "/etc/latex-renderer/chatgpt")
-            case "restore", ["--cold"] | ["--confirm-initial-image", _] | ["--check-initial-image", _] if (
-                    len(args) == 1 or re.fullmatch(image, args[1])):
+            case "restore", ["--cold"] | ["--cold", "--defer-rebuild"]:
+                return setup_shell(pins, release, "restore-managed-runtime.sh", args)
+            case "restore", ["--confirm-initial-image", target] | ["--check-initial-image", target] if re.fullmatch(image, target):
                 return setup_shell(pins, release, "restore-managed-runtime.sh", args)
             case "install-launcher", []:
                 return setup_shell(pins, release, "install-n624-latex.sh", args)

@@ -349,7 +349,7 @@ describe("managed TeX Live image pipeline", () => {
     expect(restore).not.toContain(
       "mktemp -d /tmp/latex-renderer-managed-environment",
     );
-    expect(restore).toContain("RENDERER_IMAGE");
+    expect(manager).toContain('rendererImageFromEnv(await readFile(rendererEnv, "utf8"))');
     expect(restore).toContain("packages.txt");
     expect(restore).toContain("fonts.txt");
     expect(manager).toContain("effectiveLanguageCollections");

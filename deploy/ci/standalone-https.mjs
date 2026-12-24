@@ -64,6 +64,13 @@ export function startStandaloneNginx(run) {
     } catch {
       console.error("Nginx startup journal unavailable");
     }
+    try {
+      const listeners = run("/usr/bin/ss", ["-H", "-ltnp", "( sport = :80 or sport = :443 )"],
+        { encoding: "utf8", stdio: "pipe", timeout: 5000, maxBuffer: 32 * 1024 });
+      console.error("TCP listeners on 80 and 443:", listeners.trim().slice(0, 4096) || "none");
+    } catch {
+      console.error("TCP listeners on 80 and 443 unavailable");
+    }
     throw error;
   }
 }

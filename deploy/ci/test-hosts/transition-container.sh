@@ -27,7 +27,13 @@ evidence=$RUNNER_TEMP/transition.jsonl
 driver=(exec --workdir "$work" -e RUNNER_ENVIRONMENT -e GITHUB_ACTIONS -e GITHUB_RUN_ID
     -e GITHUB_WORKFLOW_REF -e SUDO_USER=runner -e DEBIAN_FRONTEND=noninteractive)
 stage=provision
-run_docker 900s "${driver[@]}" "$name" /usr/local/bin/node deploy/ci/provision-update-host.mjs transition
+# Two 30-minute package transfers, offline installs and rootless setup.
+provision_limit=6600
+started=$SECONDS
+run_docker "${provision_limit}s" "${driver[@]}" "$name" /usr/local/bin/node deploy/ci/provision-update-host.mjs transition
+# Carry unused time forward. Reserve 40 minutes of the wrapper for the
+# build, asset copies, three boots, two restarts and failure collection.
+spare=$((provision_limit - (SECONDS - started)))
 guest runuser -u runner -- mkdir -p /home/runner/.local/share/pnpm/bin
 guest runuser -u runner -- /usr/local/bin/corepack enable --install-directory /home/runner/.local/share/pnpm/bin pnpm
 artifact=/assets/latex-renderer-server-${RELEASE_TAG#v}-managed.tar.gz
@@ -42,12 +48,17 @@ fi
 marker=$(guest /usr/bin/python3 -I -B -S /usr/local/lib/stage0-host-state.py seed)
 for phase in pause apply recovered; do
     stage=$phase
-    run_docker 4200s "${driver[@]}" -e CI_UPDATE_BASELINE=transition \
+    limit=$((85 * 60 + spare))
+    if [[ $phase == recovered ]]; then limit=$((15 * 60 + spare)); fi
+    started=$SECONDS
+    run_docker "${limit}s" "${driver[@]}" -e CI_UPDATE_BASELINE=transition \
+        -e "TRANSITION_PHASE_SECONDS=$limit" \
         -e "TRANSITION_PHASE=$phase" -e "TRANSITION_MODE=$mode" \
         -e "TRANSITION_BASELINE=${TRANSITION_BASELINE:-earliest}" \
         "$name" /usr/local/bin/node --use-system-ca deploy/ci/update-e2e.mjs \
         "$artifact" "$RELEASE_TAG" "$SOURCE_COMMIT" "sha256:${digest%% *}" \
         /assets/PROVENANCE.jsonl "${ref[@]}"
+    spare=$((limit - (SECONDS - started)))
     copy_evidence
     if [[ $phase == recovered ]]; then break; fi
     stage=restart-after-$phase

@@ -7,6 +7,7 @@ import {
   verifyIdleActivation,
   httpSocketUnit,
   prepareHttpActivation,
+  refreshTimerGuard,
   prepareIdleActivation,
   activateIdleEngine,
   finishIdleActivation,
@@ -257,6 +258,7 @@ export function createAuthenticationChangeHost(setupOperation = true) {
     : "/opt/latex-renderer/current";
   const services = { source, run: systemctl };
   const host = {
+    refreshTimers: refreshTimerGuard(systemctl),
     prepareBackupSchedule: (contents) =>
       prepareBackupSchedule(contents, systemctl),
     prepareServices: (units, contents, beforeStart) => {

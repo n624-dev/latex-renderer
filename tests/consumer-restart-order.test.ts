@@ -1,8 +1,17 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { readFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { httpSocketUnit } from "../deploy/scripts/http-services.mjs";
+
+it.skipIf(process.platform === "win32")("accepts a slow fixture command without restarting it", () => {
+  const result = spawnSync("/bin/sh", [
+    "-c", `exec "$1" -e "setTimeout(() => process.stdout.write('ready'), 5100)"`, "sh", process.execPath,
+  ], { encoding: "utf8", timeout: fixtureCommandTimeout });
+  expect(result.error).toBeUndefined();
+  expect(result.stdout).toBe("ready");
+});
 
 describe("consumer dependency restart boundaries (no systemd mutation)", () => {
   it.each([false, true])(
@@ -151,7 +160,7 @@ describe("consumer dependency restart boundaries (no systemd mutation)", () => {
       echo "gateway=$gateway"
     `,
         ],
-        { encoding: "utf8", timeout: 2000 },
+        { encoding: "utf8", timeout: fixtureCommandTimeout },
       );
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain(
@@ -203,7 +212,7 @@ it.skipIf(process.platform === "win32").each([false, true])(
  if restore_lan_services; then echo restored; else echo failed; fi
  `,
       ],
-      { encoding: "utf8", timeout: 2000 },
+      { encoding: "utf8", timeout: fixtureCommandTimeout },
     );
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe(stuck ? "failed" : "restored");
@@ -224,7 +233,7 @@ it.skipIf(process.platform === "win32")("restores only a previously active custo
       systemctl() { printf '%s\n' "$*"; }
       ${body.replace("[ -f /etc/latex-renderer/lan-https-client.json ]", "false")}
       restore_lan_services
-    `], { encoding: "utf8", timeout: 2000 });
+    `], { encoding: "utf8", timeout: fixtureCommandTimeout });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe(prior === "true"
       ? "restart latex-renderer-ingress.service\nis-active --quiet latex-renderer-ingress.service"

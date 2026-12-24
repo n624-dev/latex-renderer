@@ -1,3 +1,4 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -52,7 +53,7 @@ const request = (
   } = {},
 ) =>
   runServerSetupChild(process.execPath, ["-e", script], input, {
-    timeoutMs: 2000,
+    timeoutMs: fixtureCommandTimeout,
     killGraceMs: 100,
     ...options,
   });
@@ -127,6 +128,7 @@ describe.skipIf(process.platform !== "linux")(
       await expect(
         request(
           "process.on('SIGTERM',()=>process.exit(0)); setInterval(()=>{},1000);",
+          "", { timeoutMs: 2000 },
         ),
       ).rejects.toThrow("timed out");
     });
@@ -137,7 +139,7 @@ describe.skipIf(process.platform !== "linux")(
       process.on('SIGTERM',()=>{}); setInterval(()=>{},1000);`;
       const started = Date.now();
       await expect(
-        request(script, "fixture-secret-not-in-errors"),
+        request(script, "fixture-secret-not-in-errors", { timeoutMs: 2000 }),
       ).rejects.toThrow("timed out");
       expect(Date.now() - started).toBeLessThan(6000);
       await assertNotRunning(
@@ -152,7 +154,7 @@ describe.skipIf(process.platform !== "linux")(
       const wrapper = `require('node:fs').writeFileSync(${JSON.stringify(join(root, "leader"))},String(process.pid));
       require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'ignore'});
       process.on('SIGTERM',()=>process.exit(0)); setInterval(()=>{},1000);`;
-      await expect(request(wrapper)).rejects.toThrow("timed out");
+      await expect(request(wrapper, "", { timeoutMs: 2000 })).rejects.toThrow("timed out");
       await assertNotRunning(
         Number(await readFile(join(root, "leader"), "utf8")),
       );
@@ -168,7 +170,7 @@ describe.skipIf(process.platform !== "linux")(
       const wrapper = `require('node:fs').writeFileSync(${JSON.stringify(join(root, "leader"))},String(process.pid));
       require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:['ignore',1,2]}).unref();`;
       await expect(
-        request(wrapper, "", { maxOutputBytes: 1024 }),
+        request(wrapper, "", { maxOutputBytes: 1024, timeoutMs: 2000 }),
       ).rejects.toThrow("timed out");
       await assertNotRunning(
         Number(await readFile(join(root, "descendant"), "utf8")),
@@ -236,7 +238,7 @@ describe.skipIf(process.platform !== "linux")(
         });
         expect(
           await runServerSetupChild("/usr/bin/age-keygen", ["-y"], identity, {
-            timeoutMs: 5000,
+            timeoutMs: fixtureCommandTimeout,
             maxOutputBytes: 1024,
           }),
         ).toBe(expected);

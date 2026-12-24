@@ -1,3 +1,4 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -6,7 +7,7 @@ const script = "deploy/scripts/ci-texlive-database-save-settings.sh";
 function settings(batch: string, overrides: Record<string, string> = {}) {
   return spawnSync("sh", [script], {
     encoding: "utf8",
-    timeout: 5_000,
+    timeout: fixtureCommandTimeout,
     env: {
       ...process.env,
       CI_DATABASE_SAVE_BATCH: batch,
@@ -96,7 +97,7 @@ describe.skipIf(process.platform === "win32")(
       if (!guard) throw new Error("Daily database-save reuse guard is missing");
       const result = spawnSync("bash", ["-c", guard[0]], {
         encoding: "utf8",
-        timeout: 5_000,
+        timeout: fixtureCommandTimeout,
         env: {
           ...process.env,
           CI_DATABASE_SAVE_BATCH: batch,

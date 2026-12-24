@@ -1,3 +1,4 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -946,7 +947,7 @@ describe("server setup runtime review", () => {
         cwd: new URL("..", import.meta.url),
         input: JSON.stringify(model),
         encoding: "utf8",
-        timeout: 5000,
+        timeout: fixtureCommandTimeout,
       },
     );
     expect(run.status).toBe(0);
@@ -975,7 +976,7 @@ describe("server setup runtime review", () => {
       cwd: new URL("..", import.meta.url),
       input: JSON.stringify(model),
       encoding: "utf8",
-      timeout: 5000,
+      timeout: fixtureCommandTimeout,
     });
     expect(run.status).toBe(1);
     expect(run.stderr).toContain("JOB_HISTORY_RETENTION_DAYS");
@@ -1387,7 +1388,7 @@ describe("coordinated authentication and runtime settings transaction", () => {
       fifo = join(f.directory, "fifo.env");
     const created = spawnSync("mkfifo", ["-m", "640", fifo], {
       encoding: "utf8",
-      timeout: 2000,
+      timeout: fixtureCommandTimeout,
     });
     expect(created.status).toBe(0);
     const module = new URL(
@@ -1405,7 +1406,7 @@ describe("coordinated authentication and runtime settings transaction", () => {
       try { await store.environment(); process.exit(2); } catch { process.exit(0); }
     `,
       ],
-      { encoding: "utf8", timeout: 2000 },
+      { encoding: "utf8", timeout: fixtureCommandTimeout },
     );
     expect(child.error).toBeUndefined();
     expect(child.status).toBe(0);

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { managedCandidate, managedStable } from "./fixtures/managed-version.js";
 import { once } from "node:events";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -787,3 +788,27 @@ it.skipIf(process.platform !== "linux")(
     expect(result.status, result.stderr).toBe(0);
   },
 );
+
+it.each([0, 150])("waits for a consistent historical failure with %i ms state reads", async (cost) => {
+  const source = await readFile("tests/fixtures/historical-bootstrap.mjs", "utf8");
+  const loop = source.slice(source.indexOf("const deadline ="), source.indexOf("assert.ok(\n  failed.lastError"));
+  let now = 0, reads = 0, released = false, readsSinceRelease = 0;
+  const result = runInNewContext(`(async () => { ${loop} return failed; })()`, {
+    assert,
+    performance: { now: () => now },
+    delay: (ms: number) => { now += ms; },
+    reply: { resolve: () => { released = true; } },
+    state: () => {
+      reads++;
+      now += cost;
+      if (!released) return { activeOperationId: "id", lastOperationOutcome: "running" };
+      // The operation finished between reading its outcome and the active ID.
+      const lastOperationOutcome = readsSinceRelease++ === 0 ? "running" : "failed";
+      return { activeOperationId: null, lastOperationOutcome };
+    },
+  }) as Promise<unknown>;
+  await expect(result).resolves.toMatchObject({ activeOperationId: null, lastOperationOutcome: "failed" });
+  expect(readsSinceRelease).toBe(2);
+  expect(now).toBeLessThan(15_000);
+  if (!cost) expect(reads).toBeGreaterThan(100);
+});

@@ -72,7 +72,7 @@ it("runs PR and release Homebrew checks only on native Apple Silicon", async () 
   const native = reusable.jobs.native;
   const candidate = release.jobs.homebrew;
   for (const job of [native, candidate]) {
-    expect(job).toMatchObject({ "runs-on": "macos-15", "timeout-minutes": 24 });
+    expect(job).toMatchObject({ "runs-on": "macos-15", "timeout-minutes": job === native ? 24 : 70 });
     expect(job).not.toHaveProperty("strategy");
   }
   expect(native?.name).toBe("Homebrew / arm64");
@@ -96,7 +96,7 @@ it("runs PR and release Homebrew checks only on native Apple Silicon", async () 
   const verifyCandidate = candidate?.steps?.find((step) =>
     step.run?.includes("test-macos.mjs"),
   );
-  expect(verifyCandidate?.["timeout-minutes"]).toBe(20);
+  expect(verifyCandidate?.["timeout-minutes"]).toBe(60);
   expect(verifyCandidate?.env?.BREW_ARCH).toBe("arm64");
   expect(verifyCandidate?.run).toContain(
     '[[ "$(node -p process.arch)" == "$BREW_ARCH" ]]',

@@ -720,20 +720,26 @@ done
 """
         self.write(scripts / "configure-rootless-docker.sh", shell)
         self.write(scripts / "restore-managed-runtime.sh", """
-[ "$1" = --deployment-node ] && [ "$2" = "$LATEX_RENDERER_DEPLOY_NODE" ] && [ "$3" = --cold ] || exit 64
+printf '%s\\n' "$@"
 [ "$IMAGE_MANAGER_REPO_ROOT" = "$PWD" ] && [ "$LATEX_RENDERER_RESTORE_LOCK_HELD" = 1 ] || exit 1
 """ + shell)
-        for request in (["docker", str(release)], ["restore", str(release), "--cold"]):
+        for request in (["docker", str(release)], ["restore", str(release), "--cold"],
+                        ["restore", str(release), "--cold", "--defer-rebuild"]):
             result = subprocess.run(["/usr/bin/python3", "-I", "-B", "-S", __file__, "exec-setup",
                                      str(self.root), "setup", *request], env={"NODE_OPTIONS": "--invalid"},
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.strip(), str(node))
+            expected = ["--deployment-node", "/proc/self/fd/3", *request[2:]] if request[0] == "restore" else []
+            self.assertEqual(result.stdout.splitlines(), [*expected, str(node)])
             (local / "node").symlink_to(node)
         with self.assertRaisesRegex(ValueError, "release changed"):
             runtime.main(["setup", "image", str(release) + "-other"])
         with self.assertRaisesRegex(ValueError, "Unsupported setup"):
             runtime.main(["setup", "image", str(release), "--eval"])
+        for flags in (["--defer-rebuild"], ["--cold", "--override-security-update"],
+                      ["--cold", "--defer-rebuild", "--reconcile-legacy"]):
+            with self.assertRaisesRegex(ValueError, "Unsupported setup"):
+                runtime.main(["setup", "restore", str(release), *flags])
         for lock in (self.root / "generation-locks").glob("*.lock"):
             subprocess.run(["/usr/bin/flock", "-n", str(lock), "/usr/bin/true"], check=True)
 
@@ -3182,7 +3188,8 @@ assert.match(invoke('replace'), /--prepare-initial-runtime/);
 assert.match(invoke('confirm'), /--confirm-initial-runtime/);
 assert.match(invoke('restore'), /--restore-runtime/);
 copyFileSync('{before}', '{self.root}/busy');
-assert.equal(invoke('restore'), ''); // status 75 uses the checked inline reader
+// A manager failure must reach the boot helper, even for an unconfigured image.
+assert.throws(() => invoke('restore'), {{ status: 1 }});
 function replace(path) {{
   copyFileSync(path, path + '.new');
   renameSync(path + '.new', path);
@@ -3743,6 +3750,11 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
                 self.assertEqual(source.count(include), 1)
                 source = source.replace(include, "")
                 data.update(re.findall(r'\$repo_root/([^"]+)', source))
+            if name == "restore-managed-runtime.sh":
+                writer = ('TMPDIR="$tmp_root" exec "$node" ${node_option:+"$node_option"} \\\n'
+                          '    "$repo_root/deploy/scripts/image-manager.mjs" "$@"')
+                self.assertEqual(source.count(writer), 1)
+                source = source.replace(writer, writer.replace("exec ", ""))
             self.assertFalse(sources_file(source), name)
             for line in source.splitlines():
                 line = line.strip()

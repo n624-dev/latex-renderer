@@ -886,11 +886,14 @@ export async function recoverAuthenticationChange(
     throw new Error(
       "AUTHENTICATION_REVIEW_REQUIRED: configuration changed outside the transaction",
     );
+  using refresh = host.refreshTimers;
+  refresh?.pause(units);
   if (journal.phase === "committed") {
     if (current !== journal.after)
       throw new Error(
         "AUTHENTICATION_REVIEW_REQUIRED: committed configuration mismatch",
       );
+    refresh?.resume();
     await store.clear();
     return true;
   }
@@ -917,6 +920,7 @@ export async function recoverAuthenticationChange(
     return true;
   }
   await startConsumers(host, journal.before, units, restoring);
+  refresh?.resume();
   await store.clear();
   return true;
 }
@@ -1132,6 +1136,15 @@ async function applyReviewedEnvironment(
     throw new Error("Authentication configuration changed during preflight");
   const journal = { format, phase: "pending", before, after };
   await store.saveJournal(journal); // durable BEFORE stopping or publishing
+  using refresh = host.refreshTimers;
+  try {
+    refresh?.pause(units);
+  } catch (error) {
+    // Nothing else has changed yet. Without the journal no recovery is needed.
+    refresh?.resume();
+    await store.clear();
+    throw error;
+  }
   try {
     await stopConsumers(host, units);
     if ((await store.environment()) !== before)
@@ -1157,6 +1170,7 @@ async function applyReviewedEnvironment(
       "Authentication change failed; recovery completed; verify the active configuration; retired sessions remain revoked",
     );
   }
+  refresh?.resume();
   // If cleanup fails after durable commit, recovery keeps the NEW configuration.
   await store.clear();
   return productionAuthenticationPlan(parseEnvironmentFile(after));

@@ -305,7 +305,8 @@ export async function verifyCompactApplicationIdle() {
     const modeTransition = JSON.parse(run(
       "/usr/bin/python3",
       ["-I", "-B", "-S", "/opt/latex-renderer/current/deploy/ci/compact-job-lifecycle.py", "--mode-transition"],
-      20 * 60_000,
+      // Classic, compact and restoration can each spend 16 minutes reconciling.
+      75 * 60_000,
     ));
     assert.equal(modeTransition.listenersResumed, true);
     assert.equal(modeTransition.renderSucceeded, true);

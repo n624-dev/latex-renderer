@@ -105,19 +105,8 @@ restore_runtime() {
   IMAGE_MANAGER_STATE_ROOT="$state_root" IMAGE_MANAGER_STATE_FILE="$state_file" \
     IMAGE_MANAGER_REPO_ROOT="$repo_root" RENDERER_ENV_FILE="$renderer_env" \
     RENDERER_ENVIRONMENT_ROOT="$environment_root" RENDERER_WORKER_USER="$worker_user" \
-    TMPDIR="$tmp_root" "$node" ${node_option:+"$node_option"} \
+    TMPDIR="$tmp_root" exec "$node" ${node_option:+"$node_option"} \
     "$repo_root/deploy/scripts/image-manager.mjs" "$@"
-}
-
-configured_runtime() {
-  "$node" --input-type=module - "$renderer_env" <<'NODE'
-import { readFileSync } from 'node:fs';
-import { parseEnv } from 'node:util';
-const image = parseEnv(readFileSync(process.argv[2], 'utf8')).RENDERER_IMAGE;
-if (!/^sha256:[a-f0-9]{64}$/.test(image ?? ''))
-  throw new Error('Configured Runtime must be one immutable image ID');
-console.log(image);
-NODE
 }
 
 # Initial setup checks the selected image before publishing any inventory.
@@ -130,30 +119,19 @@ if [ "$#" -ne 0 ]; then
   runtime_image=$2
   if [ "$1" = "--confirm-initial-image" ]; then
     restore_runtime --confirm-initial-runtime "$runtime_image"
-    exit 0
   fi
   rootless_docker image inspect "$runtime_image" >/dev/null
   collect_runtime_inventory
   exit 0
 fi
 
-# The manager owns all inventory publication, under the same lock as activation.
-restore_status=0
-restored=$(restore_runtime --restore-runtime ${cold:+"$cold"} ${override:+"$override"} ${defer:+"$defer"} ${reconcile_legacy:+"$reconcile_legacy"} ${bootstrap:+"$bootstrap"}) || restore_status=$?
-if [ "$restore_status" -eq 75 ]; then
-  if [ -e "$state_root/activation-journal.json" ]; then
-    # Cold startup hands recovery to the manager after it can restart services.
-    [ -n "$cold" ] && exit 0
-    echo "Runtime activation recovery is pending" >&2
-    exit 75
-  fi
-  # A live operation owns publication. Verify availability without writing.
-  configured=$(configured_runtime)
-  [ "$configured" = sha256:0000000000000000000000000000000000000000000000000000000000000000 ] ||
-    rootless_docker image inspect "$configured" >/dev/null
-  exit 0
+set -- ${cold:+"$cold"} ${override:+"$override"} ${defer:+"$defer"} ${reconcile_legacy:+"$reconcile_legacy"} ${bootstrap:+"$bootstrap"}
+# Setup times out this PID while holding the mutation lock. Do not fork
+# the inventory writer into a command substitution that could outlive it.
+if [ "${LATEX_RENDERER_RESTORE_LOCK_HELD:-}" = 1 ] && [ "$*" = "--cold --defer-rebuild" ]; then
+  restore_runtime --restore-runtime "$@"
 fi
-[ "$restore_status" -eq 0 ] || exit "$restore_status"
+restored=$(restore_runtime --restore-runtime "$@")
 if [ -n "$restored" ]; then
   echo "Restored managed TeX runtime: $restored"
 fi

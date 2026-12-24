@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync, lstatSync } from "node:fs";
+import { performance } from "node:perf_hooks";
+import { readFileSync, readdirSync, lstatSync, readlinkSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 if (
@@ -10,42 +11,74 @@ const marker = JSON.parse(
   readFileSync("/etc/latex-renderer-ci-host.json", "utf8"),
 );
 if (marker.runId !== process.env.GITHUB_RUN_ID) throw new Error("Wrong CI run");
-let log = execFileSync(
-  "/usr/bin/journalctl",
-  [
-    "--no-pager",
-    "--output=cat",
-    "-n",
-    "200",
-    "-u",
-    "latex-renderer-host-mutation",
-    "-u",
-    "latex-renderer-authentication-recovery",
-    "-u",
-    "latex-renderer-host-runtime-recovery",
-    "-u",
-    "latex-renderer-host-runtime-refresh",
-    "-u",
-    "latex-renderer-updater-activate",
-    "-u",
-    "latex-renderer-updater-recovery",
-    "-u",
-    "latex-renderer-update-manager",
-    "-u",
-    "latex-renderer-update-manager.socket",
-    "-u",
-    "latex-renderer-image-manager",
-    "-u",
-    "latex-renderer-image-operation-watchdog",
-    "-u",
-    "latex-renderer-worker",
-    "-u",
-    "latex-renderer-api",
-    "-u",
-    "latex-renderer-standalone-gateway",
-  ],
-  { encoding: "utf8", maxBuffer: 1024 * 1024 },
-).slice(-32 * 1024);
+// The flock process can exit while another process still holds its descriptor.
+const locks = ["/run/latex-renderer-mutation/mutation.lock", "/run/latex-renderer/mutation.lock"];
+const holders = [];
+const deadline = performance.now() + 5000;
+let truncated = false;
+scan: for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+  let descriptors;
+  try {
+    descriptors = readdirSync(`/proc/${pid}/fd`);
+  } catch {
+    continue;
+  }
+  for (const fd of descriptors) {
+    if (performance.now() >= deadline || holders.length >= 16) {
+      truncated = true;
+      break scan;
+    }
+    try {
+      const path = readlinkSync(`/proc/${pid}/fd/${fd}`);
+      if (!locks.includes(path)) continue;
+      const info = readFileSync(`/proc/${pid}/fdinfo/${fd}`, "utf8");
+      if (!/^lock:\s+\d+: FLOCK\s+ADVISORY\s+(?:WRITE|READ)\b/m.test(info)) continue;
+      const command = readFileSync(`/proc/${pid}/comm`, "utf8").trim().slice(0, 64);
+      holders.push({ pid, command, path });
+      break;
+    } catch {
+      // The process may have closed the descriptor.
+    }
+  }
+}
+let log = JSON.stringify({ event: "ci.mutation_lock", locks, holders, truncated });
+const maintenance = [
+  "update-recovery-gc", "cleanup", "image-refresh", "update-refresh", "engine-idle",
+  "backup", "worker-reconcile", "image-operation-watchdog", "host-runtime-refresh",
+].flatMap((name) => [name + ".service", name + ".timer"]);
+const units = [
+  "host-mutation", "authentication-recovery", "host-runtime-recovery", "updater-activate",
+  "updater-recovery", "update-manager", "update-manager.socket", "image-manager",
+  "image-manager.socket", "worker", "api", "internal-api.service", "standalone-gateway",
+  "cleanup-follow-up.timer", "backup-verify.service", "host-runtime-refresh.path", ...maintenance,
+].map((name) => "latex-renderer-" + name);
+const options = { encoding: "utf8", timeout: 5000, maxBuffer: 1024 * 1024, stdio: "pipe" };
+for (const args of [
+  ["list-timers", "--all", "--no-pager", "latex-renderer-*"],
+  ["show", "--no-pager", "--property=Id,ActiveState,ActiveEnterTimestamp,ExecMainStartTimestamp,LastTriggerUSec,Result",
+    ...maintenance.map((name) => "latex-renderer-" + name), "latex-renderer-image-manager.service",
+    "latex-renderer-image-manager.socket", "latex-renderer-internal-api.service"],
+]) {
+  try {
+    log += "\n" + execFileSync("/usr/bin/systemctl", args, options).slice(0, 8192);
+  } catch {
+    log += `\n${args[0]} unavailable`;
+  }
+}
+function journal(names, count, limit) {
+  const output = execFileSync("/usr/bin/journalctl", [
+    "--no-pager", "--output=short-iso", "-n", String(count), ...names.flatMap((unit) => ["-u", unit]),
+  ], options).trimEnd().replace(/\n(?!\d{4}-\d\d-\d\dT)/g, " ");
+  // Keep whole timestamped entries so the cut cannot split a credential.
+  if (output.length <= limit) return output;
+  const start = output.indexOf("\n", output.length - limit);
+  return start === -1 ? "[oversized journal entry]" : output.slice(start + 1);
+}
+try {
+  log += "\n" + journal(units, 200, 32 * 1024);
+} catch {
+  log += '\n{"event":"ci.journal_unavailable"}';
+}
 try {
   const database = new DatabaseSync(
     "/var/lib/latex-renderer/renderer.sqlite3",
@@ -154,11 +187,7 @@ try {
       settings,
     }).slice(-8192) +
     "\n" +
-    execFileSync(
-      "/usr/bin/journalctl",
-      ["--no-pager", "--output=short-iso", "-n", "80", "-u", "latex-renderer-worker"],
-      { encoding: "utf8", maxBuffer: 1024 * 1024 },
-    ).slice(-12 * 1024);
+    journal(["latex-renderer-worker"], 80, 12 * 1024);
 } catch {
   log += '\n{"event":"ci.worker_health_diagnostic_unavailable"}';
 }
@@ -179,24 +208,9 @@ try {
 }
 try {
   // Settings and authentication changes restart these managed services.
-  log +=
-    "\n" +
-    execFileSync(
-      "/usr/bin/journalctl",
-      [
-        "--no-pager",
-        "--output=short-iso",
-        "-n",
-        "120",
-        "-u",
-        "latex-renderer-ingress",
-        "-u",
-        "latex-renderer-admin-api",
-        "-u",
-        "latex-renderer-remote-mcp",
-      ],
-      { encoding: "utf8", maxBuffer: 1024 * 1024 },
-    ).slice(-16 * 1024);
+  log += "\n" + journal([
+    "latex-renderer-ingress", "latex-renderer-admin-api", "latex-renderer-remote-mcp",
+  ], 120, 16 * 1024);
 } catch {
   log += '\n{"event":"ci.service_journal_unavailable"}';
 }
@@ -216,4 +230,4 @@ for (const name of secretNames) {
     if (secret.length >= 16) log = log.replaceAll(secret, "[REDACTED]");
   }
 }
-console.log(log.replace(/Bearer\s+\S+|lrk_[A-Za-z0-9_-]+/g, "[REDACTED]"));
+console.log(log.replace(/Bearer\s+\S+|(?:lrk_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+/gi, "[REDACTED]").slice(0, 128 * 1024));

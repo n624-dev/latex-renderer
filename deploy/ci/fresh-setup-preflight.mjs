@@ -18,7 +18,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { configureDockerRepository } from "./docker-repository.mjs";
+import { configureDockerRepository, installCiPackages } from "./docker-repository.mjs";
 import { verifySetupBootRecovery } from "./setup-boot-recovery.mjs";
 import {
   sealHostToolDirectories,
@@ -99,11 +99,10 @@ await writeFile(
 for (const key of userEnvironmentKeys) delete process.env[key];
 await sealHostToolDirectories();
 const sealed = await provisionCiRuntime(source, "26.13.0");
-execFileSync("/bin/sh", [join(sealed, "deploy/scripts/install-host.sh")], {
-  stdio: "inherit",
-  timeout: 600000,
-  shell: false,
+run("/bin/bash", [resolve(source, "deploy/ci/prepare-apt.sh"), "host", sealed], {
+  timeout: 1_800_000,
 });
+run("/bin/sh", [resolve(sealed, "deploy/scripts/install-host.sh")]);
 for (const directory of ["/run/latex-renderer", "/run/latex-renderer-mutation"])
   await assert.rejects(lstat(directory), { code: "ENOENT" });
 const rendererEnvironment = "/etc/latex-renderer/renderer.env";
@@ -150,10 +149,7 @@ try {
   await rm(rendererEnvironment);
 }
 await configureDockerRepository(run);
-run("/usr/bin/apt-get", [
-  "install",
-  "--no-install-recommends",
-  "-y",
+installCiPackages(run, [
   "nginx",
   "docker-ce-rootless-extras",
 ]);

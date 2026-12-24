@@ -99,3 +99,11 @@ it("limits the disposable proxy to loopback without the distribution default sit
     "listen 127.0.0.1:80;",
   ]);
 });
+
+it("keeps every HTTPS listener on the CI loopback address", () => {
+  // A hosted runner can already use 127.0.0.2:443 (actions/runner-images#15496).
+  const proxy = standaloneProxy(readFileSync("deploy/reverse-proxy/nginx.conf.example", "utf8"));
+  const https = [...proxy.matchAll(/\blisten\s+([^\s;]*\b443)(?=[\s;])/g)];
+  expect(https.length).toBeGreaterThan(0);
+  for (const match of https) expect(match[1]).toBe("127.0.0.1:443");
+});

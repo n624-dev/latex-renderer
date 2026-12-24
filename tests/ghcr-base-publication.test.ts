@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -37,6 +38,8 @@ import {
   type Receipt,
   type Registry,
 } from "../deploy/scripts/ghcr-base-publication.mjs";
+
+vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn(() => Promise.resolve()) }));
 
 const hash = (bytes: string) =>
   `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
@@ -391,6 +394,50 @@ describe("immutable dual-native Base publication", () => {
     return { ...base, index, pins, pause: vi.fn(() => Promise.resolve()) };
   }
 
+  it.each([
+    ["delayed", 2],
+    ["missing", 5],
+    ["conflict", 0],
+  ] as const)("checks a %s date with a single write", async (state, waits) => {
+    const { registry, put, manifest, documents } = fixture();
+    const other = receipt("arm64");
+    const conflict = documents.get(other.manifest.digest);
+    if (!conflict) throw new Error("Missing fixture");
+    vi.mocked(delay).mockClear();
+    put.mockImplementation((tag, bytes) => {
+      if (state === "delayed") {
+        documents.set(tag, bytes);
+        manifest.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      } else if (state === "conflict") {
+        documents.set(tag, conflict);
+      }
+      return Promise.resolve();
+    });
+    const publication = publishBase(receipts(), pin, registry);
+    if (state === "delayed")
+      await expect(publication).resolves.toBe(hash(publicationIndex(receipts(), pin)));
+    else
+      await expect(publication).rejects.toThrow(
+        state === "missing" ? /after 6 reads.*absent/ : other.manifest.digest,
+      );
+    expect(put).toHaveBeenCalledOnce();
+    expect(delay).toHaveBeenCalledTimes(waits);
+  });
+
+  it("rejects a third latest digest immediately", async () => {
+    const { registry, index, pins, pause, documents, put } = promotionFixture();
+    documents.set("latest", JSON.stringify({ ...index.manifest, annotations: { name: "old" } }));
+    const conflict = JSON.stringify({ ...index.manifest, annotations: { name: "new" } });
+    put.mockImplementationOnce(() => {
+      documents.set("latest", conflict);
+      return Promise.resolve();
+    });
+    await expect(promoteBase(index.digest, pin.date, registry, pins, pause, now))
+      .rejects.toThrow(hash(conflict));
+    expect(put).toHaveBeenCalledOnce();
+    expect(pause).not.toHaveBeenCalled();
+  });
+
   it("confirms a delayed latest update without writing the tag again", async () => {
     const { registry, manifest, index, put, pins, pause, documents } =
       promotionFixture();
@@ -403,6 +450,7 @@ describe("immutable dual-native Base publication", () => {
     manifest
       .mockResolvedValueOnce(index)
       .mockResolvedValueOnce(index)
+      .mockResolvedValueOnce(previous)
       .mockResolvedValueOnce(previous)
       .mockResolvedValueOnce(previous)
       .mockResolvedValueOnce(previous)
@@ -419,6 +467,7 @@ describe("immutable dual-native Base publication", () => {
       pin.date,
       weekly,
       monthly,
+      "latest",
       "latest",
       "latest",
       "latest",
@@ -450,7 +499,7 @@ describe("immutable dual-native Base publication", () => {
     ).rejects.toThrow("not confirmed after 6 reads");
     expect(
       manifest.mock.calls.filter(([reference]) => reference === "latest"),
-    ).toHaveLength(6);
+    ).toHaveLength(7);
     expect(pause.mock.calls).toEqual([[1000], [2000], [4000], [8000], [15000]]);
     expect(put.mock.calls).toEqual([["latest", index.bytes]]);
   });
@@ -462,11 +511,12 @@ describe("immutable dual-native Base publication", () => {
       .mockResolvedValueOnce(index)
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
       .mockRejectedValueOnce(new Error("Registry manifest digest mismatch"));
     await expect(
       promoteBase(index.digest, pin.date, registry, pins, pause),
     ).rejects.toThrow("Registry manifest digest mismatch");
-    expect(manifest).toHaveBeenCalledTimes(5);
+    expect(manifest).toHaveBeenCalledTimes(6);
     expect(pause).not.toHaveBeenCalled();
     expect(put).toHaveBeenCalledOnce();
   });
@@ -1338,7 +1388,7 @@ it("separates native validation, immutable publication, anonymous pulls and late
     } else {
       const allBaselineTemplate =
         matrix.match(/format\('(\[[^']*\])'/)?.[1] ?? "[]";
-      expect(JSON.parse(allBaselineTemplate.replace("{0}", ""))).toEqual(
+      expect(JSON.parse(allBaselineTemplate.replace("{0}{1}", ""))).toEqual(
         expect.arrayContaining(legacyAndInstalled),
       );
       expect(matrix).toContain(

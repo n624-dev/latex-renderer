@@ -9,6 +9,7 @@ import { chown, copyFile, lstat, mkdtemp, readFile, rm, writeFile } from "node:f
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   copyAsCaller,
@@ -417,5 +418,63 @@ it("checks the effective Image Manager start and readiness commands for each ins
     ]) {
       expect(() => assertImageManagerCommands({ ...effective, ExecStartPost: changed }, retained)).toThrow();
     }
+  }
+});
+
+it.each([false, true])("removes the controller fixture when work expires (legacy %s)", async (legacyVerifier) => {
+  const source = await readFile("deploy/ci/installed-update-apply.mjs", "utf8");
+  const fixture = source.match(/async function withReleaseFixture[^]*?\n}/)?.[0];
+  if (!fixture) throw new Error("Missing release fixture");
+  const commands: string[][] = [];
+  const removed: string[] = [];
+  let expired = false;
+  const check = runInNewContext(`
+    ${fixture.replace("import.meta.url", JSON.stringify(import.meta.url))}
+    withReleaseFixture({}, run, false, legacyVerifier, false, apply)
+  `, {
+    join, URL, staging: "/stage", controller: "controller", legacyVerifier,
+    mkdtemp: () => "/fixture", pinnedReleaseFixture: () => ({}),
+    chmod: vi.fn(), link: vi.fn(), mkdir: vi.fn(), copyAsCaller: vi.fn(),
+    writeFile: vi.fn(), guardedFixture: () => "override",
+    rm: (path: string) => removed.push(path),
+    run: () => { if (expired) throw new Error("no time left for work"); },
+    apply: () => { expired = true; throw new Error("Apply timed out"); },
+    execFileSync: (_cmd: string, args: string[], { timeout }: { timeout: number }) => {
+      expect(timeout).toBe(30_000);
+      commands.push(args);
+    },
+  }) as Promise<void>;
+  await expect(check).rejects.toThrow("Apply timed out");
+  expect(commands).toEqual(legacyVerifier ? [["daemon-reload"]] : [["daemon-reload"], ["restart", "controller"]]);
+  expect(removed.at(-1)).toBe("/fixture");
+});
+
+it.each([false, true])("leaves time to restore the transition after a late Apply (automatic %s)", async (automatic) => {
+  const root = await temporaryDirectory();
+  const id = "updop_late";
+  await writeFile(join(root, id + ".json"), JSON.stringify({
+    id, type: automatic ? "automatic-apply" : "apply", requestedVersion: release.version, status: "running",
+  }));
+  const { performance } = await import("node:perf_hooks");
+  let now = 83 * 60_000;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.stubEnv("TRANSITION_PHASE_SECONDS", "5400");
+  const call = vi.fn(() => Promise.resolve({ id, status: "started", release, operation: { id } }));
+  const wait = vi.fn(() => {
+    now += 60_000;
+    if (now >= 90 * 60_000) throw new Error("Docker killed the guest");
+    return Promise.resolve();
+  });
+  try {
+    await expect(requireAppliedOperation({ call, release, automatic, operationsRoot: root, wait }))
+      .rejects.toThrow(/Timed out waiting for persisted apply updop_late/);
+    expect(now).toBe(85 * 60_000);
+    const starts = call.mock.calls.length;
+    await expect(requireAppliedOperation({ call, release, automatic, operationsRoot: root, wait }))
+      .rejects.toThrow(/phase/i);
+    expect(call.mock.calls).toHaveLength(starts);
+  } finally {
+    clock.mockRestore();
+    vi.unstubAllEnvs();
   }
 });

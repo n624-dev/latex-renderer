@@ -2,9 +2,8 @@ import { createHash } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-// Bootstrap protocol 1 has had three published on-disk layouts. Accept only
-// known predecessors for the modules we migrate. Install additive dependencies
-// before their callers so an interrupted install can resume.
+// Accept only known predecessors for the bootstrap modules we migrate.
+// Install dependencies before their callers so an interrupted install can resume.
 const legacy = {
   "updater-slots.mjs": [
     "e6979d10198681618354355465274e9a41aedd28bd2becca09161b63716075f0",
@@ -16,6 +15,7 @@ const legacy = {
     "42fd0585b0f066fb607e0785fc739776464d0accad74a3ab2a819f264f5d9579",
   ],
   "mutation-lock.mjs": [
+    "dda8eda107ba077524f1532cf3c087207faaacc2ef2cc19e3b44f3b90e67fa54",
     "cf9ee94ff3847f6b01c985cb50fb64ac7437b46b57cbde9df8bcf14b084af7bd",
     "1376510c771ec79d3abd93d21c28c8099417b64a8a67bf426af5ee0031afac8e",
     "5510f7ddbab0eb865dbe329ccd494b1b2d85f73440dad6676e894325bdfde791",

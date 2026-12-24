@@ -1,3 +1,4 @@
+import { installCiPackages } from "./docker-repository.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { pipeline } from "node:stream/promises";
@@ -97,12 +98,7 @@ try {
       "Insufficient disposable-host space for isolated Podman copy",
     );
   run("/usr/bin/apt-get", ["-o", "Acquire::Retries=2", "update"]);
-  run("/usr/bin/apt-get", [
-    "-o",
-    "Acquire::Retries=2",
-    "install",
-    "--yes",
-    "--no-install-recommends",
+  installCiPackages(run, [
     "podman",
     "catatonit",
     "uidmap",

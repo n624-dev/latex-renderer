@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Changing settings, including a switch between classic and compact mode, no longer fails when a scheduled image or update check starts at the same moment. The two timers pause during the change and resume afterwards, also after a failure.
+- The first setup records the TeX runtime's package and font lists before services start in classic mode too. If this fails, the error names the reason.
+- Restoring the TeX runtime waits up to 30 seconds for another operation to finish. If the package and font lists are missing, an explicit restore reports an error instead of success.
+- Settings changes report the services that did not resume even when a later cleanup step also fails.
+- Make the CI and release tests independent of scheduled maintenance, slow package mirrors and short network failures.
+
 ## 1.8.0 - 2026-12-24
 
 **Before updating a server**

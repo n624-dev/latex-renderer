@@ -1,4 +1,5 @@
 import console from "node:console";
+import { setTimeout as delay } from "node:timers/promises";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { defined } from "./helpers/assert-defined.js";
@@ -468,6 +469,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
 
   it("queues only authenticated HTTP access, waits on the existing URL and advertises real metadata separately from page count", async () => {
     const f = await fixture();
+    const controller = new AbortController();
     let pending: Promise<void> | undefined;
     try {
       const row = defined(f.database.jobs.get(f.job.id)),
@@ -493,9 +495,15 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
       const before = await f.client.job(f.job.id, ticket.jobTicket);
       expect(before.previewPageCount).toBe(3);
       expect(before.previews).toHaveLength(1);
-      pending = f.client.preparePreview(f.job.id, 2, ticket.jobTicket);
-      for (let n = 0; n < 100 && !f.database.previews.get(f.job.id, 2); n++)
-        await new Promise((resolve) => setTimeout(resolve, 5));
+      pending = delay(750).then(() =>
+        f.client.preparePreview(f.job.id, 2, ticket.jobTicket, { signal: controller.signal }),
+      );
+      await Promise.race([
+        pending,
+        vi.waitUntil(() => f.database.previews.get(f.job.id, 2), {
+          timeout: 8_000, message: `No HTTP preview queued for ${f.job.id}, page 2`,
+        }),
+      ]);
       const request = f.database.previews.claim(
         f.config.workerId,
         new Date().toISOString(),
@@ -517,6 +525,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
       );
       expect((await fs.stat(join(f.root, "verified-page.png"))).size).toBe(8);
     } finally {
+      controller.abort();
       await pending?.catch(() => {});
       await f.close();
     }
@@ -554,9 +563,10 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
     try {
       const before = defined(f.database.jobs.get(f.job.id)),
         request = f.claim(),
-        wait = waitForPreview(f.database, f.job.id, 2, {}, { timeoutMs: 1000 });
-      await processPreview(f.database, f.config, request);
-      const png = await wait,
+        [png] = await Promise.all([
+          waitForPreview(f.database, f.job.id, 2),
+          delay(1_200).then(() => processPreview(f.database, f.config, request)),
+        ]),
         after = defined(f.database.jobs.get(f.job.id));
       expect(png.size).toBe(8);
       expect(png.storage_generation).toBeGreaterThan(2 ** 40);

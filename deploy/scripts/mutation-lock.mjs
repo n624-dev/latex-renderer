@@ -257,7 +257,7 @@ export function acquireMutationLockForPath(lockPath) {
 
 // flock retains the open file description across fork. Close the handle
 // without unlocking so an inherited reference can outlive this process.
-export async function acquireMutationLockOnHandle(handle, { shared } = {}) {
+export async function acquireMutationLockOnHandle(handle, { shared, waitSeconds } = {}) {
   try {
     const inherited = !shared && globalThis[Symbol.for("latex-renderer.admission")]?.(handle.fd);
     if (inherited) {
@@ -269,7 +269,7 @@ export async function acquireMutationLockOnHandle(handle, { shared } = {}) {
         "/usr/bin/flock",
         [
           shared ? "--shared" : "--exclusive",
-          "--nonblock",
+          ...(waitSeconds ? ["--timeout", String(waitSeconds)] : ["--nonblock"]),
           "--conflict-exit-code",
           "75",
           "3",
@@ -314,8 +314,9 @@ export async function acquireMutationLockOnHandle(handle, { shared } = {}) {
   }
 }
 
-export async function acquireMutationLock() {
+export async function acquireMutationLock({ waitSeconds } = {}) {
   return acquireMutationLockOnHandle(
     await openHostMutationLockForPath(HOST_MUTATION_DIRECTORY, 0),
+    { waitSeconds },
   );
 }

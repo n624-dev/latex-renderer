@@ -10,8 +10,13 @@ exec /usr/bin/python3 -I -B -S "$driver_root/deploy/scripts/privileged-runtime.p
 readonly LATEX_RENDERER_DEPLOY_NODE LATEX_RENDERER_USER_NODE
 source_root=$(pwd -P)
 /usr/bin/python3 -I -B -S "$source_root/deploy/scripts/privileged-runtime.py" corepack-check >/dev/null
-apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y acl python3 ca-certificates curl age apparmor apparmor-utils jq openssl psmisc rsync sqlite3 uidmap dbus-user-session slirp4netns fuse-overlayfs sudo util-linux xz-utils libarchive-tools unzip
+if [ -f "$source_root/.ci-apt-downloaded" ]; then
+  set -- --no-download
+else
+  set -- -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
+  apt-get update "$@"
+fi
+DEBIAN_FRONTEND=noninteractive apt-get install -y acl python3 ca-certificates curl age apparmor apparmor-utils jq openssl psmisc rsync sqlite3 uidmap dbus-user-session slirp4netns fuse-overlayfs sudo util-linux xz-utils libarchive-tools unzip "$@"
 install -d -o root -g root -m 0755 /usr/local/libexec
 install -o root -g root -m 0755 "$source_root/deploy/scripts/privileged-runtime.py" \
   "$source_root/deploy/scripts/install-github-cli.py" /usr/local/libexec/

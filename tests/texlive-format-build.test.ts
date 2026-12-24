@@ -1,3 +1,4 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -71,6 +72,7 @@ if (path.basename(process.argv[1]) === 'mktexlsr') {
   process.exit(process.env.TEST_INDEX_FAIL === 'true' ? 42 : 0);
 }
 if (args[0] === '--listcfg') {
+  if (process.env.TEST_SLOW_LIST) await new Promise(resolve => setTimeout(resolve, 3200));
   if (process.env.TEST_LIST_FAIL === 'true') process.exit(42);
   if (process.env.TEST_BAD_CONFIG === 'true') {console.log('unknown configuration'); process.exit(0);}
   console.log('List of all formats:');
@@ -262,7 +264,7 @@ describe.skipIf(process.platform === "win32")(
       expect(readdirSync(join(f.root, "tmp"))).toEqual([]);
     });
     it("terminates and reaps worker process groups on interruption", async () => {
-      const f = fixture({ TEST_HANG: "luatex", TEST_DELAY: "1000" });
+      const f = fixture({ TEST_HANG: "luatex", TEST_DELAY: "1000", TEST_SLOW_LIST: "1" });
       const child = spawn("sh", f.args, {
         env: f.env,
         stdio: ["ignore", "pipe", "pipe"],
@@ -271,12 +273,12 @@ describe.skipIf(process.platform === "win32")(
         child.once("close", resolve),
       );
       try {
-        const deadline = Date.now() + 3000;
+        const deadline = performance.now() + fixtureCommandTimeout;
         while (
           records(f.root).filter((row) => row.event === "start").length < 2
         ) {
-          if (Date.now() > deadline)
-            throw new Error("Fixture workers did not start");
+          if (child.exitCode !== null || child.signalCode || performance.now() >= deadline)
+            throw new Error(`Fixture workers not ready, exit=${child.exitCode}, signal=${child.signalCode}, trace=${JSON.stringify(records(f.root))}`);
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         child.kill("SIGTERM");
@@ -287,8 +289,8 @@ describe.skipIf(process.platform === "win32")(
               closed,
               new Promise<never>((_, reject) => {
                 watchdog = setTimeout(
-                  () => reject(new Error("Format supervisor did not exit")),
-                  3000,
+                  () => reject(new Error(`Format supervisor ${child.pid} still running after SIGTERM`)),
+                  10_000,
                 );
               }),
             ]),

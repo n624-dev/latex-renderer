@@ -1,15 +1,18 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { startFixtureServer } from "./helpers/fixture-server.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Script } from "node:vm";
 import { setTimeout as delay } from "node:timers/promises";
-import { afterEach, expect, it as baseIt } from "vitest";
+import { afterEach, beforeEach, expect, it as baseIt } from "vitest";
 import { rendererRuntimeFingerprint, runtimeIdentity } from "../deploy/scripts/runtime-image-identity.mjs";
 import type { RuntimeBuildProof } from "../deploy/scripts/runtime-image-identity.mjs";
 import type { AdvisoryCatalog } from "../deploy/scripts/security-advisories.mjs";
+import { recoverSetupRuntime } from "../deploy/scripts/setup-runtime-recovery.mjs";
 import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
 import { imageManagerNeedsRecovery, serializeManagerRecord } from "../deploy/scripts/manager-demand.mjs";
 import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
@@ -55,6 +58,10 @@ const current = {
   languages, selector,
 };
 const stateFiles: string[] = [];
+let deadline: number;
+beforeEach(({ task }) => {
+  deadline = performance.now() + task.timeout - 1_500;
+});
 afterEach(async () => {
   for (const directory of stateFiles.splice(0)) await rm(directory, { force: true, recursive: true });
 });
@@ -175,7 +182,7 @@ async function fixture(store: "overlay2" | "containerd" | "native-manifest" = "o
     IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS: "1000",
   };
   const run = (...args: string[]) => spawnSync(process.execPath, [manager, ...args], {
-    env, encoding: "utf8", timeout: 15_000,
+    env, encoding: "utf8", timeout: fixtureCommandTimeout,
   });
   const worker = join(root, "runuser");
   await writeFile(worker, `#!/bin/sh
@@ -197,7 +204,7 @@ chown() { :; }`)
     .replaceAll("/usr/sbin/runuser", JSON.stringify(worker))
     .replaceAll("-o root -g latex-renderer ", ""));
   const restoreRuntime = (...args: string[]) => spawnSync("sh", [restorePath, ...args], {
-    env, encoding: "utf8", timeout: 15_000,
+    env, encoding: "utf8", timeout: fixtureCommandTimeout,
   });
   const state = async () => JSON.parse(await readFile(statePath, "utf8")) as {
     current: typeof current & {
@@ -217,25 +224,15 @@ chown() { :; }`)
     join(stateRoot, "operations", `${(await state()).lastOperationId}.json`), "utf8",
   )) as Operation;
   async function service(check: (request: ManagerRequest) => Promise<void>) {
-    const listener = createServer().listen(0, "127.0.0.1");
-    await once(listener, "listening");
-    const address = listener.address();
-    if (!address || typeof address === "string") throw new Error("Missing fixture port");
-    await new Promise<void>((done) => listener.close(() => done()));
-    const url = `http://127.0.0.1:${address.port}`;
-    const child = spawn(process.execPath, [manager], {
-      env: { ...env, IMAGE_MANAGER_PORT: String(address.port) }, stdio: ["ignore", "pipe", "pipe"],
-    });
+    const { port, child } = await startFixtureServer((port) => spawn(process.execPath, [manager], {
+      env: { ...env, IMAGE_MANAGER_PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"],
+    }), '"event":"image_manager.started"');
     const closed = once(child, "close");
-    let output = "";
-    for (const stream of [child.stdout, child.stderr])
-      stream.on("data", (bytes: Buffer) => { output += bytes.toString(); });
+    const url = `http://127.0.0.1:${port}`;
+    const signal = AbortSignal.timeout(Math.max(1, Math.floor(deadline - performance.now())));
     try {
-      for (let retry = 0; !output.includes('"event":"image_manager.started"'); retry++) {
-        if (child.exitCode !== null || retry >= 150) throw new Error(output);
-        await delay(20);
-      }
       await check((path, body) => fetch(`${url}${path}`, {
+        signal,
         headers: { Authorization: `Bearer ${token}` },
         ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
       }));
@@ -278,15 +275,53 @@ async function operation(request: ManagerRequest, verb: string, body: object = {
   const response = await request(`/v1/${verb}`, body);
   const started = await response.json() as Operation;
   expect(response.status, JSON.stringify(started)).toBe(202);
-  for (let retry = 0; retry < 150; retry++) {
-    const result = await request(`/v1/operations/${started.id}`);
-    const op = await result.json() as Operation;
-    const state = await request("/v1/state").then((r) => r.json()) as { activeOperationId: string | null };
-    if (["failed", "succeeded"].includes(op.status) && !state.activeOperationId) return op;
-    await delay(20);
+  let op = started, activeOperationId: string | null = started.id;
+  const expired = () => new Error(`Operation did not finish: ${JSON.stringify({ op, activeOperationId })}`);
+  while (performance.now() < deadline) {
+    try {
+      const result = await request(`/v1/operations/${started.id}`);
+      expect(result.status).toBe(200);
+      op = await result.json() as Operation;
+      const state = await request("/v1/state");
+      expect(state.status).toBe(200);
+      ({ activeOperationId } = await state.json() as { activeOperationId: string | null });
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError" && performance.now() >= deadline - 1)
+        throw expired();
+      throw error;
+    }
+    if (["failed", "succeeded"].includes(op.status) && !activeOperationId) return op;
+    const remaining = deadline - performance.now();
+    if (remaining > 0) await delay(Math.min(20, remaining));
   }
-  throw new Error(`Operation did not finish: ${started.id}`);
+  throw expired();
 }
+
+it("waits for a busy operation beyond 150 state reads without repeating the command", async () => {
+  let reads = 0, posts = 0;
+  const request: ManagerRequest = (path, body) => {
+    if (body) {
+      posts++;
+      return Promise.resolve(Response.json({ id: "slow" }, { status: 202 }));
+    }
+    if (path === "/v1/state") return Promise.resolve(Response.json({ activeOperationId: reads <= 150 ? "slow" : null }));
+    return Promise.resolve(Response.json({ id: "slow", status: ++reads <= 150 ? "running" : "failed", log: "fixture failure" }));
+  };
+  expect(await operation(request, "refresh")).toMatchObject({ status: "failed", log: "fixture failure" });
+  expect(posts).toBe(1);
+});
+
+it("reports the running operation and its log at the test deadline", async () => {
+  const request: ManagerRequest = (path, body) => {
+    if (body) return Promise.resolve(Response.json({ id: "slow" }, { status: 202 }));
+    if (path === "/v1/state") {
+      deadline = performance.now();
+      return Promise.resolve(Response.json({ activeOperationId: "slow" }));
+    }
+    return Promise.resolve(Response.json({ id: "slow", status: "running", log: "still preparing" }));
+  };
+  await expect(operation(request, "refresh")).rejects.toThrow(/slow.*running.*still preparing.*activeOperationId.*slow/);
+});
 
 it("carries the Base through first install and runs the default weekly check", async () => {
   const f = await fixture();
@@ -750,6 +785,11 @@ it("retries activation recovery after startup lock contention with no active ope
   await writeFile(f.statePath, JSON.stringify({ ...await f.state(), securityRetry: retry }));
   const lock = await acquireMutationLockForPath(join(f.root, "mutation.lock"));
   try {
+    await writeFile(join(f.root, "unavailable-runtime"), "");
+    const preflight = f.restoreRuntime("--cold", "--defer-rebuild");
+    expect(preflight.status, preflight.stderr).toBe(0);
+    expect(preflight.stderr).toContain("activation recovery");
+    await rm(join(f.root, "unavailable-runtime"));
     const restorePending = f.restoreRuntime();
     expect(restorePending.status, restorePending.stderr).toBe(75);
     expect(restorePending.stderr).toContain("Runtime activation recovery is pending");
@@ -760,7 +800,7 @@ it("retries activation recovery after startup lock contention with no active ope
       const watchdog = spawnSync(process.execPath, [join(repo, "deploy/scripts/watch-image-manager-operation.mjs")], {
         env: { ...f.env, IMAGE_MANAGER_URL: new URL(url).origin,
           RENDERER_RUNTIME_MODE: "compact", WORKER_IDLE_ENABLED: "true" },
-        encoding: "utf8", timeout: 5000,
+        encoding: "utf8", timeout: fixtureCommandTimeout,
       });
       expect(watchdog.status, watchdog.stderr).toBe(0);
       expect(watchdog.stdout).toContain("image_operation_watchdog.activation_recovery_pending");
@@ -798,6 +838,148 @@ it("restores inventory and persists a retry after a cold build fails, and fails 
   expect(missing.stderr).toContain("Missing fixture Runtime");
 });
 
+it("publishes inventory as soon as a competing mutation releases the lock", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${legacy}\n`);
+  const lock = await acquireMutationLockForPath(join(f.root, "mutation.lock"));
+  const child = spawn("sh", [join(f.root, "restore-managed-runtime.sh")], {
+    env: { ...f.env, TEST_WAIT_FOR_RELEASE: "1" }, timeout: 10000,
+  });
+  const closed = once(child, "close");
+  try {
+    await expect.poll(async () => child.exitCode ?? await stat(join(f.root, "contended"))
+      .then(() => "waiting", () => "starting"), { timeout: 3000 }).toBe("waiting");
+    await expect(stat(f.inventory)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await lock.release();
+    await closed;
+  }
+  expect(child.exitCode).toBe(0);
+  expect(await readFile(join(f.inventory, "runtime-image.txt"), "utf8")).toBe(`${legacy}\n`);
+});
+
+it("preserves the journaled image during setup recovery with a locally rebuildable Runtime", async () => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  await unpublishAdvisories(f);
+  await writeFile(f.statePath, JSON.stringify({ ...await f.state(), advisoryPublicationAbsentAt: Date.now() }));
+  const before = await readFile(f.envPath, "utf8");
+  const lock = await acquireMutationLockForPath(join(f.root, "mutation.lock"));
+  try {
+    await expect(stat(f.inventory)).rejects.toMatchObject({ code: "ENOENT" });
+    await recoverSetupRuntime("classic", "restore", undefined, {
+      exec: (_command, [script, ...flags], options) => {
+        if (script?.endsWith("/wait-rootless-docker.sh")) return;
+        f.env.LATEX_RENDERER_RESTORE_LOCK_HELD = options.env?.LATEX_RENDERER_RESTORE_LOCK_HELD;
+        const result = f.restoreRuntime(...flags);
+        delete f.env.LATEX_RENDERER_RESTORE_LOCK_HELD;
+        expect(result.status, result.stderr).toBe(0);
+      },
+    });
+    expect(await readFile(f.envPath, "utf8")).toBe(before);
+    expect(await readFile(join(f.inventory, "runtime-image.txt"), "utf8")).toBe(`${seeded}\n`);
+    expect(f.restoreRuntime().status).toBe(0);
+  } finally {
+    await lock.release();
+  }
+});
+
+it("bounds a stalled Docker inventory command before setup times out", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${legacy}\n`);
+  f.env.LATEX_RENDERER_RESTORE_LOCK_HELD = "1";
+  f.env.TEST_STALL_INVENTORY = "1";
+  const result = f.restoreRuntime("--cold", "--defer-rebuild");
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("runuser timed out");
+  await expect(stat(join(f.inventory, "runtime-image.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("checks the real image but permits missing inventory and the bootstrap placeholder during busy pre-start", async () => {
+  const f = await fixture();
+  const lock = await acquireMutationLockForPath(join(f.root, "mutation.lock"));
+  const preflight = () => f.restoreRuntime("--cold", "--defer-rebuild");
+  try {
+    await writeFile(f.envPath, `RENDERER_IMAGE=${legacy}\n`);
+    const missing = preflight();
+    expect(missing.status, missing.stderr).toBe(0);
+    expect(missing.stderr.trim().split("\n")).toEqual([expect.stringMatching(/lock.*busy.*inventory/i)]);
+    expect(await readFile(join(f.root, "wait-seconds"), "utf8")).toBe("1");
+    await writeFile(join(f.root, "unavailable-runtime"), "");
+    const unavailable = preflight();
+    expect(unavailable.status).toBe(1);
+    expect(unavailable.stderr).toContain("Missing fixture Runtime");
+    await writeFile(f.envPath, `RENDERER_IMAGE=${image("0")}\n`);
+    const placeholder = preflight();
+    expect(placeholder.status, placeholder.stderr).toBe(0);
+    await expect(stat(f.inventory)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await lock.release();
+  }
+});
+
+it("requires a safe matching inventory for explicit restores after a 30 second lock wait", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${legacy}\n`);
+  const lock = await acquireMutationLockForPath(join(f.root, "mutation.lock"));
+  try {
+    for (const flags of [[], ["--cold"], ["--cold", "--defer-rebuild", "--reconcile-legacy"]]) {
+      const missing = f.restoreRuntime(...flags);
+      expect(missing.status, missing.stderr).toBe(75);
+      expect(missing.stderr).toMatch(/lock.*busy.*inventory/i);
+      expect(await readFile(join(f.root, "wait-seconds"), "utf8")).toBe("30");
+    }
+    await expect(stat(f.inventory)).rejects.toMatchObject({ code: "ENOENT" });
+    f.env.LATEX_RENDERER_RESTORE_LOCK_HELD = "1";
+    expect(f.restoreRuntime("--cold").status).toBe(0);
+    delete f.env.LATEX_RENDERER_RESTORE_LOCK_HELD;
+    const ready = f.restoreRuntime();
+    expect(ready.status, ready.stderr).toBe(0);
+    expect(ready.stderr).toContain("existing Runtime inventory");
+    await chmod(f.inventory, 0o2700);
+    expect(f.restoreRuntime().status).toBe(75);
+    await chmod(f.inventory, 0o750);
+    await writeFile(join(f.inventory, "fonts.txt"), "  ");
+    expect(f.restoreRuntime().status).toBe(75);
+  } finally {
+    await lock.release();
+  }
+});
+
+it("refreshes the classic host toolchain while Image Manager starts under its lock without inventory", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${legacy}\n`);
+  const source = await readFile("deploy/scripts/refresh-host-runtime.mjs", "utf8");
+  const manager = "latex-renderer-image-manager.service";
+  const switched: string[] = [];
+  // Exercise the APT switch and restart with a private mutation lock and no host services.
+  const refresh = new Script(`
+    ${source.slice(source.indexOf("async function restartAndCheck"), source.indexOf("export async function waitForUpdateManagerSocket"))}
+    ${source.slice(source.indexOf("async function refresh("), source.indexOf("if (isMainModule"))}
+    refresh(false)
+  `).runInNewContext({
+    root: f.root, databasePath: "", join, launchers: [["node", "bin/node"], ["corepack", "corepack.js"]],
+    entry: () => ({ isDirectory: () => true, uid: 0, mode: 0o755 }), managedLaunchers: () => true,
+    acquireInheritedMutationLock: () => acquireMutationLockForPath(join(f.root, "mutation.lock")),
+    pointer: () => "previous", installedAptClient: () => true, renderBusy: () => false,
+    serverToolchainStatus: () => ({ apt: { status: "available" } }),
+    cleanGenerations() {}, stageHostRuntime: () => "candidate", readlink: () => "",
+    tryAcquireHostRuntimeActivation: () => ({ release() {} }), activeNodeUnits: () => [manager],
+    replaceHostRuntimeLink: (_path: string, target: string) => switched.push(target),
+    checkService() {}, recordHostRuntimeResult() {},
+    run(command: string, args: string[]) {
+      if (command === "node") return process.version;
+      expect(args).toEqual(["restart", manager]);
+      const result = f.restoreRuntime("--cold", "--defer-rebuild");
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).toMatch(/lock.*busy/i);
+    },
+  }) as Promise<void>;
+  await refresh;
+  expect(switched).toEqual(["candidate", "candidate"]);
+  await expect(stat(f.inventory)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it("locks standalone restore before reading state while a refresh revokes the checkpoint", async () => {
   const f = await fixture();
   await configureColdRuntime(f);
@@ -812,7 +994,7 @@ it("locks standalone restore before reading state while a refresh revokes the ch
       const receipt = join(f.inventory, "runtime-image.txt");
       await writeFile(receipt, "mutation-owned inventory");
       const wrapper = f.restoreRuntime();
-      expect(wrapper.status, wrapper.stderr).toBe(0);
+      expect(wrapper.status, wrapper.stderr).toBe(75);
       expect(await readFile(receipt, "utf8")).toBe("mutation-owned inventory");
       expect((await f.state()).securityCatalog?.confirmedUntil).toBeNull();
     } finally {

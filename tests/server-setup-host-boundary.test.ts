@@ -265,7 +265,7 @@ it.each([
   const [wait, run] = exec.mock.calls;
   const selected = dirname(import.meta.dirname);
   expect(wait?.[1]).toEqual([`${selected}/deploy/scripts/wait-rootless-docker.sh`]);
-  expect(run?.[1]).toEqual([`${selected}/deploy/scripts/${script}`, flag, ...(image ? [image] : [])]);
+  expect(run?.[1]).toEqual([`${selected}/deploy/scripts/${script}`, flag, ...(image ? [image] : ["--defer-rebuild"])]);
   for (const [, , options] of exec.mock.calls) {
     expect(runtimeMode(options.env)).toBe("compact");
     expect(options.env).toMatchObject({
