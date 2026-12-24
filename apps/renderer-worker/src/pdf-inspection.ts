@@ -246,7 +246,60 @@ type ObservationPart = {
   status: "observed" | "not_checked";
   text: string | null;
   truncated: boolean;
+  items?: unknown[];
 };
+
+function jsonBytes(value: unknown) {
+  return Buffer.byteLength(JSON.stringify(value));
+}
+
+/** Shortens the largest observations until the report fits its saved limit.
+ * Every shortened observation ends with a part marked as truncated. */
+export function fitSavedReport<
+  T extends {
+    checks: Record<string, ObservationPart>;
+    continuations: Record<string, ObservationPart[]> | undefined;
+  },
+>(report: T): T {
+  const { checks } = report;
+  let excess = jsonBytes(report) - savedInspectionBytes;
+  const pages = Object.entries(report.continuations ?? {}).map(([name, parts]) => ({
+    name,
+    parts,
+    bytes: jsonBytes(parts),
+  }));
+  while (excess > 0 && pages.length > 0) {
+    const largest = pages.reduce((a, b) => (b.bytes > a.bytes ? b : a));
+    // The part before a continuation is already marked as truncated.
+    const removed = jsonBytes(largest.parts.pop()) + 1;
+    largest.bytes -= removed;
+    excess -= removed;
+    if (largest.parts.length === 0) pages.splice(pages.indexOf(largest), 1);
+  }
+  report.continuations &&= Object.fromEntries(
+    pages.map(({ name, parts }) => [name, parts]),
+  );
+  // JSON escaping can make even the first parts exceed the limit.
+  while (jsonBytes(report) > savedInspectionBytes) {
+    const [name, part] = Object.entries(checks).reduce((a, b) =>
+      jsonBytes(b[1]) > jsonBytes(a[1]) ? b : a,
+    );
+    if (!part.text && !part.items?.length) break;
+    checks[name] = {
+      ...part,
+      text:
+        part.text
+          ?.slice(0, part.text.length >> 1)
+          // Do not keep half of a surrogate pair.
+          .replace(/[\ud800-\udbff]$/, "") ?? null,
+      ...(part.items && {
+        items: part.items.slice(0, part.items.length >> 1),
+      }),
+      truncated: true,
+    };
+  }
+  return report;
+}
 
 async function readQualityReport(
   directory: string,
@@ -318,15 +371,7 @@ async function readQualityReport(
         )
       : undefined,
   };
-  // An otherwise valid report may already use nearly the whole storage cap.
-  if (
-    version >= pdfMetadataInspectorVersion &&
-    Buffer.byteLength(JSON.stringify(report)) > savedInspectionBytes
-  ) {
-    delete checks["pdf-info-metadata"];
-    delete checks["pdf-xmp-metadata"];
-  }
-  return report;
+  return fitSavedReport(report);
 }
 
 async function removeInspectionDirectory(work: string) {

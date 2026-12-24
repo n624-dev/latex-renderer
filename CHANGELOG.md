@@ -7,6 +7,7 @@
 - Restoring the TeX runtime waits up to 30 seconds for another operation to finish. If the package and font lists are missing, an explicit restore reports an error instead of success.
 - Settings changes report the services that did not resume even when a later cleanup step also fails.
 - Make the CI and release tests independent of scheduled maintenance, slow package mirrors and short network failures.
+- PDF quality reports no longer fail for documents with long text or many links. The report keeps the first part of each long observation and marks it as truncated.
 
 ## 1.8.0 - 2026-12-24
 
