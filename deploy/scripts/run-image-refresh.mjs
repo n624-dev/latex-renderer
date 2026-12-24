@@ -11,6 +11,9 @@ const tokenFile = process.env.IMAGE_MANAGER_TOKEN_FILE ??
 // boundary so a watchdog restart can settle the operation to failed/succeeded
 // instead of reporting a timeout while the mutation is still running.
 const maxWaitMs = boundedIntegerEnvironment(process.env, "IMAGE_REFRESH_MAX_WAIT_MS", 4.5 * 60 * 60 * 1000, 60_000, 12 * 60 * 60 * 1000);
+// The first request can start the socket-activated Image Manager. A timed-out
+// request may already be accepted, so wait once instead of sending it again.
+const startTimeoutMs = 5 * 60_000;
 const pollMs = boundedIntegerEnvironment(process.env, "IMAGE_REFRESH_POLL_MS", 5_000, 1_000, 60_000);
 
 const endpoint = new globalThis.URL(baseUrl);
@@ -25,7 +28,7 @@ if (!tokenFile) throw new Error("Image manager credential path is unavailable");
 const token = (await readFile(tokenFile, "utf8")).trim();
 if (token.length < 32) throw new Error("Image manager token is too short");
 
-async function request(method, path, body) {
+async function request(method, path, body, timeoutMs = 30_000) {
   const response = await globalThis.fetch(new globalThis.URL(path, endpoint), {
     method,
     headers: {
@@ -34,7 +37,7 @@ async function request(method, path, body) {
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: globalThis.AbortSignal.timeout(30_000),
+    signal: globalThis.AbortSignal.timeout(timeoutMs),
   });
   const value = await response.json().catch(() => null);
   if (!response.ok) {
@@ -50,7 +53,7 @@ async function request(method, path, body) {
 let operation;
 
 try {
-  operation = await request("POST", "/v1/refresh", { scheduled: true });
+  operation = await request("POST", "/v1/refresh", { scheduled: true }, startTimeoutMs);
 } catch (error) {
   // The timer will retry. A concurrent application/Image Manager mutation is
   // expected during deployment; do not leave a failed systemd unit for it.

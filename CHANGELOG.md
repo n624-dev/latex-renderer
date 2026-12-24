@@ -4,6 +4,7 @@
 
 - The TeX image manager starts faster on servers in compact mode. Startup steps that only apply to classic mode no longer read the application files.
 - Periodic checks no longer verify the contents of every application file each minute on servers in compact mode. Files that have not changed since the previous check are skipped until the server restarts. Programs are still checked whenever they are loaded.
+- The scheduled TeX image check waits up to five minutes for the TeX image manager to start, instead of failing after 30 seconds.
 
 ## 1.8.1-rc.1 - 2026-12-24
 
