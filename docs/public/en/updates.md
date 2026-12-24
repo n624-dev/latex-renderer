@@ -86,7 +86,7 @@ Only when restoring **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/m
 
 While v1.7.2 is active, signed TeX advisory checks, activation safeguards, automatic fixes and retries, and automatic image refresh are paused. Avoid **Check for the latest version**, **Apply**, and **TeX rollback**. These manual operations can replace the Runtime without a signed check.
 
-To restore protection, upgrade to a release that supports signed advisories. Open **Administration → TeX environment** to see the recheck result. The Image Manager checks the active Runtime against the current signed checkpoint. If it cannot safely replace an affected Runtime, rendering continues, a warning appears, and automatic security updates retry if enabled.
+To restore protection, upgrade to v1.8 or later. On v1.7.3–v1.7.8, the pause can persist until an advisory catalog is published. Open **Administration → TeX environment** to see the recheck result. The Image Manager checks the active Runtime against the current signed checkpoint. If it cannot safely replace an affected Runtime, rendering continues, a warning appears, and automatic security updates retry if enabled.
 
 The worker account and its rootless Docker daemon are trusted to build and run TeX Runtimes. Rendering uses that daemon, so a compromise of the account or daemon also makes the signed-fix evidence the Image Manager recorded from it unreliable. A manager-owned builder is planned in [issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
 
