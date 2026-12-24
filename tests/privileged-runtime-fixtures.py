@@ -3819,7 +3819,7 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
             "DOCKER_CONFIG", "NOTIFY_SOCKET", "GITHUB_OUTPUT", "TEXLIVE_CI_MIRROR_HOST",
             "RENDERER_RUNTIME_SOURCE", "RUNTIME_EXPECTED_BASE_ID", "RUNTIME_BUILD_METADATA_FILE",
             "RUNTIME_BUILDX_BUILDER", "RUNTIME_NO_CACHE", "BASE_IMAGE", "TEXLIVE_LANGUAGES", "TEXLIVE_REPOSITORY",
-            "CI_RENDERER_IO_BENCHMARK", "RENDERER_SMOKE_GEOMETRY",
+            "CI_RENDERER_IO_BENCHMARK", "RENDERER_SMOKE_GEOMETRY", "BACKUP_SOURCE_COORDINATION_DIR",
         }
         loader = environment.split("for (const key of [")[1].split("]")[0]
         self.assertEqual(set(re.findall(r'"([A-Z_0-9]+)"', loader)), settings - fixed)

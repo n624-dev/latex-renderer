@@ -1,4 +1,5 @@
 import type { PsiLimit } from "./psi-limit.mjs";
+export type { PsiLimit };
 export interface ValidatedProductionProfile {
   authMode: "cloudflare-access" | "oidc" | "password" | "native";
   deploymentMode: "cloudflare" | "standalone";

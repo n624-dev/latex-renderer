@@ -383,6 +383,8 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       verifyFixBase() {},
       activationJournalRecord, restoreActivationJournalRecord, hasTrustedRuntimeBuildProof,
       serializeManagerRecord: JSON.stringify,
+      // tests/image-manager-entrypoints.test.ts covers the wait for host load.
+      clearNormalUpdateWait() {}, postponeNormalUpdate: () => Promise.resolve(false),
       beginStep() {}, settleProgress, storedProgress, progressFile: { load: () => undefined },
       emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
       effectiveAdvisories: (catalog: Parameters<typeof effectiveAdvisories>[0]) =>
