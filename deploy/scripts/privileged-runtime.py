@@ -2930,6 +2930,12 @@ def legacy_unit(pins, command):
     tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
     if not tools:
         raise ValueError("Expected the installed legacy unit policy")
+    # The other mode needs no work here. Return before reading the release.
+    # Any other mode value continues to the selected command, which rejects it.
+    mode = os.environ.get("RENDERER_RUNTIME_MODE", "classic")
+    if (command in ("wait-rootless-docker", "restore-managed-runtime") and mode == "compact"
+            or command == "idle-container-engine" and mode == "classic"):
+        return
     with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
         pins.pin(release)
         tree, _ = check_recovery_release(release)
@@ -2963,8 +2969,6 @@ def legacy_unit(pins, command):
             return _run_node(node, "deploy/scripts/" + script, cwd=release, settings=env, trees=(tree,), pins=pins)
         if command not in ("wait-rootless-docker", "restore-managed-runtime", "wait-image-manager-http"):
             raise ValueError("Expected a supported legacy unit command")
-        if command != "wait-image-manager-http" and env.get("RENDERER_RUNTIME_MODE") == "compact":
-            return
         if (command == "restore-managed-runtime" and
                 release + "/deploy/scripts/security-advisories.mjs" not in tree.digests):
             # Preserve the published runtime on the v1.7.2 compatibility path.

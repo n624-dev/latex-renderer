@@ -2830,6 +2830,54 @@ console.log('restored');
         runtime.main(["host-boot", "auth"])
 
 
+class LegacyUnit(RuntimeFixture):
+    def setUp(self):
+        super().setUp()
+        _, self.release, self.dependency = self.boot_fixture()
+        self.enterContext(patch.dict(os.environ, LATEX_RENDERER_TOOL_GENERATION=str(self.selected.parent)))
+
+    def test_commands_without_work_do_not_read_the_release(self):
+        (self.root / "current").unlink()
+        with (patch.object(runtime, "check_code_tree") as check, patch.object(runtime, "_run_node") as launch,
+              patch.object(runtime, "exec_shell") as shell, runtime.GenerationPins() as pins):
+            for command, mode in (("wait-rootless-docker", "compact"), ("restore-managed-runtime", "compact"),
+                                  ("idle-container-engine", "classic"), ("idle-container-engine", None)):
+                with self.subTest(command=command, mode=mode), patch.dict(os.environ):
+                    os.environ.pop("RENDERER_RUNTIME_MODE", None)
+                    if mode:
+                        os.environ["RENDERER_RUNTIME_MODE"] = mode
+                    runtime.legacy_unit(pins, command)
+                    # The installed policy is still required.
+                    del os.environ["LATEX_RENDERER_TOOL_GENERATION"]
+                    with self.assertRaisesRegex(ValueError, "installed legacy unit policy"):
+                        runtime.legacy_unit(pins, command)
+            check.assert_not_called()
+            launch.assert_not_called()
+            shell.assert_not_called()
+            self.assertEqual(pins.locks, {})
+
+    def test_commands_with_work_still_check_the_release(self):
+        for name in ("wait-rootless-docker", "restore-managed-runtime", "wait-image-manager-http"):
+            self.write(self.release / f"deploy/scripts/{name}.sh", (SCRIPTS / f"{name}.sh").read_text())
+        self.write(self.release / "deploy/scripts/security-advisories.mjs")
+        with (patch.object(runtime, "check_recovery_release", wraps=runtime.check_recovery_release) as check,
+              patch.object(runtime, "_run_node") as launch, patch.object(runtime, "exec_shell") as shell,
+              runtime.GenerationPins() as pins):
+            for command, mode, start in (
+                ("wait-rootless-docker", "classic", shell), ("restore-managed-runtime", "classic", shell),
+                ("wait-image-manager-http", "compact", shell), ("idle-container-engine", "compact", launch),
+                ("idle-container-engine", "other", launch), ("start-image-manager", "compact", launch),
+            ):
+                with self.subTest(command=command, mode=mode), patch.dict(os.environ, RENDERER_RUNTIME_MODE=mode):
+                    check.reset_mock()
+                    start.reset_mock()
+                    runtime.legacy_unit(pins, command)
+                    check.assert_called_once()
+                    start.assert_called_once()
+            with self.assertRaisesRegex(ValueError, "supported legacy unit command"):
+                runtime.legacy_unit(pins, "other")
+
+
 class Runtime(RuntimeFixture):
     def test_provision_only_requires_the_installed_policy(self):
         launch = self.capture_launch()

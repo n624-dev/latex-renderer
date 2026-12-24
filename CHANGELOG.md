@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The TeX image manager starts faster on servers in compact mode. Startup steps that only apply to classic mode no longer read the application files.
+
 ## 1.8.1-rc.1 - 2026-12-24
 
 - Changing settings, including a switch between classic and compact mode, no longer fails when a scheduled image or update check starts at the same moment. The two timers pause during the change and resume afterwards, also after a failure.
