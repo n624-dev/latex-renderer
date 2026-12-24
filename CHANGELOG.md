@@ -7,6 +7,7 @@
 - Restoring the TeX runtime waits up to 30 seconds for another operation to finish. If the package and font lists are missing, an explicit restore reports an error instead of success.
 - Settings changes report the services that did not resume even when a later cleanup step also fails.
 - Make the CI and release tests independent of scheduled maintenance, slow package mirrors and short network failures.
+- Client setup on Linux and macOS recognizes the Claude MCP registration it created, so setup no longer reports a different command and uninstall removes the registration.
 
 ## 1.8.0 - 2026-12-24
 
