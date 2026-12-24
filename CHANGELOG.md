@@ -13,6 +13,8 @@
 - A render canceled during preparation keeps its canceled state.
 - Downloading a result in the browser continues for as long as data arrives. It stops after 15 seconds without data.
 - `download_source` in the local MCP server works on Linux when a parent directory can be entered but not listed.
+- PDF quality reports no longer fail for documents with long text or many links. The report keeps the first part of each long observation and marks it as truncated.
+- The managed ext4 output volume is now large enough for high output size and file count limits, and existing volumes grow accordingly. If the host lacks the free space, the reported reason names the required amount.
 
 ## 1.8.0 - 2026-12-24
 

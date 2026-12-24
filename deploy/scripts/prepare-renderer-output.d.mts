@@ -1,6 +1,6 @@
 import type { RendererOutputState } from "./renderer-output-settings.mjs";
 import type { RendererOutputMode } from "../../packages/server-setup-core/src/output-mode.mjs";
-export function rendererLoopMinimumBytes(limits: { blocks: number; inodes: number }, floor?: number): number;
+export function rendererLoopMinimumBytes(limits: { blocks: number; inodes: number }, current?: { size: number; blocks: number; bsize: number; files: number }): number;
 export function reviewRendererOutput(
   environment: NodeJS.ProcessEnv,
   recorded?: RendererOutputState | null,

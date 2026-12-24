@@ -24,17 +24,18 @@ afterEach(() => {
 const verified = { byteLimitEffective: true, fileCountLimitEffective: true };
 const monitoring = () => ({ backend: "monitored" as const });
 
-it("includes backing space for byte and inode growth independently (loop geometry fixture)", () => {
+it("includes backing space for bytes and inodes together (loop geometry fixture)", () => {
+  const minimum = (blocks: number, inodes: number) =>
+    rendererLoopMinimumBytes({ blocks, inodes });
   const fixed = 64 * 1024 ** 2;
-  expect(rendererLoopMinimumBytes({ blocks: 512, inodes: 10 })).toBe(
-    fixed + 512 * 4096,
+  expect(minimum(512, 10)).toBeGreaterThanOrEqual(fixed + 512 * 4096);
+  expect(minimum(1, 2048)).toBeGreaterThanOrEqual(fixed + 2048 * 1024);
+  expect(minimum(100_000, 100_000)).toBeGreaterThanOrEqual(
+    fixed + 100_000 * 4096 + 100_000 * 1024,
   );
-  expect(rendererLoopMinimumBytes({ blocks: 1, inodes: 2048 })).toBe(
-    fixed + 2048 * 1024,
-  );
-  expect(rendererLoopMinimumBytes({ blocks: 1, inodes: 1 }, 100_000_000)).toBe(
-    fixed + 100_000_000,
-  );
+  // The allowance for ext4 metadata stops growing with the journal.
+  expect(minimum(2 ** 30, 2000)).toBeLessThan(2 ** 42 * 1.001);
+  expect(() => minimum(2 ** 41, 1)).toThrow("exceeds supported limits");
 });
 
 describe("renderer output backends (mocked host commands)", () => {
