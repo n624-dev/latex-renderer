@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` kullanılan sunucu adresini ve kimlik bilgisinin kaynağını gösterir: kayıtlı profil adı, `LATEX_RENDER_API_KEY` ortam değişkeni veya kimlik bilgisinin bulunmadığı. `--json` ile `origin` ve `credentialSource` alanlarını görebilirsiniz.
 
 - `LATEX_RENDER_API_KEY` ortam değişkeni ayarlanmışsa yerel anahtara göre önceliklidir.
-- `logout` yalnızca yerelde kayıtlı anahtarı kaldırır. Gerekiyorsa ortam değişkenini ayrıca kaldırın veya sunucuda anahtarı iptal edin.
+- `logout` seçili profili kaldırır ve eski kimlik bilgisi dosyası hâlâ varsa yolunu gösterir (JSON: `legacyCredentialPath`). İşlem başarılıysa `removed` her zaman true olur. `profileRemoved` ve `legacyRemoved` nelerin silindiğini gösterir.
+- `n624-latex auth logout --remove-legacy` profil olmasa bile bu dosyayı da siler. Diğer profillerdeki kopyalar korunur. Yerel MCP her çağrıda kimlik bilgilerini denetler. Devam eden işlemler tamamlanabilir. Gerekiyorsa ortam değişkenini ayrıca kaldırın veya sunucuda anahtarı iptal edin.
 
 ### Sunucuyu seçme {#接続先サーバー}
 
@@ -154,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Hedef temizliği, dışlanan dosyalar ve yinelenen yüklemeler
 >
+> - Çıktılar için ayrı bir dizin kullanın. İstemci, dosyaları yüklemeden veya işi göndermeden önce ve kaydederken hedefi denetler. Diğer dosyaların içeriğini kopyalar ve dizinin tamamını değiştirir. inode numaraları değiştiği için dosya izlemeyi yeniden başlatın. Birden fazla sabit bağlantısı olan dosyalar kabul edilmez. POSIX sistemlerinde yeni dizinlerin izinleri 0700 olarak ayarlanır. Dosya sistemi destekliyorsa istemci dosyaların zaman damgalarını geri yükler, ancak hassasiyet azalabilir.
 > - **Önceki çıktıları temizleme.** Aynı işin sonuçlarını yeniden indirdiğinizde sunucunun artık listelemediği dosyalar yerel olarak korunur. Başarılı bir işin tüm sonuçlarının saklama süresi dolmuşsa komut dosyaları değiştirmeden `1` çıkış koduyla sonlanır. Başka bir iş için yalnızca önceki `job.json` dosyasında kayıtlı olup yeni sonuçta bulunmayan üretilmiş dosyalar silinir.
 > - **Hedefi denetleme.** Sembolik bağlantı içeren yollar reddedilir. POSIX sistemlerinde sahiplik ile grup ve diğerlerinin yazma izinleri de denetlenir. Windows POSIX kip bitlerini denetlemez.
 > - **Çıktı dizinini dışlama.** `--output` projenin bir alt klasörünü gösteriyorsa sonraki ZIP’ten yalnızca o klasör çıkarılır. Benzer adlı klasörler içinde kalır. Proje kökü hedef olamaz.

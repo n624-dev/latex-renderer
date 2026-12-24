@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
-import { lstat, open, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, open, readFile, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { spawn } from "node:child_process";
 import { constants as osConstants } from "node:os";
 import { isMainModule } from "./is-main-module.mjs";
@@ -109,13 +109,28 @@ export async function acquireDirectMutationLocks({
   }
 }
 
+export async function deploymentStatus(directory = HOST_MUTATION_DIRECTORY) {
+  const file = join(dirname(directory), "latex-renderer-direct-deployment.json");
+  const record = await readFile(file, "utf8").then(JSON.parse).catch(() => null);
+  if (!record) return { state: "unavailable" };
+  if (record.phase === "finished") return { ...record, state: "finished" };
+
+  const stat = await readFile(`/proc/${record.pid}/stat`, "utf8").catch(() => "");
+  // Field 2 (comm) can contain spaces and parentheses. Start time is field 22.
+  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  const running = fields[19] === record.startTicks && !["Z", "X"].includes(fields[0]);
+  return { ...record, state: running ? "running" : "unfinished (no matching live driver)" };
+}
+
 export async function runWithDirectMutationLocks(program, args, paths) {
   let locks;
   try {
     locks = await acquireDirectMutationLocks(paths);
   } catch (error) {
     if (error.code !== "MUTATION_LOCK_BUSY") throw error;
-    console.error(error.message);
+    const run = await deploymentStatus(paths?.directory);
+    const driver = run.state === "running" ? ` Direct deployment PID ${run.pid}.` : "";
+    console.error(`${error.message}${driver} Check with sudo /usr/local/bin/node deploy/scripts/direct-mutation-lock.mjs --status`);
     return 75;
   }
   const signals = ["SIGHUP", "SIGINT", "SIGTERM"];
@@ -160,6 +175,8 @@ if (isMainModule(import.meta.url)) {
       HOST_MUTATION_DIRECTORY,
       HOST_SOCKET_DIRECTORY,
     );
+  else if (program === "--status" && args.length === 0)
+    console.log(JSON.stringify(await deploymentStatus()));
   else if (program)
     process.exitCode = await runWithDirectMutationLocks(program, args);
   else throw new Error("A direct deployment command is required");

@@ -180,9 +180,36 @@ restore_lan_services() {
   fi
 }
 
+record_phase() {
+  [ "$direct_mutation_lock" = true ] || return 0
+  # The guarded driver accepts only alphanumeric release IDs plus dot, dash and underscore.
+  record=/run/latex-renderer-direct-deployment.json
+  if ! pending=$(mktemp "$record.XXXXXX") ||
+    ! printf '{"pid":%s,"startTicks":"%s","started":"%s","release":"%.255s","phase":"%s","exitCode":%s}\n' \
+    "$$" "$driver_ticks" "$driver_started" "$release_id" "$1" "${2:-null}" >"$pending" ||
+    ! mv -fT "$pending" "$record"; then
+    [ "$1" != preparing ] || rm -f "$record" || true
+    [ -z "$pending" ] || rm -f "$pending" || true
+  fi
+}
+
 restore_services_after_failure() {
   recovery_failed=false
-  echo "Deployment did not finish; restoring local services on the active release." >&2
+  (echo "Deployment did not finish; restoring local services on the active release." >&2) || true
+  if [ "${deployment_quiesced:-}" = pending ]; then
+    # No release or output settings have changed. Start the preflight
+    # services and Image Manager dependents without cycling running units.
+    for unit in $quiesce_units; do
+      case "$unit" in
+        *.timer|*.socket|latex-renderer-image-manager.service|latex-renderer-image-refresh.service) systemctl start "$unit" || recovery_failed=true ;;
+        *) http_control start "$unit" || recovery_failed=true ;;
+      esac
+    done
+    if [ "$recovery_failed" = true ]; then
+      (echo "One or more local services could not be restored; inspect systemd state before retrying." >&2) || true
+    fi
+    return 0
+  fi
   systemctl start latex-renderer-update-manager.service >/dev/null 2>&1 || recovery_failed=true
   systemctl start latex-renderer-image-manager.service >/dev/null 2>&1 || recovery_failed=true
   http_control prepare /opt/latex-renderer/current >/dev/null 2>&1 || recovery_failed=true
@@ -203,9 +230,9 @@ restore_services_after_failure() {
     latex-renderer-image-operation-watchdog.timer \
     latex-renderer-image-log-cleanup.timer >/dev/null 2>&1 || recovery_failed=true
   if [ "$recovery_failed" = true ]; then
-    echo "One or more local services could not be restored; inspect systemd state before retrying." >&2
+    (echo "One or more local services could not be restored; inspect systemd state before retrying." >&2) || true
   else
-    echo "Local services restored after deployment failure." >&2
+    (echo "Local services restored after deployment failure." >&2) || true
   fi
 }
 
@@ -213,7 +240,7 @@ cleanup() {
   status=$?
   trap - EXIT INT TERM HUP
   if [ "$status" -ne 0 ]; then
-    deployment_report_failure "$status"
+    (deployment_report_failure "$status") || true
   fi
   cleanup_failed=false
   [ -z "$gateway_runtime_config" ] || rm -f -- "$gateway_runtime_config" || cleanup_failed=true
@@ -222,17 +249,23 @@ cleanup() {
   [ -z "$mcpb_verify_root" ] || rm -rf -- "$mcpb_verify_root" || cleanup_failed=true
   [ -z "$temporary_root" ] || rm -rf -- "$temporary_root" || cleanup_failed=true
   if [ "$cleanup_failed" = true ]; then
-    echo "Deployment temporary-file cleanup failed; inspect private host state." >&2
+    (echo "Deployment temporary-file cleanup failed; inspect private host state." >&2) || true
     [ "$status" -ne 0 ] || status=1
   fi
-  if [ "$deployment_quiesced" = true ] && [ "$deployment_finished" != true ]; then
+  if [ "$deployment_quiesced" != false ] && [ "$deployment_finished" != true ]; then
+    [ "$direct_mutation_lock" != true ] || record_phase recovering
     restore_services_after_failure
   fi
   if [ "$direct_mutation_lock" = true ]; then
     if [ -e /proc/self/fd/8 ]; then
       /usr/bin/flock --unlock 8 || status=1
     fi
-    /usr/bin/flock --unlock 9 || status=1
+    # Publish while still holding the primary lock.
+    record_phase finished "$status"
+    if ! /usr/bin/flock --unlock 9; then
+      status=1
+      record_phase finished "$status"
+    fi
     exec 8<&- 9<&-
   fi
   exit "$status"
@@ -250,7 +283,10 @@ fi
 if [ "${2:-}" = --direct-mutation-lock-held ]; then
   [ -z "$parent_mutation_lock" ] || exit 64
   "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/direct-mutation-lock.mjs" --verify
+  driver_ticks=$(awk '{print $22}' "/proc/$$/stat")
+  driver_started=$(date -u +%FT%TZ)
   direct_mutation_lock=true
+  record_phase preparing
 elif [ -z "$parent_mutation_lock" ]; then
   acquire_direct_mutation_lock
 fi
@@ -381,8 +417,21 @@ fi
 # The quiesce helper is backward-compatible with the release immediately before
 # /v1/quiesce by stopping normal mutation callers before checking active state.
 deployment_checkpoint quiesce-and-prepare-host
+quiesce_units=
+for unit in latex-renderer-image-manager.service latex-renderer-internal-api.service \
+  latex-renderer-standalone-gateway.service latex-renderer-admin-api.service latex-renderer-remote-mcp.service \
+  latex-renderer-worker.service latex-renderer-output-quota.socket latex-renderer-image-refresh.service \
+  latex-renderer-image-refresh.timer latex-renderer-image-operation-watchdog.timer; do
+  case "$unit" in
+    *.timer|*.socket|latex-renderer-image-manager.service|latex-renderer-image-refresh.service) systemctl is-active --quiet "$unit" ;;
+    *) http_control active "$unit" ;;
+  esac && quiesce_units="$quiesce_units $unit"
+done
+# A pending trap can run immediately after the helper stops services.
+deployment_quiesced=pending
 sh "$source_root/deploy/scripts/quiesce-image-manager.sh"
 deployment_quiesced=true
+record_phase "services stopped"
 require_normal_maintenance_for_smoke
 # The trusted tools may be newer than the target release during rollback.
 image_policy_tool="$tools_root/deploy/scripts/image-update-policy.mjs"
@@ -419,6 +468,7 @@ else
   "$LATEX_RENDERER_DEPLOY_NODE" "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
     --configure-runtime-restore "$source_root"
 fi
+record_phase switching
 LATEX_RENDERER_DIRECT_MUTATION_LOCK="$direct_mutation_lock" \
 LATEX_RENDERER_PREPARE_SOURCE="$source_root" \
   sh "$tools_root/deploy/scripts/prepare-host.sh" "$release_id"

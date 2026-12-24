@@ -163,9 +163,9 @@ n624-latex doctor --json
 
 ## Uninstall {#アンインストール}
 
-For APT, run `sudo apt remove n624-latex`. To remove the user’s stored API key as well, run `n624-latex auth logout` before uninstalling.
+For APT, run `sudo apt remove n624-latex`. To remove the user’s stored API key as well, run `n624-latex auth logout --remove-legacy` before uninstalling. This removes the selected profile and the legacy file. Remove other profiles separately.
 
-For Homebrew, run `brew uninstall n624-dev/tap/n624-latex`. The saved API key and your AI tool’s MCP settings remain. If you no longer need them, log out before uninstalling and remove the MCP settings in the AI tool.
+For Homebrew, run `brew uninstall n624-dev/tap/n624-latex`. The saved API key and your AI tool’s MCP settings remain. If you no longer need them, run `n624-latex auth logout --remove-legacy` before uninstalling and remove the MCP settings in the AI tool.
 
 For the downloadable installer, run this command.
 

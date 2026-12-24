@@ -8,15 +8,10 @@ import {
   optionalOutputStat,
 } from "./output-safety.js";
 
-/** Delete only generated paths recorded by the previous job, not user files. */
-export async function pruneGeneratedArtifacts(
-  root: string,
-  keep: ReadonlySet<string>,
-  jobId?: string,
-): Promise<string[]> {
+export async function readPreviousManifest(root: string) {
   const manifestPath = join(root, "job.json"),
     manifestInfo = await optionalStat(manifestPath);
-  if (manifestInfo === undefined) return [];
+  if (manifestInfo === undefined) return;
   assertRegularFile(manifestInfo);
   if (manifestInfo.size > 4 * 1024 * 1024)
     throw new AppError(
@@ -27,7 +22,8 @@ export async function pruneGeneratedArtifacts(
   let previous: unknown;
   try {
     previous = JSON.parse(await readFile(manifestPath, "utf8"));
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw error;
     throw new AppError(
       "INVALID_ARTIFACT_MANIFEST",
       "Previous job metadata is invalid",
@@ -40,12 +36,22 @@ export async function pruneGeneratedArtifacts(
       "Previous job metadata is invalid",
       400,
     );
-  const record = previous as {
+  return previous as {
     id?: unknown;
     artifacts?: unknown;
     previews?: unknown;
     retainedPaths?: unknown;
   };
+}
+
+/** Delete only generated paths recorded by the previous job, not user files. */
+export async function pruneGeneratedArtifacts(
+  root: string,
+  keep: ReadonlySet<string>,
+  jobId?: string,
+): Promise<string[]> {
+  const record = await readPreviousManifest(root);
+  if (!record) return [];
   const candidates = new Set<string>();
   if (Array.isArray(record.retainedPaths))
     for (const path of record.retainedPaths as unknown[])

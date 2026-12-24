@@ -14,10 +14,21 @@ import {
 } from "./initial-input.mjs";
 
 export class ServerSetupSessionError extends Error {
-  constructor(code) {
+  constructor(code, detail) {
     super(code);
     this.code = code;
+    if (detail !== undefined) this.detail = detail;
   }
+}
+
+// Only text that a host adapter explicitly marked as safe to display leaves
+// the session. Other messages can contain private values.
+function hostDiagnostic(error) {
+  for (let depth = 0; error instanceof Error && depth < 8; depth += 1) {
+    if (typeof error.setupDiagnostic === "string") return error.setupDiagnostic;
+    error = error.cause;
+  }
+  return undefined;
 }
 
 const sameToken = (actual, expected) =>
@@ -229,6 +240,7 @@ export function createServerSetupSession(host, options = {}) {
             ].includes(error.code)
               ? error.code
               : "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
+            hostDiagnostic(error),
           );
         } finally {
           if (privateInput?.owner) {
@@ -253,10 +265,11 @@ export function createServerSetupSession(host, options = {}) {
             phase,
             awaitingCredentials: result?.awaitingCredentials === true,
           };
-        } catch {
+        } catch (error) {
           phase = "failed";
           throw new ServerSetupSessionError(
             "RECOVERY_FAILED_PRIVATE_STATE_RETAINED",
+            hostDiagnostic(error),
           );
         }
       });

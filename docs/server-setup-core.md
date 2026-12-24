@@ -179,8 +179,11 @@ lease.
 
 - `ext4-volume` provisions the application-owned loop image in
   `/var/lib/latex-renderer-output-volume` and mounts it at
-  `/var/lib/latex-renderer-output`. The helper can grow the managed image and
-  assigns block and inode limits to its output project.
+  `/var/lib/latex-renderer-output`. The image is larger than the configured
+  output limits because ext4 needs space for its journal, inodes and other
+  metadata. The helper can grow the managed image and assigns block and inode
+  limits to its output project. If the host lacks the free space, the reported
+  reason names the required amount and the existing image stays unchanged.
 - `project-quota` uses project quotas already enforced on the existing ext4
   or XFS storage filesystem. The helper assigns an application project ID and
   limits to the dedicated `.renderer-output-work` directory.

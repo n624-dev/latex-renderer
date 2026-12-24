@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import {
+  chmod,
+  link,
   readFile,
   readdir,
   rm,
@@ -26,6 +28,7 @@ import {
   getJob,
   renderProject,
   renderSource,
+  retrySvgJob,
   requestJobAction,
   shouldExcludeProjectPath,
   uploadProjectSource,
@@ -46,6 +49,96 @@ afterEach(async () => {
 });
 
 describe("client core", () => {
+  it("checks the existing tree before reservation, upload or admission", async () => {
+    const root = await temporaryRoot();
+    const outputDirectory = join(root, ".render");
+    await mkdir(outputDirectory, { mode: 0o700 });
+    await writeFile(join(root, "main.tex"), "document");
+    await writeFile(join(outputDirectory, "notes"), "keep");
+    await link(join(outputDirectory, "notes"), join(outputDirectory, "copy"));
+    const client = new FakeClient([job("succeeded")]);
+    const reserve = vi.spyOn(client, "createSource");
+    const upload = vi.spyOn(client, "uploadSource");
+    const submit = vi.spyOn(client, "createSourceJob");
+    await expect(renderProject(client, root)).rejects.toMatchObject({
+      code: "UNSAFE_OUTPUT_PATH",
+    });
+    await expect(
+      renderSource(client, "source_test", { outputDirectory }),
+    ).rejects.toMatchObject({ code: "UNSAFE_OUTPUT_PATH" });
+    expect(reserve).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect((await readdir(root)).sort()).toEqual([".render", "main.tex"]);
+  });
+
+  it.each([
+    ["unknown state record", "UNSAFE_ARTIFACT_TRANSACTION"],
+    ["manifest directory", "UNSAFE_OUTPUT_PATH"],
+    ["invalid manifest", "INVALID_ARTIFACT_MANIFEST"],
+  ])("checks %s before reservation or submission", async (scenario, code) => {
+    const root = await temporaryRoot();
+    const outputDirectory = join(root, ".render");
+    await mkdir(outputDirectory, { mode: 0o700 });
+    await writeFile(join(root, "main.tex"), "document");
+    const manifest = join(outputDirectory, "job.json");
+    if (scenario === "unknown state record") {
+      const state = `${outputDirectory}.latex-renderer-state`;
+      await mkdir(state, { mode: 0o700 });
+      await writeFile(join(state, ".DS_Store"), "");
+    } else if (scenario === "manifest directory")
+      await mkdir(manifest, { mode: 0o700 });
+    else await writeFile(manifest, "{");
+    const retry = vi.fn();
+    const client = Object.assign(new FakeClient([job("succeeded")]), {
+      retrySvgJob: retry,
+    });
+    const reserve = vi.spyOn(client, "createSource");
+    const submit = vi.spyOn(client, "createSourceJob");
+    await expect(renderProject(client, root)).rejects.toMatchObject({ code });
+    await expect(
+      retrySvgJob(client, "job_test", outputDirectory),
+    ).rejects.toMatchObject({ code });
+    expect(reserve).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0).each([0o775, 0o555])(
+    "checks POSIX parents before rendering artifacts or a PDF (%o)",
+    async (mode) => {
+      const root = await temporaryRoot();
+      await writeFile(join(root, "main.tex"), "document");
+      await chmod(root, mode);
+      const client = new FakeClient([job("succeeded")]);
+      const reserve = vi.spyOn(client, "createSource");
+      const submit = vi.spyOn(client, "createSourceJob");
+      const error = { code: "UNSAFE_OUTPUT_DIRECTORY" };
+      await expect(renderProject(client, root)).rejects.toMatchObject(error);
+      await expect(
+        renderSource(client, "source_test", {
+          outputDirectory: join(root, "out"),
+        }),
+      ).rejects.toMatchObject(error);
+      await expect(
+        compileProjectPdf(client, "main.tex", {
+          projectRoot: root,
+        }),
+      ).rejects.toMatchObject(error);
+      expect(reserve).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      if (mode === 0o555)
+        await expect(
+          renderSource(client, "source_test", {
+            outputDirectory: join(root, "new", "deeper", "out"),
+          }),
+        ).rejects.toMatchObject(error);
+      expect(submit).not.toHaveBeenCalled();
+      expect(await readdir(root)).toEqual(["main.tex"]);
+      await chmod(root, 0o700);
+    },
+  );
+
   it("returns the accepted ID and terminal status after an artifact transfer fails", async () => {
     const root = await temporaryRoot();
     const jobId = `job_${"4".repeat(32)}`;
@@ -398,6 +491,28 @@ describe("client core", () => {
     },
   );
 
+  it("downloads the PDF of a Job whose SVG output failed", async () => {
+    const output = join(await temporaryRoot(), "out");
+    const partial = {
+      ...job("failed"),
+      artifacts: [artifact("pdf", "result.pdf")],
+      stages: {
+        pdf: { status: "succeeded", sha256: "a".repeat(64) },
+        svg: { status: "failed", attempt: 1 },
+      },
+    } as unknown as JobResponse;
+    const result = await downloadJobArtifacts(
+      new FakeClient([partial]),
+      partial.id,
+      output,
+    );
+    expect(result.job.status).toBe("failed");
+    expect(result.artifacts.pdf).toBe(join(output, "result.pdf"));
+    expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
+      "result.pdf",
+    );
+  });
+
   it("keeps another Job's files when a replayed render has only expired results", async () => {
     const output = join(await temporaryRoot(), "out");
     const other = { ...job("succeeded"), id: "job_other" };
@@ -678,9 +793,11 @@ describe("client core", () => {
 
   it("applies one deadline after acceptance and keeps the original Job ID", async () => {
     const client = new FakeClient([job("running")]);
+    const outputDirectory = join(await temporaryRoot(), "out");
     const result = withClientOperationDeadline(
       (signal) =>
         renderSource(client, "source_test", {
+          outputDirectory,
           signal,
           pollIntervalMs: 1000,
         }),

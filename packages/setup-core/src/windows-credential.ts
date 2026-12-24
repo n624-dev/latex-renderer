@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { AppError } from "@latex-renderer/shared";
 
-type Operation = "save" | "load" | "probe" | "protect" | "unprotect";
+type Operation = "checkOwner" | "save" | "load" | "probe" | "protect" | "unprotect";
 
 // Resolve only modules belonging to the Windows PowerShell process itself.
 // A PowerShell 7 -> Node -> powershell.exe chain otherwise inherits PS7 modules.
@@ -11,6 +11,17 @@ const bootstrap =
   "try{Import-Module ([IO.Path]::Combine($PSHOME,'Modules','Microsoft.PowerShell.Security','Microsoft.PowerShell.Security.psd1')) -ErrorAction Stop}catch{exit 21};";
 
 function script(operation: Operation): string {
+  if (operation === "checkOwner")
+    return (
+      bootstrap +
+      "try{$p=$env:LR_CREDENTIAL_PATH;" +
+      "if([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint){exit 25};" +
+      "$owner=[IO.File]::GetAccessControl($p).GetOwner([Security.Principal.SecurityIdentifier]);" +
+      // Files created from an elevated prompt belong to the Administrators group.
+      "if(!$owner.Equals([Security.Principal.WindowsIdentity]::GetCurrent().User) -and " +
+      "!$owner.IsWellKnown([Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid)){exit 25};exit 0}" +
+      "catch{exit 25}"
+    );
   if (operation === "protect")
     return (
       bootstrap +
@@ -73,6 +84,8 @@ export function runWindowsCredential(
   // PowerShell errors can include command text, file contents, or decrypted
   // input. Return only fixed stage diagnostics, never stdout/stderr/error text.
   if (!result.error) {
+    if (result.status === 25)
+      throw ownershipError();
     if (result.status === 20)
       throw new AppError(
         "CREDENTIAL_NOT_FOUND",
@@ -100,5 +113,13 @@ export function runWindowsCredential(
   throw new AppError(
     "CREDENTIAL_RUNTIME_FAILED",
     "Windows PowerShell could not initialize or complete the DPAPI operation",
+  );
+}
+
+export function ownershipError(): AppError {
+  return new AppError(
+    "CREDENTIAL_PERMISSIONS",
+    "Cannot verify that the credential file belongs to the current user",
+    401,
   );
 }

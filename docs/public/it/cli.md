@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` mostra l’origine effettiva della connessione e la fonte della credenziale: il nome di un profilo salvato, la variabile d’ambiente `LATEX_RENDER_API_KEY` o nessuna fonte. Con `--json`, consulta i campi `origin` e `credentialSource`.
 
 - La variabile d’ambiente `LATEX_RENDER_API_KEY`, se impostata, ha la precedenza sulla chiave locale.
-- `logout` elimina solo la chiave salvata localmente. Se necessario, disattiva a parte la variabile d’ambiente o revoca la chiave sul server.
+- `logout` rimuove il profilo selezionato e mostra il percorso del vecchio file delle credenziali se esiste ancora (JSON: `legacyCredentialPath`). In caso di successo, `removed` vale sempre true. `profileRemoved` e `legacyRemoved` indicano cosa è stato eliminato.
+- `n624-latex auth logout --remove-legacy` elimina anche il file, persino in assenza di profili. Gli altri profili conservano le loro copie. Il server MCP locale verifica le credenziali a ogni chiamata. Le operazioni in corso possono concludersi. Se necessario, disattiva a parte la variabile d’ambiente o revoca la chiave sul server.
 
 ### Scegliere il server {#接続先サーバー}
 
@@ -154,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Pulizia della destinazione, esclusioni e caricamenti duplicati
 >
+> - Usa una cartella dedicata ai risultati. Il client controlla la destinazione prima di caricare i file o inviare il lavoro e di nuovo al salvataggio. Copia il contenuto degli altri file e sostituisce l’intera cartella. Gli inode cambiano, quindi riavvia il monitoraggio dei file. I file con più collegamenti fisici vengono rifiutati. Su POSIX, le nuove cartelle hanno permessi 0700. Il client ripristina le date di accesso e modifica dei file se il file system lo consente, con una possibile perdita di precisione.
 > - **Pulizia degli output precedenti.** Se scarichi di nuovo i risultati dello stesso processo, la CLI conserva i file locali che il server non elenca più. Se tutti i risultati di un processo riuscito sono scaduti, il comando termina con codice `1` senza modificare i file. Per un altro processo vengono eliminati solo i file generati presenti nel precedente `job.json` e assenti dal nuovo risultato.
 > - **Controllo della destinazione.** I percorsi con collegamenti simbolici vengono rifiutati. Su POSIX si controllano anche proprietà e permessi di scrittura del gruppo e degli altri utenti. Windows ignora il controllo dei bit di modalità POSIX.
 > - **Esclusione della directory di output.** Se `--output` punta a una sottocartella del progetto, viene esclusa dal successivo ZIP precisamente quella cartella. Le cartelle con un nome simile rimangono incluse. La radice del progetto non può essere la destinazione.

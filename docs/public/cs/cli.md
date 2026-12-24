@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` zobrazí skutečnou adresu připojení a zdroj přihlašovacích údajů: název uloženého profilu, proměnnou prostředí `LATEX_RENDER_API_KEY` nebo údaj, že nejsou nastavené. S `--json` se zobrazí pole `origin` a `credentialSource`.
 
 - Je-li nastavena proměnná prostředí `LATEX_RENDER_API_KEY`, má přednost před místním klíčem.
-- `logout` odebere jen místně uložený klíč. Proměnnou prostředí v případě potřeby zrušte nebo klíč odvolejte zvlášť na serveru.
+- `logout` odebere vybraný profil a zobrazí cestu ke starému souboru s přihlašovacími údaji, pokud stále existuje (JSON: `legacyCredentialPath`). Při úspěchu má `removed` vždy hodnotu true. Pole `profileRemoved` a `legacyRemoved` ukazují, co se odstranilo.
+- `n624-latex auth logout --remove-legacy` smaže i tento soubor, a to i bez profilu. Ostatním profilům zůstanou jejich kopie. Místní server MCP kontroluje přihlašovací údaje při každém volání. Probíhající operace se mohou dokončit. Proměnnou prostředí v případě potřeby zrušte nebo klíč odvolejte zvlášť na serveru.
 
 ### Výběr serveru {#接続先サーバー}
 
@@ -154,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Čištění cíle, vyloučení a duplicitní nahrávání
 >
+> - Používejte samostatný výstupní adresář. Klient kontroluje cíl před nahráním souborů nebo odesláním úlohy a znovu při ukládání. Zkopíruje obsah ostatních souborů a nahradí celý adresář. Čísla inode se změní, proto znovu spusťte sledování souborů. Soubory s více pevnými odkazy klient odmítne. V systémech POSIX mají nové adresáře oprávnění 0700. Obnovení časových údajů souborů závisí na podpoře souborového systému a může snížit jejich přesnost.
 > - **Čištění předchozích výstupů.** Při opětovném stažení výsledků téže úlohy se zachovají i místní soubory, které už server neuvádí. Pokud u úspěšné úlohy vypršela doba uchování všech výsledků, příkaz skončí s kódem `1` a soubory ponechá beze změny. U jiné úlohy se odstraní jen vygenerované soubory uvedené v předchozím souboru `job.json`, které v novém výsledku chybějí.
 > - **Ověření cíle.** Cesty se symbolickými odkazy se odmítají. Na systémech POSIX se kontroluje také vlastnictví a oprávnění k zápisu pro skupinu a ostatní. Ve Windows se kontrola bitů režimu POSIX vynechává.
 > - **Vyloučení výstupního adresáře.** Pokud `--output` odkazuje na podsložku projektu, bude právě tato složka z dalšího ZIP vyloučena. Podobně pojmenované složky se zahrnou. Kořen projektu nesmí sloužit jako cíl.

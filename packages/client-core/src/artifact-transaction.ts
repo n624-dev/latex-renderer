@@ -11,13 +11,15 @@ import {
   rename,
   rm,
   rmdir,
+  utimes,
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { AppError } from "@latex-renderer/shared";
+import { readPreviousManifest } from "./artifact-cleanup.js";
 import {
   assertOutputDirectory,
   assertOutputFile,
-  ensureSecureDirectory,
+  assertWritableDirectory,
   optionalOutputStat,
 } from "./output-safety.js";
 
@@ -38,8 +40,8 @@ type Tree = Map<
   {
     identity: string;
     size: number;
-    mtime: number;
-    ctime: number;
+    mtime: string;
+    ctime: string;
     directory: boolean;
   }
 >;
@@ -61,6 +63,17 @@ export function isArtifactTransactionPath(path: string): boolean {
     .some((part) => part.toLowerCase().endsWith(SUFFIX));
 }
 
+async function stateRecords(state: string, claimed: boolean) {
+  const names = await readdir(state);
+  if (names.length + (claimed ? 0 : 1) > 256)
+    unsafe("Too many artifact transaction records");
+  for (const name of names) {
+    if (name !== "transaction" && !GARBAGE.test(name) && !CLAIM.test(name))
+      unsafe("Unrecognized artifact transaction record");
+  }
+  return names;
+}
+
 /** Cooperative, fail-fast process exclusion. Claim names are unique and never reused.
  * No TTL can evict a paused/live writer. PID reuse conservatively reports busy.
  * Unlike unlinking a shared stale lock, reclaiming a dead unique claim cannot
@@ -70,17 +83,11 @@ async function acquire(state: string): Promise<() => Promise<void>> {
   const claim = join(state, `claim-${process.pid}-${randomUUID()}`);
   await mkdir(claim, { mode: 0o700 });
   try {
-    const names = await readdir(state);
-    if (names.length > 256) unsafe("Too many artifact transaction records");
-    for (const name of names) {
+    for (const name of await stateRecords(state, true)) {
       const path = join(state, name);
       if (path === claim) continue;
       const match = CLAIM.exec(name);
-      if (match === null) {
-        if (name !== "transaction" && !GARBAGE.test(name))
-          unsafe("Unrecognized artifact transaction record");
-        continue;
-      }
+      if (match === null) continue;
       const info = await optionalOutputStat(path);
       if (info === undefined) continue;
       assertOutputDirectory(info);
@@ -114,22 +121,36 @@ async function acquire(state: string): Promise<() => Promise<void>> {
 async function tree(
   root: string,
   device: number,
-  flush = false,
-  cleanup = false,
+  {
+    flush,
+    cleanup,
+    signal,
+    accessTimes,
+  }: {
+    flush?: boolean;
+    cleanup?: boolean;
+    signal?: AbortSignal | undefined;
+    accessTimes?: Map<string, string>;
+  } = {},
 ): Promise<Tree> {
   const result: Tree = new Map();
   let bytes = 0;
   async function walk(path: string, name: string): Promise<void> {
-    const info = await lstat(path);
-    if (info.dev !== device)
+    signal?.throwIfAborted();
+    const info = await lstat(path, { bigint: true });
+    if (Number(info.dev) !== device)
       unsafe("Artifact output must not cross a filesystem mount");
     if (info.isDirectory()) assertOutputDirectory(info);
-    else assertOutputFile(info);
+    else {
+      assertOutputFile(info);
+      if (name === "" && !cleanup) assertOutputDirectory(info);
+      accessTimes?.set(name, info.atimeNs.toString());
+    }
     result.set(name, {
-      identity: await identity(path),
-      size: info.size,
-      mtime: info.mtimeMs,
-      ctime: info.ctimeMs,
+      identity: `${info.dev}:${info.ino}`,
+      size: Number(info.size),
+      mtime: info.mtimeNs.toString(),
+      ctime: info.ctimeNs.toString(),
       directory: info.isDirectory(),
     });
     if (result.size > (cleanup ? 2 * MAX_ENTRIES + 16 : MAX_ENTRIES))
@@ -138,7 +159,7 @@ async function tree(
       for (const entry of (await readdir(path)).sort())
         await walk(join(path, entry), name === "" ? entry : `${name}/${entry}`);
     } else {
-      bytes += info.size;
+      bytes += Number(info.size);
       if (bytes > (cleanup ? 2 * MAX_BYTES + 65_536 : MAX_BYTES))
         unsafe("Artifact output exceeds the 1 GiB transaction limit");
     }
@@ -181,7 +202,8 @@ async function readRecord(path: string): Promise<unknown> {
   if (info.size > 16_384) unsafe("Artifact transaction record is too large");
   try {
     return JSON.parse(await readFile(path, "utf8")) as unknown;
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw error;
     return unsafe(
       "Artifact transaction record is corrupt; previous output was preserved",
     );
@@ -189,7 +211,7 @@ async function readRecord(path: string): Promise<unknown> {
 }
 
 async function removeTree(path: string, device: number): Promise<void> {
-  await tree(path, device, false, true);
+  await tree(path, device, { cleanup: true });
   await rm(path, { recursive: true });
 }
 
@@ -203,14 +225,7 @@ async function discardTransaction(
   await removeTree(garbage, device);
 }
 
-async function recover(
-  state: string,
-  output: string,
-  device: number,
-): Promise<void> {
-  for (const name of await readdir(state)) {
-    if (GARBAGE.test(name)) await removeTree(join(state, name), device);
-  }
+async function inspectRecovery(state: string, output: string, device: number) {
   const transaction = join(state, "transaction");
   const info = await optionalOutputStat(transaction);
   if (info === undefined) return;
@@ -240,8 +255,7 @@ async function recover(
       unsafe(
         "Artifact recovery journal is missing; previous output was preserved",
       );
-    await discardTransaction(state, device);
-    return;
+    return { root: output, rollback: false };
   }
   const value = (await readRecord(journalPath)) as Partial<Journal> | null;
   if (
@@ -283,32 +297,154 @@ async function recover(
       staged !== undefined
     )
       unsafe("Committed artifact directory has changed");
-    await discardTransaction(state, device);
-    return;
+    return { root: output, rollback: false };
   }
-  if (current !== undefined && (await identity(output)) === value.next) {
-    if (
-      staged !== undefined ||
-      (value.previous !== null && saved === undefined)
-    )
-      unsafe("Previous artifact directory is missing");
-    await rename(output, stage);
+  const rollback =
+    current !== undefined && (await identity(output)) === value.next;
+  if (current !== undefined && !rollback) {
+    if ((await identity(output)) !== value.previous || saved !== undefined)
+      unsafe("Output directory changed during recovery; nothing was overwritten");
+    return { root: output, rollback };
+  }
+  if (rollback && staged !== undefined)
+    unsafe("Previous artifact directory is missing");
+  if (value.previous !== null && saved === undefined)
+    unsafe("Previous artifact directory is missing");
+  return { root: saved ? backup : undefined, rollback };
+}
+
+async function recover(
+  state: string,
+  output: string,
+  device: number,
+): Promise<void> {
+  for (const name of await readdir(state)) {
+    if (GARBAGE.test(name)) await removeTree(join(state, name), device);
+  }
+  const pending = await inspectRecovery(state, output, device);
+  if (!pending) return;
+  if (pending.rollback) {
+    await rename(output, join(state, "transaction", "stage"));
     await sync(dirname(output));
-  } else if (
-    current !== undefined &&
-    ((await identity(output)) !== value.previous || saved !== undefined)
-  ) {
-    unsafe("Output directory changed during recovery; nothing was overwritten");
   }
-  if (
-    value.previous !== null &&
-    (await optionalOutputStat(output)) === undefined
-  ) {
-    if (saved === undefined) unsafe("Previous artifact directory is missing");
-    await rename(backup, output);
+  if (pending.root && pending.root !== output) {
+    if (await optionalOutputStat(output))
+      unsafe("Output directory changed during recovery; nothing was overwritten");
+    await rename(pending.root, output);
     await sync(dirname(output));
   }
   await discardTransaction(state, device);
+}
+
+async function artifactDestination(requestedOutput: string, create: boolean) {
+  const requested = resolve(requestedOutput),
+    parent = dirname(requested);
+  if (
+    parent === requested ||
+    basename(requested).toLowerCase().endsWith(SUFFIX)
+  )
+    unsafe("Invalid artifact output directory");
+  if (!(await optionalOutputStat(parent))) {
+    if (!create) {
+      // Publication creates the missing directories below this one.
+      let ancestor = dirname(parent);
+      while (ancestor !== dirname(ancestor) && !(await optionalOutputStat(ancestor)))
+        ancestor = dirname(ancestor);
+      await assertWritableDirectory(ancestor);
+      return undefined;
+    }
+    await mkdir(parent, { recursive: true, mode: 0o700 });
+  }
+  const canonicalParent = await realpath(parent),
+    output = join(canonicalParent, basename(requested));
+  const parentInfo = await lstat(canonicalParent);
+  // A sticky temporary parent also prevents other users from replacing our
+  // owned output/state entries. A plain shared writable directory does not.
+  if (process.platform === "win32" || (parentInfo.mode & 0o1000) === 0)
+    assertOutputDirectory(parentInfo);
+  await assertWritableDirectory(canonicalParent);
+  const device = parentInfo.dev;
+  const state = `${output}${SUFFIX}`;
+  let stateInfo = await optionalOutputStat(state);
+  if (!stateInfo && create) {
+    await mkdir(state, { recursive: true, mode: 0o700 });
+    stateInfo = await lstat(state);
+  }
+  if (stateInfo) {
+    assertOutputDirectory(stateInfo);
+    if (stateInfo.dev !== device)
+      unsafe("Artifact state must be on the output filesystem");
+    await assertWritableDirectory(state);
+  }
+  return { parent, canonicalParent, output, device, state, stateInfo };
+}
+
+async function directoryVersion(path: string, device?: number) {
+  try {
+    const info = await lstat(path, { bigint: true });
+    const version = `${info.dev}:${info.ino}:${info.mtimeNs}:${info.ctimeNs}`;
+    if (device === undefined || Number(info.dev) !== device) return version;
+    assertOutputDirectory(info);
+    return version + JSON.stringify((await readdir(path)).sort());
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return undefined;
+  }
+}
+
+export async function preflightArtifactSet(
+  requested: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  signal?.throwIfAborted();
+  // Publication can rename recovery records without replacing the output.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const destination = await artifactDestination(requested, false);
+    if (!destination) return;
+    const { output, state, device, stateInfo } = destination;
+    const transaction = join(state, "transaction");
+    const before = await directoryVersion(output);
+    const recovery = stateInfo && (await directoryVersion(transaction, device));
+    const stable = async () =>
+      before === (await directoryVersion(output)) &&
+      (!stateInfo || recovery === (await directoryVersion(transaction, device)));
+    try {
+      if (stateInfo) await stateRecords(state, false);
+      const pending = stateInfo
+        ? await inspectRecovery(state, output, device)
+        : undefined;
+      const root = pending ? pending.root : output;
+      if (root && (root !== output || before !== undefined)) {
+        const entries = await tree(root, device, { signal });
+        signal?.throwIfAborted();
+        if (entries.size > 1) await readPreviousManifest(root);
+      }
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (
+        (error as NodeJS.ErrnoException).code !== "ENOENT" &&
+        (await stable())
+      )
+        throw error;
+      continue;
+    }
+    signal?.throwIfAborted();
+    if (await stable()) return;
+  }
+  // Publication validates again under the claim if inspection stayed inconclusive.
+  signal?.throwIfAborted();
+}
+
+function ignoreUnsupportedTimestamps(error: unknown): void {
+  const { code } = error as NodeJS.ErrnoException;
+  if (code !== "ENOSYS" && code !== "ENOTSUP" && code !== "EOPNOTSUPP")
+    throw error;
+}
+
+// Node interprets negative numeric times as now. Date accepts dates before 1970.
+function timestamp(ns: string) {
+  const seconds = Number(ns) / 1e9;
+  return seconds < 0 ? new Date(seconds * 1000) : seconds;
 }
 
 /** Stage a complete set, then switch fixed paths with a brief directory gap.
@@ -319,34 +455,21 @@ export async function publishArtifactSet<T>(
   requestedOutput: string,
   build: (stage: string) => Promise<T>,
 ): Promise<T> {
-  const requested = resolve(requestedOutput),
-    parent = dirname(requested);
-  if (
-    parent === requested ||
-    basename(requested).toLowerCase().endsWith(SUFFIX)
-  )
-    unsafe("Invalid artifact output directory");
-  await mkdir(parent, { recursive: true, mode: 0o700 });
-  const canonicalParent = await realpath(parent),
-    output = join(canonicalParent, basename(requested));
-  const parentInfo = await lstat(canonicalParent);
-  // A sticky temporary parent also prevents other users from replacing our
-  // owned output/state entries. A plain shared writable directory does not.
-  if (process.platform === "win32" || (parentInfo.mode & 0o1000) === 0)
-    assertOutputDirectory(parentInfo);
-  const device = parentInfo.dev;
-  const state = `${output}${SUFFIX}`;
-  await ensureSecureDirectory(state);
-  if ((await lstat(state)).dev !== device)
-    unsafe("Artifact state must be on the output filesystem");
+  const destination = await artifactDestination(requestedOutput, true);
+  if (!destination) unsafe("Artifact parent is missing");
+  const { parent, canonicalParent, output, device, state } = destination;
   const release = await acquire(state);
   let started = false,
     committed = false;
   try {
     await recover(state, output, device);
+    // Reading the source can change access time. Exclude it from edit detection.
+    const accessTimes = new Map<string, string>();
     const existing = await optionalOutputStat(output);
     const original =
-      existing === undefined ? undefined : await tree(output, device);
+      existing === undefined
+        ? undefined
+        : await tree(output, device, { accessTimes });
     const transaction = join(state, "transaction"),
       stage = join(transaction, "stage"),
       backup = join(transaction, "backup");
@@ -366,15 +489,23 @@ export async function publishArtifactSet<T>(
     for (const [name, entry] of original ?? []) {
       if (name === "") continue;
       if (entry.directory) await mkdir(join(stage, name), { mode: 0o700 });
-      else
+      else {
         await copyFile(
           join(output, name),
           join(stage, name),
           constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE,
         );
+        const atime = accessTimes.get(name);
+        if (atime !== undefined)
+          await utimes(
+            join(stage, name),
+            timestamp(atime),
+            timestamp(entry.mtime),
+          ).catch(ignoreUnsupportedTimestamps);
+      }
     }
     const result = await build(stage);
-    await tree(stage, device, true);
+    await tree(stage, device, { flush: true });
     if ((await realpath(parent)) !== canonicalParent)
       unsafe("Artifact output parent has changed");
     const current = await optionalOutputStat(output);

@@ -47,8 +47,10 @@ n624-latex main.tex
 若要保留客户端并删除保存的密钥，请运行以下命令。
 
 ```powershell
-n624-latex auth logout
+n624-latex auth logout --remove-legacy
 ```
+
+此命令会删除选中的配置文件和旧版凭据文件。其他配置文件需单独删除。
 
 ## 卸载 {#アンインストール}
 

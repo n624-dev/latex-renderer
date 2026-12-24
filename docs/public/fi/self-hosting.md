@@ -300,7 +300,7 @@ Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjatt
 > sudo nginx -t && sudo systemctl reload nginx
 > ```
 >
-> - **Kun käytät asetusta `AUTH_MODE=oidc`.** Rekisteröi `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` tunnistuspalvelussa. Määritä tiedostossa `renderer.env` arvot `OIDC_ISSUER` ja `OIDC_CLIENT_ID` ja tallenna salaisuus erilliseen tiedostoon ilman rivinvaihtoa lopussa.
+> - **Kun käytät asetusta `AUTH_MODE=oidc`.** Rekisteröi `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` tunnistuspalvelussa. Määritä tiedostossa `renderer.env` arvot `OIDC_ISSUER` ja `OIDC_CLIENT_ID` ja tallenna salaisuus erilliseen tiedostoon ilman rivinvaihtoa lopussa. Kirjautuminen on voimassa, kunnes tunnistuspalvelun ID-tunnus vanhenee, kuitenkin enintään 8 tuntia. Jos aika on liian lyhyt, pidennä ID-tunnuksen voimassaoloa tunnistuspalvelussa.
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0440 /dev/null \

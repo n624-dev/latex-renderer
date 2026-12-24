@@ -353,7 +353,8 @@ describe("client core", () => {
       const output = join(await temporaryRoot(), "output");
       await mkdir(output, { mode: 0o700 });
       await writeFile(join(output, "result.pdf"), "previous PDF");
-      await writeFile(join(output, "job.json"), "previous Job");
+      const previous = JSON.stringify({ id: "job_previous" });
+      await writeFile(join(output, "job.json"), previous);
       const requests: string[] = [];
       const fetcher = renderWire((route) => {
         requests.push(route);
@@ -404,7 +405,7 @@ describe("client core", () => {
         "previous PDF",
       );
       expect(await readFile(join(output, "job.json"), "utf8")).toBe(
-        "previous Job",
+        previous,
       );
     },
   );
@@ -568,7 +569,10 @@ describe("client core", () => {
     const client = renderWire((route) => {
       if (route === wireAdmission) return Response.json({ jobId: wireJobId });
     });
-    await expect(renderSource(client, wireSourceId)).rejects.toMatchObject({
+    const outputDirectory = join(await temporaryRoot(), "output");
+    await expect(
+      renderSource(client, wireSourceId, { outputDirectory }),
+    ).rejects.toMatchObject({
       code: "INVALID_RESPONSE",
       details: { admissionUncertain: true, jobId: wireJobId, lastStatus: null },
     });
@@ -584,7 +588,10 @@ describe("client core", () => {
           { status: 409 },
         );
     });
-    await expect(renderSource(client, wireSourceId)).rejects.toMatchObject({
+    const outputDirectory = join(await temporaryRoot(), "output");
+    await expect(
+      renderSource(client, wireSourceId, { outputDirectory }),
+    ).rejects.toMatchObject({
       code: "SOURCE_NOT_READY",
       status: 409,
       details: undefined,

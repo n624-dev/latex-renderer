@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
-import { chmod, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
+import { constants, type BigIntStats, type Stats } from "node:fs";
+import { chmod, lstat, mkdir, open, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { AppError } from "@latex-renderer/shared";
-import { runWindowsCredential } from "./windows-credential.js";
+import { ownershipError, runWindowsCredential } from "./windows-credential.js";
 
 export interface CredentialFile {
   readonly platform: "linux" | "darwin" | "win32";
@@ -48,17 +48,39 @@ export async function readCredentialFile({
     throw error;
   });
   try {
-    const info = await file.stat();
-    if (
-      !info.isFile() ||
-      info.mode & 0o077 ||
-      info.uid !== (process.geteuid?.() ?? info.uid)
-    )
-      throw permissionsError();
+    checkPrivateFile(await file.stat());
     return (await file.readFile("utf8")).trim();
   } finally {
     await file.close();
   }
+}
+
+function checkPrivateFile(info: Stats | BigIntStats): void {
+  if (
+    !info.isFile() ||
+    Number(info.mode) & 0o077 ||
+    Number(info.uid) !== (process.geteuid?.() ?? Number(info.uid))
+  )
+    throw permissionsError();
+}
+
+export async function deleteCredentialFile({ platform, path, env }: CredentialFile) {
+  const info = await lstat(path, { bigint: true }).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return null;
+  });
+  if (!info) return false;
+  if (platform === "win32") {
+    if (!info.isFile()) throw ownershipError();
+    runWindowsCredential("checkOwner", path, env);
+  } else checkPrivateFile(info);
+  const current = await lstat(path, { bigint: true });
+  if (!current.isFile() || current.dev !== info.dev || current.ino !== info.ino ||
+      current.ctimeNs !== info.ctimeNs || current.mtimeNs !== info.mtimeNs ||
+      current.size !== info.size)
+    throw ownershipError();
+  await unlink(path);
+  return true;
 }
 
 function permissionsError(): AppError {

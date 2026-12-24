@@ -56,9 +56,12 @@ function requestManager(socketPath, token, method, path, signal) {
           }
           if ((response.statusCode ?? 500) >= 400) {
             reject(
-              new Error(
-                value?.error?.message ??
-                  `Update Manager returned HTTP ${response.statusCode}`,
+              Object.assign(
+                new Error(
+                  value?.error?.message ??
+                    `Update Manager returned HTTP ${response.statusCode}`,
+                ),
+                { managerCode: value?.error?.code },
               ),
             );
             return;
@@ -85,18 +88,44 @@ function report(event, properties) {
   );
 }
 
+// A refused request or connection started nothing. The Update Manager may
+// restart while the operation that holds the host lock finishes. Do not repeat
+// a request that was sent but not answered, as it may have started an update.
+async function requestRefresh(socketPath, token, lockWaitMs, lockRetryMs) {
+  const deadline = Date.now() + lockWaitMs;
+  for (let deferred = false; ; deferred = true) {
+    try {
+      return await requestManager(
+        socketPath,
+        token,
+        "POST",
+        "/v1/refresh",
+        globalThis.AbortSignal.timeout(60_000),
+      );
+    } catch (error) {
+      const busy =
+        error?.managerCode === "MUTATION_LOCK_BUSY" ||
+        ["ENOENT", "ECONNREFUSED"].includes(error?.code);
+      if (!busy || Date.now() + lockRetryMs > deadline) throw error;
+      if (!deferred) report("deferred", { code: error.managerCode ?? error.code });
+    }
+    await delay(lockRetryMs);
+  }
+}
+
 export async function runUpdateRefresh({
   socketPath,
   token,
   maximumWaitMs,
   pollMs,
+  lockWaitMs = 60 * 60_000,
+  lockRetryMs = 5 * 60_000,
 }) {
-  const result = await requestManager(
+  const result = await requestRefresh(
     socketPath,
     token,
-    "POST",
-    "/v1/refresh",
-    globalThis.AbortSignal.timeout(60_000),
+    lockWaitMs,
+    lockRetryMs,
   );
   const status = result?.status;
   if (["available", "unavailable", "up-to-date"].includes(status)) {

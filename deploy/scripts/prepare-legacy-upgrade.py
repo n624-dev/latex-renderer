@@ -71,6 +71,9 @@ FENCED = WORK + TRANSPORT + TRIGGERS + (IMAGE, OUTPUT) + DEPENDENTS + RECOVERY
 PHASES = ("started", "fenced", "quiesced", "installed", "notify", "complete")
 FENCE = b"[Unit]\nConditionPathExists=/run/latex-renderer-preflight-paused/allow-start\n"
 LIMIT = 1024 * 1024
+# The Worker finishes its active render before it stops. Its unit allows 15 minutes.
+DRAIN_SECONDS = 16 * 60
+SETTLE_SECONDS = 30
 
 
 class Busy(Exception):
@@ -83,6 +86,10 @@ class RegistrationError(ValueError):
 
 class ActivationPending(Busy):
     """A released controller still needs to confirm its startup activation."""
+
+
+class Unsettled(Busy):
+    """A state that normally passes within seconds. The check that failed changed nothing."""
 
 
 class RestoreMismatch(Busy):
@@ -359,6 +366,21 @@ class Preflight:
         self.idle()
         return {"device": helper.st_dev, "inode": helper.st_ino, "cgroup": "idle"}
 
+    def admit(self, stack):
+        """Retry admission briefly for passing states. It releases the locks between
+        attempts, so the queued jobs can finish, and changes no host configuration."""
+        deadline = time.monotonic() + SETTLE_SECONDS
+        while True:
+            with ExitStack() as attempt:
+                try:
+                    helper = self.admission(attempt)
+                    stack.enter_context(attempt.pop_all())
+                    return helper
+                except Unsettled:
+                    if time.monotonic() >= deadline:
+                        raise
+            time.sleep(1)
+
     def load(self):
         try:
             raw = self.read(RECORD)
@@ -400,7 +422,7 @@ class Preflight:
             if not self.ctl("list-jobs", "--no-legend", "--no-pager", *patterns, *UNITS).strip():
                 break
             if attempt == 5:
-                raise Busy("Wait for queued host jobs to finish.")
+                raise Unsettled("Wait for queued host jobs to finish.")
             time.sleep(0.2)
         # Released helpers use unnamed transient services. Check their cgroups
         # even when only a descendant of the original process remains.
@@ -487,8 +509,10 @@ class Preflight:
             peer, uid, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
             listener = self.units([LISTENER])[LISTENER]["active"]
             if listener:
-                # Node may call listen again on PID 1's descriptor.
-                require((peer, uid) in ((1, 0), (pid, self.user.pw_uid)), "Expected a supervised listener.")
+                # Node may call listen again on PID 1's descriptor. Until a new
+                # controller does, the socket still names its predecessor.
+                if (peer, uid) not in ((1, 0), (pid, self.user.pw_uid)):
+                    raise Unsettled("Expected a supervised listener.")
             else:
                 require((peer, uid) == (pid, self.user.pw_uid), "Expected the supervised controller peer.")
             body = b'{"channel":"stable","mode":"notify"}' if notify else b""
@@ -637,10 +661,10 @@ class Preflight:
                     remove(path)
         self.ctl("daemon-reload")
 
-    def stop(self, names):
+    def stop(self, names, timeout=45):
         loaded = [name for name in self.selected(names) if self.record["units"][name]["loaded"]]
         if loaded:
-            self.ctl("stop", *loaded, timeout=45)
+            self.ctl("stop", *loaded, timeout=timeout)
 
     def cancel(self):
         jobs = self.ctl("list-jobs", "--no-legend", "--no-pager", *self.selected(FENCED), *INSTANCES, timeout=10)
@@ -664,9 +688,25 @@ class Preflight:
         instances = self.ctl("list-units", "--no-legend", "--plain", "--state=active,activating,deactivating", *INSTANCES)
         if instances:
             self.ctl("stop", *(line.split()[0] for line in instances.splitlines() if line.strip()), timeout=45)
-        self.stop(WORK + (MANAGER, IMAGE, OUTPUT) + DEPENDENTS)
+        self.stop(WORK + (MANAGER, IMAGE, OUTPUT) + DEPENDENTS, DRAIN_SECONDS)
         self.idle()
         require(not any(unit["active"] for unit in self.units(self.selected(UNITS)).values()), "Host services are still draining.")
+
+    def resume_services(self):
+        """Restart the original services after an unsuccessful drain, before any host file changed.
+
+        The Updater and maintenance stay fenced, so the recorded snapshot
+        remains valid for the retry. A unit that is still stopping starts afterwards.
+        """
+        names = SOCKETS + (IMAGE, OUTPUT) + DEPENDENTS
+        try:
+            self.selection()
+            self.fence(names, False)
+            active = [name for name in self.selected(names) if self.record["units"][name]["active"]]
+            if active:
+                self.ctl("start", "--no-block", *active)
+        except (Busy, OSError, ValueError, subprocess.SubprocessError):
+            print("Some services could not be restarted and stay stopped until preflight completes.", flush=True)
 
     def reclaim_runtime_stages(self):
         # Python's tempfile module uses only a-z, 0-9 and _ in generated names.
@@ -906,8 +946,10 @@ class Preflight:
                 require(pid > 0, "Wait for the controller process.")
                 self.query(self.record["slot"]["current"], pid, ready and not notify, notify=notify)
                 return pid
-            except (ConnectionError, FileNotFoundError):
+            except (ConnectionError, FileNotFoundError, Unsettled) as error:
                 if time.monotonic() >= deadline:
+                    if isinstance(error, Unsettled):
+                        raise
                     raise Busy("Controller readiness timed out.") from None
                 time.sleep(0.25)
 
@@ -964,7 +1006,7 @@ class Preflight:
 
     def execute(self):
         with ExitStack() as stack:
-            helper = self.admission(stack)
+            helper = self.admit(stack)
             self.reclaim_runtime_stages()
             self.check_backup_upload()
             verifier = stack.enter_context(ExitStack())
@@ -1011,6 +1053,7 @@ class Preflight:
             self.fence(FENCED, True)
             if phase == 0:
                 self.save("fenced")
+            draining = phase < 2
             try:
                 # Replay the physical barriers even after reboot or a partial restore.
                 # Check again after reload before stopping a controller that
@@ -1019,7 +1062,12 @@ class Preflight:
                 require(not any(current[name]["active"] for name in WORK), "Wait for host maintenance to finish.")
                 if current[MANAGER]["active"]:
                     self.query(self.record["slot"]["current"], current[MANAGER]["pid"])
-                self.drain()
+                print("Stopping services. A running render can take up to 15 minutes to finish.", flush=True)
+                try:
+                    self.drain()
+                except KeyboardInterrupt:
+                    raise Busy("Interrupted while stopping services.") from None
+                draining = False
                 with self.rt.open_sealed(str(APP / "current"), stat.S_ISDIR, links=self.rt.release_links(str(APP))) as (root, _):
                     require(root == self.record["release"], "Restore the recorded application release first.")
                 if phase < 2:
@@ -1052,6 +1100,8 @@ class Preflight:
                             self.cleanup()
                     finally:
                         self.restore_policy()
+                if draining:
+                    self.resume_services()
                 raise
             remove(POLICY / "completing")
 

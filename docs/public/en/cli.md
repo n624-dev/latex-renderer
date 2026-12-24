@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` shows the effective connection origin and the credential source: a saved profile name, the `LATEX_RENDER_API_KEY` environment variable, or none. With `--json`, look for `origin` and `credentialSource`.
 
 - If you have not explicitly selected a connection, `LATEX_RENDER_API_KEY` takes precedence over the saved key.
-- `logout` removes only the locally stored key. Unset the environment variable or revoke the key on the server separately as needed.
+- `logout` removes the selected profile and shows the path of any remaining legacy credential file (JSON: `legacyCredentialPath`). On success, `removed` is always true. `profileRemoved` and `legacyRemoved` show what was deleted.
+- `n624-latex auth logout --remove-legacy` also deletes that file, even without a profile. Other profiles keep their copies. Local MCP checks credentials on each call. Calls already in progress may finish. Unset the environment variable or revoke the key on the server separately as needed.
 
 ### Choose a server {#接続先サーバー}
 
@@ -155,6 +156,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] How the CLI handles output cleanup, exclusions, and duplicate uploads
 >
+> - Use a dedicated output directory. Before upload or job submission, the client checks the destination and checks it again when saving. It replaces the entire directory, copying the contents of unrelated files. Inodes change, so restart file watchers. Files with multiple hard links are rejected. On POSIX, replacement directories have mode 0700. The client restores file timestamps where supported, though they may lose precision.
 > - **Old output files.** When you download the same job again, the CLI keeps local files the server no longer lists. If all results of a successful job have expired, the command exits with code `1` and leaves the files intact. For a different job, the CLI removes only generated files recorded in the previous `job.json` that are missing from the new result.
 > - **Destination checks.** The CLI rejects destinations containing symbolic links. On POSIX it also checks ownership and write permissions for group and other users. Windows skips POSIX mode-bit checks.
 > - **Output exclusion.** If `--output` names a project subfolder, the CLI excludes that exact folder from the next input ZIP. Similarly named folders remain eligible. The project root itself cannot be the output directory.

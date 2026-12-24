@@ -315,6 +315,13 @@ is reported as unknown.
   and preserve host-specific TLS and access controls. Run `nginx -t` and
   reload the proxy.
 
+The v1.8.1 proxy templates enable compression for static assets. Updating
+the application leaves installed proxy files in place. Earlier configurations
+continue to route versioned URLs to Web. To enable compression, review and
+apply the ingress settings as above or merge the static locations and
+server-level `gzip off` from the Nginx example, validate and reload. Keep
+compression scoped to static files, including when using Caddy.
+
 Bootstrap the first owner using the authentication mode already selected in
 `renderer.env`. Email is optional and never links an identity. Read secrets
 interactively rather than placing them in shell history:
@@ -635,6 +642,33 @@ and prepares the initial Runtime under the deployment lock before starting
 consumers.
 Credentials, `/etc/latex-renderer`, Image Manager state, databases, and
 host-specific Worker/Tunnel configuration remain outside Git.
+
+### Checking a direct deployment
+
+If the launcher exits or another attempt reports a busy lock (exit 75), run
+this from the trusted release tree on the host:
+
+```sh
+sudo /usr/local/bin/node deploy/scripts/direct-mutation-lock.mjs --status
+```
+
+The driver keeps the lock and can finish after its launcher exits. The latest
+direct run replaces `/run/latex-renderer-direct-deployment.json` (root, 0600).
+It contains the release ID, UTC start, PID, process start ticks, phase and
+exit code. Reboot clears it. If the driver cannot publish the initial record,
+it removes the previous record and continues deployment. Status can be
+**unavailable** until a later phase is recorded.
+
+- **running** means the PID and start ticks match a live driver. Wait and
+  check again, including during recovery. Leave the lock and driver alone.
+- **finished** with exit code 0 means deployment succeeded. For a nonzero
+  code, check the active release, service health and journal before retrying.
+- **unfinished** means no live driver matches. The last phase may predate a
+  service change. Inspect the current release and systemd units, restore
+  affected services and verify health before retrying.
+- **unavailable** means there is no readable record. Check host processes
+  and the Update Manager. Other operations can hold the same lock. Always
+  wait for the lock to clear before retrying.
 
 ### Updating the application
 
@@ -1185,8 +1219,9 @@ show as active. Avoid **Check for the latest version**, **Apply**, and **TeX
 rollback** in the legacy Web UI, CLI, or API. These operations remain available
 at the operator's risk and can change the Runtime without a signed check.
 
-Upgrade to a release that supports signed advisories to restore protection.
-After the upgrade, the Image Manager checks the active Runtime against the
+Upgrade to v1.8 or later to restore protection. After an upgrade to
+v1.7.3–v1.7.8, the pause can persist until a signed advisory catalog is
+published. When the check runs, the Image Manager compares the active Runtime with the
 current signed checkpoint, clears the pause, and records the recheck result in
 **TeX environment**, `latex-render-admin tex status`, and the operation log. If an
 affected Runtime cannot be safely replaced, it keeps rendering with a warning

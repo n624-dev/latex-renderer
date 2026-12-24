@@ -11,7 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { requireInitialRuntimeInventory } from "../deploy/scripts/server-setup-initial-host.mjs";
+import {
+  requireInitialRuntimeInventory,
+  restoreRuntimeInventory,
+} from "../deploy/scripts/server-setup-initial-host.mjs";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -157,6 +160,30 @@ describe.skipIf(process.platform === "win32")(
       expect(f.run().status).not.toBe(0);
       await writeFile(f.state, "broken");
       expect(f.run().status).not.toBe(0);
+    });
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
+  "marks a sanitized restoration diagnostic for the interactive setup",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "initial-inventory-"));
+    roots.push(root);
+    await mkdir(join(root, "deploy/scripts"), { recursive: true });
+    const opaque = "x".repeat(40);
+    await writeFile(
+      join(root, "deploy/scripts/restore-managed-runtime.sh"),
+      `echo "Error: inventory is incomplete ${opaque}" >&2; exit 1\n`,
+    );
+    let failure: unknown;
+    try {
+      restoreRuntimeInventory(root);
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toMatchObject({
+      setupDiagnostic:
+        "Runtime inventory restoration failed: Error: inventory is incomplete [withheld]",
     });
   },
 );

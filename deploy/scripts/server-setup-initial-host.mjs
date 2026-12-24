@@ -112,7 +112,7 @@ import {
   parseEnvironmentFile,
 } from "../../packages/server-setup-core/src/index.mjs";
 
-export { requireInitialRuntimeInventory };
+export { requireInitialRuntimeInventory, restoreRuntimeInventory };
 
 const databasePath = "/var/lib/latex-renderer/renderer.sqlite3";
 const journalRoot = installationJournalRoot;
@@ -790,8 +790,10 @@ function restoreRuntimeInventory(release, recoveryArgs) {
     const detail = stderr?.match(/^\w*Error: .+$/m)?.[0] ?? stderr?.split("\n").at(-1);
     const reason = resumeFailureReason(detail ? { code: error.code, stderr: detail } : error)
       .replace(/(?:authorization|password|secret|token|credential|api[_-]?key)\s*[=:].*/i, "[withheld]");
-    throw Object.assign(new Error(`Runtime inventory restoration failed: ${reason}`), {
-      code: error.code, status: error.status,
+    const message = `Runtime inventory restoration failed: ${reason}`;
+    // Interactive setup shows this text, which contains no private values.
+    throw Object.assign(new Error(message), {
+      code: error.code, status: error.status, setupDiagnostic: message,
     });
   }
 }

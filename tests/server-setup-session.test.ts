@@ -303,6 +303,31 @@ describe("common server setup session", () => {
     );
     expect(f.apply).toHaveBeenCalledTimes(1);
   });
+  it("passes on only host diagnostics that are marked as safe to display", async () => {
+    const f = fixture();
+    const diagnostic = "Runtime inventory restoration failed: no space left";
+    const failure = new Error("INSTALLATION_FAILED_RECOVERY_REQUIRED", {
+      cause: Object.assign(new Error("private path"), {
+        setupDiagnostic: diagnostic,
+      }),
+    });
+    f.apply.mockImplementation(() => {
+      throw failure;
+    });
+    const recover = vi.fn(() => Promise.reject(failure));
+    const session = createServerSetupSession({ ...f.host, recover });
+    const review = await session.preview(model());
+    await expect(session.apply(review.confirmation)).rejects.toMatchObject({
+      message: "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
+      detail: diagnostic,
+    });
+    await expect(session.recover()).rejects.toMatchObject({
+      message: "RECOVERY_FAILED_PRIVATE_STATE_RETAINED",
+      detail: diagnostic,
+    });
+    recover.mockRejectedValue(new Error("secret ENOSPC"));
+    await expect(session.recover()).rejects.not.toHaveProperty("detail");
+  });
   it("expires using a monotonic clock and never extends expiry on reads/reviews", async () => {
     let clock = 0;
     const f = fixture(),
@@ -749,6 +774,34 @@ describe("CUI adapter", () => {
       );
     },
   );
+  it("shows the host diagnostic when apply and recovery fail", async () => {
+    const f = fixture();
+    const lines: string[] = [];
+    const answers = ["2", "13", "42", "", "4", "APPLY", "RECOVER"];
+    const failed = (setupDiagnostic: string) => () => {
+      throw Object.assign(new Error("private-host-error"), { setupDiagnostic });
+    };
+    f.preview.mockImplementation((review) => ({
+      review,
+      internal: "private-adapter-data",
+      wizard: { units: [] },
+    }));
+    f.apply.mockImplementation(failed("restoration failed first"));
+    await expect(
+      runServerSetupCui(
+        { ...f.host, recover: failed("restoration failed again") },
+        {
+          ask: () => Promise.resolve(answers.shift() ?? ""),
+          print: (line) => lines.push(line),
+        },
+      ),
+    ).rejects.toThrow("RECOVERY_FAILED_PRIVATE_STATE_RETAINED");
+    expect(lines.slice(-2)).toEqual([
+      "restoration failed first",
+      "restoration failed again",
+    ]);
+    expect(lines.join("\n")).not.toContain("private-host-error");
+  });
   it("does not apply if prompting is interrupted", async () => {
     const f = fixture();
     await expect(
@@ -794,6 +847,27 @@ async function webFixture() {
 }
 
 describe("short-lived loopback Web adapter", () => {
+  it("returns only the marked host diagnostic after a failed apply", async () => {
+    const f = await webFixture();
+    f.apply.mockImplementation(() => {
+      throw Object.assign(new Error("private-host-error"), {
+        setupDiagnostic: "restoration failed",
+      });
+    });
+    const reviewed = (await (
+      await f.post("/api/preview", { review: model() }, f.headers)
+    ).json()) as { confirmation: string };
+    const response = await f.post(
+      "/api/apply",
+      { confirmation: reviewed.confirmation },
+      f.headers,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      code: "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
+      detail: "restoration failed",
+    });
+  });
   it("automatically closes an idle listener", async () => {
     const f = fixture(),
       web = await startServerSetupWeb(f.host, {

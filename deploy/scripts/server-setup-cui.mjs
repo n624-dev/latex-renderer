@@ -329,6 +329,14 @@ function showConfirmation(io, fields, value, initial, ingress) {
 
 export async function runServerSetupCui(host, io) {
   const session = createServerSetupSession(host);
+  const recover = async () => {
+    try {
+      return await session.recover();
+    } catch (error) {
+      if (error.detail) io.print(error.detail);
+      throw error;
+    }
+  };
   try {
     let state = await session.status();
     for (;;) {
@@ -396,7 +404,7 @@ export async function runServerSetupCui(host, io) {
         if (selected === categories.length + 1) {
           if ((await io.ask(t("confirmRecovery") + " ")).trim() !== "RECOVER")
             continue;
-          const result = await session.recover();
+          const result = await recover();
           if (result.phase === "complete") {
             io.print(t("recoveredAndVerified"));
             return { applied: true };
@@ -551,13 +559,14 @@ export async function runServerSetupCui(host, io) {
             ].includes(error.code)
           )
             io.print(t(error.code));
+          if (error.detail) io.print(error.detail);
           if (
             !host.recover ||
             (await io.ask(t("setupFailedTypeRecoverToReconcile") + " ")) !==
               "RECOVER"
           )
             throw new Error("Recovery required", { cause: error });
-          const recovered = await session.recover();
+          const recovered = await recover();
           if (recovered.phase !== "complete")
             throw new Error("Review host state before retrying setup", {
               cause: error,

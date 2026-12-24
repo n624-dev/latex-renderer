@@ -15,7 +15,7 @@ import { repositoryDocsValidationInput } from "../docs-check.js";
 const cliHelp = new Map([
   ["auth login", "Usage: latex-render auth login\n--api-key-stdin"],
   ["auth status", "Usage: latex-render auth status"],
-  ["auth logout", "Usage: latex-render auth logout"],
+  ["auth logout", "Usage: latex-render auth logout\n--remove-legacy"],
   ["render", "Usage: latex-render render\n--open"],
   ["compile", "Usage: n624-latex compile\n--output"],
   ["jobs get", "Usage: latex-render jobs get"],

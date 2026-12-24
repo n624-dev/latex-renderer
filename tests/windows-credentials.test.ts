@@ -1,4 +1,8 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deleteCredentialFile } from "../packages/setup-core/src/credential-storage.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { runWindowsCredential } from "../packages/setup-core/src/windows-credential.js";
 
@@ -80,6 +84,7 @@ it.each([
   [22, "CREDENTIAL_ACCESS_FAILED"],
   [23, "CREDENTIAL_DECRYPT_FAILED"],
   [24, "CREDENTIAL_STORE_FAILED"],
+  [25, "CREDENTIAL_PERMISSIONS"],
   [1, "CREDENTIAL_RUNTIME_FAILED"],
   [null, "CREDENTIAL_RUNTIME_FAILED"],
 ] as const)(
@@ -107,4 +112,34 @@ it("does not include launch or timeout error text in diagnostics", () => {
   expect(() => runWindowsCredential("probe", "credential.bin", {})).not.toThrow(
     secret,
   );
+});
+
+it("checks the Windows file owner and reparse attributes without reading the key", () => {
+  vi.mocked(spawnSync).mockReturnValue(result(0));
+  expect(runWindowsCredential("checkOwner", "credential.bin", {})).toBe("");
+  const script = vi.mocked(spawnSync).mock.calls[0]?.[1]?.at(-1);
+  expect(script).toContain("ReparsePoint");
+  expect(script).not.toContain("FileNotFoundException]{exit 0}");
+  expect(script).toContain("GetOwner");
+  expect(script).toContain("GetCurrent");
+  expect(script).not.toContain("ReadAllText");
+});
+
+it.each(["disappears", "changes"])("stops deletion when the file %s during verification", async (change) => {
+  const root = mkdtempSync(join(tmpdir(), "credential-check-"));
+  const path = join(root, "credential.bin");
+  try {
+    writeFileSync(path, "original");
+    vi.mocked(spawnSync).mockImplementationOnce(() => {
+      if (change === "changes") {
+        renameSync(path, path + ".old");
+        writeFileSync(path, "replacement");
+      } else unlinkSync(path);
+      return result(0);
+    });
+    await expect(deleteCredentialFile({ path, platform: "win32", env: {} })).rejects.toThrow();
+    if (change === "changes") unlinkSync(path);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

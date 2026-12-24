@@ -33,7 +33,14 @@ describe("public web static build", () => {
     const fontPaths = publicWebFontFiles.map(({ path }) => path).sort();
     expect(paths.filter((path) => path.startsWith("assets/fonts/"))).toEqual(fontPaths);
     const localPaths = new Set<string>();
+    expect(assets.get("_headers")).toContain(
+      "/assets/styles.css\n  ! Cache-Control\n  Cache-Control: public, max-age=60, must-revalidate",
+    );
     for (const locale of displayLocales) {
+      const html = String(assets.get(`${locale}/docs/index.html`));
+      const index = /data-index-url="\/([^"]+)"/.exec(html)?.[1] ?? "";
+      expect(index).toMatch(/\?v=[a-f0-9]{24}$/);
+      expect(index.split("?")[0]).toBe(`${locale}/assets/docs-search.json`);
       const guides = paths.filter((path) => path.startsWith(`${locale}/docs/`));
       expect(guides).toEqual(paths.filter((path) => path.startsWith("docs/"))
         .map((path) => `${locale}/${path}`));

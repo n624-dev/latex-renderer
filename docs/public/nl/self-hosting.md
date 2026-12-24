@@ -300,7 +300,7 @@ Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpak
 > sudo nginx -t && sudo systemctl reload nginx
 > ```
 >
-> - **Met `AUTH_MODE=oidc`.** Registreer `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` bij de IdP. Stel in `renderer.env` de waarden `OIDC_ISSUER` en `OIDC_CLIENT_ID` in en bewaar het geheim in een afzonderlijk bestand zonder afsluitende nieuwe regel.
+> - **Met `AUTH_MODE=oidc`.** Registreer `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` bij de IdP. Stel in `renderer.env` de waarden `OIDC_ISSUER` en `OIDC_CLIENT_ID` in en bewaar het geheim in een afzonderlijk bestand zonder afsluitende nieuwe regel. Een aanmelding geldt tot het ID-token van de IdP verloopt, met een maximum van 8 uur. Is dat te kort, verleng dan de geldigheidsduur van het ID-token bij de IdP.
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0440 /dev/null \

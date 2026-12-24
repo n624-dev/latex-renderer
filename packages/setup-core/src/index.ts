@@ -12,6 +12,7 @@ import {
   readdir,
   rename,
   rm,
+  rmdir,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -27,7 +28,7 @@ import {
   windowsLauncherContents,
 } from "./windows-launchers.js";
 import { runWindowsCredential } from "./windows-credential.js";
-import { readCredentialFile, writeCredentialFile } from "./credential-storage.js";
+import { deleteCredentialFile, readCredentialFile, writeCredentialFile } from "./credential-storage.js";
 import {
   environmentApiKey,
   rendererConnectionProfiles,
@@ -944,7 +945,15 @@ export async function removeSetup({
     const connections = rendererConnectionProfiles({ platform: paths.platform, path: paths.credentialPath, env: options.env ?? process.env });
     for (const { name } of await connections.list()) await connections.remove(name);
     await removeIfEmpty(join(dirname(paths.credentialPath), "connections"));
-    await rm(paths.credentialPath, { force: true });
+    try {
+      await deleteCredential(options);
+    } catch (error) {
+      // The client is already gone. Report the file instead of failing now.
+      if (!(error instanceof AppError) ||
+        !["CREDENTIAL_PERMISSIONS", "CREDENTIAL_RUNTIME_FAILED"].includes(error.code)) throw error;
+      preserved.push(`credential:${paths.credentialPath}`);
+      warning.write(`Kept credential file ${paths.credentialPath}. ${error.message}\n`);
+    }
     await removeIfEmpty(dirname(paths.credentialPath));
   }
   output.write("LaTeX Renderer client was removed.\n");
@@ -975,8 +984,13 @@ export async function loadCredential(
 
 export async function deleteCredential(
   options: Pick<CoreOptions, "platform" | "home" | "env"> = {},
-): Promise<void> {
-  await rm(resolveSetupPaths(options).credentialPath, { force: true });
+): Promise<boolean> {
+  const paths = resolveSetupPaths(options);
+  return deleteCredentialFile({
+    platform: paths.platform,
+    path: paths.credentialPath,
+    env: options.env ?? process.env,
+  });
 }
 
 export function clientConnections(
@@ -1652,9 +1666,9 @@ function inspectMcpTarget(
   // In that case retain the registration rather than guess ownership.
   return fields.get("Type") === "stdio" &&
     fields.get("Command") === expected.command &&
-    fields.has("Args") &&
     !expected.args.some((arg) => /\s/.test(arg)) &&
-    fields.get("Args") === expected.args.join(" ")
+    // Claude omits the Args line for a command without arguments.
+    (fields.get("Args") ?? "") === expected.args.join(" ")
     ? "current"
     : "conflict";
 }
@@ -1894,8 +1908,12 @@ async function exists(item: string): Promise<boolean> {
 }
 
 async function removeIfEmpty(directory: string): Promise<void> {
+  // Leave a directory with other files alone, also under a read-only parent.
   const entries = await readdir(directory).catch(() => undefined);
-  if (entries?.length === 0) await rm(directory, { recursive: true });
+  if (entries?.length !== 0) return;
+  await rmdir(directory).catch((error: unknown) => {
+    if (!["ENOENT", "ENOTDIR", "ENOTEMPTY", "EEXIST"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+  });
 }
 
 function timestamp(): string {

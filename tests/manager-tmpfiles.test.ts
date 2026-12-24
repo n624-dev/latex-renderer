@@ -449,6 +449,7 @@ controlServices(action, units, { run, enabledFor: () => false });
     input: `set -eu
 node() { printf '%s\n' "$*"; }
 http_control() { "$node_binary" "$service_control" "$@"; }
+record_phase() { :; }
 ${beforePrepare}
 `,
     env: {

@@ -5,7 +5,9 @@ export interface ValidatedProductionProfile {
 }
 export class ServerSetupSessionError extends Error {
   readonly code: string;
-  constructor(code: string);
+  /** Sanitized host diagnostic that a frontend may display. */
+  readonly detail?: string;
+  constructor(code: string, detail?: string);
 }
 export interface ServerSetupSessionHost {
   readonly scope?:

@@ -300,7 +300,7 @@ Med APT og `sudo /usr/bin/n624-latex server setup` udfører eller beskriver guid
 > sudo nginx -t && sudo systemctl reload nginx
 > ```
 >
-> - **Med `AUTH_MODE=oidc`.** Registrer `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` hos identitetsudbyderen. I `renderer.env` angiver du `OIDC_ISSUER` og `OIDC_CLIENT_ID` og gemmer hemmeligheden i en separat fil uden afsluttende linjeskift.
+> - **Med `AUTH_MODE=oidc`.** Registrer `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` hos identitetsudbyderen. I `renderer.env` angiver du `OIDC_ISSUER` og `OIDC_CLIENT_ID` og gemmer hemmeligheden i en separat fil uden afsluttende linjeskift. Et login gælder, indtil ID-tokenet fra identitetsudbyderen udløber, dog højst 8 timer. Er det for kort, skal du forlænge ID-tokenets levetid hos identitetsudbyderen.
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0440 /dev/null \

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { createWebApp } from "../apps/admin-web/src/app.js";
@@ -21,6 +22,30 @@ const bytes = new TextEncoder().encode("test"),
     adminOpenApi: bytes,
   };
 describe("unified web", () => {
+  it("only marks matching asset bytes immutable during updates", async () => {
+    const app = createWebApp(dist);
+    for (const path of ["/docs/", "/en/docs/", "/app/", "/admin/"]) {
+      const page = await app.request(path);
+      expect(page.headers.get("cache-control")).toContain("no-store");
+      const html = await page.text();
+      const urls = [...html.matchAll(/(?:href|src|data-index-url)="([^"]*assets\/[^"]+)"/g)]
+        .map((match) => (match[1] ?? "").replaceAll("&amp;", "&"))
+        .filter((url) => !url.includes("/fonts/"));
+      expect(urls.length).toBeGreaterThanOrEqual(3);
+      for (const url of urls) {
+        const response = await app.request(url);
+        const content = await response.text();
+        const hash = createHash("sha256").update(content).digest("hex").slice(0, 24);
+        expect(url).toContain(hash);
+        expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+        const previous = await app.request(url.replace(hash, "0".repeat(24)));
+        expect(previous.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+        expect(await previous.text()).toBe(content);
+      }
+    }
+    for (const url of ["/assets/site.js", "/app/assets/app.js", "/admin/assets/styles.css"])
+      expect((await app.request(url)).headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+  });
   it("links to and serves the SVG favicon", async () => {
     const app = createWebApp(dist);
     for (const path of ["/", "/docs/", "/app/", "/admin/"]) {
@@ -118,7 +143,7 @@ describe("unified web", () => {
     ).text();
     expect(adminRender).toContain("Register input files");
     expect(adminRender).toContain("Render now");
-    expect(adminRender).toContain('src="/admin/assets/render.js?locale=en"');
+    expect(adminRender).toContain('src="/admin/assets/render.js?locale=en&amp;v=');
     const script = await (
       await app.request("/admin/assets/render.js?locale=en")
     ).text();
@@ -151,7 +176,7 @@ describe("unified web", () => {
     const french = await (await app.request("/fr/docs/web/")).text();
     expect(french).toContain('<html lang="fr">');
     expect(french).toContain('href="/en/docs/web/"');
-    expect(french).toContain('data-index-url="/fr/assets/docs-search.json"');
+    expect(french).toMatch(/data-index-url="\/fr\/assets\/docs-search\.json\?v=[a-f0-9]{24}"/);
     const japanese = await (await app.request("/docs/web/", {
       headers: { "Accept-Language": "fr" },
     })).text();
@@ -187,7 +212,7 @@ describe("unified web", () => {
     const app = createWebApp(dist);
     const page = await app.request("/admin/");
     const html = await page.text();
-    expect(html).toContain('src="/admin/assets/admin.js?locale=en&amp;page=dashboard"');
+    expect(html).toContain('src="/admin/assets/admin.js?locale=en&amp;page=dashboard&amp;v=');
     expect(html).toContain('data-cfasync="false"');
     expect((await app.request("/admin/assets/admin.js")).status).toBe(200);
     expect((await app.request("/admin/assets/site.js")).status).toBe(200);
@@ -218,8 +243,11 @@ describe("unified web", () => {
       expect(url.searchParams.get("page")).toBe(view === "admin-render" ? null : view);
       const response = await app.request(url);
       expect(response.status).toBe(200);
-      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(response.headers.get("cache-control")).toContain("immutable");
       const script = await response.text();
+      expect(url.searchParams.get("v")).toBe(
+        createHash("sha256").update(script).digest("hex").slice(0, 24),
+      );
       const json = /\.install(?:Admin(?:Render)?|App)\(([^\n]*)\);\n\}\)\(\);\n$/.exec(script)?.[1];
       if (!json) throw new Error(`Missing controller data for ${path}`);
       const config = JSON.parse(json) as Record<string, unknown>;

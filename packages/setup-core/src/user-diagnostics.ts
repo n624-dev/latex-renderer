@@ -42,6 +42,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "コマンドランチャーはこのインストールの所有物ではありません。",
     "Content-Type must be application/json":
       "Content-Type は application/json で指定してください。",
+    "Cannot verify that the credential file belongs to the current user":
+      "認証情報ファイルの所有者が現在のユーザーであることを確認できません。",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "認証情報 は現在のユーザーが所有し、モード0600の通常ファイルでなければなりません。",
     "Credential file permissions must be 0600":
@@ -153,6 +155,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "该命令启动器不属于本安装。",
     "Content-Type must be application/json":
       "Content-Type：应为application/json。",
+    "Cannot verify that the credential file belongs to the current user":
+      "无法确认当前用户是否拥有该凭据文件。",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "凭据 必须是当前用户拥有且权限为 0600 的普通文件。",
     "Credential file permissions must be 0600": "凭据文件权限：应为0600。",
@@ -258,6 +262,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "명령 실행기는 이 설치의 소유가 아닙니다.",
     "Content-Type must be application/json":
       "Content-Type: 필요한 형식 — application/json",
+    "Cannot verify that the credential file belongs to the current user":
+      "현재 사용자가 인증 정보 파일의 소유자인지 확인할 수 없습니다.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "자격 증명: 현재 사용자 소유의 권한 0600인 일반 파일이어야 합니다.",
     "Credential file permissions must be 0600":
@@ -373,6 +379,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "El lanzador de comandos no pertenece a esta instalación.",
     "Content-Type must be application/json":
       "Content-Type: se esperaba application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "No se puede verificar que el archivo de credenciales pertenezca al usuario actual.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Credencial: se requiere un archivo normal del usuario actual con permisos 0600.",
     "Credential file permissions must be 0600":
@@ -498,6 +506,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "O lançador de comandos não pertence a esta instalação.",
     "Content-Type must be application/json":
       "Content-Type: valor esperado: application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Não foi possível confirmar se o arquivo de credenciais pertence ao usuário atual.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Credencial: é necessário um ficheiro normal do utilizador atual com permissões 0600.",
     "Credential file permissions must be 0600":
@@ -622,6 +632,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Le lanceur de commandes n’appartient pas à cette installation.",
     "Content-Type must be application/json":
       "Content-Type : valeur attendue : application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Impossible de vérifier que le fichier d’identifiants appartient à l’utilisateur actuel.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Identifiant d’accès : fichier ordinaire appartenant à l’utilisateur actuel, avec les permissions 0600 requises.",
     "Credential file permissions must be 0600":
@@ -748,6 +760,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Der Befehlsstarter gehört nicht zu dieser Installation.",
     "Content-Type must be application/json":
       "Content-Type: Erwartet wird application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Es lässt sich nicht bestätigen, dass die Datei mit Zugangsdaten dem aktuellen Benutzer gehört.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Zugangsdaten: reguläre Datei im Besitz des aktuellen Benutzers mit Modus 0600 erforderlich.",
     "Credential file permissions must be 0600":
@@ -871,6 +885,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Il programma di avvio dei comandi non appartiene a questa installazione.",
     "Content-Type must be application/json":
       "Content-Type: valore previsto: application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Impossibile verificare che il file delle credenziali appartenga all’utente corrente.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Credenziale: è richiesto un file normale di proprietà dell’utente corrente con permessi 0600.",
     "Credential file permissions must be 0600":
@@ -995,6 +1011,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Средство запуска команд не принадлежит этой установке.",
     "Content-Type must be application/json":
       "Content-Type: ожидается application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Не удалось подтвердить, что файл учётных данных принадлежит текущему пользователю.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Учётные данные: требуется обычный файл текущего пользователя с правами 0600.",
     "Credential file permissions must be 0600":
@@ -1114,6 +1132,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Komut başlatıcısı bu kuruluma ait değil.",
     "Content-Type must be application/json":
       "Content-Type: beklenen değer: application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Kimlik bilgisi dosyasının geçerli kullanıcıya ait olduğu doğrulanamıyor.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Kimlik bilgisi: geçerli kullanıcının sahip olduğu, 0600 izinli normal dosya gerekli.",
     "Credential file permissions must be 0600":
@@ -1235,6 +1255,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Program uruchamiający polecenia nie należy do tej instalacji.",
     "Content-Type must be application/json":
       "Content-Type: oczekiwana wartość: application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Nie można potwierdzić, że plik poświadczeń należy do bieżącego użytkownika.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Dane uwierzytelniające: wymagany zwykły plik bieżącego użytkownika z uprawnieniami 0600.",
     "Credential file permissions must be 0600":
@@ -1357,6 +1379,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Spouštěč příkazů nepatří této instalaci.",
     "Content-Type must be application/json":
       "Content-Type: očekávaná hodnota: application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Nelze ověřit, zda soubor s přihlašovacími údaji patří aktuálnímu uživateli.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Přihlašovací údaj: musí jít o běžný soubor aktuálního uživatele s oprávněními 0600.",
     "Credential file permissions must be 0600":
@@ -1478,6 +1502,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "De opdrachtstarter is niet van deze installatie.",
     "Content-Type must be application/json":
       "Content-Type: verwachte waarde: application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Kan niet controleren of het bestand met aanmeldgegevens van de huidige gebruiker is.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Inloggegevens: regulier bestand van de huidige gebruiker met modus 0600 vereist.",
     "Credential file permissions must be 0600":
@@ -1598,6 +1624,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Kommandostartaren tillhör inte denna installation.",
     "Content-Type must be application/json":
       "Content-Type: förväntat värde: application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Det går inte att bekräfta att filen med inloggningsuppgifter tillhör den aktuella användaren.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Inloggningsuppgift: måste vara en vanlig fil som ägs av aktuell användare med läget 0600.",
     "Credential file permissions must be 0600":
@@ -1719,6 +1747,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Kommandostarteren tilhører ikke denne installasjonen.",
     "Content-Type must be application/json":
       "Content-Type: forventet verdi: application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Kan ikke bekrefte at filen med påloggingsinformasjon tilhører gjeldende bruker.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Påloggingsinformasjon: må være en vanlig fil eid av gjeldende bruker med modus 0600.",
     "Credential file permissions must be 0600":
@@ -1839,6 +1869,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Kommandostarteren tilhører ikke denne installation.",
     "Content-Type must be application/json":
       "Content-Type: forventet værdi: application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Det kan ikke bekræftes, at filen med loginoplysninger tilhører den aktuelle bruger.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Legitimationsoplysning: skal være en almindelig fil ejet af den aktuelle bruger med tilstanden 0600.",
     "Credential file permissions must be 0600":
@@ -1961,6 +1993,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Komentokäynnistin ei kuulu tähän asennukseen.",
     "Content-Type must be application/json":
       "Content-Type: odotettu arvo: application/json.",
+    "Cannot verify that the credential file belongs to the current user":
+      "Ei voida varmistaa, että tunnistetiedosto kuuluu nykyiselle käyttäjälle.",
     "Credential file must be a regular file owned by the current user with mode 0600":
       "Tunnistetieto: vaaditaan nykyisen käyttäjän omistama tavallinen tiedosto, jonka oikeudet ovat 0600.",
     "Credential file permissions must be 0600":

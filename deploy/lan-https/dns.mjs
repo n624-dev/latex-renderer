@@ -65,6 +65,8 @@ function question(packet) {
     throw new Error("Invalid DNS question");
   return {
     name: labels.join("."),
+    // Returned unchanged: resolvers may compare the letter case of the name.
+    raw: packet.subarray(12, offset + 4),
     type: packet.readUInt16BE(offset),
     class: packet.readUInt16BE(offset + 2),
   };
@@ -107,6 +109,8 @@ export function createLanHttpsDnsResponder(input) {
   const managed = new RegExp(
     `^i-[a-z0-9]{1,50}\\.instances\\.${domain.replaceAll(".", "\\.")}$`,
   );
+  // These names have no records of their own, but names below them exist.
+  const parents = [`instances.${domain}`, `authority-control.${domain}`];
   const eligibleName = (name) => {
     try {
       lanHttpsAddress(name, domain);
@@ -156,7 +160,7 @@ export function createLanHttpsDnsResponder(input) {
     } catch {
       return reply(1);
     }
-    q = Buffer.concat([dnsName(query.name), u16(query.type), u16(query.class)]);
+    q = query.raw;
     const { name, type } = query;
     if (query.class !== 1 || (name !== domain && !name.endsWith(`.${domain}`)))
       return reply(5);
@@ -218,7 +222,7 @@ export function createLanHttpsDnsResponder(input) {
       try {
         address = lanHttpsAddress(name, domain);
       } catch {
-        if (!managed.test(name)) {
+        if (!managed.test(name) && !parents.includes(name)) {
           authorities = [soa];
           return reply(3);
         }

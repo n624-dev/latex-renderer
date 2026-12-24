@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   workerHasDemand,
   workerIdleConfiguration,
@@ -30,6 +31,7 @@ export async function reconcileWorker({
       stdio: ["ignore", "pipe", "pipe"],
     }),
   notify = notifyWorker,
+  wait = delay,
 } = {}) {
   if (!workerIdleConfiguration(environment).enabled)
     return { state: "disabled" };
@@ -47,22 +49,33 @@ export async function reconcileWorker({
   if (!demand && !maintenance) return { state: "idle" };
   // A listener deliberately stopped during deployment/maintenance must remain
   // stopped. This timer has no authority to start services or mutate the DB.
-  const status = run(
-    "show",
-    "--no-pager",
-    "--property=ActiveState,SubState",
-    "latex-renderer-worker.socket",
-  );
-  if (
-    !/^ActiveState=active$/m.test(status) ||
-    !/^SubState=listening$/m.test(status)
-  )
-    return { state: "suspended", demand };
-  if (!(await notify()))
-    throw new Error(
-      "Worker reconciliation could not deliver wake notification",
+  const unit = (name, active, sub) => {
+    const status = run(
+      "show",
+      "--no-pager",
+      "--property=ActiveState,SubState",
+      name,
     );
-  return { state: "notified", demand, maintenance };
+    return (
+      status.split("\n").includes(`ActiveState=${active}`) &&
+      status.split("\n").includes(`SubState=${sub}`)
+    );
+  };
+  const socket = "latex-renderer-worker.socket";
+  if (!unit(socket, "active", "listening"))
+    return { state: "suspended", demand };
+  // The notification can start the Worker, which acknowledges only once it is
+  // ready. The unit allows 15 seconds for all attempts.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (attempt) await wait(1000);
+    if (await notify()) return { state: "notified", demand, maintenance };
+    if (
+      unit(socket, "active", "running") &&
+      unit("latex-renderer-worker.service", "active", "running")
+    )
+      return { state: "started", demand, maintenance };
+  }
+  throw new Error("Worker reconciliation could not deliver wake notification");
 }
 if (isMainModule(import.meta.url))
   console.log(JSON.stringify(await reconcileWorker()));

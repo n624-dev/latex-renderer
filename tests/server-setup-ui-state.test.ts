@@ -106,6 +106,7 @@ it.each([
                   code: rejected
                     ? "INVALID_INITIAL_CREDENTIALS"
                     : "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
+                  ...(rejected ? {} : { detail: "restoration failed" }),
                 }),
             });
           if (scenario !== "connection-lost") applied++;
@@ -215,6 +216,9 @@ it.each([
         expect(get("status").textContent).toContain("適用完了");
       else {
         expect(get("status").textContent).toContain("復旧ボタン");
+        expect(get("status").textContent.includes("restoration failed")).toBe(
+          scenario === "apply-failed",
+        );
         expect(get("recover").hidden).toBe(false);
         expect(get("fields").disabled).toBe(true);
       }

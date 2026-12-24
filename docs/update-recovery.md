@@ -295,9 +295,10 @@ writers.
 Signed-advisory checks, activation safeguards, and automatic fixes and retries
 are paused while v1.7.2 runs. Avoid **Check for the latest version**, **Apply**,
 and **TeX rollback**. These operations can still change the Runtime without a
-signed check. After upgrading to a release that supports signed advisories,
-check the Image Manager's recheck result in **TeX environment** or the operation
-log.
+signed check. After upgrading to v1.8 or later, check the Image Manager's
+recheck result in **TeX environment** or the operation log. After an upgrade to
+v1.7.3–v1.7.8, the pause can persist until a signed advisory catalog is
+published.
 
 ## RC backup verification
 

@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` mostra a origem efetiva da conexão e a fonte da credencial: o nome de um perfil salvo, a variável de ambiente `LATEX_RENDER_API_KEY` ou nenhuma fonte. Com `--json`, consulte os campos `origin` e `credentialSource`.
 
 - A variável de ambiente `LATEX_RENDER_API_KEY`, se definida, tem prioridade sobre a chave local.
-- `logout` remove apenas a chave salva localmente. Quando necessário, desative a variável de ambiente ou revogue a chave no servidor separadamente.
+- `logout` remove o perfil selecionado e mostra o caminho do arquivo de credenciais antigo, se ainda existir (JSON: `legacyCredentialPath`). Em caso de sucesso, `removed` é sempre true. `profileRemoved` e `legacyRemoved` indicam o que foi excluído.
+- `n624-latex auth logout --remove-legacy` também exclui esse arquivo, mesmo sem perfil. Os outros perfis mantêm suas cópias. O MCP local verifica as credenciais a cada chamada. As operações em andamento podem ser concluídas. Quando necessário, desative a variável de ambiente ou revogue a chave no servidor separadamente.
 
 ### Escolher o servidor {#接続先サーバー}
 
@@ -154,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Limpeza do destino, exclusões e envios duplicados
 >
+> - Use uma pasta exclusiva para os resultados. O cliente verifica o destino antes de carregar os arquivos ou enviar o trabalho e novamente ao salvar. Ele copia o conteúdo dos outros arquivos e substitui a pasta inteira. Os inodes mudam, portanto reinicie o monitoramento dos arquivos. Arquivos com vários links físicos são recusados. Em sistemas POSIX, as novas pastas têm permissões 0700. O cliente restaura os registros de data e hora dos arquivos quando o sistema permite, mas eles podem perder precisão.
 > - **Limpeza de saídas anteriores.** Ao baixar de novo os resultados do mesmo trabalho, a CLI mantém os arquivos locais que o servidor já não lista. Se todos os resultados de um trabalho bem-sucedido tiverem expirado, o comando retorna o código `1` sem alterar os arquivos. Para outro trabalho, a CLI remove apenas os arquivos gerados que constam no `job.json` anterior e estão ausentes do novo resultado.
 > - **Verificação do destino.** Caminhos com links simbólicos são rejeitados. Em sistemas POSIX, também são verificados o proprietário e as permissões de gravação do grupo e de outros usuários. No Windows, a verificação dos bits de modo POSIX é ignorada.
 > - **Exclusão do diretório de saída.** Se `--output` apontar para um subdiretório do projeto, somente esse diretório será excluído do ZIP seguinte. Diretórios com nomes parecidos continuam incluídos. A raiz do projeto não pode ser o destino.

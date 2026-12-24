@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` zeigt die tatsächlich verwendete Serveradresse und die Quelle der Zugangsdaten: den Namen eines gespeicherten Profils, die Umgebungsvariable `LATEX_RENDER_API_KEY` oder keine. Mit `--json` erscheinen die Felder `origin` und `credentialSource`.
 
 - Ist die Umgebungsvariable `LATEX_RENDER_API_KEY` gesetzt, hat sie Vorrang vor dem lokalen Schlüssel.
-- `logout` entfernt nur den lokal gespeicherten Schlüssel. Heben Sie die Umgebungsvariable bei Bedarf separat auf oder widerrufen Sie den Schlüssel auf dem Server.
+- `logout` entfernt das ausgewählte Profil und zeigt den Pfad der alten Datei mit Zugangsdaten an, sofern sie noch vorhanden ist (JSON: `legacyCredentialPath`). Bei Erfolg ist `removed` immer true. `profileRemoved` und `legacyRemoved` zeigen, was gelöscht wurde.
+- `n624-latex auth logout --remove-legacy` löscht auch diese Datei, selbst ohne Profil. Andere Profile behalten ihre Kopien. Der lokale MCP-Server prüft die Zugangsdaten bei jedem Aufruf. Laufende Vorgänge können noch abgeschlossen werden. Heben Sie die Umgebungsvariable bei Bedarf separat auf oder widerrufen Sie den Schlüssel auf dem Server.
 
 ### Server wählen {#接続先サーバー}
 
@@ -154,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Zielbereinigung, Ausschlüsse und doppelte Uploads
 >
+> - Verwenden Sie ein eigenes Ausgabeverzeichnis. Der Client prüft das Ziel vor dem Hochladen oder Absenden des Auftrags und erneut beim Speichern. Er kopiert den Inhalt anderer Dateien und ersetzt das gesamte Verzeichnis. Die Inodes ändern sich. Starten Sie die Dateiüberwachung neu. Dateien mit mehreren Hardlinks werden abgelehnt. Unter POSIX erhalten die neuen Verzeichnisse die Zugriffsrechte 0700. Wenn das Dateisystem es unterstützt, stellt der Client die Dateizeitstempel wieder her. Dabei kann die Genauigkeit abnehmen.
 > - **Frühere Ausgaben bereinigen.** Beim erneuten Herunterladen desselben Auftrags bleiben lokale Dateien erhalten, die der Server nicht mehr auflistet. Ist die Aufbewahrungsfrist für alle Ergebnisse eines erfolgreichen Auftrags abgelaufen, endet der Befehl mit Code `1` und lässt die Dateien unverändert. Bei einem anderen Auftrag entfernt die CLI nur erzeugte Dateien, die in der bisherigen `job.json` stehen und im neuen Ergebnis fehlen.
 > - **Ziel prüfen.** Pfade mit symbolischen Links werden abgewiesen. Auf POSIX-Systemen werden außerdem Eigentümer und Schreibrechte für Gruppe und andere geprüft. Windows überspringt die Prüfung der POSIX-Modusbits.
 > - **Ausgabeordner ausschließen.** Zeigt `--output` auf einen Unterordner des Projekts, wird genau dieser Ordner vom nächsten ZIP ausgeschlossen. Ähnlich benannte Ordner bleiben enthalten. Der Projektstamm darf nicht das Ausgabeziel sein.

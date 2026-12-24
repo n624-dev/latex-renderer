@@ -400,7 +400,12 @@ export async function startServerSetupWeb(host, options = {}) {
                 ? 413
                 : 400;
       if (!response.headersSent && !response.destroyed)
-        send(response, status, { code });
+        send(response, status, {
+          code,
+          ...(error instanceof ServerSetupSessionError && error.detail
+            ? { detail: error.detail }
+            : {}),
+        });
     }
   }
   await new Promise((resolve, reject) => {

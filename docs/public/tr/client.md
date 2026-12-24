@@ -163,9 +163,9 @@ n624-latex doctor --json
 
 ## Kaldırma {#アンインストール}
 
-APT paketini `sudo apt remove n624-latex` ile kaldırın. Kullanıcının anahtarını da kaldırmak için önce `n624-latex auth logout` çalıştırın.
+APT paketini `sudo apt remove n624-latex` ile kaldırın. Kullanıcının anahtarını da kaldırmak için önce `n624-latex auth logout --remove-legacy` çalıştırın. Bu komut seçili profili ve eski dosyayı siler. Diğer profilleri ayrı ayrı silin.
 
-Homebrew paketini `brew uninstall n624-dev/tap/n624-latex` ile kaldırın. Kayıtlı anahtar ve yapay zekâ aracınızın MCP ayarları korunur. Bunlara ihtiyacınız kalmadıysa kaldırmadan önce oturumu kapatın ve yapay zekâ aracında MCP yapılandırmasını silin.
+Homebrew paketini `brew uninstall n624-dev/tap/n624-latex` ile kaldırın. Kayıtlı anahtar ve yapay zekâ aracınızın MCP ayarları korunur. Bunlara ihtiyacınız kalmadıysa kaldırmadan önce `n624-latex auth logout --remove-legacy` komutunu çalıştırın ve yapay zekâ aracında MCP yapılandırmasını silin.
 
 İndirilebilir yükleyici için şu komutu çalıştırın.
 

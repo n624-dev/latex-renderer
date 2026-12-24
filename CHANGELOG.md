@@ -8,6 +8,28 @@
 - Settings changes report the services that did not resume even when a later cleanup step also fails.
 - Downloads of the TeX runtime image and of the build tool pnpm continue after a short network failure, up to three attempts.
 - Make the CI and release tests independent of scheduled maintenance, slow package mirrors and short network failures.
+- Web pages load faster. Static files are cached and carry versioned addresses, and the setup-managed Nginx and the example proxy configurations compress them. After an update, an existing proxy keeps its configuration until you apply the ingress settings again (#602).
+- The render page loads the 50 most recently updated projects first and more on demand (#607).
+- The CLI and the local MCP server check the output location before they upload a source or submit a render (#623, #646).
+- `auth logout` reports a credential file left by an old version, and `--remove-legacy` deletes it. The browser setup offers the same (#645).
+- The state of a direct deployment can be checked on the host after its launcher has exited. An interrupted deployment restores the services that were running before (#697).
+- TeX base images can be identified on hosts with a Docker Engine older than version 25 (#558).
+- LAN HTTPS: the built-in DNS server answers more resolvers correctly. It returns the question with its original letter case, and reports names that only have subordinate names as existing without data.
+- Client setup on Linux and macOS recognizes the Claude MCP registration it created, so setup no longer reports a different command and uninstall removes the registration.
+- The sign-out button on the administration render page works.
+- Downloading all successful PDFs together works for more than 100 documents.
+- A render canceled during preparation keeps its canceled state.
+- Downloading a result in the browser continues for as long as data arrives. It stops after 15 seconds without data.
+- `download_source` in the local MCP server works on Linux when a parent directory can be entered but not listed.
+- PDF quality reports no longer fail for documents with long text or many links. The report keeps the first part of each long observation and marks it as truncated.
+- The managed ext4 output volume is now large enough for high output size and file count limits, and existing volumes grow accordingly. If the host lacks the free space, the reported reason names the required amount.
+- LAN HTTPS: rotating the ACME account key works again after another certificate issuer was added.
+- `server update-preflight` waits for a running render to finish instead of stopping after 45 seconds. If a service cannot be stopped, the services that were running start again and only updates and maintenance stay paused until you rerun it.
+- `server update-preflight` retries for up to 30 seconds when host jobs are still queued or the Updater has just started, instead of stopping at once.
+- The daily automatic update retries for up to an hour when another host operation is running, instead of waiting until the next day.
+- Upgrading the Updater no longer rolls back when another service reopens the Updater's socket during the switch.
+- The Worker's periodic queue check no longer reports a failure when it runs while the Worker is starting.
+- The interactive first setup shows why restoring the TeX runtime's package and font lists failed, as the noninteractive mode already does.
 
 ## 1.8.0 - 2026-12-24
 

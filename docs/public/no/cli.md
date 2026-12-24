@@ -38,7 +38,8 @@ n624-latex auth logout
 `auth status` viser serveradressen som brukes og kilden til påloggingsinformasjonen: navnet på en lagret profil, miljøvariabelen `LATEX_RENDER_API_KEY` eller ingen kilde. Med `--json` får du feltene `origin` og `credentialSource`.
 
 - Hvis miljøvariabelen `LATEX_RENDER_API_KEY` er satt, har den forrang foran den lokale nøkkelen.
-- `logout` fjerner bare den lokalt lagrede nøkkelen. Fjern miljøvariabelen eller trekk nøkkelen tilbake på serveren separat ved behov.
+- `logout` fjerner den valgte profilen og viser filbanen til den gamle filen med påloggingsinformasjon hvis den fortsatt finnes (JSON: `legacyCredentialPath`). Når kommandoen lykkes, er `removed` alltid true. `profileRemoved` og `legacyRemoved` viser hva som ble slettet.
+- `n624-latex auth logout --remove-legacy` sletter også filen, selv uten en profil. Andre profiler beholder kopiene sine. Den lokale MCP-serveren sjekker påloggingsinformasjonen ved hvert kall. Pågående operasjoner kan fullføres. Fjern miljøvariabelen eller trekk nøkkelen tilbake på serveren separat ved behov.
 
 ### Velg server {#接続先サーバー}
 
@@ -154,6 +155,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 > [!DETAILS] Opprydding i målet, unntak og dupliserte opplastinger
 >
+> - Bruk en egen mappe for resultatene. Klienten kontrollerer målet før opplasting eller innsending av jobben og på nytt ved lagring. Den kopierer innholdet i de andre filene og erstatter hele mappen. Inodenumrene endres, så start filovervåkingen på nytt. Filer med flere harde lenker avvises. På POSIX-systemer får de nye mappene tilgangsrettighetene 0700. Klienten gjenoppretter filenes tidsstempler hvis filsystemet støtter det, men presisjonen kan bli lavere.
 > - **Opprydding i tidligere utdata.** Når du laster ned resultatene for samme jobb på nytt, beholdes lokale filer som serveren ikke lenger viser. Hvis lagringstiden er utløpt for alle resultatene av en vellykket jobb, avsluttes kommandoen med kode `1` uten å endre filene. For en annen jobb fjernes bare genererte filer som står i forrige `job.json` og mangler i det nye resultatet.
 > - **Kontroll av mål.** Stier med symbolske lenker avvises. På POSIX-systemer kontrolleres også eierskap og skriverett for gruppe og andre. Windows hopper over kontrollen av POSIX-modusbiter.
 > - **Utelat utdatamappen.** Peker `--output` på en undermappe i prosjektet, utelates akkurat denne mappen fra neste ZIP. Mapper med lignende navn blir med. Prosjektroten kan ikke være mål.

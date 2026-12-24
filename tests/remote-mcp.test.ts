@@ -1356,6 +1356,7 @@ describe("Remote MCP HTTP server", () => {
         });
       expect(registered.status).toBe(201);
       expect(consent.status).toBe(200);
+      expect(consent.headers.get("Cache-Control")).toContain("no-transform");
       expect(consent.headers.get("Content-Security-Policy")).toBe(
         `default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'self' https:${loopbackSource}; frame-ancestors 'none'`,
       );

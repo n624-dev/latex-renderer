@@ -8,6 +8,7 @@ import {
   readdir,
   rename,
   rm,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -19,6 +20,7 @@ import {
 } from "@latex-renderer/shared";
 import {
   readCredentialFile,
+  deleteCredentialFile,
   type CredentialFile,
 } from "./credential-storage.js";
 import { runWindowsCredential } from "./windows-credential.js";
@@ -92,7 +94,7 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
     await writePrivate(active, name + "\n");
   }
 
-  async function save(name: string, url: string, key: string): Promise<void> {
+  async function save(name: string, url: string, key: string, migrating = false): Promise<void> {
     const target = path(name);
     const origin = credentialUrl(url).origin;
     if (!keyPattern.test(key))
@@ -113,6 +115,7 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
         ? runWindowsCredential("protect", "", legacy.env, key)
         : key;
     const content = JSON.stringify({ origin, credential }) + "\n";
+    if (migrating) await checkLegacy(key);
     if (existing) await writePrivate(target, content);
     else {
       try {
@@ -126,10 +129,52 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
         );
       }
     }
+    if (migrating) {
+      try {
+        await checkLegacy(key);
+      } catch (error) {
+        // Another writer can still change the profile between this comparison and rollback.
+        if (await readPrivate(target, legacy.platform) === content) {
+          if (existing) await writePrivate(target, JSON.stringify(existing) + "\n");
+          else await unlink(target);
+        }
+        throw error;
+      }
+    }
     if (!(await defaultName())) await select(name);
   }
 
+  async function checkLegacy(key: string) {
+    if (await readCredentialFile(legacy) !== key)
+      throw new AppError("CREDENTIAL_CHANGED", "The legacy credential changed. Try again.", 409);
+  }
+
+  async function legacyCredentialPath() {
+    try {
+      await lstat(legacy.path);
+      return legacy.path;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return null;
+    }
+  }
+
+  async function remove(name: string, outcome?: { profileRemoved: boolean }) {
+    let removed = true;
+    try {
+      await unlink(path(name));
+      if (outcome) outcome.profileRemoved = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      removed = false;
+    }
+    if ((await defaultName()) === name) await rm(active, { force: true });
+    return removed;
+  }
+
   return {
+    legacyCredentialPath,
+    remove,
     save,
     select,
     async target(explicit?: string, url?: string) {
@@ -152,7 +197,7 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
     },
     async migrate(name: string, url: string) {
       // Read the existing file only after the caller has chosen its origin.
-      await save(name, url, await readCredentialFile(legacy));
+      await save(name, url, await readCredentialFile(legacy), true);
     },
     async list() {
       const [names, selected] = await Promise.all([
@@ -177,9 +222,26 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
       }
       return connections;
     },
-    async remove(name: string) {
-      await rm(path(name), { force: true });
-      if ((await defaultName()) === name) await rm(active, { force: true });
+    async logout(explicit?: string, mode: "profile" | "both" | "legacy" = "profile") {
+      const result = {
+        removed: false,
+        profileRemoved: false,
+        legacyRemoved: false,
+        legacyCredentialPath: null as string | null,
+      };
+      try {
+        if (mode !== "legacy") {
+          const name = explicit ?? legacy.env.LATEX_RENDER_PROFILE ?? await defaultName();
+          if (name) await remove(name, result);
+        }
+        if (mode !== "profile") result.legacyRemoved = await deleteCredentialFile(legacy);
+        else result.legacyCredentialPath = await legacyCredentialPath();
+        result.removed = true;
+        return { result };
+      } catch (error) {
+        result.legacyCredentialPath = await legacyCredentialPath().catch(() => null);
+        return { result, error };
+      }
     },
     async resolve(
       explicit?: string,
@@ -196,10 +258,7 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
         };
       const name = selected ?? (await defaultName());
       if (!name) {
-        const existing = await lstat(legacy.path).catch((error: unknown) => {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        });
-        if (existing)
+        if (await legacyCredentialPath())
           throw new AppError(
             "CONNECTION_CONFIRMATION_REQUIRED",
             "Confirm the server for your saved API key with n624-latex connection",
