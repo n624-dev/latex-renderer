@@ -182,13 +182,13 @@ Isäntäkonekohtaiset asetukset ja salaisuudet säilytetään sovelluksen ja Git
 
 ## Tar-arkiston käsinasennus ja aiemmat versiot {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.7.8`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
+Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.8.0`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
 
-> [!DETAILS] Version v1.7.8 lataaminen, tarkistaminen ja käyttöönotto sekä omistajan rekisteröinti
+> [!DETAILS] Version v1.8.0 lataaminen, tarkistaminen ja käyttöönotto sekä omistajan rekisteröinti
 >
-> Käytä uudessa käsinasennuksessa vakaan julkaisun [v1.7.8](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.8) arkistoa `latex-renderer-server-1.7.8.tar.gz`. Julkaisun tunniste ja tiedostot ovat julkaisun jälkeen muuttumattomia. Suoraa käyttöönottoa kehityshaarasta `main` ja paikallista TeX-toimintoa `docker build` ei tueta normaalissa käytössä.
+> Käytä uudessa käsinasennuksessa vakaan julkaisun [v1.8.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.8.0) arkistoa `latex-renderer-server-1.8.0-managed.tar.gz`. Julkaisun tunniste ja tiedostot ovat julkaisun jälkeen muuttumattomia. Suoraa käyttöönottoa kehityshaarasta `main` ja paikallista TeX-toimintoa `docker build` ei tueta normaalissa käytössä.
 >
-> ### Version v1.7.8 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
+> ### Version v1.8.0 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
 >
 > Muuta `asset=` vastaamaan arvoa `version=`. Käytä versiosta v1.8 alkaen tiedostoa `latex-renderer-server-$version-managed.tar.gz`. Jätä aiemmissa versioissa `-managed` pois.
 >
@@ -197,9 +197,9 @@ Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjatt
 > Suorita seuraavat komennot tavallisella käyttäjätilillä samassa Bash-istunnossa. Ne tarkistavat sekä GitHub Releasesin SHA-256-tiivisteen että GitHub Actionsin alkuperätodistuksen allekirjoituksen. Alkuperätiedot välitetään julkisesta API:sta komennolle `gh` ilman GitHub-tiliä tai -tunnistetta. Jos jokin vaihe epäonnistuu, `bundle_root` jää määrittämättä. Korjaa syy ja yritä uudelleen.
 >
 > ```bash
-> version=1.7.8
+> version=1.8.0
 > repository=n624-dev/latex-renderer
-> asset="latex-renderer-server-$version.tar.gz"
+> asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root
 > work_dir=$(mktemp -d) &&
 > bash -euo pipefail -s -- "$version" "$repository" "$asset" "$work_dir" <<'BASH' && bundle_root="$work_dir/latex-renderer-server-$version"

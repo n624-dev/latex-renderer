@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+## 1.8.0 - 2026-12-24
+
+**Before updating a server**
+
+- For v1.7.4–v1.7.8, install the matching `n624-latex` package from the signed APT repository, run `sudo /usr/bin/n624-latex server update-preflight`, then `sudo /usr/bin/n624-latex server updater-bootstrap upgrade 1.8.0`. Once the Updater is active, apply `1.8.0` to the application. Servers on these versions do not apply this release automatically (#582).
+- Returning to an earlier release requires the verified pre-upgrade database and complete storage with the matching application release. The update creates this recovery point (#582).
+- Server archives after v1.7.8 use `latex-renderer-server-X-managed.tar.gz`. For older starting points, follow the [update guide](https://latex-render.n624.jp/en/docs/updates/#update-preflight).
+
+**Setup, updates and recovery**
+
+- Harden privileged setup, update, and recovery. Check host tool ownership and permissions and add a required preflight for upgrades from v1.7.4. Use verified Node.js and Corepack installations, keep tools in use during updates and recovery, and try the next supported GitHub CLI if the first is unavailable (#582).
+- Update preflight registers independently installed Node.js and Corepack automatically when they match the official archives pinned by the package. If verification fails, a new preflight stops before interrupting services (#582).
+- Update preflight no longer stops because an earlier periodic update check, TeX image check or check for stale TeX image operations failed (#582).
+- An update in Cloudflare mode no longer fails because the newly deployed website is not yet available everywhere. The installer and download checks retry for up to two minutes. Lasting failures still fail the update (#582).
+- An update or manual rollback refused before it changes anything is reported as a preparation failure. It no longer blocks a later preflight (#582).
+- Resume interrupted host lock setup, check the lock again after acquisition and wait for earlier operations to finish before switching locks (#581, #590). Allow the transition from the old root Update Manager to be retried after host policy installation (#587).
+- Verify installed upgrades and rollback on Debian and Ubuntu. Make amd64 and arm64 packages available from the signed APT repository before a maintainer marks the server release Latest (#582).
+- Use the saved TeX languages for the first runtime of a deployment that does not go through server setup.
+- Resume TeX image checks after recovery when no signed advisory catalog has been published (#582).
+
+**Fixes**
+
+- Keep backups, retention checks, audit exports and host runtime updates working after the last database connection closes in compact mode. The first upgrade from an older release is covered too, and a failed backup no longer starts a rollback (#582).
+- `n624-latex server` commands resolve relative file paths against your current directory and report the matching error code and exit status when the first setup fails (#582).
+- Downloading a Job again keeps local files whose results have expired on the server. If every result of a successful Job has expired, the CLI exits with code 1 and changes nothing (#582).
+- Prevent internal Web and Remote MCP accounts from reserving service account names such as `Web` (#634, #701).
+- Document recovery to v1.7.3–v1.7.8 (#582).
+
 ## 1.8.0-rc.4 - 2026-12-23
 
 - An update in Cloudflare mode no longer fails because the newly deployed website is not yet available everywhere. The installer and download checks now retry for up to two minutes. Lasting failures still fail the update (#582).
