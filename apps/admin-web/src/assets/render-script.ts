@@ -2044,8 +2044,11 @@ export function installRenderWorkflow(
       renderRows();
       await poll(task, current);
     } catch (caught) {
-      task.state = "failed-local";
-      task.message = errorText(caught);
+      // Without a Source no Job was submitted, so the cancellation stands.
+      if (!isCanceled() || task.sourceId !== undefined) {
+        task.state = "failed-local";
+        task.message = errorText(caught);
+      }
       renderRows();
     }
   };
@@ -2063,6 +2066,7 @@ export function installRenderWorkflow(
           for (const item of selected) item.sourceId = sourceId;
         } catch (caught) {
           for (const item of selected) {
+            if (item.canceled) continue;
             item.state = "failed-local";
             item.message =
               errorText(caught);

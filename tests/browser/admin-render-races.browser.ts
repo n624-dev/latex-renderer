@@ -1134,14 +1134,17 @@ it("logs out from the render page", async () => {
   expect(errors).toEqual([]);
 });
 
-it("keeps a document canceled when its Source reservation completes late", async () => {
+it.each(["completes", "fails"])("keeps a document canceled when its Source reservation %s late", async (outcome) => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
   const { page, errors } = await fixture(async (route) => {
-    if (route.request().url().endsWith("/source-tickets")) await held;
-    return false;
+    if (!route.request().url().endsWith("/source-tickets")) return false;
+    await held;
+    if (outcome === "completes") return false;
+    await route.fulfill({ status: 400, json: { error: { code: "INVALID_REQUEST", message: "Fixture" } } });
+    return true;
   });
   await prepare(page);
   await page.locator("#start-render").click();
@@ -1157,7 +1160,7 @@ it("keeps a document canceled when its Source reservation completes late", async
   expect(await row.locator("td").nth(1).innerText()).toBe(
     canceled.split("\t")[1],
   );
-  expect(errors).toEqual([]);
+  if (outcome === "completes") expect(errors).toEqual([]);
 });
 
 it("downloads more than 100 successful PDFs together", async () => {
