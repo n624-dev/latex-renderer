@@ -21,7 +21,7 @@ function refused(stderr) {
 
 function transient(stderr) {
   const line = stderr.trimEnd().split(/\r?\n/).at(-1);
-  const status = /\b(?:HTTP(?:\/\d(?:\.\d)?)? |status(?: code)?[: ]+|unexpected status from (?:GET|HEAD) request[^\n]*: )(\d{3})\b/ig;
+  const status = /\b(?:HTTP(?:\/\d(?:\.\d)?)? |status(?: code)?[: ]+|unexpected status(?: code)? from (?:GET|HEAD) request[^\n]*: )(\d{3})\b/ig;
   for (const [, code] of stderr.matchAll(status))
     if (verify || (code !== "429" && !code.startsWith("5"))) return false;
   if (line.match(status)) return true;

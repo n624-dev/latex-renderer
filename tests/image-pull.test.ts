@@ -10,6 +10,7 @@ it.each([
   'Error response from daemon: Get "https://ghcr.io/v2/": context deadline exceeded',
   "Error response from daemon: received unexpected HTTP status: 503 Service Unavailable",
   "failed to copy: httpReadSeeker: failed open: unexpected status code from GET request to https://ghcr.io/v2/blob: 502 Bad Gateway",
+  "Error response from daemon: unexpected status from HEAD request: 503 Service Unavailable",
   "unexpected EOF",
 ])("retries an interrupted pull: %s", (message) => {
   expect(transientPullFailure(message)).toBe(true);
@@ -20,7 +21,11 @@ it.each([
   "Error response from daemon: manifest unknown",
   "Error response from daemon: unauthorized: authentication required",
   "Error response from daemon: received unexpected HTTP status: 403 Forbidden",
+  "Error response from daemon: unexpected status from HEAD request: 403 Forbidden",
   "failed to register layer: write /usr/lib/x: no space left on device",
+  "Error response from daemon: failed to register layer: unexpected EOF",
+  "Error response from daemon: failed to verify digest: EOF",
+  "permission denied: EOF",
   "filesystem layer verification failed for digest sha256:aaaa",
   "x509: certificate signed by unknown authority",
   `${interrupted}Error response from daemon: manifest unknown`,
