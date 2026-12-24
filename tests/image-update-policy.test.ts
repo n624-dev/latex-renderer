@@ -479,12 +479,11 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
         log.push(message);
         return Promise.resolve();
       },
-      dockerLogged(_: unknown, args: string[]) {
-        if (args[0] === "pull" && args[1]) {
-          pulls.push(args[1]);
-          fixture.auditAtPull = audit.at(-1);
-          if (fixture.pullFailure) throw new Error("Registry pull failed");
-        }
+      dockerLogged: () => undefined,
+      dockerPull(_: unknown, ref: string) {
+        pulls.push(ref);
+        fixture.auditAtPull = audit.at(-1);
+        if (fixture.pullFailure) throw new Error("Registry pull failed");
       },
       dockerCapture(args: string[]) {
         if (args[4]?.includes("base-image-id")) return imageId;

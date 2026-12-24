@@ -138,6 +138,8 @@ ${body}
     ["gh attestation verify", "invalid certificate: i/o timeout", 1],
     ["docker pull", "Error response from daemon: EOF", 3],
     ["docker pull", "unexpected status from HEAD request: 503 Service Unavailable", 3],
+    ["docker pull", "failed to copy: httpReadSeeker: failed open: unexpected status code from GET request to https://ghcr.io/v2/blob: 502 Bad Gateway", 3],
+    ["docker pull", "failed to copy: httpReadSeeker: failed open: unexpected status code from GET request to https://ghcr.io/v2/blob: 403 Forbidden", 1],
     ["docker pull", "permission denied: EOF", 1],
     ["docker pull", "Error response from daemon: failed to verify digest: EOF", 1],
     ["docker pull", "Error response from daemon: failed to register layer: unexpected EOF", 1],

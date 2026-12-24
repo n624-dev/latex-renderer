@@ -2158,6 +2158,17 @@ it("defers a deployment rebuild until consumers start and deployment releases th
   expect((await f.state()).pendingReconciliation).toBeUndefined();
 });
 
+it("continues an image pull after an interrupted connection", async () => {
+  const f = await fixture();
+  await writeFile(join(f.root, "interrupted-pulls"), "1");
+  const prepared = f.run("--prepare-initial-runtime");
+  expect(prepared.status, prepared.stderr).toBe(0);
+  const pulls = (await readFile(join(f.root, "docker.log"), "utf8"))
+    .split("\n").filter((line) => line.startsWith('["pull"'));
+  expect(pulls).toHaveLength(2);
+  expect(pulls[1]).toBe(pulls[0]);
+});
+
 it("recovers an affected unpublished Runtime by its Base when latest cannot be pulled", async () => {
   const f = await fixture();
   const images = join(f.root, "images.json");

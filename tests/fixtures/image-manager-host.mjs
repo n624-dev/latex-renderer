@@ -260,6 +260,12 @@ function execute(command, args, options) {
         `${args.find((arg) => arg.startsWith("DOCKER_CONFIG="))}\n`);
       if (docker[1].endsWith(":latest") && existsSync(join(root, "unavailable-latest")))
         throw new Error("Fixture latest is unavailable");
+      const interruptions = join(root, "interrupted-pulls");
+      if (existsSync(interruptions)) {
+        const left = Number(readFileSync(interruptions, "utf8"));
+        writeFileSync(interruptions, String(left - 1));
+        if (left > 0) throw new Error("failed to copy: read tcp 192.0.2.1:49368->192.0.2.2:443: read: connection reset by peer");
+      }
       return "";
     }
     if (docker[0] === "run") {

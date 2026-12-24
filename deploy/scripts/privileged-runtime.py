@@ -2245,7 +2245,16 @@ def run_deployment(user, build, source, args):
                 raise ValueError("Expected the release pnpm version")
             run("/usr/bin/mkdir", "-p", binary, home)
             run(node, corepack, "enable", "--install-directory", binary, "pnpm")
-            run(node, corepack, "prepare", manager, "--activate")
+            for attempt in range(1, 4):
+                try:
+                    run(node, corepack, "prepare", manager, "--activate")
+                    break
+                except SystemExit as error:
+                    # Corepack does not retry its download. A signal ends the deployment.
+                    if attempt == 3 or not isinstance(error.code, int) or error.code >= 128:
+                        raise
+                print(f"Preparing pnpm failed; trying again (attempt {attempt + 1}/3).", flush=True)
+                time.sleep(attempt * 5)
         else:
             run("/bin/sh", source + "/deploy/scripts/deployment-pnpm.sh", build, binary + "/pnpm", *args)
 

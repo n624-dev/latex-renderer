@@ -67,6 +67,7 @@ import {
   snapshotDateFromRepository,
   hasTrustedRuntimeBuildProof,
 } from "./runtime-image-identity.mjs";
+import { retryImagePull } from "./image-pull.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
 import { readWorkerHealth } from "./worker-health.mjs";
 import {
@@ -621,8 +622,11 @@ async function runLogged(op, command, args, options = {}) {
     shell: false,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  const consume = async (stream) => {
-    for await (const chunk of stream) await appendLog(op, String(chunk));
+  const consume = async (stream, onData) => {
+    for await (const chunk of stream) {
+      onData?.(String(chunk));
+      await appendLog(op, String(chunk));
+    }
   };
   const closed = new Promise((resolve, reject) => {
     child.once("error", reject);
@@ -632,7 +636,7 @@ async function runLogged(op, command, args, options = {}) {
     const [code] = await Promise.all([
       closed,
       consume(child.stdout),
-      consume(child.stderr),
+      consume(child.stderr, options.onStderr),
     ]);
     if (code !== 0) throw new Error(`${command} exited with code ${code}`);
   } catch (error) {
@@ -669,6 +673,18 @@ async function dockerCapture(args, trustedEnv, options = {}) {
 async function dockerLogged(op, args) {
   return withContainerEngine(() =>
     runLogged(op, "/usr/sbin/runuser", dockerRunuserArgs(args)),
+  );
+}
+
+async function dockerPull(op, ref) {
+  return withContainerEngine(() =>
+    retryImagePull(
+      (onStderr) =>
+        runLogged(op, "/usr/sbin/runuser", dockerRunuserArgs(["pull", ref]), {
+          onStderr,
+        }),
+      { report: (message) => appendLog(op, message) },
+    ),
   );
 }
 
@@ -1139,7 +1155,7 @@ async function pullOrRebuildBase(op, selector, rebuildIfMissing) {
     ref = selectorReference({ mode: "digest", value: pinned.digest });
   }
   try {
-    await dockerLogged(op, ["pull", ref]);
+    await dockerPull(op, ref);
     return inspectBase(ref);
   } catch (pullError) {
     if (!(selector.mode === "date" && rebuildIfMissing)) {
@@ -2489,7 +2505,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
       await gateReplacement(op, source, base, replacementMode({ overrideSecurityUpdate, rebuildActiveBase: true }));
       if (current.baseRef !== `${baseRepository}@${current.baseDigest}`)
         throw new Error("Active Base is unavailable for a verified Runtime build");
-      await dockerLogged(op, ["pull", requireImageReference(current.baseRef)]);
+      await dockerPull(op, requireImageReference(current.baseRef));
       base = await resolveManagedBase(current.baseImageId, recordedBase(current));
       if (base.localMissing) throw new Error("Managed Base does not match the reconciliation target");
     }
@@ -2926,7 +2942,7 @@ async function selectSignedReplacement(op, source, mode, languages, options = {}
     let base = source;
     if (digest !== source.digest || source.localMissing) {
       const ref = selectorReference({ mode: "digest", value: digest });
-      await dockerLogged(op, ["pull", ref]);
+      await dockerPull(op, ref);
       base = await inspectBase(ref);
     }
     if (op.id) {
@@ -3201,7 +3217,7 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
     }
   }
   const ref = selectorReference({ mode: "digest", value: candidate.digest });
-  await dockerLogged(op, ["pull", ref]);
+  await dockerPull(op, ref);
   const base = await inspectBase(ref);
   if (
     target.selector.mode !== "latest" &&
