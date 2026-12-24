@@ -8,6 +8,7 @@
 - Settings changes report the services that did not resume even when a later cleanup step also fails.
 - Make the CI and release tests independent of scheduled maintenance, slow package mirrors and short network failures.
 - LAN HTTPS: rotating the ACME account key works again after another certificate issuer was added.
+- `server update-preflight` waits for a running render to finish instead of stopping after 45 seconds. If a service cannot be stopped, the services that were running start again and only updates and maintenance stay paused until you rerun it.
 
 ## 1.8.0 - 2026-12-24
 

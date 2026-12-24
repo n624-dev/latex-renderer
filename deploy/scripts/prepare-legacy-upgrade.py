@@ -71,6 +71,8 @@ FENCED = WORK + TRANSPORT + TRIGGERS + (IMAGE, OUTPUT) + DEPENDENTS + RECOVERY
 PHASES = ("started", "fenced", "quiesced", "installed", "notify", "complete")
 FENCE = b"[Unit]\nConditionPathExists=/run/latex-renderer-preflight-paused/allow-start\n"
 LIMIT = 1024 * 1024
+# The Worker finishes its active render before it stops. Its unit allows 15 minutes.
+DRAIN_SECONDS = 16 * 60
 
 
 class Busy(Exception):
@@ -637,10 +639,10 @@ class Preflight:
                     remove(path)
         self.ctl("daemon-reload")
 
-    def stop(self, names):
+    def stop(self, names, timeout=45):
         loaded = [name for name in self.selected(names) if self.record["units"][name]["loaded"]]
         if loaded:
-            self.ctl("stop", *loaded, timeout=45)
+            self.ctl("stop", *loaded, timeout=timeout)
 
     def cancel(self):
         jobs = self.ctl("list-jobs", "--no-legend", "--no-pager", *self.selected(FENCED), *INSTANCES, timeout=10)
@@ -664,9 +666,25 @@ class Preflight:
         instances = self.ctl("list-units", "--no-legend", "--plain", "--state=active,activating,deactivating", *INSTANCES)
         if instances:
             self.ctl("stop", *(line.split()[0] for line in instances.splitlines() if line.strip()), timeout=45)
-        self.stop(WORK + (MANAGER, IMAGE, OUTPUT) + DEPENDENTS)
+        self.stop(WORK + (MANAGER, IMAGE, OUTPUT) + DEPENDENTS, DRAIN_SECONDS)
         self.idle()
         require(not any(unit["active"] for unit in self.units(self.selected(UNITS)).values()), "Host services are still draining.")
+
+    def resume_services(self):
+        """Restart the original services after an unsuccessful drain, before any host file changed.
+
+        The Updater and maintenance stay fenced, so the recorded snapshot
+        remains valid for the retry. A unit that is still stopping starts afterwards.
+        """
+        names = SOCKETS + (IMAGE, OUTPUT) + DEPENDENTS
+        try:
+            self.selection()
+            self.fence(names, False)
+            active = [name for name in self.selected(names) if self.record["units"][name]["active"]]
+            if active:
+                self.ctl("start", "--no-block", *active)
+        except (Busy, OSError, ValueError, subprocess.SubprocessError):
+            print("Some services could not be restarted and stay stopped until preflight completes.", flush=True)
 
     def reclaim_runtime_stages(self):
         # Python's tempfile module uses only a-z, 0-9 and _ in generated names.
@@ -1011,6 +1029,7 @@ class Preflight:
             self.fence(FENCED, True)
             if phase == 0:
                 self.save("fenced")
+            draining = phase < 2
             try:
                 # Replay the physical barriers even after reboot or a partial restore.
                 # Check again after reload before stopping a controller that
@@ -1019,7 +1038,12 @@ class Preflight:
                 require(not any(current[name]["active"] for name in WORK), "Wait for host maintenance to finish.")
                 if current[MANAGER]["active"]:
                     self.query(self.record["slot"]["current"], current[MANAGER]["pid"])
-                self.drain()
+                print("Stopping services. A running render can take up to 15 minutes to finish.", flush=True)
+                try:
+                    self.drain()
+                except KeyboardInterrupt:
+                    raise Busy("Interrupted while stopping services.") from None
+                draining = False
                 with self.rt.open_sealed(str(APP / "current"), stat.S_ISDIR, links=self.rt.release_links(str(APP))) as (root, _):
                     require(root == self.record["release"], "Restore the recorded application release first.")
                 if phase < 2:
@@ -1052,6 +1076,8 @@ class Preflight:
                             self.cleanup()
                     finally:
                         self.restore_policy()
+                if draining:
+                    self.resume_services()
                 raise
             remove(POLICY / "completing")
 

@@ -856,6 +856,11 @@ its listener or refresh timer is active. With both triggers and the
 controller inactive, the Updater account writes the state.
 Both paths verify the saved setting.
 
+Preflight then stops the affected services. An active render can finish first,
+which takes up to 15 minutes. If a service does not stop, preflight changes no
+host policy file and restarts the services that were running. The Updater and
+maintenance timers stay paused until a retry completes.
+
 After an interruption, timeout or reboot, rerun the same command with the
 recorded package or a newer signed package supporting the same host policy
 version. Keep the records and the systemd drop-ins intact. A
