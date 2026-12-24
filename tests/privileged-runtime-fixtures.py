@@ -20,6 +20,7 @@ import tarfile
 import threading
 import time
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -5527,6 +5528,94 @@ class Preflight(PreflightFixture):
                 self.assertEqual(self.mode, "notify")
                 self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
                 self.assertEqual(override.read_text(), str(self.root / "local"))
+
+    def test_waits_briefly_for_queued_jobs_with_released_locks(self):
+        pf = self.pf
+        lock = self.write("queued.lock")
+        for jobs, message in ((2, None), (99, "queued host jobs")):
+            with self.subTest(jobs=jobs):
+                self.reset()
+                expected = self.host_class().units()
+                clock = SimpleNamespace(now=0.0)
+                remaining = jobs
+
+                def sleep(seconds):
+                    nonlocal remaining
+                    clock.now += seconds
+                    # A queued job can only finish while the host lock is free.
+                    with lock.open() as fd:
+                        try:
+                            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        except BlockingIOError:
+                            return
+                    remaining -= 1
+
+                class Queued(self.host_class):
+                    def admission(self, stack):
+                        self.lock(stack, lock)
+                        pf.Preflight.idle(self)
+                        return super().admission(stack)
+
+                    def ctl(self, action, *names, **options):
+                        if action in ("list-jobs", "list-units", "show"):
+                            return "48 job start waiting" if action == "list-jobs" and remaining > 0 else ""
+                        return super().ctl(action, *names, **options)
+
+                fake = SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep)
+                with patch.object(pf, "time", fake):
+                    if message is None:
+                        Queued().execute()
+                        self.assertEqual(json.loads(pf.RECORD.read_text())["phase"], "complete")
+                        continue
+                    with self.assertRaisesRegex(pf.Busy, message):
+                        Queued().execute()
+                self.assertLess(clock.now, 60)
+                self.assertFalse(pf.RECORD.exists())
+                self.assertEqual(self.live, expected)
+                self.assertEqual(self.mode, "automatic")
+
+    def test_waits_for_the_new_controller_to_adopt_the_listener(self):
+        pf = self.pf
+        clock = SimpleNamespace(now=0.0)
+
+        def sleep(seconds):
+            clock.now += seconds
+
+        fake = SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep)
+        for adopted, succeeds in ((1, True), (99, False)):
+            with self.subTest(adopted=adopted), patch.object(pf, "time", fake):
+                clock.now = 0.0
+                host = self.host_class()
+                host.record = {"slot": {"current": "verified"}}
+                host.user = SimpleNamespace(pw_uid=1)
+                self.live[pf.LISTENER]["active"] = True
+                host.read = lambda path: b"x" * 32
+                sent = []
+
+                class Connection:
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *_):
+                        pass
+
+                    def settimeout(self, _):
+                        pass
+
+                    setsockopt = connect = lambda self, *_: None
+
+                    def getsockopt(self, *_):
+                        return struct.pack("3i", 42 if clock.now >= adopted else 41, 1, 1)
+
+                    def sendall(self, data):
+                        sent.append(clock.now)
+                        raise pf.Busy("reached the controller")
+
+                host.query = lambda slot, pid, ready, notify: pf.Preflight.controller(host, slot, pid, ready, notify)
+                with patch.object(pf.socket, "socket", lambda *_: Connection()):
+                    with self.assertRaisesRegex(pf.Busy, "reached the controller" if succeeds else "supervised listener"):
+                        host.wait_controller()
+                self.assertEqual(sent, [1.0] if succeeds else [])
 
     def test_busy_hosts_preserve_live_configuration(self):
         for problem in ("pending", "activation", "refresh"):

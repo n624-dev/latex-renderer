@@ -73,6 +73,7 @@ FENCE = b"[Unit]\nConditionPathExists=/run/latex-renderer-preflight-paused/allow
 LIMIT = 1024 * 1024
 # The Worker finishes its active render before it stops. Its unit allows 15 minutes.
 DRAIN_SECONDS = 16 * 60
+SETTLE_SECONDS = 30
 
 
 class Busy(Exception):
@@ -85,6 +86,10 @@ class RegistrationError(ValueError):
 
 class ActivationPending(Busy):
     """A released controller still needs to confirm its startup activation."""
+
+
+class Unsettled(Busy):
+    """A state that normally passes within seconds. The check that failed changed nothing."""
 
 
 class RestoreMismatch(Busy):
@@ -361,6 +366,21 @@ class Preflight:
         self.idle()
         return {"device": helper.st_dev, "inode": helper.st_ino, "cgroup": "idle"}
 
+    def admit(self, stack):
+        """Retry admission briefly for passing states. It releases the locks between
+        attempts, so the queued jobs can finish, and changes no host configuration."""
+        deadline = time.monotonic() + SETTLE_SECONDS
+        while True:
+            with ExitStack() as attempt:
+                try:
+                    helper = self.admission(attempt)
+                    stack.enter_context(attempt.pop_all())
+                    return helper
+                except Unsettled:
+                    if time.monotonic() >= deadline:
+                        raise
+            time.sleep(1)
+
     def load(self):
         try:
             raw = self.read(RECORD)
@@ -402,7 +422,7 @@ class Preflight:
             if not self.ctl("list-jobs", "--no-legend", "--no-pager", *patterns, *UNITS).strip():
                 break
             if attempt == 5:
-                raise Busy("Wait for queued host jobs to finish.")
+                raise Unsettled("Wait for queued host jobs to finish.")
             time.sleep(0.2)
         # Released helpers use unnamed transient services. Check their cgroups
         # even when only a descendant of the original process remains.
@@ -489,8 +509,10 @@ class Preflight:
             peer, uid, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
             listener = self.units([LISTENER])[LISTENER]["active"]
             if listener:
-                # Node may call listen again on PID 1's descriptor.
-                require((peer, uid) in ((1, 0), (pid, self.user.pw_uid)), "Expected a supervised listener.")
+                # Node may call listen again on PID 1's descriptor. Until a new
+                # controller does, the socket still names its predecessor.
+                if (peer, uid) not in ((1, 0), (pid, self.user.pw_uid)):
+                    raise Unsettled("Expected a supervised listener.")
             else:
                 require((peer, uid) == (pid, self.user.pw_uid), "Expected the supervised controller peer.")
             body = b'{"channel":"stable","mode":"notify"}' if notify else b""
@@ -924,8 +946,10 @@ class Preflight:
                 require(pid > 0, "Wait for the controller process.")
                 self.query(self.record["slot"]["current"], pid, ready and not notify, notify=notify)
                 return pid
-            except (ConnectionError, FileNotFoundError):
+            except (ConnectionError, FileNotFoundError, Unsettled) as error:
                 if time.monotonic() >= deadline:
+                    if isinstance(error, Unsettled):
+                        raise
                     raise Busy("Controller readiness timed out.") from None
                 time.sleep(0.25)
 
@@ -982,7 +1006,7 @@ class Preflight:
 
     def execute(self):
         with ExitStack() as stack:
-            helper = self.admission(stack)
+            helper = self.admit(stack)
             self.reclaim_runtime_stages()
             self.check_backup_upload()
             verifier = stack.enter_context(ExitStack())
