@@ -9,6 +9,7 @@ it.each([
   'Error response from daemon: Get "https://ghcr.io/v2/": net/http: TLS handshake timeout',
   'Error response from daemon: Get "https://ghcr.io/v2/": context deadline exceeded',
   "Error response from daemon: received unexpected HTTP status: 503 Service Unavailable",
+  'Error response from daemon: Get "https://registry.example/v2/signature/forbidden/manifests/latest": net/http: TLS handshake timeout',
   "failed to copy: httpReadSeeker: failed open: unexpected status code from GET request to https://ghcr.io/v2/blob: 502 Bad Gateway",
   "Error response from daemon: unexpected status from HEAD request: 503 Service Unavailable",
   "unexpected EOF",

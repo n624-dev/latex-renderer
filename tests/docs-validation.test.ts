@@ -29,7 +29,8 @@ describe("public documentation CI validation", () => {
     expect(() =>
       assertPublicDocsValid(repositoryDocsValidationInput()),
     ).not.toThrow();
-  }, 60_000);
+    // Starts the CLI once for each documented command.
+  }, 240_000);
 
   it("keeps preview downloads in the Job's output directory across the Skill and public MCP guides", () => {
     const local = readFileSync(new URL(
