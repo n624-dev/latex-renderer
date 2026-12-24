@@ -1,5 +1,6 @@
 import { constants } from "node:fs";
 import {
+  chmod,
   link,
   mkdir,
   mkdtemp,
@@ -195,6 +196,35 @@ it("stages Windows downloads without directory handles and preserves a competing
   await expect(readFile(destination, "utf8")).resolves.toBe("competing bytes");
   await expect(readdir(output)).resolves.toEqual([basename(destination)]);
 });
+
+it.runIf(hostPlatform === "linux" && process.getuid?.() !== 0)(
+  "saves below a directory which can be traversed but not listed",
+  async () => {
+    const { root, output, outside } = await fixture();
+    const save = (directory: string) =>
+      withSourceDownloadDestination(
+        { sourceId },
+        directory,
+        directory,
+        new AbortController().signal,
+        ({ save }) => save(writeVerifiedBytes),
+      );
+    await chmod(root, 0o311);
+    try {
+      await save(output);
+      await expect(
+        readFile(join(output, `${sourceId}.zip`), "utf8"),
+      ).resolves.toBe("verified bytes");
+      await symlink(outside, join(root, "linked"), "dir");
+      await expect(save(join(root, "linked"))).rejects.toMatchObject({
+        code: "UNSAFE_OUTPUT_DIRECTORY",
+      });
+      await expect(readdir(outside)).resolves.toEqual([]);
+    } finally {
+      await chmod(root, 0o700);
+    }
+  },
+);
 
 it.runIf(hostPlatform !== "win32")(
   "rolls back an exclusive publication if the output directory changes during creation",

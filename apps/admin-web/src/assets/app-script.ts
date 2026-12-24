@@ -446,6 +446,52 @@ export function jobTracker(
   };
 }
 
+// Stop a stalled request, but let a transfer continue while data arrives.
+export async function fetchWithIdleLimit(
+  fetcher: Fetcher,
+  url: string,
+  init: RequestInit,
+  idleMs = 15_000,
+): Promise<Response> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => clearTimeout(timer);
+  const restart = () => {
+    stop();
+    timer = setTimeout(
+      () =>
+        controller.abort(new DOMException("Request timed out", "TimeoutError")),
+      idleMs,
+    );
+  };
+  restart();
+  try {
+    const response = await fetcher(url, { ...init, signal: controller.signal });
+    if (!response.body) {
+      stop();
+      return response;
+    }
+    restart();
+    const body = response.body.pipeThrough(
+      new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+        transform(chunk, output) {
+          restart();
+          output.enqueue(chunk);
+        },
+        flush: stop,
+      }),
+    );
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+  } catch (error) {
+    stop();
+    throw error;
+  }
+}
+
 function artifactButton(
   fetcher: Fetcher,
   tracker: ReturnType<typeof jobTracker>,
@@ -491,13 +537,12 @@ function artifactButton(
             `/api/v1/jobs/${encodeURIComponent(job.id)}/previews/page-${requestedPage}.png`;
         let response!: Response;
         for (let attempt = 0; attempt < 5; attempt++) {
-          response = await fetcher(url, {
+          response = await fetchWithIdleLimit(fetcher, url, {
             headers: {
               Authorization: `Bearer ${access.jobTicket}`,
               "Accept-Language": appLanguage(),
             },
             cache: "no-store",
-            signal: AbortSignal.timeout(15000),
           });
           if (!lazyPage || response.status !== 503 || attempt === 4) break;
           await response.body?.cancel();

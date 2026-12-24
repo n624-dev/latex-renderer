@@ -1666,9 +1666,9 @@ function inspectMcpTarget(
   // In that case retain the registration rather than guess ownership.
   return fields.get("Type") === "stdio" &&
     fields.get("Command") === expected.command &&
-    fields.has("Args") &&
     !expected.args.some((arg) => /\s/.test(arg)) &&
-    fields.get("Args") === expected.args.join(" ")
+    // Claude omits the Args line for a command without arguments.
+    (fields.get("Args") ?? "") === expected.args.join(" ")
     ? "current"
     : "conflict";
 }

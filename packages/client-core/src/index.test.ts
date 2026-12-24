@@ -491,6 +491,28 @@ describe("client core", () => {
     },
   );
 
+  it("downloads the PDF of a Job whose SVG output failed", async () => {
+    const output = join(await temporaryRoot(), "out");
+    const partial = {
+      ...job("failed"),
+      artifacts: [artifact("pdf", "result.pdf")],
+      stages: {
+        pdf: { status: "succeeded", sha256: "a".repeat(64) },
+        svg: { status: "failed", attempt: 1 },
+      },
+    } as unknown as JobResponse;
+    const result = await downloadJobArtifacts(
+      new FakeClient([partial]),
+      partial.id,
+      output,
+    );
+    expect(result.job.status).toBe("failed");
+    expect(result.artifacts.pdf).toBe(join(output, "result.pdf"));
+    expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
+      "result.pdf",
+    );
+  });
+
   it("keeps another Job's files when a replayed render has only expired results", async () => {
     const output = join(await temporaryRoot(), "out");
     const other = { ...job("succeeded"), id: "job_other" };

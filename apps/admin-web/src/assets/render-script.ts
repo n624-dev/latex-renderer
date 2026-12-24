@@ -1927,7 +1927,8 @@ export function installRenderWorkflow(
         ),
       );
     if (ticket.uploadRequired) {
-      task.state = "uploading";
+      // Other documents may still need the Source of a canceled one.
+      if (!task.canceled) task.state = "uploading";
       renderRows();
       await bounded(() => uploadSourceZip(fetcher, ticket, task.blob));
       if (ticket.uploadTicket) ticket.uploadTicket = "";
@@ -2043,8 +2044,11 @@ export function installRenderWorkflow(
       renderRows();
       await poll(task, current);
     } catch (caught) {
-      task.state = "failed-local";
-      task.message = errorText(caught);
+      // Without a Source no Job was submitted, so the cancellation stands.
+      if (!isCanceled() || task.sourceId !== undefined) {
+        task.state = "failed-local";
+        task.message = errorText(caught);
+      }
       renderRows();
     }
   };
@@ -2062,6 +2066,7 @@ export function installRenderWorkflow(
           for (const item of selected) item.sourceId = sourceId;
         } catch (caught) {
           for (const item of selected) {
+            if (item.canceled) continue;
             item.state = "failed-local";
             item.message =
               errorText(caught);
@@ -2205,7 +2210,7 @@ export function installRenderWorkflow(
             bytes: new Uint8Array(await blob.arrayBuffer()),
           });
         }
-        const archive = zipStoredFiles(files),
+        const archive = zipStoredFiles(files, files.length),
           url = URL.createObjectURL(
             new Blob([archive.slice().buffer], { type: "application/zip" }),
           ),

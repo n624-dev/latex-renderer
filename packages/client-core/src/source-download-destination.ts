@@ -29,6 +29,9 @@ import { validateSourceFilePath } from "@latex-renderer/zip-validation";
 import { assertOutputDirectory } from "./output-safety.js";
 import { checkWindowsSourceDirectory } from "./windows-source-publication.js";
 
+// Linux O_PATH pins a directory that may be traversed but not listed. Node does
+// not export the flag; its value is the same on every architecture Node supports.
+const LINUX_O_PATH = 0x200000;
 const windowsErrors = { changedOutput, outputConflict };
 
 interface Directory {
@@ -279,7 +282,9 @@ async function pinDirectory(
   }
   const handle = await open(
     entry,
-    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+    (process.platform === "linux" ? LINUX_O_PATH : constants.O_RDONLY) |
+      constants.O_DIRECTORY |
+      constants.O_NOFOLLOW,
   ).catch((error: unknown) => {
     if (["ELOOP", "ENOENT", "ENOTDIR"].includes(errorCode(error) ?? ""))
       throw changedOutput();
