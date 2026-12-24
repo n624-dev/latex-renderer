@@ -145,6 +145,18 @@ describe("saved PDF quality report limit", () => {
     expect(collect("outlines")).toMatchObject({ items: [], truncated: false });
   });
 
+  it("reports an oversized tag structure as not checked and keeps the text", () => {
+    const text = { status: "observed" as const, text: "a".repeat(8_000), truncated: false };
+    const roles = Object.fromEntries(Array.from({ length: 8_000 }, (_, level) => [`H${level + 1}`, 1]));
+    const report = fitSavedReport({
+      tagStructure: { roles } as unknown,
+      checks: { "extracted-text": text },
+      continuations: undefined,
+    });
+    expect(report.tagStructure).toBeUndefined();
+    expect(report.checks["extracted-text"]).toEqual(text);
+  });
+
   it("shortens first parts when escaping alone exceeds the limit", () => {
     const part = (text: string) => ({ status: "observed" as const, text, truncated: false });
     const { checks } = fitSavedReport({

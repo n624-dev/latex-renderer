@@ -88,8 +88,9 @@ function report(event, properties) {
   );
 }
 
-// A refused request started nothing. The Update Manager may also restart
-// while the operation that holds the host lock finishes.
+// A refused request or connection started nothing. The Update Manager may
+// restart while the operation that holds the host lock finishes. Do not repeat
+// a request that was sent but not answered, as it may have started an update.
 async function requestRefresh(socketPath, token, lockWaitMs, lockRetryMs) {
   const deadline = Date.now() + lockWaitMs;
   for (let deferred = false; ; deferred = true) {
@@ -104,9 +105,9 @@ async function requestRefresh(socketPath, token, lockWaitMs, lockRetryMs) {
     } catch (error) {
       const busy =
         error?.managerCode === "MUTATION_LOCK_BUSY" ||
-        (deferred && ["ENOENT", "ECONNREFUSED"].includes(error?.code));
+        ["ENOENT", "ECONNREFUSED"].includes(error?.code);
       if (!busy || Date.now() + lockRetryMs > deadline) throw error;
-      if (!deferred) report("deferred", { code: error.managerCode });
+      if (!deferred) report("deferred", { code: error.managerCode ?? error.code });
     }
     await delay(lockRetryMs);
   }

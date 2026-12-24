@@ -225,6 +225,32 @@ describe.skipIf(process.platform === "win32")(
       );
     }, 10_000);
 
+    it("waits for an Update Manager that is not accepting connections yet", async () => {
+      const root = await mkdtemp(join(tmpdir(), "refresh-start-"));
+      const socketPath = join(root, "manager.sock");
+      const server = createServer((_request, response) =>
+        response.end(JSON.stringify({ status: "up-to-date" })));
+      try {
+        const refresh = run(process.execPath, ["--input-type=module", "-e",
+          `import { runUpdateRefresh } from "./deploy/scripts/run-update-refresh.mjs";
+           process.exitCode = await runUpdateRefresh(JSON.parse(process.argv[1]));`,
+          JSON.stringify({ socketPath, token, maximumWaitMs: 5_000, pollMs: 10, lockWaitMs: 5_000, lockRetryMs: 10 }),
+        ], { encoding: "utf8", timeout: 8_000 });
+        if (!refresh.child.stdout) throw new Error("Missing refresh output");
+        await Promise.race([once(refresh.child.stdout, "data"), refresh]);
+        server.listen(socketPath);
+        const { stdout } = await refresh;
+        expect(stdout.trim().split("\n").map((line): unknown => JSON.parse(line))).toEqual([
+          { event: "application_update.deferred", code: "ENOENT" },
+          { event: "application_update.refresh", status: "up-to-date" },
+        ]);
+      } finally {
+        server.closeAllConnections();
+        server.close();
+        await rm(root, { recursive: true, force: true });
+      }
+    }, 10_000);
+
     it("fails when the host lock stays busy and for every other refusal", async () => {
       await withManager([busy], async (execute, requests) => {
         await expect(

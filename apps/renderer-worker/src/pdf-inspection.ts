@@ -257,11 +257,15 @@ function jsonBytes(value: unknown) {
  * Every shortened observation ends with a part marked as truncated. */
 export function fitSavedReport<
   T extends {
+    tagStructure?: unknown;
     checks: Record<string, ObservationPart>;
     continuations: Record<string, ObservationPart[]> | undefined;
   },
 >(report: T): T {
   const { checks } = report;
+  // A structure with thousands of heading levels is reported as not checked.
+  if (jsonBytes(report.tagStructure ?? null) > savedInspectionBytes / 4)
+    report.tagStructure = undefined;
   let excess = jsonBytes(report) - savedInspectionBytes;
   const pages = Object.entries(report.continuations ?? {}).map(([name, parts]) => ({
     name,
