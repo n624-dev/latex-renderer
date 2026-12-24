@@ -149,7 +149,7 @@ describe("saved PDF quality report limit", () => {
     const text = { status: "observed" as const, text: "a".repeat(8_000), truncated: false };
     const roles = Object.fromEntries(Array.from({ length: 8_000 }, (_, level) => [`H${level + 1}`, 1]));
     const report = fitSavedReport({
-      tagStructure: { roles } as unknown,
+      tagStructure: { roles },
       checks: { "extracted-text": text },
       continuations: undefined,
     });
