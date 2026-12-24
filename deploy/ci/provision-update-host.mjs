@@ -111,6 +111,13 @@ execFileSync(
 run("/bin/sh", [
   resolve(sealed, "deploy/scripts/configure-rootless-docker.sh"),
 ]);
+// The published baseline pulls this Base without retrying. Fetch its layers
+// now, so that installation only has to check the pinned digest.
+const dockerSocket = `/run/user/${execFileSync("/usr/bin/id", ["-u", "latex-render-worker"], { encoding: "utf8" }).trim()}/docker.sock`;
+run(process.execPath, [
+  resolve(source, "deploy/ci/retry-download.mjs"), "docker", "pull",
+  `ghcr.io/n624-dev/latex-renderer-texlive@${baseDigest}`,
+], { env: { ...process.env, DOCKER_HOST: `unix://${dockerSocket}` }, timeout: 5_500_000 });
 // Keep the standalone application proxy offline while acquiring the external baseline.
 // E2E activates the fixture only after immutable download verification finishes.
 run("/usr/bin/systemctl", ["stop", "nginx"]);

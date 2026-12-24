@@ -1828,9 +1828,11 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
         build.mkdir()
         source.mkdir(parents=True)
         self.host.owners[str(build)] = 1234
-        commands = []
+        commands, failures = [], []
 
         def run(argv, **options):
+            if argv[0] == "/usr/bin/systemctl":
+                return subprocess.CompletedProcess(argv, 5, stderr="")
             self.assertEqual(argv[0], "/usr/bin/systemd-run")
             self.assertIn("--property=FileDescriptorStoreMax=2", argv)
             self.assertRegex(next(arg for arg in argv if arg.startswith("--unit=")),
@@ -1847,7 +1849,8 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
                 with lock.open() as stream, self.assertRaises(BlockingIOError):
                     fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
             commands.append(argv)
-            return subprocess.CompletedProcess(argv, 0, "pnpm@11.24.0")
+            failed = "prepare" in argv and failures and failures.pop(0)
+            return subprocess.CompletedProcess(argv, failed or 0, "pnpm@11.24.0")
 
         args = ["deployment-run", "deploy", str(build), str(source)]
         with patch.object(runtime.pwd, "getpwnam") as account, patch.object(subprocess, "run", side_effect=run):
@@ -1860,6 +1863,18 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
             self.assertEqual(commands[4][-6:-4], ["/bin/sh", str(source / "deploy/scripts/deployment-pnpm.sh")])
             with self.assertRaisesRegex(ValueError, "Unsupported deployment"):
                 runtime.main([*args, "exec", "node", "/other.mjs"])
+            with patch.object(runtime.time, "sleep") as sleep:
+                for codes, attempts, status in (([1, 1], 3, 0), ([1, 1, 1], 3, 1), ([143], 1, 143)):
+                    del commands[5:]
+                    failures[:] = codes
+                    try:
+                        runtime.main([*args, "prepare"])
+                        result = 0
+                    except SystemExit as error:
+                        result = error.code
+                    self.assertEqual((result, sum("prepare" in argv for argv in commands[5:])), (status, attempts))
+                self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (10,)] * 2)
+            del commands[5:]
             account.return_value.pw_uid = 0
             with self.assertRaisesRegex(ValueError, "build directory"):
                 runtime.main([*args, "prepare"])
