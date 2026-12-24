@@ -7,6 +7,10 @@ Requires=latex-renderer-authentication-recovery.service
 Type=oneshot
 User=root
 Group=latex-renderer
+# Digests of application files that have not changed since the last start.
+RuntimeDirectory=latex-renderer-checked
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 WorkingDirectory=/opt/latex-renderer/current
 EnvironmentFile=/etc/latex-renderer/renderer.env
 ExecStart=/usr/local/bin/node deploy/scripts/idle-container-engine.mjs
