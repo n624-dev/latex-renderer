@@ -6,8 +6,8 @@ description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "97ec08f5d74c"
-translatedFrom: "6f29a63d8943"
+revision: "5b619cf1ce3a"
+translatedFrom: "070c91d5af01"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. 使用就绪的 `sourceId` 创建作业。`entrypoint` 默认为 `main.tex`，`outputs` 默认为 `["pdf"]`，不允许单独请求 `["svg"]`。可用空间低于设定下限时，新的作业请求会返回 `503 STORAGE_PRESSURE`。渲染已保存的修订版本、新的草稿预览以及仅重试 SVG 时也是如此。旧版单作业流程中的预约会在上传时检查空间。
+3. 使用就绪的 `sourceId` 创建作业。`entrypoint` 默认为 `main.tex`，`outputs` 默认为 `["pdf"]`，不允许单独请求 `["svg"]`。可用空间低于设定下限时，新的作业请求会返回 `503 STORAGE_PRESSURE`。渲染已保存的修订版本、新的草稿预览以及仅重试 SVG 时也是如此。旧版单作业流程中的预约会在上传时检查空间。如果管理员启用了自动限制，在资源长时间不足期间，新的作业请求会返回 `503 RESOURCE_SHORTAGE`。已接受的作业以及使用相同 `Idempotency-Key` 重发的请求不受影响。
 
 ```http
 POST /api/v1/render-tickets

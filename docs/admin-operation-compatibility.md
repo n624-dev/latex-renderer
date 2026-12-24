@@ -97,6 +97,7 @@
 | `source_orphan_retention_minutes` |  ○   |      ○       |    ○    |
 | `renderer_memory_psi_limit_percent` | ○ | ○ | ○ |
 | `renderer_io_psi_limit_percent` | ○ | ○ | ○ |
+| `resource_shortage_limit_minutes` | ○ | ○ | ○ |
 | `artifact_retention_hours` | ○ | ○ | ○ |
 | `source_retention_hours` | ○ | ○ | ○ |
 | `project_artifact_retention_hours` | ○ | ○ | ○ |
@@ -108,6 +109,8 @@
 | `job_history_retention_days` | ○ | ○ | ○ |
 
 PSI上限は0より大きく100以下の割合（小数第2位まで）または `off` です。Workerは再起動なしで次の測定から適用します。`off` はどの割合よりも緩い設定として扱うため、設定にはOwner権限が必要です。意味と注意点は [レンダリング資源保護](runtime-resource-and-oauth-recovery.md) を参照してください。
+
+`resource_shortage_limit_minutes` は5〜1440分、または無効を表す0です。既定値は0です。次の受付から再起動なしで適用します。0は最も緩い設定として扱うため、無効化と時間の延長にはOwner権限が必要です。保守モードとは独立しています。
 
 保持設定は再起動なしで新たに受け付けるJobに適用されます。プレビューとログの取得期限はJobの成果物期限が上限です。Draftプレビューの世代数と容量はProject単位で、0は該当する条件の無効化です。
 

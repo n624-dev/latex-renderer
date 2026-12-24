@@ -64,4 +64,6 @@ Production may lower limits. Raising them requires capacity and sandbox review.
 
 Before each start the Worker also checks host free memory, memory and I/O pressure, the container cgroup limit, and storage. `RENDERER_MEMORY_PSI_LIMIT_PERCENT` (10) and `RENDERER_IO_PSI_LIMIT_PERCENT` (50) set the pressure limits. `off` skips a check. Start conditions are separate from the limits of a running container. See [start conditions](docs/runtime-resource-and-oauth-recovery.md#ホストの資源が不足した場合).
 
+New Jobs are still accepted while these conditions are not met. `RESOURCE_SHORTAGE_LIMIT_MINUTES` (0, off) or the `resource_shortage_limit_minutes` runtime setting can change this. After an unbroken measured shortage of that length (5 to 1440 minutes), every request that would add a Job or a retry returns `503 RESOURCE_SHORTAGE` from the same admission transaction. Accepted Jobs, idempotent replays, reused results, status, cancellation and downloads are not affected. The limit is independent of the maintenance mode and ends without a current measurement. See [the automatic limit](docs/runtime-resource-and-oauth-recovery.md#長い資源不足で新規受付を制限する).
+
 Waiting for host resources is not a health failure. See [operating states and metrics](docs/health-and-metrics.md).

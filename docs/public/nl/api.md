@@ -6,8 +6,8 @@ description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "3b40f655f23d"
-translatedFrom: "6f29a63d8943"
+revision: "26bc65c52dbb"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Maak een taak met de voorbereide `sourceId`. De standaardwaarde van `entrypoint` is `main.tex` en die van `outputs` is `["pdf"]`. Alleen `["svg"]` aanvragen is niet toegestaan. Als de vrije ruimte onder het ingestelde minimum komt, geven nieuwe taakaanvragen `503 STORAGE_PRESSURE` terug. Dat geldt ook voor het omzetten van opgeslagen revisies, nieuwe conceptvoorbeelden en nieuwe pogingen voor alleen SVG. Reserveringen in de oudere werkwijze met één taak controleren de ruimte bij het uploaden.
+3. Maak een taak met de voorbereide `sourceId`. De standaardwaarde van `entrypoint` is `main.tex` en die van `outputs` is `["pdf"]`. Alleen `["svg"]` aanvragen is niet toegestaan. Als de vrije ruimte onder het ingestelde minimum komt, geven nieuwe taakaanvragen `503 STORAGE_PRESSURE` terug. Dat geldt ook voor het omzetten van opgeslagen revisies, nieuwe conceptvoorbeelden en nieuwe pogingen voor alleen SVG. Reserveringen in de oudere werkwijze met één taak controleren de ruimte bij het uploaden. Als een beheerder de automatische limiet heeft ingeschakeld, geven nieuwe taakverzoeken bij een langdurig tekort aan bronnen `503 RESOURCE_SHORTAGE` terug. Dit geldt niet voor aangenomen taken en herhaalde verzoeken met dezelfde `Idempotency-Key`.
 
 ```http
 POST /api/v1/render-tickets

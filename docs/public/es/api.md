@@ -6,8 +6,8 @@ description: Envía un ZIP por HTTP, consulta el estado de la conversión y desc
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "020fe8d61026"
-translatedFrom: "6f29a63d8943"
+revision: "23f5aac1ed10"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Flujo de trabajo {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Crea el trabajo con el `sourceId` listo. `entrypoint` toma por defecto `main.tex` y `outputs` toma `["pdf"]`. No se admite solicitar solo `["svg"]`. Si el espacio libre es inferior al mínimo configurado, las nuevas solicitudes de trabajo devuelven `503 STORAGE_PRESSURE`. También ocurre con la conversión de revisiones guardadas, las nuevas vistas previas de borradores y los reintentos solo de SVG. Las reservas del flujo anterior de un solo trabajo comprueban el espacio durante la carga.
+3. Crea el trabajo con el `sourceId` listo. `entrypoint` toma por defecto `main.tex` y `outputs` toma `["pdf"]`. No se admite solicitar solo `["svg"]`. Si el espacio libre es inferior al mínimo configurado, las nuevas solicitudes de trabajo devuelven `503 STORAGE_PRESSURE`. También ocurre con la conversión de revisiones guardadas, las nuevas vistas previas de borradores y los reintentos solo de SVG. Las reservas del flujo anterior de un solo trabajo comprueban el espacio durante la carga. Si un administrador ha activado el límite automático, las solicitudes de trabajos nuevos devuelven `503 RESOURCE_SHORTAGE` durante una falta prolongada de recursos. No afecta a los trabajos aceptados ni a las solicitudes repetidas con la misma `Idempotency-Key`.
 
 ```http
 POST /api/v1/render-tickets

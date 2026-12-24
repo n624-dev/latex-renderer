@@ -20,6 +20,10 @@ const renderRetention = (environment, fallback, description) => ({
 export const OPERATOR_SETTINGS = Object.freeze({
   memoryPsiLimitPercent: psiLimit("memory", "Memory pressure (PSI full avg10) at which new rendering work waits. A percentage above 0 and up to 100, or off. Off removes this check only."),
   ioPsiLimitPercent: psiLimit("io", "I/O pressure (PSI full avg10) at which new rendering work waits. A percentage above 0 and up to 100, or off. Off removes this check only."),
+  resourceShortageLimitMinutes: {
+    ...integer("RESOURCE_SHORTAGE_LIMIT_MINUTES", 0, "minutes", "Reject new Jobs after no Job could start for this many minutes in a row because the host is short of resources. 5 to 1440. Zero turns this off.", 0, 1440),
+    minimumEnabled: 5,
+  },
   sourceTreeMaxBytes: integer("SOURCE_TREE_MAX_BYTES", 64 * 1024 ** 2, "bytes", "Total Source tree cache budget. Zero disables new fills and reuse.", 0, 1024 ** 3),
   sourceTreeUserMaxBytes: integer("SOURCE_TREE_USER_MAX_BYTES", 32 * 1024 ** 2, "bytes", "Source tree cache budget per user.", 0, 1024 ** 3),
   sourceTreeTtlSeconds: integer("SOURCE_TREE_TTL_SECONDS", 21600, "seconds", "Lifetime of new Source cache entries.", 60, 86400),
@@ -63,6 +67,10 @@ export const OPERATOR_SETTINGS = Object.freeze({
   },
 });
 
+/** Zero turns such a setting off, so its smallest other value is separate. */
+export const belowEnabledMinimum = (value, { minimumEnabled }) =>
+  value !== 0 && value < minimumEnabled;
+
 export function validateOperatorSettings(settings, installed) {
   for (const [name, value] of Object.entries(settings)) {
     const field = OPERATOR_SETTINGS[name];
@@ -77,7 +85,8 @@ export function validateOperatorSettings(settings, installed) {
       ? typeof value === "boolean"
       : field.type === "percent"
       ? parsePsiLimit(value) === value
-      : Number.isSafeInteger(value) && value >= field.minimum && value <= maximum;
+      : Number.isSafeInteger(value) && value >= field.minimum && value <= maximum &&
+        !belowEnabledMinimum(value, field);
     if (!valid) throw new Error(`Invalid value for ${field.environment}`);
   }
 

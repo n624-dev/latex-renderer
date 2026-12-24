@@ -152,6 +152,30 @@ describe("admin system setting units", () => {
     }
   });
 
+  it("shows the automatic limit for new Jobs as off until a time is set", async () => {
+    const database = new RendererDatabase(":memory:");
+    try {
+      database.migrate();
+      const key = "resource_shortage_limit_minutes";
+      const row = async () => {
+        const { html, edit } = await renderSettings(database);
+        const text = html.split("<tr").find((part) => part.includes("Automatic limit for new Jobs")) ?? "";
+        return { text, fields: edit(key) };
+      };
+      const off = await row();
+      expect(off.text).toContain(">off<");
+      expect(off.fields).toContain('min="0"');
+      expect(off.fields).toContain('value="0"');
+      expect(off.fields).toContain("Enter 5 to 1440, or 0 to turn this off.");
+      database.settings.upsert(key, 45, "test", new Date().toISOString());
+      const on = await row();
+      expect(on.text).toContain("45 min");
+      expect(on.fields).toContain('value="45"');
+    } finally {
+      database.close();
+    }
+  });
+
   it("lists the per-service-account pending job limit with its default", async () => {
     const database = new RendererDatabase(":memory:");
     try {

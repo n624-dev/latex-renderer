@@ -6,8 +6,8 @@ description: Configure authentication, HTTPS, and execution limits on a prepared
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "3b2097d4b957"
-translatedFrom: "c4b367603832"
+revision: "0cf4d7937064"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 See [operating states and metrics](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) for the meaning of each value, an example for the Prometheus node exporter and the limits.
+
+### Limit new jobs during a long shortage {#shortage-limit}
+
+By default, the server keeps accepting jobs during a resource shortage and lets them wait. You can also have it stop accepting new jobs once no job could start for a set number of minutes in a row. Enter 5 to 1440 minutes. The default `0` turns this off.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+While the limit is active, new jobs, new draft previews and retries return `503 RESOURCE_SHORTAGE`. Accepted jobs keep waiting, and you can still check or cancel jobs and download results. The limit ends when a reading shows that work can start, when resources cannot be read, or when there has been no reading for two minutes. It becomes active again only after the full time has passed. Maintenance modes are separate, and the limit never changes them.
+
+The [System page](/admin/system/) shows whether the limit is active. Only an owner can set a longer time or turn the limit off. The 30 minutes above are an example, not a measured recommendation. Observe **Waiting time** on that page and choose a time longer than the usual shortages on your host.
 
 ### Render and Source retention {#render-retention-controls}
 

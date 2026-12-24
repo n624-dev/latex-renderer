@@ -6,8 +6,8 @@ description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "0a97b93f9758"
-translatedFrom: "6f29a63d8943"
+revision: "b8c2fd3d56f1"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Z připraveného `sourceId` vytvořte úlohu. Výchozí hodnotou `entrypoint` je `main.tex` a výchozí hodnotou `outputs` je `["pdf"]`. Samotné `["svg"]` nelze požadovat. Pokud volné místo klesne pod nastavené minimum, nové požadavky na úlohy vrátí `503 STORAGE_PRESSURE`. Totéž platí pro převody uložených revizí, nové náhledy konceptů a opakování samotného SVG. Rezervace ve starším postupu pro jednu úlohu kontrolují místo při odesílání.
+3. Z připraveného `sourceId` vytvořte úlohu. Výchozí hodnotou `entrypoint` je `main.tex` a výchozí hodnotou `outputs` je `["pdf"]`. Samotné `["svg"]` nelze požadovat. Pokud volné místo klesne pod nastavené minimum, nové požadavky na úlohy vrátí `503 STORAGE_PRESSURE`. Totéž platí pro převody uložených revizí, nové náhledy konceptů a opakování samotného SVG. Rezervace ve starším postupu pro jednu úlohu kontrolují místo při odesílání. Pokud správce zapnul automatické omezení, nové požadavky na úlohy vrátí při dlouhém nedostatku prostředků `503 RESOURCE_SHORTAGE`. Přijatých úloh a opakovaných požadavků se stejným `Idempotency-Key` se to netýká.
 
 ```http
 POST /api/v1/render-tickets

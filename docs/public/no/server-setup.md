@@ -6,8 +6,8 @@ description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort s
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "ceb724a4e615"
-translatedFrom: "c4b367603832"
+revision: "04fdd965ca4f"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Se [driftsstatus og måleverdier (på engelsk)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) for hva hver verdi betyr, et eksempel for Prometheus node exporter og begrensningene.
+
+### Begrens nye jobber under en lang ressursmangel {#shortage-limit}
+
+Som standard tar serveren fortsatt imot jobber under en ressursmangel og lar dem vente. Du kan også få den til å slutte å ta imot nye jobber når ingen jobb har kunnet starte på et angitt antall minutter på rad. Angi 5 til 1440 minutter. Standardverdien `0` slår dette av.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Mens begrensningen er aktiv, returnerer nye jobber, nye forhåndsvisninger av utkast og nye forsøk `503 RESOURCE_SHORTAGE`. Mottatte jobber venter fortsatt, og du kan fremdeles kontrollere og avbryte jobber og laste ned resultater. Begrensningen opphører når en måling viser at arbeid kan starte, når ressursene ikke kan leses, eller når det ikke har vært noen måling på to minutter. Den blir først aktiv igjen når hele tiden har gått på nytt. Vedlikeholdsmoduser er uavhengige, og begrensningen endrer dem aldri.
+
+[Siden System](/admin/system/) viser om begrensningen er aktiv. Bare en eier kan angi en lengre tid eller slå den av. De 30 minuttene ovenfor er et eksempel og ikke en målt anbefaling. Følg med på **Ventetid** på siden, og velg en tid som er lengre enn de vanlige periodene med ressursmangel på verten.
 
 ### Oppbevaring av resultater og inndata {#render-retention-controls}
 

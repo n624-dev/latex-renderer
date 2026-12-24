@@ -81,6 +81,7 @@ const renderAdmissionUnits = [
 const operatorConsumers = {
   memoryPsiLimitPercent: [workerUnit, "latex-renderer-admin-api.service"],
   ioPsiLimitPercent: [workerUnit, "latex-renderer-admin-api.service"],
+  resourceShortageLimitMinutes: renderAdmissionUnits,
   sourceTreeMaxBytes: [workerUnit],
   sourceTreeUserMaxBytes: [workerUnit],
   sourceTreeTtlSeconds: [workerUnit],

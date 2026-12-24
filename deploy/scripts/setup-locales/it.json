@@ -310,6 +310,8 @@
   "psiLimitRisk": "Con un limite alto o off, il lavoro può iniziare anche se all’host manca memoria o il suo spazio di archiviazione è sovraccarico. Il rendering può rallentare altri servizi o esaurire la memoria.",
   "metricsOutput": "Output delle metriche",
   "metricsOutputHelp": "Fornisce metriche Prometheus agli amministratori di questo host sul socket di stato locale. Non sono mai disponibili su un percorso pubblico.",
+  "shortageLimit": "Limite automatico dei nuovi processi",
+  "shortageLimitHelp": "I nuovi processi non vengono accettati quando nessun processo è riuscito a partire per questo numero di minuti consecutivi perché mancano risorse del server. Inserisci un valore da 5 a 1440, oppure 0 per disattivare il limite. I processi accettati restano in attesa. Le modalità di manutenzione non cambiano.",
   "resourceStartMemoryExceedsHost": "La memoria libera richiesta per iniziare supera la memoria di questo host, quindi il rendering non può iniziare. Riduci il requisito o aggiungi memoria.",
   "resourceStartMemoryExceedsCgroup": "La memoria libera richiesta per iniziare supera il limite di memoria dell’ambiente container. Il rendering può esaurire la memoria.",
   "resourceRenderMemoryExceedsHost": "Il limite di memoria per il rendering supera la memoria di questo host.",

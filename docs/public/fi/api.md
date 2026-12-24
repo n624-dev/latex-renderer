@@ -6,8 +6,8 @@ description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "9ce243749b59"
-translatedFrom: "6f29a63d8943"
+revision: "848cd5137e2d"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Luo työ valmiin `sourceId`-arvon avulla. Asetuksen `entrypoint` oletus on `main.tex` ja asetuksen `outputs` oletus on `["pdf"]`. Pelkkää tulostetta `["svg"]` ei voi pyytää. Jos vapaa tila alittaa asetetun rajan, uudet työpyynnöt palauttavat vastauksen `503 STORAGE_PRESSURE`. Sama koskee tallennettujen versioiden muunnoksia, uusia luonnosten esikatseluja ja pelkän SVG:n uusintayrityksiä. Vanhan yhden työn menettelyn varaukset tarkistavat tilan lähetyksen yhteydessä.
+3. Luo työ valmiin `sourceId`-arvon avulla. Asetuksen `entrypoint` oletus on `main.tex` ja asetuksen `outputs` oletus on `["pdf"]`. Pelkkää tulostetta `["svg"]` ei voi pyytää. Jos vapaa tila alittaa asetetun rajan, uudet työpyynnöt palauttavat vastauksen `503 STORAGE_PRESSURE`. Sama koskee tallennettujen versioiden muunnoksia, uusia luonnosten esikatseluja ja pelkän SVG:n uusintayrityksiä. Vanhan yhden työn menettelyn varaukset tarkistavat tilan lähetyksen yhteydessä. Jos ylläpitäjä on ottanut automaattisen rajoituksen käyttöön, uudet työpyynnöt palauttavat pitkän resurssipulan aikana virheen `503 RESOURCE_SHORTAGE`. Rajoitus ei koske vastaanotettuja töitä eikä samalla `Idempotency-Key`-arvolla toistettuja pyyntöjä.
 
 ```http
 POST /api/v1/render-tickets

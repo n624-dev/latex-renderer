@@ -236,6 +236,9 @@ const english = {
   metricsOutput: "Metrics output",
   metricsOutputHelp:
     "Provides Prometheus metrics on the local status socket for administrators of this host. They are never available on a public route.",
+  shortageLimit: "Automatic limit for new Jobs",
+  shortageLimitHelp:
+    "New Jobs are not accepted after no Job could start for this many minutes in a row because server resources are short. Enter 5 to 1440, or 0 to turn this off. Accepted Jobs keep waiting. Maintenance modes do not change.",
   resourceStartMemoryExceedsHost:
     "The free memory required to start exceeds the memory of this host, so rendering cannot start. Lower the requirement or add memory.",
   resourceStartMemoryExceedsCgroup:

@@ -6,8 +6,8 @@ description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämt
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "64f1be93a348"
-translatedFrom: "6f29a63d8943"
+revision: "ca2b2fcb8a13"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Skapa jobbet med färdigt `sourceId`. Standardvärdet för `entrypoint` är `main.tex` och för `outputs` är det `["pdf"]`. Det går inte att begära enbart `["svg"]`. Om det lediga utrymmet underskrider den inställda gränsen returnerar nya jobbförfrågningar `503 STORAGE_PRESSURE`. Det gäller även konvertering av sparade revisioner, nya utkastförhandsvisningar och nya försök med enbart SVG. Reservationer i det äldre flödet med ett jobb kontrollerar utrymmet vid uppladdning.
+3. Skapa jobbet med färdigt `sourceId`. Standardvärdet för `entrypoint` är `main.tex` och för `outputs` är det `["pdf"]`. Det går inte att begära enbart `["svg"]`. Om det lediga utrymmet underskrider den inställda gränsen returnerar nya jobbförfrågningar `503 STORAGE_PRESSURE`. Det gäller även konvertering av sparade revisioner, nya utkastförhandsvisningar och nya försök med enbart SVG. Reservationer i det äldre flödet med ett jobb kontrollerar utrymmet vid uppladdning. Om en administratör har slagit på den automatiska begränsningen returnerar nya jobbförfrågningar `503 RESOURCE_SHORTAGE` under en lång resursbrist. Mottagna jobb och upprepade förfrågningar med samma `Idempotency-Key` påverkas inte.
 
 ```http
 POST /api/v1/render-tickets

@@ -310,6 +310,8 @@
   "psiLimitRisk": "Przy wysokim limicie lub wartości off praca może się rozpocząć, gdy hostowi brakuje pamięci albo jego pamięć masowa jest przeciążona. Renderowanie może wtedy spowolnić inne usługi lub wyczerpać pamięć.",
   "metricsOutput": "Wyjście metryk",
   "metricsOutputHelp": "Udostępnia metryki Prometheus administratorom tego hosta przez lokalne gniazdo stanu. Nigdy nie są dostępne na publicznej trasie.",
+  "shortageLimit": "Automatyczne ograniczenie nowych zadań",
+  "shortageLimitHelp": "Nowe zadania nie są przyjmowane, gdy przez tyle kolejnych minut żadne zadanie nie mogło się rozpocząć z powodu braku zasobów serwera. Podaj wartość od 5 do 1440 albo 0, aby wyłączyć ograniczenie. Przyjęte zadania nadal czekają. Tryby konserwacji się nie zmieniają.",
   "resourceStartMemoryExceedsHost": "Wolna pamięć wymagana do rozpoczęcia przekracza pamięć tego hosta, więc renderowanie nie może się rozpocząć. Zmniejsz wymaganie lub dodaj pamięć.",
   "resourceStartMemoryExceedsCgroup": "Wolna pamięć wymagana do rozpoczęcia przekracza limit pamięci środowiska kontenerów. Podczas renderowania może zabraknąć pamięci.",
   "resourceRenderMemoryExceedsHost": "Limit pamięci dla renderowania przekracza pamięć tego hosta.",

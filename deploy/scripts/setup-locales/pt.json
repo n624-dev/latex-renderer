@@ -310,6 +310,8 @@
   "psiLimitRisk": "Com um limite alto ou off, o trabalho pode começar mesmo que o servidor tenha pouca memória ou o armazenamento esteja sobrecarregado. A renderização pode então tornar outros serviços mais lentos ou ficar sem memória.",
   "metricsOutput": "Saída de métricas",
   "metricsOutputHelp": "Fornece métricas Prometheus aos administradores deste servidor no socket de estado local. Nunca estão disponíveis numa rota pública.",
+  "shortageLimit": "Limite automático de novos trabalhos",
+  "shortageLimitHelp": "Novos trabalhos não são aceitos quando nenhum trabalho conseguiu começar durante esta quantidade de minutos seguidos por falta de recursos do servidor. Informe de 5 a 1440, ou 0 para desativar. Os trabalhos aceitos continuam em espera. Os modos de manutenção não mudam.",
   "resourceStartMemoryExceedsHost": "A memória livre necessária para começar excede a memória deste servidor, por isso a renderização não pode começar. Reduza o requisito ou adicione memória.",
   "resourceStartMemoryExceedsCgroup": "A memória livre necessária para começar excede o limite de memória do ambiente de contentores. A renderização pode ficar sem memória.",
   "resourceRenderMemoryExceedsHost": "O limite de memória para a renderização excede a memória deste servidor.",

@@ -310,6 +310,8 @@
   "psiLimitRisk": "Yüksek bir sınırla veya off ile, sunucunun belleği yetersizken ya da depolaması aşırı yüklüyken iş başlayabilir. İşleme bu durumda diğer hizmetleri yavaşlatabilir veya belleği tüketebilir.",
   "metricsOutput": "Metrik çıktısı",
   "metricsOutputHelp": "Bu sunucunun yöneticilerine yerel durum soketi üzerinden Prometheus metrikleri sunar. Genel bir yoldan hiçbir zaman erişilemez.",
+  "shortageLimit": "Yeni işler için otomatik sınırlama",
+  "shortageLimitHelp": "Sunucu kaynakları yetersiz olduğu için art arda bu kadar dakika boyunca hiçbir iş başlayamazsa yeni işler kabul edilmez. 5 ile 1440 arasında bir değer veya kapatmak için 0 girin. Kabul edilen işler beklemeye devam eder. Bakım modları değişmez.",
   "resourceStartMemoryExceedsHost": "Başlamak için gereken boş bellek bu sunucunun belleğini aşıyor, bu nedenle işleme başlayamaz. Gereksinimi düşürün veya bellek ekleyin.",
   "resourceStartMemoryExceedsCgroup": "Başlamak için gereken boş bellek, kapsayıcı ortamının bellek sınırını aşıyor. İşleme sırasında bellek tükenebilir.",
   "resourceRenderMemoryExceedsHost": "İşleme için bellek sınırı bu sunucunun belleğini aşıyor.",

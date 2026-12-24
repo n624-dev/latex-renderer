@@ -173,6 +173,7 @@
   "texEditor": "Editor de TeX",
   "theConversionQueueIsCurrentlyBusy": "El servicio de conversión está saturado. Espere un poco e inténtelo de nuevo.",
   "theServerIsLowOnDisk": "El servidor no tiene suficiente espacio libre. Contacte al administrador.",
+  "newConversionsPausedByShortage": "Al servidor le faltan recursos desde hace un tiempo y por ahora no acepta conversiones nuevas. Inténtelo de nuevo más tarde.",
   "theServerReturnedHttpStatus": "El servidor devolvió HTTP {status}.",
   "themeSystem": "Tema: Sistema",
   "thisConversionResultHasExpiredAnd": "Este resultado de conversión ha caducado y ya no está disponible.",

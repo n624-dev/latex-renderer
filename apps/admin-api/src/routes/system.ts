@@ -22,6 +22,7 @@ export const updateSystemConfigRequestSchema = resetSystemConfigRequestSchema.ex
   key === "renderer_memory_psi_limit_percent" || key === "renderer_io_psi_limit_percent"
     ? value !== 0
     : Number.isInteger(value) && (value !== 0 || key === "draft_preview_keep_generations" ||
+      key === "resource_shortage_limit_minutes" ||
       key === "draft_preview_max_retained_bytes_per_project"));
 const previewRetentionQuery = z.strictObject({
   key: z.enum(retentionSettingKeys),

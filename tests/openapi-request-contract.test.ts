@@ -903,6 +903,8 @@ const adminBodies: readonly ContractCase[] = [
       { ...config, key: "draft_preview_keep_generations", value: 0 },
       { ...config, key: "renderer_memory_psi_limit_percent", value: 12.5 },
       { ...config, key: "renderer_io_psi_limit_percent", value: "off" },
+      { ...config, key: "resource_shortage_limit_minutes", value: 0 },
+      { ...config, key: "resource_shortage_limit_minutes", value: 30 },
     ],
     [
       { ...config, value: 0 },
@@ -910,6 +912,8 @@ const adminBodies: readonly ContractCase[] = [
       { ...config, value: "off" },
       { ...config, key: "renderer_io_psi_limit_percent", value: 0 },
       { ...config, key: "renderer_io_psi_limit_percent", value: "10" },
+      { ...config, key: "resource_shortage_limit_minutes", value: "off" },
+      { ...config, key: "resource_shortage_limit_minutes", value: 7.5 },
     ],
   ],
   [

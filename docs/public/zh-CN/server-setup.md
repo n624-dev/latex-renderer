@@ -6,8 +6,8 @@ description: 从浏览器或终端为已准备好的服务器配置身份验证�
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "3147e5e0d993"
-translatedFrom: "c4b367603832"
+revision: "66001a32ff1d"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 各项值的含义、Prometheus node exporter 的连接示例和限制，请参阅[运行状态与指标（英文）](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md)。
+
+### 资源长时间不足时限制新作业 {#shortage-limit}
+
+默认情况下，资源不足时服务器仍会接受作业并让其等待。也可以设置为：连续指定的分钟数内没有任何作业能够开始时，停止接受新作业。请输入 5 到 1440 分钟。默认值 `0` 表示关闭。
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+限制生效期间，新作业、新的草稿预览和重试会返回 `503 RESOURCE_SHORTAGE`。已接受的作业会继续等待，仍可查看和取消作业以及下载结果。当测量显示可以开始处理、无法读取资源，或两分钟内没有测量时，限制即结束。只有再次经过完整的指定时间后，限制才会重新生效。维护模式与此无关，限制不会改变维护模式。
+
+可以在[系统页面](/admin/system/)查看限制是否生效。只有所有者可以延长时间或关闭限制。上面的 30 分钟只是示例，并非基于测量的建议值。请观察该页面上的**等待时间**，并选择比该主机通常的资源不足更长的时间。
 
 ### 渲染结果和源文件保留 {#render-retention-controls}
 

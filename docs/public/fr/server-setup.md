@@ -6,8 +6,8 @@ description: Configurez l’authentification, HTTPS et les limites d’exécutio
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "6aaf037c1a95"
-translatedFrom: "c4b367603832"
+revision: "2be71b284b88"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Consultez [États de fonctionnement et métriques (en anglais)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) pour le sens de chaque valeur, un exemple avec le node exporter de Prometheus et les limites.
+
+### Limiter les nouvelles tâches pendant un manque prolongé de ressources {#shortage-limit}
+
+Par défaut, le serveur continue d’accepter les tâches quand les ressources manquent et les laisse en attente. Il peut aussi cesser d’accepter de nouvelles tâches lorsqu’aucune n’a pu démarrer pendant un nombre donné de minutes consécutives. Indiquez de 5 à 1440 minutes. La valeur par défaut `0` désactive cette limite.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Tant que la limite est active, les nouvelles tâches, les nouveaux aperçus de brouillon et les nouvelles tentatives renvoient `503 RESOURCE_SHORTAGE`. Les tâches acceptées restent en attente, et vous pouvez toujours consulter et annuler des tâches et télécharger des résultats. La limite prend fin quand une mesure montre qu’un travail peut démarrer, quand les ressources sont illisibles ou après deux minutes sans mesure. Elle ne redevient active qu’une fois la durée entière de nouveau écoulée. Les modes de maintenance sont indépendants et la limite ne les modifie jamais.
+
+La [page Système](/admin/system/) indique si la limite est active. Seul un propriétaire peut choisir une durée plus longue ou désactiver la limite. Les 30 minutes ci-dessus sont un exemple, et non une recommandation issue de mesures. Observez la **Durée d’attente** sur cette page et choisissez une durée supérieure aux manques de ressources habituels de votre hôte.
 
 ### Conservation des rendus et des sources {#render-retention-controls}
 

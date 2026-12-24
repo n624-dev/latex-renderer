@@ -173,6 +173,7 @@
   "texEditor": "Edytor TeX",
   "theConversionQueueIsCurrentlyBusy": "Kolejka konwersji jest obecnie zajęta. Odczekaj chwilę i spróbuj ponownie.",
   "theServerIsLowOnDisk": "Brakuje wolnego miejsca na serwerze. Skontaktuj się z administratorem.",
+  "newConversionsPausedByShortage": "Serwerowi od pewnego czasu brakuje zasobów, dlatego nie przyjmuje teraz nowych konwersji. Spróbuj ponownie później.",
   "theServerReturnedHttpStatus": "Serwer zwrócił kod HTTP {status}.",
   "themeSystem": "Motyw: Systemowy",
   "thisConversionResultHasExpiredAnd": "Ten wynik konwersji wygasł i nie jest już dostępny.",

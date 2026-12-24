@@ -6,7 +6,7 @@ description: 準備済みサーバーで端末またはブラウザから認証�
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "c4b367603832"
+revision: "ff7dac802cb8"
 ---
 
 ## どの手順を使うか
@@ -120,6 +120,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 各値の意味、Prometheus の node exporter への接続例、制限は[稼働状態とメトリクスの説明（英語）](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md)を参照してください。
+
+### 長い資源不足の間だけ新しいジョブを制限する {#shortage-limit}
+
+既定では、資源が不足している間もジョブを受け付け、待機させます。どのジョブも開始できない状態が指定した分数だけ続いたときに、新しいジョブの受付を止めることもできます。5〜1440 分を指定します。既定値の `0` は無効です。
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+制限中は、新しいジョブ、新しい下書きプレビュー、再試行が `503 RESOURCE_SHORTAGE` を返します。受付済みのジョブは待機を続け、状態の確認、キャンセル、成果物の取得もできます。処理を開始できると測定されたとき、資源を読み取れないとき、または 2 分間測定がないときに制限は終わります。再び制限するのは、指定した時間がもう一度経過した後です。保守モードとは独立しており、この制限が保守モードを変えることはありません。
+
+制限中かどうかは[システム画面](/admin/system/)で確認できます。時間の延長と無効化には Owner 権限が必要です。上の 30 分は例であり、測定に基づく推奨値ではありません。同じ画面の「待機時間」を観察し、そのホストで普段起こる資源不足より長い時間を選んでください。
 
 ### レンダリングと Source の保持 {#render-retention-controls}
 

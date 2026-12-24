@@ -138,6 +138,9 @@ export interface ResourceFinding {
 export interface AdmissionSnapshot extends ResourceAssessment {
   /** When the current wait began, or null while work can start. */
   blockedSince: string | null;
+  /** When the current shortage was first measured, or null if the last reading
+   * did not confirm one. Unreadable values are not a shortage. */
+  shortageSince: string | null;
   availableBytes: number | null;
   requiredBytes: number;
   containerMemoryBytes: number;
@@ -145,7 +148,7 @@ export interface AdmissionSnapshot extends ResourceAssessment {
 }
 export type AdmissionStatus = Omit<
   AdmissionSnapshot,
-  "availableBytes" | "requiredBytes"
+  "availableBytes" | "requiredBytes" | "shortageSince"
 > & {
   fresh: boolean;
   ageSeconds: number;

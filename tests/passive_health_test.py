@@ -296,6 +296,24 @@ class ComponentTests(FixtureCase):
         self.states["latex-renderer-api.service"]["ActiveState"] = "failed"
         self.assertEqual(self.components()["jobIntake"]["state"], "unavailable")
 
+    def test_job_intake_follows_the_automatic_limit(self):
+        def intake(age=0, minutes=30):
+            self.admission("memory_low", age=age, shortageSince=self.at(-age - minutes * 60))
+            return self.components()["jobIntake"]
+        accepting = {"state": "accepting", "reasons": []}
+        self.assertEqual(intake(), accepting)
+        self.store("resource_shortage_limit_minutes", 30)
+        blocked = {"state": "blocked", "reasons": ["resource_shortage"]}
+        self.assertEqual(intake(), blocked)
+        self.assertEqual(intake(age=110), blocked)
+        self.assertEqual(intake(age=125), accepting)
+        self.assertEqual(intake(minutes=29), accepting)
+        self.admission()
+        self.assertEqual(self.components()["jobIntake"], accepting)
+        self.store("resource_shortage_limit_minutes", 0)
+        with patch.dict("os.environ", {"RESOURCE_SHORTAGE_LIMIT_MINUTES": "30"}):
+            self.assertEqual(intake(), accepting)
+
     def counters(self, **extra):
         return {"at": self.at(), "stopping": False, "startTimeSeconds": 1000.5, "resourceWaitSeconds": 12.5,
                 "jobDurationBounds": [5, 60],

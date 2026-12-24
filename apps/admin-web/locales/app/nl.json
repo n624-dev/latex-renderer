@@ -173,6 +173,7 @@
   "texEditor": "TeX-editor",
   "theConversionQueueIsCurrentlyBusy": "De conversiewachtrij is momenteel druk. Wacht even en probeer het opnieuw.",
   "theServerIsLowOnDisk": "De server heeft onvoldoende vrije schijfruimte. Neem contact op met de beheerder.",
+  "newConversionsPausedByShortage": "De server heeft al enige tijd te weinig bronnen en neemt nu geen nieuwe conversies aan. Probeer het later opnieuw.",
   "theServerReturnedHttpStatus": "De server gaf HTTP {status} terug.",
   "themeSystem": "Thema: Systeem",
   "thisConversionResultHasExpiredAnd": "Dit conversieresultaat is verlopen en niet meer beschikbaar.",

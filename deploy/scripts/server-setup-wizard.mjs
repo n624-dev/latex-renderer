@@ -97,6 +97,7 @@ const definitions = {
   "operator.memoryPsiLimitPercent": ["memoryPsiLimit", "psiLimitHelp"],
   "operator.ioPsiLimitPercent": ["ioPsiLimit", "psiLimitHelp"],
   "operator.metricsEnabled": ["metricsOutput", "metricsOutputHelp"],
+  "operator.resourceShortageLimitMinutes": ["shortageLimit", "shortageLimitHelp"],
   "idle.runtimeMode": ["runtimeMode", "runtimeModeHelp"],
   "idle.httpEnabled": ["httpIdle", "httpIdleHelp"],
   "idle.httpTimeoutSeconds": ["httpIdleTimeout", "httpIdleTimeoutHelp"],

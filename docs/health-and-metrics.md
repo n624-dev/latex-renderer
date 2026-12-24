@@ -42,7 +42,7 @@ starts on access. Use the status socket for periodic monitoring.
 | `api`, `authentication`, `gateway` | `running`, `idle`, `starting`, `stopped`, `failed`, `unavailable`, `unknown` | Renderer API, Admin API and, on Standalone, the Gateway. `idle` is the normal stop: the next request starts the service. `stopped` means that nothing would start it |
 | `worker` | the same, `paused`, `draining` | `reason` is `activation_wait` (work is queued but the Worker is not running yet), `health_outdated` (the process runs without a current record) or `status_unreadable` |
 | `docker` | `ready`, `failed`, `unverified` | Result of the Worker's last use of Docker, with `checkedAt`. `unverified` while the Worker is stopped |
-| `jobIntake` | `accepting`, `blocked`, `unavailable`, `unknown` | Whether new Jobs are accepted. `reasons`: `maintenance`, `queue_full`, `storage_low`, `configuration` |
+| `jobIntake` | `accepting`, `blocked`, `unavailable`, `unknown` | Whether new Jobs are accepted. `reasons`: `maintenance`, `resource_shortage` ([automatic limit](runtime-resource-and-oauth-recovery.md#長い資源不足で新規受付を制限する)), `queue_full`, `storage_low`, `configuration` |
 | `renderStart` | see below | Whether a queued render can start |
 | `metrics` | `enabled`, `access` | Whether this host provides metrics |
 

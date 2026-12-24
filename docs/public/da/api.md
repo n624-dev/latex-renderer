@@ -6,8 +6,8 @@ description: Send et ZIP-arkiv via HTTP, kontroller konverteringens status, og h
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "d7a3aced4719"
-translatedFrom: "6f29a63d8943"
+revision: "7b3696e3969e"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Arbejdsgang {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Opret jobbet med det klargjorte `sourceId`. Standardværdien for `entrypoint` er `main.tex` og for `outputs` er den `["pdf"]`. Det er ikke muligt kun at anmode om `["svg"]`. Hvis den ledige plads er under den indstillede grænse, returnerer nye jobanmodninger `503 STORAGE_PRESSURE`. Det gælder også konvertering af gemte revisioner, nye kladdeforhåndsvisninger og gentagelse af kun SVG. Reservationer i det ældre forløb med ét job kontrollerer pladsen ved upload.
+3. Opret jobbet med det klargjorte `sourceId`. Standardværdien for `entrypoint` er `main.tex` og for `outputs` er den `["pdf"]`. Det er ikke muligt kun at anmode om `["svg"]`. Hvis den ledige plads er under den indstillede grænse, returnerer nye jobanmodninger `503 STORAGE_PRESSURE`. Det gælder også konvertering af gemte revisioner, nye kladdeforhåndsvisninger og gentagelse af kun SVG. Reservationer i det ældre forløb med ét job kontrollerer pladsen ved upload. Hvis en administrator har slået den automatiske begrænsning til, returnerer nye jobanmodninger `503 RESOURCE_SHORTAGE` under en lang ressourcemangel. Modtagne job og gentagne anmodninger med samme `Idempotency-Key` påvirkes ikke.
 
 ```http
 POST /api/v1/render-tickets

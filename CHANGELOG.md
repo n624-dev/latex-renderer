@@ -29,6 +29,7 @@
 - The System page and `n624-latex admin system status --json` show the services, the Worker, Docker, the intake of new Jobs and the start of renders separately. A normal standby, a wait for host resources, a fault and an unknown state are no longer mixed up. Existing health routes answer as before (#540).
 - Administrators of the host can turn on Prometheus metrics on the local status socket. They are off by default and not available on public routes (#540).
 - Scheduled backups, TeX updates, image cleanup and extra file cleanup wait for a limited time while the host is under load, and avoid starting together. The System page shows the reason and the end of the wait. Security updates, recovery and work that you start manually do not wait (#542).
+- Optionally stop accepting new Jobs when the server has been too short of resources to start any Job for a set time. Accepted Jobs keep waiting. The limit is off by default and separate from maintenance modes (#541).
 
 ## 1.8.1-rc.1 - 2026-12-24
 

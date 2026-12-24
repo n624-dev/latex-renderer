@@ -114,5 +114,13 @@ describe("administrator diagnostics", () => {
     expect(html).toContain("not supported by this host");
     expect(html).toContain("this host has no swap");
     expect(resourceStatus(view("ja"), admission)).toContain("最新ではありません");
+    const label = "Automatic limit for new Jobs";
+    expect(html).not.toContain(label);
+    for (const [minutes, active, expected] of [
+      [0, false, "off"], [30, false, "not active · limit: 30 min"],
+      [30, true, "active, new Jobs are not accepted · limit: 30 min"],
+    ] as const)
+      expect(resourceStatus(view("en"), admission, { minutes, active, shortageSince: null }))
+        .toContain(`<dt>${label}</dt><dd>${expected}</dd>`);
   });
 });

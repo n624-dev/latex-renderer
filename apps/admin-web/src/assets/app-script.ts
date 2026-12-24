@@ -137,6 +137,7 @@ function friendly(error: unknown): { message: string; detail: string } {
       ),
       USER_STORAGE_QUOTA: appMessage("storageQuotaReachedDeleteUnneededJobs"),
       STORAGE_PRESSURE: appMessage("theServerIsLowOnDisk"),
+      RESOURCE_SHORTAGE: appMessage("newConversionsPausedByShortage"),
       JOB_UNAVAILABLE: appMessage("thisConversionResultHasExpiredAnd"),
       JOB_IDENTITY_REVOKED: appMessage("accessToThisConversionResultHas"),
     },

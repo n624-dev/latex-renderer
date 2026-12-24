@@ -1,4 +1,4 @@
-import type { RendererDatabase } from "@latex-renderer/database";
+import { resourceMeasurementGapMs, type RendererDatabase } from "@latex-renderer/database";
 import { nowIso } from "@latex-renderer/shared";
 import { formatHostResourceWait } from "@latex-renderer/contracts/host-resource-wait";
 import {
@@ -17,8 +17,6 @@ export type AdmissionState = ResourceAssessment["state"];
 type StorageNeed = NonNullable<ResourceNeed["storage"]>;
 
 const admissionKey = "worker_admission";
-/** Without a measurement for this long, an earlier wait is not continued. */
-const waitGapMs = 120_000;
 const blockedRefreshMs = 10_000;
 const readyRefreshMs = 60_000;
 
@@ -120,15 +118,20 @@ export function createAdmissionPublisher(
 ) {
   const previous = storedAdmission(database);
   let blockedSince = previous?.blockedSince ?? null;
+  let shortageSince = previous?.shortageSince ?? null;
   let measuredAt = Date.parse(previous?.checkedAt ?? "");
   let publishedKey = "";
   let publishedAt = 0;
   const failing = new Set<string>();
   return (assessment: ResourceAssessment, containerMemoryBytes: number) => {
     const time = Date.parse(assessment.checkedAt);
-    if (assessment.state === "ready" || !(Math.abs(time - measuredAt) <= waitGapMs))
-      blockedSince = null;
+    const interrupted = !(Math.abs(time - measuredAt) <= resourceMeasurementGapMs);
+    if (assessment.state === "ready" || interrupted) blockedSince = null;
     if (assessment.state !== "ready") blockedSince ??= assessment.checkedAt;
+    // Unreadable values also hold work back, but they do not prove a shortage.
+    const shortage = assessment.reasons.some((reason) => reason !== "metrics_unavailable");
+    if (!shortage || interrupted) shortageSince = null;
+    if (shortage) shortageSince ??= assessment.checkedAt;
     measuredAt = time;
 
     const { state, reasons, memory, memoryPsi, ioPsi, cgroup, storage } = assessment;
@@ -172,6 +175,7 @@ export function createAdmissionPublisher(
     const snapshot: AdmissionSnapshot = {
       ...assessment,
       blockedSince,
+      shortageSince,
       availableBytes: memory.availableBytes,
       requiredBytes: memory.requiredBytes,
       containerMemoryBytes,

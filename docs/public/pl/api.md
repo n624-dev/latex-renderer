@@ -6,8 +6,8 @@ description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "c5d62e195147"
-translatedFrom: "6f29a63d8943"
+revision: "a5751d958ee1"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Utwórz zadanie z gotowego `sourceId`. Domyślna wartość `entrypoint` to `main.tex`, a `outputs` to `["pdf"]`. Żądanie samego `["svg"]` jest niedozwolone. Gdy wolne miejsce spadnie poniżej ustawionego minimum, nowe żądania zadań zwracają `503 STORAGE_PRESSURE`. Dotyczy to także konwersji zapisanych rewizji, nowych podglądów wersji roboczych i ponawiania samego SVG. Rezerwacje w starszym procesie z jednym zadaniem sprawdzają miejsce podczas wysyłania.
+3. Utwórz zadanie z gotowego `sourceId`. Domyślna wartość `entrypoint` to `main.tex`, a `outputs` to `["pdf"]`. Żądanie samego `["svg"]` jest niedozwolone. Gdy wolne miejsce spadnie poniżej ustawionego minimum, nowe żądania zadań zwracają `503 STORAGE_PRESSURE`. Dotyczy to także konwersji zapisanych rewizji, nowych podglądów wersji roboczych i ponawiania samego SVG. Rezerwacje w starszym procesie z jednym zadaniem sprawdzają miejsce podczas wysyłania. Jeśli administrator włączył automatyczne ograniczenie, podczas długiego braku zasobów nowe żądania zadań zwracają `503 RESOURCE_SHORTAGE`. Nie dotyczy to przyjętych zadań ani żądań powtórzonych z tym samym `Idempotency-Key`.
 
 ```http
 POST /api/v1/render-tickets

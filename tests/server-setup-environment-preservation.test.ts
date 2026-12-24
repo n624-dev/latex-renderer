@@ -537,6 +537,31 @@ describe("effective setup environment inventory", () => {
       .toMatchObject({ metricsEnabled: false });
   });
 
+  it("keeps, changes and resets the automatic limit for new Jobs", () => {
+    const name = "operator.resourceShortageLimitMinutes";
+    const current = importServerSetupReview(before);
+    expect(current.operator).not.toHaveProperty("resourceShortageLimitMinutes");
+    const candidate = patchServerSetupReview(current, { [name]: 30 }, "existing");
+    expect(setupSettingsDiff(current, candidate)).toEqual([
+      expect.objectContaining({ name, before: 0, after: 30 }),
+    ]);
+    const { after } = serverSetupChangeReview(before, candidate);
+    expect(parseEnv(after)).toMatchObject({ RESOURCE_SHORTAGE_LIMIT_MINUTES: "30" });
+    // Every process that adds Jobs reads the host value. The Worker only measures.
+    const units = serverSetupChangeUnits(before, after);
+    expect(units).toEqual(expect.arrayContaining([
+      "latex-renderer-api.service", "latex-renderer-internal-api.service",
+      "latex-renderer-admin-api.service", "latex-renderer-remote-mcp.service",
+    ]));
+    expect(units).not.toContain("latex-renderer-worker.service");
+    const reset = patchServerSetupReview(importServerSetupReview(after), { [name]: null }, "existing");
+    expect(reset.operator).toMatchObject({ resourceShortageLimitMinutes: 0 });
+    for (const value of [-1, 4, 7.5, 1441, "off", true])
+      expect(() => patchServerSetupReview(current, { [name]: value }, "existing"), String(value)).toThrow();
+    expect(() => importServerSetupReview(before + "RESOURCE_SHORTAGE_LIMIT_MINUTES=4\n"))
+      .toThrow("RESOURCE_SHORTAGE_LIMIT_MINUTES");
+  });
+
   it("shows inherited render retention and supports independent reset", () => {
     const current = importServerSetupReview(before);
     const candidate = patchServerSetupReview(current, {

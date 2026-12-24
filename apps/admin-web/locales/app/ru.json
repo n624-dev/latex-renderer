@@ -173,6 +173,7 @@
   "texEditor": "Редактор TeX",
   "theConversionQueueIsCurrentlyBusy": "Очередь конвертации сейчас перегружена. Повторите попытку позже.",
   "theServerIsLowOnDisk": "На сервере недостаточно свободного места. Обратитесь к администратору.",
+  "newConversionsPausedByShortage": "Серверу уже некоторое время не хватает ресурсов, поэтому новые преобразования сейчас не принимаются. Повторите попытку позже.",
   "theServerReturnedHttpStatus": "Сервер вернул HTTP {status}.",
   "themeSystem": "Тема: Системная",
   "thisConversionResultHasExpiredAnd": "Срок хранения этого результата истёк, он больше недоступен.",

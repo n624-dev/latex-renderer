@@ -310,6 +310,8 @@
   "psiLimitRisk": "Bij een hoge limiet of off kan werk starten terwijl de host weinig geheugen heeft of de opslag overbelast is. Het renderen kan dan andere diensten vertragen of zonder geheugen komen te zitten.",
   "metricsOutput": "Uitvoer van meetwaarden",
   "metricsOutputHelp": "Biedt beheerders van deze host Prometheus-meetwaarden via de lokale statussocket. Ze zijn nooit beschikbaar via een openbare route.",
+  "shortageLimit": "Automatische limiet voor nieuwe taken",
+  "shortageLimitHelp": "Nieuwe taken worden niet aangenomen als er zoveel minuten achter elkaar geen taak kon starten doordat de server te weinig bronnen heeft. Voer 5 tot en met 1440 in, of 0 om dit uit te zetten. Aangenomen taken blijven wachten. Onderhoudsmodi veranderen niet.",
   "resourceStartMemoryExceedsHost": "Het vrije geheugen dat nodig is om te starten is groter dan het geheugen van deze host. Het renderen kan niet starten. Verlaag de eis of voeg geheugen toe.",
   "resourceStartMemoryExceedsCgroup": "Het vrije geheugen dat nodig is om te starten is groter dan de geheugenlimiet van de containeromgeving. Tijdens het renderen kan het geheugen opraken.",
   "resourceRenderMemoryExceedsHost": "De geheugenlimiet voor renderen is groter dan het geheugen van deze host.",

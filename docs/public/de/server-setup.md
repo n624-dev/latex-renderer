@@ -6,8 +6,8 @@ description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf eine
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "b0936f181254"
-translatedFrom: "c4b367603832"
+revision: "3f2ebf8e6d92"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Die Bedeutung der Werte, ein Beispiel für den Prometheus Node Exporter und die Grenzen beschreibt [Betriebszustände und Metriken (Englisch)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md).
+
+### Neue Aufträge bei langem Ressourcenmangel begrenzen {#shortage-limit}
+
+Standardmäßig nimmt der Server auch bei einem Ressourcenmangel Aufträge an und lässt sie warten. Er kann stattdessen keine neuen Aufträge mehr annehmen, sobald eine festgelegte Anzahl von Minuten in Folge kein Auftrag starten konnte. Geben Sie 5 bis 1440 Minuten an. Der Standardwert `0` schaltet dies aus.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Solange die Begrenzung aktiv ist, geben neue Aufträge, neue Entwurfsvorschauen und Wiederholungen `503 RESOURCE_SHORTAGE` zurück. Angenommene Aufträge warten weiter. Sie können Aufträge weiterhin prüfen und abbrechen und Ergebnisse herunterladen. Die Begrenzung endet, wenn eine Messung zeigt, dass Arbeit starten kann, wenn die Ressourcen nicht lesbar sind oder wenn zwei Minuten lang keine Messung vorliegt. Sie wird erst nach Ablauf der gesamten Zeit wieder aktiv. Wartungsmodi sind davon unabhängig und werden durch die Begrenzung nie geändert.
+
+Die [Seite „System“](/admin/system/) zeigt, ob die Begrenzung aktiv ist. Nur ein Eigentümer kann eine längere Zeit festlegen oder die Begrenzung ausschalten. Die 30 Minuten oben sind ein Beispiel und keine gemessene Empfehlung. Beobachten Sie auf dieser Seite die **Wartezeit** und wählen Sie eine Zeit, die länger ist als die üblichen Engpässe auf Ihrem Host.
 
 ### Aufbewahrung von Render-Ergebnissen und Quellen {#render-retention-controls}
 

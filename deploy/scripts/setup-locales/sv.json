@@ -310,6 +310,8 @@
   "psiLimitRisk": "Med en hög gräns eller off kan arbete starta medan värden har ont om minne eller lagringen är överbelastad. Renderingen kan då göra andra tjänster långsammare eller få slut på minne.",
   "metricsOutput": "Utdata för mätvärden",
   "metricsOutputHelp": "Ger administratörer av den här värden Prometheus-mätvärden via den lokala statussocketen. De är aldrig tillgängliga via en offentlig väg.",
+  "shortageLimit": "Automatisk begränsning av nya jobb",
+  "shortageLimitHelp": "Nya jobb tas inte emot när inget jobb har kunnat starta på så många minuter i följd eftersom servern har ont om resurser. Ange 5 till 1440, eller 0 för att stänga av detta. Mottagna jobb fortsätter att vänta. Underhållslägen ändras inte.",
   "resourceStartMemoryExceedsHost": "Det lediga minne som krävs för att starta är större än värdens minne, så renderingen kan inte starta. Sänk kravet eller lägg till minne.",
   "resourceStartMemoryExceedsCgroup": "Det lediga minne som krävs för att starta är större än containermiljöns minnesgräns. Renderingen kan få slut på minne.",
   "resourceRenderMemoryExceedsHost": "Minnesgränsen för rendering är större än värdens minne.",

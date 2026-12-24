@@ -6,8 +6,8 @@ description: Configura la autenticación, HTTPS y los límites de ejecución en 
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "a007689a3468"
-translatedFrom: "c4b367603832"
+revision: "ad5ac8d7b909"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Elegir un procedimiento {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Consulte [estados de funcionamiento y métricas (en inglés)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) para conocer el significado de cada valor, un ejemplo con el node exporter de Prometheus y los límites.
+
+### Limitar los trabajos nuevos durante una falta prolongada de recursos {#shortage-limit}
+
+De forma predeterminada, el servidor sigue aceptando trabajos cuando faltan recursos y los deja en espera. También puede dejar de aceptar trabajos nuevos cuando ninguno haya podido empezar durante un número determinado de minutos seguidos. Indica de 5 a 1440 minutos. El valor predeterminado `0` lo desactiva.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Mientras el límite está activo, los trabajos nuevos, las nuevas vistas previas de borradores y los reintentos devuelven `503 RESOURCE_SHORTAGE`. Los trabajos aceptados siguen en espera, y todavía puedes consultar y cancelar trabajos y descargar resultados. El límite termina cuando una medición indica que se puede empezar a trabajar, cuando no se pueden leer los recursos o cuando pasan dos minutos sin mediciones. Solo vuelve a activarse después de transcurrir otra vez todo el tiempo. Los modos de mantenimiento son independientes y el límite nunca los cambia.
+
+La [página Sistema](/admin/system/) muestra si el límite está activo. Solo un propietario puede fijar un tiempo mayor o desactivarlo. Los 30 minutos de arriba son un ejemplo, no una recomendación basada en mediciones. Observa el **Tiempo de espera** en esa página y elige un tiempo mayor que las faltas de recursos habituales de tu host.
 
 ### Retención de resultados y fuentes {#render-retention-controls}
 

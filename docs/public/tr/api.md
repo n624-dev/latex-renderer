@@ -6,8 +6,8 @@ description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulay�
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "cb572cccb55e"
-translatedFrom: "6f29a63d8943"
+revision: "1c8cf7bb3a81"
+translatedFrom: "070c91d5af01"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Hazır `sourceId` ile işi oluşturun. `entrypoint` için varsayılan değer `main.tex`, `outputs` için `["pdf"]` şeklindedir. Yalnızca `["svg"]` istenemez. Boş alan ayarlanan alt sınırın altına düşerse yeni iş istekleri `503 STORAGE_PRESSURE` döndürür. Bu durum kayıtlı revizyonların dönüştürülmesi, yeni taslak önizlemeleri ve yalnızca SVG için yeniden denemelerde de geçerlidir. Eski tek işlik akıştaki rezervasyonlar alanı yükleme sırasında denetler.
+3. Hazır `sourceId` ile işi oluşturun. `entrypoint` için varsayılan değer `main.tex`, `outputs` için `["pdf"]` şeklindedir. Yalnızca `["svg"]` istenemez. Boş alan ayarlanan alt sınırın altına düşerse yeni iş istekleri `503 STORAGE_PRESSURE` döndürür. Bu durum kayıtlı revizyonların dönüştürülmesi, yeni taslak önizlemeleri ve yalnızca SVG için yeniden denemelerde de geçerlidir. Eski tek işlik akıştaki rezervasyonlar alanı yükleme sırasında denetler. Bir yönetici otomatik sınırlamayı açtıysa uzun süren bir kaynak yetersizliğinde yeni iş istekleri `503 RESOURCE_SHORTAGE` döndürür. Kabul edilen işler ve aynı `Idempotency-Key` ile yinelenen istekler etkilenmez.
 
 ```http
 POST /api/v1/render-tickets

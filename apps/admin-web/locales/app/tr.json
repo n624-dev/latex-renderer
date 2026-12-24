@@ -173,6 +173,7 @@
   "texEditor": "TeX düzenleyicisi",
   "theConversionQueueIsCurrentlyBusy": "Dönüştürme sırası şu anda yoğun. Lütfen biraz bekleyip tekrar deneyin.",
   "theServerIsLowOnDisk": "Sunucuda yeterli boş alan yok. Yöneticinizle iletişime geçin.",
+  "newConversionsPausedByShortage": "Sunucu bir süredir yetersiz kaynakla çalışıyor, bu yüzden şu anda yeni dönüştürme kabul edilmiyor. Lütfen daha sonra tekrar deneyin.",
   "theServerReturnedHttpStatus": "Sunucu HTTP {status} döndürdü.",
   "themeSystem": "Tema: Sistem",
   "thisConversionResultHasExpiredAnd": "Bu dönüştürme sonucunun saklama süresi dolduğundan kullanılamıyor.",

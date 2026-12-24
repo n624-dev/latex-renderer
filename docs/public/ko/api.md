@@ -6,8 +6,8 @@ description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF�
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "8d74eb2382a7"
-translatedFrom: "6f29a63d8943"
+revision: "57e01cbae2bb"
+translatedFrom: "070c91d5af01"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. 준비된 `sourceId`에서 작업을 생성합니다. `entrypoint`의 기본값은 `main.tex`, `outputs`의 기본값은 `["pdf"]`이며 `["svg"]`만 단독으로 요청할 수 없습니다. 여유 공간이 설정된 하한보다 적으면 새 작업 요청은 `503 STORAGE_PRESSURE`를 반환합니다. 저장된 버전의 렌더링, 새 초안 미리보기, SVG만 재시도하는 경우도 마찬가지입니다. 기존 단일 작업 흐름의 예약은 업로드할 때 여유 공간을 확인합니다.
+3. 준비된 `sourceId`에서 작업을 생성합니다. `entrypoint`의 기본값은 `main.tex`, `outputs`의 기본값은 `["pdf"]`이며 `["svg"]`만 단독으로 요청할 수 없습니다. 여유 공간이 설정된 하한보다 적으면 새 작업 요청은 `503 STORAGE_PRESSURE`를 반환합니다. 저장된 버전의 렌더링, 새 초안 미리보기, SVG만 재시도하는 경우도 마찬가지입니다. 기존 단일 작업 흐름의 예약은 업로드할 때 여유 공간을 확인합니다. 관리자가 자동 접수 제한을 켠 경우, 자원 부족이 오래 계속되는 동안 새 작업 요청은 `503 RESOURCE_SHORTAGE`를 반환합니다. 접수된 작업과 같은 `Idempotency-Key`로 반복한 요청에는 영향이 없습니다.
 
 ```http
 POST /api/v1/render-tickets

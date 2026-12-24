@@ -6,8 +6,8 @@ description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et tél�
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "694dfd13c463"
-translatedFrom: "6f29a63d8943"
+revision: "54a0fa148cdb"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Créez la tâche avec le `sourceId` prêt. La valeur par défaut de `entrypoint` est `main.tex` et celle de `outputs` est `["pdf"]`. Demander uniquement `["svg"]` est interdit. Si l’espace libre passe sous le minimum configuré, les nouvelles demandes de tâche renvoient `503 STORAGE_PRESSURE`. C’est aussi le cas de la conversion de révisions enregistrées, des nouveaux aperçus de brouillon et des relances limitées au SVG. Les réservations de l’ancien flux à tâche unique vérifient l’espace lors de l’envoi.
+3. Créez la tâche avec le `sourceId` prêt. La valeur par défaut de `entrypoint` est `main.tex` et celle de `outputs` est `["pdf"]`. Demander uniquement `["svg"]` est interdit. Si l’espace libre passe sous le minimum configuré, les nouvelles demandes de tâche renvoient `503 STORAGE_PRESSURE`. C’est aussi le cas de la conversion de révisions enregistrées, des nouveaux aperçus de brouillon et des relances limitées au SVG. Les réservations de l’ancien flux à tâche unique vérifient l’espace lors de l’envoi. Si un administrateur a activé la limite automatique, les nouvelles demandes de tâches renvoient `503 RESOURCE_SHORTAGE` pendant un manque prolongé de ressources. Les tâches acceptées et les demandes répétées avec la même `Idempotency-Key` ne sont pas concernées.
 
 ```http
 POST /api/v1/render-tickets

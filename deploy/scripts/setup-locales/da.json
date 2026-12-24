@@ -310,6 +310,8 @@
   "psiLimitRisk": "Med en høj grænse eller off kan arbejde starte, mens værten mangler hukommelse, eller lageret er overbelastet. Rendering kan så gøre andre tjenester langsommere eller løbe tør for hukommelse.",
   "metricsOutput": "Output af måleværdier",
   "metricsOutputHelp": "Giver administratorer af denne vært Prometheus-måleværdier via den lokale statussocket. De er aldrig tilgængelige via en offentlig rute.",
+  "shortageLimit": "Automatisk begrænsning af nye job",
+  "shortageLimitHelp": "Nye job modtages ikke, når intet job har kunnet starte i så mange minutter i træk, fordi serveren mangler ressourcer. Angiv 5 til 1440, eller 0 for at slå det fra. Modtagne job venter fortsat. Vedligeholdelsestilstande ændres ikke.",
   "resourceStartMemoryExceedsHost": "Den ledige hukommelse, der kræves for at starte, overstiger værtens hukommelse, så rendering ikke kan starte. Sænk kravet, eller tilføj hukommelse.",
   "resourceStartMemoryExceedsCgroup": "Den ledige hukommelse, der kræves for at starte, overstiger containermiljøets hukommelsesgrænse. Rendering kan løbe tør for hukommelse.",
   "resourceRenderMemoryExceedsHost": "Hukommelsesgrænsen for rendering overstiger værtens hukommelse.",

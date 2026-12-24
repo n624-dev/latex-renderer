@@ -6,8 +6,8 @@ description: Ställ in autentisering, HTTPS och körningsgränser på en förber
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "98b74600fb6e"
-translatedFrom: "c4b367603832"
+revision: "ca8bbac4c6f4"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Se [driftstatus och mätvärden (på engelska)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) för vad varje värde betyder, ett exempel för Prometheus node exporter och begränsningarna.
+
+### Begränsa nya jobb under en lång resursbrist {#shortage-limit}
+
+Som standard fortsätter servern att ta emot jobb under en resursbrist och låter dem vänta. Du kan också låta den sluta ta emot nya jobb när inget jobb har kunnat starta på ett angivet antal minuter i följd. Ange 5 till 1440 minuter. Standardvärdet `0` stänger av detta.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Medan begränsningen är aktiv returnerar nya jobb, nya förhandsvisningar av utkast och nya försök `503 RESOURCE_SHORTAGE`. Mottagna jobb fortsätter att vänta, och du kan fortfarande kontrollera och avbryta jobb och hämta resultat. Begränsningen upphör när en mätning visar att arbete kan starta, när resurserna inte kan läsas eller när ingen mätning har gjorts på två minuter. Den blir aktiv igen först när hela tiden har gått på nytt. Underhållslägen är oberoende och begränsningen ändrar dem aldrig.
+
+[Sidan System](/admin/system/) visar om begränsningen är aktiv. Bara en ägare kan ange en längre tid eller stänga av begränsningen. De 30 minuterna ovan är ett exempel och inte en uppmätt rekommendation. Följ **Väntetid** på sidan och välj en tid som är längre än de vanliga perioderna av resursbrist på din värd.
 
 ### Lagring av resultat och underlag {#render-retention-controls}
 

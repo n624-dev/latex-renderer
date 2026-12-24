@@ -6,8 +6,8 @@ description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotow
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "45f249a07b61"
-translatedFrom: "c4b367603832"
+revision: "b13de562d39a"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Znaczenie wartości, przykład dla node exportera Prometheus i ograniczenia opisuje strona [stany działania i metryki (w języku angielskim)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md).
+
+### Ograniczanie nowych zadań podczas długiego braku zasobów {#shortage-limit}
+
+Domyślnie serwer przyjmuje zadania także przy braku zasobów i pozostawia je w oczekiwaniu. Może też przestać przyjmować nowe zadania, gdy przez określoną liczbę kolejnych minut żadne zadanie nie mogło się rozpocząć. Podaj od 5 do 1440 minut. Wartość domyślna `0` wyłącza ograniczenie.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Gdy ograniczenie jest aktywne, nowe zadania, nowe podglądy wersji roboczych i ponowienia zwracają `503 RESOURCE_SHORTAGE`. Przyjęte zadania nadal czekają, a zadania można wciąż sprawdzać i anulować oraz pobierać ich wyniki. Ograniczenie kończy się, gdy pomiar wykaże, że praca może się rozpocząć, gdy nie można odczytać zasobów albo gdy przez dwie minuty nie było pomiaru. Uaktywnia się ponownie dopiero po upływie całego czasu od nowa. Tryby konserwacji są niezależne i ograniczenie nigdy ich nie zmienia.
+
+[Strona System](/admin/system/) pokazuje, czy ograniczenie jest aktywne. Tylko właściciel może ustawić dłuższy czas lub wyłączyć ograniczenie. Podane wyżej 30 minut to przykład, a nie zalecenie oparte na pomiarach. Obserwuj **Czas oczekiwania** na tej stronie i wybierz czas dłuższy niż typowe okresy braku zasobów na Twoim hoście.
 
 ### Przechowywanie wyników i wejść {#render-retention-controls}
 

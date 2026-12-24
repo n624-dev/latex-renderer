@@ -6,8 +6,8 @@ description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort 
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "efc6dfad517e"
-translatedFrom: "c4b367603832"
+revision: "de7aa6bf4db5"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Se [driftstilstande og måleværdier (på engelsk)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) for betydningen af hver værdi, et eksempel til Prometheus node exporter og begrænsningerne.
+
+### Begræns nye job under en lang ressourcemangel {#shortage-limit}
+
+Som standard modtager serveren fortsat job under en ressourcemangel og lader dem vente. Du kan også få den til at holde op med at modtage nye job, når intet job har kunnet starte i et angivet antal minutter i træk. Angiv 5 til 1440 minutter. Standardværdien `0` slår det fra.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Mens begrænsningen er aktiv, returnerer nye job, nye kladdeforhåndsvisninger og nye forsøg `503 RESOURCE_SHORTAGE`. Modtagne job venter fortsat, og du kan stadig kontrollere og annullere job og hente resultater. Begrænsningen ophører, når en måling viser, at arbejde kan starte, når ressourcerne ikke kan aflæses, eller når der ikke har været en måling i to minutter. Den bliver først aktiv igen, når hele tiden er gået. Vedligeholdelsestilstande er uafhængige, og begrænsningen ændrer dem aldrig.
+
+[Siden System](/admin/system/) viser, om begrænsningen er aktiv. Kun en ejer kan angive en længere tid eller slå den fra. De 30 minutter ovenfor er et eksempel og ikke en målt anbefaling. Hold øje med **Ventetid** på siden, og vælg en tid, der er længere end de sædvanlige perioder med ressourcemangel på din vært.
 
 ### Opbevaring af resultater og input {#render-retention-controls}
 

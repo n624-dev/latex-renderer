@@ -173,6 +173,7 @@
   "texEditor": "TeX 编辑器",
   "theConversionQueueIsCurrentlyBusy": "当前转换队列繁忙，请稍后再试。",
   "theServerIsLowOnDisk": "服务器当前可用空间不足，请联系管理员。",
+  "newConversionsPausedByShortage": "服务器资源不足已持续一段时间，目前不接受新的转换。请稍后再试。",
   "theServerReturnedHttpStatus": "服务器返回了 HTTP {status}。",
   "themeSystem": "外观：跟随系统",
   "thisConversionResultHasExpiredAnd": "此转换结果已超过保留期限，无法继续使用。",

@@ -1,7 +1,7 @@
 import process from "node:process";
 import { boundedIntegerEnvironment } from "../../../deploy/scripts/environment.mjs";
 import { parsePsiLimit, PSI_LIMIT_KEYS, psiLimitEnvironment } from "./psi-limit.mjs";
-import { OPERATOR_SETTINGS } from "./operator-settings.mjs";
+import { belowEnabledMinimum, OPERATOR_SETTINGS } from "./operator-settings.mjs";
 
 export const defaultMaxUserActiveJobs = 20;
 export const defaultMaxServiceAccountActiveJobs = 5;
@@ -55,6 +55,7 @@ export const runtimeSettingKeys = Object.freeze([
   "source_orphan_retention_minutes",
   "renderer_memory_psi_limit_percent",
   "renderer_io_psi_limit_percent",
+  "resource_shortage_limit_minutes",
   ...retentionSettingKeys,
 ]);
 
@@ -70,6 +71,22 @@ function psiLimitDefinition(environment, resource) {
     allowOff: true,
   };
 }
+
+// Zero turns the automatic limit off, which is the least restrictive value.
+function resourceShortageLimitDefinition(environment) {
+  const { environment: key, default: fallback, unit, minimum, maximum, minimumEnabled } =
+    OPERATOR_SETTINGS.resourceShortageLimitMinutes;
+  const value = boundedIntegerEnvironment(environment, key, fallback, minimum, maximum);
+  if (belowEnabledMinimum(value, { minimumEnabled }))
+    throw new Error(`${key} must be 0 or an integer from ${minimumEnabled} to ${maximum}`);
+  return {
+    unit, minimum, maximum, minimumEnabled, fallback: value,
+    environment: key, host: environment[key] !== undefined,
+  };
+}
+
+export const resourceShortageLimitMinutes = (environment) =>
+  resourceShortageLimitDefinition(environment).fallback;
 
 export function runtimeSettingDefinitions(limits, environment = process.env) {
   return {
@@ -111,6 +128,7 @@ export function runtimeSettingDefinitions(limits, environment = process.env) {
     },
     renderer_memory_psi_limit_percent: psiLimitDefinition(environment, "memory"),
     renderer_io_psi_limit_percent: psiLimitDefinition(environment, "io"),
+    resource_shortage_limit_minutes: resourceShortageLimitDefinition(environment),
   };
 }
 

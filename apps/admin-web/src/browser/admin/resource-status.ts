@@ -21,11 +21,18 @@ const resultMessages: Readonly<Record<string, AdminMessage>> = {
   unavailable: "resourceReadOnly",
 };
 
+export interface ShortageLimit {
+  minutes: number;
+  active: boolean;
+  shortageSince: string | null;
+}
+
 /** Renders the last Worker measurement. Unknown values stay unknown; they are
  * never shown as zero. */
 export function resourceStatus(
   { adminMessage: t, esc }: Pick<AdminView, "adminMessage" | "esc">,
   admission: AdmissionStatus | null,
+  shortageLimit?: ShortageLimit,
 ): string {
   const locale = document.documentElement.lang || "en";
   if (!admission) return `<p class="muted">${esc(t("resourceNotMeasured"))}</p>`;
@@ -55,6 +62,19 @@ export function resourceStatus(
     ...(admission.waitSeconds === null
       ? []
       : [[t("resourceWaitTime"), duration(admission.waitSeconds)] satisfies [string, string]]),
+    ...(shortageLimit === undefined
+      ? []
+      : [[
+          t("shortageLimit"),
+          shortageLimit.minutes === 0
+            ? t("resourceOff")
+            : join(
+                t(shortageLimit.active ? "shortageLimitActive" : "shortageLimitInactive"),
+                t("resourceLimit", {
+                  value: new Intl.NumberFormat(locale, { style: "unit", unit: "minute" }).format(shortageLimit.minutes),
+                }),
+              ),
+        ] satisfies [string, string]]),
     [t("resourceMeasuredAt"), join(time(admission.checkedAt), !admission.fresh && t("resourceNotCurrent"))],
     [
       t("resourceAvailableMemory"),

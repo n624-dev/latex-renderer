@@ -25,9 +25,12 @@ export * from "./runtime-settings.js";
 export { draftRetentionPolicyRevisionKey } from "./repositories/settings.js";
 export {
   assertMinimumFreeStorage,
+  assertNewJobsAccepted,
   assertRenderAdmission,
   assertRenderAvailable,
   assertUserStorageQuota,
+  resourceMeasurementGapMs,
+  resourceShortageLimit,
   type RenderStorageLimits,
 } from "./render-admission.js";
 export {
@@ -48,6 +51,7 @@ import {
   assertSupportedDatabaseVersion,
 } from "./migrations.js";
 import { notifyWorkerAfterCommit } from "../../../deploy/scripts/worker-demand.mjs";
+import { resourceShortageLimitMinutes } from "./runtime-settings.js";
 export * from "./operation-requests.js";
 export {
   DraftReplyQuotaError,
@@ -113,6 +117,8 @@ export interface DatabaseOptions {
 
 export class RendererDatabase {
   private inTransaction = false;
+  /** Host value of the optional automatic limit for new Jobs. */
+  public readonly shortageLimitMinutes = resourceShortageLimitMinutes(process.env);
   /** Direct SQL is retained for local recovery and migrations only. Runtime code should use repositories. */
   public readonly raw: DatabaseSync;
   public readonly users: UsersRepository;

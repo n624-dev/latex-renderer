@@ -6,8 +6,8 @@ description: Configure autenticação, HTTPS e limites de execução em um servi
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "37d603db2f6f"
-translatedFrom: "c4b367603832"
+revision: "89027807b597"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Consulte [estados de funcionamento e métricas (em inglês)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) para o significado de cada valor, um exemplo com o node exporter do Prometheus e os limites.
+
+### Limitar novos trabalhos durante uma falta prolongada de recursos {#shortage-limit}
+
+Por padrão, o servidor continua aceitando trabalhos quando faltam recursos e os deixa em espera. Ele também pode parar de aceitar novos trabalhos quando nenhum conseguiu começar durante uma quantidade definida de minutos seguidos. Informe de 5 a 1440 minutos. O valor padrão `0` desativa o limite.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Enquanto o limite está ativo, novos trabalhos, novas prévias de rascunho e novas tentativas retornam `503 RESOURCE_SHORTAGE`. Os trabalhos aceitos continuam em espera, e ainda é possível consultar e cancelar trabalhos e baixar resultados. O limite termina quando uma medição mostra que o trabalho pode começar, quando os recursos não podem ser lidos ou após dois minutos sem medições. Ele só volta a ficar ativo depois que todo o tempo passar novamente. Os modos de manutenção são independentes e o limite nunca os altera.
+
+A [página Sistema](/admin/system/) mostra se o limite está ativo. Só um proprietário pode definir um tempo maior ou desativar o limite. Os 30 minutos acima são um exemplo, não uma recomendação baseada em medições. Observe o **Tempo de espera** nessa página e escolha um tempo maior que as faltas de recursos habituais do seu host.
 
 ### Retenção de resultados e fontes {#render-retention-controls}
 

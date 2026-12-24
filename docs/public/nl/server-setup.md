@@ -6,8 +6,8 @@ description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbere
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "aa315bcaf579"
-translatedFrom: "c4b367603832"
+revision: "96622783214b"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Zie [bedrijfsstatus en meetwaarden (Engels)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) voor de betekenis van elke waarde, een voorbeeld voor de Prometheus node exporter en de beperkingen.
+
+### Nieuwe taken beperken bij een langdurig tekort aan bronnen {#shortage-limit}
+
+Standaard blijft de server bij een tekort aan bronnen taken aannemen en laat hij ze wachten. Je kunt ook instellen dat hij geen nieuwe taken meer aanneemt zodra er een bepaald aantal minuten achter elkaar geen taak kon starten. Geef 5 tot en met 1440 minuten op. De standaardwaarde `0` zet dit uit.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Zolang de limiet actief is, geven nieuwe taken, nieuwe conceptvoorbeelden en nieuwe pogingen `503 RESOURCE_SHORTAGE` terug. Aangenomen taken blijven wachten en je kunt taken nog steeds bekijken en annuleren en resultaten downloaden. De limiet eindigt als uit een meting blijkt dat werk kan starten, als de bronnen niet kunnen worden gelezen of als er twee minuten geen meting is geweest. Hij wordt pas weer actief nadat de volledige tijd opnieuw is verstreken. Onderhoudsmodi staan hier los van en worden nooit door de limiet gewijzigd.
+
+De [pagina Systeem](/admin/system/) laat zien of de limiet actief is. Alleen een eigenaar kan een langere tijd instellen of de limiet uitzetten. De 30 minuten hierboven zijn een voorbeeld en geen gemeten aanbeveling. Bekijk de **Wachttijd** op die pagina en kies een tijd die langer is dan de gebruikelijke tekorten op je host.
 
 ### Bewaartermijnen voor resultaten en bronnen {#render-retention-controls}
 

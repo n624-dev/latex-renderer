@@ -173,6 +173,7 @@
   "texEditor": "TeX-Editor",
   "theConversionQueueIsCurrentlyBusy": "Die Umwandlungswarteschlange ist ausgelastet. Bitte versuchen Sie es später erneut.",
   "theServerIsLowOnDisk": "Auf dem Server ist nicht genügend Speicherplatz frei. Kontaktieren Sie den Administrator.",
+  "newConversionsPausedByShortage": "Dem Server fehlen seit einiger Zeit Ressourcen. Neue Umwandlungen werden daher derzeit nicht angenommen. Bitte versuchen Sie es später erneut.",
   "theServerReturnedHttpStatus": "Der Server hat HTTP {status} zurückgegeben.",
   "themeSystem": "Design: System",
   "thisConversionResultHasExpiredAnd": "Dieses Umwandlungsergebnis ist abgelaufen und nicht mehr verfügbar.",

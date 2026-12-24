@@ -173,6 +173,7 @@
   "texEditor": "TeX-editori",
   "theConversionQueueIsCurrentlyBusy": "Muunnosjono on tällä hetkellä ruuhkautunut. Odota hetki ja yritä uudelleen.",
   "theServerIsLowOnDisk": "Palvelimen levytila on vähissä. Ota yhteyttä ylläpitäjään.",
+  "newConversionsPausedByShortage": "Palvelimella on ollut jonkin aikaa resurssipula, joten uusia muunnoksia ei juuri nyt oteta vastaan. Yritä myöhemmin uudelleen.",
   "theServerReturnedHttpStatus": "Palvelin palautti tilan HTTP {status}.",
   "themeSystem": "Teema: Järjestelmä",
   "thisConversionResultHasExpiredAnd": "Tämän muunnostuloksen säilytysaika on päättynyt eikä se ole enää saatavilla.",

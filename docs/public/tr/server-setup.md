@@ -6,8 +6,8 @@ description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalı�
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "a1f7af983a0d"
-translatedFrom: "c4b367603832"
+revision: "2c4b28760083"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Her değerin anlamı, Prometheus node exporter için bir örnek ve sınırlar için [çalışma durumları ve metrikler (İngilizce)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) sayfasına bakın.
+
+### Uzun süren kaynak yetersizliğinde yeni işleri sınırlama {#shortage-limit}
+
+Varsayılan olarak sunucu, kaynaklar yetersizken de iş kabul eder ve bu işleri bekletir. Belirlediğiniz dakika boyunca art arda hiçbir iş başlayamadığında yeni iş kabulünü durdurmasını da sağlayabilirsiniz. 5 ile 1440 dakika arasında bir değer girin. Varsayılan `0` değeri bunu kapatır.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Sınırlama etkinken yeni işler, yeni taslak önizlemeleri ve yeniden denemeler `503 RESOURCE_SHORTAGE` döndürür. Kabul edilen işler beklemeye devam eder. İşleri denetleyebilir, iptal edebilir ve sonuçları indirebilirsiniz. Bir ölçüm işin başlayabileceğini gösterdiğinde, kaynaklar okunamadığında veya iki dakika boyunca ölçüm yapılmadığında sınırlama sona erer. Ancak sürenin tamamı yeniden geçtikten sonra tekrar etkinleşir. Bakım modları bundan bağımsızdır ve sınırlama onları hiçbir zaman değiştirmez.
+
+[Sistem sayfası](/admin/system/) sınırlamanın etkin olup olmadığını gösterir. Yalnızca bir sahip süreyi uzatabilir veya sınırlamayı kapatabilir. Yukarıdaki 30 dakika bir örnektir, ölçüme dayalı bir öneri değildir. Bu sayfadaki **Bekleme süresi** değerini izleyin ve sunucunuzda olağan kaynak yetersizliklerinden daha uzun bir süre seçin.
 
 ### Çıktıların ve kaynakların saklanması {#render-retention-controls}
 

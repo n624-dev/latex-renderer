@@ -6,8 +6,8 @@ description: Configura autenticazione, HTTPS e limiti di esecuzione su un server
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "f9b0f0ce9090"
-translatedFrom: "c4b367603832"
+revision: "00463d2657f8"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Vedere [stati operativi e metriche (in inglese)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) per il significato di ogni valore, un esempio con il node exporter di Prometheus e i limiti.
+
+### Limitare i nuovi processi durante una lunga carenza di risorse {#shortage-limit}
+
+Per impostazione predefinita, il server continua ad accettare processi anche quando mancano risorse e li lascia in attesa. Può anche smettere di accettare nuovi processi quando nessuno è riuscito a partire per un certo numero di minuti consecutivi. Indica da 5 a 1440 minuti. Il valore predefinito `0` disattiva il limite.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Finché il limite è attivo, i nuovi processi, le nuove anteprime delle bozze e i nuovi tentativi restituiscono `503 RESOURCE_SHORTAGE`. I processi accettati restano in attesa e puoi ancora controllare e annullare i processi e scaricare i risultati. Il limite termina quando una misura mostra che il lavoro può iniziare, quando le risorse non si possono leggere o dopo due minuti senza misure. Torna attivo solo dopo che è trascorso di nuovo tutto il tempo. Le modalità di manutenzione sono indipendenti e il limite non le modifica mai.
+
+La [pagina Sistema](/admin/system/) mostra se il limite è attivo. Solo un proprietario può impostare un tempo più lungo o disattivarlo. I 30 minuti qui sopra sono un esempio, non una raccomandazione basata su misure. Osserva il **Tempo di attesa** in quella pagina e scegli un tempo più lungo delle normali carenze del tuo host.
 
 ### Conservazione di risultati e sorgenti {#render-retention-controls}
 

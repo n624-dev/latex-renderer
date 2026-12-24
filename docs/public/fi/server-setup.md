@@ -6,8 +6,8 @@ description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla 
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "41daee127006"
-translatedFrom: "c4b367603832"
+revision: "155aba313aca"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Katso [toimintatilat ja mittaritiedot (englanniksi)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md): kunkin arvon merkitys, esimerkki Prometheuksen node exporterille ja rajoitukset.
+
+### Uusien töiden rajoittaminen pitkän resurssipulan aikana {#shortage-limit}
+
+Oletuksena palvelin ottaa töitä vastaan myös resurssipulan aikana ja jättää ne odottamaan. Voit myös määrittää, että se lakkaa ottamasta vastaan uusia töitä, kun mikään työ ei ole voinut alkaa tiettyyn määrään minuutteja peräkkäin. Anna 5–1440 minuuttia. Oletusarvo `0` poistaa rajoituksen käytöstä.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Kun rajoitus on käynnissä, uudet työt, uudet luonnosten esikatselut ja uudelleenyritykset palauttavat virheen `503 RESOURCE_SHORTAGE`. Vastaanotetut työt odottavat edelleen, ja voit yhä tarkistaa ja peruuttaa töitä sekä ladata tuloksia. Rajoitus päättyy, kun mittaus osoittaa, että työ voi alkaa, kun resursseja ei voi lukea tai kun mittausta ei ole tehty kahteen minuuttiin. Se käynnistyy uudelleen vasta, kun koko aika on kulunut uudelleen. Ylläpitotilat ovat erillisiä, eikä rajoitus koskaan muuta niitä.
+
+[Järjestelmä-sivu](/admin/system/) näyttää, onko rajoitus käynnissä. Vain omistaja voi asettaa pidemmän ajan tai poistaa rajoituksen käytöstä. Yllä oleva 30 minuuttia on esimerkki, ei mittauksiin perustuva suositus. Seuraa sivulla kohtaa **Odotusaika** ja valitse aika, joka on pidempi kuin palvelimesi tavalliset resurssipulat.
 
 ### Tulosteiden ja syötteiden säilytys {#render-retention-controls}
 

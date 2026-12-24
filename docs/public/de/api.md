@@ -6,8 +6,8 @@ description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "394646eca887"
-translatedFrom: "6f29a63d8943"
+revision: "fd1f9856217a"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Erstellen Sie den Auftrag mit der bereitstehenden `sourceId`. Der Standard für `entrypoint` ist `main.tex`, für `outputs` ist es `["pdf"]`. Ausschließlich `["svg"]` anzufordern ist nicht zulässig. Unterschreitet der freie Speicher die eingestellte Untergrenze, geben neue Auftragsanfragen `503 STORAGE_PRESSURE` zurück. Das gilt auch für die Umwandlung gespeicherter Revisionen, neue Entwurfsvorschauen und reine SVG-Wiederholungen. Reservierungen im früheren Einzelauftragsablauf prüfen den Speicher beim Upload.
+3. Erstellen Sie den Auftrag mit der bereitstehenden `sourceId`. Der Standard für `entrypoint` ist `main.tex`, für `outputs` ist es `["pdf"]`. Ausschließlich `["svg"]` anzufordern ist nicht zulässig. Unterschreitet der freie Speicher die eingestellte Untergrenze, geben neue Auftragsanfragen `503 STORAGE_PRESSURE` zurück. Das gilt auch für die Umwandlung gespeicherter Revisionen, neue Entwurfsvorschauen und reine SVG-Wiederholungen. Reservierungen im früheren Einzelauftragsablauf prüfen den Speicher beim Upload. Hat ein Administrator die automatische Begrenzung eingeschaltet, geben neue Auftragsanfragen bei einem langen Ressourcenmangel `503 RESOURCE_SHORTAGE` zurück. Angenommene Aufträge und wiederholte Anfragen mit demselben `Idempotency-Key` sind nicht betroffen.
 
 ```http
 POST /api/v1/render-tickets

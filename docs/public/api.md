@@ -6,7 +6,7 @@ description: HTTP リクエストで ZIP を送り、変換の状態を確認し
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "6f29a63d8943"
+revision: "070c91d5af01"
 ---
 
 ## 利用の流れ
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIPサイズ>
 ```
 
-3. ready になった `sourceId` からジョブを作成します（`entrypoint` 省略時は `main.tex`、`outputs` 省略時は `["pdf"]` のみ。`["svg"]` 単独指定は不可）。保存先の空き容量が設定された下限を下回ると、新しいジョブの要求は `503 STORAGE_PRESSURE` を返します。保存済み改訂の変換、新しい下書きプレビュー、SVG だけの再試行も同様です。1 ジョブ従来フローの予約では、アップロード時に空き容量を確認します。
+3. ready になった `sourceId` からジョブを作成します（`entrypoint` 省略時は `main.tex`、`outputs` 省略時は `["pdf"]` のみ。`["svg"]` 単独指定は不可）。保存先の空き容量が設定された下限を下回ると、新しいジョブの要求は `503 STORAGE_PRESSURE` を返します。保存済み改訂の変換、新しい下書きプレビュー、SVG だけの再試行も同様です。1 ジョブ従来フローの予約では、アップロード時に空き容量を確認します。管理者が自動受付制限を有効にしている場合、資源不足が長く続く間、新しいジョブの要求は `503 RESOURCE_SHORTAGE` を返します。受付済みのジョブと、同じ `Idempotency-Key` での再送には影響しません。
 
 ```http
 POST /api/v1/render-tickets

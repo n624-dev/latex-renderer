@@ -6,8 +6,8 @@ description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scari
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "fbe51799e63e"
-translatedFrom: "6f29a63d8943"
+revision: "b84efc7b4e93"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Crea il processo con il `sourceId` pronto. Il valore predefinito di `entrypoint` è `main.tex` e quello di `outputs` è `["pdf"]`. Non è consentito richiedere solo `["svg"]`. Se lo spazio libero scende sotto il minimo configurato, le nuove richieste di processi restituiscono `503 STORAGE_PRESSURE`. Lo stesso vale per la conversione di revisioni salvate, le nuove anteprime delle bozze e i nuovi tentativi del solo SVG. Le prenotazioni del flusso precedente a processo singolo controllano lo spazio durante il caricamento.
+3. Crea il processo con il `sourceId` pronto. Il valore predefinito di `entrypoint` è `main.tex` e quello di `outputs` è `["pdf"]`. Non è consentito richiedere solo `["svg"]`. Se lo spazio libero scende sotto il minimo configurato, le nuove richieste di processi restituiscono `503 STORAGE_PRESSURE`. Lo stesso vale per la conversione di revisioni salvate, le nuove anteprime delle bozze e i nuovi tentativi del solo SVG. Le prenotazioni del flusso precedente a processo singolo controllano lo spazio durante il caricamento. Se un amministratore ha attivato il limite automatico, durante una lunga carenza di risorse le nuove richieste di processi restituiscono `503 RESOURCE_SHORTAGE`. I processi accettati e le richieste ripetute con la stessa `Idempotency-Key` non sono interessati.
 
 ```http
 POST /api/v1/render-tickets

@@ -173,6 +173,7 @@
   "texEditor": "TeX-redigerare",
   "theConversionQueueIsCurrentlyBusy": "Konverteringskön är full just nu. Vänta en stund och försök igen.",
   "theServerIsLowOnDisk": "Servern har ont om ledigt utrymme. Kontakta administratören.",
+  "newConversionsPausedByShortage": "Servern har haft ont om resurser en tid och tar inte emot nya konverteringar just nu. Försök igen senare.",
   "theServerReturnedHttpStatus": "Servern returnerade HTTP {status}.",
   "themeSystem": "Tema: System",
   "thisConversionResultHasExpiredAnd": "Detta konverteringsresultat har löpt ut och är inte längre tillgängligt.",

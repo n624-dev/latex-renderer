@@ -310,6 +310,8 @@
   "psiLimitRisk": "Med en høy grense eller off kan arbeid starte mens verten mangler minne eller lagringen er overbelastet. Rendering kan da gjøre andre tjenester tregere eller gå tom for minne.",
   "metricsOutput": "Utdata for måleverdier",
   "metricsOutputHelp": "Gir administratorer av denne verten Prometheus-måleverdier via den lokale statussocketen. De er aldri tilgjengelige via en offentlig rute.",
+  "shortageLimit": "Automatisk begrensning av nye jobber",
+  "shortageLimitHelp": "Nye jobber tas ikke imot når ingen jobb har kunnet starte på så mange minutter på rad fordi serveren mangler ressurser. Angi 5 til 1440, eller 0 for å slå det av. Mottatte jobber venter fortsatt. Vedlikeholdsmoduser endres ikke.",
   "resourceStartMemoryExceedsHost": "Det ledige minnet som kreves for å starte, er større enn minnet på denne verten, så rendering kan ikke starte. Senk kravet eller legg til minne.",
   "resourceStartMemoryExceedsCgroup": "Det ledige minnet som kreves for å starte, er større enn minnegrensen for containermiljøet. Rendering kan gå tom for minne.",
   "resourceRenderMemoryExceedsHost": "Minnegrensen for rendering er større enn minnet på denne verten.",

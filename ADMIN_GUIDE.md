@@ -174,6 +174,17 @@ A high limit or `off` allows starts while the host is short of memory or its
 storage is overloaded. See [start conditions](docs/runtime-resource-and-oauth-recovery.md#ホストの資源が不足した場合)
 for the defaults, the scope of each check and troubleshooting.
 
+New Jobs are accepted during a shortage and wait. To stop accepting them after
+no Job could start for 30 minutes in a row, turn on the automatic limit. It is
+off by default. Only an Owner can turn it off again or set a longer time.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+```
+
+The limit ends by itself and never changes a maintenance mode that you set. See
+[the automatic limit](docs/runtime-resource-and-oauth-recovery.md#長い資源不足で新規受付を制限する).
+
 ## Read the operating states
 
 **System → Operating states** in Admin Web and `health` in

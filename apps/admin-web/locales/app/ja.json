@@ -173,6 +173,7 @@
   "texEditor": "TeXエディター",
   "theConversionQueueIsCurrentlyBusy": "現在変換が混み合っています。しばらく待ってからお試しください。",
   "theServerIsLowOnDisk": "現在サーバーの空き容量が不足しています。管理者へお問い合わせください。",
+  "newConversionsPausedByShortage": "サーバー資源の不足が続いているため、現在は新しい変換を受け付けていません。時間をおいてもう一度お試しください。",
   "theServerReturnedHttpStatus": "サーバーがHTTP {status}を返しました。",
   "themeSystem": "表示: システム",
   "thisConversionResultHasExpiredAnd": "この変換結果は保存期間を過ぎたため利用できません。",

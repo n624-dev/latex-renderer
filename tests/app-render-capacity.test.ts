@@ -26,6 +26,7 @@ describe("App render capacity retry", () => {
   it.each([
     ["MAINTENANCE", 503],
     ["STORAGE_PRESSURE", 503],
+    ["RESOURCE_SHORTAGE", 503],
     ["QUEUE_FULL", 500],
     ["ACCOUNT_QUEUE_LIMIT", 403],
     ["HTTP_ERROR", 429],

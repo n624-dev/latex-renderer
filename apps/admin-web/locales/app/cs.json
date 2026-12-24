@@ -173,6 +173,7 @@
   "texEditor": "Editor TeXu",
   "theConversionQueueIsCurrentlyBusy": "Převod je momentálně vytížen. Zkuste to prosím za chvíli znovu.",
   "theServerIsLowOnDisk": "Na serveru není dostatek volného místa. Kontaktujte správce.",
+  "newConversionsPausedByShortage": "Server má delší dobu nedostatek prostředků, proto teď nepřijímá nové převody. Zkuste to prosím později.",
   "theServerReturnedHttpStatus": "Server vrátil HTTP {status}.",
   "themeSystem": "Motiv: Systém",
   "thisConversionResultHasExpiredAnd": "Platnost tohoto výsledku převodu vypršela a již není dostupný.",

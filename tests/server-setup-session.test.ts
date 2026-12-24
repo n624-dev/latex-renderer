@@ -617,6 +617,8 @@ describe("CUI adapter", () => {
       "26",
       "off",
       "27",
+      "30",
+      "28",
       "134217728",
       "",
       "4",
@@ -640,9 +642,10 @@ describe("CUI adapter", () => {
     expect(f.preview.mock.calls[0]?.[0].operator).toMatchObject({
       memoryPsiLimitPercent: 12.5,
       ioPsiLimitPercent: "off",
+      resourceShortageLimitMinutes: 30,
     });
     expect(f.apply).toHaveBeenCalledOnce();
-    expect(ask).toHaveBeenCalledTimes(22);
+    expect(ask).toHaveBeenCalledTimes(24);
   });
   it.each(["APPLY", "cancel"])(
     "reviews only the selected limit and its impact before %s",

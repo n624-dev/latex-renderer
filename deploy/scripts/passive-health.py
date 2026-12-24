@@ -183,7 +183,18 @@ def unit_state(records, name):
             "inactive": "stopped", "deactivating": "stopped"}.get(service.get("ActiveState"), "unavailable")
 
 
-def intake_component(db, api):
+def shortage_limit_active(db, now):
+    """The same rule as resourceShortageLimit in render-admission.ts."""
+    minutes = setting(db, "resource_shortage_limit_minutes",
+                      int(os.environ.get("RESOURCE_SHORTAGE_LIMIT_MINUTES", "0")))
+    measurement = setting(db, "worker_admission", None) or {}
+    since = measurement.get("shortageSince")
+    if not minutes > 0 or since is None or not 0 <= age_seconds(measurement["checkedAt"], now) <= 120:
+        return False
+    return age_seconds(since, datetime.datetime.fromisoformat(measurement["checkedAt"])) >= minutes * 60
+
+
+def intake_component(db, api, now):
     if api not in ("running", "idle"):
         return {"state": "unknown" if api == "unknown" else "unavailable", "reasons": []}
     # The same instance-wide conditions as assertRenderAdmission. Limits for a
@@ -191,6 +202,8 @@ def intake_component(db, api):
     reasons = []
     if setting(db, "maintenance_mode", "normal") != "normal":
         reasons.append("maintenance")
+    if shortage_limit_active(db, now):
+        reasons.append("resource_shortage")
     active = db.execute("SELECT COUNT(*) FROM jobs WHERE status IN "
                         "('reserved','uploading','queued','validating','running')").fetchone()[0]
     if active >= setting(db, "max_queue_length", int(os.environ.get("MAX_QUEUE_LENGTH", "100"))):
@@ -280,7 +293,7 @@ def components(database=DB, states=service_states, health=read_worker_health):
             api = gateway
     value.update(worker=worker, docker=docker)
     for name, inspect in (
-            ("jobIntake", lambda db: intake_component(db, api)),
+            ("jobIntake", lambda db: intake_component(db, api, now)),
             ("renderStart", lambda db: start_component(
                 db, now, worker["state"], docker["state"], output_failed))):
         try:

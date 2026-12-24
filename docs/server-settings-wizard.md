@@ -577,6 +577,11 @@ not change these settings. See [start conditions](runtime-resource-and-oauth-rec
 `operator.metricsEnabled` provides Prometheus metrics to administrators of the
 host. The default is `false`. See [operating states and metrics](health-and-metrics.md#metrics).
 
+`operator.resourceShortageLimitMinutes` rejects new Jobs after no Job could start
+for that many minutes in a row because the host is short of resources. Enter 5 to
+1440, or 0 to turn it off. The default is 0. See
+[the automatic limit](runtime-resource-and-oauth-recovery.md#長い資源不足で新規受付を制限する).
+
 The default retention periods are 168 hours for one-off artifacts and Sources
 and 720 hours for Project revision artifacts. Each setting applies to newly
 registered Jobs. An explicitly configured `ARTIFACT_RETENTION_HOURS` supplies

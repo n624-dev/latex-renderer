@@ -6,8 +6,8 @@ description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
 updated: "2026-12-24"
 since: "v1.0.0"
-revision: "aab69a0844d2"
-translatedFrom: "6f29a63d8943"
+revision: "2ae4d26f9c3d"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Workflow {#利用の流れ}
@@ -146,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Create a job from the ready `sourceId`. The default `entrypoint` is `main.tex` and the default `outputs` is `["pdf"]`. Requesting `["svg"]` alone is invalid. If free storage falls below the configured minimum, a new job request returns `503 STORAGE_PRESSURE`. This also applies to saved revision renders, new draft previews, and SVG-only retries. Legacy size-and-hash reservations check free storage at upload.
+3. Create a job from the ready `sourceId`. The default `entrypoint` is `main.tex` and the default `outputs` is `["pdf"]`. Requesting `["svg"]` alone is invalid. If free storage falls below the configured minimum, a new job request returns `503 STORAGE_PRESSURE`. This also applies to saved revision renders, new draft previews, and SVG-only retries. Legacy size-and-hash reservations check free storage at upload. If an administrator turned on the automatic limit, new job requests return `503 RESOURCE_SHORTAGE` during a long resource shortage. Accepted jobs and repeated requests with the same `Idempotency-Key` are not affected.
 
 ```http
 POST /api/v1/render-tickets

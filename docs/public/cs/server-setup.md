@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2026-12-24"
 since: "v1.4.0"
-revision: "767f0a9b4277"
-translatedFrom: "c4b367603832"
+revision: "2dc37a7789a0"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -121,6 +121,19 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 ```
 
 Význam hodnot, příklad pro Prometheus node exporter a omezení popisuje stránka [provozní stavy a metriky (anglicky)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md).
+
+### Omezení nových úloh při dlouhém nedostatku prostředků {#shortage-limit}
+
+Ve výchozím nastavení server přijímá úlohy i při nedostatku prostředků a nechává je čekat. Můžete také nastavit, aby přestal přijímat nové úlohy, když po zadaný počet minut v řadě nemohla začít žádná úloha. Zadejte 5 až 1440 minut. Výchozí hodnota `0` omezení vypíná.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+Dokud je omezení aktivní, nové úlohy, nové náhledy konceptů a opakování vracejí `503 RESOURCE_SHORTAGE`. Přijaté úlohy dál čekají a úlohy lze i nadále kontrolovat, rušit a stahovat jejich výsledky. Omezení skončí, když měření ukáže, že práce může začít, když prostředky nelze přečíst nebo když dvě minuty neproběhlo žádné měření. Znovu se aktivuje až po uplynutí celé doby. Režimy údržby jsou nezávislé a omezení je nikdy nemění.
+
+Zda je omezení aktivní, ukazuje [stránka Systém](/admin/system/). Prodloužit dobu nebo omezení vypnout může pouze vlastník. Uvedených 30 minut je příklad, nikoli naměřené doporučení. Sledujte na této stránce položku **Doba čekání** a zvolte dobu delší, než jak dlouho nedostatek na vašem hostiteli obvykle trvá.
 
 ### Uchovávání výstupů a vstupů {#render-retention-controls}
 

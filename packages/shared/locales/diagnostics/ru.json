@@ -125,6 +125,7 @@
   "MCP request body is too large": "Превышен допустимый размер: тело запроса MCP",
   "Maintenance reason is required": "Требуется: причина обслуживания",
   "New jobs are temporarily unavailable": "Создание новых заданий временно недоступно.",
+  "New jobs are temporarily not accepted because the server has been short of resources for some time. Accepted jobs stay queued. Try again later.": "Серверу уже некоторое время не хватает ресурсов, поэтому новые задания временно не принимаются. Принятые задания остаются в очереди. Повторите попытку позже.",
   "No downloadable artifacts exist": "Нет артефактов для скачивания.",
   "OAuth client is unknown": "Неизвестный клиент OAuth",
   "OAuth client metadata is invalid": "Недопустимое значение: метаданные клиента OAuth",

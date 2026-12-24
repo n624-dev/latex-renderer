@@ -35,6 +35,7 @@ const reasonMessages: Readonly<Record<string, AdminMessage>> = {
   measurement_outdated: "healthOutdated",
   status_unreadable: "couldNotVerifyStatus",
   maintenance: "maintenance",
+  resource_shortage: "shortageLimit",
   queue_full: "healthQueueFull",
   configuration: "healthConfiguration",
   worker_paused: "paused",

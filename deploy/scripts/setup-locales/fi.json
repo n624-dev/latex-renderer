@@ -310,6 +310,8 @@
   "psiLimitRisk": "Kun raja on korkea tai arvo on off, työ voi alkaa, vaikka palvelimen muisti on vähissä tai tallennustila on ylikuormittunut. Renderöinti voi silloin hidastaa muita palveluja tai muisti voi loppua.",
   "metricsOutput": "Mittaritietojen tuloste",
   "metricsOutputHelp": "Tarjoaa Prometheus-mittaritiedot tämän palvelimen ylläpitäjille paikallisen tilasoketin kautta. Ne eivät ole koskaan saatavilla julkisen reitin kautta.",
+  "shortageLimit": "Uusien töiden automaattinen rajoitus",
+  "shortageLimitHelp": "Uusia töitä ei oteta vastaan, kun mikään työ ei ole voinut alkaa näin moneen minuuttiin peräkkäin palvelimen resurssipulan vuoksi. Anna 5–1440 tai poista käytöstä arvolla 0. Vastaanotetut työt odottavat edelleen. Ylläpitotilat eivät muutu.",
   "resourceStartMemoryExceedsHost": "Käynnistykseen vaadittava vapaa muisti ylittää tämän palvelimen muistin, joten renderöinti ei voi alkaa. Pienennä vaatimusta tai lisää muistia.",
   "resourceStartMemoryExceedsCgroup": "Käynnistykseen vaadittava vapaa muisti ylittää konttiympäristön muistirajan. Muisti voi loppua renderöinnin aikana.",
   "resourceRenderMemoryExceedsHost": "Renderöinnin muistiraja ylittää tämän palvelimen muistin.",

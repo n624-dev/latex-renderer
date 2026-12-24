@@ -200,6 +200,8 @@ export const english = {
     "The conversion queue is currently busy. Please wait and try again.",
   theServerIsLowOnDisk:
     "The server is low on disk space. Contact your administrator.",
+  newConversionsPausedByShortage:
+    "The server has been short of resources for some time, so new conversions are not accepted right now. Please try again later.",
   theServerReturnedHttpStatus: "The server returned HTTP {status}.",
   themeSystem: "Theme: System",
   thisConversionResultHasExpiredAnd:

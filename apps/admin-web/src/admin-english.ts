@@ -840,6 +840,11 @@ export const english = {
     "New rendering work waits while full avg10 is at or above this percentage. Enter a percentage above 0 and up to 100, or off. Off removes only this check.",
   psiLimitRisk:
     "With a high limit or off, work can start while the host is short of memory or its storage is overloaded. Rendering can then slow down other services or run out of memory.",
+  shortageLimit: "Automatic limit for new Jobs",
+  shortageLimitHelp:
+    "New Jobs are not accepted after no Job could start for this many minutes in a row because server resources are short. Enter 5 to 1440, or 0 to turn this off. Accepted Jobs keep waiting. Maintenance modes do not change. Only an owner can turn it off or set a longer time.",
+  shortageLimitInactive: "not active",
+  shortageLimitActive: "active, new Jobs are not accepted",
   resourceStartMemoryExceedsHost:
     "The free memory required to start exceeds the memory of this host, so rendering cannot start. Lower the requirement or add memory.",
   resourceStartMemoryExceedsCgroup:

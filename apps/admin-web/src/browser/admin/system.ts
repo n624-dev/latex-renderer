@@ -8,7 +8,7 @@ import type { AdminMessage } from "../../admin-messages.js";
 import { createBackups } from "./backups.js";
 import { healthStatus } from "./health-status.js";
 import { managementWork } from "./management-work.js";
-import { resourceStatus } from "./resource-status.js";
+import { resourceStatus, type ShortageLimit } from "./resource-status.js";
 import { reverseProxyWarning } from "./reverse-proxy-warning.js";
 import { formText, required, requireElement, type AdminView } from "./view.js";
 import { workerUnavailableLabel } from "./worker-status.js";
@@ -21,7 +21,7 @@ interface SystemStatus {
   worker: string;
   writeEnabled: boolean;
   reverseProxyWarning?: unknown;
-  rendering?: (Pick<WorkerHealth, "state" | "reason"> & { output?: RendererOutputStatus; admission?: AdmissionStatus | null }) | null;
+  rendering?: (Pick<WorkerHealth, "state" | "reason"> & { output?: RendererOutputStatus; admission?: AdmissionStatus | null; shortageLimit?: ShortageLimit }) | null;
   health?: HealthComponents | null;
   httpServices?: {
     managed: boolean;
@@ -90,6 +90,7 @@ export function createSystem(view: AdminView) {
       max_user_storage_bytes: t("storageQuotaPerUser"),
       renderer_memory_psi_limit_percent: t("memoryPsiLimit"),
       renderer_io_psi_limit_percent: t("ioPsiLimit"),
+      resource_shortage_limit_minutes: t("shortageLimit"),
       source_orphan_retention_minutes: t("retentionForUnusedInputFiles"),
       artifact_retention_hours: t("oneOffArtifactRetention"),
       source_retention_hours: t("oneOffSourceRetention"),
@@ -126,7 +127,7 @@ export function createSystem(view: AdminView) {
         style: "unit", unit: timeUnit,
       });
       const format = (n: number | "off") =>
-        n === "off" ? t("resourceOff") : time ? time.format(n) : unit ? `${n / scale} ${unit}` : String(n / scale);
+        n === "off" || (n === 0 && entry.minimumEnabled !== undefined) ? t("resourceOff") : time ? time.format(n) : unit ? `${n / scale} ${unit}` : String(n / scale);
       return {
         ...entry,
         label: settingLabels[key] ?? key,
@@ -211,7 +212,7 @@ export function createSystem(view: AdminView) {
         : panel("healthStates", healthStatus(view, status.health))) +
       (status.rendering?.admission === undefined
         ? ""
-        : panel("resourceStatus", resourceStatus(view, status.rendering.admission))) +
+        : panel("resourceStatus", resourceStatus(view, status.rendering.admission, status.rendering.shortageLimit))) +
       (status.managementWork?.length
         ? panel("managementWorkWaiting", managementWork(view, status.managementWork))
         : "") +
@@ -292,6 +293,7 @@ export function createSystem(view: AdminView) {
       );
       const range = config.appliesToNewJobs
         ? `${config.maximum === Number.MAX_SAFE_INTEGER ? `≥ ${config.format(config.minimum)}` : `${config.format(config.minimum)} – ${config.format(config.max * config.scale)}`}${config.minimum === 0 ? ` · 0 = ${t("disabled")}` : ""}`
+        : config.minimumEnabled !== undefined ? t("shortageLimitHelp")
         : t("ownerRequiredToIncreaseLimit", { min: config.min, max: config.max, unit: config.unit });
       const title = t("editSetting", { setting: config.label });
       if (config.allowOff) {

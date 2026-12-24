@@ -27,6 +27,7 @@ export const runtimeSettingKeys: readonly [
   "source_orphan_retention_minutes",
   "renderer_memory_psi_limit_percent",
   "renderer_io_psi_limit_percent",
+  "resource_shortage_limit_minutes",
   ...typeof retentionSettingKeys,
 ];
 export type RuntimeSettingKey = (typeof runtimeSettingKeys)[number];
@@ -48,7 +49,11 @@ export interface RuntimeSettingDefinition<V extends PsiLimit = number> {
   host?: boolean;
   appliesToNewJobs?: true;
   allowOff?: true;
+  /** Zero turns the setting off; every other value starts here. */
+  minimumEnabled?: number;
 }
+/** The host value of the automatic limit. Zero means off. */
+export function resourceShortageLimitMinutes(environment: NodeJS.ProcessEnv): number;
 export function runtimeSettingDefinitions(
   limits: RuntimeSettingLimits,
   environment?: NodeJS.ProcessEnv,

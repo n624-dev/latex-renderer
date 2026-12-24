@@ -173,6 +173,7 @@
   "texEditor": "TeX 편집기",
   "theConversionQueueIsCurrentlyBusy": "현재 변환 요청이 많습니다. 잠시 후 다시 시도하세요.",
   "theServerIsLowOnDisk": "현재 서버의 여유 공간이 부족합니다. 관리자에게 문의하세요.",
+  "newConversionsPausedByShortage": "서버 자원 부족이 계속되어 지금은 새 변환을 받지 않습니다. 나중에 다시 시도하세요.",
   "theServerReturnedHttpStatus": "서버가 HTTP {status} 상태를 반환했습니다.",
   "themeSystem": "표시: 시스템",
   "thisConversionResultHasExpiredAnd": "이 변환 결과는 보관 기간이 지나 이용할 수 없습니다.",
