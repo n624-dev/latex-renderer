@@ -143,10 +143,26 @@ function availableLoop() {
   return current;
 }
 
-export function rendererLoopMinimumBytes(limits, floor = 0) {
-  const bytes = 64 * 1024 ** 2 + Math.max(
-    limits.blocks * rendererOutputBlockSize, limits.inodes * 1024, floor,
-  );
+export function rendererLoopMinimumBytes(limits, current) {
+  const fixed = 64 * 1024 ** 2;
+  // Creation doubles the inode limit, and each inode takes 256 bytes.
+  const content = limits.blocks * rendererOutputBlockSize + limits.inodes * 1024;
+  // The fixed part covers the smallest journal and the blocks ext4 withholds
+  // from unprivileged writers. The journal grows to 1/32 of the volume, up to
+  // 1 GiB. Group descriptors, their copies and the bitmaps need the rest.
+  let bytes = fixed + content + Math.min(content / 24, 1.25 * 1024 ** 3) + content / 4096;
+  if (current) {
+    if (current.files < limits.inodes && current.files > 0) {
+      // Growth adds whole groups, each with the inode count set on creation.
+      // The last existing group can be shorter than the others.
+      const groupBytes = 8 * rendererOutputBlockSize ** 2;
+      const groups = Math.ceil(current.size / groupBytes);
+      bytes = Math.max(bytes, fixed + Math.ceil(limits.inodes * groups / current.files) * groupBytes);
+    }
+    // Added space receives inode tables at the density set on creation.
+    bytes *= 1 + current.files * 256 / (current.blocks * current.bsize);
+  }
+  bytes = Math.ceil(bytes);
   if (!Number.isSafeInteger(bytes)) throw new Error("Output volume size exceeds supported limits");
   return bytes;
 }
@@ -156,6 +172,14 @@ function backingFile(path) {
   if (!info.isFile() || info.uid !== 0 || info.nlink !== 1 || info.mode & 0o077)
     throw new Error("Untrusted renderer output backing file");
   return info;
+}
+
+function allocateBacking(path, bytes, allocated = 0) {
+  // A failed fallocate can leave the host without free space.
+  const { bavail, bsize } = statfsSync(backingRoot);
+  if (bavail * bsize < bytes - allocated)
+    throw new Error(`The managed output volume needs ${Math.ceil((bytes - allocated) / 1024 ** 2)} MiB of free space in ${backingRoot}`);
+  run("/usr/bin/fallocate", ["-l", String(bytes), path]);
 }
 
 function mountOutputLoop(image) {
@@ -207,7 +231,7 @@ function prepareLoop(environment, limits, ensureQuotaTools) {
       try {
         rmSync(pending, { force: true });
         writeFileSync(pending, "", { flag: "wx", mode: 0o600 });
-        run("/usr/bin/fallocate", ["-l", String(bytes), pending]);
+        allocateBacking(pending, bytes);
         run("/usr/sbin/mkfs.ext4", [
           "-q",
           "-F",
@@ -248,10 +272,8 @@ function prepareLoop(environment, limits, ensureQuotaTools) {
   const capacity = statfsSync(rendererOutputVolume);
   if (capacity.blocks * capacity.bsize < limits.blocks * rendererOutputBlockSize || capacity.files < limits.inodes) {
     const info = backingFile(image);
-    const inodeGrowth = capacity.files < limits.inodes && capacity.files > 0
-      ? Math.ceil(info.size * limits.inodes / capacity.files) : 0;
-    const bytes = rendererLoopMinimumBytes(limits, inodeGrowth);
-    if (bytes > info.size) run("/usr/bin/fallocate", ["-l", String(bytes), image]);
+    const bytes = rendererLoopMinimumBytes(limits, { ...capacity, size: info.size });
+    if (bytes > info.size) allocateBacking(image, bytes, info.size);
     // Retrying after a process or host stop also completes a partially grown image.
     run("/usr/sbin/losetup", ["--set-capacity", mounted]);
     run("/usr/sbin/resize2fs", [mounted]);

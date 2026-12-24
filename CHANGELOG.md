@@ -8,6 +8,7 @@
 - Settings changes report the services that did not resume even when a later cleanup step also fails.
 - Make the CI and release tests independent of scheduled maintenance, slow package mirrors and short network failures.
 - PDF quality reports no longer fail for documents with long text or many links. The report keeps the first part of each long observation and marks it as truncated.
+- The managed ext4 output volume is now large enough for high output size and file count limits, and existing volumes grow accordingly. If the host lacks the free space, the reported reason names the required amount.
 
 ## 1.8.0 - 2026-12-24
 
