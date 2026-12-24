@@ -1219,6 +1219,38 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     expect(f.claimed).toHaveBeenCalledOnce();
     expect(f.failed).not.toHaveBeenCalled();
   });
+  it.each([["failed", 1], ["canceled", 1], ["queued", 0]] as const)(
+    "counts a Job once when recovery settles it as %s",
+    async (settled, count) => {
+      const f = fixture();
+      f.config.metricsEnabled = true;
+      let now = 0, status = "running";
+      f.processed.mockImplementation(() => {
+        now += 7_000;
+        return Promise.reject(new docker.RendererCleanupDeferred("unavailable"));
+      });
+      vi.spyOn(f.database.worker, "runtimeState").mockImplementation(() => ({
+        status, lease_owner: null, lease_generation: 2, cancel_requested_at: null,
+      }));
+      f.claimed.mockReturnValueOnce(job).mockReturnValue(undefined);
+      let waits = 0;
+      await runWorker(f.database, f.config, f.abort.signal, {
+        idle: { timeoutMs: 3_600_000, now: () => now },
+        idleDelay: () => {
+          // The wait for recovery is not processing time.
+          now += 60_000;
+          if (++waits === 2) status = settled;
+          if (waits === 4) f.abort.abort();
+          return Promise.resolve();
+        },
+      });
+      const read = vi.mocked(heartbeat.startWorkerHeartbeat).mock.calls[0]?.[5];
+      const { jobDurations } = read?.() as ReturnType<ReturnType<typeof createWorkerMetrics>["read"]>;
+      const counted = Object.entries(jobDurations).filter(([, value]) => value.count);
+      expect(counted.map(([result, value]) => [result, value.count, value.sum]))
+        .toEqual(count ? [[settled, 1, 7]] : []);
+    },
+  );
   it("waits for the previous worker's still-valid attempt until periodic recovery settles it", async () => {
     let now = Date.now();
     vi.spyOn(Date, "now").mockImplementation(() => now);

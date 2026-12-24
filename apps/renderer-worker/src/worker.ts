@@ -142,6 +142,8 @@ export async function runWorker(
       ? []
       : database.worker.ownedActiveJobIds(previousHeartbeat.workerId as string),
   );
+  // Processing time of this process's Jobs whose result recovery decides.
+  const deferredJobMs = new Map<string, number>();
   await recoverStaleLeases(database, config);
   await recoverPreviewRequests(database, config);
   await recoverPdfInspections(database, config);
@@ -398,6 +400,9 @@ export async function runWorker(
             !(row.status === "canceled" && row.lease_owner !== null))
         ) {
           awaitingRecovery.delete(id);
+          const elapsed = deferredJobMs.get(id);
+          if (elapsed !== undefined) metrics?.jobFinished(row?.status, elapsed);
+          deferredJobMs.delete(id);
           // The failed cleanup is over. Docker is unverified until its next use.
           if (!awaitingRecovery.size) engine = undefined;
         }
@@ -648,6 +653,7 @@ export async function runWorker(
             database.worker.expireRecoveryClaim(job.id, config.workerId, job.lease_generation, nowIso());
           else recordEngine("failed");
           awaitingRecovery.add(job.id);
+          deferredJobMs.set(job.id, clock() - began);
           console.error(
             JSON.stringify({
               event: "renderer_worker.cleanup_deferred",
