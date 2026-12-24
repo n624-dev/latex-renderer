@@ -10,6 +10,7 @@
 - Client setup on Linux and macOS recognizes the Claude MCP registration it created, so setup no longer reports a different command and uninstall removes the registration.
 - The sign-out button on the administration render page works.
 - Downloading all successful PDFs together works for more than 100 documents.
+- A render canceled during preparation keeps its canceled state.
 
 ## 1.8.0 - 2026-12-24
 

@@ -1927,7 +1927,8 @@ export function installRenderWorkflow(
         ),
       );
     if (ticket.uploadRequired) {
-      task.state = "uploading";
+      // Other documents may still need the Source of a canceled one.
+      if (!task.canceled) task.state = "uploading";
       renderRows();
       await bounded(() => uploadSourceZip(fetcher, ticket, task.blob));
       if (ticket.uploadTicket) ticket.uploadTicket = "";

@@ -1134,6 +1134,32 @@ it("logs out from the render page", async () => {
   expect(errors).toEqual([]);
 });
 
+it("keeps a document canceled when its Source reservation completes late", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { page, errors } = await fixture(async (route) => {
+    if (route.request().url().endsWith("/source-tickets")) await held;
+    return false;
+  });
+  await prepare(page);
+  await page.locator("#start-render").click();
+  const row = page.locator("#render-items tr");
+  await row.getByRole("button").click();
+  await expect.poll(() => row.getByRole("button").count()).toBe(0);
+  const canceled = await row.innerText();
+  release();
+  await expect
+    .poll(() => page.locator("#render-status").textContent())
+    .toBe("すべての処理が終了しました。");
+  // The Source link is added, but the document keeps its canceled state.
+  expect(await row.locator("td").nth(1).innerText()).toBe(
+    canceled.split("\t")[1],
+  );
+  expect(errors).toEqual([]);
+});
+
 it("downloads more than 100 successful PDFs together", async () => {
   const pdf = Buffer.from("%PDF-1.7 fixture"),
     names = Array.from({ length: 101 }, (_, index) => `doc-${index}.tex`);
