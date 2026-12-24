@@ -1,11 +1,16 @@
 import { publicAssetUrl } from "./asset-url.js";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
-import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import {
+  displayLocales,
+  type DisplayLocale,
+} from "@latex-renderer/shared/locale";
+import { LruCache } from "@latex-renderer/shared/lru-cache";
 import matter from "gray-matter";
 import { Marked, Renderer, type Token, type Tokens } from "marked";
-import { siteText } from "./site-messages.js";
+import { languageName, siteText } from "./site-messages.js";
 import { escapeHtml, shell } from "./templates-shared.js";
 
 export interface PublicDocMetadata {
@@ -16,15 +21,22 @@ export interface PublicDocMetadata {
   navOrder: number;
   updated: string;
   since: string;
+  /** Revision for which `updated` was recorded. */
+  recordedRevision: string;
+  /** Translations: revision of the Japanese page they correspond to. */
+  translatedFrom?: string;
   sourcePath: string;
 }
 
 export interface PublicDoc extends PublicDocMetadata {
   markdown: string;
+  /** Content hash of the page, independent of Git history. */
+  revision: string;
   html: string;
   headings: readonly PublicDocHeading[];
   searchableMarkdown: string;
-  anchorAliases?: Readonly<Record<string, string>>;
+  /** Fragments of the localized headings which have a shared explicit ID. */
+  anchorAliases: ReadonlySet<string>;
 }
 
 export interface PublicDocHeading {
@@ -51,6 +63,7 @@ const sourceFiles = [
   "cli.md",
   "integrations.md",
   "mcp.md",
+  "ai-connections.md",
   "projects.md",
   "outputs.md",
   "troubleshooting.md",
@@ -71,6 +84,7 @@ const navigationGroups = [
       "cli",
       "integrations",
       "mcp",
+      "ai-connections",
       "projects",
       "outputs",
       "troubleshooting",
@@ -93,17 +107,28 @@ const navigationGroups = [
   },
 ];
 
-const englishAliases: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  index: { "make-your-first-pdf": "最短でpdfを作る" },
-  web: {
-    "convert-files-to-a-pdf": "ブラウザでpdfへ変換",
-    "edit-a-project": "ブラウザーで文書を編集する",
-  },
-};
+// Every guide in every language, with and without a language prefix. The pages
+// depend only on the installed files and the configured origin, not on the
+// request or the signed-in user.
+const renderedPages = new LruCache<string, string>(
+  sourceFiles.length * (displayLocales.length + 1),
+);
 
 export function renderPublicDoc(
   slug: string,
   language?: DisplayLocale,
+  origin?: string,
+): string {
+  return renderedPages.getOrCreate(
+    `${origin ?? ""}${docUrl(slug, language)}`,
+    () => renderPage(slug, language, origin),
+  );
+}
+
+function renderPage(
+  slug: string,
+  language?: DisplayLocale,
+  origin?: string,
 ): string {
   const locale = language ?? "ja";
   const t = siteText(locale);
@@ -162,23 +187,50 @@ export function renderPublicDoc(
       <div class="docs-main">
         <div class="docs-hero"><h1>${escapeHtml(document.title)}</h1><p>${escapeHtml(document.description)}</p></div>
         ${toc}
-        <article class="docs-content">${html}</article>
+        ${translationNotice(document, locale)}<article class="docs-content">${html}</article>
         ${pager}
         <footer class="docs-meta"><p>${escapeHtml(t("docsUpdated"))} <time datetime="${escapeHtml(document.updated)}">${escapeHtml(document.updated)}</time></p><p><a href="https://github.com/n624-dev/latex-renderer/blob/main/${document.sourcePath}">${escapeHtml(t("docsSource"))}</a></p>${footer}</footer>
       </div>
     </div>`,
     locale,
-    { docsRoot: url("index"), languageUrl: (choice) => docUrl(slug, choice) },
+    {
+      docsRoot: url("index"),
+      languageUrl: (choice) => docUrl(slug, choice),
+      search: { description: document.description, origin },
+    },
   );
 }
 
-const searchIndexes = new Map<DisplayLocale | undefined, string>();
+/** A translation is behind when the Japanese page has changed since. */
+export function isTranslationBehind(document: PublicDoc): boolean {
+  const source = publicDocs.find(({ slug }) => slug === document.slug);
+  return (
+    document.translatedFrom !== undefined &&
+    document.translatedFrom !== source?.revision
+  );
+}
+
+export function translationNotice(
+  document: PublicDoc,
+  locale: DisplayLocale,
+): string {
+  if (!isTranslationBehind(document)) return "";
+  const current = locale === "en" ? "ja" : "en";
+  const link = `<a href="${docUrl(document.slug, current)}" lang="${current}" hreflang="${current}">${escapeHtml(languageName(current))}</a>`;
+  return `<div class="notice note"><p>${siteText(locale, escapeHtml)("docsTranslationBehind", { language: link })}</p></div>`;
+}
+
+const searchIndexes = new LruCache<DisplayLocale | undefined, string>(
+  displayLocales.length + 1,
+);
 
 export function publicDocsSearchJson(language?: DisplayLocale): string {
-  const cached = searchIndexes.get(language);
-  if (cached !== undefined) return cached;
+  return searchIndexes.getOrCreate(language, () => searchIndex(language));
+}
+
+function searchIndex(language?: DisplayLocale): string {
   const documents = getPublicDocs(language ?? "ja");
-  const index = `${JSON.stringify(
+  return `${JSON.stringify(
     documents.map((document) => ({
       title: document.title,
       description: document.description,
@@ -193,8 +245,6 @@ export function publicDocsSearchJson(language?: DisplayLocale): string {
         .trim(),
     })),
   )}\n`;
-  searchIndexes.set(language, index);
-  return index;
 }
 
 export const docsPage = () => renderPublicDoc("index");
@@ -213,23 +263,47 @@ function loadPublicDoc(
   const sourcePath = `docs/public/${path}`;
   const parsed = matter(readFileSync(join(contentDirectory, path), "utf8"));
   const metadata = validateMetadata(parsed.data, sourcePath);
+  const { translatedFrom } = parsed.data;
   if (filename !== `${metadata.slug}.md`) {
     throw new Error(`${sourcePath}: frontmatter slug must match its filename`);
   }
-  const aliases = language === "en" ? englishAliases[metadata.slug] : undefined;
   return {
     ...metadata,
+    ...(language === "ja"
+      ? {}
+      : {
+          translatedFrom:
+            typeof translatedFrom === "string" ? translatedFrom : "",
+        }),
     sourcePath,
     markdown: parsed.content,
-    ...renderMarkdownDocument(parsed.content, language, aliases),
-    ...(aliases === undefined ? {} : { anchorAliases: aliases }),
+    revision: documentRevision(metadata, parsed.content),
+    ...renderMarkdownDocument(parsed.content, language),
   };
+}
+
+/** Identify what a reader sees. Commit IDs would not survive squash merges and
+ * are absent from shallow clones and release archives. */
+export function documentRevision(
+  { slug, title, description }: Pick<PublicDoc, "slug" | "title" | "description">,
+  markdown: string,
+): string {
+  const text = markdown.replaceAll("\r\n", "\n").trim();
+  // Promoting a release may change only its version number in these guides.
+  const content =
+    slug === "self-hosting"
+      ? text.replaceAll(/\d+\.\d+\.\d+(?:-rc\.\d+)?/g, "X.Y.Z")
+      : text;
+  return createHash("sha256")
+    .update(JSON.stringify([title, description, content]))
+    .digest("hex")
+    .slice(0, 12);
 }
 
 function validateMetadata(
   value: Record<string, unknown>,
   sourcePath: string,
-): Omit<PublicDocMetadata, "sourcePath"> {
+): Omit<PublicDocMetadata, "sourcePath" | "translatedFrom"> {
   const stringField = (name: string): string => {
     const field = value[name];
     if (typeof field !== "string" || field.trim().length === 0) {
@@ -260,6 +334,7 @@ function validateMetadata(
     navOrder: Number(value.navOrder),
     updated,
     since: stringField("since"),
+    recordedRevision: typeof value.revision === "string" ? value.revision : "",
   };
 }
 
@@ -270,18 +345,23 @@ export function renderMarkdown(markdown: string): string {
 function renderMarkdownDocument(
   markdown: string,
   locale: DisplayLocale = "ja",
-  aliases?: Readonly<Record<string, string>>,
-): Pick<PublicDoc, "html" | "headings" | "searchableMarkdown"> {
+): Pick<PublicDoc, "html" | "headings" | "searchableMarkdown" | "anchorAliases"> {
   const headings: PublicDocHeading[] = [];
-  const renderer = new DocsRenderer(headings, locale, aliases);
   const marked = new Marked();
   const tokens = marked.lexer(markdown, { gfm: true });
+  const ids = new Set<string>();
+  void marked.walkTokens(tokens, (token) => {
+    if (token.type === "heading") ids.add(headingId(token.text as string).id);
+  });
+  const anchorAliases = new Set<string>();
+  const renderer = new DocsRenderer(headings, locale, ids, anchorAliases);
   const rendered = marked.parser(tokens, { gfm: true, renderer });
   return {
     html: rendered
       .replaceAll("<table>", '<div class="table-wrap"><table>')
       .replaceAll("</table>", "</table></div>"),
     headings,
+    anchorAliases,
     searchableMarkdown: tokens
       .filter((token) => !historicalDetails(token))
       .map((token) => token.raw)
@@ -297,18 +377,15 @@ class DocsRenderer extends Renderer {
   constructor(
     headings: PublicDocHeading[],
     private readonly locale: DisplayLocale,
-    private readonly aliases?: Readonly<Record<string, string>>,
+    private readonly ids: ReadonlySet<string>,
+    private readonly aliases: Set<string>,
   ) {
     super();
     this.#headings = headings;
   }
 
   override heading({ tokens, depth, text }: Tokens.Heading): string {
-    const explicitId = text.match(
-      / \{#([\p{Letter}\p{Number}][\p{Letter}\p{Number}-]*)\}$/u,
-    );
-    const label = explicitId ? text.slice(0, -explicitId[0].length) : text;
-    const base = explicitId?.[1] ?? headingSlug(label);
+    const { id: base, label, suffix } = headingId(text);
     const count = (this.#headingCounts.get(base) ?? 0) + 1;
     this.#headingCounts.set(base, count);
     const id = count === 1 ? base : `${base}-${count}`;
@@ -320,15 +397,16 @@ class DocsRenderer extends Renderer {
         ...(this.#historical ? { historical: true } : {}),
       });
     const rendered = this.parser.parseInline(tokens);
-    const body = explicitId
-      ? rendered.slice(0, -explicitId[0].length)
-      : rendered;
-    const alternateAnchors = Object.entries(this.aliases ?? {})
-      .filter(([, target]) => target === id)
-      .map(([alias]) => `<span id="${escapeHtml(alias)}" aria-hidden="true"></span>`)
-      .join("");
+    const body = suffix ? rendered.slice(0, -suffix.length) : rendered;
+    // Links made from the localized heading keep working with a shared ID.
+    const alias = headingSlug(label);
+    const alternateAnchor =
+      suffix && !this.ids.has(alias) && !this.aliases.has(alias)
+        ? `<span id="${escapeHtml(alias)}" aria-hidden="true"></span>`
+        : "";
+    if (alternateAnchor) this.aliases.add(alias);
     const labelLink = escapeHtml(siteText(this.locale)("headingLink"));
-    return `<h${depth} id="${escapeHtml(id)}">${alternateAnchors}${body}<a class="heading-permalink" href="#${escapeHtml(id)}" aria-label="${labelLink}">#</a></h${depth}>\n`;
+    return `<h${depth} id="${escapeHtml(id)}">${body}<a class="heading-permalink" href="#${escapeHtml(id)}" aria-label="${labelLink}">#</a>${alternateAnchor}</h${depth}>\n`;
   }
 
   override blockquote(quote: Tokens.Blockquote): string {
@@ -372,6 +450,15 @@ function historicalDetails(token: Token): boolean {
   );
 }
 
+function headingId(text: string): { id: string; label: string; suffix: string } {
+  const explicit = text.match(
+    / \{#([\p{Letter}\p{Number}][\p{Letter}\p{Number}-]*)\}$/u,
+  );
+  const suffix = explicit?.[0] ?? "";
+  const label = suffix ? text.slice(0, -suffix.length) : text;
+  return { id: explicit?.[1] ?? headingSlug(label), label, suffix };
+}
+
 function headingSlug(value: string): string {
   const slug = value
     .normalize("NFKC")
@@ -394,15 +481,13 @@ function loadDocs(locale: DisplayLocale): readonly PublicDoc[] {
 
 export const publicDocs = loadDocs("ja");
 
-// The process keeps the legacy Japanese set and the most recently used
-// localized set. Generating the static site also reads one language at a time.
-let localized: { locale: DisplayLocale; documents: readonly PublicDoc[] } | undefined;
+const localizedDocs = new LruCache<DisplayLocale, readonly PublicDoc[]>(
+  displayLocales.length,
+);
 
 export function getPublicDocs(locale: DisplayLocale): readonly PublicDoc[] {
   if (locale === "ja") return publicDocs;
-  if (localized?.locale !== locale)
-    localized = { locale, documents: loadDocs(locale) };
-  return localized.documents;
+  return localizedDocs.getOrCreate(locale, () => loadDocs(locale));
 }
 
 export const publicDocSlugs = sourceFiles.map((filename) => filename.slice(0, -3));

@@ -4,8 +4,10 @@ category: Tekoäly ja MCP
 title: Codexin tai Claude Coden käyttäminen
 description: Käytä tietokoneelle tallennettuja tunnistetietoja sekä komentorivityökalussa että MCP:ssä.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "0e94021b3f75"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Taidon asentaminen {#skillの導入}

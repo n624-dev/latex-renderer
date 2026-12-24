@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAdaptorServer } from "@hono/node-server";
 import { readHttpServicesSnapshot } from "../../../deploy/scripts/http-services.mjs";
-import { readWorkerHealthAsync } from "../../../deploy/scripts/worker-health.mjs";
+import { waitingWork } from "../../../deploy/scripts/management-work.mjs";
+import { readHealthComponents, readWorkerHealthAsync } from "../../../deploy/scripts/worker-health.mjs";
 import {
   startHttpService,
   createHttpActivity,
@@ -74,7 +75,9 @@ const updateManager =
     : undefined;
 const app = createAdminApp({
   httpServices: readHttpServicesSnapshot,
+  managementWork: () => waitingWork({ imageStateDirectory: process.env.IMAGE_MANAGER_STATE_ROOT }),
   workerStatus: readWorkerHealthAsync,
+  healthComponents: readHealthComponents,
   database,
   apiKeys: new ApiKeyService(
     database,

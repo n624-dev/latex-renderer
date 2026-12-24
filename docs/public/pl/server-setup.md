@@ -4,8 +4,10 @@ category: Własny serwer
 title: Kreator konfiguracji serwera
 description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotowanym serwerze w przeglądarce lub terminalu.
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "45f249a07b61"
+translatedFrom: "c4b367603832"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -69,6 +71,56 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 ```
 
 Wynik ma format JSON. Kody wyjścia to 0 przy powodzeniu, 2 przy nieprawidłowych danych lub zatwierdzeniu, 3 przy braku uwierzytelnienia lub uprawnień, 4 przy błędzie i 5, gdy potrzebne jest odzyskiwanie. Po przerwaniu sprawdź `server config status` i w razie potrzeby użyj `server config recover`. Przed zmianą metody przygotuj właściciela przez `server auth prepare-owner`. Sekrety podawaj przez standardowe wejście lub prywatne pliki. [Pierwsza instalacja, dane poufne i format JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Zmiana limitu kolejki na działającym serwerze {#稼働中のキュー上限を変更する}
+
+`system config` pokazuje dla każdego ustawienia wartość obowiązującą, źródło, wartość domyślną hosta, jednostkę i dozwolony zakres. Aby na przykład ograniczyć wszystkie niezakończone zadania, oczekujące i uruchomione, do 50, wykonaj te polecenia.
+
+```sh
+n624-latex admin system config
+n624-latex admin system config set max_queue_length 50 --reason "Queue capacity review" --yes
+```
+
+To polecenie usuwa zmianę i przywraca wartość domyślną hosta.
+
+```sh
+n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
+```
+
+Strona systemu w panelu administracyjnym również pokazuje wartość obowiązującą, źródło i wartość domyślną hosta. Aby usunąć zmianę, wybierz **Przywróć wartość domyślną hosta**, podaj powód i potwierdź. Ustawienie i usunięcie zmiany wymaga prawa zapisu w Admin API. Tylko właściciel może zwiększyć limit.
+
+### Warunki rozpoczęcia renderowania {#start-conditions}
+
+Przed rozpoczęciem Worker sprawdza wolną pamięć RAM, presję pamięci, presję we/wy dysku i wolne miejsce w pamięci masowej. Dopóki któryś warunek nie jest spełniony, nowe zadania pozostają w kolejce. Zaczynają się automatycznie po spełnieniu wszystkich warunków. Trwające zadania są kontynuowane. Te kontrole nie rezerwują pamięci ani nie zmieniają limitu pamięci trwającego renderowania.
+
+Presja (PSI w systemie Linux) to część ostatnich 10 sekund, w której wszystkie aktywne procesy stały, czekając na pamięć lub we/wy dysku. Domyślne limity to 10% dla pamięci i 50% dla we/wy dysku. Podaj wartość procentową większą od 0 i nie większą niż 100 albo `off`, aby pominąć daną kontrolę. Kontrola wolnej pamięci RAM nadal obowiązuje.
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+Klucz dla presji pamięci to `renderer_memory_psi_limit_percent`. Przy wysokim limicie lub wartości `off` praca może się rozpocząć, gdy hostowi brakuje pamięci albo jego pamięć masowa jest przeciążona. Renderowanie może wtedy spowolnić inne usługi lub wyczerpać pamięć. Tylko Owner może podnieść limit lub wyłączyć kontrolę. Na hostach bez PSI te kontrole są pomijane.
+
+Zaplanowane kopie zapasowe, zaplanowane aktualizacje TeX, automatyczne czyszczenie obrazów i dodatkowe czyszczenie wygasłych plików również sprawdzają to obciążenie przed rozpoczęciem. Kopia zapasowa i praca na obrazach nie rozpoczynają się też jednocześnie. Zaplanowana kopia zapasowa czeka do 30 minut. Aktualizacje TeX i czyszczenie obrazów czekają do 24 godzin. Potem rozpoczynają się nawet pod obciążeniem, ale aktualizacja TeX zgłasza błąd, jeśli nadal brakuje wolnego miejsca. Dodatkowe czyszczenie plików przejmuje czyszczenie cogodzinne, które zawsze się odbywa. Aktualizacje zabezpieczeń, odzyskiwanie, aktualizacje aplikacji i zadania uruchomione ręcznie nie czekają. [Strona System](/admin/system/) pokazuje oczekujące zadania i przyczyny.
+
+### Stany działania i metryki {#operating-states}
+
+Panel **Stany działania** na stronie System w administracji oraz `health` w `n624-latex admin system status --json` pokazują oddzielnie usługi, Workera, Dockera, przyjmowanie nowych zadań i rozpoczynanie renderowania.
+
+- Gotowość to normalne zatrzymanie. Następne żądanie lub zadanie uruchamia usługę.
+- Gdy na hoście brakuje zasobów, renderowanie czeka i rozpoczyna się samo, gdy zasoby znów wystarczają. To nie jest awaria i żadnej usługi nie trzeba uruchamiać ponownie.
+- **Nie sprawdzono** oznacza brak aktualnych informacji. Docker jest sprawdzany tylko wtedy, gdy używa go Worker.
+
+Serwer może też udostępniać metryki Prometheus systemowi monitorowania. Domyślnie są wyłączone. Po włączeniu mogą je odczytać tylko administratorzy tego hosta przez lokalne gniazdo. Nie są dostępne w witrynie ani przez API. Serwer nie przechowuje historii i niczego nie wysyła na zewnątrz. Zastosowanie ustawienia uruchamia ponownie Workera.
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+Znaczenie wartości, przykład dla node exportera Prometheus i ograniczenia opisuje strona [stany działania i metryki (w języku angielskim)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md).
 
 ### Przechowywanie wyników i wejść {#render-retention-controls}
 

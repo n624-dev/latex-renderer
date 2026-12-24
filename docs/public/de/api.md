@@ -4,8 +4,10 @@ category: API
 title: Öffentliche API
 description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung ab und laden Sie das PDF herunter.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "394646eca887"
+translatedFrom: "6f29a63d8943"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -24,20 +26,32 @@ OpenAPI-Definitionen beschreiben [Reservierungen und Auftragserstellung (gateway
 Übermitteln Sie alle Zugangsdaten im HTTP-Header `Authorization: Bearer <TOKEN>`.
 
 - **API-Schlüssel (`lrk_...`).** Für Reservierung von Quellen, Auftragserstellung, Projektverwaltung, erneute Ausstellung von Auftragstoken (`job-tickets`) und SVG-Wiederholungen.
-  - `render:create` erlaubt das Erstellen von Aufträgen sowie das Anlegen, Umbenennen und Entfernen von Projekten und Speichern von Revisionen.
+  - `render:create` erlaubt das Erstellen von Aufträgen, das Anlegen, Umbenennen und Entfernen von Projekten sowie das Speichern und Schützen von Revisionen.
   - `render:read:own` erlaubt die Erneuerung kurzlebiger Token für eigene Aufträge und das Abrufen von Projekten und Verlauf.
+  - `render:project:read` — Dateien, Unterschiede und Source-ZIPs gespeicherter Revisionen lesen, den Speicherverbrauch des Projekts abrufen und die Bereinigung von Revisionen planen. Wählen Sie diese Berechtigung beim Ausstellen des Schlüssels ausdrücklich aus.
+  - `render:project:state:read` — Dokumentbedingungen, übernommene Revision und PDF-Prüfvermerke lesen.
+  - `render:project:state:write` — Dokumentbedingungen ändern, eine Revision übernehmen und eine PDF-Prüfung festhalten.
+  - `render:project:delete` — Bereinigung gespeicherter Revisionen ausführen.
+  - `render:draft:read` — Metadaten und Dateien des gemeinsamen Entwurfs lesen.
+  - `render:draft:write` — Gemeinsame Entwürfe öffnen, bearbeiten und speichern.
+  - `render:pdf:inspect` — PDF-Untersuchungen für Aufträge dieses Schlüssels anfordern und lesen.
 - **Kurzlebige Token (`uploadTicket` und `jobTicket`).** Für ZIP-Upload, Statusabfrage, Abbruch, Dateidownload und Löschung eines Auftrags.
+
+Wählen Sie die Berechtigungen zum Lesen oder Ändern des Dokumentstatus und zum Ausführen der Revisionsbereinigung beim Ausstellen des Schlüssels ausdrücklich aus.
 
 > [!WARNING]
 > Halten Sie API-Schlüssel, `uploadTicket` und `jobTicket` aus Protokollen, URL-Abfrageparametern und Eingabe-ZIPs heraus.
 
-> [!NOTE]
-> **Ein Auftrag gehört dem Schlüssel, der ihn erstellt hat.** Ein anderer Schlüssel kann selbst beim selben Benutzer oder Dienstkonto weder `job-tickets` erneuern noch die Erstellungsantwort mit derselben `Idempotency-Key` erneut abrufen oder SVG wiederholen. Der Server gibt `404` zurück. Durch Widerruf des ursprünglichen Schlüssels wird das Eigentum nicht übertragen. Quellen und Projekte werden von Schlüsseln desselben Benutzers gemeinsam genutzt. Ein anderer Schlüssel kann mit einer neuen `Idempotency-Key` einen **neuen Auftrag** aus gemeinsamen Quellen anlegen.
+Wird ein API-Schlüssel in der Verwaltung rotiert, kann der neue Schlüssel für vorhandene Aufträge Token erneuern, die Erstellungsantwort mit derselben `Idempotency-Key` erneut abrufen und die SVG-Extraktion wiederholen. Der alte Schlüssel und seine Token werden sofort ungültig. Wartende Aufträge können fortgesetzt werden, wenn der neue Schlüssel rendern darf. Das gilt für Rotationen nach dem Upgrade.
+
+Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch wenn sie zum selben Dienstkonto gehören. Widerrufen Sie einen kompromittierten Schlüssel. Quellen und gespeicherte Projekte teilt ein Benutzer über alle seine Schlüssel hinweg. Aus einer gemeinsamen Quelle kann er einen neuen Auftrag erstellen. Steht bei einem Verlaufseintrag `detailAccess: "different_connection"`, öffnen Sie die Details über die Verbindung, der der Auftrag gehört.
 
 ## API-Endpunkte {#apiエンドポイント}
 
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | Prüfen, ob das Gateway antwortet. Keine Authentifizierung nötig. HEAD liefert keinen Inhalt. |
+| `GET` | `/api/v1/source-tickets` | Aktuelle ZIP-Grenzen mit einem Rendering-API-Schlüssel abrufen |
 | `POST` | `/api/v1/source-tickets` | Quellen reservieren oder ein ZIP desselben Benutzers wiederverwenden |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Eingabe-ZIP hochladen und prüfen |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Original-ZIP einer Quelle für ein einmaliges Rendering herunterladen |
@@ -52,12 +66,47 @@ OpenAPI-Definitionen beschreiben [Reservierungen und Auftragserstellung (gateway
 | `DELETE` | `/api/v1/jobs/{jobId}` | Abgeschlossenen Auftrag zum Löschen vormerken |
 | `GET` / `POST` | `/api/v1/projects` | Gespeicherte Projekte auflisten oder anlegen |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Details und Revisionen abrufen, Projekt umbenennen oder entfernen (Eintrag ausblenden) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | Metadaten und Dateiliste des gemeinsamen Entwurfs abrufen |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | Text aus der angegebenen Entwurfsversion lesen |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | Gemeinsamen Entwurf öffnen |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | Mehrere Änderungen auf genau diese Entwurfsversion anwenden |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | PDF-Vorschau der angegebenen Version erzeugen oder wiederverwenden |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Entwurf als unveränderliche Revision speichern |
+| `GET` | `/api/v1/environment` | Render-Umgebung und Grenzen abrufen |
+| `GET` | `/api/v1/environment/profiles` | Autorenprofile und ihren Prüfstatus abrufen |
+| `POST` | `/api/v1/environment/packages/check` | Prüfen, ob die angegebenen Pakete installiert sind |
+| `GET` | `/api/v1/environment/packages/search` | Paketnamen suchen |
+| `POST` | `/api/v1/environment/fonts/check` | Prüfen, ob die angegebenen Schriften installiert sind |
+| `GET` | `/api/v1/environment/fonts/search` | Schriftnamen suchen |
+| `POST` | `/api/v1/environment/requirements/check` | Anforderungen des Dokuments mit der Runtime vergleichen |
+| `POST` | `/api/v1/environment/requirements/probe` | Kleines Testdokument einreihen oder dessen Ergebnis lesen |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Neuen Auftrag mit den aufbewahrten Quellen und Einstellungen eines abgeschlossenen Auftrags einreihen |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Ausschnitt der Diagnose lesen |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Protokoll nach Byte-Position oder Zeilennummer lesen |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Kennungen von Eingaben, Runtime und Ausgaben des Auftrags lesen |
+| `POST` | `/api/v1/pdf-inspections/compare` | Untersuchungsergebnisse zweier PDFs vergleichen |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Untersuchung des angegebenen PDF lesen oder anfordern |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Vorbereitete Quellen als unveränderliche Revision speichern |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Auftragsverlauf einer Revision abrufen |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Dateien einer gespeicherten Revision auflisten oder mit `path` Text lesen |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Eine Datei in zwei gespeicherten Revisionen desselben Projekts vergleichen. Mit `nextOffset` fortsetzen |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Revision erneut umwandeln |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Bedingungen, Übernahme und optional den Änderungsverlauf der Revisionen lesen |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Bedingungen bei der erwarteten Version ersetzen |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Übernommene Revision festlegen oder aufheben |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Endfassung des eigenen Projekts und aufbewahrte Ausgaben abrufen |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Genau bestimmten Endauftrag festlegen, ersetzen oder aufheben. Beim Aufheben gilt wieder die ursprüngliche Frist. |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | PDF-Prüfungen des Projekts auflisten oder festhalten |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Speicherverbrauch des Projekts, für den Eigentümer sichtbare Source-Verweise und Kontokontingent abrufen |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Ausdrücklichen Schutz einer gespeicherten Revision setzen oder aufheben |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Bereinigung ausgewählter gespeicherter Revisionen planen |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Bereinigung mit dem aktuellen Plan-Hash ausführen. Dieselbe Auswahl mit demselben Hash liefert innerhalb von 24 Stunden erneut das ursprüngliche Ergebnis. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Mit `planHash` als Abfrageparameter innerhalb von 24 Stunden nach der Bereinigung abrufen, welche Revisionen entfernt wurden. Ein fehlendes oder abgelaufenes Ergebnis liefert `{"cleanup":null}`. |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Genau das gespeicherte Source-ZIP herunterladen |
 
 > [!DETAILS] Gespeicherte Projekte und Wartungsmodi
 >
+> - **Vorschau eines gemeinsamen Entwurfs.** Senden Sie `version` mit einem API-Schlüssel, der `render:create` und `render:draft:write` besitzt. Mit dem Token zur zurückgegebenen `jobId` kann derselbe Benutzer Status und Ausgaben der Vorschau lesen. Token für gemeinsame Vorschauen erlauben weder Abbruch noch Löschung.
 > - **Projektparameter.** Mit `cursor` und `pageSize` blättern Sie durch Listen, Details und Auftragsverlauf. Zum Speichern einer Revision (`POST .../revisions`) senden Sie `sourceId`, `entrypoint` (relativer Pfad zu einer `.tex`), `displayName`, `originalFilename` und `outputs`. Stimmen Projekt, Quellen und Einstiegspunkt überein, wird die Revision wiederverwendet. Das Rendern einer Revision (`POST .../render`) erfordert eine `Idempotency-Key` mit 16 bis 200 Zeichen. Fehlt `outputs`, gelten die anfänglichen Einstellungen.
 > - **Einschränkungen bei Wartung**
 >   - `reject-new-jobs` erlaubt das Anzeigen, Umbenennen und Entfernen von Projekten, das Speichern von Revisionen und das Vorbereiten von Quellen. Neue Aufträge werden abgewiesen.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Erstellen Sie den Auftrag mit der bereitstehenden `sourceId`. Der Standard für `entrypoint` ist `main.tex`, für `outputs` ist es `["pdf"]`. Ausschließlich `["svg"]` anzufordern ist nicht zulässig.
+3. Erstellen Sie den Auftrag mit der bereitstehenden `sourceId`. Der Standard für `entrypoint` ist `main.tex`, für `outputs` ist es `["pdf"]`. Ausschließlich `["svg"]` anzufordern ist nicht zulässig. Unterschreitet der freie Speicher die eingestellte Untergrenze, geben neue Auftragsanfragen `503 STORAGE_PRESSURE` zurück. Das gilt auch für die Umwandlung gespeicherter Revisionen, neue Entwurfsvorschauen und reine SVG-Wiederholungen. Reservierungen im früheren Einzelauftragsablauf prüfen den Speicher beim Upload.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Bei der Annahme speichert jeder neue Auftrag seine Aufbewahrungseinstellungen. �
 
 ## Häufige Fehler {#共通エラー}
 
+Geben Sie bei einer Fehlermeldung den Wert des Antwortheaders `X-Request-Id` an. Bei standardisierten JSON-Fehlern steht derselbe Wert in `error.requestId`. Verwenden Sie für MCP und OAuth den Antwortheader.
+
+Die HTTP-APIs geben den Header sowohl bei Erfolg als auch bei Fehlern zurück. Sie akzeptieren IDs mit 1–128 ASCII-Zeichen (Buchstaben, Ziffern, `_`, `-`, `=`). Fehlt die ID, ist sie ungültig oder entspricht sie einem bekannten Format für Zugangsdaten, erzeugen die APIs eine UUID. Der Header wird protokolliert. Geben Sie darin niemals Zugangsdaten oder Dokumentinhalte an. Das öffentliche MCP-Gateway vergibt immer eine neue UUID und übermittelt sie bei authentifizierten HTTPS-Aufrufen an den Renderer.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | HTTP-Status | Bedeutung | Wann wiederholen |

@@ -163,8 +163,13 @@ describe("admin route contract", () => {
         status: 204,
       },
     ]) {
-      const canonical = await app.request(canonicalPath, init);
-      const alias = await app.request(aliasPath, init);
+      // Same request ID on both, so the bodies compare byte for byte.
+      const sameId = {
+        ...init,
+        headers: { ...init.headers, "X-Request-Id": "route-contract" },
+      };
+      const canonical = await app.request(canonicalPath, sameId);
+      const alias = await app.request(aliasPath, sameId);
       expect(canonical.status).toBe(status);
       expect(alias.status).toBe(status);
       expect(await alias.text()).toBe(await canonical.text());

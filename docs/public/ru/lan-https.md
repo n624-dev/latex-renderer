@@ -4,8 +4,10 @@ category: Самостоятельное размещение
 title: HTTPS в локальной сети с Akebi
 description: Обращайтесь к серверу по HTTPS-адресу, сформированному из его локального IP.
 navOrder: 66
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.6.0"
+revision: "cf3d3aa4054f"
+translatedFrom: "8f9933a1fbf3"
 ---
 
 ## Доступ через локальный IP-адрес {#lan-の-ip-アドレスからアクセスする}

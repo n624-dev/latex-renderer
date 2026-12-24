@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { hostResources } from "./helpers/host-resources.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ServiceAccountsService } from "../apps/admin-api/src/services/service-accounts.js";
 import * as docker from "../apps/renderer-worker/src/docker.js";
@@ -46,11 +47,7 @@ describe.skipIf(realPipelineImage !== undefined)(
         f.config.minimumAvailableMemoryBytes = 832 * MIB;
         vi.spyOn(docker, "assertDockerIsolation").mockResolvedValue();
         vi.spyOn(docker, "assertRendererAdmission").mockResolvedValue();
-        vi.spyOn(admission, "readHostResources").mockReturnValue({
-          availableBytes: 2048 * MIB,
-          memoryStallPercent: 0,
-          ioStallPercent: 0,
-        });
+        vi.spyOn(admission, "readHostResources").mockReturnValue(hostResources(2048 * MIB));
         const actual = processor.processJob;
         vi.spyOn(processor, "processJob").mockImplementation(
           async (...args) => {

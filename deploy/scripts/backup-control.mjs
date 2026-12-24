@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { openBackupFile } from "./backup-boundary.mjs";
 import { readFreeFilesystemBytes } from "./disk-space.mjs";
 import { readBackupSchedule } from "./backup-schedule.mjs";
+import { requestWaitingBackup } from "./management-work.mjs";
 import {
   backupRetentionCandidates,
   backupRetentionNeedsConfirmation,
@@ -81,6 +82,7 @@ export async function handleBackupRequest(
     writeState = writeBackupState,
     backupSchedule = readBackupSchedule,
     readPolicy = readLiveBackupRetentionPolicy,
+    startWaiting = requestWaitingBackup,
   } = {},
 ) {
   const match = /^(status|create|verify|retention|prune)(?: ([ -~]+))?\n$/.exec(
@@ -172,7 +174,11 @@ export async function handleBackupRequest(
     };
   }
 
-  if (action === "create") systemctl(["--no-block", "start", backup]);
+  if (action === "create") {
+    systemctl(["--no-block", "start", backup]);
+    // The start has no effect on a scheduled backup that already waits.
+    startWaiting();
+  }
   if (action === "verify") systemctl(["--no-block", "start", verify]);
   return {
     backup: state(backup),

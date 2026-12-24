@@ -22,16 +22,17 @@ export class RelayRpcError extends Error {
 /** An authenticated socket carries only bounded, in-memory requests and replies. */
 export class RelayRpc {
   #pending = new Map<string, PendingReply>();
-  #incoming = new Set<string>();
+  #incoming = new Map<string, AbortController>();
   #closed = false;
 
   constructor(
-    private readonly send: (wire: string) => void,
+    private readonly send: (wire: string, replyTo?: string) => void,
     private readonly maximumBytes: number,
     private readonly capacity: number,
     private readonly request: (
       method: string,
       value: unknown,
+      signal: AbortSignal,
     ) => Promise<unknown>,
   ) {}
 
@@ -43,13 +44,23 @@ export class RelayRpc {
     method: string,
     payload: unknown,
     signal: AbortSignal,
+    cancellable = false,
   ): Promise<unknown> {
     if (this.#closed) throw new RelayRpcError("disconnected");
     if (this.#pending.size >= this.capacity) throw new RelayRpcError("busy");
     signal.throwIfAborted();
     const id = randomUUID();
     return new Promise((resolve, reject) => {
-      const onAbort = () => this.#settle(id, undefined, "request_ended");
+      const onAbort = () => {
+        this.#settle(id, undefined, "request_ended");
+        if (cancellable) {
+          try {
+            this.#write({ id, cancel: true });
+          } catch {
+            // Peer deadlines also end the request if the socket is unavailable.
+          }
+        }
+      };
       this.#pending.set(id, { resolve, reject, signal, onAbort });
       signal.addEventListener("abort", onAbort, { once: true });
       try {
@@ -75,6 +86,10 @@ export class RelayRpc {
       throw new Error("Invalid relay message");
     const { id } = frame;
     if (!("method" in frame)) {
+      if ("cancel" in frame && frame.cancel === true) {
+        this.#incoming.get(id)?.abort();
+        return;
+      }
       if ("error" in frame)
         this.#settle(
           id,
@@ -90,15 +105,20 @@ export class RelayRpc {
     if (this.#incoming.has(id))
       throw new Error("Duplicate in-flight relay request");
     if (this.#incoming.size >= this.capacity) {
-      this.#write({ id, error: "busy" });
+      this.#write({ id, error: "busy" }, frame.method);
       return;
     }
-    this.#incoming.add(id);
+    const controller = new AbortController();
+    this.#incoming.set(id, controller);
     try {
-      const result = await this.request(frame.method, frame.payload);
-      this.#writeResponse({ id, result: result ?? null });
+      const result = await this.request(
+        frame.method,
+        frame.payload,
+        controller.signal,
+      );
+      this.#writeResponse({ id, result: result ?? null }, frame.method);
     } catch {
-      this.#writeResponse({ id, error: "request_failed" });
+      this.#writeResponse({ id, error: "request_failed" }, frame.method);
     } finally {
       this.#incoming.delete(id);
     }
@@ -107,6 +127,7 @@ export class RelayRpc {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    for (const controller of this.#incoming.values()) controller.abort();
     for (const id of this.#pending.keys())
       this.#settle(id, undefined, "disconnected");
   }
@@ -120,14 +141,14 @@ export class RelayRpc {
     else pending.resolve(value);
   }
 
-  #write(message: Record<string, unknown>): void {
+  #write(message: Record<string, unknown>, replyTo?: string): void {
     const wire = JSON.stringify(message);
     if (Buffer.byteLength(wire) > this.maximumBytes)
       throw new Error("Relay message exceeded its limit");
-    this.send(wire);
+    this.send(wire, replyTo);
   }
 
-  #writeResponse(message: Record<string, unknown>): void {
-    if (!this.#closed) this.#write(message);
+  #writeResponse(message: Record<string, unknown>, method: string): void {
+    if (!this.#closed) this.#write(message, method);
   }
 }

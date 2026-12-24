@@ -1,6 +1,10 @@
+import { siteOrigin } from "./search-metadata.js";
+
 export interface WebConfig {
   clientDistRoot: string;
   publicOrigin: string;
+  /** Set only when this instance has its own configured origin. */
+  siteOrigin?: string | undefined;
   port: number;
   renderingHealthUrl: string;
   statusProbeTimeoutMs: number;
@@ -9,6 +13,7 @@ export function loadWebConfig(): WebConfig {
   return {
     clientDistRoot: required("CLIENT_DIST_ROOT"),
     publicOrigin: process.env.PUBLIC_ORIGIN ?? "https://latex-render.n624.jp",
+    siteOrigin: siteOrigin(process.env.PUBLIC_ORIGIN),
     port: validPortEnvironment(process.env, "PORT", 3101),
     renderingHealthUrl:
       process.env.RENDERING_HEALTH_URL ??

@@ -1,7 +1,16 @@
+import { parsePsiLimit, PSI_LIMIT_DEFAULTS, PSI_LIMIT_KEYS } from "./psi-limit.mjs";
+
 // The bounds mirror the managed Worker, HTTP and cleanup consumers. Time-based
 // retention inputs also keep date arithmetic within a practical range.
 const integer = (environment, fallback, unit, description, minimum = 1, maximum = Number.MAX_SAFE_INTEGER) =>
   ({ environment, default: fallback, type: "integer", unit, minimum, maximum, description });
+const psiLimit = (resource, description) => ({
+  environment: PSI_LIMIT_KEYS[resource],
+  default: PSI_LIMIT_DEFAULTS[resource],
+  type: "percent",
+  unit: "%",
+  description,
+});
 const renderRetention = (environment, fallback, description) => ({
   ...integer(environment, fallback, "hours", description, 1, 876000),
   inherits: "ARTIFACT_RETENTION_HOURS",
@@ -9,6 +18,8 @@ const renderRetention = (environment, fallback, description) => ({
 });
 
 export const OPERATOR_SETTINGS = Object.freeze({
+  memoryPsiLimitPercent: psiLimit("memory", "Memory pressure (PSI full avg10) at which new rendering work waits. A percentage above 0 and up to 100, or off. Off removes this check only."),
+  ioPsiLimitPercent: psiLimit("io", "I/O pressure (PSI full avg10) at which new rendering work waits. A percentage above 0 and up to 100, or off. Off removes this check only."),
   sourceTreeMaxBytes: integer("SOURCE_TREE_MAX_BYTES", 64 * 1024 ** 2, "bytes", "Total Source tree cache budget. Zero disables new fills and reuse.", 0, 1024 ** 3),
   sourceTreeUserMaxBytes: integer("SOURCE_TREE_USER_MAX_BYTES", 32 * 1024 ** 2, "bytes", "Source tree cache budget per user.", 0, 1024 ** 3),
   sourceTreeTtlSeconds: integer("SOURCE_TREE_TTL_SECONDS", 21600, "seconds", "Lifetime of new Source cache entries.", 60, 86400),
@@ -38,6 +49,12 @@ export const OPERATOR_SETTINGS = Object.freeze({
     default: true,
     description: "Allow writes through the normal Admin API under its existing authorization checks.",
   },
+  metricsEnabled: {
+    environment: "RENDERER_METRICS_ENABLED",
+    type: "boolean",
+    default: false,
+    description: "Provide Prometheus metrics on the local status socket for administrators of this host. They are never available on a public route.",
+  },
   trustLoopbackProxy: {
     environment: "STANDALONE_TRUST_LOOPBACK_PROXY",
     type: "boolean",
@@ -58,6 +75,8 @@ export function validateOperatorSettings(settings, installed) {
     const maximum = legacyRetention ? Number.MAX_SAFE_INTEGER : field.maximum;
     const valid = field.type === "boolean"
       ? typeof value === "boolean"
+      : field.type === "percent"
+      ? parsePsiLimit(value) === value
       : Number.isSafeInteger(value) && value >= field.minimum && value <= maximum;
     if (!valid) throw new Error(`Invalid value for ${field.environment}`);
   }
@@ -134,6 +153,7 @@ export function importOperatorSettings(contents) {
       const value = /^(["']).*\1$/.test(source) ? source.slice(1, -1) : source;
       if (field.type === "boolean")
         return [name, field.default ? value !== "false" : value === "true"];
+      if (field.type === "percent") return [name, parsePsiLimit(value) ?? NaN];
       return [name, /^(0|[1-9][0-9]*)$/.test(value) ? Number(value) : NaN];
     }));
 }

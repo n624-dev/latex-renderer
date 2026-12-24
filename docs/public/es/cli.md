@@ -4,8 +4,10 @@ category: CLI
 title: Convertir documentos y descargar resultados con la CLI
 description: Compila TeX en una terminal y descarga PDF, registros y vistas previas.
 navOrder: 30
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "d0fb047ac1c8"
+translatedFrom: "d54355b9417a"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
@@ -37,28 +39,29 @@ n624-latex auth logout
 
 `auth status` muestra el origen efectivo de la conexión y de dónde se obtiene la credencial: del perfil guardado que indica por nombre, de la variable de entorno `LATEX_RENDER_API_KEY` o de ninguna fuente. Con `--json`, consulta `origin` y `credentialSource`.
 
-- La variable de entorno `LATEX_RENDER_API_KEY`, si está definida, tiene prioridad sobre la clave local.
+- Si no has elegido expresamente una conexión, `LATEX_RENDER_API_KEY` tiene prioridad sobre la clave guardada.
 - `logout` elimina el perfil seleccionado y muestra la ruta del archivo de credenciales anterior si aún existe (JSON: `legacyCredentialPath`). Si la operación tiene éxito, `removed` siempre vale true. `profileRemoved` y `legacyRemoved` indican qué se eliminó.
 - `n624-latex auth logout --remove-legacy` elimina también ese archivo, incluso sin perfil. Los demás perfiles conservan sus copias. MCP local comprueba las credenciales en cada llamada. Las operaciones en curso pueden finalizar. Desactiva la variable de entorno o revoca la clave en el servidor por separado cuando sea necesario.
 
 ### Elegir el servidor {#接続先サーバー}
 
-La CLI se conecta por defecto al servicio alojado (`https://latex-render.n624.jp`). Para un servidor propio, configura su URL HTTPS en la sesión de terminal donde vas a ejecutar los comandos.
+Ejecuta **`n624-latex connection`** para gestionar las conexiones desde un menú en el terminal.
 
-- Omite los sufijos `/app/` y `/api/v1/` en la URL.
-- Usa una clave de API emitida por ese servidor.
+1. Añade una conexión con un nombre, la URL HTTPS de tu servidor y una clave de API emitida por ese servidor. La clave no se muestra mientras la escribes.
+2. Si tienes varias conexiones, define como predeterminada la que más uses.
 
-**Linux / macOS**
+`n624-latex main.tex` usa la conexión predeterminada. Con `n624-latex --profile work main.tex` eliges otra para un solo comando. En Local MCP, define `LATEX_RENDER_PROFILE=work` en su entorno de inicio.
+
+Para reutilizar una clave guardada por una versión anterior, elige **Import saved key** y confirma el servidor al que pertenece. Para automatizarlo, ejecuta `n624-latex connection migrate work https://latex.example.com --confirm-origin`. Una clave guardada solo se usa con el servidor confirmado.
+
+Para registrar un servidor sin preguntas, pasa la clave por la entrada estándar.
 
 ```sh
-export LATEX_RENDER_BASE_URL=https://latex.example.com
+n624-latex connection add work https://latex.example.com --api-key-stdin
+n624-latex connection use work
 ```
 
-**Windows PowerShell**
-
-```powershell
-$env:LATEX_RENDER_BASE_URL = 'https://latex.example.com'
-```
+En CI puedes definir juntas `LATEX_RENDER_BASE_URL` y `LATEX_RENDER_API_KEY`. Si eliges expresamente una conexión, se usa la clave guardada de esa conexión.
 
 ## Configuración y diagnóstico {#セットアップと診断}
 
@@ -177,7 +180,7 @@ n624-latex projects delete <projectId> --yes
 ```
 
 - **`save`** prepara la carpeta o ZIP como entrada y guarda una revisión inmutable en el proyecto. Con `--svg` la salida inicial de la revisión es PDF y SVG.
-- **`render`** crea un trabajo a partir de una revisión guardada. Solo `--svg` sobrescribe la configuración de salida.
+- **`render`** crea un trabajo a partir de una revisión guardada. Solo `--svg` sobrescribe la configuración de salida. Si se pierde la respuesta del envío, repite el comando antes de 24 horas con las mismas opciones y el valor de `--idempotency-key` que aparece en el error. Usa una clave nueva para solicitar otro trabajo.
 - **`list`, `get` y `jobs`** aceptan `--cursor` para recuperar la página siguiente.
 - **`delete`** oculta el proyecto en la lista. Los trabajos existentes no se eliminan de inmediato.
 
@@ -197,6 +200,7 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```sh
 n624-latex jobs get <jobId>
 n624-latex jobs cancel <jobId>
+n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
@@ -205,6 +209,8 @@ n624-latex jobs delete <jobId> --yes
 ```
 
 - **Descargar y esperar.** Estos comandos usan la clave de API para renovar un token de corta duración. `jobs download` espera a que termine el trabajo antes de reemplazar el conjunto guardado. Si la espera falla o se interrumpe, se conserva el conjunto previo. `delete` solo se aplica a trabajos finalizados.
+- **Repetir el trabajo completo.** `jobs retry` pone en cola un trabajo nuevo con la entrada, el archivo principal, el motor y las salidas del trabajo terminado. Requiere que se conserve la entrada y la clave de renderizado activa del trabajo (también su sucesora tras una rotación) con el permiso `render:create`. Si repites el mismo ID de trabajo y `--idempotency-key` antes de 24 horas, recuperas el mismo trabajo nuevo. Las claves tienen entre 16 y 200 letras ASCII, dígitos, `.`, `_`, `:` o `-` y empiezan por una letra o un dígito. Si la omites, la CLI genera una y la incluye en el error cuando no puede confirmar el envío. Con `--json`, el resultado contiene `jobId`, `retryOfJobId` y el `status` actual. El código de salida `0` indica aceptación o repetición correcta, `1` un error de la CLI o la API y `130` Ctrl+C durante el envío. Comprueba si ha terminado con `jobs get` y el nuevo ID.
+- **Límite de tiempo.** La subida, el renderizado y la descarga comparten un límite de 30 minutos. El servidor puede seguir procesando después un trabajo aceptado. Continúa con el mismo ID mediante `jobs get` o `jobs download`.
 - **Obtener más vistas previas PNG.** Al principio se genera solo la primera página. La descarga normal obtiene los PNG ya generados. Usa, por ejemplo, `--preview-page 2 5` para generar esas páginas, verificar su tamaño y SHA-256 y guardarlas. Esto no recompila el PDF ni amplía la conservación.
 - **Descargar el PDF antes y reintentar SVG.** En trabajos PDF y SVG, usa `--pdf-only` para obtener el PDF sin esperar a los SVG. Si falla solo SVG, el PDF se conserva y el resultado es parcial. `retry-svg` reintenta únicamente la extracción. Se admiten 8 intentos incluido el primero, sin ampliar el plazo de conservación. Si ha cambiado el entorno de ejecución, crea un trabajo nuevo. Consulta [Disponibilidad anticipada del PDF y reintentos de SVG](/es/docs/api/#pdfの先行公開とsvgの再試行).
 - **Reintentos por problemas de red.** Los fallos transitorios durante la consulta de estado se reintentan. Los errores de autenticación y permisos se devuelven enseguida. Si la CLI deja de esperar, el servidor puede seguir trabajando. Consulta el mismo `<jobId>` antes de crear otro. Véase [Espera y reintentos de la CLI](/es/docs/reference/#cliの待機と再試行).

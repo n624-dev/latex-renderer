@@ -13,6 +13,7 @@ import {
   type RendererOutputState,
   tmpfsOutputMemory,
 } from "../../../deploy/scripts/renderer-output-settings.mjs";
+import { psiLimitEnvironment, type PsiLimit, type PsiResource } from "../../../packages/server-setup-core/src/psi-limit.mjs";
 import type { ScopedStorage } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
 import {
   boundedIntegerEnvironment,
@@ -60,6 +61,10 @@ export interface WorkerConfig extends ResourceLimits {
   jobTimeoutMs: number;
   minimumAvailableMemoryBytes?: number;
   admissionWaitTimeoutMs?: number;
+  /** PSI full avg10 percentages at which new work waits. */
+  psiLimits?: Readonly<Record<PsiResource, PsiLimit>>;
+  /** The daemon's data directory, once the daemon has reported it. */
+  dockerStorageRoot?: string;
   /** Worker-selected per-Job cap; never supplied by the document/client. */
   containerMemoryBytes?: number;
   /** Administrator-selected RAM ceiling, allocated on demand, not reserved. */
@@ -67,6 +72,12 @@ export interface WorkerConfig extends ResourceLimits {
   /** Additional swap allowance; zero preserves the no-swap default. */
   maximumSwapBytes?: number;
   observeContainerMemory?: (containerName: string, peakBytes: number) => void;
+  /** Receives the cgroup directory that holds a verified render container. */
+  observeContainerCgroup?: (directory: string) => void;
+  /** Collects counters for the metrics output of this host. Off by default. */
+  metricsEnabled?: boolean;
+  /** Receives the kernel's OOM kill count of a finished render container. */
+  observeContainerOomKills?: (count: number) => void;
   artifactRetentionHours?: number;
   maxUserStorageBytes?: number;
   minFreeStorageBytes?: number;
@@ -235,6 +246,11 @@ export function loadWorkerConfig(
         900,
         86400,
       ) * 1000,
+    psiLimits: {
+      memory: psiLimitEnvironment(process.env, "memory"),
+      io: psiLimitEnvironment(process.env, "io"),
+    },
+    metricsEnabled: process.env.RENDERER_METRICS_ENABLED === "true",
   };
   if (config.containerUid === 0 || config.containerGid === 0)
     throw new Error("Renderer container UID and GID must both be non-zero");

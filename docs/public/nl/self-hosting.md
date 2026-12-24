@@ -4,8 +4,10 @@ category: Eigen server
 title: LaTeX Renderer op een eigen server beheren
 description: Kies een ondersteunde configuratie, bereid de host voor en installeer de dienst met updates en back-ups.
 navOrder: 63
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.2.0"
+revision: "6c740c205ae8"
+translatedFrom: "5593018946d8"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -80,6 +82,22 @@ Registreer de gebruikers zodra je als eigenaar kunt inloggen bij `/admin/`.
 - **Web en Remote MCP.** Maak een gebruiker aan onder **Gebruikers**, registreer de identiteit voor de gekozen aanmeldmethode en geef de gebruiker de URL van de webapp.
 - **CLI, Local MCP en HTTP-API.** Maak een serviceaccount dat aan de gebruiker is gekoppeld. Geef onder **API-sleutels → API-sleutel uitgeven** een rendersleutel uit met `render:create` en `render:read:own` (voorvoegsel `lrk_...`) en lever deze via een veilig kanaal.
 
+### Een API-sleutel vervangen waarvan het geheim nooit is ontvangen {#発行済み-api-キーのシークレットを受け取れなかった場合}
+
+Is de sleutel uitgegeven, maar heeft het geheim dat maar één keer wordt getoond de ontvanger nooit bereikt, trek de sleutel dan in en maak voor hetzelfde serviceaccount een nieuwe met de bedoelde rechten.
+
+Zoek in de Admin CLI de ID van de uitgegeven sleutel, het serviceaccount en de rechten op. Het voorbeeld geeft een rendersleutel opnieuw uit. Vul je eigen ID’s, naam en rechten in.
+
+```bash
+n624-latex admin api-keys list --query render-client
+n624-latex admin api-keys get KEY_ID
+n624-latex admin api-keys revoke KEY_ID --yes
+n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
+  --name render-client --scope render:create render:read:own
+```
+
+Open in `/admin/` **API-sleutels** en zoek de sleutel op naam en voorvoegsel. Controleer onder **Details** de sleutel-ID, het serviceaccount en de rechten. Klik in die rij op **Intrekken** en bevestig. Kies daarna **API-sleutel uitgeven**, het serviceaccount, het sleuteltype en de bedoelde rechten, vul een naam in en klik op **Uitgeven**. Neem het geheim over met **Kopiëren en sluiten** en bezorg het via een veilig kanaal.
+
 ## Updates en terugzetten {#更新とロールバック}
 
 ### De applicatie bijwerken {#アプリケーションを更新する}
@@ -122,6 +140,59 @@ Zie [Back-ups maken, verifiëren en terugzetten](/nl/docs/backups/) voor periodi
 | Problemen direct na een update | Stop de aanname van nieuwe taken en controleer oude en nieuwe applicatie- en omgevingsversies voordat je beslist over terugzetten |
 
 Noteer het bewerkings-ID, de fase waarin het misging en een deelbare foutcode. Zie [Problemen oplossen](/nl/docs/troubleshooting/), [Beveiliging van accounts en documenten](/nl/docs/security/) en [Implementatie en configuratiebestanden (DEPLOYMENT.md)](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md).
+
+## Geheugenlimieten van services {#service-memory-limits}
+
+De doorlopend actieve services hebben voorlopige limieten voor geheugen en taken. De waarden worden na metingen op productiehosts bijgesteld.
+
+| Services | `MemoryHigh` | `MemoryMax` |
+| --- | --- | --- |
+| `latex-renderer-api`, `latex-renderer-admin-api`, `latex-renderer-internal-api`, `latex-renderer-remote-mcp` | 1 GiB | 1,5 GiB |
+| `latex-renderer-public-mcp-gateway` | 1,5 GiB | 2 GiB |
+| `latex-renderer-web`, `latex-renderer-standalone-gateway`, `latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
+
+Elke service stelt ook `TasksMax=256`, `MemorySwapMax=0` en `OOMPolicy=stop` in. Beëindigt de kernel een proces van de unit om geheugen vrij te maken, dan stopt systemd de service en start die opnieuw.
+
+De limieten houden één ontspoorde service in toom. Ze gelden per unit, reserveren geen RAM en voorkomen geen geheugentekort op de hele host. De drie API’s, externe MCP en web hebben samen een `MemoryMax` van ongeveer 7 GiB, of 8 GiB met de zelfstandige gateway. Dat is al meer dan het RAM van kleine hosts. De openbare MCP-gateway en de agent voegen op dezelfde host 2 GiB en 1 GiB toe. Verlaag op kleine hosts de limieten zodat er genoeg RAM overblijft voor de renderworker, de taken ervan en het besturingssysteem.
+
+Node.js bepaalt de grootte van de JavaScript-heap op basis van deze limieten. In de praktijk begrenst `MemoryHigh` de heap op iets meer dan de helft van de waarde: ongeveer 432 MiB bij 768 MiB, 560 MiB bij 1 GiB en 864 MiB bij 1,5 GiB. Eerdere versies gingen uit van het RAM van de host.
+
+Voer om de limieten te wijzigen `sudo systemctl edit UNIT` uit met de naam van de unit die werkelijk draait, voeg de nieuwe waarden toe en start de service opnieuw:
+
+```ini
+[Service]
+MemoryHigh=1536M
+MemoryMax=2G
+```
+
+Op hosts die vóór de gezamenlijke webservice zijn geïnstalleerd, heet deze `latex-renderer-admin-web.service`. Maak de drop-in onder die naam. `systemctl status latex-renderer-web.service latex-renderer-admin-web.service` toont welke is geladen. Drop-ins in `/etc/systemd/system/UNIT.d/` blijven bij updates van de applicatie behouden.
+
+De limieten van de openbare MCP-gateway en de agent moeten passen bij hun ingestelde aanvraaglimieten. Verhoog je `GATEWAY_MAX_*` in `gateway.env` of `RENDERER_RELAY_MAX_*` in `agent-limits.env`, verhoog dan ook `MemoryHigh` en `MemoryMax` van dezelfde service. Hoe je de soorten storingen onderscheidt, staat bij [Geheugenlimieten van services](/nl/docs/troubleshooting/#service-memory-limits) onder Problemen oplossen.
+
+## Opslag van renderuitvoer {#output-storage}
+
+De uitvoeropslag bevat tijdelijke bestanden terwijl een renderstap loopt. Voordat de worker resultaten accepteert, controleert die ook de logische omvang en het aantal bestanden en mappen. Voor opgeslagen documenten en uitvoer gelden eigen limieten.
+
+| Modus | Vereisten voor de host en uitvoerbescherming |
+| --- | --- |
+| `auto` — Automatisch (aanbevolen) | Probeert eerst **ext4-volume** en daarna **Projectquotum**. Beide limieten van het bestandssysteem moeten zijn gecontroleerd. Werkt geen van beide, dan wordt **Bewaking** gebruikt, zodat renderen ook mogelijk blijft op hosts zonder bruikbare loop-apparaten of projectquota, zoals LXC-gasten. |
+| `ext4-volume` — ext4-volume | **Volledig** na controle door de worker. Vereist bruikbare loop-apparaten, schijfruimte en de hulpprogramma’s `e2fsprogs` en `quota`. De hostservice maakt een apart ext4-volume met limieten voor bytes en inodes. |
+| `project-quota` — Projectquotum | **Volledig** zodra de worker afgedwongen harde limieten voor bytes en inodes op het bestaande ext4- of XFS-bestandssysteem heeft gecontroleerd. De configuratie wijst ze toe aan een aparte map. Bij een zacht quotum of een quotum dat de worker niet kan lezen, blijft die limiet ongecontroleerd. XFS kan `prjquota` gebruiken. ext4 heeft de functies `project` en `quota` en ingeschakelde projectquota nodig. |
+| `zfs-quota` — ZFS-quotum | Hooguit **Gedeeltelijk**. Vereist OpenZFS-hulpprogramma’s en ondersteuning voor POSIX-ACL’s. Een gecontroleerde `quota` of `refquota` van de dataset kan een gedeelde bytelimiet leveren. Byte- en objectlimieten van ZFS-projecten worden apart vermeld, omdat ze asynchroon worden afgedwongen. |
+| `btrfs-quota` — Btrfs-quotum | Hooguit **Gedeeltelijk**. Vereist `btrfs-progs`, een apart subvolume en quotagegevens die de worker kan lezen. Een gecontroleerde qgroup of eenvoudig quotum kan een gedeelde bytelimiet leveren. Btrfs levert hier geen limiet voor het aantal bestanden. Quotaberekening kan extra belasting geven, vooral met gedeelde extents en snapshots. |
+| `external-storage` — Externe opslag | **Gedeeltelijk** of **Alleen bewaking**, afhankelijk van wat de worker kan controleren. Gebruik een voorbereid koppelpunt of een map, zoals een Proxmox LXC-koppelpunt, een aparte partitie, een LVM-volume, een dataset, een subvolume of een map met quotum. De limieten gelden voor de gedeelde ruimte. |
+| `tmpfs` — tmpfs (afgeraden) | **Volledig** zodra de worker de koppeling heeft gecontroleerd. TeX en de uitvoer delen het RAM van de host, waardoor grote documenten zonder geheugen kunnen komen te zitten. De configuratie telt de uitvoerruimte op bij de geheugenlimiet van TeX en de drempel voor vrij geheugen en waarschuwt als de geheugenlimiet van de host niet voor beide volstaat. |
+| `monitoring` — Bewaking | **Alleen bewaking**. De worker controleert de uitvoer tijdens het renderen en stopt stappen die een limiet overschrijden. Tussen controles kan het gebruik hoger zijn. |
+
+**Volledig** betekent dat het bestandssysteem voor het werkgebied een bytelimiet en een inodelimiet voor bestanden en mappen afdwingt. **Gedeeltelijk** betekent dat op gedeelde opslag minstens één toepasselijke limiet is gecontroleerd. **Alleen bewaking** betekent dat geen van beide limieten is gecontroleerd voor de ingestelde hoeveelheid uitvoer. De automatische modus geeft de voorkeur aan een eigen volume, omdat beide limieten daarop zonder wijziging van het bestaande bestandssysteem kunnen worden ingesteld. Met projectquota kan een bestandssysteem worden gebruikt waarop die al zijn ingeschakeld. De modi ZFS, Btrfs en externe opslag gebruiken gedeelde ruimte en moet je uitdrukkelijk kiezen. Kies ook `tmpfs` uitdrukkelijk voor volledige renders. Bij een worker met schijfopslag kan een stap met minder uitvoerruimte een eigen tmpfs gebruiken met een aparte bytelimiet en meegeteld geheugen.
+
+Is een uitdrukkelijk gekozen modus niet meer beschikbaar, dan toont de status de reden en wacht de worker met nieuwe renders tot de modus is hersteld. Wijzig de modus in de serverconfiguratie.
+
+Maak voor ZFS, Btrfs en externe opslag op `/var/lib/latex-renderer/output-storage` een apart pad dat eigendom is van root en waarop groep en anderen niet mogen schrijven. De worker en de toegewezen UID van de rootless Docker-container moeten door de bovenliggende mappen kunnen. De configuratie beheert daar een eigen werkgebied en de rechten. Partities, bestandssystemen, koppelingen en quota van de host worden niet gewijzigd. Docker blijft rootless, ook als de host een LXC-gast is.
+
+Open in het webbeheer **Systeem → Status** en controleer **Ingestelde uitvoermodus**, **Actieve uitvoermodus**, **Bestandssysteem voor uitvoer**, beide limieten, **Uitvoerbescherming** en **Laatste uitvoercontrole**, en ook **Reden voor terugval of fout** als die wordt getoond. Dezelfde gegevens staan in `rendering.output` van `n624-latex admin system status --json`. Op de host toont `sudo n624-latex server config status` ze als `output` en bevat `sudo /usr/bin/n624-latex server setup --plan` de uitvoerstatus en waarschuwingen.
+
+Open `sudo /usr/bin/n624-latex server setup --web` of `--cui` om de modus te wijzigen en kies **Capaciteit en tijdslimieten → Opslagmodus voor uitvoer**. Controleer de wijziging, pas die toe en bekijk daarna de actieve modus en limieten in het webbeheer. Bekijk bij automatisering `--set runtime.outputMode=MODE` vooraf met `server config preview` en geef daarna dezelfde wijziging en de ontvangen `--approval`-ID door aan `server config apply`.
 
 ## De TeX-omgeving wijzigen {#tex環境の初期設定}
 
@@ -266,6 +337,8 @@ Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpak
 > ```
 >
 > ### De hostconfiguratie maken {#ホスト固有設定を作成}
+>
+> Stel bij een nieuwe handmatige installatie `RENDERER_OUTPUT_MODE` in `renderer.env` in. De standaardwaarde is `auto`. De voorwaarden per modus en het wijzigen van een beheerde installatie staan in [Opslag van renderuitvoer](/nl/docs/self-hosting/#output-storage).
 >
 > Maak `renderer.env` in elk profiel en stel `PUBLIC_ORIGIN`, `DEPLOYMENT_MODE` en `AUTH_MODE` in. Er bestaat geen alias zoals `ADMIN_ALLOWED_ORIGINS`. De toegestane origin voor browserbewerkingen moet exact overeenkomen met `PUBLIC_ORIGIN`.
 >

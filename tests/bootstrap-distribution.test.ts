@@ -72,6 +72,7 @@ it.each([
         prepareDeploymentTrees: () => ({}),
         applicationDatabaseIdentity: () => ({ uid: 101, gid: 102 }),
         prepareInitialDeploymentDatabase: () => {},
+        recordStep: () => {},
         ServerInstallStore: class {
           read(slot: { path: string; gid: number; mode: number }) {
             expect(slot).toMatchObject({

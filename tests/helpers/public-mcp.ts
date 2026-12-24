@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, type KeyObject } from "node:crypto";
+import type { SqliteConnectionStore } from "../../apps/public-mcp-gateway/src/sqlite-connections.js";
 import type { ConnectionAuthorization } from "../../apps/public-mcp-gateway/src/connections.js";
 import {
   type GatewayOAuthTokens,
@@ -52,4 +53,25 @@ export function publicGatewayTokenPair(
       resource: tokens.resource,
     }),
   );
+}
+
+export function switchToHttps(
+  store: SqliteConnectionStore,
+  auth: ConnectionAuthorization,
+  instanceKey: KeyObject,
+  scopes = auth.scopes,
+) {
+  const now = Date.now();
+  const localProfileId = store.profile(auth.profileId)?.localProfileId;
+  const publicKey = createPublicKey(instanceKey).export({ format: "jwk" }).x;
+  if (!localProfileId || !publicKey) throw new Error("Missing Renderer identity");
+  const staged = {
+    id: "switch", authorizationId: auth.id, mcpUrl: "https://renderer.example.com/mcp",
+    generation: 1, envelope: "fixture-credentials",
+  };
+  store.stageHttpsRevocation(staged, now + 60_000, now);
+  if (!store.switchTransport(auth, {
+    kind: "https", id: staged.id, instance: { id: auth.instanceId, publicKey },
+    localProfileId, localGrantId: "https-grant", scopes, contactedAt: now,
+  }, now)) throw new Error("HTTPS switch failed");
 }

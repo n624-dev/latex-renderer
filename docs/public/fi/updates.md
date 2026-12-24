@@ -4,8 +4,10 @@ category: Oma palvelin
 title: Palvelimen päivittäminen ja edellisen version palauttaminen
 description: Ota vakaa versio käyttöön, tarkista päivityksen tulos ja valitse palautustapa, jos päivitys epäonnistuu.
 navOrder: 68
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "03c84301da70"
+translatedFrom: "96aad69bb91c"
 ---
 
 ## Ennen päivitystä {#更新する前に}
@@ -29,7 +31,7 @@ since: "v1.3.6"
 
 Ennakkotarkistus rekisteröi erikseen asennetut työkalut automaattisesti, jos Node.js-ohjelmatiedosto ja koko Corepack-paketti vastaavat määritettyjen virallisten arkistojen sisältöä. Jos käytät muita tuettuja versioita tai palvelimella ei ole verkkoyhteyttä, [rekisteröi varmennetut työkalut käsin](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ja suorita tarkistus uudelleen. Jos ennakkotarkistus ei voi käyttää valmiiksi asennettua GitHub CLI:n versiota, palvelin tarvitsee pääsyn GitHub Releases -palveluun vaaditun version lataamista varten.
 
-## Vanhemmat versiot
+## Vanhemmat versiot {#旧版からの更新}
 
 Tarkista Updaterin aktiivinen versio joka vaiheessa.
 
@@ -39,7 +41,7 @@ Tarkista Updaterin aktiivinen versio joka vaiheessa.
 
 ## Jos päivitys keskeytyy {#更新が失敗した場合}
 
-Tarkista toiminnon tunnus ja virheeseen päättynyt vaihe yksityiskohtaisesta lokista.
+Sivulla näkyy **Epäonnistunut vaihe** tai **Viimeksi vahvistettu vaihe**, syy, nykyinen versio ja seuraavat vaihtoehdot. Toiminnon tunnuksen, teknisen virheen ja lokin voit katsoa ja kopioida kohdasta **Yksityiskohtainen loki**.
 
 - Vanhan sivun ilmoitus `Release vX has no latex-renderer-server-X.tar.gz asset` tarkoittaa, että ennakkotarkistus tarvitaan. Jos yritit asentaa version, varmista ensin, että päivitysten haku onnistuu.
 - `Update preflight paused.` Jos tarkistus keskeytyy, suorita keskeneräiset työt tai vaadittu palautus loppuun ja toista tarkistus. Korjaa ilmoitettu työkalu tai asenna se uudelleen luotettavasta paketista ja yritä uudelleen.
@@ -52,16 +54,28 @@ Tarkista toiminnon tunnus ja virheeseen päättynyt vaihe yksityiskohtaisesta lo
 1. Kirjaudu omistajana ja avaa **Hallinta → Päivitykset** (`/admin/updates/`).
 2. Anna jokaisella päivityskerralla tarkka kohdeversio ja valitse **Tarkista päivitykset**. Syötä versio uudelleen juuri ennen asennusta ja tarkista se valintaikkunasta.
 3. Valitse **Lataa, tarkista ja päivitä**, anna muutoksen syy ja valitse **Aloita päivitys**.
-4. Kirjaa muistiin **toiminnon tunnus** ja tarkista tilasta, että toiminto onnistui.
+4. Seuraa vaiheita ja kulunutta aikaa, kunnes tila on **Valmistui onnistuneesti**. **Toiminnon tunnus** on kohdassa **Yksityiskohtainen loki**.
    - Jos sovellus on jo ajan tasalla mutta päivitysohjelma tarvitsee päivityksen, tarkista saman toiminnon tulos ja päivitysohjelman tiedot.
-   - Toiminto jatkuu, vaikka suljet selaimen. Jos käynnistyksen aikana näkyy `502`, odota, että käyttöliittymä muodostaa yhteyden uudelleen.
+   - Toiminto jatkuu, vaikka suljet selaimen. Jos käynnistyksen aikana näkyy `502`, odota, että käyttöliittymä muodostaa yhteyden uudelleen. Siihen asti sivulla näkyy viimeksi vahvistettu eteneminen.
+   - Jos toimintoa suorittava päivitysohjelma ei vielä tallenna vaiheita, näkyvissä ovat vain tila ja loki. TeX-ympäristön päivitysten ja palautusten eteneminen näkyy hallinnassa samalla tavalla.
 5. Kirjaudu toisella selaimella tai yksityisessä ikkunassa. Muunna tyypillinen asiakirja, tarkista PDF-lataus sekä sovelluksen ja päivitysohjelman versiot.
+
+Komento `n624-latex admin update status --json` näyttää kohdassa `toolchain.node` käynnissä olevan Updaterin käyttämän Node.js-version ja tuetut pääversiot. `toolchain.corepack` näyttää asennetun Corepack-version tai arvon `null`, jos versiota ei voi selvittää.
+
+### Erilliset käänteiset välityspalvelimet päivitettäessä versiosta v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+
+Sovelluksen Updater ei muuta asennettuja välityssääntöjä. Päivitetty Renderer API välittää erilliselle yhdyskäytävälle ne ympäristöä, PDF-vertailua ja Sourcen kertalatausta koskevat pyynnöt, jotka version v1.7.2 välityspalvelimet lähettävät yhä porttiin 3100. Reitti sallii asiakasosoitetta kohti 120 pyyntöä minuutissa ja 20 pyynnön purskeen, minkä jälkeen vastaus on HTTP `429`.
+
+Jos hallinnan yleisnäkymä tai järjestelmäsivu, `n624-latex admin system status` tai Admin API:n järjestelmän tila ilmoittaa, että **käänteisen välityspalvelimen määritys on vanhentunut**, päivitä säännöt. Jos määritystyökalu hallitsee yhteyksiä, myös Akebi LAN HTTPS:ää käytettäessä, suorita `sudo /usr/bin/n624-latex server setup --web --ingress` uudelleen ja ota tarkistetut asetukset käyttöön.
+
+Jos hallitset Nginxiä, Caddya tai Apachea itse, lisää vastaavat säännöt uuden julkaisun esimerkistä hakemistossa `deploy/reverse-proxy/`, tarkista asetukset ja lataa välityspalvelin uudelleen. Uudet säännöt ohjaavat polut `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` ja `/api/v1/sources/downloads/*` suoraan osoitteeseen `127.0.0.1:3105`. Säilytä isäntänimi, TLS-asetukset ja pääsynhallinta.
 
 ## Ilmoitukset ja automaattiset päivitykset {#通知と自動更新}
 
 Voit valita päivityskäytännöksi tarkistuksen ja ilmoituksen (oletus) tai päivityksen automaattisen asennuksen tarkistuksen jälkeen.
 
 - Automaattinen asennus koskee vain vakaita julkaisuja.
+- Kun automaattinen päivitys alkaa, sen systemd-palvelu odottaa päivityksen päättymistä. Palvelu onnistuu, kun sekä sovellus että Updater ovat vaihtuneet, ja kirjaa virheen, jos päivitys pysähtyy tai epäonnistuu.
 - Jos haluat kokeilla julkaisuehdokasta erillisessä testiympäristössä, määritä julkaistu tunniste muodossa `vX.Y.Z-rc.N`.
 
 ## Edelliseen versioon palaaminen {#前の版へ戻す}
@@ -73,5 +87,11 @@ Kentän `schema_migrations.version` suurimman arvon on vastattava kyseisen versi
 **[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Nämä versiot tukevat TeXin allekirjoitettuja tietoturvatiedotteita. Poista mahdolliset jäljellä olevat version v1.7.2 Runtime-ohitusasetukset. Image Manager päättää mahdollisen tauon uuden tarkistuksen jälkeen. Tauko voi jatkua, kunnes tiedoteluettelo on julkaistu. Silloin se päättyy julkaisun jälkeen tai kun päivität versioon v1.8 tai uudempaan.
 
 Vain versioon **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** palattaessa Runtime säilytetään ohitusasetuksilla ja valitsimen `--record-recovery-pause` tuloste tallennetaan palautuslokiin.
+
+Kun v1.7.2 on käytössä, allekirjoitettujen TeX-tietoturvatiedotteiden tarkistus, käyttöönoton suojaus, automaattiset korjaukset ja uudet yritykset sekä levykuvien automaattinen tarkistus ovat pysähdyksissä. Vältä toimintoja **Tarkista uusin versio** ja **Ota muutokset käyttöön** sekä TeX-ympäristön palautusta. Nämä käsin tehtävät toiminnot voivat vaihtaa Runtimen ilman allekirjoitettua tarkistusta.
+
+Suojaus palautuu, kun päivität versioon v1.8 tai uudempaan. Versioissa v1.7.3–v1.7.8 keskeytys voi jatkua, kunnes tiedoteluettelo julkaistaan. Uuden tarkistuksen tulos näkyy kohdassa **Hallinta → TeX-ympäristö**. Image Manager vertaa käytössä olevaa Runtimea nykyiseen allekirjoitettuun tarkistuspisteeseen. Jos tiedotteen koskemaa Runtimea ei voi vaihtaa turvallisesti, muunnokset jatkuvat ja näkyviin tulee varoitus. Automaattiset tietoturvapäivitykset yrittävät uudelleen, jos ne ovat käytössä.
+
+TeX Runtimien koostamisessa ja suorittamisessa luotetaan worker-tiliin ja sen rootless Docker -taustaprosessiin. Myös muunnokset käyttävät samaa taustaprosessia. Jos tili tai taustaprosessi vaarantuu, myöskään Image Managerin siitä tallentamat todisteet allekirjoitetuista korjauksista eivät ole luotettavia. Image Managerin omistamaa koostajaa suunnitellaan [issuessa #553](https://github.com/n624-dev/latex-renderer/issues/553).
 
 Katso [vanhojen versioiden siirto ja palautus](/fi/docs/reference/#旧版からの移行と特殊復旧) sekä [päivitysohjelman määritys ja säilytyskäytäntö](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

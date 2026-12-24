@@ -19,6 +19,7 @@ import { zipIntakeFootprint } from "@latex-renderer/zip-validation";
 import {
   syncFile,
   syncPublishedAncestors,
+  syncRemovedAncestors,
 } from "../../../deploy/scripts/durable-storage.mjs";
 import { sha256File, type SourceZipLimits } from "./source-archive.js";
 
@@ -119,10 +120,7 @@ export class RendererSourceStore {
         onReady?.(sourceId);
       });
     } catch (error) {
-      await rm(dirname(path), { recursive: true, force: true });
-      this.database.transaction(() => {
-        this.database.sources.discardReservation(sourceId);
-      });
+      await this.discardUnpublished(sourceId, path);
       throw error;
     }
     const source = this.database.sources.get(sourceId);
@@ -252,16 +250,33 @@ export class RendererSourceStore {
         onReady?.(sourceId);
       });
     } catch (error) {
-      await rm(dirname(path), { recursive: true, force: true });
-      this.database.transaction(() => {
-        this.database.sources.discardReservation(sourceId);
-      });
+      await this.discardUnpublished(sourceId, path);
       throw error;
     }
     const source = this.database.sources.get(sourceId);
     if (source === undefined)
       throw new AppError("SOURCE_CREATE_FAILED", "Source creation failed");
     return source;
+  }
+
+  /** Remove a reserved Source which was not published, files before the row. */
+  async discardUnpublished(sourceId: string, archive: string): Promise<void> {
+    const directory = dirname(archive);
+    try {
+      await rm(directory, { recursive: true, force: true });
+      await syncRemovedAncestors(directory, this.storageRoot);
+    } catch {
+      // Leave a row for scheduled cleanup if removal was not durable.
+      if (this.database.sources.get(sourceId)?.status !== "reserved") return;
+      const now = nowIso();
+      this.database.sources.transition(sourceId, ["reserved"], "expired", now, {
+        expires_at: now,
+      });
+      return;
+    }
+    this.database.transaction(() => {
+      this.database.sources.discardReservation(sourceId);
+    });
   }
 
   private reuseLegacySourceIfNeeded(

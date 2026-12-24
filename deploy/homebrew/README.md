@@ -44,8 +44,8 @@ directory. The formula supports Apple Silicon Macs only.
    Integration setup adds Local MCP where it has yet to be configured. Existing
    registrations keep their current settings and launcher. To switch an
    existing registration to Homebrew, run `brew --prefix` and use the resulting
-   absolute `bin/latex-renderer-mcp` path for the `latex-renderer` server's
-   `command` field in Codex or Claude Code. Leave the other MCP settings as
+   absolute `bin/n624-latex` path for the `latex-renderer` server's
+   `command` field in Codex or Claude Code. Set `args` to `["mcp"]`. Leave the other MCP settings as
    they are, restart the AI tool, and confirm the connection before uninstalling
    an older copy of the client.
 

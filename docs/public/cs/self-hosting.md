@@ -4,8 +4,10 @@ category: Vlastní server
 title: Provoz LaTeX Renderer na vlastním serveru
 description: Vyberte podporovanou konfiguraci, připravte hostitele a nainstalujte službu s aktualizacemi a zálohami.
 navOrder: 63
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.2.0"
+revision: "6bf0d1e3f7fa"
+translatedFrom: "5593018946d8"
 ---
 
 ## Možnosti instalace {#現在の提供状況}
@@ -80,6 +82,22 @@ Po přihlášení vlastníka do `/admin/` zaregistrujte uživatele.
 - **Web a Remote MCP.** V části **Uživatelé** vytvořte uživatele, zaregistrujte jeho identitu pro zvolený způsob přihlášení a předejte mu adresu webové aplikace.
 - **CLI, Local MCP a HTTP API.** Vytvořte účet služby propojený s uživatelem. V části **Klíče API → Vydat klíč API** vydejte vykreslovací klíč s `render:create` a `render:read:own` (předpona `lrk_...`) a předejte jej bezpečným kanálem.
 
+### Náhrada klíče API, jehož tajná hodnota nebyla doručena {#発行済み-api-キーのシークレットを受け取れなかった場合}
+
+Pokud byl klíč vydán, ale jednorázově zobrazená tajná hodnota se k příjemci nedostala, zneplatněte jej a pro stejný servisní účet vytvořte nový s požadovanými oprávněními.
+
+V Admin CLI zjistěte ID vydaného klíče, servisní účet a oprávnění. Příklad znovu vydává klíč pro vykreslování. Doplňte vlastní ID, název a oprávnění.
+
+```bash
+n624-latex admin api-keys list --query render-client
+n624-latex admin api-keys get KEY_ID
+n624-latex admin api-keys revoke KEY_ID --yes
+n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
+  --name render-client --scope render:create render:read:own
+```
+
+V `/admin/` otevřete **Klíče API** a najděte klíč podle názvu a předpony. V **Podrobnosti** ověřte ID klíče, servisní účet a oprávnění. Na tomto řádku klikněte na **Odvolat** a akci potvrďte. Pak zvolte **Vydat klíč API**, vyberte servisní účet, typ klíče a požadovaná oprávnění, zadejte název a klikněte na **Vydat**. Tajnou hodnotu převezměte tlačítkem **Zkopírovat a zavřít** a předejte zabezpečeným kanálem.
+
 ## Aktualizace a návrat k předchozí verzi {#更新とロールバック}
 
 ### Aktualizace aplikace {#アプリケーションを更新する}
@@ -122,6 +140,59 @@ Pravidelné zálohy, body před aktualizací, zkoušky obnovy a postup obnovy po
 | Potíže hned po aktualizaci | Zastavte přijímání nových úloh a před rozhodnutím o návratu ověřte starou a novou verzi aplikace a prostředí |
 
 Poznamenejte si ID operace, fázi selhání a kód chyby, který lze sdílet. Viz [Řešení potíží](/cs/docs/troubleshooting/), [Zabezpečení účtů a dokumentů](/cs/docs/security/) a [Nastavení nasazení a konfigurační soubory (DEPLOYMENT.md)](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md).
+
+## Paměťové limity služeb {#service-memory-limits}
+
+Dlouhodobě běžící služby mají předběžné limity paměti a úloh. Hodnoty se upraví podle měření na produkčních hostitelích.
+
+| Služby | `MemoryHigh` | `MemoryMax` |
+| --- | --- | --- |
+| `latex-renderer-api`, `latex-renderer-admin-api`, `latex-renderer-internal-api`, `latex-renderer-remote-mcp` | 1 GiB | 1,5 GiB |
+| `latex-renderer-public-mcp-gateway` | 1,5 GiB | 2 GiB |
+| `latex-renderer-web`, `latex-renderer-standalone-gateway`, `latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
+
+Každá služba také nastavuje `TasksMax=256`, `MemorySwapMax=0` a `OOMPolicy=stop`. Pokud jádro ukončí proces jednotky, aby uvolnilo paměť, systemd službu zastaví a znovu spustí.
+
+Limity omezují jednu službu, která se vymkne kontrole. Platí pro každou jednotku zvlášť, nerezervují RAM a nebrání nedostatku paměti celého hostitele. Tři API, vzdálené MCP a web mají dohromady `MemoryMax` asi 7 GiB, se samostatnou bránou 8 GiB. To už překračuje RAM malých hostitelů. Veřejná brána MCP a agent na stejném hostiteli přidají 2 GiB a 1 GiB. Na malých hostitelích limity snižte tak, aby zbylo dost RAM pro worker, jeho úlohy a operační systém.
+
+Node.js určuje velikost haldy JavaScriptu podle těchto limitů. `MemoryHigh` ji tak prakticky omezuje na o něco více než polovinu své hodnoty: asi 432 MiB při 768 MiB, 560 MiB při 1 GiB a 864 MiB při 1,5 GiB. Dřívější verze vycházely z RAM hostitele.
+
+Limity změníte příkazem `sudo systemctl edit UNIT` s názvem skutečně běžící jednotky. Doplňte nové hodnoty a službu restartujte:
+
+```ini
+[Service]
+MemoryHigh=1536M
+MemoryMax=2G
+```
+
+Na hostitelích nainstalovaných před sjednocením webové služby běží web jako `latex-renderer-admin-web.service`. Drop-in vytvořte pod tímto názvem. Načtenou jednotku zobrazí `systemctl status latex-renderer-web.service latex-renderer-admin-web.service`. Drop-iny v `/etc/systemd/system/UNIT.d/` zůstávají při aktualizaci aplikace zachované.
+
+Limity veřejné brány MCP a agenta musí odpovídat jejich nastaveným limitům požadavků. Pokud zvýšíte `GATEWAY_MAX_*` v `gateway.env` nebo `RENDERER_RELAY_MAX_*` v `agent-limits.env`, zvyšte také `MemoryHigh` a `MemoryMax` stejné služby. Rozlišení druhů selhání popisují [Paměťové limity služeb](/cs/docs/troubleshooting/#service-memory-limits) v části Řešení problémů.
+
+## Úložiště výstupů vykreslování {#output-storage}
+
+Úložiště výstupů obsahuje dočasné soubory po dobu běhu kroku vykreslování. Worker před přijetím výsledků také kontroluje logickou velikost a počet souborů a adresářů. Uložené dokumenty a výstupy mají vlastní limity.
+
+| Režim | Požadavky na hostitele a ochrana výstupu |
+| --- | --- |
+| `auto` — Automaticky (doporučeno) | Zkusí postupně **Svazek ext4** a **Projektová kvóta**. Oba limity souborového systému musí být ověřené. Pokud nefunguje ani jeden, použije **Sledování**, aby vykreslování pokračovalo i na hostitelích bez použitelných loop zařízení a projektových kvót, například v LXC. |
+| `ext4-volume` — Svazek ext4 | **Plná** po ověření workerem. Vyžaduje použitelná loop zařízení, místo na disku a nástroje `e2fsprogs` a `quota`. Služba hostitele připraví vyhrazený svazek ext4 s limitem bajtů a inodů. |
+| `project-quota` — Projektová kvóta | **Plná**, jakmile worker ověří vynucené pevné limity bajtů a inodů na stávajícím souborovém systému ext4 nebo XFS. Nastavení je přiřadí vyhrazenému adresáři. U měkké kvóty nebo kvóty, kterou worker nemůže přečíst, zůstává příslušný limit neověřený. XFS může použít `prjquota`. ext4 potřebuje vlastnosti `project` a `quota` a zapnuté projektové kvóty. |
+| `zfs-quota` — Kvóta ZFS | Nejvýše **Částečná**. Vyžaduje nástroje OpenZFS a podporu POSIX ACL. Ověřená hodnota `quota` nebo `refquota` datasetu může poskytnout sdílený limit bajtů. Limity bajtů a objektů projektů ZFS se vykazují samostatně, protože se vynucují asynchronně. |
+| `btrfs-quota` — Kvóta Btrfs | Nejvýše **Částečná**. Vyžaduje `btrfs-progs`, vyhrazený subvolume a údaje o kvótách čitelné pro worker. Ověřená qgroup nebo jednoduchá kvóta může poskytnout sdílený limit bajtů. Limit počtu souborů zde Btrfs neposkytuje. Účtování kvót může zvýšit režii, zejména u sdílených extentů a snímků. |
+| `external-storage` — Externí úložiště | **Částečná** nebo **Pouze sledování** podle toho, co může worker ověřit. Použijte připravený přípojný bod nebo adresář, například přípojný bod Proxmox LXC, samostatný oddíl, svazek LVM, dataset, subvolume nebo adresář s kvótou. Limity platí pro sdílený prostor. |
+| `tmpfs` — tmpfs (nedoporučeno) | **Plná** po ověření připojení workerem. TeX a jeho výstup sdílejí RAM hostitele, takže u velkých dokumentů může paměť dojít. Nastavení přičte výstupní příděl k paměťovému limitu TeX i k prahu volné paměti a upozorní, když paměťový limit hostitele na obojí nestačí. |
+| `monitoring` — Sledování | **Pouze sledování**. Worker kontroluje výstup během vykreslování a zastavuje kroky, které limit překročí. Mezi kontrolami může být využití vyšší. |
+
+**Plná** znamená, že souborový systém pro pracovní oblast vynucuje limit bajtů i limit inodů pro soubory a adresáře. **Částečná** znamená, že je na sdíleném úložišti ověřen alespoň jeden použitelný limit. **Pouze sledování** znamená, že pro nastavené množství výstupu není ověřen žádný z těchto limitů. Automatický režim dává přednost vlastnímu svazku, protože na něm nastaví oba limity beze změny stávajícího souborového systému. S projektovou kvótou může využít souborový systém, kde jsou projektové kvóty již zapnuté. Režimy ZFS, Btrfs a externí úložiště používají sdílený prostor a je nutné je zvolit výslovně. Výslovně zvolte i `tmpfs` pro celé vykreslování. U workeru s diskovým úložištěm může krok s menším přídělem použít soukromý tmpfs s vlastním limitem bajtů a započítanou pamětí.
+
+Pokud výslovně zvolený režim přestane být dostupný, stav ukáže důvod a worker nezačne nové vykreslování, dokud se režim neobnoví. Režim změníte v nastavení serveru.
+
+Pro ZFS, Btrfs a externí úložiště připravte v `/var/lib/latex-renderer/output-storage` samostatnou cestu vlastněnou rootem, bez práva zápisu pro skupinu a ostatní. Worker a mapované UID kontejneru rootless Docker musí mít možnost procházet nadřazenými adresáři. Nastavení si tam spravuje vlastní pracovní oblast a oprávnění. Oddíly, souborové systémy, připojení ani kvóty hostitele nemění. Docker zůstává rootless i na hostiteli, který je hostem LXC.
+
+Ve webové správě otevřete **Systém → Stav** a zkontrolujte **Nastavený režim výstupu**, **Aktivní režim výstupu**, **Souborový systém výstupu**, oba limity, **Ochrana výstupu** a **Poslední kontrola výstupu**, případně také **Důvod náhrady nebo selhání**. Stejné údaje obsahuje `rendering.output` v `n624-latex admin system status --json`. Na hostiteli je `sudo n624-latex server config status` uvádí jako `output` a `sudo /usr/bin/n624-latex server setup --plan` obsahuje stav výstupu a varování.
+
+Režim změníte tak, že spustíte `sudo /usr/bin/n624-latex server setup --web` nebo `--cui` a zvolíte **Kapacita a lhůty → Režim ukládání výstupu**. Změnu zkontrolujte a použijte, potom ve správě ověřte aktivní režim a limity. Při automatizaci zobrazte náhled `--set runtime.outputMode=MODE` pomocí `server config preview` a pak stejnou změnu s vráceným ID v `--approval` předejte příkazu `server config apply`.
 
 ## Změna prostředí TeX {#tex環境の初期設定}
 
@@ -266,6 +337,8 @@ Při použití APT a `sudo /usr/bin/n624-latex server setup` průvodce provede r
 > ```
 >
 > ### Vytvoření konfigurace hostitele {#ホスト固有設定を作成}
+>
+> Při nové ruční instalaci nastavte `RENDERER_OUTPUT_MODE` v `renderer.env`. Výchozí hodnota je `auto`. Požadavky jednotlivých režimů a změnu spravované instalace popisuje [Úložiště výstupů vykreslování](/cs/docs/self-hosting/#output-storage).
 >
 > V každém profilu vytvořte `renderer.env` a nastavte `PUBLIC_ORIGIN`, `DEPLOYMENT_MODE` a `AUTH_MODE`. Alias jako `ADMIN_ALLOWED_ORIGINS` neexistuje. Povolený počátek operací prohlížeče se musí přesně shodovat s `PUBLIC_ORIGIN`.
 >

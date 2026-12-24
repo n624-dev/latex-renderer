@@ -4,8 +4,10 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "3147e5e0d993"
+translatedFrom: "c4b367603832"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -69,6 +71,56 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 ```
 
 输出为 JSON。退出代码为 0 成功，2 输入或审批无效，3 身份验证或权限不足，4 操作失败，5 需要恢复。中断后先检查 `server config status`，必要时运行 `server config recover`。切换身份验证方式前，用 `server auth prepare-owner` 为现有所有者准备新方式。通过标准输入或私有文件传递机密。 [首次安装、机密输入和 JSON 说明](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### 更改运行中服务器的队列上限 {#稼働中のキュー上限を変更する}
+
+`system config` 会显示每项设置的实际值、来源、主机默认值、单位和允许范围。例如，要将排队中和运行中的所有未完成作业限制为 50 个，请运行以下命令。
+
+```sh
+n624-latex admin system config
+n624-latex admin system config set max_queue_length 50 --reason "Queue capacity review" --yes
+```
+
+以下命令会清除覆盖值并恢复主机默认值。
+
+```sh
+n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
+```
+
+管理网页的系统页面也会显示实际值、来源和主机默认值。要清除覆盖值，请选择**恢复主机默认值**，输入原因并确认。设置和清除覆盖值需要 Admin API 的写入权限。只有所有者可以提高上限。
+
+### 渲染的启动条件 {#start-conditions}
+
+启动前，Worker 会检查可用内存、内存压力、磁盘 I/O 压力和可用存储空间。只要有一项不满足，新作业就会留在队列中，待所有条件满足后自动启动。正在运行的作业会继续。这些检查不会预留内存，也不会改变正在运行的渲染的内存上限。
+
+压力（Linux PSI）是指最近 10 秒内，所有活动进程因等待内存或磁盘 I/O 而停顿的时间比例。默认上限为内存 10%、磁盘 I/O 50%。可以输入大于 0 且不超过 100 的百分比，或输入 `off` 跳过该项检查。可用内存检查仍然有效。
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+内存压力的键为 `renderer_memory_psi_limit_percent`。如果上限较高或设为 `off`，作业可能在主机内存不足或存储过载时启动。此时渲染可能使其他服务变慢，或耗尽内存。只有 Owner 可以提高上限或关闭检查。在不支持 PSI 的主机上会跳过这些检查。
+
+定期备份、TeX 定期更新、镜像自动清理以及过期文件的额外清理在开始前也会检查这一负载，并避免备份与镜像处理同时开始。定期备份最多等待 30 分钟，TeX 更新和镜像清理最多等待 24 小时，之后即使负载较高也会开始。但如果可用存储空间仍然不足，TeX 更新不会开始，而是显示错误。文件的额外清理会留给每小时必定运行的清理。安全更新、恢复、应用更新以及手动启动的任务不会等待。可在[系统页面](/admin/system/)查看等待中的任务和原因。
+
+### 运行状态与指标 {#operating-states}
+
+管理网页系统页面的**运行状态**面板，以及 `n624-latex admin system status --json` 中的 `health`，会分别显示各项服务、Worker、Docker、新作业的接收和渲染的启动。
+
+- 待机是正常的停止状态。收到下一个请求或作业时，服务会启动。
+- 主机资源不足时，渲染会等待，资源恢复后自动开始。这不是故障，无需重启任何服务。
+- **未检查**表示没有当前信息。只有 Worker 使用 Docker 时才会检查 Docker。
+
+服务器还可以为监控系统提供 Prometheus 指标，默认关闭。启用后，只有此主机的管理员能通过本地套接字读取，网站和 API 均不提供。服务器不保存历史记录，也不向外发送任何内容。应用此设置会重启 Worker。
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+各项值的含义、Prometheus node exporter 的连接示例和限制，请参阅[运行状态与指标（英文）](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md)。
 
 ### 渲染结果和源文件保留 {#render-retention-controls}
 

@@ -27,6 +27,7 @@
     "lint": "eslint .",
     "check:routing": "node deploy/scripts/generate-public-routing.mjs --check",
     "check:docs": "tsx docs-check.ts",
+    "docs:stamp": "tsx docs-stamp.ts",
     "check": "pnpm typecheck && pnpm build:workspaces && pnpm check:routing && pnpm check:docs && pnpm test && pnpm lint",
     "format": "prettier --write ."
   },

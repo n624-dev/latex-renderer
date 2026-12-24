@@ -1,3 +1,4 @@
+import type { PsiLimit } from "./psi-limit.mjs";
 export interface ValidatedProductionProfile {
   authMode: "cloudflare-access" | "oidc" | "password" | "native";
   deploymentMode: "cloudflare" | "standalone";
@@ -69,7 +70,7 @@ export interface SetupHostSettings {
     reason: string;
     secret: boolean;
   }[];
-  overrides?: Record<string, number | null>;
+  overrides?: Record<string, PsiLimit | null>;
   configuredEnvironment?: string[];
 }
 export interface ServerSetupSession {
@@ -144,7 +145,7 @@ export interface ServerSetupReview {
   readonly deployment: ServerSetupDeploymentReview;
   readonly runtime: Readonly<ServerRuntimeReview>;
   readonly idle?: Readonly<ServerIdleReview>;
-  readonly operator?: Readonly<Record<string, number | boolean | null>>;
+  readonly operator?: Readonly<Record<string, number | boolean | "off" | null>>;
   readonly backupSchedule?: "daily" | "every-12-hours" | "weekly";
   readonly backupPreflight?: Readonly<{
     temporaryReserveBytes?: number;
@@ -523,19 +524,19 @@ export function setupSettingsValues(
 ): Record<string, ServerSetupSettingValue>;
 export function setupSettingsView(
   review: ServerSetupReview,
-  overrides?: Readonly<Record<string, number | null>>,
+  overrides?: Readonly<Record<string, PsiLimit | null>>,
   configuredEnvironment?: readonly string[],
 ): (ServerSetupSettingSchema & {
   name: string;
   host: ServerSetupSettingValue;
-  override: number | null;
+  override: PsiLimit | null;
   effective: ServerSetupSettingValue;
   hostConfigured?: boolean;
 })[];
 export function setupSettingsDiff(
   base: ServerSetupReview | null | undefined,
   candidate: ServerSetupReview,
-  overrides?: Readonly<Record<string, number | null>>,
+  overrides?: Readonly<Record<string, PsiLimit | null>>,
 ): {
   name: string;
   before: ServerSetupSettingValue;

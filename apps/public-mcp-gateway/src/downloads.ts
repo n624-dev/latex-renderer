@@ -138,7 +138,8 @@ export function createDownloads(options: {
         transport.disabledAt !== null ||
         transport.instanceId !== current.instanceId ||
         !current.scopes.includes("mcp:read") ||
-        current.transportId !== auth.transportId
+        current.instanceId !== auth.instanceId ||
+        current.profileId !== auth.profileId
       )
         throw new DispatchFailure("connection_revoked");
       request.signal.throwIfAborted();

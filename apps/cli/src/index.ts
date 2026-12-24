@@ -38,6 +38,7 @@ import {
   AppError,
   CLIENT_VERSION,
   clientRendererBaseUrl,
+  publicPreviewErrorDetails,
   reportedConnectionCause,
 } from "@latex-renderer/shared";
 import {
@@ -65,7 +66,7 @@ const quietWriter = new Writable({
 });
 
 const publicCommand = process.env.N624_LATEX_COMMAND === "1";
-const commandName = publicCommand ? "n624-latex" : "latex-render";
+const commandName = "n624-latex";
 const idempotencyKeyHelp =
   "after a lost reply, reuse the key and inputs within 24 hours of submission";
 const packageManager = (["apt", "winget", "homebrew"] as const).find(
@@ -93,14 +94,17 @@ const program = new Command()
   .option("--profile <name>", "use a saved Renderer connection for this command");
 
 if (publicCommand) {
-  program.addHelpText("after", "\n" + humanText("compileADocumentN624LatexMain"));
+  program.addHelpText(
+    "after",
+    `\n${humanText("compileADocumentN624LatexMain")}\nLocal MCP (stdio)  n624-latex mcp\n  codex mcp add latex-renderer -- n624-latex mcp\n  claude mcp add --scope user latex-renderer -- n624-latex mcp`,
+  );
   const compile = (name: string, engine?: RenderEngine) => program
     .command(name, { hidden: engine === undefined })
     .description(humanText("compileATexDocumentWithThis"))
     .argument("<file>")
     .option("-o, --output <file>", humanText("writeThePdfToThisPath"))
     .action(async (input: string, options: { output?: string }) => {
-      const result = await runLocalRenderOperation(async (signal) => {
+      const result = await runLocalRenderOperation(async (signal, remainingMs) => {
         let client: RendererClient;
         try {
           client = await configuredClient();
@@ -116,7 +120,12 @@ if (publicCommand) {
             );
           throw error;
         }
-        return compileProjectPdf(client, input, { ...options, engine, signal });
+        return compileProjectPdf(client, input, {
+          ...options,
+          engine,
+          signal,
+          remainingMs,
+        });
       });
       if (result.pdf !== undefined) {
         emitSuccess("compile", { jobId: result.job.id, pdf: result.pdf }, () =>
@@ -530,13 +539,18 @@ program
             : { outputDirectory: options.output }),
           ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
         },
-        result = await runLocalRenderOperation(async (signal) => {
+        result = await runLocalRenderOperation(async (signal, remainingMs) => {
           const client = await configuredClient();
           return options.source === undefined
-            ? renderProject(client, path ?? ".", { ...renderOptions, signal })
+            ? renderProject(client, path ?? ".", {
+                ...renderOptions,
+                signal,
+                remainingMs,
+              })
             : renderSource(client, options.source, {
                 ...renderOptions,
                 signal,
+                remainingMs,
               });
         });
       const pdf = result.artifacts.pdf;
@@ -782,9 +796,10 @@ jobs
       id: string,
       options: { output: string; pdfOnly?: boolean; previewPage?: string[] },
     ) => {
-      const result = await runLocalRenderOperation(async (signal) =>
+      const result = await runLocalRenderOperation(async (signal, remainingMs) =>
         downloadJobArtifacts(await configuredClient(), id, options.output, {
           signal,
+          remainingMs,
           ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
           ...(options.pdfOnly === true ? { pdfOnly: true } : {}),
           ...(options.previewPage === undefined
@@ -819,9 +834,10 @@ jobs
   .argument("<id>")
   .option("--output <directory>", humanText("outputDirectory"), ".render")
   .action(async (id: string, options: { output: string }) => {
-    const result = await runLocalRenderOperation(async (signal) =>
+    const result = await runLocalRenderOperation(async (signal, remainingMs) =>
       retrySvgJob(await configuredClient(), id, options.output, {
         signal,
+        remainingMs,
         ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
       }),
     );
@@ -908,7 +924,7 @@ if (publicCommand && userArgs[0] === "admin") {
 }
 
 async function runLocalRenderOperation<T>(
-  operation: (signal: AbortSignal) => Promise<T>,
+  operation: (signal: AbortSignal, remainingMs: () => number) => Promise<T>,
 ): Promise<T> {
   const controller = new AbortController();
   const interrupt = () => controller.abort(new AppError(
@@ -997,6 +1013,7 @@ function normalizeError(error: unknown) {
       message: error.message,
       status: error.status,
       ...renderFailureRecovery(error),
+      ...publicPreviewErrorDetails(error),
       details:
         quotaDiagnostic(error) ??
         (reportedConnectionCause(error) === undefined

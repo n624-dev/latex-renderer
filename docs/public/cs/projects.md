@@ -2,10 +2,12 @@
 slug: projects
 category: Projekty
 title: Příprava souborů TeX a ZIP
-description: Připravte vstup, zkontrolujte limity a vyzkoušejte minimální projekt s LuaLaTeX.
+description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablony a bibliografii pro jednotlivé překladače.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "06b8fd46dbe6"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Struktura projektu {#構成}
@@ -40,6 +42,22 @@ Výchozí engine je **LuaLaTeX**. Pro vyzkoušení japonského dokumentu uložte
 
 Dostupné balíčky a písma vyhledejte v [prostředí vykreslování](/app/environment/). Seznam vzniká při nasazení z kontejneru serveru a používá jej také vyhledávání v Remote MCP. Pokud balíček chybí, pošlete správci příslušnou zprávu z `compile.log`.
 
+## Šablony a bibliografie podle překladače {#エンジン別のテンプレートと書誌}
+
+Začněte souborem `main.tex` v kódování UTF-8. Pro prázdný dokument nabízí editor šablony `article` a `report`. Po výběru pLaTeX nebo upLaTeX nabídne také japonskou šablonu `jsarticle`. Třída `ltjsarticle` pro LuaLaTeX z ukázky výše vyžaduje prostředí s japonskou kolekcí.
+
+| Překladač | Příklad třídy dokumentu | Příklad nastavení písem | Tradiční bibliografie BibTeX | Bibliografie Biber s `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` nebo `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Mapy písem v japonském běhovém prostředí | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Mapy písem v japonském běhovém prostředí | pBibTeX, `jplain` | Biber |
+
+pLaTeX a upLaTeX vyžadují japonskou kolekci. `fontspec` funguje s LuaLaTeX a XeLaTeX. Příklady v tabulce se testují v UTF-8. Pokud chcete v editoru upravovat soubory v Shift_JIS nebo EUC-JP, přečtěte si, [jak připravit kopii v UTF-8](/cs/docs/web/#ブラウザーで文書を編集する).
+
+Způsob zpracování bibliografie určuje dokument. Tradiční bibliografie používá `\bibliographystyle{plain}` (v japonských příkladech `jplain`) a `\bibliography{references}`. Pro Biber vložte do preambule `\usepackage[backend=biber]{biblatex}` a `\addbibresource{references.bib}` a do textu `\printbibliography`. V obou případech potřebujete `\cite{sample}` a soubor `.bib` s odpovídající položkou. Kombinace v tabulce jsou reprezentativní příklady, u nichž CI obrazu rendereru kontroluje vyřešené citace a bibliografii.
+
 ## Uložené projekty a revize {#保存projectと改訂}
 
 Dokumenty převedené ve webové aplikaci (`/app/`) se ukládají do projektů.
@@ -56,7 +74,7 @@ Příkazem [`projects final`](/cs/docs/cli/#project-final-version) zjistíte akt
 
 Vlastník může také použít `GET` a `PATCH` na `/api/v1/projects/{projectId}/final-version` s klíčem API nebo na `/app/api/v1/projects/{id}/final-version` s relací prohlížeče. Klíč API potřebuje oprávnění `render:project:state:read` ke čtení a `render:project:state:write` ke změnám. Při požadavku PATCH z relace prohlížeče aplikace vyžaduje hlavičku `Origin` se stejným původem a token CSRF v hlavičce `X-CSRF-Token`. V požadavku PATCH pošlete načtenou hodnotu jako `expectedSelectionRevision` (`null`, pokud se výběr ještě nikdy nezměnil) a `target` s údaji `revisionId` a `jobId`. Pro zrušení pošlete `target: null`. Po chybě `409 FINAL_VERSION_CHANGED` načtěte výběr znovu.
 
-### Přístup k úlohám ve sdíleném projektu
+### Přístup k úlohám ve sdíleném projektu {#共有-project-の-job-アクセス}
 
 Tabulka platí pro běžné úlohy přiřazené k uložené revizi. Vlastník projektu vidí v historii úlohy vytvořené všemi čtyřmi způsoby. V historii MCP a HTTP označuje `detailAccess: "different_connection"` úlohu, jejíž podrobnosti nelze otevřít z aktuálního připojení. Úlohy a projekty jiných uživatelů nejsou dostupné. I u položky označené `available` se kontroluje oprávnění k dané operaci a stav úlohy.
 

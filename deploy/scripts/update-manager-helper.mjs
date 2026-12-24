@@ -20,6 +20,7 @@ import { spawn } from "node:child_process";
 import { withHostRecovery } from "./update-recovery-host.mjs";
 import { githubJson as readGitHubJson } from "./github-json.mjs";
 import { applyPreparationExitCode } from "./privileged-process-output.mjs";
+import { createHelperProgress, helperProgressPath } from "./update-manager-state.mjs";
 import {
   chmod,
   copyFile,
@@ -33,7 +34,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { createReadStream } from "node:fs";
+import { appendFileSync, createReadStream, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { clearTimeout, setTimeout } from "node:timers";
@@ -227,6 +228,7 @@ function redact(value) {
 let outputBytes = 0;
 let outputLimitReached = false;
 let helperMutationLock = null;
+let recordStep = () => {};
 let outputDisconnected = false;
 process.stdout.on("error", () => {
   outputDisconnected = true;
@@ -944,6 +946,7 @@ async function prepareApplicationUpdate(request, rootStage) {
   const prepared = await prepareTrustedSource(request, rootStage);
   await requireTargetUpdater(installed.version, request.version, prepared.source);
   assertApplicationUpdatePath(prepared.manifest, installed.version);
+  recordStep("build");
   const assembly = await buildBootstrapRelease(
     rootStage,
     prepared.source,
@@ -1047,6 +1050,7 @@ export async function deploySealedAssembly(
       : null;
   if (importedLock) helperMutationLock = importedLock;
   try {
+    recordStep("backup");
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
     if (initialInstall) {
       const identity = applicationDatabaseIdentity();
@@ -1276,6 +1280,7 @@ async function rollbackPublishedRelease(request, onDeploymentStart) {
     });
     await recordTrustedBuild(assembly, proof, { replace: true });
     await sealControlTree(assembly, 0);
+    recordStep("backup");
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
     await restartBackup();
     await deployFromAssembly(assembly, deployment, releaseId, {
@@ -1328,6 +1333,9 @@ if (
             "Update helper requires lock protocol 2; restart the matching controller before retrying",
           );
         helperMutationLock = await acquireInheritedMutationLock();
+        recordStep = createHelperProgress(request.operationId, helperProgressPath, {
+          appendFileSync, rmSync, writeFileSync,
+        });
         if (await hasPendingUpdaterActivation())
           throw new Error("Finish Updater activation first");
         if (

@@ -6,6 +6,9 @@ import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
 import {
   activationJournalRecord, readManagerRecord, requireInitialRuntimeInventory, restoreActivationJournalRecord, serializeManagerRecord,
 } from "./manager-demand.mjs";
+import {
+  createProgress, createProgressFile, settleProgress, startStep, storedProgress,
+} from "./update-manager-state.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
 import { baseDigestIdentities, baseRepository, periodPinStore, registryClient } from "./ghcr-base-publication.mjs";
 import { readLocalBaseMetadata, resolveBaseIdentity } from "./base-native-identity.mjs";
@@ -68,6 +71,9 @@ import {
   hasTrustedRuntimeBuildProof,
 } from "./runtime-image-identity.mjs";
 import { retryImagePull } from "./image-pull.mjs";
+import {
+  backupIsRunning, createStartCheck, decideStart, imageRecords, readWorkRecords, saveWorkRecord,
+} from "./management-work.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
 import { readWorkerHealth } from "./worker-health.mjs";
 import {
@@ -251,6 +257,7 @@ if (startupRebuild) {
 if (process.geteuid?.() === 0) await migrateDockerBuildProxies();
 const statePath = process.env.IMAGE_MANAGER_STATE_FILE ?? join(stateRoot, "state.json");
 const operationsRoot = join(stateRoot, "operations");
+const progressFile = createProgressFile(join(stateRoot, "progress.json"), { readFile, writeFile });
 const legacyMigrationMarker = join(stateRoot, "migrate-legacy-languages");
 await mkdir(operationsRoot, { recursive: true, mode: 0o750 });
 
@@ -677,6 +684,7 @@ async function dockerLogged(op, args) {
 }
 
 async function dockerPull(op, ref) {
+  beginStep(op, "pull");
   return withContainerEngine(() =>
     retryImagePull(
       (onStderr) =>
@@ -721,6 +729,19 @@ function appendLog(op, text) {
   return write;
 }
 
+// Steps for display. Image cleanup and offline work record none.
+const runtimeSteps = ["check", "pull", "build", "verify", "switch", "health"];
+const progressSteps = {
+  apply: runtimeSteps, reconcile: runtimeSteps, refresh: runtimeSteps,
+  rollback: runtimeSteps, revalidate: ["verify"],
+};
+
+function beginStep(op, id, previous) {
+  if (!op?.progress) return;
+  startStep(op.progress, id, { previous });
+  void progressFile.save(op.id, op.progress);
+}
+
 function operationView(op) {
   return {
     id: op.id,
@@ -737,6 +758,7 @@ function operationView(op) {
     ...(op.keptConfiguredRuntime ? { keptConfiguredRuntime: true } : {}),
     ...(op.securityOverride ? { securityOverride: op.securityOverride } : {}),
     ...(op.runningAffectedImage ? { runningAffectedImage: op.runningAffectedImage } : {}),
+    ...(op.progress ? { progress: op.progress } : {}),
   };
 }
 
@@ -789,7 +811,12 @@ async function readLogTail(path, maxBytes = 100_000) {
 }
 
 async function operationWithLog(op) {
-  return { ...operationView(op), log: await readLogTail(op.logPath) };
+  const progress = storedProgress(op.progress);
+  return {
+    ...operationView(op),
+    progress: progress && { ...progress, observedAt: new Date().toISOString() },
+    log: await readLogTail(op.logPath),
+  };
 }
 
 function rendererImageFromEnv(contents) {
@@ -830,6 +857,8 @@ async function recoverPendingActivation(journal) {
   if (journal.previousState.current?.runtimeImageId &&
       journal.previousState.current.runtimeImageId !== oldImage)
     throw new Error("Image activation journal does not identify the previous Runtime");
+  // The process can stop after the env rename but before its directory sync.
+  await syncParent(rendererEnv);
 
   const intended = journal.nextState.current;
   if (configured === journal.newImageId && activationCommitted(journal.operationId, {
@@ -874,9 +903,6 @@ async function recoverPendingActivation(journal) {
   // Preserve unrelated settings configured since the original operation.
   if (configured !== oldImage) {
     await writeAtomic(rendererEnv, rendererEnvWithImage(env, oldImage), 0o640);
-  } else {
-    // A prior recovery can stop after the env rename but before directory sync.
-    await syncParent(rendererEnv);
   }
   await writeInventory(inventory, oldImage);
   // Even if renderer.env already contains the old image, a crash may have
@@ -927,6 +953,8 @@ async function recoverInterruptedOperation(restoredOperationId = null) {
   }
   await auditAffectedRuntime(op);
   op.finishedAt = new Date().toISOString();
+  op.progress = (await progressFile.load(op.id)) ?? storedProgress(op.progress);
+  settleProgress(op.progress, "interrupted", op.finishedAt);
   await saveOperation(op);
   state.lastApplyError = op.error;
   await persistState();
@@ -940,6 +968,7 @@ async function finishOperationSucceeded(op) {
   await serializeMutation(async () => {
     op.status = "succeeded";
     op.finishedAt = new Date().toISOString();
+    settleProgress(op.progress, "succeeded", op.finishedAt);
     state.lastApplyError = null;
     await saveOperation(op).catch(async (error) => {
       await appendLog(
@@ -962,6 +991,7 @@ async function finishOperationFailed(op, error) {
     op.status = "failed";
     op.error = error instanceof Error ? error.message : String(error);
     op.finishedAt = new Date().toISOString();
+    settleProgress(op.progress, "failed", op.finishedAt);
     state.lastApplyError = op.error;
     await appendLog(op, `\nERROR: ${op.error}\n`).catch(() => {});
     await saveOperation(op).catch(() => {});
@@ -1026,6 +1056,11 @@ async function startOperation(type, task) {
       startedAt: new Date().toISOString(),
       logPath: join(operationsRoot, `${id}.log`),
     };
+    if (progressSteps[type]) {
+      op.progress = createProgress(progressSteps[type]);
+      op.progress.fromVersion = state.current?.snapshotDate ?? undefined;
+      startStep(op.progress, progressSteps[type][0], { at: op.startedAt });
+    }
     const previousLastOperationId = state.lastOperationId;
     operations.set(id, op);
     activeOperationId = id;
@@ -1225,6 +1260,8 @@ async function inspectBase(ref, { localConfig } = {}) {
 }
 
 async function rebuildDatedBase(op, date) {
+  // The registry has no image for this date.
+  beginStep(op, "build", "skipped");
   const snapshot = await resolveSnapshot(date, op);
   const work = await mkdtemp(join(stateRoot, `base-${date}-`));
   const context = join(work, "renderer");
@@ -1411,6 +1448,7 @@ async function seedCurrentRuntimeIfNeeded() {
 }
 
 async function buildRuntime(op, base, languages, expected, requireBuildProof) {
+  beginStep(op, "build");
   const tag = `latex-renderer:${expected.tag}`;
   return withPrivilegedDocker(async (trustedEnv) => {
     const metadataFile = join(trustedEnv.DOCKER_CONFIG, "build-metadata.json");
@@ -1537,6 +1575,7 @@ async function acquireRuntime(op, base, languages, requireBuildProof = false) {
 }
 
 async function validateRuntime(op, runtimeRef) {
+  beginStep(op, "verify");
   await withPrivilegedDocker((env) => runLogged(
     op,
     "/bin/sh",
@@ -1697,6 +1736,8 @@ async function restoreInventory(snapshot) {
   if (snapshot.engineCapabilities == null)
     await rm(enginePath, { force: true });
   else await writeAtomic(enginePath, snapshot.engineCapabilities, 0o640);
+  // Removals need their own barrier before the activation journal is cleared.
+  await syncDirectory(environmentRoot);
 }
 
 function rendererEnvWithImage(contents, imageId) {
@@ -1974,6 +2015,8 @@ async function activateRuntimeState(
   let confirmed = !confirmActivation;
   const confirm = confirmActivation && (async () => {
     await confirmActivation();
+    // The final check above can still keep the current Runtime.
+    beginStep(op, "switch");
     confirmed = true;
   });
   try {
@@ -1981,6 +2024,7 @@ async function activateRuntimeState(
       await writeAtomic(rendererEnv, newEnv, 0o640, undefined, undefined, confirm);
       if (!coldRestore) {
         await restartRendererConsumers(rendererImageFromEnv(oldEnv) === emptyRuntimeImage);
+        beginStep(op, "health");
         await verifyRendererConsumers(imageId);
       }
     } else {
@@ -2000,6 +2044,8 @@ async function activateRuntimeState(
     if (state.advisoryPublicationAbsentAt !== undefined)
       previousState.advisoryPublicationAbsentAt = state.advisoryPublicationAbsentAt;
     state = previousState;
+    settleProgress(op.progress, "failed");
+    beginStep(op, "restore");
     let restoreError;
     try {
       await restoreActivation(snapshot);
@@ -2029,6 +2075,7 @@ async function activateRuntimeState(
         },
       );
     }
+    settleProgress(op.progress, "succeeded");
     await appendLog(
       op,
       `${context} failed; previous Runtime was restored\n`,
@@ -2072,6 +2119,7 @@ async function applyRuntime(
   );
   const base =
     resolvedBase ?? (await pullOrRebuildBase(op, selector, rebuildIfMissing));
+  if (op.progress) op.progress.toVersion = base.snapshotDate ?? undefined;
   source ??= await prepareReplacementSource(op);
   const mode = replacementMode({ overrideSecurityUpdate, reconcileLegacy, rebuildActiveBase: Boolean(state.current) });
   const decision = await gateReplacement(op, source, base, mode);
@@ -2136,6 +2184,7 @@ async function rollback(op, overrideSecurityUpdate) {
   const target = state.previous;
   if (!target?.runtimeImageId)
     throw new Error("No previous known-good runtime is available");
+  if (op.progress) op.progress.toVersion = target.snapshotDate ?? undefined;
   const previousState = cloneState();
   const current = previousState.current;
   const seeded = target.legacy === true || !target.baseImageId;
@@ -3148,6 +3197,45 @@ async function publishedUpdateCandidate(tag) {
   return candidate;
 }
 
+// Scheduled work that is not urgent checks the host load before it starts. It
+// ends its turn instead of waiting here, so it holds no lock in the meantime.
+async function checkScheduledStart(work, dueAt) {
+  const path = imageRecords(stateRoot);
+  const previous = readWorkRecords(path)[work];
+  // The service environment does not contain every setting of renderer.env.
+  const environment = parseEnv(await readFile(rendererEnv, "utf8"));
+  const result = createStartCheck({
+    environment,
+    databasePath: environment.DATABASE_PATH ?? "/var/lib/latex-renderer/renderer.sqlite3",
+    storagePath: join(workerHome, ".local/share/docker"),
+    previous,
+    otherWork: () => backupIsRunning(process.env.BACKUP_SOURCE_COORDINATION_DIR),
+  })(work);
+  const { outcome, since, until } = decideStart(work, result, dueAt ?? previous?.since);
+  if (outcome === "wait" &&
+      saveWorkRecord(path, work, { ...result, state: "waiting", since, until, checkedAt: new Date().toISOString() }))
+    return { wait: true, until, reasons: result.reasons };
+  saveWorkRecord(path, work, null);
+  return { wait: false, reasons: result.reasons };
+}
+
+function clearNormalUpdateWait() {
+  saveWorkRecord(imageRecords(stateRoot), "tex_update", null);
+}
+
+async function postponeNormalUpdate(op) {
+  const { wait, until, reasons } = await checkScheduledStart("tex_update");
+  if (wait) {
+    await appendLog(op, `The update waits for the next scheduled check (${reasons.join(", ")}). It starts at the first check after ${until} at the latest.\n`);
+    return true;
+  }
+  if (reasons.includes("storage_low"))
+    throw new Error("The scheduled TeX update did not start because free storage stayed below MIN_FREE_STORAGE_BYTES");
+  if (reasons.length)
+    await appendLog(op, `The update starts after the longest wait (${reasons.join(", ")}).\n`);
+  return false;
+}
+
 async function refreshAutomaticUpdates(op, scheduled = false) {
   if (state.securityDowngradePause) return resumeSecurityAfterDowngrade(op);
   const { desired } = state;
@@ -3179,11 +3267,13 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
     new Date(),
   );
   if (!target) {
+    clearNormalUpdateWait();
     await appendLog(op, "Normal automatic updates are disabled.\n");
     return;
   }
   const candidate = await publishedUpdateCandidate(target.tag);
   if (!candidate) {
+    clearNormalUpdateWait();
     await appendLog(op, `No published Base is available for ${target.tag}.\n`);
     return;
   }
@@ -3192,6 +3282,7 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
     current?.baseDigest === candidate.digest &&
     await currentRuntimeMatches(languages)
   ) {
+    clearNormalUpdateWait();
     await appendLog(
       op,
       `Already using the Base for ${target.tag} with the desired Runtime.\n`,
@@ -3211,11 +3302,16 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
     if (digests && decideReplacement(source, {
       digest: candidate.digest, digests,
     }, checkpoint).missingCoverage.length) {
+      clearNormalUpdateWait();
       await keepCurrentRuntime(op, "Candidate lacks signed evidence for the required CVEs");
       await appendLog(op, `Keeping the active Base because ${target.tag} lacks signed evidence for the installed CVEs.\n`);
       return;
     }
   }
+  // The first Runtime does not wait, because nothing can render without it.
+  if (scheduled && current) {
+    if (await postponeNormalUpdate(op)) return;
+  } else clearNormalUpdateWait();
   const ref = selectorReference({ mode: "digest", value: candidate.digest });
   await dockerPull(op, ref);
   const base = await inspectBase(ref);
@@ -4010,7 +4106,13 @@ if (cleanupPolicy.intervalHours > 0) {
       Date.now() - last < cleanupPolicy.intervalHours * 3_600_000
     )
       return;
-    void startOperation("cleanup", (op) => cleanup(op, true)).catch((error) => {
+    if (activeOperationId || quiescing) return;
+    const dueAt = Number.isFinite(last)
+      ? new Date(last + cleanupPolicy.intervalHours * 3_600_000).toISOString()
+      : undefined;
+    void checkScheduledStart("image_cleanup", dueAt).then(({ wait }) =>
+      wait || startOperation("cleanup", (op) => cleanup(op, true)),
+    ).catch((error) => {
       // Shared mutation locking also excludes application deployments.
       if (
         [

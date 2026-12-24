@@ -4,8 +4,10 @@ category: Egen server
 title: Drift af LaTeX Renderer på din egen server
 description: Vælg en understøttet konfiguration, klargør værten, og installér tjenesten med opdateringer og sikkerhedskopiering.
 navOrder: 63
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.2.0"
+revision: "c9ce6057d7c5"
+translatedFrom: "5593018946d8"
 ---
 
 ## Installationsmuligheder {#現在の提供状況}
@@ -80,6 +82,22 @@ Når du kan logge ind som ejer i `/admin/`, skal du registrere brugerne.
 - **Webapp og Remote MCP.** Opret en bruger under **Brugere**, registrer identiteten for den valgte loginmetode, og giv brugeren webappens URL.
 - **CLI, Local MCP og HTTP-API.** Opret en tjenestekonto tilknyttet brugeren. Under **API-nøgler → Udsted API-nøgle** udsteder du en renderingsnøgle med `render:create` og `render:read:own` (præfiks `lrk_...`) og leverer den via en sikker kanal.
 
+### Erstat en API-nøgle, hvis hemmelighed aldrig blev modtaget {#発行済み-api-キーのシークレットを受け取れなかった場合}
+
+Hvis nøglen blev udstedt, men den hemmelighed, der kun vises én gang, aldrig nåede frem, skal du tilbagekalde nøglen og oprette en ny til samme servicekonto med de ønskede rettigheder.
+
+Find den udstedte nøgles id, servicekonto og rettigheder i Admin CLI. Eksemplet genudsteder en nøgle til rendering. Indsæt dine egne id’er, navne og rettigheder.
+
+```bash
+n624-latex admin api-keys list --query render-client
+n624-latex admin api-keys get KEY_ID
+n624-latex admin api-keys revoke KEY_ID --yes
+n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
+  --name render-client --scope render:create render:read:own
+```
+
+Åbn **API-nøgler** i `/admin/`, og find nøglen ud fra navn og præfiks. Kontroller nøgle-id, servicekonto og rettigheder under **Detaljer**. Klik på **Tilbagekald** i rækken, og bekræft. Vælg derefter **Udsted API-nøgle**, servicekonto, nøgletype og de ønskede rettigheder, angiv et navn, og klik på **Udsted**. Hent hemmeligheden med **Kopiér og luk**, og send den gennem en sikker kanal.
+
 ## Opdateringer og tilbagerulning {#更新とロールバック}
 
 ### Opdater applikationen {#アプリケーションを更新する}
@@ -122,6 +140,59 @@ For periodiske kopier, punkter før opdatering, gendannelsestest og gendannelse,
 | Problemer lige efter opdatering | Stop modtagelsen af nye job, og sammenlign tidligere og nye versioner af applikation og miljø, før du beslutter at rulle tilbage |
 
 Notér handlings-ID, den fase, hvor fejlen opstod, og en fejlkode, du kan dele. Se [Fejlfinding](/da/docs/troubleshooting/), [Sikkerhed for konti og dokumenter](/da/docs/security/) og [Udrulning og konfigurationsfiler (DEPLOYMENT.md)](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md).
+
+## Tjenesternes hukommelsesgrænser {#service-memory-limits}
+
+De langtidskørende tjenester har foreløbige grænser for hukommelse og opgaver. Værdierne justeres efter målinger på værter i drift.
+
+| Tjenester | `MemoryHigh` | `MemoryMax` |
+| --- | --- | --- |
+| `latex-renderer-api`, `latex-renderer-admin-api`, `latex-renderer-internal-api`, `latex-renderer-remote-mcp` | 1 GiB | 1,5 GiB |
+| `latex-renderer-public-mcp-gateway` | 1,5 GiB | 2 GiB |
+| `latex-renderer-web`, `latex-renderer-standalone-gateway`, `latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
+
+Hver tjeneste angiver også `TasksMax=256`, `MemorySwapMax=0` og `OOMPolicy=stop`. Hvis kernen stopper en proces i enheden for at frigøre hukommelse, stopper systemd tjenesten og starter den igen.
+
+Grænserne begrænser en enkelt tjeneste, der løber løbsk. De gælder pr. enhed, reserverer ikke RAM og forhindrer ikke hukommelsesmangel på hele værten. De tre API’er, fjern-MCP og web har tilsammen et `MemoryMax` på cirka 7 GiB, eller 8 GiB med den selvstændige gateway. Det er allerede mere end RAM på små værter. Den offentlige MCP-gateway og agenten lægger 2 GiB og 1 GiB til på samme vært. Sænk grænserne på små værter, så der er nok RAM til renderer-worker, dens job og operativsystemet.
+
+Node.js fastsætter sin JavaScript-heap ud fra disse grænser. `MemoryHigh` begrænser derfor i praksis heapen til lidt over halvdelen af værdien: cirka 432 MiB ved 768 MiB, 560 MiB ved 1 GiB og 864 MiB ved 1,5 GiB. Tidligere versioner brugte værtens RAM.
+
+Kør `sudo systemctl edit UNIT` med navnet på den enhed, der faktisk kører, tilføj de nye værdier, og genstart tjenesten:
+
+```ini
+[Service]
+MemoryHigh=1536M
+MemoryMax=2G
+```
+
+På værter, der er installeret før den samlede webtjeneste, kører web som `latex-renderer-admin-web.service`. Placer drop-in-filen under det navn. `systemctl status latex-renderer-web.service latex-renderer-admin-web.service` viser, hvilken enhed der er indlæst. Drop-ins i `/etc/systemd/system/UNIT.d/` bevares ved opdatering af applikationen.
+
+Grænserne for den offentlige MCP-gateway og agenten skal passe til deres indstillede anmodningsgrænser. Når du hæver `GATEWAY_MAX_*` i `gateway.env` eller `RENDERER_RELAY_MAX_*` i `agent-limits.env`, skal du også hæve `MemoryHigh` og `MemoryMax` for samme tjeneste. Se [Tjenesternes hukommelsesgrænser](/da/docs/troubleshooting/#service-memory-limits) under Fejlfinding for at skelne mellem fejltyperne.
+
+## Lager til renderingsoutput {#output-storage}
+
+Outputlageret indeholder midlertidige filer, mens et renderingstrin kører. Worker kontrollerer også outputtets logiske størrelse og antallet af filer og mapper, før resultatet godkendes. Gemte dokumenter og output har særskilte lagergrænser.
+
+| Tilstand | Krav til værten og outputbeskyttelse |
+| --- | --- |
+| `auto` — Automatisk (anbefalet) | Prøver først **ext4-diskenhed** og derefter **Projektkvote**. Begge filsystemgrænser skal være kontrolleret. Hvis ingen af dem virker, bruges **Overvågning**, så renderingen kan fortsætte på værter uden brugbare loop-enheder eller projektkvoter, f.eks. LXC-gæster. |
+| `ext4-volume` — ext4-diskenhed | **Fuld** efter kontrol fra worker. Kræver brugbare loop-enheder, diskplads og værktøjerne `e2fsprogs` og `quota`. Værtstjenesten opretter en særskilt ext4-diskenhed med grænser for byte og inoder. |
+| `project-quota` — Projektkvote | **Fuld**, når worker har kontrolleret håndhævede hårde grænser for byte og inoder på det eksisterende ext4- eller XFS-filsystem. Opsætningen tildeler dem til en særskilt mappe. Ved en blød kvote eller en kvote, som worker ikke kan læse, er den pågældende grænse ikke kontrolleret. XFS kan bruge `prjquota`. ext4 kræver funktionerne `project` og `quota` samt aktiverede projektkvoter. |
+| `zfs-quota` — ZFS-kvote | Højst **Delvis**. Kræver OpenZFS-værktøjer og understøttelse af POSIX ACL. En kontrolleret `quota` eller `refquota` på datasættet kan give en fælles bytegrænse. ZFS-projekters byte- og objektgrænser vises særskilt, fordi de håndhæves asynkront. |
+| `btrfs-quota` — Btrfs-kvote | Højst **Delvis**. Kræver `btrfs-progs`, et særskilt subvolume og kvoteoplysninger, som worker kan læse. En kontrolleret qgroup eller enkel kvote kan give en fælles bytegrænse. Btrfs giver ingen grænse for antal filer her. Kvoteopgørelse kan koste ydelse, især ved delte extents og snapshots. |
+| `external-storage` — Eksternt lager | **Delvis** eller **Kun overvågning** afhængigt af, hvad worker kan kontrollere. Brug et klargjort monteringspunkt eller en mappe, f.eks. et Proxmox LXC-monteringspunkt, en særskilt partition, en LVM-diskenhed, et datasæt, et subvolume eller en kvotemappe. Grænserne gælder det fælles lagerområde. |
+| `tmpfs` — tmpfs (frarådes) | **Fuld** når worker har kontrolleret monteringen. TeX og dets output deler værtens RAM, så store dokumenter kan bruge al hukommelsen. Opsætningen lægger outputkvoten til TeX-hukommelsesgrænsen og grænsen for ledig hukommelse og advarer, hvis værtens hukommelsesgrænse ikke dækker begge. |
+| `monitoring` — Overvågning | **Kun overvågning**. Worker kontrollerer output under renderingen og stopper trin over grænsen. Mellem kontrollerne kan forbruget være højere. |
+
+**Fuld** betyder, at filsystemet håndhæver en bytegrænse og en inodegrænse for filer og mapper i arbejdsområdet. **Delvis** betyder, at mindst én relevant grænse er kontrolleret på fælles lager. **Kun overvågning** betyder, at ingen af filsystemgrænserne er kontrolleret for den indstillede outputmængde. Automatisk tilstand foretrækker en egen diskenhed, fordi begge grænser så kan sættes uden at ændre det eksisterende filsystem. Med projektkvoter kan et filsystem, hvor de allerede er aktiveret, genbruges. ZFS, Btrfs og eksternt lager bruger fælles områder og skal vælges udtrykkeligt. Vælg også `tmpfs` udtrykkeligt til fuld rendering. På en worker med disklager kan et trin med en mindre outputkvote bruge et privat tmpfs med egen bytegrænse og medregnet hukommelse.
+
+Hvis en udtrykkeligt valgt tilstand bliver utilgængelig, viser status årsagen, og worker venter på, at tilstanden virker igen, før nye renderinger startes. Skift tilstand i serveropsætningen.
+
+Til ZFS, Btrfs og eksternt lager skal du klargøre en særskilt sti ejet af root i `/var/lib/latex-renderer/output-storage` uden skriveadgang for gruppe og andre. Worker og den tilknyttede UID i den rootless Docker-container skal kunne passere de overordnede mapper. Opsætningen styrer sit eget arbejdsområde og rettighederne dér. Den ændrer ikke værtens partitioner, filsystemer, monteringer eller kvoter. Docker forbliver rootless, også når værten er en LXC-gæst.
+
+Åbn **System → Status** i webadministrationen, og kontroller **Konfigureret outputtilstand**, **Aktiv outputtilstand**, **Filsystem til output**, begge grænser, **Outputbeskyttelse** og **Seneste outputkontrol** samt eventuelt **Årsag til alternativ tilstand eller fejl**. De samme data findes i `rendering.output` fra `n624-latex admin system status --json`. På værten viser `sudo n624-latex server config status` dem som `output`, og `sudo /usr/bin/n624-latex server setup --plan` indeholder outputstatus og advarsler.
+
+Hvis du vil skifte tilstand, skal du åbne `sudo /usr/bin/n624-latex server setup --web` eller `--cui` og vælge **Kapacitets- og tidsbegrænsninger → Lagertilstand for output**. Gennemgå og anvend ændringen, og kontroller derefter den aktive tilstand og grænserne i administrationen. Ved automatisering skal du forhåndsvise `--set runtime.outputMode=MODE` med `server config preview` og derefter give samme ændring og det returnerede id i `--approval` til `server config apply`.
 
 ## Skift TeX-miljø {#tex環境の初期設定}
 
@@ -266,6 +337,8 @@ Med APT og `sudo /usr/bin/n624-latex server setup` udfører eller beskriver guid
 > ```
 >
 > ### Opret den værtsspecifikke konfiguration {#ホスト固有設定を作成}
+>
+> Angiv `RENDERER_OUTPUT_MODE` i `renderer.env` ved en ny manuel installation. Standardværdien er `auto`. Tilstandenes krav, og hvordan en administreret installation ændres, er beskrevet i [Lager til renderingsoutput](/da/docs/self-hosting/#output-storage).
 >
 > Opret `renderer.env` for alle profiler, og angiv `PUBLIC_ORIGIN`, `DEPLOYMENT_MODE` og `AUTH_MODE`. Der findes ikke et alias som `ADMIN_ALLOWED_ORIGINS`. Tilladt oprindelse for browserhandlinger skal være præcis den samme som `PUBLIC_ORIGIN`.
 >

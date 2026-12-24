@@ -4,8 +4,10 @@ category: Utveckling och bidrag
 title: Bidra till dokumentationen
 description: Redigera guiderna i Markdown och kontrollera ändringarna lokalt.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "d10a32f06f71"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## Redigera en guide {#本文を編集する}

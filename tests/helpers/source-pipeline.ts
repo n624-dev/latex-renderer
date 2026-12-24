@@ -324,6 +324,8 @@ export async function sourcePipelineFixture(
       });
       if (options.dropGatewayReply?.(request, response.status))
         throw new Error("Fixture dropped the gateway reply");
+      // The gateway application adds this header around the shared core.
+      response.headers.set("X-Request-Id", "pipeline-test");
       return response;
     });
     const internal = createInternalApp({

@@ -49,6 +49,7 @@ describe("documentation navigation", () => {
 
     expect(index).toHaveLength(publicDocs.length);
     expect(index.map(({ url }) => url)).toContain("/docs/api/");
+    expect(index.map(({ url }) => url)).toContain("/docs/ai-connections/");
     expect(index.some(({ text }) => text.includes("日本語"))).toBe(true);
     expect(
       index

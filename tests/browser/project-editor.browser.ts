@@ -21,6 +21,7 @@ import type { ClientDistribution } from "../../apps/admin-web/src/client-distrib
 import { DRAFT_WORK_CACHE_VERSION } from "@latex-renderer/database";
 import { assertion, createAppApiFixture, mutation } from "../helpers/app-api.js";
 import { defined } from "../helpers/assert-defined.js";
+import { holdLongTimers } from "../helpers/held-timers.js";
 
 const origin = "http://127.0.0.1";
 
@@ -1038,6 +1039,48 @@ describe("Project editor failure recovery", () => {
       await editor?.page.close();
       api.database.close();
       await rm(api.root, { recursive: true, force: true });
+    }
+  });
+
+  it("checks a preview at once when shown or canceled during a wait for resources", async () => {
+    let status = "queued",
+      reads = 0;
+    const f = await editorRecoveryFixture({
+      previewRequest: () =>
+        Response.json({
+          latest: { jobId, version: 1, status: "queued" },
+          successful: null,
+        }),
+      jobStatus: () => {
+        reads++;
+        return {
+          id: jobId,
+          status,
+          errorCode: status === "queued" ? "HOST_RESOURCE_WAIT" : null,
+        };
+      },
+    });
+    try {
+      await f.page.route(`**/jobs/${jobId}/cancel`, (route) => {
+        status = "canceled";
+        return route.fulfill({ status: 202, json: { status } });
+      });
+      await expect.poll(() => reads).toBeGreaterThan(0);
+      const timers = await holdLongTimers(f.page);
+      await timers.setHidden(false);
+      await expect.poll(timers.delays).toHaveLength(1);
+      const [delay = 0] = await timers.delays();
+      expect(delay).toBeGreaterThanOrEqual(3_000);
+      expect(delay).toBeLessThanOrEqual(5_000);
+      const before = reads;
+      await f.page.locator("#editor-cancel").click();
+      await expect
+        .poll(() => f.page.locator("#editor-preview-status").textContent())
+        .toBe("コンパイルを中断しました");
+      expect(reads).toBe(before + 1);
+      expect(await timers.delays()).toHaveLength(1);
+    } finally {
+      await f.page.close();
     }
   });
 

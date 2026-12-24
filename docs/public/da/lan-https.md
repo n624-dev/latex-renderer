@@ -4,8 +4,10 @@ category: Egen server
 title: HTTPS på lokalnettet med Akebi
 description: Åbn serveren via en HTTPS-adresse, der er afledt af dens lokale IP-adresse.
 navOrder: 66
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.6.0"
+revision: "b7ec6428ee10"
+translatedFrom: "8f9933a1fbf3"
 ---
 
 ## Adgang via IP-adressen på lokalnettet {#lan-の-ip-アドレスからアクセスする}

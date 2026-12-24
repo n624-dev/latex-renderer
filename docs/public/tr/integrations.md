@@ -4,8 +4,10 @@ category: Yapay zekâ ve MCP
 title: Codex veya Claude Code kullanımı
 description: CLI ve MCP’de bilgisayarınızda kayıtlı aynı kimlik bilgilerini kullanın.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "45c1438659ff"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Beceriyi kurma {#skillの導入}

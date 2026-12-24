@@ -33,7 +33,7 @@ SVGが失敗・タイムアウト・キャンセルとなり、元Sourceと確�
 固定したり、削除済みの旧Runtimeを自動取得したりはしません。
 
 - Web: 結果画面の「SVGだけ再試行」。
-- CLI: `latex-render jobs retry-svg JOB_ID --output .render`。
+- CLI: `n624-latex jobs retry-svg JOB_ID --output .render`。
 - Remote MCP: `retry_svg_render`（`jobId` と16〜200文字の `idempotencyKey`）。
 - 公開API: 既存の `POST /api/v1/render-tickets` へ
   `{"retrySvgJobId":"job_..."}` と `Idempotency-Key` を送信。同じJob用ticketを返します。
@@ -43,7 +43,7 @@ SVGが失敗・タイムアウト・キャンセルとなり、元Sourceと確�
 使います。読取専用のJob ticketだけで再試行はできません。認可・保守モード・キュー・
 容量制限は新規レンダリングと共通です。
 
-`latex-render jobs download JOB_ID --pdf-only` はPDF確定まで待ってから取得します。
+`n624-latex jobs download JOB_ID --pdf-only` はPDF確定まで待ってから取得します。
 通常の `jobs download` は従来どおりJob全体の終了を待ちます。SVG失敗の場合でも
 PDFを保存し、SVGの診断は別ファイルに保存します。ローカル成果物は従来の
 一式の原子的な切替・復旧方式を維持します。

@@ -9,11 +9,28 @@ server {
   ssl_certificate /etc/ssl/gateway/fullchain.pem;
   ssl_certificate_key /etc/ssl/gateway/privkey.pem;
 
+  # Behind Cloudflare, authenticate the zone at the origin and enable nginx
+  # real IP handling here. See docs/public-mcp-gateway.md for trust settings.
+  # real_ip_header CF-Connecting-IP;
+  # Add set_real_ip_from for each current Cloudflare IPv4 and IPv6 range.
+  # Keep X-Real-IP below set to the restored $remote_addr.
+
   # OAuth callbacks and file transfers can carry credentials in the URL.
   access_log off;
   error_log /dev/null;
   # Match GATEWAY_MAX_SOURCE_BYTES for native uploads. MCP JSON has its own limit.
   client_max_body_size 20m;
+
+  # OpenAI app domain verification. Only the central gateway that is listed in
+  # the ChatGPT directory needs this. Replace OPENAI_APPS_CHALLENGE_TOKEN with
+  # the token from the OpenAI dashboard and remove the comments. The response
+  # body is exactly the token, with no trailing newline. The gateway itself
+  # does not serve this path.
+  # location = /.well-known/openai-apps-challenge {
+  #   default_type text/plain;
+  #   add_header Cache-Control "no-store" always;
+  #   return 200 "OPENAI_APPS_CHALLENGE_TOKEN";
+  # }
 
   location / {
     proxy_pass http://127.0.0.1:3120;

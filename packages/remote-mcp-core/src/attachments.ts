@@ -31,7 +31,13 @@ import {
   writeZipFiles,
   type RendererSourceStore,
 } from "@latex-renderer/renderer-core";
+import {
+  syncFile,
+  syncPublishedAncestors,
+  syncRemovedAncestors,
+} from "../../../deploy/scripts/durable-storage.mjs";
 import { rendererMcpEnglishMessages } from "@latex-renderer/contracts/renderer-mcp-messages";
+import { attachmentTimeoutMs, type AttachmentFormat } from "@latex-renderer/shared/attachment-download";
 import {
   attachmentOriginForVerification,
   attachmentOrigins,
@@ -57,6 +63,12 @@ export type ReadStagedAttachment = (
   uploadId: string,
   path: string,
   maxBytes: number,
+) => Promise<void>;
+export type ReadRelayedAttachment = (
+  handle: string,
+  path: string,
+  maxBytes: number,
+  signal: AbortSignal,
 ) => Promise<void>;
 type LooseAttachmentPlacement = {
   entrypoint: string;
@@ -89,21 +101,43 @@ function looseZipError() {
   );
 }
 
+function attachmentDelivery(
+  readStaged?: ReadStagedAttachment,
+  relay?: ReadRelayedAttachment,
+) {
+  if (relay) return relay;
+  const origins = attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
+  if (!readStaged && origins.size === 0)
+    throw new AppError(
+      "ATTACHMENT_UNSUPPORTED",
+      "Attachment import is not configured for this connection",
+      501,
+    );
+  return origins;
+}
+
 async function receiveAttachment(
   file: Attachment,
-  origins: ReadonlySet<string>,
+  delivery: ReadonlySet<string> | ReadRelayedAttachment,
   path: string,
   maxBytes: number,
-  format: "ZIP" | "PDF" | "loose",
+  format: AttachmentFormat,
   signal?: AbortSignal,
   readStaged?: ReadStagedAttachment,
 ) {
   if (readStaged) return readStaged(file.file_id, path, maxBytes);
   try {
     if (!file.download_url) throw new Error("Missing attachment URL");
+    if (typeof delivery === "function")
+      return await delivery(
+        file.download_url,
+        path,
+        maxBytes,
+        signal ?? AbortSignal.timeout(attachmentTimeoutMs),
+      );
     await downloadAttachment(
       file.download_url,
-      origins,
+      delivery,
       path,
       maxBytes,
       format,
@@ -202,15 +236,10 @@ export class RemoteAttachments {
     input: SourceAttachmentInput,
     idempotencyKey: string,
     readStaged?: ReadStagedAttachment,
+    relay?: ReadRelayedAttachment,
   ): Promise<SourceAttachmentResult> {
     requireScope(identity.scopes, "mcp:render");
-    const origins = attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
-    if (!readStaged && origins.size === 0)
-      throw new AppError(
-        "ATTACHMENT_UNSUPPORTED",
-        "Attachment import is not configured for this connection",
-        501,
-      );
+    const delivery = attachmentDelivery(readStaged, relay);
     // Native retries have the same upload IDs even after the chunks are gone.
     const stagedRequest =
       readStaged &&
@@ -297,7 +326,7 @@ export class RemoteAttachments {
             input.file === undefined
               ? await this.assembleLooseAttachments(
                   input,
-                  origins,
+                  delivery,
                   root,
                   archive,
                   readStaged,
@@ -306,7 +335,7 @@ export class RemoteAttachments {
           if (input.file !== undefined)
             await receiveAttachment(
               input.file,
-              origins,
+              delivery,
               archive,
               this.resourceLimits.maxUploadBytes,
               "ZIP",
@@ -469,7 +498,7 @@ export class RemoteAttachments {
 
   private async assembleLooseAttachments(
     { files = [], paths, entrypoint }: SourceAttachmentInput,
-    origins: ReadonlySet<string>,
+    delivery: ReadonlySet<string> | ReadRelayedAttachment,
     root: string,
     archive: string,
     readStaged?: ReadStagedAttachment,
@@ -522,13 +551,13 @@ export class RemoteAttachments {
     const validatedEntrypoint = validateEntrypointPath(selected, limits);
 
     let remaining = limits.maxExtractedBytes;
-    const signal = AbortSignal.timeout(30_000);
+    const signal = AbortSignal.timeout(attachmentTimeoutMs);
     const entries: { path: string; absolutePath: string; size: number }[] = [];
     const receipts: LooseAttachmentPlacement["receipts"] = [];
     for (const { file, originalName, path } of placements) {
       const absolutePath = join(root, `file-${entries.length}`);
       const maxBytes = Math.min(remaining, limits.maxFileBytes);
-      await receiveAttachment(file, origins, absolutePath, maxBytes, "loose", signal, readStaged);
+      await receiveAttachment(file, delivery, absolutePath, maxBytes, "loose", signal, readStaged);
       const { size } = await stat(absolutePath);
       remaining -= size;
       const handle = await open(absolutePath, "r");
@@ -560,15 +589,10 @@ export class RemoteAttachments {
     attachment: Attachment,
     idempotencyKey: string,
     readStaged?: ReadStagedAttachment,
+    relay?: ReadRelayedAttachment,
   ) {
     requireScope(identity.scopes, "mcp:render");
-    const origins = attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
-    if (!readStaged && origins.size === 0)
-      throw new AppError(
-        "ATTACHMENT_UNSUPPORTED",
-        "Attachment import is not configured for this connection",
-        501,
-      );
+    const delivery = attachmentDelivery(readStaged, relay);
     assertSourceWritable(this.database);
     if (this.attachmentImportsInFlight >= 2)
       throw new AppError(
@@ -616,8 +640,10 @@ export class RemoteAttachments {
         this.resourceLimits.maxUploadBytes,
         20 * 1024 ** 2,
       );
-      await receiveAttachment(attachment, origins, path, maxBytes, "PDF", undefined, readStaged);
+      await receiveAttachment(attachment, delivery, path, maxBytes, "PDF", undefined, readStaged);
       const pdf = await validateUploadedPdf(path, maxBytes);
+      await syncFile(path);
+      await syncPublishedAncestors(path, this.storageRoot);
       const row = this.database.transaction(() => {
         assertSourceWritable(this.database);
         const timestamp = nowIso();
@@ -645,6 +671,8 @@ export class RemoteAttachments {
             throw failure;
         });
         await rmdir(directory);
+        // Without a durable removal, expiry has to find this upload again.
+        await syncRemovedAncestors(directory, this.storageRoot);
       }
       this.database.pdfInspections.discardUpload(upload.id);
       throw error;

@@ -1,5 +1,6 @@
 import process from "node:process";
 import { boundedIntegerEnvironment } from "../../../deploy/scripts/environment.mjs";
+import { parsePsiLimit, PSI_LIMIT_KEYS, psiLimitEnvironment } from "./psi-limit.mjs";
 import { OPERATOR_SETTINGS } from "./operator-settings.mjs";
 
 export const defaultMaxUserActiveJobs = 20;
@@ -52,8 +53,23 @@ export const runtimeSettingKeys = Object.freeze([
   "max_user_active_jobs",
   "max_service_account_active_jobs",
   "source_orphan_retention_minutes",
+  "renderer_memory_psi_limit_percent",
+  "renderer_io_psi_limit_percent",
   ...retentionSettingKeys,
 ]);
+
+// "off" disables one pressure check and is the least restrictive value.
+function psiLimitDefinition(environment, resource) {
+  return {
+    unit: "percent",
+    minimum: 0.01,
+    maximum: 100,
+    fallback: psiLimitEnvironment(environment, resource),
+    environment: PSI_LIMIT_KEYS[resource],
+    host: environment[PSI_LIMIT_KEYS[resource]] !== undefined,
+    allowOff: true,
+  };
+}
 
 export function runtimeSettingDefinitions(limits, environment = process.env) {
   return {
@@ -93,6 +109,8 @@ export function runtimeSettingDefinitions(limits, environment = process.env) {
       fallback: defaultSourceOrphanRetentionMinutes,
       environment: null,
     },
+    renderer_memory_psi_limit_percent: psiLimitDefinition(environment, "memory"),
+    renderer_io_psi_limit_percent: psiLimitDefinition(environment, "io"),
   };
 }
 
@@ -104,7 +122,10 @@ export function resolveRuntimeSetting(key, limits, row) {
 export function resolveSettingDefinition(key, definition, row) {
   const { host = Boolean(definition.environment), ...publicDefinition } = definition;
   const value = row ? JSON.parse(row.value_json) : definition.fallback;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < Math.min(1, definition.minimum))
+  const valid = definition.allowOff
+    ? parsePsiLimit(value) === value
+    : typeof value === "number" && Number.isSafeInteger(value) && value >= Math.min(1, definition.minimum);
+  if (!valid)
     throw new Error("Current resource limit is invalid");
   return {
     key,

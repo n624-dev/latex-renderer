@@ -4,8 +4,10 @@ category: Provoz a vývoj
 title: Referenční příručka pro provoz a vývoj
 description: Ukládání a obnova výstupů klienta, ověřování MCP a postupy migrace.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "ef3c4423c2da"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Ukládání a obnova výsledků {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Specifikace a postupy
 >
 > Při přechodné odpovědi HTTP `502`, `503`, `504` nebo neplatném JSON během zjišťování stavu zopakuje CLI pouze dotaz na stejnou úlohu, a to **nejvýše pětkrát** po 1, 2, 4, 8 a 8 sekundách. Celková doba čekání se neprodlužuje. Vytvoření úlohy, nahrání, obnovení tokenu ani kontrola souborů se automaticky neopakují. Chyby přihlášení a oprávnění se vracejí ihned. Konec čekání v CLI nemusí znamenat ukončení úlohy na serveru.
+>
+> Dokud úloha čeká na prostředky serveru, zjišťuje se její stav méně často. Běžně se CLI a Local MCP dotazují každou sekundu a webové stránky každé 1–4 sekundy. Při čekání na prostředky se dotazují každých 3–5 sekund, a když čekání přesáhne 2 minuty, každých 10–15 sekund. Interval se v daném rozmezí mění. Skrytá webová stránka používá nejbližší delší rozmezí a skrytý editor dotazy pozastaví. Začátek nebo konec zpracování se proto může zobrazit se zpožděním až 5 sekund, po 2 minutách čekání nebo na skryté stránce čekající na prostředky až 15 sekund. Po zjištění změny stavu se obnoví běžný interval. Po opětovném zobrazení stránky, jejím obnovení nebo zrušení úlohy se stav zjistí ihned. Časové limity se nemění. Remote MCP nečeká a při každém volání vrátí aktuální stav.
 
 ## Formát JSON rozhraní CLI {#cliのjson形式}
 
@@ -81,6 +85,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   Není-li jisté, zda byla úloha přijata, chyby vykreslování obsahují `admissionUncertain` a `idempotencyKey` a také identifikátor příslušného vstupu, uložené revize nebo opakované úlohy. Je-li známo ID úlohy, můžete její stav dál sledovat pomocí `jobId` a `lastStatus`. Hodnota null v `lastStatus` znamená, že klient stav ještě nenačetl.
 > - **Úloha dokončená s chybou, například chybou LaTeXu (návratový kód `2`).** `result` obsahuje údaje o úloze a uložené cesty. Odpověď obsahuje `success: false`.
 
 ## Migrace a obnova starších verzí {#旧版からの移行と特殊復旧}

@@ -54,7 +54,7 @@ describe("remote Cloudflare Tunnel reconciliation", () => {
     const path = new RegExp(routes[0]?.path ?? "^$");
     for (const target of ["/health", "/health/rendering", "/health/status", "/api/v1/health"])
       expect(path.test(target)).toBe(true);
-    for (const target of ["/health/secrets", "/api/v1/jobs", "/sources", "/mcp", "/admin", "/"])
+    for (const target of ["/health/secrets", "/health/components", "/metrics", "/api/v1/jobs", "/sources", "/mcp", "/admin", "/"])
       expect(path.test(target)).toBe(false);
     const ingress = [...routes, { service: "http_status:404" }];
     expect(reconcileLatexRoutes(ingress, { ...options, passiveHealth: true })).toEqual(ingress);

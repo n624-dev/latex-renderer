@@ -242,6 +242,25 @@ export class WorkerRepository {
         .run(timestamp, jobId ?? null, jobId ?? null);
   }
 
+  /** Marks every queued Job that could start with one statement. Rows that
+   * already carry the same reason are not rewritten. */
+  setQueuedAdmissionReason(input: {
+    message: string;
+    longWaitMessage: string;
+    longWaitBefore: string;
+    timestamp: string;
+  }): void {
+    this.db
+      .prepare(
+        `UPDATE jobs AS j SET error_code='HOST_RESOURCE_WAIT',updated_at=:timestamp,
+         error_message=CASE WHEN queued_at<=:longWaitBefore THEN :longWaitMessage ELSE :message END
+         WHERE status='queued' AND ${queuedDraftCanStart}
+         AND (error_code IS NULL OR error_code='HOST_RESOURCE_WAIT')
+         AND error_message IS NOT CASE WHEN queued_at<=:longWaitBefore THEN :longWaitMessage ELSE :message END`,
+      )
+      .run(input);
+  }
+
   subjectState(jobId: string): WorkerSubjectState | undefined {
     return this.db
       .prepare(

@@ -4,8 +4,10 @@ category: KI og MCP
 title: Bruk Codex eller Claude Code
 description: Bruk de samme lokalt lagrede påloggingsopplysningene i CLI og MCP.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "d48b5bbd0286"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Installer ferdigheten {#skillの導入}

@@ -581,10 +581,10 @@ describe("Web and CLI TeX environment parity", () => {
     expect(adminScript).toContain(
       "state.activeOperationId||state.lastOperationId",
     );
-    expect(adminScript).toContain("card.dataset.operationId!==operation.id");
-    expect(adminScript).toContain("if(pre.textContent!==nextLog)");
+    expect(adminScript).toContain("view?.id !== operation.id");
+    expect(adminScript).toContain("if (card.log.textContent !== log)");
     expect(adminScript).toContain(
-      "followTail?pre.scrollHeight:previousScrollTop",
+      "following ? card.log.scrollHeight : scrollTop",
     );
     expect(adminScript).toContain("現在のRuntimeは変更されていません");
   });

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -475,7 +476,7 @@ describe("production hardening", () => {
   it("documents equivalent Web and CLI TeX update workflows", () => {
     const deployment = read("DEPLOYMENT.md");
     expect(deployment).toContain("/admin/tex-environment/");
-    expect(deployment).toContain("latex-render-admin tex apply");
+    expect(deployment).toContain("n624-latex admin tex apply");
     expect(deployment).toContain("--image latest");
     expect(deployment).toContain("--image 2026-08-26");
     expect(deployment).toContain("--rebuild-if-missing on");
@@ -557,4 +558,88 @@ describe("production hardening", () => {
       "mirror.ctan.org/systems/texlive/tlnet/install-tl-unx",
     );
   });
+});
+
+describe("production deployment of service limits", () => {
+  const driver = read("deploy/scripts/deploy-production-release.sh");
+  const section = (from: string, to: string) => {
+    const start = driver.indexOf(from);
+    const end = driver.indexOf(to, start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return driver.slice(start, end);
+  };
+
+  it.skipIf(process.platform === "win32").each([
+    { enabled: true, active: true, web: "web" },
+    { enabled: true, active: false, web: "admin-web" },
+    { enabled: false, active: true, web: "web" },
+    { enabled: false, active: false, web: "web" },
+  ])(
+    "refreshes limits with $web and agent enabled=$enabled active=$active",
+    ({ enabled, active, web }) => {
+      const guard = section(
+        "agent_unit=latex-renderer-",
+        'sh "$source_root/deploy/scripts/quiesce-image-manager.sh"',
+      );
+      const restart = section(
+        "http_control enable latex-renderer-api.service",
+        "systemctl enable --now \\",
+      );
+      const cleanup = section(
+        '  if [ -n "${agent_guard:-}" ]; then',
+        '  if [ "$direct_mutation_lock"',
+      );
+      const result = execFileSync(
+        "/bin/sh",
+        [
+          "-ec",
+          `
+      source_root=$PWD
+      deployment_mode=standalone
+      web_service=latex-renderer-${web}.service
+      agent_guard=
+      systemctl() {
+        case "$1" in
+          is-enabled) [ "$3" = latex-renderer-public-mcp-agent.service ] && ${enabled} ;;
+          is-active) ${active} ;;
+          *) echo "$*" ;;
+        esac
+      }
+      http_control() { echo "$*"; }
+      mkdir() { :; }
+      rm() { echo "cleanup $*"; }
+      ${guard.replace('> "$agent_guard"', "")}
+      ${restart}
+      ${cleanup}
+    `,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(result).toContain(
+        `restart latex-renderer-api.service latex-renderer-internal-api.service latex-renderer-admin-api.service latex-renderer-${web}.service latex-renderer-remote-mcp.service`,
+      );
+      expect(result).toContain(
+        "\nrestart latex-renderer-standalone-gateway.service",
+      );
+      expect(result).toContain(
+        "try-restart latex-renderer-public-mcp-gateway.service",
+      );
+      expect(
+        result
+          .split("\n")
+          .filter((line) => line.endsWith("public-mcp-agent.service")),
+      ).toEqual(
+        enabled && active
+          ? ["try-restart latex-renderer-public-mcp-agent.service"]
+          : [],
+      );
+      if (enabled && !active) {
+        expect(result).toMatch(
+          /ConditionPathExists=!\/proc\/\d+\ndaemon-reload\n/,
+        );
+        expect(result).toMatch(/cleanup .*\.conf\ndaemon-reload\n$/);
+      }
+    },
+  );
 });

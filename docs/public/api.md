@@ -4,8 +4,9 @@ category: API
 title: 公開API
 description: HTTP リクエストで ZIP を送り、変換の状態を確認して PDF を取得します。
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "6f29a63d8943"
 ---
 
 ## 利用の流れ
@@ -111,7 +112,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 >   - `reject-new-jobs`：Project の閲覧・改名・削除・改訂保存と Source 準備は可能ですが、新規 Job 作成は拒否されます。
 >   - `read-only` / `lockdown`：Project 変更に加え、Source の予約・アップロード・改訂・参照作成もすべて拒否されます（予約済みアップロードも公開直前に保守モードを再確認し、変更されていれば完成扱いにしません）。
 
-## 単発 Source のダウンロード
+## 単発 Source のダウンロード {#単発sourceのダウンロード}
 
 `render:read:own` スコープのレンダリング API キーと、Source 予約、Job 状態、または Remote MCP に直接接続して実行した `create_source` の結果（`source.id`）から取得した Source ID を使用します。所有者は、単発ダウンロードの対象となる保持中の ready Source を Job の作成前や失敗後にも取得できます。対象かどうかは Source の作成時に記録されます。Project の編集や保存で作成された Source は Project API を使用してください。
 
@@ -145,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIPサイズ>
 ```
 
-3. ready になった `sourceId` からジョブを作成します（`entrypoint` 省略時は `main.tex`、`outputs` 省略時は `["pdf"]` のみ。`["svg"]` 単独指定は不可）。
+3. ready になった `sourceId` からジョブを作成します（`entrypoint` 省略時は `main.tex`、`outputs` 省略時は `["pdf"]` のみ。`["svg"]` 単独指定は不可）。保存先の空き容量が設定された下限を下回ると、新しいジョブの要求は `503 STORAGE_PRESSURE` を返します。保存済み改訂の変換、新しい下書きプレビュー、SVG だけの再試行も同様です。1 ジョブ従来フローの予約では、アップロード時に空き容量を確認します。
 
 ```http
 POST /api/v1/render-tickets
@@ -268,8 +269,10 @@ Content-Length: <ZIPサイズ>
 
 ## 共通エラー
 
+HTTP API は成功時も失敗時も `X-Request-Id` を返します。標準の JSON エラーでは `error.requestId` にも同じ値が入ります。障害の報告にはこの ID を添えてください。上流から受け付ける ID は半角英数字と `_`、`-`、`=` の 1～128 文字で、未指定の場合、形式が不正な場合、または既知の認証情報の形式に一致する場合は UUID を生成します。ログに記録されるため、認証情報や文書の内容を含めないでください。公開 MCP ゲートウェイは毎回新しい UUID を発行し、認証付き HTTPS 通信で Renderer に渡します。MCP と OAuth では応答ヘッダーを確認してください。
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "説明", "requestId": "任意" } }
+{ "error": { "code": "ERROR_CODE", "message": "説明", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | HTTP ステータス | 意味                                                           | 再試行の目安                 |

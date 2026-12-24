@@ -4,8 +4,10 @@ category: Problemen oplossen en beveiliging
 title: Problemen oplossen
 description: Achterhaal de oorzaak van problemen met inloggen, installeren, converteren en downloaden.
 navOrder: 60
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "0fc133d62925"
+translatedFrom: "e5ae8bbeddd2"
 ---
 
 ## Waar begin je? {#確認する順序}
@@ -18,7 +20,7 @@ since: "v1.0.0"
 
 ### Installeren en inloggen {#インストール-ログイン}
 
-- **`n624-latex` of `latex-render` wordt niet gevonden.**
+- **`n624-latex` wordt niet gevonden.**
   Open een nieuwe terminal of een nieuw PowerShell-venster. Blijft het probleem bestaan, controleer dan [PATH op Linux of macOS](/nl/docs/client/#linux-macos) of de [installatie-instructies voor Windows](/nl/docs/windows/#インストール).
 - **Je kunt niet inloggen bij de webapp.**
   Gebruik je geregistreerde account en de methode die de beheerder aangeeft (wachtwoord, OIDC of Cloudflare Access). Zie [De Remote MCP-verbinding controleren](/nl/docs/mcp/#chatgptなどの接続を確認する) als een verbinding vanuit ChatGPT of Claude vastloopt.
@@ -47,7 +49,61 @@ since: "v1.0.0"
 - **Het resultaat is verlopen of er is te weinig opslagruimte.**
   Converteer bij een verlopen resultaat de opgeslagen revisie of de lokale bestanden opnieuw. Heb je je quotum bereikt, verwijder dan voltooide taken die je niet meer nodig hebt. Is de serverschijf vol, waarschuw de beheerder.
 
+## Opslag van renderuitvoer op een zelfgehoste server {#output-storage}
+
+Open **Systeem → Status** in het webbeheer of voer `n624-latex admin system status --json` uit. Vergelijk **Ingestelde uitvoermodus** met **Actieve uitvoermodus** en controleer daarna **Uitvoerbescherming**, de twee limieten en **Laatste uitvoercontrole**. Is de oorzaak bekend, dan staat die onder **Reden voor terugval of fout**. Dezelfde gegevens staan in het overzicht van de configuratie, in `sudo n624-latex server config status` en in `sudo /usr/bin/n624-latex server setup --plan`.
+
+- **De automatische modus toont Bewaking.** Het renderen kan doorgaan. De worker stopt een taak zodra die te veel uitvoer vaststelt, maar het gebruik kan de limiet daarvoor al overschrijden. Controleer of de host bruikbare loop-apparaten heeft, of een bestaand ext4- of XFS-bestandssysteem met afgedwongen projectquota. Sommige LXC-gasten bieden geen van beide. Houd Docker rootless en gebruik de modus die de host kan controleren.
+- **Een zelf gekozen modus toont Niet beschikbaar of de laatste controle is mislukt.** Lees de oorzaak en de logboeken van de uitvoer- en workerservice. Controleer bij voorbereide opslag of die is gekoppeld en beschrijfbaar is, en of de worker en de toegewezen container-UID het werkgebied kunnen bereiken. Herstel de gekozen modus of kies een andere in de serverconfiguratie. De worker verlaat een zelf gekozen modus niet uit zichzelf.
+- **ZFS, Btrfs of externe opslag toont Gedeeltelijk of Alleen bewaking.** Controleer de vermelde gedeelde limieten en of ze voor de ingestelde hoeveelheid uitvoer worden afgedwongen. Door een te grote toewijzing, asynchrone projectadministratie in ZFS of quotagegevens die de containerhost verbergt, kan bewaking tijdens het schrijven de enige controle zijn.
+- **tmpfs waarschuwt voor te weinig geheugen of een groot document mislukt.** De voorafgaande controle telt de tmpfs-uitvoerruimte op bij zowel de geheugenlimiet van TeX als de startdrempel en vergelijkt beide met de geheugenlimiet van de host. Met **Automatisch (aanbevolen)** wordt renderuitvoer niet in tmpfs geplaatst.
+
+Voer deze opdrachten uit als root zodra de host aan de voorwaarden voldoet. Het hulpscript stopt de activeringssocket vóór de worker en start daarna de worker of de socket, afhankelijk van de ingestelde modus.
+
+```sh
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs stop latex-renderer-worker.service
+systemctl restart latex-renderer-output.service
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs start latex-renderer-worker.service
+```
+
+Controleer de actieve modus en het resultaat opnieuw. Wisselen van modus en de voorwaarden staan in [Opslag van renderuitvoer](/nl/docs/self-hosting/#output-storage).
+
+## Een service start opnieuw door de geheugenlimiet {#service-memory-limits}
+
+Voer `systemctl show -p Result,NRestarts,MemoryCurrent UNIT` uit en lees het journaal van de service met `journalctl -u UNIT`. De openbare MCP-gateway schrijft naar een eigen journaalnaamruimte. Voeg daarvoor `--namespace=latex-renderer-mcp-gateway` toe.
+
+- **`Result=oom-kill`.** De kernel heeft een proces van de unit beëindigd. Geheugentekort op de hele host kan dit veroorzaken, ook als de unit onder `MemoryMax` zit.
+- **Het journaal toont `Reached heap limit` of `JavaScript heap out of memory`.** Node.js had geen JavaScript-heap meer over. `MemoryHigh` begrenst die heap. Het proces stopt zelf, waardoor `Result` `core-dump` of `signal` toont in plaats van `oom-kill`.
+- **De service wordt trager zonder opnieuw te starten.** Het geheugengebruik blijft boven `MemoryHigh` en de kernel vordert geheugen terug.
+
+Vergelijk bij een beëindiging door geheugentekort de wijzigingen in `/sys/fs/cgroup/system.slice/<unit>/memory.events` met het kernellogboek (`journalctl -k`) rond de herstart. De teller `oom_kill` telt slachtoffers van beide soorten geheugentekort. Een stijging van `max` wijst op druk op de harde limiet van de unit. Tellers kunnen op nul worden gezet als de cgroup opnieuw wordt gemaakt.
+
+- Staat er `Memory cgroup out of memory` in het logboek, controleer dan of de begrensde cgroup de unit zelf is. Verhoog `MemoryHigh` en `MemoryMax` alleen met een drop-in als de unit de eigen limiet overschreed en de host genoeg vrij RAM heeft.
+- Staat er een algemene `Out of memory`, verlaag dan de belasting of voeg RAM toe. Een hogere limiet voor de unit helpt niet.
+
+Controleer bij de openbare MCP-gateway en de agent ook of `GATEWAY_MAX_*` of `RENDERER_RELAY_MAX_*` is verhoogd. Zie [Geheugenlimieten van services](/nl/docs/self-hosting/#service-memory-limits).
+
+## Taken wachten op serverbronnen {#resource-wait}
+
+Een taak die op serverbronnen wacht, blijft in de wachtrij en start automatisch zodra aan de voorwaarden is voldaan. Door het wachten alleen mislukt de taak niet. Je kunt de taak annuleren als je die niet meer nodig hebt.
+
+Beheerders zien de voorwaarden waaraan niet is voldaan, de gemeten en vereiste waarden en het tijdstip van de meting onder **Startvoorwaarde** op de [pagina Systeem](/admin/system/) of in `rendering.admission` van `n624-latex admin system status --json`. Onderzoek de host met deze opdrachten.
+
+```sh
+free -m
+cat /proc/pressure/memory /proc/pressure/io
+df -h
+df -i
+```
+
+- **Er is weinig vrij RAM.** Stop services die je niet nodig hebt of voeg RAM toe. Als het vereiste vrije RAM groter is dan het RAM van de host, kan geen enkele taak starten. Je ziet dan een waarschuwing en kunt de instelling het beste herzien.
+- **De druk is hoog.** Zoek met `vmstat 5` naar back-ups, grote kopieeracties en swapgebruik. Zoek eerst de oorzaak voordat je een limiet verhoogt.
+- **Een meting mislukt.** Als PSI niet kan worden gelezen, wachten taken maximaal 30 seconden en starten ze daarna zonder die controle. De pagina toont **niet gecontroleerd**.
+
 ## Hulp vragen {#問い合わせ}
 
 - **Serverbeheerder.** Vermeld het tijdstip, de bewerking die vastliep, de foutcode en indien beschikbaar het taak-ID (`job_...`).
-- **Openbare GitHub-melding.** Geef de minimale stappen om het probleem te reproduceren, zonder geheimen of persoonlijke documenten. **Publiceer nooit API-sleutels, cookies, het oorspronkelijke document, de PDF of complete onbewerkte logbestanden.**
+- **Meld een fout of stel een verbetering voor** in de [openbare issuetracker](https://github.com/n624-dev/latex-renderer/issues). Beschrijf wat je deed, de stappen en omstandigheden om het probleem na te bootsen en de eventuele foutcode. Verwijder gevoelige gegevens.
+- **Voor vertrouwelijke hulp bij de officiële ChatGPT-plugin** mail je naar [contact@n624.jp](mailto:contact@n624.jp). Gebruik dit adres ook voor privacyvragen of verzoeken om verbindingsgegevens te verwijderen. Beschrijf in het eerste bericht de handeling en vermeld de foutcode als je die hebt.
+
+Zet geen API-sleutels, cookies, oorspronkelijke documenten, PDF’s of volledige onbewerkte logboeken in openbare meldingen of in de eerste e-mail.

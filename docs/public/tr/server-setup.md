@@ -4,8 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "a1f7af983a0d"
+translatedFrom: "c4b367603832"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -69,6 +71,56 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 ```
 
 Çıktı JSON biçimindedir. Çıkış kodları başarı için 0, hatalı girdi veya onay için 2, kimlik doğrulama veya izin sorunlarında 3, işlem hatasında 4, kurtarma gerektiğinde 5’tir. Kesintiden sonra `server config status` ile kontrol edin ve gerekirse `server config recover` kullanın. Yöntemi değiştirmeden önce sahibi `server auth prepare-owner` ile hazırlayın. Gizli değerleri standart girdi ya da özel dosyalarla aktarın. [İlk kurulum, gizli girdiler ve JSON sözleşmesi](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Çalışan sunucuda kuyruk sınırını değiştirme {#稼働中のキュー上限を変更する}
+
+`system config` her ayarın geçerli değerini, kaynağını, ana makine varsayılanını, birimini ve izin verilen aralığını gösterir. Örneğin kuyruktaki ve çalışan işler dahil tüm bitmemiş işleri 50 ile sınırlamak için bu komutları çalıştırın.
+
+```sh
+n624-latex admin system config
+n624-latex admin system config set max_queue_length 50 --reason "Queue capacity review" --yes
+```
+
+Bu komut geçersiz kılmayı kaldırır ve ana makine varsayılanını geri yükler.
+
+```sh
+n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
+```
+
+Web yönetimindeki sistem sayfası da geçerli değeri, kaynağı ve ana makine varsayılanını gösterir. Geçersiz kılmayı kaldırmak için **Sunucu varsayılanına dön** seçeneğini seçin, bir neden girin ve onaylayın. Ayarlamak veya kaldırmak için Admin API yazma erişimi gerekir. Bir sınırı yalnızca sahip artırabilir.
+
+### İşlemeyi başlatma koşulları {#start-conditions}
+
+Worker, başlamadan önce boş RAM’i, bellek baskısını, disk G/Ç baskısını ve boş depolama alanını denetler. Koşullardan biri karşılanmadığı sürece yeni işler kuyrukta kalır. Tüm koşullar karşılanınca otomatik olarak başlar. Çalışan işler devam eder. Bu denetimler bellek ayırmaz ve çalışan bir işlemenin bellek sınırını değiştirmez.
+
+Baskı (Linux PSI), son 10 saniye içinde tüm etkin görevlerin bellek veya disk G/Ç beklerken durduğu sürenin oranıdır. Varsayılan sınırlar bellek için %10, disk G/Ç için %50’dir. 0’dan büyük ve en fazla 100 olan bir yüzde girin veya ilgili denetimi atlamak için `off` yazın. Boş RAM denetimi geçerli kalır.
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+Bellek baskısının anahtarı `renderer_memory_psi_limit_percent` şeklindedir. Yüksek bir sınırla veya `off` ile, sunucunun belleği yetersizken ya da depolaması aşırı yüklüyken iş başlayabilir. İşleme bu durumda diğer hizmetleri yavaşlatabilir veya belleği tüketebilir. Bir sınırı yalnızca Owner yükseltebilir veya bir denetimi kapatabilir. PSI desteği olmayan sunucularda bu denetimler atlanır.
+
+Zamanlanmış yedeklemeler, zamanlanmış TeX güncellemeleri, otomatik imaj temizliği ve süresi dolan dosyalar için ek temizlik de başlamadan önce bu yükü denetler. Bir yedekleme ile imaj işlemlerinin aynı anda başlaması da önlenir. Zamanlanmış yedekleme en fazla 30 dakika bekler. TeX güncellemeleri ve imaj temizliği en fazla 24 saat bekler. Ardından yük altında da başlarlar; ancak boş depolama alanı hâlâ yetersizse TeX güncellemesi hata bildirir. Dosyaların ek temizliği, her zaman çalışan saatlik temizliğe bırakılır. Güvenlik güncellemeleri, kurtarma, uygulama güncellemeleri ve elle başlattığınız işler beklemez. [Sistem sayfası](/admin/system/) bekleyen görevleri ve nedenlerini gösterir.
+
+### Çalışma durumları ve metrikler {#operating-states}
+
+Yönetim web arayüzündeki Sistem sayfasının **Çalışma durumları** paneli ve `n624-latex admin system status --json` çıktısındaki `health`; hizmetleri, Worker'ı, Docker'ı, yeni işlerin kabulünü ve işlemelerin başlamasını ayrı ayrı gösterir.
+
+- Bekleme normal bir duruştur. Sonraki istek veya iş hizmeti başlatır.
+- Sunucunun kaynakları yetersizken işlemeler bekler ve kaynaklar yeterli olduğunda kendiliğinden başlar. Bu bir arıza değildir ve hiçbir hizmetin yeniden başlatılması gerekmez.
+- **Denetlenmedi**, güncel bilgi olmadığı anlamına gelir. Docker yalnızca Worker onu kullandığında denetlenir.
+
+Sunucu, bir izleme sistemi için Prometheus metrikleri de sunabilir. Varsayılan olarak kapalıdır. Açıldığında yalnızca bu sunucunun yöneticileri yerel bir soket üzerinden okuyabilir. Web sitesinde veya API üzerinden sunulmaz. Sunucu geçmiş tutmaz ve dışarıya hiçbir şey göndermez. Ayarın uygulanması Worker'ı yeniden başlatır.
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+Her değerin anlamı, Prometheus node exporter için bir örnek ve sınırlar için [çalışma durumları ve metrikler (İngilizce)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) sayfasına bakın.
 
 ### Çıktıların ve kaynakların saklanması {#render-retention-controls}
 

@@ -15,8 +15,10 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { Writable } from "node:stream";
 import {
+  completeLauncherUpdate,
   doctorSetup,
   fetchDistribution,
+  inspectSetup,
   installDistribution,
   removeSetup,
   repairSetup,
@@ -26,11 +28,13 @@ import {
   type CommandRunner,
 } from "@latex-renderer/setup-core";
 import yazl from "yazl";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const temporaryRoots: string[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   await Promise.all(
     temporaryRoots
       .splice(0)
@@ -139,6 +143,147 @@ describe("setup-core", () => {
     } finally {
       await chmod(parent, 0o755);
     }
+  });
+
+  it.each(["payload", "external", "bare", "unselected"] as const)(
+    "accepts %s public MCP commands and leaves them registered on removal",
+    async (layout) => {
+      const root = await temporaryRoot();
+      const paths = testPaths(root);
+      const command =
+        layout === "bare"
+          ? "n624-latex"
+          : join(
+              layout === "payload"
+                ? join(paths.installDirectory, "bin")
+                : paths.binDirectory,
+              "n624-latex",
+            );
+      let registered = layout !== "payload";
+      const changes: string[] = [];
+      const runner: CommandRunner = (client, args) => {
+        if (args[0] === "--version")
+          return { status: 0, stdout: "fixture", stderr: "" };
+        if (args[1] === "get") {
+          if (!registered)
+            return { status: 1, stdout: "not found", stderr: "" };
+          return {
+            status: 0,
+            stderr: "",
+            stdout:
+              client === "codex"
+                ? JSON.stringify({
+                    enabled: true,
+                    transport: { type: "stdio", command, args: ["mcp"] },
+                  })
+                : `Type: stdio\nCommand: ${command}\nArgs: mcp\n`,
+          };
+        }
+        changes.push(args.join(" "));
+        return { status: 0, stdout: "", stderr: "" };
+      };
+      const options = { ...paths, runner, output: sink, warning: sink };
+      await installDistribution({
+        ...(await clientDistribution()),
+        ...options,
+        skillTarget: "none",
+        mcpTarget: layout === "unselected" ? "none" : "both",
+      });
+      registered = true;
+      changes.length = 0;
+      const repaired = await repairSetup(options);
+      expect(repaired.preserved).toEqual([]);
+      expect(repaired.status.status).toBe("healthy");
+      expect((await inspectSetup(options)).status).toBe("healthy");
+      expect((await doctorSetup(options)).status).toBe("healthy");
+      const removed = await removeSetup({
+        ...options,
+        keepCredential: true,
+        keepSkills: true,
+      });
+      expect(changes).toEqual([]);
+      expect(removed.preserved).toEqual(
+        ["codex", "claude"].map(
+          (client) =>
+            `mcp:${client}:${layout === "payload" ? "modified" : "existing"}`,
+        ),
+      );
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "completes concurrent payload starts in the recorded custom bin directory",
+    async () => {
+      const paths = testPaths(await temporaryRoot());
+      await installDistribution({
+        ...(await clientDistribution()),
+        ...paths,
+        // Completion runs with the platform of the current process.
+        platform: process.platform,
+        skillTarget: "none",
+        mcpTarget: "none",
+        output: sink,
+        warning: sink,
+      });
+      const app = join(paths.installDirectory, "app");
+      const marker = join(app, "launchers.pending");
+      const alias = "latex-render-admin";
+      const target = join(paths.installDirectory, "bin", alias);
+      await writeFile(target, "#!/bin/sh\n", { mode: 0o644 });
+      await writeFile(marker, "");
+      vi.stubEnv("LATEX_RENDER_INSTALL_DIRECTORY", paths.installDirectory);
+      vi.stubEnv("LATEX_RENDER_BIN_DIRECTORY", undefined);
+      vi.stubEnv("XDG_BIN_HOME", join(paths.home, "default"));
+      const warning = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      await Promise.all([
+        completeLauncherUpdate(app),
+        completeLauncherUpdate(app),
+      ]);
+      expect(warning).not.toHaveBeenCalled();
+      expect(await realpath(join(paths.binDirectory, alias))).toBe(
+        await realpath(target),
+      );
+      expect((await lstat(target)).mode & 0o777).toBe(0o755);
+      await expect(lstat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+
+      const other = join(paths.home, "other");
+      await writeFile(other, "", { mode: 0o600 });
+      await rm(target);
+      await symlink(other, target);
+      await writeFile(marker, "");
+      await completeLauncherUpdate(app);
+      expect((await lstat(other)).mode & 0o777).toBe(0o600);
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining(alias));
+    },
+  );
+
+  it("removes new links when a skill update restores the previous payload", async () => {
+    const paths = testPaths(await temporaryRoot());
+    const options = {
+      ...paths,
+      output: sink,
+      warning: sink,
+      mcpTarget: "none" as const,
+    };
+    const original = await installDistribution({
+      ...(await clientDistribution()),
+      ...options,
+      skillTarget: "none",
+    });
+    await expect(
+      installDistribution({
+        ...(await clientDistribution(true)),
+        ...options,
+        skillTarget: "codex",
+      }),
+    ).rejects.toThrow("skill update failed");
+    await expect(
+      lstat(join(paths.binDirectory, "latex-render-admin")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await inspectSetup(options)).state).toEqual(original.status.state);
+    expect(
+      (await lstat(join(paths.binDirectory, "latex-render"))).isSymbolicLink(),
+    ).toBe(true);
   });
 
   it.each([
@@ -721,7 +866,7 @@ async function temporaryRoot(): Promise<string> {
   return root;
 }
 
-async function clientDistribution(): Promise<{
+async function clientDistribution(failedUpgrade = false): Promise<{
   manifest: ClientManifest;
   archive: Buffer;
 }> {
@@ -730,9 +875,19 @@ async function clientDistribution(): Promise<{
     ["latex-renderer-client/app/latex-renderer-mcp.cjs", "mcp"],
     ["latex-renderer-client/bin/latex-render", "#!/bin/sh\n"],
     ["latex-renderer-client/bin/latex-renderer-mcp", "#!/bin/sh\n"],
+    ...(failedUpgrade
+      ? [
+          [
+            "latex-renderer-client/bin/latex-render-admin",
+            "#!/bin/sh\n",
+          ] as const,
+        ]
+      : []),
     [
       "latex-renderer-client/skill/scripts/install-skill.mjs",
-      "export async function installSkillTargets(){return []} export async function removeSkillTargets(){return []}",
+      failedUpgrade
+        ? 'export function installSkillTargets(){throw new Error("skill update failed")}'
+        : "export async function installSkillTargets(){return []} export async function removeSkillTargets(){return []}",
     ],
   ]);
   return {

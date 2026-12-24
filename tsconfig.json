@@ -5,10 +5,14 @@
     "allowJs": true,
     "paths": {
       "@latex-renderer/shared": ["./packages/shared/src/index.ts"],
+      "@latex-renderer/shared/request-diagnostics": [
+        "./packages/shared/src/request-diagnostics.ts"
+      ],
       "@latex-renderer/shared/resource-limits": [
         "./packages/shared/src/resource-limits.ts"
       ],
       "@latex-renderer/shared/locale": ["./packages/shared/src/locale.ts"],
+      "@latex-renderer/shared/ai-messages": ["./packages/shared/src/ai-messages.ts"],
       "@latex-renderer/shared/draft-reply-quota": [
         "./packages/shared/src/draft-reply-quota.ts"
       ],
@@ -20,6 +24,9 @@
       ],
       "@latex-renderer/shared/login-redirect": [
         "./packages/shared/src/login-redirect.ts"
+      ],
+      "@latex-renderer/shared/attachment-download": [
+        "./packages/shared/src/attachment-download.ts"
       ],
       "@latex-renderer/shared/public-https": [
         "./packages/shared/src/public-https.ts"
@@ -42,6 +49,9 @@
       "@latex-renderer/contracts": ["./packages/contracts/src/index.ts"],
       "@latex-renderer/contracts/authoring-guide": [
         "./packages/contracts/src/authoring-guide.ts"
+      ],
+      "@latex-renderer/contracts/request-id": [
+        "./packages/contracts/src/request-id.ts"
       ],
       "@latex-renderer/contracts/draft-replies": [
         "./packages/contracts/src/draft-replies.ts"
@@ -67,6 +77,9 @@
       "@latex-renderer/log-parser": ["./packages/log-parser/src/index.ts"],
       "@latex-renderer/api-client": ["./packages/api-client/src/index.ts"],
       "@latex-renderer/client-core": ["./packages/client-core/src/index.ts"],
+      "@latex-renderer/client-core/status-interval": [
+        "./packages/client-core/src/status-interval.ts"
+      ],
       "@latex-renderer/mcp-core": ["./packages/mcp-core/src/index.ts"],
       "@latex-renderer/renderer-core": [
         "./packages/renderer-core/src/index.ts"

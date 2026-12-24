@@ -25,6 +25,7 @@ import {
 import {
   syncFile,
   syncPublishedAncestors,
+  syncRemovedAncestors,
 } from "../../../../deploy/scripts/durable-storage.mjs";
 import type { RendererApiDependencies } from "../types.js";
 
@@ -230,8 +231,10 @@ async function uploadSharedSource(
           if (
             limitError &&
             source.storage_key === `sources/${sourceId}/source.zip`
-          )
+          ) {
             await rm(directory, { recursive: true, force: true });
+            await syncRemovedAncestors(directory, deps.storageRoot);
+          }
           deps.database.transaction(() => {
             const timestamp = nowIso(),
               released =

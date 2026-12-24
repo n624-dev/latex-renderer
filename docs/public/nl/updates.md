@@ -4,8 +4,10 @@ category: Eigen server
 title: De server bijwerken of een vorige versie terugzetten
 description: Installeer een stabiele versie, controleer het resultaat en kies een herstelprocedure als het misgaat.
 navOrder: 68
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "6b79f403f48c"
+translatedFrom: "96aad69bb91c"
 ---
 
 ## Voor het bijwerken {#更新する前に}
@@ -29,7 +31,7 @@ since: "v1.3.6"
 
 De voorafgaande controle registreert apart geïnstalleerde hulpmiddelen automatisch als het uitvoerbare bestand van Node.js en het volledige Corepack-pakket overeenkomen met de opgegeven officiële archieven. Gebruik je andere ondersteunde versies of is de server offline? [Registreer de geverifieerde hulpmiddelen dan handmatig](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) en voer de controle opnieuw uit. Als de voorafgaande controle de vereiste versie van GitHub CLI niet kan hergebruiken, heeft de server toegang tot GitHub Releases nodig om die versie te downloaden.
 
-## Oudere versies
+## Oudere versies {#旧版からの更新}
 
 Controleer na elke stap de actieve Updater-versie.
 
@@ -39,7 +41,7 @@ Controleer na elke stap de actieve Updater-versie.
 
 ## Als de update stopt {#更新が失敗した場合}
 
-Controleer het bewerkings-ID en de fase waarin het misging in het gedetailleerde logboek.
+De pagina toont **Mislukte stap** of **Laatst bevestigde stap**, de oorzaak, de huidige versie en wat u daarna kunt doen. Onder **Gedetailleerd logboek** kunt u het bewerkings-ID, de technische fout en het logboek bekijken en kopiëren.
 
 - De melding `Release vX has no latex-renderer-server-X.tar.gz asset` op de oude pagina betekent dat de voorcontrole nodig is. Heb je al geprobeerd de versie toe te passen, controleer dan eerst of het zoeken naar updates lukt.
 - `Update preflight paused.` Stopt de voorcontrole, rond dan lopende taken of het gevraagde herstel af en herhaal de controle. Herstel of herinstalleer het genoemde hulpmiddel vanuit een vertrouwd pakket en probeer het opnieuw.
@@ -52,16 +54,28 @@ Controleer het bewerkings-ID en de fase waarin het misging in het gedetailleerde
 1. Meld je aan als eigenaar en open **Beheer → Updates** (`/admin/updates/`).
 2. Voer bij elke update de exacte doelversie in en kies **Controleren op updates**. Voer die versie vlak voor het toepassen opnieuw in en controleer deze in het dialoogvenster.
 3. Kies **Downloaden, verifiëren en bijwerken**, voer de reden van de wijziging in en kies **Update starten**.
-4. Noteer het **bewerkings-ID** en controleer of de status aangeeft dat de bewerking geslaagd is.
+4. Volg de stappen en de verstreken tijd tot de status **Voltooid** is. Het **bewerkings-ID** staat onder **Gedetailleerd logboek**.
    - Is de applicatie al bijgewerkt maar de updater nog niet, controleer dan het resultaat van dezelfde bewerking en de details van de updater.
-   - De bewerking gaat door als je de browser sluit. Verschijnt er tijdens een herstart een `502`, wacht dan tot de interface opnieuw verbinding maakt.
+   - De bewerking gaat door als je de browser sluit. Verschijnt er tijdens een herstart een `502`, wacht dan tot de interface opnieuw verbinding maakt. Tot die tijd toont de pagina de laatst bevestigde voortgang.
+   - Als de updater die de bewerking uitvoert nog geen stappen vastlegt, ziet u alleen de status en het logboek. Updates en terugzettingen van de TeX-omgeving in het beheer tonen de voortgang op dezelfde manier.
 5. Meld je aan in een andere browser of een privévenster. Converteer een representatief document, controleer de PDF-download en verifieer de versies van de applicatie en de updater.
+
+Voer `n624-latex admin update status --json` uit om in `toolchain.node` te zien welke Node.js-versie de actieve Updater gebruikt en welke hoofdversies worden ondersteund. `toolchain.corepack` toont de geïnstalleerde Corepack-versie, of `null` als die niet kan worden bepaald.
+
+### Zelfstandige reverse proxy’s bij het bijwerken vanaf v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+
+De Updater van de applicatie laat geïnstalleerde proxyregels ongemoeid. De bijgewerkte Renderer API stuurt aanvragen voor de omgeving, PDF-vergelijking en eenmalige Source-downloads, die proxy’s van v1.7.2 nog naar poort 3100 sturen, door naar de zelfstandige Gateway. Via deze route zijn per clientadres 120 aanvragen per minuut met een burst van 20 toegestaan. Daarna volgt HTTP `429`.
+
+Meldt het dashboard of het systeemscherm van het webbeheer, `n624-latex admin system status` of de systeemstatus van de Admin API dat **de configuratie van de reverse proxy is verouderd**, werk dan de regels bij. Beheert de installatiewizard de toegang, ook bij Akebi LAN HTTPS, voer dan `sudo /usr/bin/n624-latex server setup --web --ingress` opnieuw uit en pas de gecontroleerde instellingen toe.
+
+Beheer je Nginx, Caddy of Apache zelf, neem dan de bijbehorende regels over uit het voorbeeld in `deploy/reverse-proxy/` van de nieuwe versie, valideer de configuratie en laad de proxy opnieuw. De nieuwe regels sturen `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` en `/api/v1/sources/downloads/*` rechtstreeks naar `127.0.0.1:3105`. Behoud de hostnaam, TLS-instellingen en toegangscontrole.
 
 ## Meldingen en automatische updates {#通知と自動更新}
 
 In het updatebeleid kun je kiezen tussen controleren en melden (standaard) of automatisch installeren na verificatie.
 
 - Alleen stabiele versies worden automatisch geïnstalleerd.
+- Wanneer een automatische update start, wacht de bijbehorende systemd-service tot die klaar is. De service slaagt zodra de applicatie en de Updater zijn overgeschakeld en registreert een fout als de update stopt of mislukt.
 - Om een release candidate in een aparte testomgeving te proberen, geef je de gepubliceerde tag op in de vorm `vX.Y.Z-rc.N`.
 
 ## De vorige versie terugzetten {#前の版へ戻す}
@@ -73,5 +87,11 @@ De hoogste waarde van `schema_migrations.version` moet gelijk zijn aan het numme
 **[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Deze versies ondersteunen ondertekende TeX-beveiligingsadviezen. Verwijder eventuele resterende Runtime-overrides voor v1.7.2 en laat Image Manager een eventuele pauze na een nieuwe controle opheffen. De pauze kan voortduren zolang er geen catalogus met beveiligingsadviezen is gepubliceerd. In dat geval eindigt ze na de publicatie of na een update naar v1.8 of nieuwer.
 
 Alleen bij terugkeer naar **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** behoud je de Runtime met overrides en bewaar je de uitvoer van `--record-recovery-pause` in het herstellogboek.
+
+Zolang v1.7.2 actief is, zijn de controle van ondertekende TeX-beveiligingsadviezen, de bescherming bij activering, automatische herstelacties en nieuwe pogingen en de automatische controle van images onderbroken. Vermijd **Controleren op de nieuwste versie**, **Wijzigingen toepassen** en het terugzetten van de TeX-omgeving. Deze handmatige acties kunnen de Runtime vervangen zonder ondertekende controle.
+
+Herstel de bescherming door bij te werken naar v1.8 of nieuwer. Op v1.7.3–v1.7.8 kan de onderbreking duren totdat een adviescatalogus is gepubliceerd. Het resultaat van de nieuwe controle staat onder **Beheer → TeX-omgeving**. Image Manager vergelijkt de actieve Runtime met het huidige ondertekende controlepunt. Kan een getroffen Runtime niet veilig worden vervangen, dan gaat het omzetten door en verschijnt een waarschuwing. Automatische beveiligingsupdates proberen het opnieuw als ze zijn ingeschakeld.
+
+Bij het bouwen en uitvoeren van TeX-Runtimes worden het workeraccount en de bijbehorende rootless Docker-daemon vertrouwd. Ook het omzetten gebruikt die daemon. Als het account of de daemon is gecompromitteerd, is het bewijs van ondertekende correcties dat Image Manager daaruit heeft vastgelegd dus ook niet meer betrouwbaar. Een builder in eigendom van Image Manager is gepland in [issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
 
 Zie [Migratie en herstel van eerdere versies](/nl/docs/reference/#旧版からの移行と特殊復旧) en de [specificatie en het bewaarbeleid van de updater](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

@@ -1,6 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
+  type RendererMcpScope,
+  attachmentRelayHeader,
+  attachmentRelayVersion,
   rendererRelayAgentDownloadPath,
   rendererRelayAgentOperationPath,
   rendererRelayAgentRevokePath,
@@ -8,10 +11,16 @@ import {
   rendererRelayRequestSchema,
   rendererRelayScopeSchema,
 } from "@latex-renderer/contracts";
-import { AppError } from "@latex-renderer/shared";
+import { aiMessages } from "@latex-renderer/shared/ai-messages";
+import {
+  preferredDisplayLanguages,
+  resolveDisplayLocale,
+  type DisplayLocale,
+} from "@latex-renderer/shared/locale";
 import { readBoundedBody } from "@latex-renderer/shared/bounded-body";
 import { z } from "zod";
 import type { RemoteMcpAppDependencies } from "./app.js";
+import { RelayAttachmentReader } from "./relay-attachment.js";
 import { LocalRelayGrants } from "./relay-grants.js";
 import { dispatchRelayOperation } from "./relay-operations.js";
 
@@ -21,10 +30,15 @@ const claimShape = z
     id: z.string().max(128),
     nonce: z.string().max(128),
     clientId: z.string().max(2048),
+    clientLabel: z.string().max(2048).optional(),
+    updateRequired: z.literal(true).optional(),
     scopes: z.array(rendererRelayScopeSchema).min(1).max(4),
     expiresAt: z.number().int(),
   })
   .strict();
+const localOperation = rendererRelayRequestSchema.extend({
+  attachmentRelay: z.literal(attachmentRelayVersion).optional(),
+});
 const grantPattern = /^relay_grant_[a-f0-9]{32}$/;
 
 export function loadLocalRelay(
@@ -79,6 +93,7 @@ export function createLocalRelay(
     string,
     z.infer<typeof claimShape> & { userId: string; csrf: string }
   >();
+  const awaitingApproval = new Set<string>();
   const relayFetch = options.relayFetch ?? fetch;
   async function agent(
     path: "claim" | "approve" | "revoke",
@@ -93,6 +108,7 @@ export function createLocalRelay(
         redirect: "error",
         headers: {
           "Content-Type": "application/json",
+          ...(path === "claim" ? { "Relay-Client-Label": "1" } : {}),
           Authorization: `Bearer ${options.secret}`,
         },
         body: JSON.stringify(body),
@@ -100,11 +116,7 @@ export function createLocalRelay(
     );
     if (!result.ok) {
       await result.body?.cancel();
-      throw new AppError(
-        "RELAY_AGENT_UNAVAILABLE",
-        "The ChatGPT agent is unavailable",
-        503,
-      );
+      throw new AgentError(result.status === 426);
     }
     return JSON.parse(
       await readBoundedBody(result, "application/json", 8192),
@@ -164,7 +176,7 @@ export function createLocalRelay(
           await deps.relayDownload(grant, target, offset, limit),
         );
       }
-      const parsed = rendererRelayRequestSchema.safeParse(
+      const parsed = localOperation.safeParse(
         JSON.parse(
           await readBoundedBody(request, "application/json", 8 * 1024 * 1024),
         ) as unknown,
@@ -180,8 +192,19 @@ export function createLocalRelay(
         user.security_version !== grant.securityVersion
       )
         return Response.json({ error: "local_grant_revoked" }, { status: 401 });
-      return dispatchRelayOperation({
+      if (input.operation.method === "tools/call" && input.operation.name === "verify_relay_grant") {
+        // Approval is final only after the gateway reply reaches this Renderer.
+        return Response.json(
+          !awaitingApproval.has(grant.id) &&
+          input.operation.arguments.profile === grant.userId &&
+          input.scopes.every((scope) => grant.scopes.includes(scope)),
+        );
+      }
+      const response = await dispatchRelayOperation({
         handler: deps.mcp,
+        ...(input.attachmentRelay && {
+          attachments: new RelayAttachmentReader(options.agentOrigin, options.secret, request.signal, relayFetch),
+        }),
         publicOrigin: deps.publicOrigin,
         operation: input.operation,
         userId: grant.userId,
@@ -189,6 +212,16 @@ export function createLocalRelay(
         scopes: input.scopes.filter((scope) => grant.scopes.includes(scope)),
         signal: request.signal,
       });
+      if (
+        input.operation.method === "tools/call" &&
+        input.operation.name === "get_renderer_capabilities" &&
+        grant.scopes.includes("mcp:render")
+      )
+        response.headers.set(
+          attachmentRelayHeader,
+          String(attachmentRelayVersion),
+        );
+      return response;
     }
 
     const principal = deps.browserAuth.authenticateSession(request);
@@ -202,12 +235,28 @@ export function createLocalRelay(
       });
     const userId = principal.user.id,
       now = Date.now();
-    const csrfCookie =
-      (request.headers.get("Cookie") ?? "")
-        .split(";")
-        .map((part) => part.trim())
-        .find((part) => part.startsWith("relay_csrf="))
-        ?.slice(11) ?? "";
+    const cookies = (request.headers.get("Cookie") ?? "").split(";").map((part) => part.trim());
+    const cookie = (key: string) =>
+      cookies.find((part) => part.startsWith(key + "="))?.slice(key.length + 1);
+    const locale = resolveDisplayLocale({
+      saved: deps.database.users.displayLocale(userId) ?? cookie("latex_renderer_locale"),
+      preferred: preferredDisplayLanguages(request.headers.get("Accept-Language") ?? undefined),
+    });
+    const messages = aiMessages[locale];
+    const text = (key: keyof typeof messages) => html(messages[key]);
+    const response = (content: string, status = 200) => page(locale, content, status);
+    const identity = (label?: string | null) => {
+      if (!label) return `<p>${text("unknownClient")}</p>`;
+      for (const key of ["requestedBy", "returnsTo"] as const) {
+        if (label.startsWith(key + ":"))
+          return `<p>${text(key)} · <strong>${html(label.slice(key.length + 1))}</strong></p>`;
+      }
+      // Earlier grants stored the display text without its source.
+      return `<p><strong>${html(label)}</strong></p>`;
+    };
+    const permissions = (scopes: readonly RendererMcpScope[]) =>
+      `<ul>${scopes.map((scope) => `<li>${text(scopeLabels[scope])}</li>`).join("")}</ul>`;
+    const csrfCookie = cookie("relay_csrf") ?? "";
     if (request.method === "GET") {
       const csrf = randomBytes(32).toString("base64url");
       const list = options.grants
@@ -215,12 +264,12 @@ export function createLocalRelay(
         .map((grant) =>
           form(
             csrf,
-            `<p>${html(grant.scopes.join(", "))}</p><input type="hidden" name="grant" value="${grant.id}"><button name="action" value="revoke">Disconnect</button>`,
+            `${identity(grant.clientLabel)}${permissions(grant.scopes)}<input type="hidden" name="grant" value="${grant.id}"><button name="action" value="revoke">${text("disconnect")}</button>`,
           ),
         )
         .join("");
       const result = response(
-        `${form(csrf, `<label>Connection code <input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required></label><button name="action" value="claim">Continue</button>`)}${list}`,
+        `${form(csrf, `<label>${text("code")} <input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required></label><button name="action" value="claim">${text("continue")}</button>`)}${list}`,
       );
       result.headers.append(
         "Set-Cookie",
@@ -228,38 +277,47 @@ export function createLocalRelay(
       );
       return result;
     }
-    if (request.method !== "POST") return new Response(null, { status: 405 });
+    if (request.method !== "POST") return response(text("invalidRequest"), 405);
     deps.browserAuth.requireExactOrigin(request);
-    const fields = new URLSearchParams(
-      await readBoundedBody(request, "application/x-www-form-urlencoded", 4096),
-    );
+    const body = await readBoundedBody(request, "application/x-www-form-urlencoded", 4096)
+      .catch(() => undefined);
+    if (body === undefined) return response(text("invalidRequest"), 400);
+    const fields = new URLSearchParams(body);
     if (
       !/^[A-Za-z0-9_-]{43}$/.test(csrfCookie) ||
       !constantEqual(fields.get("csrf") ?? "", csrfCookie)
     )
-      return response("This form expired.", 403);
+      return response(text("requestExpired"), 403);
+    const agentFailure = (error: unknown) =>
+      error instanceof AgentError && error.updateRequired
+        ? response(text("updateRequired"), 503)
+        : response(text("connectionUnavailable"), 503);
     const action = fields.get("action");
     for (const [id, value] of pending)
       if (value.expiresAt <= now) pending.delete(id);
     if (action === "claim") {
       const code = fields.get("code");
       if (!code || !/^\d{8}$/.test(code) || pending.size >= 100)
-        return response("The connection code is invalid or unavailable.", 400);
-      const claim = claimShape.safeParse(
-        await agent("claim", { code, localProfileId: userId }, request.signal),
-      );
+        return response(text("invalidCode"), 400);
+      let result: unknown;
+      try {
+        result = await agent("claim", { code, localProfileId: userId }, request.signal);
+      } catch (error) {
+        return agentFailure(error);
+      }
+      const claim = claimShape.safeParse(result);
       if (!claim.success || claim.data.expiresAt <= now)
-        return response("The connection code is invalid or unavailable.", 400);
+        return response(text("invalidCode"), 400);
       pending.set(claim.data.id, { ...claim.data, userId, csrf: csrfCookie });
-      const scopes = claim.data.scopes
-        .filter((scope) => scope !== "mcp:cancel")
-        .map((scope) => `<li>${html(scope)}</li>`)
-        .join("");
+      const scopes = claim.data.scopes.filter((scope) => scope !== "mcp:cancel");
+      const update = claim.data.updateRequired
+        ? `<p><strong>${text("updateRequired")}</strong></p>`
+        : "";
       const cancellation = claim.data.scopes.includes("mcp:cancel")
-        ? '<label><input name="allow_cancel" type="checkbox" value="1"> Allow cancelling render jobs</label>'
+        ? `<label><input name="allow_cancel" type="checkbox" value="1"> ${text("allowCancel")}</label>`
         : "";
       return response(
-        `<p>Client: ${html(claim.data.clientId)}</p><ul>${scopes}</ul>${form(csrfCookie, `<input type="hidden" name="claim" value="${html(claim.data.id)}">${cancellation}<button name="action" value="approve">Approve access</button>`)}`,
+        `${identity(clientLabel(claim.data))}${update}${permissions(scopes)}${form(csrfCookie, `<input type="hidden" name="claim" value="${html(claim.data.id)}">${cancellation}<button name="action" value="approve">${text("approve")}</button>`)}`,
       );
     }
     if (action === "approve") {
@@ -272,19 +330,21 @@ export function createLocalRelay(
         !constantEqual(claim.csrf, csrfCookie) ||
         user?.status !== "active"
       )
-        return response("The approval expired.", 400);
+        return response(text("requestExpired"), 400);
       const scopes = claim.scopes.filter(
         (scope) => scope !== "mcp:cancel" || fields.get("allow_cancel") === "1",
       );
       if (scopes.length === 0)
-        return response("Select a permission to continue.", 400);
+        return response(text("selectPermission"), 400);
       pending.delete(id);
       const grant = options.grants.create(
         userId,
         user.security_version,
         scopes,
         now,
+        clientLabel(claim),
       );
+      awaitingApproval.add(grant);
       try {
         if (
           (await agent(
@@ -302,23 +362,23 @@ export function createLocalRelay(
           throw new Error("Gateway rejected the approval");
       } catch (error) {
         options.grants.revoke(grant, userId);
-        throw error;
+        return agentFailure(error);
+      } finally {
+        awaitingApproval.delete(grant);
       }
-      return response(
-        "Access approved. Return to the browser where you started the connection and confirm it.",
-      );
+      return response(text("approved"));
     }
     if (action === "revoke") {
       const grant = fields.get("grant") ?? "";
       if (!grantPattern.test(grant) || !options.grants.revoke(grant, userId))
-        return response("Connection not found.", 404);
+        return response(text("connectionUnavailable"), 404);
       await agent("revoke", { grant }, request.signal).catch(() => undefined);
       return new Response(null, {
         status: 303,
         headers: { Location: localApprovalPath, "Cache-Control": "no-store" },
       });
     }
-    return response("Invalid request.", 400);
+    return response(text("invalidRequest"), 400);
   }
   return { handle, close: () => options.grants.close() };
 }
@@ -344,12 +404,33 @@ function form(csrf: string, content: string): string {
   return `<form method="post" action="${localApprovalPath}"><input type="hidden" name="csrf" value="${csrf}">${content}</form>`;
 }
 
-function response(content: string, status = 200): Response {
+class AgentError extends Error {
+  constructor(readonly updateRequired: boolean) {
+    super("The relay agent is unavailable");
+  }
+}
+
+function clientLabel(claim: z.infer<typeof claimShape>) {
+  const url = URL.parse(claim.clientId);
+  if (url?.protocol === "https:") return `requestedBy:${url.hostname}`;
+  return claim.clientLabel && `returnsTo:${claim.clientLabel}`;
+}
+
+const scopeLabels = {
+  "mcp:read": "readScope",
+  "mcp:render": "renderScope",
+  "mcp:cancel": "cancelScope",
+  "mcp:delete": "deleteScope",
+} as const;
+
+function page(locale: DisplayLocale, content: string, status: number): Response {
+  const title = html(aiMessages[locale].connections);
   return new Response(
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ChatGPT connections</title><main><h1>ChatGPT connections</h1>${content}</main></html>`,
+    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><main><h1>${title}</h1>${content}</main></html>`,
     {
       status,
       headers: {
+        "Content-Language": locale,
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Referrer-Policy": "same-origin",

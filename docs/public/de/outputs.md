@@ -4,8 +4,10 @@ category: Web und CLI
 title: PDF, PNG und SVG abrufen
 description: Speichern Sie das PDF, laden Sie Seitenbilder herunter und exportieren Sie Formeln und TikZ-Grafiken als SVG oder wiederholen Sie deren Extraktion.
 navOrder: 55
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.5.0"
+revision: "e8f57a35d291"
+translatedFrom: "e97403b09546"
 ---
 
 ## PDF öffnen und speichern {#pdf-を開く-保存する}

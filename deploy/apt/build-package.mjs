@@ -144,6 +144,8 @@ try {
     "server-install-store.mjs",
     "server-install-transaction.mjs",
     "server-setup-units.mjs",
+    "setup-resource-review.mjs",
+    "host-resources.mjs",
     "n624-setup-version.mjs",
     "renderer-output-settings.mjs",
     "scoped-renderer-storage.mjs",
@@ -201,6 +203,9 @@ try {
     await cp(join(repository, "deploy/apt/launcher.sh"), path);
     await chmod(path, 0o755);
   }
+  const completions = join(packageRoot, "usr/share/bash-completion/completions");
+  await mkdir(completions, { recursive: true });
+  await cp(join(repository, "deploy/apt/n624-latex.bash"), join(completions, "n624-latex"));
   const installedSize = execFileSync(
     "du",
     ["--apparent-size", "-sk", library],

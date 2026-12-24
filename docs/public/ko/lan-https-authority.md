@@ -4,8 +4,10 @@ category: 자체 호스팅
 title: Akebi 인증서 서비스 직접 운영하기
 description: LAN 도메인의 DNS 위임, 인증서 발급, 초대 또는 자동 등록을 설정합니다.
 navOrder: 67
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.6.0"
+revision: "7047f0d334bb"
+translatedFrom: "3f08c136d0bf"
 ---
 
 자체 인증서 서비스를 운영할 관리자를 위한 안내입니다. 공용 서비스를 사용해 LAN에 LaTeX Renderer를 제공하려면 [LAN에서 HTTPS 사용하기](/ko/docs/lan-https/)를 참고하세요.

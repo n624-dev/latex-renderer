@@ -4,8 +4,10 @@ category: IA y MCP
 title: Usar Codex o Claude Code
 description: Comparte las credenciales guardadas en tu equipo entre la CLI y MCP.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "c8c8799cbce4"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Instalar la habilidad {#skillの導入}

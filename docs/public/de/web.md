@@ -4,8 +4,10 @@ category: Webanwendung
 title: Dokumente im Browser umwandeln
 description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie frühere Ergebnisse ab.
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "d1055d5a8835"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}

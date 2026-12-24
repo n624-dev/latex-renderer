@@ -568,6 +568,15 @@ sudo n624-latex server config preview \
 sudo n624-latex server config preview --reset operator.draftPreviewRetentionHours
 ```
 
+`operator.memoryPsiLimitPercent` and `operator.ioPsiLimitPercent` postpone new
+renders while host pressure reaches the limit. Enter a percentage above 0 and up
+to 100, or `off`. The defaults are 10 and 50. The review warns about high limits,
+`off`, and memory, swap or storage settings that the host cannot satisfy. It does
+not change these settings. See [start conditions](runtime-resource-and-oauth-recovery.md#ホストの資源が不足した場合).
+
+`operator.metricsEnabled` provides Prometheus metrics to administrators of the
+host. The default is `false`. See [operating states and metrics](health-and-metrics.md#metrics).
+
 The default retention periods are 168 hours for one-off artifacts and Sources
 and 720 hours for Project revision artifacts. Each setting applies to newly
 registered Jobs. An explicitly configured `ARTIFACT_RETENTION_HOURS` supplies

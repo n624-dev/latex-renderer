@@ -4,11 +4,15 @@ category: 설치
 title: CLI 설치하기
 description: Windows, macOS, Linux에 CLI를 설치하고 터미널에서 첫 PDF를 만듭니다.
 navOrder: 15
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.0.0"
+revision: "fbf3d03ef175"
+translatedFrom: "6111a259a22d"
 ---
 
 ## 지원 환경 {#対応環境}
+
+별칭 — `latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
 
 운영체제에 맞는 방법으로 설치한 뒤 서버 관리자에게 받은 API 키(`lrk_...`)를 등록합니다. LaTeX 컴파일은 서버에서 수행합니다.
 
@@ -57,12 +61,16 @@ API 키를 등록한 뒤 [첫 PDF 만들기](#最初の-pdf-を作る)로 이동
 
 평소 실행하는 `n624-latex`도 Homebrew 버전을 사용하려면 셸의 `PATH`에서 Homebrew의 `bin`이 기존 설치 경로보다 먼저 오도록 합니다.
 
-Local MCP도 바꾸려면 AI 도구의 기존 설정에서 `latex-renderer` 명령을 Homebrew의 `bin/latex-renderer-mcp` 절대 경로로 변경합니다. Homebrew 경로는 `brew --prefix`로 확인합니다.
+Local MCP도 바꾸려면 AI 도구의 기존 설정에서 `latex-renderer` 명령을 Homebrew의 `bin/n624-latex` 절대 경로로 변경합니다. Homebrew 경로는 `brew --prefix`로 확인합니다. `args`를 `["mcp"]`로 설정합니다.
 
 이전 버전을 제거하기 전에 AI 도구를 재시작하고 Homebrew 버전의 Local MCP에 연결되는지 확인합니다. 이전 실행기의 절대 경로를 사용해 API 키와 스킬을 보존하며 제거합니다. 기본 위치에 설치했다면 다음 명령을 사용하세요.
 
 ```sh
-"$HOME/.local/bin/latex-render" setup remove --yes --keep-credential --keep-skills
+launcher="$HOME/.local/bin/n624-latex"
+if [ ! -x "$launcher" ]; then
+  launcher="$HOME/.local/bin/latex-render"
+fi
+"$launcher" setup remove --yes --keep-credential --keep-skills
 ```
 
 ## 배포 설치 프로그램 준비 {#配布インストーラーの準備}
@@ -124,7 +132,7 @@ brew upgrade n624-dev/tap/n624-latex
 
 1. Node.js 24 이상을 준비한 뒤 [배포 설치 프로그램](#linux-macos)으로 클라이언트를 설치합니다.
 2. `type -a n624-latex`로 셸이 어떤 실행 파일을 먼저 찾는지 확인합니다. Homebrew 버전이 먼저 나오면 배포 설치 버전의 실행 파일이 있는 디렉터리(기본값 `$HOME/.local/bin`)를 `PATH` 맨 앞에 둡니다. 새 터미널에서 순서를 다시 확인하고 `n624-latex --version`으로 CLI가 실행되는지 확인합니다.
-3. Local MCP를 사용 중이면 `codex mcp get latex-renderer --json` 또는 `claude mcp get latex-renderer`로 기존 등록을 확인합니다. `latex-renderer` 항목의 `command`에 배포 설치 버전의 MCP 실행 파일 절대 경로를 지정합니다. 기본 경로는 `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`입니다. `~`를 홈 디렉터리의 절대 경로로 바꿉니다. 다른 설정은 그대로 두고 AI 도구를 다시 시작한 뒤 Local MCP에 연결되는지 확인합니다.
+3. Local MCP를 사용 중이면 `codex mcp get latex-renderer --json` 또는 `claude mcp get latex-renderer`로 기존 등록을 확인합니다. `args`를 `["mcp"]`로 설정합니다. `latex-renderer` 항목의 `command`에 배포 설치 버전의 MCP 실행 파일 절대 경로를 지정합니다. 기본 경로는 `~/Library/Application Support/LaTeXRenderer/bin/n624-latex`입니다. `~`를 홈 디렉터리의 절대 경로로 바꿉니다. 다른 설정은 그대로 두고 AI 도구를 다시 시작한 뒤 Local MCP에 연결되는지 확인합니다.
 4. `brew uninstall n624-dev/tap/n624-latex`로 Homebrew 패키지를 제거합니다. 저장된 API 키는 유지됩니다.
 
 ### 배포 설치 프로그램으로 설치한 버전 업데이트 {#配布インストーラー版の更新}
@@ -137,7 +145,7 @@ n624-latex setup
 
 > [!DETAILS] 履歴資料　v1.6.9 이전 버전 및 v1.6.9 클라이언트 업데이트
 >
-> `latex-render`만 설치된 환경은 설치 절차를 다시 실행합니다. [Windows에서는 저장한 키를 다시 입력할 필요가 없습니다](/ko/docs/windows/#更新). macOS 또는 Linux에서는 `latex-render setup`으로 업데이트하고 `latex-render setup repair`로 새 명령을 추가할 수도 있습니다. 기존 스크립트에서는 계속 `latex-render`를 사용할 수 있습니다.
+> `n624-latex`를 추가하려면 설치 프로그램을 다시 실행하세요. [Windows에서는 저장한 키를 다시 입력할 필요가 없습니다](/ko/docs/windows/#更新).
 
 > [!DETAILS] 설치와 업데이트의 동작 방식
 >
@@ -172,5 +180,7 @@ Homebrew 버전은 `brew uninstall n624-dev/tap/n624-latex`로 제거합니다. 
 ```sh
 n624-latex setup remove --yes
 ```
+
+AI 도구에 직접 등록한 `n624-latex mcp` 설정은 유지됩니다. 더 이상 필요하지 않으면 해당 도구에서 삭제하세요.
 
 자격 증명이나 스킬을 보존하려면 각각 `--keep-credential` 또는 `--keep-skills`를 지정합니다. Windows 스크립트로 제거하려면 [Windows 설치 안내](/ko/docs/windows/#アンインストール)를 참고하세요.

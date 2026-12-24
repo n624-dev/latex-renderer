@@ -2793,7 +2793,7 @@ def launch_setup(pins, operation, expected, args):
         allowed = ["TERM"]
         image = r"sha256:[a-f0-9]{64}"
         match operation, args:
-            case "server", [verb, *_] if verb in ("setup", "chatgpt", "config", "auth"):
+            case "server", [verb, *_] if verb in ("setup", "ai", "chatgpt", "config", "auth"):
                 entry = scripts + "n624-latex-server.mjs"
                 allowed += ["SUDO_USER", "SUDO_UID"]
                 args = caller_file_options(args)

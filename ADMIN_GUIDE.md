@@ -15,7 +15,7 @@ of the configured external provider. Email alone does not grant access or link
 an external identity automatically.
 
 ```bash
-latex-render-admin users create \
+n624-latex admin users create \
   --email admin@example.com \
   --display-name "Example Admin" \
   --role admin \
@@ -53,14 +53,14 @@ checked by default. Select the documents to render, or clear the checkbox to
 register the Source for later. The results link to the Source and any Jobs
 created. To render later, open the Source and choose **Convert this input**.
 
-In `latex-render-admin`, select **sources → create** in the interactive menu or
+In `n624-latex admin`, select **sources → create** in the interactive menu or
 run the subcommand. Use `jobs render-targets` to look up the render API key ID.
 
 ```bash
-latex-render-admin sources create ./project.zip --key key_... --yes --json
-latex-render-admin sources create ./project --key key_... --render --entrypoint reports/main.tex --svg --idempotency-key example-render-20261128 --yes --json
-latex-render-admin jobs render-capabilities --json
-latex-render-admin sources render source_... --api-key-id key_... --entrypoint reports/main.tex --engine xelatex --yes
+n624-latex admin sources create ./project.zip --key key_... --yes --json
+n624-latex admin sources create ./project --key key_... --render --entrypoint reports/main.tex --svg --idempotency-key example-render-20261128 --yes --json
+n624-latex admin jobs render-capabilities --json
+n624-latex admin sources render source_... --api-key-id key_... --entrypoint reports/main.tex --engine xelatex --yes
 ```
 
 `--key` is required for every registration. Its user owns the Source from the
@@ -85,10 +85,10 @@ In the Admin CLI, look up the issued key ID, service account, and scopes. The
 example reissues a rendering key. Substitute your IDs, name, and scopes.
 
 ```bash
-latex-render-admin api-keys list --query render-client
-latex-render-admin api-keys get KEY_ID
-latex-render-admin api-keys revoke KEY_ID --yes
-latex-render-admin api-keys create --service-account SERVICE_ACCOUNT_ID \
+n624-latex admin api-keys list --query render-client
+n624-latex admin api-keys get KEY_ID
+n624-latex admin api-keys revoke KEY_ID --yes
+n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
@@ -104,7 +104,7 @@ The server manages the internal identities used for Web and Remote MCP
 rendering. Use these controls to stop access.
 
 - To stop the user's access across Web and Remote MCP, disable the user in
-  **Users** in `/admin/` or run `latex-render-admin users disable USER_ID --yes`.
+  **Users** in `/admin/` or run `n624-latex admin users disable USER_ID --yes`.
   This also blocks external API keys owned by that user.
 - To stop a single Remote MCP integration, revoke its OAuth connection using
   the connection's disconnect control. For a public gateway connection, follow
@@ -157,10 +157,36 @@ These examples use the standard Linux installation paths.
    verify the identity is gone from `issues` and any retired keys show
    `revokedAt`. Verify rendering through the affected channel.
 
+## Adjust the start conditions for renders
+
+The Worker postpones new renders while free memory is low, or while memory or
+disk I/O pressure reaches its limit. The System page in Admin Web shows the
+unmet conditions, the measured values and when they were read. An Owner can
+raise a pressure limit or turn a check `off`. Lowering it needs only write
+access.
+
+```sh
+n624-latex admin system config set renderer_memory_psi_limit_percent 15 --reason "Host review" --yes
+n624-latex admin system config reset renderer_memory_psi_limit_percent --reason "Restore host default" --yes
+```
+
+A high limit or `off` allows starts while the host is short of memory or its
+storage is overloaded. See [start conditions](docs/runtime-resource-and-oauth-recovery.md#ホストの資源が不足した場合)
+for the defaults, the scope of each check and troubleshooting.
+
+## Read the operating states
+
+**System → Operating states** in Admin Web and `health` in
+`n624-latex admin system status --json` show the services, the Worker, Docker,
+the intake of new Jobs and the start of renders separately. Standby is a normal
+stop. A render that waits for host resources starts by itself and is not a
+fault. Optional Prometheus metrics are off by default and only available to
+administrators of the host. See [operating states and metrics](docs/health-and-metrics.md).
+
 ## Backups
 
 Owners can use `backup status`, `backup create`, and `backup verify` in
-`latex-render-admin`. Use `backup retention` to see the schedule, destination
+`n624-latex admin`. Use `backup retention` to see the schedule, destination
 free space, latest local archive, and retention status, or to preview proposed
 limits. `backup retention set` confirms the limits and prunes local
 archives immediately. See the preview and confirmation commands in the

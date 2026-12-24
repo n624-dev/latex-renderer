@@ -4,8 +4,10 @@ category: Instalación
 title: Instalar la CLI en Windows
 description: Instala la CLI desde PowerShell, registra tu clave de API y crea un PDF.
 navOrder: 20
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "2320fb54a6bf"
+translatedFrom: "0c13c21554ae"
 ---
 
 ## Instalación {#インストール}
@@ -40,7 +42,7 @@ Ejecuta `n624-latex setup` en PowerShell y actualiza el cliente en la pantalla d
 
 > [!DETAILS] 履歴資料　Migrar desde v1.6.9 o una versión anterior
 >
-> Ejecuta el mismo instalador de las [instrucciones de instalación](#インストール) con `-SkipCredential`. Se conserva tu clave guardada y se añade `n624-latex`. Si cambiaste la carpeta de instalación, [especifica la misma ubicación](/es/docs/reference/#windowsの配置と保護). Los scripts existentes pueden seguir usando `latex-render`.
+> Ejecuta el mismo instalador de las [instrucciones de instalación](#インストール) con `-SkipCredential`. Se conserva tu clave guardada y se añade `n624-latex`. Si cambiaste la carpeta de instalación, [especifica la misma ubicación](/es/docs/reference/#windowsの配置と保護).
 
 ## Eliminar solo la clave de API {#apiキーだけを削除}
 

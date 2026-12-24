@@ -1,3 +1,4 @@
+import "./host-readings.mjs";
 import { Buffer } from "node:buffer";
 import childProcess from "node:child_process";
 import { createHash } from "node:crypto";
@@ -20,6 +21,11 @@ const workerGid = process.getgid() || 1;
 const clock = join(root, "epoch-ms");
 const systemNow = Date.now;
 Date.now = () => existsSync(clock) ? Number(readFileSync(clock, "utf8")) : systemNow();
+// The automatic cleanup probe runs every few minutes on a host.
+if (process.env.IMAGE_MANAGER_TEST_FAST_PROBE) {
+  const { setInterval } = globalThis;
+  globalThis.setInterval = (callback) => setInterval(callback, 50);
+}
 process.geteuid = () => 0;
 process.setgid = () => {};
 
@@ -125,7 +131,7 @@ filePromises.readFile = (path, ...args) => path === "/proc/4200/environ"
   : realReadFile(path, ...args);
 const consumers = new Set(["internal-api", "admin-api", "remote-mcp"]
   .map((name) => `latex-renderer-${name}.service`));
-const started = new Set();
+const started = new Set(existsSync(join(root, "running-consumers")) ? consumers : []);
 const builtImages = new Map();
 
 function recordPrivilegedDocker(command, env) {
@@ -153,13 +159,16 @@ function execute(command, args, options) {
       if (!existsSync(join(root, "image-refresh-timer"))) throw new Error("Inactive fixture timer");
       return "";
     }
-    if (["start", "restart", "stop"].includes(args[0])) {
+    if (["start", "restart", "stop"].includes(args[0]) || (args[0] === "try-restart" && started.has(unit))) {
       appendFileSync(join(root, "service.log"), `${args[0]} ${unit}\n`);
       if (args[0] === "stop") started.delete(unit);
       else {
         started.add(unit);
         const image = /^RENDERER_IMAGE=.*$/m.exec(readFileSync(process.env.RENDERER_ENV_FILE, "utf8"))?.[0];
-        writeFileSync(join(root, "live-runtime"), `${image}\0`);
+        // Restarted services can keep running with the image they had before.
+        const ignored = join(root, "ignored-live-runtime");
+        if (!existsSync(ignored) || !image?.endsWith(readFileSync(ignored, "utf8")))
+          writeFileSync(join(root, "live-runtime"), `${image}\0`);
         const journal = join(process.env.IMAGE_MANAGER_STATE_ROOT, "activation-journal.json");
         if (existsSync(journal)) writeFileSync(join(root, "observed-journal"), readFileSync(journal));
       }

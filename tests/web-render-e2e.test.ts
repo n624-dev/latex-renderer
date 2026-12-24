@@ -26,14 +26,12 @@ describe("Web render sample ZIP E2E", () => {
       errorCode: "HOST_RESOURCE_WAIT",
       errorMessage: formatHostResourceWait({
         reason: "memory_low",
-        availableMiB: 700,
-        requiredMiB: 704,
         longWait: false,
       }),
     };
     const english = (key: HostResourceWaitMessage) => hostResourceWaitEnglish[key];
     expect(resourceWaitLabel(job, english, "en")).toBe(
-      " — Waiting for server resources because free memory is low. Available memory: 700 MiB. Required to start: 704 MiB. The Job starts automatically when resources are available. You can cancel it if it is no longer needed.",
+      " — Waiting for server resources because free memory is low. The Job starts automatically when resources are available. You can cancel it if it is no longer needed.",
     );
     expect(resourceWaitLabel({ ...job, status: "running" }, english, "en")).toBe("");
     expect(resourceWaitLabel({ ...job, errorMessage: null }, english, "en")).toBe(

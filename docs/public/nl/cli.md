@@ -4,8 +4,10 @@ category: CLI
 title: Converteren en resultaten downloaden met de CLI
 description: Compileer TeX vanuit de terminal en download PDF's, logboeken en voorbeelden.
 navOrder: 30
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "cf040469d497"
+translatedFrom: "d54355b9417a"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
@@ -37,28 +39,29 @@ n624-latex auth logout
 
 `auth status` toont de gebruikte serveroorsprong en de bron van de inloggegevens: de naam van een opgeslagen profiel, de omgevingsvariabele `LATEX_RENDER_API_KEY` of geen bron. Met `--json` krijg je de velden `origin` en `credentialSource`.
 
-- Als de omgevingsvariabele `LATEX_RENDER_API_KEY` is ingesteld, heeft deze voorrang op de lokale sleutel.
+- Als je geen verbinding uitdrukkelijk hebt gekozen, heeft `LATEX_RENDER_API_KEY` voorrang op de opgeslagen sleutel.
 - `logout` verwijdert het geselecteerde profiel en toont het pad naar het oude bestand met aanmeldgegevens als dit nog bestaat (JSON: `legacyCredentialPath`). Bij succes is `removed` altijd true. `profileRemoved` en `legacyRemoved` geven aan wat er is verwijderd.
 - `n624-latex auth logout --remove-legacy` verwijdert ook dit bestand, zelfs zonder profiel. Andere profielen behouden hun kopieën. De lokale MCP-server controleert de aanmeldgegevens bij elke aanroep. Lopende bewerkingen kunnen nog worden voltooid. Verwijder zo nodig apart de omgevingsvariabele of trek de sleutel in op de server.
 
 ### De server kiezen {#接続先サーバー}
 
-De CLI maakt standaard verbinding met de gehoste dienst (`https://latex-render.n624.jp`). Voor een eigen server stel je de HTTPS-URL in binnen de terminalsessie waarin je de opdrachten gaat uitvoeren.
+Met **`n624-latex connection`** beheer je verbindingen via een menu in de terminal.
 
-- Laat de achtervoegsels `/app/` en `/api/v1/` weg uit de URL.
-- Gebruik een API-sleutel die door die server is uitgegeven.
+1. Voeg een verbinding toe met een naam, de HTTPS-URL van je server en een API-sleutel die door die server is uitgegeven. De sleutel wordt tijdens het invoeren niet getoond.
+2. Heb je meerdere verbindingen, stel dan de meestgebruikte in als standaard.
 
-**Linux / macOS**
+`n624-latex main.tex` gebruikt de standaardverbinding. Met `n624-latex --profile work main.tex` kies je voor één opdracht een andere. Stel voor Local MCP `LATEX_RENDER_PROFILE=work` in de startomgeving in.
+
+Kies **Import saved key** om een sleutel van een oudere versie te hergebruiken en bevestig de server waarbij die hoort. Gebruik voor automatisering `n624-latex connection migrate work https://latex.example.com --confirm-origin`. Een opgeslagen sleutel wordt alleen met de bevestigde server gebruikt.
+
+Geef de sleutel via standaardinvoer door om een server zonder vragen te registreren.
 
 ```sh
-export LATEX_RENDER_BASE_URL=https://latex.example.com
+n624-latex connection add work https://latex.example.com --api-key-stdin
+n624-latex connection use work
 ```
 
-**Windows PowerShell**
-
-```powershell
-$env:LATEX_RENDER_BASE_URL = 'https://latex.example.com'
-```
+In CI kun je `LATEX_RENDER_BASE_URL` en `LATEX_RENDER_API_KEY` samen instellen. Kies je uitdrukkelijk een verbinding, dan wordt de opgeslagen sleutel daarvan gebruikt.
 
 ## Instellingen en diagnostiek {#セットアップと診断}
 
@@ -177,7 +180,7 @@ n624-latex projects delete <projectId> --yes
 ```
 
 - **`save`** bereidt de map of ZIP als invoer voor en slaat een onveranderlijke revisie in het project op. Met `--svg` worden PDF en SVG de oorspronkelijke uitvoerformaten van de revisie.
-- **`render`** maakt een taak vanuit een opgeslagen revisie. Alleen `--svg` overschrijft de uitvoerinstellingen.
+- **`render`** maakt een taak vanuit een opgeslagen revisie. Alleen `--svg` overschrijft de uitvoerinstellingen. Gaat het antwoord op de aanvraag verloren, herhaal de opdracht dan binnen 24 uur met dezelfde opties en de `--idempotency-key` uit de foutmelding. Gebruik een nieuwe sleutel voor een nieuwe taak.
 - **`list`, `get` en `jobs`** accepteren `--cursor` om de volgende pagina op te halen.
 - **`delete`** verbergt het project in de lijst. Bestaande taken worden niet onmiddellijk verwijderd.
 
@@ -197,6 +200,7 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```sh
 n624-latex jobs get <jobId>
 n624-latex jobs cancel <jobId>
+n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
@@ -205,6 +209,8 @@ n624-latex jobs delete <jobId> --yes
 ```
 
 - **Downloaden en wachten.** Deze opdrachten gebruiken de API-sleutel om een kortlevend token te vernieuwen. `jobs download` wacht tot de taak klaar is voordat de opgeslagen set wordt vervangen. Bij een fout of onderbreking tijdens het wachten blijft de vorige set behouden. `delete` geldt alleen voor voltooide taken.
+- **De hele taak opnieuw uitvoeren.** `jobs retry` plaatst een nieuwe taak in de wachtrij met de invoer, het hoofdbestand, de engine en de uitvoer van de voltooide taak. Daarvoor moet de invoer nog bewaard zijn en moet de actieve rendersleutel van de taak (ook een opvolger na rotatie) de machtiging `render:create` hebben. Herhaal je binnen 24 uur dezelfde taak-ID en `--idempotency-key`, dan krijg je dezelfde nieuwe taak terug. Sleutels bestaan uit 16–200 ASCII-letters, cijfers, `.`, `_`, `:` of `-` en beginnen met een letter of cijfer. Laat je de sleutel weg, dan maakt de CLI er een en toont die in de foutmelding als de aanvraag niet kan worden bevestigd. Met `--json` bevat het resultaat `jobId`, `retryOfJobId` en de huidige `status`. Afsluitcode `0` betekent acceptatie of een geslaagde herhaling, `1` een CLI- of API-fout en `130` Ctrl+C tijdens het indienen. Controleer met `jobs get` en de nieuwe ID of de taak klaar is.
+- **Tijdslimiet.** Uploaden, renderen en downloaden hebben samen een limiet van 30 minuten. De server kan een geaccepteerde taak daarna blijven verwerken. Ga met dezelfde taak-ID verder via `jobs get` of `jobs download`.
 - **Meer PNG-voorbeelden downloaden.** In eerste instantie wordt alleen de eerste pagina gemaakt. Een normale download haalt de bestaande PNG's op. Gebruik bijvoorbeeld `--preview-page 2 5` om die pagina's te genereren, hun grootte en SHA-256 te controleren en ze op te slaan. De PDF wordt niet opnieuw gecompileerd en de bewaartermijn blijft gelijk.
 - **PDF eerder downloaden en SVG opnieuw proberen.** Voor een taak met PDF en SVG gebruik je `--pdf-only` om de PDF te downloaden zonder op SVG te wachten. Mislukt alleen SVG, dan blijft de PDF behouden en is het resultaat gedeeltelijk geslaagd. `retry-svg` herhaalt alleen de extractie. Er zijn maximaal 8 pogingen inclusief de eerste, zonder verlenging van de bewaartermijn. Maak een nieuwe taak als de uitvoeringsomgeving veranderd is. Zie [De definitieve PDF downloaden en SVG opnieuw proberen](/nl/docs/api/#pdfの先行公開とsvgの再試行).
 - **Opnieuw proberen bij netwerkproblemen.** Tijdelijke fouten bij het opvragen van de status leiden tot een nieuwe poging. Authenticatie- en rechtenfouten worden direct teruggegeven. De server kan doorwerken nadat de CLI is gestopt met wachten. Controleer hetzelfde `<jobId>` voordat je een nieuwe taak maakt. Zie [Wachttijden en nieuwe pogingen in de CLI](/nl/docs/reference/#cliの待機と再試行).

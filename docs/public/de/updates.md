@@ -4,8 +4,10 @@ category: Selbsthosting
 title: Server aktualisieren oder zur vorherigen Version zurückkehren
 description: Installieren Sie eine stabile Version, prüfen Sie das Ergebnis und wählen Sie bei Fehlern einen Wiederherstellungsweg.
 navOrder: 68
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "374a81fb7b6f"
+translatedFrom: "96aad69bb91c"
 ---
 
 ## Vor der Aktualisierung {#更新する前に}
@@ -29,7 +31,7 @@ since: "v1.3.6"
 
 Die Vorabprüfung registriert separat installierte Werkzeuge automatisch, wenn die ausführbare Node.js-Datei und das gesamte Corepack-Paket mit den vorgesehenen offiziellen Archiven übereinstimmen. Bei anderen unterstützten Versionen oder ohne Internetzugang [registrieren Sie die geprüften Werkzeuge manuell](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) und wiederholen Sie die Vorabprüfung. Kann die Vorabprüfung die benötigte Version von GitHub CLI nicht wiederverwenden, braucht der Server zum Herunterladen Zugriff auf GitHub Releases.
 
-## Ältere Versionen
+## Ältere Versionen {#旧版からの更新}
 
 Prüfen Sie nach jedem Schritt die aktive Updater-Version.
 
@@ -39,7 +41,7 @@ Prüfen Sie nach jedem Schritt die aktive Updater-Version.
 
 ## Wenn das Update anhält {#更新が失敗した場合}
 
-Ermitteln Sie Vorgangs-ID und fehlgeschlagene Phase im Detailprotokoll.
+Die Seite zeigt **Fehlgeschlagener Schritt** oder **Letzter bestätigter Schritt**, die Ursache, die aktuelle Version und die nächsten Möglichkeiten. Unter **Ausführliches Protokoll** können Sie Vorgangs-ID, technischen Fehler und Protokoll ansehen und kopieren.
 
 - Die Meldung `Release vX has no latex-renderer-server-X.tar.gz asset` auf der alten Update-Seite weist auf die nötige Vorabprüfung hin. Nach einem Installationsversuch muss die Update-Suche einmal erfolgreich sein.
 - `Update preflight paused.` Bei einer Unterbrechung schließen Sie laufende Arbeiten oder die erforderliche Wiederherstellung ab und wiederholen die Prüfung. Reparieren oder installieren Sie beanstandete Werkzeuge aus vertrauenswürdigen Paketen neu.
@@ -52,16 +54,28 @@ Ermitteln Sie Vorgangs-ID und fehlgeschlagene Phase im Detailprotokoll.
 1. Melden Sie sich als Eigentümer an und öffnen Sie **Verwaltung → Updates** (`/admin/updates/`).
 2. Geben Sie bei jedem Update die genaue Zielversion ein und wählen Sie **Nach Updates suchen**. Geben Sie die Version unmittelbar vor der Installation erneut ein und prüfen Sie sie im Dialog.
 3. Wählen Sie **Laden, prüfen und aktualisieren**, geben Sie einen Änderungsgrund an und wählen Sie **Aktualisierung starten**.
-4. Notieren Sie die **Vorgangs-ID** und prüfen Sie, ob der Status den erfolgreichen Abschluss anzeigt.
+4. Verfolgen Sie die Schritte und die verstrichene Zeit, bis der Status **Erfolgreich abgeschlossen** lautet. Die **Vorgangs-ID** steht unter **Ausführliches Protokoll**.
    - Ist die Anwendung bereits aktuell, aber der Updater muss aktualisiert werden, prüfen Sie das Ergebnis desselben Vorgangs und die Updater-Details.
-   - Der Vorgang läuft auch nach dem Schließen des Browsers weiter. Erscheint beim Neustart `502`, warten Sie auf die erneute Verbindung der Oberfläche.
+   - Der Vorgang läuft auch nach dem Schließen des Browsers weiter. Erscheint beim Neustart `502`, warten Sie auf die erneute Verbindung der Oberfläche. Bis zur erneuten Verbindung zeigt die Seite den zuletzt bestätigten Stand.
+   - Wenn der ausführende Updater noch keine Schritte aufzeichnet, erscheinen nur Status und Protokoll. Aktualisierungen und Rücksetzungen der TeX-Umgebung in der Verwaltung zeigen ihren Fortschritt auf dieselbe Weise.
 5. Melden Sie sich in einem anderen Browser oder privaten Fenster an. Wandeln Sie ein repräsentatives Dokument um, prüfen Sie den PDF-Download sowie die Anwendungs- und Updater-Versionen.
+
+Mit `n624-latex admin update status --json` sehen Sie unter `toolchain.node` die vom laufenden Updater verwendete Node.js-Version und die unterstützten Hauptversionen. `toolchain.corepack` enthält die installierte Corepack-Version oder `null`, wenn sie sich nicht ermitteln lässt.
+
+### Eigenständige Reverse-Proxys bei der Aktualisierung von v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+
+Der Updater der Anwendung lässt installierte Proxy-Regeln unverändert. Die aktualisierte Renderer-API leitet Anfragen zu Umgebung, PDF-Vergleich und einmaligem Source-Download, die Proxys von v1.7.2 noch an Port 3100 senden, an das eigenständige Gateway weiter. Auf diesem Weg sind pro Client-Adresse 120 Anfragen pro Minute mit einem Burst von 20 erlaubt. Danach folgt HTTP `429`.
+
+Meldet das Dashboard oder die Systemseite der Admin-Oberfläche, `n624-latex admin system status` oder der Systemstatus der Admin-API **die Reverse-Proxy-Konfiguration ist veraltet**, aktualisieren Sie die Regeln. Wird der Zugang vom Setup verwaltet, auch bei Akebi LAN HTTPS, führen Sie `sudo /usr/bin/n624-latex server setup --web --ingress` erneut aus und übernehmen Sie die geprüften Einstellungen.
+
+Verwalten Sie Nginx, Caddy oder Apache selbst, übernehmen Sie die passenden Regeln aus dem Beispiel in `deploy/reverse-proxy/` der neuen Version, prüfen Sie die Konfiguration und laden Sie den Proxy neu. Die neuen Regeln senden `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` und `/api/v1/sources/downloads/*` direkt an `127.0.0.1:3105`. Behalten Sie Hostname, TLS-Einstellungen und Zugriffskontrollen bei.
 
 ## Benachrichtigungen und automatische Updates {#通知と自動更新}
 
 In der Update-Richtlinie wählen Sie zwischen Prüfen und Benachrichtigen (Standard) und automatischem Anwenden nach der Prüfung.
 
 - Die automatische Installation gilt nur für stabile Versionen.
+- Beim Start eines automatischen Updates wartet der zugehörige systemd-Dienst auf dessen Ende. Er meldet Erfolg, wenn Anwendung und Updater umgestellt sind, und einen Fehler, wenn das Update anhält oder fehlschlägt.
 - Zum Testen eines Release Candidates in einer eigenen Testumgebung geben Sie dessen veröffentlichtes Tag im Format `vX.Y.Z-rc.N` an.
 
 ## Zur vorherigen Version zurückkehren {#前の版へ戻す}
@@ -73,5 +87,11 @@ Der Höchstwert von `schema_migrations.version` muss der Nummer der letzten Date
 **[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Diese Versionen unterstützen signierte TeX-Sicherheitshinweise. Entfernen Sie etwaige verbliebene Runtime-Überschreibungen für v1.7.2. Der Image Manager hebt eine bestehende Pause nach erneuter Prüfung auf. Solange kein Katalog mit Sicherheitshinweisen veröffentlicht ist, kann die Pause bestehen bleiben. Sie endet dann nach der Veröffentlichung oder nach der Aktualisierung auf v1.8 oder neuer.
 
 Nur bei der Rückkehr zu **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** müssen Sie die Runtime mit Überschreibungen beibehalten und die Ausgabe von `--record-recovery-pause` im Wiederherstellungsprotokoll speichern.
+
+Solange v1.7.2 aktiv ist, sind die Prüfung signierter TeX-Sicherheitshinweise, der Schutz beim Aktivieren, automatische Korrekturen und Wiederholungen sowie die automatische Image-Prüfung ausgesetzt. Vermeiden Sie **Neueste Version suchen**, **Änderungen anwenden** und das Zurücksetzen der TeX-Umgebung. Diese manuellen Vorgänge können die Runtime ohne signierte Prüfung ersetzen.
+
+Um den Schutz wiederherzustellen, aktualisieren Sie auf v1.8 oder neuer. Unter v1.7.3–v1.7.8 kann die Aussetzung andauern, bis ein Katalog mit Sicherheitshinweisen veröffentlicht ist. Das Ergebnis der erneuten Prüfung steht unter **Verwaltung → TeX-Umgebung**. Der Image Manager vergleicht die aktive Runtime mit dem aktuellen signierten Prüfpunkt. Kann er eine betroffene Runtime nicht sicher ersetzen, läuft die Umwandlung weiter und eine Warnung erscheint. Sind automatische Sicherheitsupdates aktiviert, werden sie erneut versucht.
+
+Beim Erstellen und Ausführen von TeX-Runtimes wird dem Worker-Konto und seinem rootless Docker-Daemon vertraut. Auch die Umwandlung nutzt diesen Daemon. Sind Konto oder Daemon kompromittiert, sind deshalb auch die Nachweise über signierte Korrekturen unzuverlässig, die der Image Manager daraus erfasst hat. Ein vom Manager verwalteter Builder ist in [Issue #553](https://github.com/n624-dev/latex-renderer/issues/553) geplant.
 
 Siehe [Migration und Wiederherstellung älterer Versionen](/de/docs/reference/#旧版からの移行と特殊復旧) und die [Updater-Spezifikation und Aufbewahrungsrichtlinie](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

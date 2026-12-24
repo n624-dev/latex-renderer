@@ -4,8 +4,10 @@ category: Egen server
 title: Guide til serveropsætning
 description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort server fra browseren eller terminalen.
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "efc6dfad517e"
+translatedFrom: "c4b367603832"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -69,6 +71,56 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 ```
 
 Output er JSON. Returkoderne er 0 for succes, 2 for ugyldigt input eller godkendelse, 3 for autentificering eller tilladelser, 4 for fejl og 5 ved behov for gendannelse. Efter en afbrydelse kontrolleres `server config status`. Brug om nødvendigt `server config recover`. Forbered ejeren med `server auth prepare-owner`, før metoden ændres. Brug standardinput eller private filer til hemmeligheder. [Første opsætning, private data og JSON-reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Skift køgrænsen på en server i drift {#稼働中のキュー上限を変更する}
+
+`system config` viser hver indstillings gældende værdi, kilde, værtsstandard, enhed og tilladte interval. Hvis du for eksempel vil begrænse alle uafsluttede job, både i kø og i gang, til 50, skal du køre disse kommandoer.
+
+```sh
+n624-latex admin system config
+n624-latex admin system config set max_queue_length 50 --reason "Queue capacity review" --yes
+```
+
+Med denne kommando fjernes tilsidesættelsen, og værtens standard gendannes.
+
+```sh
+n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
+```
+
+Systemsiden i webadministrationen viser også den gældende værdi, kilden og værtens standard. Fjern tilsidesættelsen ved at vælge **Gendan værtens standardværdi**, angive en årsag og bekræfte. Det kræver skriveadgang til Admin API at angive eller fjerne en tilsidesættelse. Kun en ejer kan hæve en grænse.
+
+### Betingelser for at starte en rendering {#start-conditions}
+
+Før en rendering starter, kontrollerer Worker ledig RAM, hukommelsespres, pres på disk-I/O og ledig lagerplads. Så længe en betingelse ikke er opfyldt, bliver nye job i køen. De starter automatisk, når alle betingelser er opfyldt. Kørende job fortsætter. Kontrollerne reserverer ikke hukommelse og ændrer ikke hukommelsesgrænsen for en kørende rendering.
+
+Pres (PSI i Linux) er den andel af de seneste 10 sekunder, hvor alle aktive processer stod stille og ventede på hukommelse eller disk-I/O. Standardgrænserne er 10 % for hukommelse og 50 % for disk-I/O. Angiv en procentdel over 0 og højst 100, eller `off` for at springe kontrollen over. Kontrollen af ledig RAM gælder fortsat.
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+Nøglen for hukommelsespres er `renderer_memory_psi_limit_percent`. Med en høj grænse eller `off` kan arbejde starte, mens værten mangler hukommelse, eller lageret er overbelastet. Rendering kan så gøre andre tjenester langsommere eller løbe tør for hukommelse. Kun en Owner kan hæve en grænse eller slå en kontrol fra. På værter uden PSI springes disse kontroller over.
+
+Planlagte sikkerhedskopieringer, planlagte TeX-opdateringer, automatisk oprydning af images og ekstra oprydning af udløbne filer kontrollerer også denne belastning, før de starter. En sikkerhedskopiering og arbejde med images undgår også at starte samtidig. En planlagt sikkerhedskopiering venter højst 30 minutter. TeX-opdateringer og oprydning af images venter højst 24 timer. Derefter starter de også under belastning, men en TeX-opdatering melder en fejl, hvis der stadig er for lidt ledig lagerplads. Ekstra oprydning af filer overlades til den timevise oprydning, som altid kører. Sikkerhedsopdateringer, gendannelse, programopdateringer og arbejde, du starter manuelt, venter ikke. [Systemsiden](/admin/system/) viser ventende opgaver og årsagerne.
+
+### Driftstilstande og måleværdier {#operating-states}
+
+Panelet **Driftstilstande** på administrationens systemside og `health` i `n624-latex admin system status --json` viser tjenesterne, Worker, Docker, modtagelsen af nye job og starten af renderinger hver for sig.
+
+- Standby er et normalt stop. Den næste anmodning eller det næste job starter tjenesten.
+- Så længe værten mangler ressourcer, venter renderinger og starter af sig selv, når der igen er nok. Det er ikke en fejl, og ingen tjeneste skal genstartes.
+- **Ikke kontrolleret** betyder, at der ikke er aktuelle oplysninger. Docker kontrolleres kun, når Worker bruger det.
+
+Serveren kan også levere Prometheus-måleværdier til et overvågningssystem. De er slået fra som standard. Når de er slået til, kan kun administratorer af denne vært læse dem via en lokal socket. De er ikke tilgængelige på webstedet eller via API’et. Serveren gemmer ingen historik og sender intet ud. Når indstillingen anvendes, genstartes Worker.
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+Se [driftstilstande og måleværdier (på engelsk)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) for betydningen af hver værdi, et eksempel til Prometheus node exporter og begrænsningerne.
 
 ### Opbevaring af resultater og input {#render-retention-controls}
 

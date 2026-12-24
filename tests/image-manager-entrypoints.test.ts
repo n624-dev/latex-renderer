@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Script } from "node:vm";
 import { setTimeout as delay } from "node:timers/promises";
-import { afterEach, beforeEach, expect, it as baseIt } from "vitest";
+import { afterEach, beforeEach, describe, expect, it as baseIt, vi } from "vitest";
 import { rendererRuntimeFingerprint, runtimeIdentity } from "../deploy/scripts/runtime-image-identity.mjs";
 import type { RuntimeBuildProof } from "../deploy/scripts/runtime-image-identity.mjs";
 import type { AdvisoryCatalog } from "../deploy/scripts/security-advisories.mjs";
@@ -18,6 +18,7 @@ import { imageManagerNeedsRecovery, serializeManagerRecord } from "../deploy/scr
 import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
 import { initialServerSetupDefaults } from "../packages/server-setup-core/src/index.mjs";
 import { responseContract } from "./helpers/openapi-response.js";
+import type { OperationProgress } from "../deploy/scripts/update-manager-state.mjs";
 
 const it = baseIt.skipIf(process.platform !== "linux");
 const conform = responseContract("admin");
@@ -71,6 +72,7 @@ type Operation = {
   status: string;
   error?: string;
   log?: string;
+  progress?: OperationProgress;
 };
 
 type DowngradePause = {
@@ -179,6 +181,7 @@ async function fixture(store: "overlay2" | "containerd" | "native-manifest" = "o
     RENDERER_ENV_FILE: envPath,
     RENDERER_ENVIRONMENT_ROOT: inventory,
     IMAGE_CLEANUP_INTERVAL_HOURS: "0",
+    BACKUP_SOURCE_COORDINATION_DIR: join(root, "coordination"),
     IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS: "1000",
   };
   const run = (...args: string[]) => spawnSync(process.execPath, [manager, ...args], {
@@ -765,6 +768,104 @@ async function interruptActivation(f: Awaited<ReturnType<typeof fixture>>) {
   await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
   return { journal, oldEnv };
 }
+
+const stepStates = (op: Operation) => op.progress?.steps.map(({ id, status }) => `${id}:${status}`);
+
+it("records the real steps of successful, unchanged, failed and restored TeX operations", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+  await writeFile(f.statePath, JSON.stringify({
+    desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages }, current,
+    previous: { runtimeImageId: seeded, legacy: true, baseImageId: null, baseDigest: null, snapshotDate: "2026-11-30" },
+  }));
+  for (const file of ["managed-consumers", "running-consumers"]) await writeFile(join(f.root, file), "");
+  await writeFile(join(f.root, "live-runtime"), `RENDERER_IMAGE=${built}\0`);
+  await f.service(async (request) => {
+    const unchanged = await operation(request, "refresh");
+    expect(unchanged.status, unchanged.log).toBe("succeeded");
+    expect(stepStates(unchanged)).toEqual([
+      "check:succeeded", "pull:skipped", "build:skipped", "verify:skipped", "switch:skipped", "health:skipped",
+    ]);
+
+    const rollback = await operation(request, "rollback", { overrideSecurityUpdate: true });
+    expect(rollback.status, rollback.log).toBe("succeeded");
+    expect(stepStates(rollback)).toEqual([
+      "check:succeeded", "pull:skipped", "build:skipped", "verify:succeeded", "switch:succeeded", "health:succeeded",
+    ]);
+    expect(rollback.progress).toMatchObject({ fromVersion: "2026-11-30", toVersion: "2026-11-30" });
+    for (const step of rollback.progress?.steps ?? [])
+      expect(Date.parse(step.finishedAt ?? "") >= Date.parse(step.startedAt ?? ""), step.id).toBe(step.status === "succeeded");
+
+    const selected = { selector: { mode: "digest", value: digest }, languages };
+    await writeFile(join(f.root, "fail-build"), "");
+    const failed = await operation(request, "apply", selected);
+    expect(failed.status).toBe("failed");
+    expect(stepStates(failed)).toEqual([
+      "check:succeeded", "pull:succeeded", "build:failed", "verify:not-run", "switch:not-run", "health:not-run",
+    ]);
+    await rm(join(f.root, "fail-build"));
+
+    // The restarted services keep the old image, so the live check fails.
+    await writeFile(join(f.root, "ignored-live-runtime"), built);
+    const restored = await operation(request, "apply", selected);
+    expect(restored.status).toBe("failed");
+    expect(restored.error).toContain("the previous Runtime was restored");
+    expect(stepStates(restored)).toEqual([
+      "check:succeeded", "pull:succeeded", "build:succeeded", "verify:succeeded",
+      "switch:succeeded", "health:failed", "restore:succeeded",
+    ]);
+    const saved = await conform("GET /tex-environment/operations/{id}", await request(`/v1/operations/${restored.id}`), 200) as Operation;
+    expect(saved.progress?.steps).toEqual(restored.progress?.steps);
+  });
+}, 30_000);
+
+it("finishes TeX operations when their steps cannot be saved", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+  await writeFile(f.statePath, JSON.stringify({ desired: { normalAutoUpdateMode: "manual" }, current }));
+  // A directory in place of the display file must not affect the operation.
+  await mkdir(join(f.stateRoot, "progress.json"));
+  await f.service(async (request) => {
+    const checked = await operation(request, "revalidate");
+    expect(checked.status, checked.log).toBe("succeeded");
+    expect(stepStates(checked)).toEqual(["verify:succeeded"]);
+    const cleaned = await operation(request, "cleanup");
+    expect(cleaned).not.toHaveProperty("progress");
+  });
+});
+
+it("shows the last recorded TeX step after a restart and accepts records without steps", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+  const id = "imgop_1_fixture";
+  await writeFile(f.statePath, JSON.stringify({ desired: {}, current, lastOperationId: id }));
+  await mkdir(join(f.stateRoot, "operations"));
+  const startedAt = "2026-12-01T00:00:00.000Z";
+  const record = { id, type: "apply", status: "running", startedAt };
+  const path = join(f.stateRoot, "operations", `${id}.json`);
+  await writeFile(path, JSON.stringify({
+    ...record, progress: { steps: [{ id: "check", status: "running", startedAt }, { id: "pull", status: "planned" }, { id: "build", status: "planned" }] },
+  }));
+  await writeFile(join(f.stateRoot, "progress.json"), JSON.stringify({ id, progress: { steps: [
+    { id: "check", status: "succeeded", startedAt, finishedAt: startedAt },
+    { id: "pull", status: "running", startedAt }, { id: "build", status: "planned" },
+  ] } }));
+  const read = async () => {
+    let op: Operation | undefined;
+    await f.service(async (request) => {
+      op = await conform("GET /tex-environment/operations/{id}", await request(`/v1/operations/${id}`), 200) as Operation;
+    });
+    return op as Operation;
+  };
+  const interrupted = await read();
+  expect(interrupted.status).toBe("failed");
+  expect(stepStates(interrupted)).toEqual(["check:succeeded", "pull:interrupted", "build:not-run"]);
+  await writeFile(path, JSON.stringify(record));
+  await rm(join(f.stateRoot, "progress.json"));
+  const old = await read();
+  expect(old.status).toBe("failed");
+  expect(old).not.toHaveProperty("progress");
+});
 
 it("recovers an interrupted activation from the live restore entry point without a manager", async () => {
   const f = await fixture();
@@ -2859,3 +2960,132 @@ it.each(["confirm", "recover"] as const)(
     });
   },
 );
+
+describe("scheduled starts under host load", () => {
+  const loaded = "some avg10=95.00\nfull avg10=90.00 avg60=90.00\n";
+  type Records = Partial<Record<"tex_update" | "image_cleanup", { state: string; since: string; until: string; reasons: string[] }>>;
+
+  async function loadedFixture() {
+    const f = await fixture();
+    f.env.HOST_READINGS_DIRECTORY = f.root;
+    const load = join(f.root, "io");
+    await writeFile(load, loaded);
+    await writeFile(f.envPath, `RENDERER_IMAGE=${rebuilt}\n`);
+    const saved = {
+      ...current, runtimeRef: rebuilt, runtimeImageId: rebuilt, baseImageId: oldBase,
+      baseDigest: affectedDigest, baseRef: `${project}@${affectedDigest}`,
+    };
+    const writeState = (value: object = {}) => writeFile(f.statePath, JSON.stringify({
+      current: saved,
+      desired: { selector, normalAutoUpdateMode: "daily", securityAutoUpdateEnabled: true, languages },
+      ...value,
+    }));
+    await writeState();
+    const imagesPath = join(f.root, "images.json");
+    const images = JSON.parse(await readFile(imagesPath, "utf8")) as { manifests: Record<string, string> };
+    images.manifests.latest = indexBytes;
+    await writeFile(imagesPath, JSON.stringify(images));
+    return {
+      ...f, load, writeState,
+      records: async () => JSON.parse(
+        await readFile(join(f.stateRoot, "management-work.json"), "utf8").catch(() => "{}"),
+      ) as Records,
+      pulls: async () => (await readFile(join(f.root, "docker.log"), "utf8").catch(() => ""))
+        .split("\n").filter((line) => line.startsWith('["pull"')).length,
+    };
+  }
+
+  it("postpones a normal update without holding the lock and starts it at the limit", async () => {
+    const f = await loadedFixture();
+    let since = "";
+    await f.service(async (request) => {
+      const waiting = await operation(request, "refresh", { scheduled: true });
+      expect(waiting.status, waiting.log).toBe("succeeded");
+      expect(waiting.log).toContain("waits for the next scheduled check (io_pressure)");
+      expect(await f.pulls()).toBe(0);
+      const record = (await f.records()).tex_update;
+      expect(record).toMatchObject({ state: "waiting", reasons: ["io_pressure"] });
+      since = record?.since ?? "";
+      const lock = await acquireMutationLockForPath(join(f.root, "mutation.lock"));
+      await lock.release();
+    });
+    // The wait continues after the manager stopped.
+    await writeFile(join(f.root, "epoch-ms"), String(Date.parse(since) + 23 * 3_600_000));
+    await f.service(async (request) => {
+      await operation(request, "refresh", { scheduled: true });
+      expect(await f.pulls()).toBe(0);
+      expect((await f.records()).tex_update?.since).toBe(since);
+      await writeFile(join(f.root, "epoch-ms"), String(Date.parse(since) + 24 * 3_600_000));
+      const started = await operation(request, "refresh", { scheduled: true });
+      expect(started.status, started.log).toBe("succeeded");
+      expect(started.log).toContain("starts after the longest wait (io_pressure)");
+    });
+    expect(await f.pulls()).toBe(1);
+    expect(await f.records()).toEqual({});
+    expect((await f.state()).current.runtimeImageId).toBe(built);
+  });
+
+  it.each(["recovery", "manual"])("starts a normal update after %s", async (start) => {
+    const f = await loadedFixture();
+    await f.service(async (request) => {
+      await operation(request, "refresh", { scheduled: true });
+      expect(await f.pulls()).toBe(0);
+      if (start === "recovery") await rm(f.load);
+      const result = await operation(request, "refresh", { scheduled: start === "recovery" });
+      expect(result.status, result.log).toBe("succeeded");
+    });
+    expect((await f.state()).current.runtimeImageId).toBe(built);
+    expect(await f.records()).toEqual({});
+  });
+
+  it("reports a normal update that lacks storage at the limit", async () => {
+    const f = await loadedFixture();
+    await rm(f.load);
+    await mkdir(join(f.root, ".local/share/docker"), { recursive: true });
+    await writeFile(f.envPath, `RENDERER_IMAGE=${rebuilt}\nMIN_FREE_STORAGE_BYTES=${Number.MAX_SAFE_INTEGER}\n`);
+    await f.service(async (request) => {
+      const waiting = await operation(request, "refresh", { scheduled: true });
+      expect(waiting.log).toContain("(storage_low)");
+      const since = (await f.records()).tex_update?.since ?? "";
+      await writeFile(join(f.root, "epoch-ms"), String(Date.parse(since) + 24 * 3_600_000));
+      const failed = await operation(request, "refresh", { scheduled: true });
+      expect(failed).toMatchObject({
+        status: "failed", error: expect.stringContaining("free storage stayed below") as string,
+      });
+    });
+    expect(await f.pulls()).toBe(0);
+  });
+
+  it("starts a security update at once", async () => {
+    const f = await loadedFixture();
+    await publishAvailableFix(f);
+    await f.service(async (request) => {
+      const result = await operation(request, "refresh", { scheduled: true });
+      expect(result.status, result.log).toBe("succeeded");
+      expect(result.log).toContain("security-update-applied");
+    });
+    expect((await f.state()).current.runtimeImageId).toBe(built);
+  });
+
+  it("starts the automatic image cleanup when the load ends", async () => {
+    const f = await loadedFixture();
+    const lastCleanupAt = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    await f.writeState({ lastCleanupAt });
+    f.env.IMAGE_CLEANUP_INTERVAL_HOURS = "1";
+    f.env.IMAGE_MANAGER_TEST_FAST_PROBE = "1";
+    await f.service(async () => {
+      await vi.waitFor(async () => {
+        expect((await f.records()).image_cleanup).toMatchObject({
+          state: "waiting", reasons: ["io_pressure"],
+          since: new Date(Date.parse(lastCleanupAt) + 3_600_000).toISOString(),
+        });
+      }, { timeout: 10_000 });
+      expect((await f.state()).lastOperationId).toBeNull();
+      await rm(f.load);
+      await vi.waitFor(async () => {
+        expect(await f.lastOperation()).toMatchObject({ type: "cleanup" });
+      }, { timeout: 10_000 });
+    });
+    expect(await f.records()).toEqual({});
+  });
+});

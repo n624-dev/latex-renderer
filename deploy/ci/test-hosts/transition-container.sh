@@ -1,4 +1,5 @@
 # Sourced by container-restart.sh on a disposable hosted runner.
+# shellcheck shell=bash disable=SC2034,SC2154 # Shares the caller's variables.
 stage=boot
 before=$(wait_for_boot)
 test "$(guest dpkg --print-architecture)" = "$CI_ARCHITECTURE"

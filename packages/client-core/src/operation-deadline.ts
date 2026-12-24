@@ -19,7 +19,7 @@ export function validateClientOperationTimeout(value: number): number {
 }
 
 export async function withClientOperationDeadline<T>(
-  operation: (signal: AbortSignal) => Promise<T>,
+  operation: (signal: AbortSignal, remainingMs: () => number) => Promise<T>,
   options: {
     signal?: AbortSignal | undefined;
     timeoutMs?: number | undefined;
@@ -28,6 +28,7 @@ export async function withClientOperationDeadline<T>(
   const timeoutMs = validateClientOperationTimeout(
     options.timeoutMs ?? 30 * 60_000,
   );
+  const deadline = performance.now() + timeoutMs;
   const controller = new AbortController();
   const signal = options.signal
     ? AbortSignal.any([options.signal, controller.signal])
@@ -46,7 +47,7 @@ export async function withClientOperationDeadline<T>(
   timer.unref();
   try {
     signal.throwIfAborted();
-    return await operation(signal);
+    return await operation(signal, () => deadline - performance.now());
   } catch (error) {
     if (signal.aborted && !(error instanceof AppError))
       signal.throwIfAborted();

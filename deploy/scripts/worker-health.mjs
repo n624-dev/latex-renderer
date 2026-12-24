@@ -11,7 +11,7 @@ import {
   unlinkSync,
   chmodSync,
 } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile, execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
@@ -45,8 +45,18 @@ export function isWorkerOutputUnavailable(output) {
 
 // Volatile liveness and aggregate queue data. The dedicated RuntimeDirectory
 // is owned by the worker and readable, never writable, by the Web service's group.
-export function writeWorkerHealth(path, { at, mode, stopping, queues, output }) {
+export function writeWorkerHealth(path, { at, mode, stopping, queues, output, engine }) {
   if (!workerModes.has(mode)) throw new Error("Invalid worker health mode");
+  writeRuntimeRecord(path, { at, mode, stopping, queues, output, engine });
+}
+
+// Counters of this Worker process for the optional metrics output. A separate
+// file keeps them out of the size limit and the failures of the health record.
+export function writeWorkerMetrics(healthPath, record) {
+  writeRuntimeRecord(join(dirname(healthPath), "metrics.json"), record);
+}
+
+function writeRuntimeRecord(path, record) {
   const directory = dirname(path),
     info = lstatSync(directory);
   if (
@@ -60,7 +70,7 @@ export function writeWorkerHealth(path, { at, mode, stopping, queues, output }) 
   try {
     writeFileSync(
       temporary,
-      JSON.stringify({ pid: process.pid, at, mode, stopping, queues, output }),
+      JSON.stringify({ pid: process.pid, ...record }),
       { mode: 0o640, flag: "wx" },
     );
     chmodSync(temporary, 0o640);
@@ -109,12 +119,44 @@ export async function readPassiveWorkerHealth() {
     current.reason === "output_unavailable"
   )
     return current;
+  const value = await requestPassiveStatus("/health/rendering", [200, 503]);
+  if (
+    typeof value?.rendering !== "boolean" ||
+    !["running", "idle", "paused", "draining", "unavailable"].includes(
+      value.worker,
+    )
+  )
+    return current;
+  const health = { operational: value.rendering, state: value.worker };
+  if (value.worker === "unavailable") {
+    const reason = [
+      "activation_wait",
+      "service_failed",
+      "output_unavailable",
+    ].includes(value.workerReason)
+      ? value.workerReason
+      : current.reason;
+    if (reason !== undefined) health.reason = reason;
+  }
+  return health;
+}
+
+/** The separate service states, or null while the passive responder cannot
+ * answer. It only accepts root and the account of the application. */
+export async function readHealthComponents() {
+  const value = await requestPassiveStatus("/health/components", [200]);
+  return typeof value?.checkedAt === "string" ? value : null;
+}
+
+// One bounded request to the passive responder. Resolves with undefined for
+// every failure, so callers can fall back.
+function requestPassiveStatus(path, accepted) {
   return new Promise((resolve) => {
-    const settle = (health) => {
+    const settle = (value) => {
       globalThis.clearTimeout(limit);
-      resolve(health);
+      resolve(value);
     };
-    const fallback = () => settle(current);
+    const fallback = () => settle(undefined);
     // The idle timeout below restarts with every byte received, so the whole
     // exchange also has one fixed limit.
     const limit = globalThis.setTimeout(() => {
@@ -125,7 +167,7 @@ export async function readPassiveWorkerHealth() {
     const call = request(
       {
         socketPath: "/run/latex-renderer-status/status.sock",
-        path: "/health/rendering",
+        path,
         timeout: 4000,
       },
       (response) => {
@@ -141,33 +183,7 @@ export async function readPassiveWorkerHealth() {
         response.once("end", () => {
           try {
             const value = JSON.parse(text);
-            if (
-              ![200, 503].includes(response.statusCode) ||
-              typeof value.rendering !== "boolean" ||
-              ![
-                "running",
-                "idle",
-                "paused",
-                "draining",
-                "unavailable",
-              ].includes(value.worker)
-            )
-              return fallback();
-            const health = {
-              operational: value.rendering,
-              state: value.worker,
-            };
-            if (value.worker === "unavailable") {
-              const reason = [
-                "activation_wait",
-                "service_failed",
-                "output_unavailable",
-              ].includes(value.workerReason)
-                ? value.workerReason
-                : current.reason;
-              if (reason !== undefined) health.reason = reason;
-            }
-            settle(health);
+            settle(accepted.includes(response.statusCode) ? value : undefined);
           } catch {
             fallback();
           }

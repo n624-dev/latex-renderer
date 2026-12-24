@@ -4,8 +4,10 @@ category: Hosting in proprio
 title: Creare, verificare e ripristinare i backup
 description: Confronta backup periodici e punti di recupero degli aggiornamenti, verifica un archivio e ripristina i dati.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "790f7d82257c"
+translatedFrom: "5919926de283"
 ---
 
 ## Che cosa viene salvato {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## Creare manualmente un backup {#手動で作成する}
 
 1. Accedi come proprietario e apri **Amministrazione → Sistema → Backup**.
-2. Fai clic su **Crea backup** e attendi il completamento.
-3. Fai clic su **Verifica ultimo backup** e controlla il nome dell’archivio e l’ora dell’ultima verifica. Sul server deve essere presente la chiave di decifratura.
+2. Fai clic su **Crea backup** e aggiorna la pagina per vedere l’esito del servizio. In **Ultimo backup locale** controlla nome e ora dell’archivio. **Spazio libero per i backup** mostra lo spazio disponibile nella destinazione.
+3. Fai clic su **Verifica ultimo backup** e in **Ultima verifica** controlla nome del file e ora. La chiave di decifratura deve essere presente sul server.
 
 ### Creare e verificare dalla riga di comando {#コマンドで作成-検証する}
 
-1. Crea subito un backup cifrato sul server. In `/etc/latex-renderer/backup.env`, `BACKUP_DIRECTORY` specifica la destinazione, che per impostazione predefinita è `/var/lib/latex-renderer/backups`. Il timer `latex-renderer-backup.timer` esegue i backup periodici.
+Configura sul client la chiave Admin API di un proprietario, poi richiedi il backup.
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. Copia il file `.tar.age` su un host Linux di verifica. Prepara GNU `tar`, `age`, una versione supportata di Node.js (24 o 26) con `node:sqlite` e la chiave di decifratura. Per la conservazione a lungo termine, tieni separati l’archivio e la chiave.
-3. [Scarica, verifica ed estrai la distribuzione del server](/it/docs/self-hosting/#v1-6-9をダウンロードして検証) corrispondente alla versione che ha creato il backup. Adegua `asset=` a `version=`. Indica tale versione nel primo `version=`, assegna a `release_dir` la cartella estratta ed esegui lo script della distribuzione.
+Al termine esegui `n624-latex admin backup verify`. Con `n624-latex admin backup status` controlla nome del file e ora in `latestVerification`. Il server salva il backup in `BACKUP_DIRECTORY`, per impostazione predefinita `/var/lib/latex-renderer/backups`. Nei client meno recenti privi del comando `backup` usa la pagina di amministrazione indicata sopra.
+
+Nella sezione **Capacità e termini** della configurazione del server puoi scegliere ogni giorno alle 02:15 (predefinito), ogni 12 ore alle 02:15 e 14:15 oppure ogni domenica alle 02:15. Gli orari seguono il fuso orario del server.
+
+Alla prima installazione la procedura guidata può creare il primo backup e proporre limiti di conservazione in base alla sua dimensione e allo spazio libero. Controlla e conferma i limiti e l’elenco delle eliminazioni per attivare la pulizia. Puoi anche completare la configurazione e tornare a questo passaggio più tardi. Per un’installazione non interattiva usa [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention).
+
+`n624-latex admin backup retention` mostra la pianificazione configurata, i limiti proposti e il piano attuale di conservazione locale. Indica insieme `--max-age-days`, `--max-generations` e `--max-total-bytes` per vedere in anteprima l’elenco delle eliminazioni e gli avvisi. Dopo la verifica usa `backup retention set` con gli stessi limiti, il `previewToken` ricevuto in `--preview-token`, `--reason` e `--yes`. Dopo un upgrade anche i criteri esistenti attendono questa conferma. La conferma avvia subito la pulizia, che poi si ripete dopo ogni backup riuscito. L’archivio più recente e l’ultimo con ripristino verificato sono protetti. Le copie caricate altrove seguono i propri criteri di conservazione.
+
+Per lasciare spazio libero ad altre attività apri **Capacità e termini** → **Impostazioni avanzate** nella configurazione del server e imposta in byte le riserve dell’area di lavoro e della destinazione dei backup. Entrambe valgono `0` per impostazione predefinita e si sommano allo spazio stimato. Se le due posizioni condividono un file system, il controllo somma le due stime e usa la riserva maggiore. Le impostazioni valgono dal backup successivo. Le opzioni corrispondenti di `sudo n624-latex server config` sono nel [riferimento alla configurazione del server](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Verifica su un altro host {#別のホストで検証する}
+
+1. Copia il file `.tar.age` su un host Linux di verifica. Prepara GNU `tar`, `age`, una versione supportata di Node.js (24 o 26) con `node:sqlite` e la chiave di decifratura. Per la conservazione a lungo termine, tieni separati l’archivio e la chiave.
+2. [Scarica, verifica ed estrai la distribuzione del server](/it/docs/self-hosting/#v1-6-9をダウンロードして検証) corrispondente alla versione che ha creato il backup. Adegua `asset=` a `version=`. Indica tale versione nel primo `version=`, assegna a `release_dir` la cartella estratta ed esegui lo script della distribuzione.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-Il messaggio `restore_test.completed` conferma il completamento della verifica. Il test controlla la coerenza di SQLite e degli ZIP di input estratti in uno spazio temporaneo. Puoi verificare anche un backup esterno recuperando l’archivio dal luogo di conservazione.
+Il messaggio `restore_test.completed` conferma il completamento della verifica. Il test controlla la coerenza di SQLite e degli ZIP di input estratti in uno spazio temporaneo. Nei backup recenti `application.version` e `application.commit` identificano la versione che ha creato il backup. Per quelli più vecchi con `application: null`, cerca nei tuoi registri la versione usata allora. Puoi verificare anche un backup esterno recuperando l’archivio dal luogo di conservazione.
 
 ## v1.7.2 · Salvare una copia {#save-172}
 

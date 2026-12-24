@@ -1,0 +1,309 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import {
+  artifactStoragePath,
+  type ArtifactRow,
+} from "@latex-renderer/database";
+import { sha256Hex } from "@latex-renderer/shared";
+import { expect, it, onTestFinished } from "vitest";
+import { createRendererApp } from "../apps/renderer-api/src/app.js";
+import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
+import { previewPng } from "./fixtures/preview-png.js";
+import { assertion, createAppApiFixture, mutation } from "./helpers/app-api.js";
+import { responseContract } from "./helpers/openapi-response.js";
+
+it("validates a successful reply from every Browser App operation", async () => {
+  const { app, database, root, tickets } = createAppApiFixture();
+  onTestFinished(() => {
+    database.close();
+    rmSync(root, { recursive: true });
+  });
+  const conform = responseContract("app");
+  let keys = 0;
+
+  /** Expands the documented path and checks the reply against its schema. */
+  async function check<T>(
+    operation: string,
+    status: number,
+    parameters: Record<string, string> = {},
+    body?: object,
+    query = "",
+  ): Promise<T> {
+    const [method = "", path = ""] = operation.split(" ");
+    const url = path.replace(/\{(\w+)\}/g, (_, name: string) => {
+      const value = parameters[name];
+      if (value === undefined) throw new Error(`Missing ${name}: ${operation}`);
+      return value;
+    });
+    const response = await app.request(`/app/api/v1${url}${query}`, {
+      method,
+      headers:
+        method === "GET"
+          ? assertion("user")
+          : {
+              ...mutation("user"),
+              "Idempotency-Key": `app-openapi-response-${++keys}`,
+            },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+    return (await conform(operation, response, status)) as T;
+  }
+
+  function finishJob(jobId: string, files: Record<string, Buffer>) {
+    const now = new Date().toISOString();
+    for (const [path, content] of Object.entries(files)) {
+      const artifact: ArtifactRow = {
+        id: `artifact_${jobId}_${path}`,
+        job_id: jobId,
+        type: path.endsWith(".pdf") ? "pdf" : "preview",
+        relative_path: path,
+        storage_generation: 1,
+        size: content.length,
+        sha256: sha256Hex(content),
+        created_at: now,
+      };
+      const stored = artifactStoragePath(root, artifact);
+      mkdirSync(dirname(stored), { recursive: true });
+      writeFileSync(stored, content);
+      database.artifacts.insert(artifact);
+    }
+    database.raw
+      .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
+      .run(now, jobId);
+  }
+
+  await check("GET /me", 200);
+  await check("PATCH /me/locale", 200, {}, { locale: "ja" });
+
+  await check("GET /environment", 200);
+  for (const [kind, name] of [
+    ["packages", "amsmath"],
+    ["fonts", "Latin Modern Roman"],
+  ] as const) {
+    await check(
+      `POST /environment/${kind}/check`,
+      200,
+      {},
+      { names: [name, "missing"] },
+    );
+    await check(
+      `GET /environment/${kind}/search`,
+      200,
+      {},
+      undefined,
+      "?query=a",
+    );
+  }
+
+  // One-off Source
+  const tex = Buffer.from("\\documentclass{article}");
+  const zip = await zipFiles([{ path: "main.tex", bytes: tex }], {
+    maxArchiveBytes: 4096,
+    maxFileBytes: 4096,
+    maxExtractedBytes: 4096,
+    maxEntries: 10,
+    maxFiles: 10,
+    maxDepth: 10,
+    maxNameLength: 200,
+  });
+  const { sourceId, uploadTicket } = await check<{
+    sourceId: string;
+    uploadTicket: string;
+  }>("POST /source-tickets", 201, {}, { size: zip.length, sha256: sha256Hex(zip) });
+  const uploaded = await createRendererApp({
+    database,
+    tickets,
+    storageRoot: root,
+    minFreeStorageBytes: 1,
+    maxUploadBytes: 4096,
+    artifactRetentionHours: 24,
+  }).request(`/api/v1/sources/${sourceId}/content`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${uploadTicket}`,
+      "Content-Type": "application/zip",
+      "Content-Length": String(zip.length),
+    },
+    body: Uint8Array.from(zip),
+  });
+  expect(uploaded.status).toBe(204);
+  const source = { id: sourceId };
+  await expect(check("GET /sources/{id}", 200, source)).resolves.toMatchObject({
+    availability: "ready",
+    paths: ["main.tex"],
+  });
+  await expect(check("GET /sources/{id}/archive", 200, source)).resolves.toEqual(
+    zip,
+  );
+  await expect(
+    check("GET /sources/{id}/file", 200, source, undefined, "?path=main.tex"),
+  ).resolves.toEqual(tex);
+  await expect(
+    check(
+      "GET /sources/downloads/{sourceId}/{kind}",
+      200,
+      { sourceId, kind: "archive" },
+      undefined,
+      `?sha256=${sha256Hex(zip)}`,
+    ),
+  ).resolves.toEqual(zip);
+
+  // Project, Draft and document state
+  const { id } = await check<{ id: string }>(
+    "POST /projects",
+    201,
+    {},
+    { displayName: "Contract" },
+  );
+  const project = { id };
+  await check("GET /projects", 200);
+  await check("PATCH /projects/{id}", 200, project, { displayName: "Renamed" });
+  await check("GET /projects/{id}/storage-usage", 200, project);
+  await check("PATCH /projects/{id}/document-state/conditions", 200, project, {
+    expectedVersion: 0,
+    entries: [
+      { kind: "purpose", basis: "user_specified", text: "Check the contract" },
+    ],
+  });
+  await check("GET /projects/{id}/document-state", 200, project);
+  await expect(check("GET /projects/{id}/draft", 200, project)).resolves.toBeNull();
+  await check("POST /projects/{id}/draft", 200, project);
+  await check("PUT /projects/{id}/draft/file", 200, project, {
+    version: 1,
+    path: "main.tex",
+    text: tex.toString(),
+  });
+  await expect(
+    check(
+      "GET /projects/{id}/draft/file",
+      200,
+      project,
+      undefined,
+      "?path=main.tex&version=2",
+    ),
+  ).resolves.toMatchObject({ text: tex.toString() });
+  const contentPath = "/projects/{id}/draft/file/content";
+  await conform(
+    `PUT ${contentPath}`,
+    await app.request(
+      `/app/api/v1${contentPath.replace("{id}", id)}?path=notes.txt&version=2&size=5`,
+      {
+        method: "PUT",
+        headers: {
+          ...mutation("user"),
+          "Content-Type": "application/octet-stream",
+        },
+        body: "Notes",
+      },
+    ),
+    200,
+  );
+  await check("PATCH /projects/{id}/draft", 200, project, {
+    version: 3,
+    files: [{ path: "notes.txt", remove: true }],
+  });
+  await check("GET /projects/{id}/draft", 200, project);
+  const { revisionId } = await check<{ revisionId: string }>(
+    "POST /projects/{id}/draft/revisions",
+    200,
+    project,
+    { version: 4, displayName: "First" },
+  );
+  await check("POST /projects/{id}/draft/preview", 202, project, { version: 4 });
+  await check("GET /projects/{id}/draft/preview", 200, project);
+  await check("POST /projects/{id}/draft/replace", 200, project, {
+    revisionId,
+    version: 4,
+  });
+
+  // Saved revision and its outputs
+  const revision = { id, revisionId };
+  const revisionPath = "/projects/{id}/revisions/{revisionId}";
+  await check(`GET ${revisionPath}/source.zip`, 200, revision);
+  const { jobId } = await check<{ jobId: string }>(
+    `POST ${revisionPath}/render`,
+    201,
+    revision,
+    { outputs: ["pdf", "svg"] },
+  );
+  const job = { id: jobId };
+  const pdf = Buffer.from("%PDF-1.7\nfixture\n");
+  finishJob(jobId, { "result.pdf": pdf, "previews/page-001.png": previewPng });
+  await check(`GET ${revisionPath}/jobs`, 200, revision);
+  await check("GET /projects/{id}", 200, project);
+  await check("GET /jobs", 200);
+  await check("GET /jobs/{id}", 200, job);
+  await check("POST /jobs/{id}/access-ticket", 200, job);
+  await check("GET /jobs/{id}/archive", 200, job);
+  await expect(
+    check("GET /jobs/{id}/artifacts/{path}", 200, { ...job, path: "result.pdf" }),
+  ).resolves.toEqual(pdf);
+  await expect(
+    check("GET /jobs/{id}/previews/{name}", 200, {
+      ...job,
+      name: "page-001.png",
+    }),
+  ).resolves.toEqual(previewPng);
+  await check(
+    `GET ${revisionPath}/jobs/{jobId}/bundle.zip`,
+    200,
+    { ...revision, jobId },
+    undefined,
+    `?pdfSha256=${sha256Hex(pdf)}`,
+  );
+  database.raw
+    .prepare(
+      `INSERT INTO job_output_stages
+        (job_id,source_sha256,source_id,entrypoint,project_revision_id,renderer_image,
+         pdf_status,svg_status,pdf_generation,pdf_sha256,synctex_sha256,pdf_completed_at)
+       SELECT id,source_sha256,source_id,entrypoint,project_revision_id,?,
+              'succeeded','failed',1,?,?,completed_at
+       FROM jobs WHERE id=?`,
+    )
+    .run(
+      process.env.RENDERER_IMAGE ?? "fixture",
+      sha256Hex(pdf),
+      "f".repeat(64),
+      jobId,
+    );
+  database.raw.prepare("UPDATE jobs SET status='failed' WHERE id=?").run(jobId);
+  await check("POST /jobs/{id}/retry-svg", 202, job);
+  await check("POST /jobs/{id}/cancel", 202, job);
+
+  // Final version, retry and deletion
+  const rendered = await check<{ jobId: string; revisionId: string }>(
+    "POST /render-tickets",
+    201,
+    {},
+    {
+      sourceId,
+      entrypoint: "main.tex",
+      projectId: id,
+      displayName: "Second",
+      originalFilename: "source.zip",
+      outputs: ["pdf"],
+    },
+  );
+  finishJob(rendered.jobId, { "result.pdf": pdf });
+  await check("PATCH /projects/{id}/final-version", 200, project, {
+    expectedSelectionRevision: null,
+    target: { revisionId: rendered.revisionId, jobId: rendered.jobId },
+  });
+  const { selectionRevision } = await check<{ selectionRevision: string }>(
+    "GET /projects/{id}/final-version",
+    200,
+    project,
+  );
+  await check("PATCH /projects/{id}/final-version", 200, project, {
+    expectedSelectionRevision: selectionRevision,
+    target: null,
+  });
+  database.raw
+    .prepare("UPDATE jobs SET status='failed' WHERE id=?")
+    .run(rendered.jobId);
+  await check("POST /jobs/{id}/retry", 202, { id: rendered.jobId });
+  await check("DELETE /jobs/{id}", 204, { id: rendered.jobId });
+  await check("DELETE /projects/{id}", 204, project);
+
+  conform.expectComplete();
+});

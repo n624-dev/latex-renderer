@@ -12,7 +12,12 @@ if (process.env.ADMIN_UI_ENABLED === "false")
   throw new Error("Web administration is disabled by configuration");
 const config = loadWebConfig(),
   distribution = loadClientDistribution(config.clientDistRoot),
-  app = createWebApp(distribution, createStatusProbe(config, distribution));
+  app = createWebApp(
+    distribution,
+    createStatusProbe(config, distribution),
+    undefined,
+    config.siteOrigin,
+  );
 const activity = createHttpActivity();
 startHttpService(
   createAdaptorServer({

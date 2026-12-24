@@ -4,8 +4,10 @@ category: Komentorivityökalu
 title: Asiakirjojen muuntaminen ja tulosten lataaminen komentoriviltä
 description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esikatselukuvat.
 navOrder: 30
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "e085493d4f34"
+translatedFrom: "d54355b9417a"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
@@ -37,28 +39,29 @@ n624-latex auth logout
 
 `auth status` näyttää käytössä olevan palvelimen osoitteen ja tunnistetiedon lähteen: tallennetun profiilin nimen, ympäristömuuttujan `LATEX_RENDER_API_KEY` tai tiedon siitä, ettei tunnistetta ole. Valitsin `--json` näyttää kentät `origin` ja `credentialSource`.
 
-- Jos ympäristömuuttuja `LATEX_RENDER_API_KEY` on asetettu, sen arvo ohittaa paikallisesti tallennetun avaimen.
+- Jos et ole valinnut yhteyttä erikseen, `LATEX_RENDER_API_KEY` ohittaa tallennetun avaimen.
 - `logout` poistaa valitun profiilin ja näyttää vanhan tunnistetiedoston polun, jos tiedosto on vielä tallessa (JSON: `legacyCredentialPath`). Kun komento onnistuu, `removed` on aina true. Kentät `profileRemoved` ja `legacyRemoved` kertovat, mitä poistettiin.
 - `n624-latex auth logout --remove-legacy` poistaa myös tiedoston, vaikka profiilia ei olisi. Muut profiilit säilyttävät kopionsa. Paikallinen MCP-palvelin tarkistaa tunnistetiedot jokaisella kutsulla. Käynnissä olevat toiminnot voivat valmistua. Poista tarvittaessa ympäristömuuttuja käytöstä tai mitätöi avain palvelimella erikseen.
 
 ### Palvelimen valitseminen {#接続先サーバー}
 
-Komentorivityökalu ottaa oletuksena yhteyden ylläpidettyyn palveluun (`https://latex-render.n624.jp`). Jos käytät omaa palvelinta, aseta sen HTTPS-osoite siinä pääteistunnossa, jossa ajat komennot.
+Komennolla **`n624-latex connection`** hallitset yhteyksiä päätteen valikosta.
 
-- Jätä osoitteen lopusta pois `/app/` ja `/api/v1/`.
-- Käytä kyseisen palvelimen myöntämää API-avainta.
+1. Lisää yhteys antamalla nimi, palvelimesi HTTPS-osoite ja kyseisen palvelimen myöntämä API-avain. Avain ei näy sitä kirjoitettaessa.
+2. Jos yhteyksiä on useita, aseta eniten käyttämäsi oletukseksi.
 
-**Linux / macOS**
+`n624-latex main.tex` käyttää oletusyhteyttä. Komennolla `n624-latex --profile work main.tex` valitset toisen yhteyden yhtä komentoa varten. Local MCP:tä varten aseta sen käynnistysympäristöön `LATEX_RENDER_PROFILE=work`.
+
+Jos haluat käyttää vanhemman version tallentamaa avainta, valitse **Import saved key** ja vahvista palvelin, johon avain kuuluu. Automatisoinnissa käytä komentoa `n624-latex connection migrate work https://latex.example.com --confirm-origin`. Tallennettua avainta käytetään vain vahvistetun palvelimen kanssa.
+
+Jos haluat rekisteröidä palvelimen ilman kysymyksiä, anna avain vakiosyötteestä.
 
 ```sh
-export LATEX_RENDER_BASE_URL=https://latex.example.com
+n624-latex connection add work https://latex.example.com --api-key-stdin
+n624-latex connection use work
 ```
 
-**Windows PowerShell**
-
-```powershell
-$env:LATEX_RENDER_BASE_URL = 'https://latex.example.com'
-```
+CI-ympäristössä voit asettaa yhdessä muuttujat `LATEX_RENDER_BASE_URL` ja `LATEX_RENDER_API_KEY`. Jos valitset yhteyden erikseen, käytetään sen tallennettua avainta.
 
 ## Asetukset ja diagnostiikka {#セットアップと診断}
 
@@ -177,7 +180,7 @@ n624-latex projects delete <projectId> --yes
 ```
 
 - **`save`** valmistelee kansion tai ZIP-tiedoston syötteeksi ja tallentaa projektiin muuttumattoman version. Valitsimella `--svg` version alkuperäiset tulostusmuodot ovat PDF ja SVG.
-- **`render`** luo työn tallennetusta versiosta. Vain `--svg` ohittaa tallennetut tulostusasetukset.
+- **`render`** luo työn tallennetusta versiosta. Vain `--svg` ohittaa tallennetut tulostusasetukset. Jos lähetyksen vastaus katoaa, toista komento 24 tunnin kuluessa samoilla valitsimilla ja virheessä näkyvällä `--idempotency-key`-arvolla. Käytä uutta avainta, kun haluat uuden työn.
 - **`list`, `get` ja `jobs`** hyväksyvät valitsimen `--cursor` seuraavan sivun hakemiseen.
 - **`delete`** piilottaa projektin luettelosta. Olemassa olevia töitä ei poisteta heti.
 
@@ -197,6 +200,7 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```sh
 n624-latex jobs get <jobId>
 n624-latex jobs cancel <jobId>
+n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
@@ -205,6 +209,8 @@ n624-latex jobs delete <jobId> --yes
 ```
 
 - **Lataaminen ja odottaminen.** Nämä komennot uusivat lyhytikäisen tunnisteen API-avaimella. `jobs download` odottaa työn päättymistä ennen tallennettujen tulosten korvaamista. Jos odotus epäonnistuu tai keskeytyy, aiempi tulosjoukko säilyy. `delete` koskee vain päättyneitä töitä.
+- **Koko työn uusiminen.** `jobs retry` lisää jonoon uuden työn, jossa on päättyneen työn syöte, päätiedosto, moottori ja tulosmuodot. Syötteen on oltava yhä tallessa, ja työn voimassa olevalla renderöintiavaimella (myös kierrätyksessä syntyneellä seuraajalla) on oltava oikeus `render:create`. Kun toistat saman työn tunnuksen ja `--idempotency-key`-arvon 24 tunnin kuluessa, saat saman uuden työn. Avaimessa on 16–200 ASCII-kirjainta, numeroa tai merkkiä `.`, `_`, `:` tai `-`, ja se alkaa kirjaimella tai numerolla. Jos jätät avaimen pois, CLI luo sen ja näyttää sen virheessä, jos lähetystä ei voi vahvistaa. Valitsimella `--json` tulos sisältää kentät `jobId`, `retryOfJobId` ja nykyisen tilan `status`. Paluuarvo `0` tarkoittaa hyväksyntää tai onnistunutta toistoa, `1` CLI- tai API-virhettä ja `130` Ctrl+C-keskeytystä lähetyksen aikana. Tarkista valmistuminen komennolla `jobs get` ja uudella tunnuksella.
+- **Toiminnon aikaraja.** Lähetyksellä, renderöinnillä ja latauksella on yhteinen 30 minuutin aikaraja. Palvelin voi jatkaa hyväksytyn työn käsittelyä sen jälkeen. Jatka samalla työn tunnuksella komennolla `jobs get` tai `jobs download`.
 - **Lisää PNG-esikatseluja.** Aluksi luodaan vain ensimmäinen sivu. Tavallinen lataus noutaa valmiit PNG:t. Esimerkiksi `--preview-page 2 5` luo pyydetyt sivut, tarkistaa niiden koon ja SHA-256-tiivisteen ja tallentaa ne. Tämä ei käännä PDF:ää uudelleen eikä pidennä säilytysaikaa.
 - **PDF ensin ja SVG:n uudelleenyritys.** Kun työ tuottaa PDF:n ja SVG:t, saat PDF:n odottamatta SVG-tiedostoja komennolla `--pdf-only`. Jos vain SVG-vaihe epäonnistuu, PDF säilyy ja tulos on osittainen. `retry-svg` yrittää vain SVG-tiedostojen muodostusta uudelleen. Yrityksiä sallitaan ensimmäinen mukaan lukien kahdeksan, eivätkä ne pidennä säilytysaikaa. Jos suoritusympäristö on muuttunut, luo uusi työ. Katso [PDF:n noutaminen ja SVG:n uudelleenyritys](/fi/docs/api/#pdfの先行公開とsvgの再試行).
 - **Verkkovirheiden uudelleenyritykset.** Tilapäisen tilakyselyvirheen jälkeen työkalu yrittää uudelleen. Tunnistautumis- ja käyttöoikeusvirheet palautetaan heti. Jos työkalu lakkaa odottamasta, palvelin voi jatkaa työtä. Tarkista sama `<jobId>` ennen kuin luot uuden työn. Katso [komentorivityökalun odotus ja uudelleenyritykset](/fi/docs/reference/#cliの待機と再試行).

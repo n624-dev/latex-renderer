@@ -4,8 +4,10 @@ category: Hospedagem própria
 title: Criar, verificar e restaurar backups
 description: Conheça as diferenças entre backups periódicos e pontos de recuperação de atualizações, verifique um arquivo e restaure os dados.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "04694cb22dea"
+translatedFrom: "5919926de283"
 ---
 
 ## O que é salvo {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## Criar um backup manual {#手動で作成する}
 
 1. Entre como proprietário e abra **Administração → Sistema → Backups**.
-2. Clique em **Criar backup** e aguarde a conclusão.
-3. Clique em **Verificar backup mais recente** e confira o nome do arquivo e o horário da última verificação. O servidor precisa da chave de descriptografia.
+2. Clique em **Criar backup** e atualize a página para ver o resultado do serviço. Em **Última cópia de segurança local**, confira o nome e a hora do arquivo. **Espaço livre para cópias de segurança** mostra o espaço disponível no destino.
+3. Clique em **Verificar backup mais recente** e, em **Última verificação**, confira o nome do arquivo e a hora. A chave de descriptografia precisa estar no servidor.
 
 ### Criar e verificar pela linha de comando {#コマンドで作成-検証する}
 
-1. Crie um backup criptografado no servidor. Em `/etc/latex-renderer/backup.env`, `BACKUP_DIRECTORY` define o destino, cujo padrão é `/var/lib/latex-renderer/backups`. O temporizador `latex-renderer-backup.timer` executa os backups periódicos.
+Configure no cliente a chave Admin API de um proprietário e solicite o backup.
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. Copie o arquivo `.tar.age` para um host Linux de verificação. Prepare GNU `tar`, `age`, uma versão compatível do Node.js (24 ou 26) com `node:sqlite` e a chave de descriptografia. Para guarda de longo prazo, mantenha o arquivo e a chave separados.
-3. [Baixe, verifique e extraia a distribuição do servidor](/pt/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondente à versão que criou o backup. Ajuste `asset=` de acordo com `version=`. Informe a versão no primeiro `version=`, configure `release_dir` com o diretório extraído e execute o script da distribuição.
+Ao terminar, execute `n624-latex admin backup verify`. Com `n624-latex admin backup status`, confira o nome do arquivo e a hora em `latestVerification`. O servidor salva o backup em `BACKUP_DIRECTORY`, por padrão `/var/lib/latex-renderer/backups`. Em clientes antigos sem o comando `backup`, use a página de administração acima.
+
+Na seção **Capacidade e prazos** da configuração do servidor, escolha diariamente às 02:15 (padrão), a cada 12 horas às 02:15 e 14:15 ou semanalmente aos domingos às 02:15. Os horários seguem o fuso horário do servidor.
+
+Na primeira instalação, o assistente pode criar o primeiro backup e sugerir limites de retenção com base no tamanho dele e no espaço livre. Revise e confirme os limites e a lista de exclusão para ativar a limpeza. Também é possível concluir a configuração e voltar a esta etapa depois. Em uma instalação não interativa, use [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention).
+
+`n624-latex admin backup retention` mostra a programação configurada, os limites sugeridos e o plano atual de retenção local. Informe `--max-age-days`, `--max-generations` e `--max-total-bytes` juntos para visualizar previamente a lista de exclusão e os avisos. Depois da revisão, use `backup retention set` com os mesmos limites, o `previewToken` retornado em `--preview-token`, `--reason` e `--yes`. Após uma atualização, as políticas existentes também aguardam essa confirmação. A confirmação faz a limpeza imediatamente e, depois, a cada backup bem-sucedido. O arquivo mais recente e o mais recente com restauração verificada ficam protegidos. As cópias enviadas seguem a própria política de retenção.
+
+Para deixar espaço livre para outras tarefas, abra **Capacidade e prazos** → **Configurações avançadas** na configuração do servidor e defina em bytes as reservas da área temporária e do destino dos backups. Ambas são `0` por padrão e são somadas ao espaço estimado. Se os dois locais estiverem no mesmo sistema de arquivos, a verificação soma as duas estimativas e usa a maior reserva. As configurações valem a partir do próximo backup. As opções correspondentes de `sudo n624-latex server config` estão na [referência de configuração do servidor](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Verificar em outro host {#別のホストで検証する}
+
+1. Copie o arquivo `.tar.age` para um host Linux de verificação. Prepare GNU `tar`, `age`, uma versão compatível do Node.js (24 ou 26) com `node:sqlite` e a chave de descriptografia. Para guarda de longo prazo, mantenha o arquivo e a chave separados.
+2. [Baixe, verifique e extraia a distribuição do servidor](/pt/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondente à versão que criou o backup. Ajuste `asset=` de acordo com `version=`. Informe a versão no primeiro `version=`, configure `release_dir` com o diretório extraído e execute o script da distribuição.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-A mensagem `restore_test.completed` indica que a verificação terminou. O teste verifica a consistência do SQLite e dos ZIPs de entrada extraídos em um diretório temporário. Para testar um backup externo, recupere o arquivo do local onde ele está armazenado.
+A mensagem `restore_test.completed` indica que a verificação terminou. O teste verifica a consistência do SQLite e dos ZIPs de entrada extraídos em um diretório temporário. Em backups recentes, `application.version` e `application.commit` identificam a versão que criou o backup. Em backups antigos com `application: null`, consulte seus registros para saber qual versão estava em uso. Para testar um backup externo, recupere o arquivo do local onde ele está armazenado.
 
 ## v1.7.2 · Guardar uma cópia {#save-172}
 

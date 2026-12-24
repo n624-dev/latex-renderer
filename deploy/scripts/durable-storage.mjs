@@ -19,8 +19,29 @@ export function syncFile(path) {
   return syncPath(path, constants.O_NONBLOCK);
 }
 
-export function syncDirectory(path) {
-  return syncPath(path, constants.O_DIRECTORY);
+let directorySyncWarned = false;
+
+export async function syncDirectory(path) {
+  try {
+    await syncPath(path, constants.O_DIRECTORY);
+  } catch (error) {
+    // The filesystem has no directory sync, so there is nothing to retry.
+    // Every other error means the entries may be lost and must be reported.
+    if (
+      error?.syscall !== "fsync" ||
+      !["EINVAL", "ENOTSUP"].includes(error.code)
+    )
+      throw error;
+    if (directorySyncWarned) return;
+    directorySyncWarned = true;
+    console.warn(
+      JSON.stringify({
+        event: "storage.directory_sync_unsupported",
+        path,
+        code: error.code,
+      }),
+    );
+  }
 }
 
 export async function writeAtomic(path, content, mode = 0o640, onRename, owner, beforeRename) {

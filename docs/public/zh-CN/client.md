@@ -4,11 +4,15 @@ category: 安装
 title: 安装 CLI
 description: 在 Windows、macOS 或 Linux 上安装 CLI，并在终端中生成第一份 PDF。
 navOrder: 15
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.0.0"
+revision: "37189514455b"
+translatedFrom: "6111a259a22d"
 ---
 
 ## 支持的平台 {#対応環境}
+
+别名 — `latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
 
 按操作系统选择安装方式，并注册服务器管理员提供的 API 密钥（`lrk_...`）。LaTeX 文档由服务器编译。
 
@@ -57,12 +61,16 @@ n624-latex setup
 
 若要让 `n624-latex` 默认使用 Homebrew 版，请在 shell 的 `PATH` 中将 Homebrew 的 `bin` 放在旧安装目录之前。
 
-如需同时切换 Local MCP，请在 AI 工具的现有配置中，将 `latex-renderer` 的命令改为 Homebrew 下 `bin/latex-renderer-mcp` 的绝对路径。可运行 `brew --prefix` 查看 Homebrew 的安装位置。
+如需同时切换 Local MCP，请在 AI 工具的现有配置中，将 `latex-renderer` 的命令改为 Homebrew 下 `bin/n624-latex` 的绝对路径。可运行 `brew --prefix` 查看 Homebrew 的安装位置。将 `args` 设为 `["mcp"]`。
 
 卸载旧版前，请重启 AI 工具并确认能连接到 Homebrew 版 Local MCP。用旧启动程序的绝对路径执行卸载，并保留 API 密钥和技能。旧版安装在默认目录时可用以下命令。
 
 ```sh
-"$HOME/.local/bin/latex-render" setup remove --yes --keep-credential --keep-skills
+launcher="$HOME/.local/bin/n624-latex"
+if [ ! -x "$launcher" ]; then
+  launcher="$HOME/.local/bin/latex-render"
+fi
+"$launcher" setup remove --yes --keep-credential --keep-skills
 ```
 
 ## 使用独立安装程序前的准备 {#配布インストーラーの準備}
@@ -124,7 +132,7 @@ brew upgrade n624-dev/tap/n624-latex
 
 1. 确保 Node.js 版本为 24 或更高，然后使用[独立安装程序](#linux-macos)安装客户端。
 2. 运行 `type -a n624-latex` 查看 shell 最先找到哪个启动程序。如果 Homebrew 版排在前面，请将独立安装版启动程序所在的目录（默认为 `$HOME/.local/bin`）移到 `PATH` 的最前面。打开新的终端检查顺序，再运行 `n624-latex --version` 确认独立安装版的 CLI 可以运行。
-3. 如果使用 Local MCP，请运行 `codex mcp get latex-renderer --json` 或 `claude mcp get latex-renderer` 查看现有注册。将 `latex-renderer` 条目中的 `command` 改为独立安装版 MCP 启动程序的完整路径。默认路径为 `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`，请将 `~` 替换为主目录的绝对路径。保留其余设置，重启 AI 工具并确认能连接到 Local MCP。
+3. 如果使用 Local MCP，请运行 `codex mcp get latex-renderer --json` 或 `claude mcp get latex-renderer` 查看现有注册。将 `args` 设为 `["mcp"]`。将 `latex-renderer` 条目中的 `command` 改为独立安装版 MCP 启动程序的完整路径。默认路径为 `~/Library/Application Support/LaTeXRenderer/bin/n624-latex`，请将 `~` 替换为主目录的绝对路径。保留其余设置，重启 AI 工具并确认能连接到 Local MCP。
 4. 运行 `brew uninstall n624-dev/tap/n624-latex` 卸载 Homebrew 软件包。已保存的 API 密钥会保留。
 
 ### 更新独立安装版 {#配布インストーラー版の更新}
@@ -137,7 +145,7 @@ n624-latex setup
 
 > [!DETAILS] 履歴資料　更新 v1.6.9 及更早版本的客户端
 >
-> 如果只安装了 `latex-render`，请重新执行安装步骤。[Windows 更新无需重新输入已保存的密钥](/zh-CN/docs/windows/#更新)。macOS 和 Linux 用户也可先运行 `latex-render setup` 更新，然后运行 `latex-render setup repair` 添加新命令。现有脚本仍可使用 `latex-render`。
+> 重新运行安装程序以添加 `n624-latex`。[Windows 更新无需重新输入已保存的密钥](/zh-CN/docs/windows/#更新)。
 
 > [!DETAILS] 设置和更新的工作方式
 >
@@ -172,5 +180,7 @@ Homebrew 版可用 `brew uninstall n624-dev/tap/n624-latex` 卸载。已保存�
 ```sh
 n624-latex setup remove --yes
 ```
+
+在 AI 工具中手动注册的 `n624-latex mcp` 配置会保留。如果不再需要，请在该工具中删除。
 
 若需保留凭据或技能，请分别指定 `--keep-credential` 或 `--keep-skills`。使用 Windows 脚本卸载时，请参见 [Windows 安装指南](/zh-CN/docs/windows/#アンインストール)。

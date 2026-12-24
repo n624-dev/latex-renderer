@@ -4,8 +4,10 @@ category: Felsökning och säkerhet
 title: Säkerhet för konton och dokument
 description: Skydda inloggningsuppgifter och inskickade filer och förstå åtkomstgränserna för renderaren och administrationen.
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "08b8d5263eaf"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - Om en API-nyckel läcker, be genast administratören att återkalla den och utfärda en ny.
@@ -33,7 +35,7 @@ Publika guider och nedladdningar, inloggningsskyddade sidor (`/app/` och `/admin
 
 ## Lokalt webbgränssnitt för inställningar {#local-setup-web-ui}
 
-`n624-latex setup --gui` (tidigare `latex-render setup --gui`) lyssnar endast på en slumpmässig port på `127.0.0.1` på den lokala datorn.
+`n624-latex setup --gui` lyssnar endast på en slumpmässig port på `127.0.0.1` på den lokala datorn.
 
 - Fragmentet (`#...`) i adressen som CLI öppnar innehåller en starttoken för engångsbruk. Webbläsaren tar genast bort den ur historiken och byter den mot en kortlivad session.
 - Alla API-anrop kräver exakt matchning av `Origin`, en Bearer-session och en separat CSRF-token. CORS är avstängt, Host och klientens loopbackadress kontrolleras och gränssnittet tillämpar strikt CSP, `frame-ancestors 'none'` och `no-store`.

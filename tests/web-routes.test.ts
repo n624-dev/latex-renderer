@@ -73,6 +73,7 @@ describe("unified web", () => {
       "/en/assets/docs-search.json",
       "/docs/integrations/",
       "/docs/mcp/",
+      "/docs/ai-connections/",
       "/docs/projects/",
       "/docs/troubleshooting/",
       "/docs/security/",

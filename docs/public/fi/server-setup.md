@@ -4,8 +4,10 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "41daee127006"
+translatedFrom: "c4b367603832"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -69,6 +71,56 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 ```
 
 Tuloste on JSON-muotoinen. Paluukoodit ovat 0 onnistumiselle, 2 virheelliselle syötteelle tai hyväksynnälle, 3 tunnistautumis- tai käyttöoikeusvirheelle, 4 toimintavirheelle ja 5 palautuksen tarpeelle. Tarkista keskeytyksen jälkeen `server config status` ja käytä tarvittaessa `server config recover` -komentoa. Valmistele omistaja komennolla `server auth prepare-owner` ennen tunnistustavan vaihtoa. Anna salaisuudet vakiosyötteessä tai yksityisissä tiedostoissa. [Ensiasennus, yksityinen syöte ja JSON-määritys](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Jonorajan muuttaminen käynnissä olevalla palvelimella {#稼働中のキュー上限を変更する}
+
+`system config` näyttää kunkin asetuksen voimassa olevan arvon, lähteen, isännän oletuksen, yksikön ja sallitun vaihteluvälin. Jos haluat esimerkiksi rajoittaa keskeneräiset työt, sekä jonossa olevat että käynnissä olevat, 50:een, suorita nämä komennot.
+
+```sh
+n624-latex admin system config
+n624-latex admin system config set max_queue_length 50 --reason "Queue capacity review" --yes
+```
+
+Tämä komento poistaa ohituksen ja palauttaa isännän oletuksen.
+
+```sh
+n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
+```
+
+Myös verkkohallinnan järjestelmäsivu näyttää voimassa olevan arvon, lähteen ja isännän oletuksen. Poista ohitus valitsemalla **Palauta isännän oletusarvo**, antamalla syy ja vahvistamalla. Ohituksen asettaminen ja poistaminen edellyttävät Admin API:n kirjoitusoikeutta. Vain omistaja voi nostaa rajaa.
+
+### Renderöinnin aloitusehdot {#start-conditions}
+
+Ennen aloitusta Worker tarkistaa vapaan RAM-muistin, muistipaineen, levyn I/O-paineen ja vapaan tallennustilan. Jos jokin ehto ei täyty, uudet työt odottavat jonossa. Ne alkavat automaattisesti, kun kaikki ehdot täyttyvät. Käynnissä olevat työt jatkuvat. Tarkistukset eivät varaa muistia eivätkä muuta käynnissä olevan renderöinnin muistirajaa.
+
+Paine (Linuxin PSI) on se osuus viimeisistä 10 sekunnista, jolloin kaikki aktiiviset prosessit olivat pysähdyksissä ja odottivat muistia tai levyn I/O:ta. Oletusrajat ovat muistille 10 % ja levyn I/O:lle 50 %. Anna prosenttiluku, joka on yli 0 ja enintään 100, tai ohita tarkistus arvolla `off`. Vapaan RAM-muistin tarkistus on silti voimassa.
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+Muistipaineen avain on `renderer_memory_psi_limit_percent`. Kun raja on korkea tai arvo on `off`, työ voi alkaa, vaikka palvelimen muisti on vähissä tai tallennustila on ylikuormittunut. Renderöinti voi silloin hidastaa muita palveluja tai muisti voi loppua. Vain Owner voi nostaa rajaa tai poistaa tarkistuksen käytöstä. Jos palvelin ei tue PSI:tä, nämä tarkistukset ohitetaan.
+
+Myös ajoitetut varmuuskopioinnit, ajoitetut TeX-päivitykset, levykuvien automaattinen siivous ja vanhentuneiden tiedostojen lisäsiivous tarkistavat tämän kuormituksen ennen aloitusta. Varmuuskopiointi ja levykuvien käsittely eivät myöskään ala samaan aikaan. Ajoitettu varmuuskopiointi odottaa enintään 30 minuuttia. TeX-päivitykset ja levykuvien siivous odottavat enintään 24 tuntia. Sen jälkeen ne alkavat myös kuormituksen aikana, mutta TeX-päivitys ilmoittaa virheestä, jos vapaata tallennustilaa on yhä liian vähän. Tiedostojen lisäsiivous jää tunnin välein tehtävälle siivoukselle, joka suoritetaan aina. Tietoturvapäivitykset, palautus, sovelluspäivitykset ja käsin käynnistetyt tehtävät eivät odota. [Järjestelmä-sivu](/admin/system/) näyttää odottavat tehtävät ja syyt.
+
+### Toimintatilat ja mittaritiedot {#operating-states}
+
+Hallinnan Järjestelmä-sivun **Toimintatilat**-paneeli ja komennon `n624-latex admin system status --json` kenttä `health` näyttävät erikseen palvelut, Workerin, Dockerin, uusien töiden vastaanoton ja renderöintien aloituksen.
+
+- Valmiustila on normaali pysähdys. Seuraava pyyntö tai työ käynnistää palvelun.
+- Kun palvelimen resurssit eivät riitä, renderöinnit odottavat ja alkavat itsestään, kun resursseja on taas tarpeeksi. Tämä ei ole vika, eikä mitään palvelua tarvitse käynnistää uudelleen.
+- **Ei tarkistettu** tarkoittaa, ettei ajantasaista tietoa ole. Docker tarkistetaan vain, kun Worker käyttää sitä.
+
+Palvelin voi myös tarjota Prometheus-mittaritietoja valvontajärjestelmälle. Ne ovat oletuksena poissa käytöstä. Käyttöönoton jälkeen vain tämän palvelimen ylläpitäjät voivat lukea ne paikallisen soketin kautta. Ne eivät ole saatavilla verkkosivustolla eivätkä API:n kautta. Palvelin ei säilytä historiaa eikä lähetä mitään ulos. Asetuksen käyttöönotto käynnistää Workerin uudelleen.
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+Katso [toimintatilat ja mittaritiedot (englanniksi)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md): kunkin arvon merkitys, esimerkki Prometheuksen node exporterille ja rajoitukset.
 
 ### Tulosteiden ja syötteiden säilytys {#render-retention-controls}
 

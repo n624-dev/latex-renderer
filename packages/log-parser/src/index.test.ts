@@ -338,6 +338,65 @@ describe("compile log parser", () => {
     expect(result.coverage?.messagesTruncated).toBe(1);
   });
 
+  it("locates bibliography and conversion problems reported by every supported engine path", () => {
+    const result = parseCompileLog(
+      [
+        "Run number 1 of rule 'bibtex main'",
+        "This is upBibTeX, Version 0.99d-j0.36-u1.30 (utf8.uptex)",
+        "I couldn't open database file missing.bib",
+        "---line 3 of file main.aux",
+        " : \\bibdata{missing",
+        "Repeated entry---line 8 of file refs.bib",
+        "I found no \\bibstyle command---while reading file main.aux",
+        "You can't pop an empty literal stack for entry foo",
+        "while executing---line 12 of file custom.bst",
+        'Warning--string name "acm" is undefined',
+        "--line 21 of file refs.bib",
+        'Warning--I didn\'t find a database entry for "absent"',
+        "WARN - Duplicate entry key: 'foo' in file 'refs.bib', skipping ...",
+        "ERROR - Error loading data source file 'other.bib'",
+        "xdvipdfmx:warning: Could not find a glyph",
+        "xdvipdfmx:fatal: Unable to open \"figure.pdf\".",
+      ].join("\n"),
+      12,
+    );
+    expect(
+      result.errors.map(({ tool, file, line, logLine }) => [tool, file, line, logLine]),
+    ).toEqual([
+      ["bibtex", "main.aux", 3, 3],
+      ["bibtex", "refs.bib", 8, 6],
+      ["bibtex", "main.aux", null, 7],
+      ["bibtex", "custom.bst", 12, 8],
+      ["biber", "other.bib", null, 14],
+      ["xdvipdfmx", "main.tex", null, 16],
+    ]);
+    expect(result.errors.map(({ message }) => message).slice(0, 4)).toEqual([
+      "I couldn't open database file missing.bib",
+      "Repeated entry---line 8 of file refs.bib",
+      "I found no \\bibstyle command---while reading file main.aux",
+      "You can't pop an empty literal stack for entry foo",
+    ]);
+    expect(
+      result.warnings.map(({ type, file, line, logLine }) => [type, file, line, logLine]),
+    ).toEqual([
+      ["bibtex-warning", "refs.bib", 21, 10],
+      ["bibtex-warning", null, null, 12],
+      ["biber-warning", "refs.bib", null, 13],
+      ["xdvipdfmx-warning", null, null, 15],
+    ]);
+  });
+
+  it("does not read BibTeX positions from text printed during a TeX pass", () => {
+    const result = parseCompileLog(
+      [
+        "Run number 1 of rule 'lualatex'",
+        "Notes---line 4 of file notes.txt",
+      ].join("\n"),
+      0,
+    );
+    expect(result.errors).toEqual([]);
+  });
+
   it("preserves repeated undefined references and missing glyphs with their observed positions", () => {
     const reference = (line: number) =>
       "LaTeX Warning: Reference `eq:balance' on page 1 undefined on input line " +

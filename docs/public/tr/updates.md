@@ -4,8 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucuyu güncelleme veya önceki sürüme dönme
 description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumunda uygun kurtarma yolunu seçin.
 navOrder: 68
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "a7470b067cc3"
+translatedFrom: "96aad69bb91c"
 ---
 
 ## Güncellemeden önce {#更新する前に}
@@ -29,7 +31,7 @@ since: "v1.3.6"
 
 Node.js çalıştırılabilir dosyası ve Corepack paketinin tamamı belirtilen resmî arşivlerle eşleşirse ön kontrol sırasında ayrı kurulan bu araçlar otomatik olarak kaydedilir. Desteklenen başka sürümleri kullanıyorsanız veya sunucu çevrimdışıysa [doğrulanmış araçları elle kaydedin](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ve ön kontrolü yeniden çalıştırın. Ön kontrol, GitHub CLI’nin gerekli sürümünü yeniden kullanamıyorsa sunucunun bu sürümü indirmek için GitHub Releases’a erişebilmesi gerekir.
 
-## Önceki sürümler
+## Önceki sürümler {#旧版からの更新}
 
 Her adımda etkin Updater sürümünü kontrol edin.
 
@@ -39,7 +41,7 @@ Her adımda etkin Updater sürümünü kontrol edin.
 
 ## Güncelleme durursa {#更新が失敗した場合}
 
-Ayrıntılı günlükte işlem kimliğini ve hatanın oluştuğu aşamayı inceleyin.
+Sayfada **Başarısız adım** veya **Son doğrulanan adım**, neden, geçerli sürüm ve sonraki seçenekler gösterilir. İşlem kimliğini, teknik hatayı ve günlüğü **Ayrıntılı günlük** bölümünde görebilir ve kopyalayabilirsiniz.
 
 - Eski sayfadaki `Release vX has no latex-renderer-server-X.tar.gz asset` iletisi ön denetim gerektiğini belirtir. Sürümü uygulamayı denediyseniz önce güncelleme denetiminin başarıyla tamamlandığından emin olun.
 - `Update preflight paused.` Ön denetim duraklarsa süren işlemleri veya istenen kurtarmayı tamamlayıp denetimi tekrarlayın. Belirtilen aracı güvenilir bir paketten onarın veya yeniden kurup tekrar deneyin.
@@ -52,16 +54,28 @@ Ayrıntılı günlükte işlem kimliğini ve hatanın oluştuğu aşamayı incel
 1. Sahip olarak giriş yapıp **Yönetim → Güncellemeler** (`/admin/updates/`) bölümünü açın.
 2. Her güncellemede hedef sürümü tam olarak girip **Güncellemeleri denetle** seçeneğini seçin. Uygulamadan hemen önce sürümü tekrar girin ve iletişim kutusunda doğrulayın.
 3. **İndir, doğrula ve güncelle** seçeneğini kullanın, değişiklik nedenini girip **Güncellemeyi başlat** seçeneğine tıklayın.
-4. **İşlem kimliğini** kaydedin ve durumun başarılı tamamlanmayı gösterdiğini doğrulayın.
+4. Durum **Başarıyla tamamlandı** olana kadar adımları ve geçen süreyi izleyin. **İşlem kimliği**, **Ayrıntılı günlük** bölümündedir.
    - Uygulama güncel olsa da güncelleyicinin değişmesi gerekiyorsa aynı işlemin sonucuna ve güncelleyici ayrıntılarına bakın.
-   - Tarayıcıyı kapatsanız da işlem sürer. Yeniden başlatılırken `502` görürseniz arayüzün tekrar bağlanmasını bekleyin.
+   - Tarayıcıyı kapatsanız da işlem sürer. Yeniden başlatılırken `502` görürseniz arayüzün tekrar bağlanmasını bekleyin. O zamana kadar sayfa son doğrulanan ilerlemeyi gösterir.
+   - İşlemi yürüten güncelleyici adımları henüz kaydetmiyorsa yalnızca durum ve günlük görünür. Yönetimdeki TeX ortamı güncellemeleri ve geri almaları da ilerlemeyi aynı şekilde gösterir.
 5. Başka bir tarayıcıda veya gizli pencerede giriş yapın. Temsili bir belgeyi dönüştürün, PDF indirmesini ve uygulamayla güncelleyicinin sürümlerini kontrol edin.
+
+`n624-latex admin update status --json` komutu, `toolchain.node` alanında çalışan Updater’ın kullandığı Node.js sürümünü ve desteklenen ana sürümleri gösterir. `toolchain.corepack` yüklü Corepack sürümünü, belirlenemiyorsa `null` değerini gösterir.
+
+### v1.7.2’den güncellerken bağımsız ters proxy’ler {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+
+Uygulamanın Updater’ı yüklü proxy kurallarını değiştirmez. Güncellenen Renderer API, v1.7.2 proxy’lerinin hâlâ 3100 numaralı bağlantı noktasına gönderdiği ortam, PDF karşılaştırma ve tek seferlik Source indirme isteklerini bağımsız Gateway’e iletir. Bu yol istemci adresi başına dakikada 120 isteğe ve 20 isteklik ani artışa izin verir, ardından HTTP `429` döndürür.
+
+Web yönetimindeki gösterge paneli veya sistem ekranı, `n624-latex admin system status` ya da Admin API sistem durumu **ters proxy yapılandırması güncel değil** bildirirse kuralları yenileyin. Erişimi kurulum yönetiyorsa, Akebi LAN HTTPS dahil, `sudo /usr/bin/n624-latex server setup --web --ingress` komutunu yeniden çalıştırın ve gözden geçirilen ayarları uygulayın.
+
+Nginx, Caddy veya Apache’yi kendiniz yönetiyorsanız yeni sürümün `deploy/reverse-proxy/` örneğindeki ilgili kuralları ekleyin, yapılandırmayı doğrulayın ve proxy’yi yeniden yükleyin. Yeni kurallar `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` ve `/api/v1/sources/downloads/*` isteklerini doğrudan `127.0.0.1:3105` adresine gönderir. Ana makine adını, TLS ayarlarını ve erişim denetimlerini koruyun.
 
 ## Bildirimler ve otomatik güncellemeler {#通知と自動更新}
 
 Güncelleme ilkesinde denetleyip bildirme (varsayılan) veya doğrulamadan sonra otomatik uygulama seçeneklerinden birini seçebilirsiniz.
 
 - Otomatik uygulama yalnızca kararlı sürümleri kapsar.
+- Otomatik güncelleme başladığında ilgili systemd hizmeti güncellemenin bitmesini bekler. Hem uygulama hem Updater geçiş yaptığında başarıyla tamamlanır, güncelleme durur veya başarısız olursa hata kaydeder.
 - Bir sürüm adayını ayrı bir test ortamında denemek için yayımlanan etiketi `vX.Y.Z-rc.N` biçiminde belirtin.
 
 ## Önceki sürüme dönme {#前の版へ戻す}
@@ -73,5 +87,11 @@ En yüksek `schema_migrations.version` değeri, o sürümün `deploy/migrations`
 **[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Bu sürümler imzalı TeX güvenlik duyurularını destekler. Varsa v1.7.2 için kalan Runtime geçersiz kılma ayarlarını kaldırın. Koruma duraklatılmışsa Image Manager yeniden denetimden sonra duraklatmayı kaldırır. Duyuru kataloğu yayımlanana kadar duraklatma sürebilir. Bu durumda yayımdan sonra veya v1.8 ya da sonrasına güncellediğinizde sona erer.
 
 Yalnızca **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** sürümüne dönerken geçersiz kılma ayarlarıyla Runtime’ı koruyun ve `--record-recovery-pause` çıktısını kurtarma günlüğüne kaydedin.
+
+v1.7.2 etkinken imzalı TeX güvenlik bildirimlerinin denetimi, etkinleştirme koruması, otomatik düzeltmeler ve yeniden denemeler ile imajların otomatik denetimi duraklatılır. **En son sürümü denetle**, **Değişiklikleri uygula** ve TeX ortamını geri alma işlemlerinden kaçının. Bu elle yapılan işlemler Runtime’ı imzalı denetim olmadan değiştirebilir.
+
+Korumayı yeniden başlatmak için v1.8 veya sonraki bir sürüme güncelleyin. v1.7.3–v1.7.8 sürümlerinde duraklatma, bir bildirim kataloğu yayımlanana kadar sürebilir. Yeni denetimin sonucunu **Yönetim → TeX ortamı** altında görebilirsiniz. Image Manager etkin Runtime’ı geçerli imzalı denetim noktasıyla karşılaştırır. Etkilenen Runtime güvenle değiştirilemiyorsa dönüştürme sürer ve bir uyarı görünür. Otomatik güvenlik güncellemeleri açıksa yeniden dener.
+
+TeX Runtime’larını oluştururken ve çalıştırırken worker hesabına ve onun rootless Docker daemon’ına güvenilir. Dönüştürme de aynı daemon’ı kullanır. Hesap veya daemon ele geçirilirse Image Manager’ın ondan alıp kaydettiği imzalı düzeltme kanıtları da güvenilir olmaz. Image Manager’a ait bir oluşturucu [issue #553](https://github.com/n624-dev/latex-renderer/issues/553) kapsamında planlanmaktadır.
 
 [Eski sürümlerden geçiş ve kurtarma](/tr/docs/reference/#旧版からの移行と特殊復旧) ile [güncelleyici belirtimi ve saklama ilkesine](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md) bakın.

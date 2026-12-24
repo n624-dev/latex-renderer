@@ -40,12 +40,16 @@ export interface ContainerObservation {
 export function containerObservationProbe(
   name: string,
   inspect: (name: string) => Promise<string>,
+  located?: (directory: string) => void,
+  roots?: Parameters<typeof containerMemoryDirectory>[1],
 ) {
   let directory: string | undefined;
   let attempts = 0;
   return async (): Promise<ContainerObservation | undefined> => {
-    if (!directory && attempts++ < 10)
-      directory = containerMemoryDirectory(await inspect(name));
+    if (!directory && attempts++ < 10) {
+      directory = containerMemoryDirectory(await inspect(name), roots);
+      if (directory) located?.(directory);
+    }
     if (!directory) return;
     return readContainerObservation(directory);
   };

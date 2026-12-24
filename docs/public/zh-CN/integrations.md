@@ -4,8 +4,10 @@ category: AI 和 MCP
 title: 在 Codex 或 Claude Code 中使用
 description: 让 CLI 与 MCP 共用本机保存的凭据。
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "9471d55608d2"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## 安装技能 {#skillの導入}

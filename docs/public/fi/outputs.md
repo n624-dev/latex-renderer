@@ -4,8 +4,10 @@ category: Verkkosovellus ja CLI
 title: PDF-, PNG- ja SVG-tiedostojen lataaminen
 description: Tallenna PDF, lataa sivuja kuvina ja vie kaavat ja TikZ-kuvat SVG-muodossa tai yritä niiden erotusta uudelleen.
 navOrder: 55
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.5.0"
+revision: "c8bd2e292ee7"
+translatedFrom: "e97403b09546"
 ---
 
 ## PDF:n avaaminen ja tallentaminen {#pdf-を開く-保存する}

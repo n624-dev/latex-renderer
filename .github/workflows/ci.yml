@@ -184,6 +184,9 @@ jobs:
         run: node deploy/ci/check-base-index.mjs
       - name: Lint
         run: node deploy/ci/measure-phase.mjs lint -- pnpm lint
+      - name: Lint shell scripts and workflows
+        timeout-minutes: 10
+        run: bash deploy/ci/lint-scripts.sh
       - name: Install Chromium for Web regression tests
         timeout-minutes: 30
         run: node deploy/ci/measure-phase.mjs chromium -- pnpm exec playwright install --with-deps --only-shell chromium

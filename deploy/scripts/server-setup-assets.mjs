@@ -83,7 +83,7 @@ ${["maxAgeDays", "maxGenerations", "maxTotalBytes"]
 </section>
 <section id="chatgpt-setup" hidden>
   <h2>${escapeSetupHtml(t("optionalChatGptConnection"))}</h2>
-  <p>${escapeSetupHtml(t("enableChatGptFromTerminal"))} <code>sudo n624-latex server chatgpt --connect GATEWAY_HTTPS_ORIGIN</code></p>
+  <p>${escapeSetupHtml(t("enableChatGptFromTerminal"))} <code>sudo n624-latex server ai --connect GATEWAY_HTTPS_ORIGIN</code></p>
   <button id="skip-chatgpt" type="button">${escapeSetupHtml(t("skipChatGptConnection"))}</button>
 </section>
 <button id="recover" type="button" hidden>${escapeSetupHtml(t("recoverInterruptedSetup"))}</button>

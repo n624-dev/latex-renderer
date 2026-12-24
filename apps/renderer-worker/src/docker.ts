@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import type { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { rendererOutputMemory, type WorkerConfig } from "./config.js";
@@ -111,6 +111,7 @@ export function spawnRenderer(
   if (stage?.mode !== "preview" && stage?.mode !== "inspection") {
     const probe = containerObservationProbe(containerName, (name) =>
       runDocker(["inspect", "--format", "{{.Id}} {{.State.Pid}}", name], 2000),
+      (directory) => config.observeContainerCgroup?.(dirname(directory)),
     );
     let busy = false,
       closed = false;
@@ -530,6 +531,11 @@ export async function assertDockerIsolation(config: WorkerConfig): Promise<void>
     "{{.MemoryLimit}} {{.SwapLimit}}",
   ]).catch(() => "");
   validateDockerMemoryLimits(limits);
+  if (config.dockerStorageRoot === undefined) {
+    // Only used to check free space. Rendering does not depend on it.
+    const root = await runDocker(["info", "--format", "{{.DockerRootDir}}"]).catch(() => "");
+    if (isAbsolute(root.trim())) config.dockerStorageRoot = root.trim();
+  }
 }
 
 export function diskOutputNeedsReset(config: WorkerConfig): boolean {

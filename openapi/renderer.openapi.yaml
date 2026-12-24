@@ -154,6 +154,7 @@ paths:
         "503":
           description: PREVIEW_PENDING or bounded preview queue unavailable; retry later
           headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
             Retry-After:
               schema: { type: integer, minimum: 1 }
           content:
@@ -288,11 +289,17 @@ components:
           properties:
             code: { type: string }
             message: { type: string }
-            requestId: { type: string }
+            requestId: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
+  headers:
+    RequestId:
+      description: Request identifier returned on success and failure. Matches error.requestId in standard JSON errors.
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
   responses:
     UploadUnavailable:
       description: Upload temporarily unavailable. ZIP_INTAKE_BUSY indicates that intake capacity is unavailable.
       headers:
+        X-Request-Id: { $ref: "#/components/headers/RequestId" }
         Retry-After:
           description: Seconds to wait before retrying after ZIP_INTAKE_BUSY.
           schema: { type: integer, minimum: 1 }
@@ -305,6 +312,8 @@ components:
               message: Source intake capacity is in use. Retry shortly.
     Error:
       description: Error response
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/RequestId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

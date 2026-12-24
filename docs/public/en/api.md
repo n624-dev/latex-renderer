@@ -4,8 +4,10 @@ category: API
 title: Public API
 description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "aab69a0844d2"
+translatedFrom: "6f29a63d8943"
 ---
 
 ## Workflow {#利用の流れ}
@@ -56,7 +58,6 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Download one file as its original bytes using `path` |
 | `POST` | `/api/v1/render-tickets` | Create a job from a source, retry SVG extraction, or reserve a legacy single-job upload |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Reissue a `jobTicket` for an owned job |
-| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Queue a new Job using a finished Job’s retained Source and settings |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Upload a ZIP directly in the legacy single-job flow |
 | `GET` | `/api/v1/jobs/{jobId}` | Get job status and error details |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Cancel a queued or active job |
@@ -69,7 +70,21 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/projects/{projectId}/draft/file` | Read text from the specified draft version |
 | `POST` | `/api/v1/projects/{projectId}/draft/open` | Open a shared draft |
 | `POST` | `/api/v1/projects/{projectId}/draft/changes` | Apply a batch of changes to the exact draft version |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | Render or reuse a PDF preview of the specified version |
 | `POST` | `/api/v1/projects/{projectId}/draft/save` | Save a draft as an immutable revision |
+| `GET` | `/api/v1/environment` | Read the rendering environment and limits |
+| `GET` | `/api/v1/environment/profiles` | Read authoring profiles and their verification status |
+| `POST` | `/api/v1/environment/packages/check` | Check whether the specified packages are installed |
+| `GET` | `/api/v1/environment/packages/search` | Search package names |
+| `POST` | `/api/v1/environment/fonts/check` | Check whether the specified fonts are installed |
+| `GET` | `/api/v1/environment/fonts/search` | Search font names |
+| `POST` | `/api/v1/environment/requirements/check` | Compare document requirements with the Runtime |
+| `POST` | `/api/v1/environment/requirements/probe` | Queue a small probe document or read its result |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Queue a new Job using a finished Job’s retained Source and settings |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Read a range of the diagnostics |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Read the log by byte offset or line number |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Read the identifiers of the Job’s inputs, Runtime, and artifacts |
+| `POST` | `/api/v1/pdf-inspections/compare` | Compare the inspection results of two PDFs |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Read or request an inspection for the specified PDF |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Save a ready source as an immutable revision |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Get the job history for a revision |
@@ -91,6 +106,7 @@ Independently issued keys receive `404` for these operations, even when they bel
 
 > [!DETAILS] Saved project API and maintenance modes
 >
+> - **Shared draft preview.** With an API key that has `render:create` and `render:draft:write`, send `version`. Fetching the ticket for the returned `jobId` lets the same user read the preview’s status and artifacts. Tickets for shared previews have no cancel or delete permission.
 > - **Project parameters.** Use `cursor` and `pageSize` to page through lists, details, and job history. To save a revision (`POST .../revisions`), send `sourceId`, `entrypoint` (relative `.tex` path), `displayName`, `originalFilename`, and `outputs`. The same project, source, and entrypoint reuse the existing revision. Rendering a revision (`POST .../render`) requires an `Idempotency-Key` of 16–200 characters. Omitting `outputs` uses the revision’s initial settings.
 > - **Maintenance restrictions**
 >   - `reject-new-jobs` permits viewing, renaming, and deleting projects, saving revisions, and preparing sources. New jobs are rejected.
@@ -244,8 +260,10 @@ Each new Job records its retention settings at admission. Changes to render rete
 
 ## Common errors {#共通エラー}
 
+The HTTP APIs return `X-Request-Id` on success and failure. Standard JSON errors include the same value in `error.requestId`. Include this ID when reporting a failure. The APIs accept an upstream ID of 1–128 ASCII letters, digits, underscores, hyphens or equals signs and generate a UUID if it is missing, invalid or matches a recognized credential format. Never put credentials or document content in this header because it is logged. The public MCP gateway always assigns a fresh UUID and passes it to the Renderer on authenticated HTTPS calls. For MCP and OAuth responses, use the response header.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | HTTP status | Meaning | When to retry |

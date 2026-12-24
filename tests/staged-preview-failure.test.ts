@@ -5,7 +5,10 @@ import { expect, it, vi } from "vitest";
 import { parseJobStatus } from "../apps/admin-web/src/assets/render-script.js";
 import * as stage from "../apps/renderer-worker/src/renderer-stage.js";
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
+import { createLatexRendererMcpServer } from "../apps/mcp-server/src/server.js";
+import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { defined } from "./helpers/assert-defined.js";
+import { connectLocalMcp } from "./helpers/local-mcp.js";
 import {
   pipelineDocument,
   realPipelineImage,
@@ -177,6 +180,50 @@ it(
         status: "failed",
         attempt: 1,
       });
+      expect(Number(first.headers.get("Retry-After"))).toBeGreaterThan(0);
+      const localServer = createLatexRendererMcpServer(
+        createMcpOperations({
+          allowedRoots: [f.root],
+          clientFactory: () => Promise.resolve(f.client),
+        }),
+        "test",
+      );
+      const local = await connectLocalMcp(localServer);
+      // The API key of this fixture does not own the Remote MCP Job.
+      const renewal = vi.spyOn(f.client, "renewJobTicket").mockResolvedValue({
+        jobTicket,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      });
+      try {
+        const reply = (await local("tools/call", {
+          name: "download_render_artifacts",
+          arguments: {
+            jobId,
+            outputDirectory: join(f.root, "local-output"),
+            previewPages: [1],
+          },
+        })) as {
+          content: { text: string }[];
+          structuredContent: { error: { retryAfterSeconds: number } };
+        };
+        expect(reply.structuredContent).toMatchObject({
+          success: false,
+          error: {
+            code: "PREVIEW_FAILED",
+            previewErrorCode: failureCode,
+            retryable: true,
+          },
+        });
+        const { retryAfterSeconds } = reply.structuredContent.error;
+        expect(retryAfterSeconds).toBeGreaterThan(0);
+        expect(retryAfterSeconds).toBeLessThanOrEqual(60);
+        expect(reply.content[0]?.text).toContain(
+          `Preview failure: ${failureCode}. The PDF is not affected. Retryable: true. Retry after seconds: ${retryAfterSeconds}.`,
+        );
+      } finally {
+        renewal.mockRestore();
+        await localServer.close();
+      }
       const failedPreview = await f.client.job(jobId, jobTicket);
       expect(failedPreview).toMatchObject({
         status: "succeeded",

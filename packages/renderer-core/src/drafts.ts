@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, rm, stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -755,12 +755,7 @@ export class RendererDrafts {
       retained = saved.keep;
       return saved.next;
     } finally {
-      if (!retained) {
-        await rm(dirname(archive), { recursive: true, force: true });
-        this.database.transaction(() => {
-          this.database.sources.discardReservation(id);
-        });
-      }
+      if (!retained) await this.sources.discardUnpublished(id, archive);
     }
   }
 

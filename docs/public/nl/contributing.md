@@ -4,8 +4,10 @@ category: Ontwikkeling en bijdragen
 title: Bijdragen aan de documentatie
 description: Bewerk handleidingen in Markdown en controleer je wijzigingen lokaal.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "49e6a5bf6e73"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## Een handleiding aanpassen {#本文を編集する}

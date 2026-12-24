@@ -605,6 +605,11 @@ components:
   responses:
     Error:
       description: Browser App request failed
+      headers:
+        X-Request-Id:
+          description: Request identifier returned on success and failure. Matches error.requestId in standard JSON errors.
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Deleted:
       description: Deletion accepted
@@ -787,6 +792,7 @@ components:
             message: { type: string }
             previewErrorCode: { type: string }
             retryable: { type: boolean }
+            requestId: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
             details: { $ref: "gateway.openapi.yaml#/components/schemas/StorageQuotaDiagnostic" }
     ProjectRender:
       allOf:

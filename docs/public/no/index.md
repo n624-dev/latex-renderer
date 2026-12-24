@@ -4,8 +4,10 @@ category: Kom i gang
 title: Veiledning til LaTeX Renderer
 description: Konverter LaTeX-dokumenter til PDF i nettleseren, i terminalen eller med en KI-assistent.
 navOrder: 10
-updated: "2026-11-22"
+updated: "2026-12-12"
 since: "v1.0.0"
+revision: "0fb15e24a59f"
+translatedFrom: "76ae4ece5608"
 ---
 
 ## Lag din første PDF {#最短でpdfを作る}

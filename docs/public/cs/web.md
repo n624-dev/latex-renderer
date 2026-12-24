@@ -4,8 +4,10 @@ category: Webová aplikace
 title: Převod dokumentů v prohlížeči
 description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky dřívějších převodů.
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "09a57cec51d9"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}

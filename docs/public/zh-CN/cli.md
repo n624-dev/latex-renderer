@@ -4,8 +4,10 @@ category: CLI
 title: 通过 CLI 转换文档并获取结果
 description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "90f69e722ca4"
+translatedFrom: "d54355b9417a"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
@@ -37,28 +39,29 @@ n624-latex auth logout
 
 `auth status` 显示实际连接的源站和凭据来源：已保存的配置名称、环境变量 `LATEX_RENDER_API_KEY` 或无凭据。使用 `--json` 可以查看 `origin` 和 `credentialSource` 字段。
 
-- 若已设置环境变量 `LATEX_RENDER_API_KEY`，CLI 会优先使用它，而非本地保存的密钥。
+- 如果未明确选择连接，`LATEX_RENDER_API_KEY` 优先于已保存的密钥。
 - `logout` 删除选中的配置文件，并显示仍然存在的旧版凭据文件的路径（JSON：`legacyCredentialPath`）。成功时，`removed` 始终为 true。`profileRemoved` 和 `legacyRemoved` 表示实际删除的内容。
 - `n624-latex auth logout --remove-legacy` 即使没有配置文件也会删除该文件。其他配置文件中的副本会保留。本地 MCP 每次调用都会检查凭据。已开始的操作仍可能完成。清除环境变量或在服务器上撤销密钥需要分别操作。
 
 ### 指定服务器 {#接続先サーバー}
 
-默认连接托管服务（`https://latex-render.n624.jp`）。如使用自托管服务器，请在运行命令的 shell 中指定服务器的 HTTPS URL。
+运行 **`n624-latex connection`**，在终端菜单中管理连接。
 
-- URL 末尾不要加 `/app/` 或 `/api/v1/`。
-- 使用该服务器签发的 API 密钥。
+1. 输入名称、服务器的 HTTPS URL 以及该服务器签发的 API 密钥，添加连接。输入的密钥不会显示在屏幕上。
+2. 如果有多个连接，请将最常用的连接设为默认连接。
 
-**Linux 和 macOS**
+`n624-latex main.tex` 使用默认连接。运行 `n624-latex --profile work main.tex` 可仅为该命令选择其他连接。对于 Local MCP，请在其启动环境中设置 `LATEX_RENDER_PROFILE=work`。
+
+要沿用旧版本保存的密钥，请选择 **Import saved key** 并确认密钥所属的服务器。自动化时可运行 `n624-latex connection migrate work https://latex.example.com --confirm-origin`。已保存的密钥只会用于已确认的服务器。
+
+要以非交互方式注册服务器，请通过标准输入传递密钥。
 
 ```sh
-export LATEX_RENDER_BASE_URL=https://latex.example.com
+n624-latex connection add work https://latex.example.com --api-key-stdin
+n624-latex connection use work
 ```
 
-**Windows PowerShell**
-
-```powershell
-$env:LATEX_RENDER_BASE_URL = 'https://latex.example.com'
-```
+在 CI 中，可以同时设置 `LATEX_RENDER_BASE_URL` 和 `LATEX_RENDER_API_KEY`。如果明确选择了连接，则使用该连接保存的密钥。
 
 ## 设置与诊断 {#セットアップと診断}
 
@@ -177,7 +180,7 @@ n624-latex projects delete <projectId> --yes
 ```
 
 - **`save`** 将本地目录或 ZIP 准备为输入包，并在指定项目中保存为不可变的修订版本。添加 `--svg` 可将初始输出设为 PDF 和 SVG。
-- **`render`** 从已保存的版本创建作业。只有指定 `--svg` 才会覆盖该版本的输出设置。
+- **`render`** 从已保存的版本创建作业。只有指定 `--svg` 才会覆盖该版本的输出设置。如果未收到提交响应，请在 24 小时内使用相同选项和错误中显示的 `--idempotency-key` 重复执行命令。要请求新作业，请使用新密钥。
 - **`list`、`get` 和 `jobs`** 可用 `--cursor` 获取下一页。
 - **`delete`** 将项目从列表中隐藏，已有作业不会被立即彻底删除。
 
@@ -197,6 +200,7 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```sh
 n624-latex jobs get <jobId>
 n624-latex jobs cancel <jobId>
+n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
@@ -205,6 +209,8 @@ n624-latex jobs delete <jobId> --yes
 ```
 
 - **下载与等待。** 操作作业时，CLI 使用 API 密钥更新短期令牌。`jobs download` 在作业完成后替换输出文件。若等待期间中断或失败，原有文件会保留。`delete` 仅适用于已结束的作业。
+- **重试整个作业。** `jobs retry` 使用已结束作业的输入、入口文件、引擎和输出格式将新作业加入队列。输入必须仍然保留，并且该作业的有效渲染密钥（包括轮换后的后继密钥）需具有 `render:create` 权限。在 24 小时内重复使用相同的作业 ID 和 `--idempotency-key`，可取回同一个新作业。密钥由 16–200 个 ASCII 字母、数字、`.`、`_`、`:` 或 `-` 组成，并以字母或数字开头。如果省略密钥，CLI 会自动生成，并在无法确认提交时于错误中显示。使用 `--json` 时，结果包含 `jobId`、`retryOfJobId` 和当前 `status`。退出码 `0` 表示已接受或重复请求成功，`1` 表示 CLI 或 API 错误，`130` 表示提交期间按下了 Ctrl+C。请用新 ID 运行 `jobs get` 检查作业是否完成。
+- **操作时限。** 上传、渲染和下载合计时限为 30 分钟。此后服务器仍可能继续处理已接受的作业。请使用同一作业 ID 通过 `jobs get` 或 `jobs download` 继续操作。
 - **获取更多 PNG 预览。** 默认只生成第 1 页。常规下载仅获取已生成的 PNG。指定 `--preview-page 2 5` 可生成相应页面，验证大小和 SHA-256 后保存。此操作不会重新编译 PDF，也不会延长保留期。
 - **提前获取 PDF 和重试 SVG。** 对于 PDF 和 SVG 作业，可用 `--pdf-only` 在 SVG 完成前下载 PDF。若仅 SVG 提取失败，系统会保留 PDF 并标记部分成功。`retry-svg` 只重试 SVG，保留原 PDF。包括首次尝试在内最多 8 次，不延长保留期。若运行环境已更新，请创建新作业。参见[提前发布 PDF 与重试 SVG](/zh-CN/docs/api/#pdfの先行公開とsvgの再試行)。
 - **通信失败时重试。** 查询状态时遇到临时通信错误会自动重试，身份验证和权限错误则直接返回。CLI 停止等待后，服务器可能仍在处理。请检查同一个 `<jobId>`，避免重复创建作业。参见 [CLI 等待与重试](/zh-CN/docs/reference/#cliの待機と再試行)。

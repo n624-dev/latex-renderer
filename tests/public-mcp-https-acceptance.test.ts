@@ -12,6 +12,7 @@ import {
   HttpsResponseError,
   requestHttpsJson,
 } from "../apps/public-mcp-gateway/src/https-json.js";
+import { withGatewayRequestId } from "../apps/public-mcp-gateway/src/request-context.js";
 
 type Reply = {
   statusCode: number;
@@ -116,6 +117,48 @@ describe("HTTPS acceptance header exchange", () => {
       acceptance: { before: deadline, remainingMs: () => budget },
     })).rejects.toBeInstanceOf(HttpsAcceptanceExpired);
     expect(upstream.request).not.toHaveBeenCalled();
+  });
+});
+
+describe("HTTPS request ID forwarding", () => {
+  function reply() {
+    upstream.pin.mockResolvedValue({ hostname: "93.184.215.14" });
+    upstream.request.mockImplementation((_, respond) => {
+      const response = Object.assign(new EventEmitter(), {
+        statusCode: 200,
+        headers: { "content-type": "application/json" },
+        destroy: vi.fn(),
+      });
+      respond(response);
+      return Object.assign(new EventEmitter(), {
+        end: () => {
+          response.emit("data", Buffer.from("{}"));
+          response.emit("end");
+        },
+      });
+    });
+  }
+  const call = (bearer?: string) =>
+    requestHttpsJson({
+      url: new URL(rendererRelayOperationPath, origin),
+      trustedOrigin: origin,
+      signal: new AbortController().signal,
+      maxResponseBytes: 1024,
+      ...(bearer === undefined ? {} : { bearer }),
+    });
+
+  it("sends the gateway request ID only on authenticated Renderer calls", async () => {
+    reply();
+    const id = "6f1c2b9a-8e4d-4f30-92ab-45cd00112233";
+    await withGatewayRequestId(id, async () => {
+      await call("renderer-access");
+      await call();
+    });
+    await call("renderer-access");
+    const sent = upstream.request.mock.calls.map(([options]) => options.headers);
+    expect(sent[0]).toMatchObject({ "X-Request-Id": id });
+    expect(sent[1]).not.toHaveProperty("X-Request-Id");
+    expect(sent[2]).not.toHaveProperty("X-Request-Id");
   });
 });
 

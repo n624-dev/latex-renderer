@@ -17,5 +17,6 @@ export function handleBackupRequest(
     log?: (line: string) => void;
     writeState?: (path: string, run: BackupRetentionRun) => Promise<void>;
     backupSchedule?: () => Promise<string>;
+    startWaiting?: () => boolean;
   },
 ): Promise<unknown>;

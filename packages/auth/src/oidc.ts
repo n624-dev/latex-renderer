@@ -1,8 +1,8 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
-  createRemoteJWKSet,
-  customFetch,
+  createLocalJWKSet,
   jwtVerify,
+  type JSONWebKeySet,
   type JWTPayload,
 } from "jose";
 import { AppError } from "@latex-renderer/shared";
@@ -23,6 +23,22 @@ const FLOW_LIFETIME_MS = 5 * 60 * 1000;
 const FLOW_START_WINDOW_MS = 15 * 60 * 1000;
 const MAXIMUM_FLOW_STARTS_PER_CLIENT = 20;
 const MAXIMUM_FLOW_START_RATE_KEYS = 10_000;
+/** How long provider answers stay in use. The provider's cache headers are
+ * honoured within these bounds; the fallback applies when it sends none. */
+const DISCOVERY_LIFETIME: CacheLifetimeBounds = {
+  minimum: 5 * 60 * 1000,
+  fallback: 60 * 60 * 1000,
+  maximum: 6 * 60 * 60 * 1000,
+};
+const JWKS_LIFETIME: CacheLifetimeBounds = {
+  minimum: 60 * 1000,
+  fallback: 10 * 60 * 1000,
+  // A key that the provider removed stops verifying within this time.
+  maximum: 15 * 60 * 1000,
+};
+/** The shortest time between two key set requests caused by an ID token whose
+ * key is not in the cached set. */
+const JWKS_UNKNOWN_KEY_REFRESH_INTERVAL_MS = 60 * 1000;
 
 export interface OidcClientOptions {
   issuer: string;
@@ -40,6 +56,25 @@ interface OidcFlow {
   nonce: string;
   verifier: string;
   returnTo: string;
+  expiresAt: number;
+}
+
+interface CacheLifetimeBounds {
+  minimum: number;
+  fallback: number;
+  maximum: number;
+}
+
+type OidcKeySet = ReturnType<typeof createLocalJWKSet>;
+
+interface CachedMetadata {
+  value: OidcMetadata;
+  expiresAt: number;
+}
+
+interface CachedKeySet {
+  uri: string;
+  value: OidcKeySet;
   expiresAt: number;
 }
 
@@ -70,8 +105,15 @@ export class OidcClient {
       ? this.activityDeadline
       : 0;
   }
-  private metadataPromise: Promise<OidcMetadata> | undefined;
-  private jwks?: ReturnType<typeof createRemoteJWKSet>;
+  // Only successful answers are cached, each until its bounded lifetime ends.
+  private cachedMetadata: CachedMetadata | undefined;
+  private metadataLoad: Promise<OidcMetadata> | undefined;
+  private cachedKeySet: CachedKeySet | undefined;
+  private keySetLoad: { uri: string; promise: Promise<OidcKeySet> } | undefined;
+  private lastKeySetRequestAt = Number.NEGATIVE_INFINITY;
+  // Only the latest key set request may replace the cached set, so a late
+  // answer for an earlier `jwks_uri` cannot replace a newer one.
+  private keySetGeneration = 0;
 
   constructor(options: OidcClientOptions) {
     serverOidcDiscoveryUrl(options.issuer);
@@ -213,27 +255,39 @@ export class OidcClient {
         "OIDC login did not return an ID token",
         401,
       );
-    this.jwks ??= createRemoteJWKSet(new URL(metadata.jwks_uri), {
-      [customFetch]: this.boundedJwksFetch(),
-      timeoutDuration: 10_000,
-    });
+    const idToken = tokens.id_token;
+    const verify = async (keys: OidcKeySet) =>
+      (
+        await jwtVerify(idToken, keys, {
+          issuer: this.issuer,
+          audience: this.clientId,
+          algorithms: [...this.algorithms],
+          clockTolerance: 5,
+          maxTokenAge: "10m",
+        })
+      ).payload;
+    const invalidToken = () =>
+      new AppError("OIDC_ID_TOKEN_INVALID", "OIDC ID token is invalid", 401);
+    // A key set request reports a provider failure itself, outside these
+    // verification attempts.
     let payload: JWTPayload;
     try {
-      ({ payload } = await jwtVerify(tokens.id_token, this.jwks, {
-        issuer: this.issuer,
-        audience: this.clientId,
-        algorithms: [...this.algorithms],
-        clockTolerance: 5,
-        maxTokenAge: "10m",
-      }));
+      payload = await verify(await this.signingKeys(metadata.jwks_uri));
     } catch (error) {
-      // The key set request reports a provider failure itself.
       if (error instanceof OidcProviderError) throw error;
-      throw new AppError(
-        "OIDC_ID_TOKEN_INVALID",
-        "OIDC ID token is invalid",
-        401,
-      );
+      // A provider that rotated its keys signs with a key that the cached set
+      // does not have yet. The set is requested again at most once per
+      // interval; otherwise the token is judged with the keys already known.
+      const refreshed = noMatchingKey(error)
+        ? this.refreshedSigningKeys(metadata.jwks_uri)
+        : undefined;
+      if (refreshed === undefined) throw invalidToken();
+      const keys = await refreshed;
+      try {
+        payload = await verify(keys);
+      } catch {
+        throw invalidToken();
+      }
     }
     if (
       typeof payload.sub !== "string" ||
@@ -276,33 +330,80 @@ export class OidcClient {
     };
   }
 
-  private async metadata(): Promise<OidcMetadata> {
-    if (this.metadataPromise === undefined) {
-      const pending = this.loadMetadata();
-      this.metadataPromise = pending;
-      try {
-        return await pending;
-      } catch (error) {
-        // Discovery failures are commonly transient. Do not permanently
-        // poison this process with a rejected promise.
-        if (this.metadataPromise === pending) this.metadataPromise = undefined;
-        throw error;
-      }
+  private metadata(): Promise<OidcMetadata> {
+    const cached = this.cachedMetadata;
+    if (cached !== undefined && cached.expiresAt > this.now().getTime())
+      return Promise.resolve(cached.value);
+    // Concurrent logins share one request. A failure is not cached, so the
+    // next login asks again; an expired document is not used after a failure.
+    if (this.metadataLoad === undefined) {
+      const pending = this.loadMetadata().finally(() => {
+        if (this.metadataLoad === pending) this.metadataLoad = undefined;
+      });
+      this.metadataLoad = pending;
     }
-    return this.metadataPromise;
+    return this.metadataLoad;
   }
 
   private async loadMetadata(): Promise<OidcMetadata> {
+    let headers: Headers | undefined;
+    // Preserve the existing fetch injection/global transport used by token
+    // and JWKS requests; setup does not replace an installation's transport.
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const response = await this.fetchImpl(input, init);
+      headers = response.headers;
+      return response;
+    };
+    let metadata: OidcMetadata;
     try {
-      return await discoverServerOidcProvider(
-        this.issuer,
-        // Preserve the existing fetch injection/global transport used by token
-        // and JWKS requests; setup does not replace an installation's transport.
-        { fetchImpl: this.fetchImpl },
-      );
+      metadata = await discoverServerOidcProvider(this.issuer, { fetchImpl });
     } catch (error) {
       throw new OidcProviderError("discovery", discoveryFailureKind(error));
     }
+    const now = this.now().getTime();
+    this.cachedMetadata = {
+      value: metadata,
+      expiresAt: now + cacheLifetime(headers, now, DISCOVERY_LIFETIME),
+    };
+    return metadata;
+  }
+
+  /** The cached key set for the current `jwks_uri`, requested again once it
+   * expires or when discovery names another `jwks_uri`. */
+  private signingKeys(uri: string): Promise<OidcKeySet> {
+    const cached = this.cachedKeySet;
+    if (
+      cached !== undefined &&
+      cached.uri === uri &&
+      cached.expiresAt > this.now().getTime()
+    )
+      return Promise.resolve(cached.value);
+    return this.loadSigningKeys(uri);
+  }
+
+  /** A fresh key set after an ID token named a key that the cached set does
+   * not hold, or undefined while the refresh interval has not passed. */
+  private refreshedSigningKeys(uri: string): Promise<OidcKeySet> | undefined {
+    if (this.keySetLoad?.uri === uri) return this.keySetLoad.promise;
+    if (
+      this.now().getTime() - this.lastKeySetRequestAt <
+      JWKS_UNKNOWN_KEY_REFRESH_INTERVAL_MS
+    )
+      return undefined;
+    return this.loadSigningKeys(uri);
+  }
+
+  private loadSigningKeys(uri: string): Promise<OidcKeySet> {
+    if (this.keySetLoad?.uri === uri) return this.keySetLoad.promise;
+    this.lastKeySetRequestAt = this.now().getTime();
+    this.keySetGeneration += 1;
+    const promise = this.fetchSigningKeys(uri, this.keySetGeneration).finally(
+      () => {
+        if (this.keySetLoad?.promise === promise) this.keySetLoad = undefined;
+      },
+    );
+    this.keySetLoad = { uri, promise };
+    return promise;
   }
 
   private pruneFlows(): void {
@@ -346,49 +447,58 @@ export class OidcClient {
     window.count += 1;
   }
 
-  private boundedJwksFetch(): typeof fetch {
-    return async (input, init) => {
-      const timeout = AbortSignal.timeout(10_000);
-      const signal = init?.signal
-        ? AbortSignal.any([init.signal, timeout])
-        : timeout;
-      // Without the provider's keys the ID token cannot be judged, so none of
-      // these failures is reported as an invalid token.
-      let response: Response;
-      try {
-        response = await this.fetchImpl(input, {
-          ...init,
-          redirect: "error",
-          signal,
-        });
-      } catch (error) {
-        throw new OidcProviderError("jwks", requestFailureKind(error));
-      }
-      if (response.status !== 200)
-        throw new OidcProviderError(
-          "jwks",
-          temporaryStatusKind(response.status) ??
-            // Another success status carries no complete key set.
-            (response.ok ? "body" : "status_other"),
-        );
-      let body: string;
-      let keys: unknown;
-      try {
-        body = await readLimitedResponse(response, MAXIMUM_JWKS_BYTES);
-        keys = parseJsonObject(body, "OIDC key set").keys;
-      } catch (error) {
-        throw new OidcProviderError("jwks", bodyFailureKind(error));
-      }
-      // A JSON object that is not a key set is a complete answer, so only a
-      // configuration change corrects it, like discovery metadata.
-      if (!isKeyList(keys))
-        throw new OidcProviderError("jwks", "misconfigured");
-      return new Response(body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: response.headers,
+  private async fetchSigningKeys(
+    uri: string,
+    generation: number,
+  ): Promise<OidcKeySet> {
+    // Without the provider's keys the ID token cannot be judged, so none of
+    // these failures is reported as an invalid token.
+    let response: Response;
+    try {
+      response = await this.fetchImpl(uri, {
+        headers: { Accept: "application/json" },
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
       });
-    };
+    } catch (error) {
+      throw new OidcProviderError("jwks", requestFailureKind(error));
+    }
+    if (response.status !== 200) {
+      void response.body?.cancel().catch(() => {});
+      throw new OidcProviderError(
+        "jwks",
+        temporaryStatusKind(response.status) ??
+          // Another success status carries no complete key set.
+          (response.ok ? "body" : "status_other"),
+      );
+    }
+    let keySet: Record<string, unknown>;
+    try {
+      keySet = parseJsonObject(
+        await readLimitedResponse(response, MAXIMUM_JWKS_BYTES),
+        "OIDC key set",
+      );
+    } catch (error) {
+      throw new OidcProviderError("jwks", bodyFailureKind(error));
+    }
+    // A JSON object that is not a key set is a complete answer, so only a
+    // configuration change corrects it, like discovery metadata.
+    let keys: OidcKeySet;
+    try {
+      if (!isKeyList(keySet.keys)) throw new Error("OIDC key set is invalid");
+      keys = createLocalJWKSet({ keys: keySet.keys } as JSONWebKeySet);
+    } catch {
+      throw new OidcProviderError("jwks", "misconfigured");
+    }
+    if (generation === this.keySetGeneration) {
+      const now = this.now().getTime();
+      this.cachedKeySet = {
+        uri,
+        value: keys,
+        expiresAt: now + cacheLifetime(response.headers, now, JWKS_LIFETIME),
+      };
+    }
+    return keys;
   }
 }
 
@@ -459,6 +569,57 @@ function discoveryFailureKind(error: unknown): OidcProviderFailureKind {
   return typeof kind === "string" && PROVIDER_FAILURE_KINDS.includes(kind)
     ? (kind as OidcProviderFailureKind)
     : "misconfigured";
+}
+
+function noMatchingKey(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "ERR_JWKS_NO_MATCHING_KEY"
+  );
+}
+
+/** How long an answer stays in use, in milliseconds: `Cache-Control` max-age
+ * (less `Age`), otherwise `Expires` (against `Date`, or the local clock without
+ * it), otherwise the fallback, always within the bounds. `no-store`,
+ * `no-cache`, a repeated or invalid max-age and an invalid `Expires` use the
+ * minimum. `s-maxage` applies to shared caches only and is ignored. */
+function cacheLifetime(
+  headers: Headers | undefined,
+  now: number,
+  bounds: CacheLifetimeBounds,
+): number {
+  const directives = new Map<string, string[]>();
+  for (const directive of (headers?.get("cache-control") ?? "").split(",")) {
+    const match = /^\s*([a-z-]+)\s*(?:=\s*(.*?))?\s*$/iu.exec(directive);
+    if (match === null) continue;
+    const name = (match[1] ?? "").toLowerCase();
+    const value = (match[2] ?? "").replace(/^"(.*)"$/u, "$1");
+    directives.set(name, [...(directives.get(name) ?? []), value]);
+  }
+  let seconds: number | undefined;
+  const maxAge = directives.get("max-age");
+  if (directives.has("no-store") || directives.has("no-cache")) seconds = 0;
+  else if (maxAge !== undefined)
+    seconds =
+      maxAge.length === 1 && /^\d+$/u.test(maxAge[0] ?? "")
+        ? Number(maxAge[0])
+        : 0;
+  else {
+    const expires = headers?.get("expires");
+    if (expires !== null && expires !== undefined) {
+      const expiresAt = Date.parse(expires);
+      const date = Date.parse(headers?.get("date") ?? "");
+      seconds = Number.isFinite(expiresAt)
+        ? (expiresAt - (Number.isFinite(date) ? date : now)) / 1000
+        : 0;
+    }
+  }
+  const age = headers?.get("age")?.trim();
+  if (seconds !== undefined && seconds > 0 && age !== undefined)
+    if (/^\d+$/u.test(age)) seconds -= Number(age);
+  if (seconds === undefined) return bounds.fallback;
+  return Math.min(bounds.maximum, Math.max(bounds.minimum, seconds * 1000));
 }
 
 function isKeyList(keys: unknown): boolean {

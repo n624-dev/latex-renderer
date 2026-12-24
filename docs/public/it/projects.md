@@ -2,10 +2,12 @@
 slug: projects
 category: Progetti
 title: Preparare i file TeX e ZIP
-description: Prepara i sorgenti, controlla i limiti e prova un progetto minimo con LuaLaTeX.
+description: Scegli i file da inviare, controlla i limiti e configura modelli e bibliografie per ciascun motore.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "c5c87081667e"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Struttura del progetto {#構成}
@@ -40,6 +42,22 @@ Il motore predefinito è **LuaLaTeX**. Per provare un documento in giapponese, s
 
 Cerca i pacchetti e i caratteri disponibili nell’[ambiente di rendering](/app/environment/). L’elenco viene generato dal contenitore del server durante il deployment ed è usato anche per le ricerche di Remote MCP. Se manca un pacchetto, invia all’amministratore il messaggio pertinente di `compile.log`.
 
+## Modelli e bibliografie per motore {#エンジン別のテンプレートと書誌}
+
+Inizia con `main.tex` in UTF-8. Per un documento vuoto, l’editor offre i modelli `article` e `report`. Se scegli pLaTeX o upLaTeX, offre anche il modello giapponese `jsarticle`. La classe LuaLaTeX `ltjsarticle` mostrata sopra richiede un ambiente con la raccolta giapponese.
+
+| Motore | Esempio di classe del documento | Esempio di configurazione dei font | Bibliografia BibTeX tradizionale | Bibliografia Biber con `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` o `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Mappe dei font dell’ambiente di esecuzione giapponese | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Mappe dei font dell’ambiente di esecuzione giapponese | pBibTeX, `jplain` | Biber |
+
+pLaTeX e upLaTeX richiedono la raccolta giapponese. `fontspec` funziona con LuaLaTeX e XeLaTeX. Gli esempi della tabella vengono verificati in UTF-8. Per modificare nell’editor file in Shift_JIS o EUC-JP, consulta [come preparare una copia in UTF-8](/it/docs/web/#ブラウザーで文書を編集する).
+
+È il documento a stabilire come elaborare la bibliografia. Una bibliografia tradizionale usa `\bibliographystyle{plain}` (`jplain` negli esempi giapponesi) e `\bibliography{references}`. Per Biber, inserisci `\usepackage[backend=biber]{biblatex}` e `\addbibresource{references.bib}` nel preambolo e `\printbibliography` nel testo. In entrambi i casi servono `\cite{sample}` e un file `.bib` con la voce corrispondente. Le combinazioni della tabella sono gli esempi rappresentativi per i quali la CI dell’immagine del renderer verifica la risoluzione delle citazioni e della bibliografia.
+
 ## Progetti e revisioni salvati {#保存projectと改訂}
 
 I documenti convertiti nell’applicazione web (`/app/`) vengono salvati nei progetti.
@@ -56,7 +74,7 @@ Leggi `selectionRevision` con [`projects final`](/it/docs/cli/#project-final-ver
 
 Il proprietario può anche usare `GET` e `PATCH` su `/api/v1/projects/{projectId}/final-version` con una chiave API oppure su `/app/api/v1/projects/{id}/final-version` con una sessione del browser. La chiave API richiede l’ambito `render:project:state:read` per la lettura e `render:project:state:write` per le modifiche. Per i PATCH eseguiti con una sessione del browser, l’app Web richiede la propria origine nell’header `Origin` e il token CSRF nell’header `X-CSRF-Token`. In PATCH invia il valore letto come `expectedSelectionRevision` (`null` se la selezione non è mai cambiata) e un `target` con `revisionId` e `jobId`. Per rimuovere la selezione usa `target: null`. Se ricevi `409 FINAL_VERSION_CHANGED`, rileggi la selezione.
 
-### Accesso ai processi dei progetti condivisi
+### Accesso ai processi dei progetti condivisi {#共有-project-の-job-アクセス}
 
 La tabella riguarda i processi ordinari associati a una revisione salvata. Il proprietario del progetto vede nella cronologia i processi creati tramite tutte e quattro le modalità di accesso. Nella cronologia di MCP e HTTP, `detailAccess: "different_connection"` indica che i dettagli del processo non sono accessibili dalla connessione corrente. I processi e i progetti di altri utenti non sono accessibili. Anche una voce contrassegnata come `available` richiede il permesso previsto per l’operazione e uno stato del processo compatibile.
 

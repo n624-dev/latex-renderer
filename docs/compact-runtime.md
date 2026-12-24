@@ -139,8 +139,10 @@ fall back to Web and wake it. Do not add an unrelated web server to the
 application group or change permissions on private application data.
 
 `latex-renderer-status.socket` accepts bounded, read-only health requests and
-starts one short-lived Python responder per connection. It exposes only
-`/health`, `/api/v1/health`, `/health/rendering` and `/health/status`. It never
+starts one short-lived Python responder per connection. Its public paths are
+`/health`, `/api/v1/health`, `/health/rendering` and `/health/status`.
+Administrators of the host can also read
+[operating states and metrics](health-and-metrics.md) on the socket. It never
 starts application services or Docker. SQLite is opened read-only; creating its
 WAL/SHM bookkeeping after the last writer closes uses the existing API identity.
 The response contains no users, credentials, Jobs or filesystem paths.

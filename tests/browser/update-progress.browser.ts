@@ -1,0 +1,509 @@
+import type { Browser, Page } from "playwright";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { openAdminPage, origin } from "../helpers/admin-page.js";
+import { launchTestBrowser } from "../helpers/browser-engine.js";
+import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
+
+const text = adminCatalog("en");
+const started = Date.parse("2026-12-24T01:00:00.000Z");
+const at = (seconds: number) => new Date(started + seconds * 1000).toISOString();
+
+let browser: Browser | undefined;
+beforeAll(async () => {
+  browser = await launchTestBrowser();
+});
+afterAll(async () => {
+  await browser?.close();
+});
+
+interface Step {
+  id: string;
+  status: string;
+  startedAt?: string;
+  finishedAt?: string;
+  receivedBytes?: number;
+  totalBytes?: number;
+}
+interface Operation {
+  id: string;
+  type?: string;
+  status: string;
+  startedAt?: string;
+  finishedAt?: string | null;
+  error?: string | null;
+  log?: string;
+  outcome?: { application?: string; updater?: string; complete?: boolean };
+  progress?: unknown;
+}
+
+const kinds = {
+  application: {
+    page: "updates",
+    api: "/admin/api/v1/updates",
+    target: "#update-operation",
+    apply: "#update-apply",
+    log: text.detailedLog,
+    current: "Current version: v1.8.0",
+    ids: [
+      "check", "download", "verify", "build", "backup", "preflight", "switch",
+      "health", "finalize", "updater-wait", "updater-switch", "updater-check",
+    ],
+    state: {
+      installed: { version: "1.8.0" },
+      previousReleaseId: "prior-release",
+      previousRollbackCompatible: true,
+    },
+    noRollback: { previousRollbackCompatible: false },
+  },
+  tex: {
+    page: "tex-environment",
+    api: "/admin/api/v1/tex-environment",
+    target: "#tex-operation",
+    apply: "#tex-apply",
+    log: text.showDetailedLog,
+    current: "Current environment: 2026-11-01",
+    ids: ["check", "pull", "build", "verify", "switch", "health"],
+    state: {
+      desired: {},
+      current: { snapshotDate: "2026-11-01" },
+      previous: { snapshotDate: "2026-10-01" },
+    },
+    noRollback: { previous: null },
+  },
+} as const;
+type Kind = keyof typeof kinds;
+
+/** Steps of an operation which has reached `current`, ten seconds for each. */
+function steps(kind: Kind, current: string, status = "running"): Step[] {
+  const ids: readonly string[] = kinds[kind].ids;
+  const reached = ids.indexOf(current);
+  return ids.map((id, index) => {
+    if (index < reached)
+      return {
+        id,
+        status: "succeeded",
+        startedAt: at(index * 10),
+        finishedAt: at(index * 10 + 10),
+      };
+    if (index > reached)
+      return { id, status: status === "running" ? "planned" : "not-run" };
+    return {
+      id,
+      status,
+      startedAt: at(index * 10),
+      ...(status === "running" ? {} : { finishedAt: at(index * 10 + 5) }),
+    };
+  });
+}
+function running(kind: Kind, current: string, extra: Partial<Operation> = {}): Operation {
+  const list = steps(kind, current);
+  return {
+    id: "op-1",
+    type: "apply",
+    status: "running",
+    startedAt: at(0),
+    log: "Working",
+    progress: {
+      steps: list,
+      fromVersion: "1.8.0",
+      toVersion: "1.9.0",
+      observedAt: at(list.findIndex((step) => step.id === current) * 10 + 4),
+    },
+    ...extra,
+  };
+}
+
+async function open(
+  kind: Kind,
+  server: { operation: Operation | null; state?: object; unavailable?: boolean },
+) {
+  const { api, page: name, target, state } = kinds[kind];
+  const writes: string[] = [];
+  const page = await openAdminPage(browser, "en", (route, path) => {
+    if (route.request().method() === "POST") writes.push(path);
+    if (path === `${api}/state`) {
+      const { operation } = server;
+      const active = operation?.status === "running";
+      return route.fulfill({
+        json: {
+          ...state,
+          activeOperationId: active ? operation.id : null,
+          lastOperationId: operation?.id ?? null,
+          ...server.state,
+        },
+      });
+    }
+    if (path === `${api}/images`) return route.fulfill({ json: {} });
+    if (path === `${api}/languages`) return route.fulfill({ json: { items: [] } });
+    if (path.startsWith(`${api}/operations/`)) {
+      if (server.unavailable) return route.fulfill({ status: 502, body: "" });
+      return route.fulfill({ json: server.operation });
+    }
+  });
+  await page.goto(`${origin}/admin/${name}/?locale=en`);
+  return { page, writes, card: page.locator(`${target} article`) };
+}
+const step = (page: Page, id: string) => page.locator(`li[data-step="${id}"]`);
+
+it.each(["application", "tex"] as const)(
+  "shows the steps of a running %s operation and keeps them across a disconnection and a reload",
+  async (kind) => {
+    const server: Parameters<typeof open>[1] = { operation: running(kind, "verify") };
+    const { page, writes, card } = await open(kind, server);
+    try {
+      const status = card.getByRole("status");
+      const current = card.getByRole("heading");
+      await card.waitFor();
+      const { ids } = kinds[kind];
+      const position = (ids as readonly string[]).indexOf("verify");
+      const elapsed = `Elapsed time: 0:${position * 10 + 4}`;
+      const label = await step(page, "verify").locator(".step-label").textContent();
+      expect(await card.locator("details").evaluate((node: HTMLDetailsElement) => node.open)).toBe(false);
+      expect(await card.getByRole("listitem").count()).toBe(ids.length);
+      expect(await current.textContent()).toBe(label);
+      expect(await status.locator("strong").textContent()).toBe(text.processing);
+      await card
+        .getByText(kind === "tex" ? "Version: 1.8.0 → 1.9.0" : "Version: v1.8.0 → v1.9.0", { exact: true })
+        .waitFor();
+      await card.getByText(elapsed, { exact: true }).waitFor();
+      await card.getByText(text.progressContinues, { exact: true }).waitFor();
+      expect(await step(page, "check").innerText()).toMatch(/Done · 0:10$/);
+      expect(await step(page, "verify").innerText()).toMatch(/Processing · 0:04$/);
+      expect(await step(page, "verify").getAttribute("aria-current")).toBe("step");
+      expect(await step(page, "switch").innerText()).toMatch(/Planned$/);
+      expect(await card.locator(".step-icon:not([aria-hidden=true])").count()).toBe(0);
+
+      server.unavailable = true;
+      await status.getByText(text.reconnectingToAdminApi, { exact: true }).waitFor();
+      expect(await current.textContent()).toBe(label);
+      expect(await step(page, "check").innerText()).toMatch(/Done · 0:10$/);
+      expect(await card.getByText(elapsed, { exact: true }).count()).toBe(1);
+
+      server.unavailable = false;
+      server.operation = running(kind, "switch");
+      await step(page, "switch").and(page.locator('[data-status="running"]')).waitFor();
+      expect(await status.locator("strong").textContent()).toBe(text.processing);
+
+      await page.reload();
+      await step(page, "switch").and(page.locator('[data-status="running"]')).waitFor();
+      expect(await step(page, "check").innerText()).toMatch(/Done · 0:10$/);
+      expect(writes).toEqual([]);
+      expect(await page.locator("#success").textContent()).toBe("");
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it("announces step changes only, and shows transferred bytes without guessing a total", async () => {
+  const download = (receivedBytes: number, observed: number, totalBytes?: number) => {
+    const operation = running("application", "download");
+    const progress = operation.progress as { steps: Step[]; observedAt: string };
+    progress.observedAt = at(observed);
+    Object.assign(progress.steps[1] ?? {}, {
+      receivedBytes,
+      ...(totalBytes ? { totalBytes } : {}),
+    });
+    return operation;
+  };
+  const server = { operation: download(10 * 1048576, 14) };
+  const { page, card } = await open("application", server);
+  try {
+    const state = step(page, "download").locator(".step-state");
+    await state.getByText("Processing · 0:04 · 10.0 MiB", { exact: true }).waitFor();
+    await card.getByRole("status").evaluate((node) => {
+      new MutationObserver((records) => {
+        document.body.dataset.announcements = String(
+          Number(document.body.dataset.announcements ?? 0) + records.length,
+        );
+      }).observe(node, { childList: true, characterData: true, subtree: true });
+    });
+    expect(await page.locator("[aria-live] #update-operation, #update-operation [aria-live]").count()).toBe(0);
+    server.operation = download(20 * 1048576, 20, 80 * 1048576);
+    await state.getByText("Processing · 0:10 · 20.0 MiB / 80.0 MiB (25%)", { exact: true }).waitFor();
+    await card.getByText("Elapsed time: 0:20", { exact: true }).waitFor();
+    const announcements = () => page.evaluate(() => document.body.dataset.announcements);
+    expect(await announcements()).toBeUndefined();
+    server.operation = running("application", "verify");
+    await card.getByRole("heading", { name: text.stepVerifySignature }).waitFor();
+    expect(await announcements()).toBeDefined();
+  } finally {
+    await page.close();
+  }
+});
+
+it("does not report success before the Updater switch and check are confirmed", async () => {
+  const waiting = (current: string): Operation => ({
+    ...running("application", current),
+    status: "succeeded",
+    finishedAt: at(90),
+    outcome: { application: "succeeded", updater: "activating", complete: false },
+  });
+  const server = { operation: waiting("updater-wait") };
+  const { page, card } = await open("application", server);
+  try {
+    await card.getByRole("heading", { name: text.stepUpdaterWait }).waitFor();
+    await card.getByText(text.applicationUpdatedWaitingForUpdaterTo, { exact: true }).waitFor();
+    await card.getByText("Elapsed time: 1:30", { exact: true }).waitFor();
+    server.operation = waiting("updater-check");
+    await card.getByRole("heading", { name: text.stepUpdaterCheck }).waitFor();
+    expect(await page.locator("#success").textContent()).toBe("");
+    const done = waiting("updater-check");
+    for (const item of (done.progress as { steps: Step[] }).steps) item.status = "succeeded";
+    Object.assign((done.progress as { steps: Step[] }).steps[4] ?? {}, { status: "skipped" });
+    server.operation = {
+      ...done,
+      outcome: { application: "succeeded", updater: "succeeded", complete: true },
+    };
+    await card.getByText(text.completedSuccessfully, { exact: true }).waitFor();
+    await page
+      .locator("#success")
+      .filter({ hasText: text.confirmedThatTheApplicationAndUpdater })
+      .waitFor();
+    expect(await card.getByRole("heading").count()).toBe(0);
+    expect(await step(page, "backup").innerText()).toMatch(/Skipped \(not needed\)/);
+    expect(await card.locator(".notice").isVisible()).toBe(false);
+    expect(await card.getByText(text.progressContinues).isVisible()).toBe(false);
+  } finally {
+    await page.close();
+  }
+});
+
+const rollback = text.progressRollbackAvailable.replace("{action}", text.rollBackToPrevious);
+const failures: Array<{
+  name: string;
+  at: string;
+  status: string;
+  heading: "failed" | "last";
+  lines: string[];
+  offer: boolean;
+  change?: (steps: Step[]) => Step[];
+}> = [
+  {
+    name: "a failure before the switch",
+    at: "verify",
+    status: "failed",
+    heading: "failed",
+    lines: [text.progressCauseVerify, text.progressUnchanged],
+    offer: false,
+  },
+  {
+    name: "a failure after the switch",
+    at: "health",
+    status: "failed",
+    heading: "failed",
+    lines: [text.progressCauseHealth, text.progressCheckRequired],
+    offer: true,
+  },
+  {
+    name: "a restored failure",
+    at: "health",
+    status: "failed",
+    heading: "failed",
+    lines: [text.progressCauseHealth, text.progressRestored],
+    offer: false,
+    change: (list) => [
+      ...list,
+      { id: "restore", status: "succeeded", startedAt: at(100), finishedAt: at(120) },
+    ],
+  },
+  {
+    name: "an interruption",
+    at: "switch",
+    status: "interrupted",
+    heading: "last",
+    lines: [text.progressCauseInterrupted, text.progressCheckRequired],
+    offer: true,
+  },
+  {
+    name: "an unconfirmed step",
+    at: "switch",
+    status: "unconfirmed",
+    heading: "last",
+    lines: [text.progressCheckRequired],
+    offer: true,
+  },
+];
+it.each((["application", "tex"] as const).flatMap((kind) => failures.map((failure) => ({ kind, ...failure }))))(
+  "explains $name of the $kind operation",
+  async ({ kind, at: id, status, heading, lines, offer, change }) => {
+    const list = steps(kind, id, status);
+    const server: Parameters<typeof open>[1] = {
+      operation: {
+        id: "op-1",
+        type: "apply",
+        status: "failed",
+        startedAt: at(0),
+        finishedAt: at(125),
+        error: "Internal error text",
+        log: "Failure log",
+        outcome: { application: status === "interrupted" ? "interrupted" : "failed" },
+        progress: { steps: change?.(list) ?? list },
+      },
+    };
+    const { page, card } = await open(kind, server);
+    try {
+      await card.waitFor();
+      const label = (await step(page, id).locator(".step-label").textContent()) ?? "";
+      expect(await card.getByRole("heading").textContent()).toBe(
+        text[heading === "failed" ? "progressFailedStep" : "progressLastStep"].replace("{step}", label),
+      );
+      const [cause = "", ...rest] = lines;
+      const expected = [
+        ...(rest.length ? [cause] : []),
+        kinds[kind].current,
+        ...(rest.length ? rest : [cause]),
+      ];
+      expect(await card.locator(".notice p").allTextContents()).toEqual([
+        ...expected,
+        ...(offer ? [rollback] : []),
+      ]);
+      await card.getByText("Elapsed time: 2:05", { exact: true }).waitFor();
+      // The text of the error stays in the details, below the guidance.
+      expect(await card.locator(".operation-error").isVisible()).toBe(false);
+      await card.locator("summary").click();
+      expect(await card.locator(".operation-error").innerText()).toBe("Internal error text");
+      expect(await card.locator("details p").first().textContent()).toBe("Operation ID: op-1 (apply)");
+
+      server.state = kinds[kind].noRollback;
+      await page.reload();
+      await card.waitFor();
+      expect(await card.locator(".notice p").allTextContents()).toEqual(expected);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it.each(["application", "tex"] as const)(
+  "still shows the state and the log of an %s operation without known steps",
+  async (kind) => {
+    const server: Parameters<typeof open>[1] = {
+      operation: { id: "op-1", status: "running", log: "Old log" },
+    };
+    const { page, card } = await open(kind, server);
+    try {
+      await card.getByText(text.processing, { exact: true }).waitFor();
+      expect(await card.locator("ol").isVisible()).toBe(false);
+      expect(await card.getByText(text.progressElapsed).count()).toBe(0);
+      for (const progress of [
+        null,
+        "text",
+        { steps: "text" },
+        { steps: [null, { id: 3 }] },
+      ]) {
+        server.operation = { id: "op-1", status: "running", log: JSON.stringify(progress), progress };
+        await card.locator("pre").filter({ hasText: JSON.stringify(progress) }).waitFor({ state: "attached" });
+        expect(await card.locator("ol").isVisible()).toBe(false);
+      }
+      server.operation = {
+        id: "op-1",
+        status: "running",
+        log: "New log",
+        progress: {
+          steps: [
+            { id: "constructor", status: "succeeded" },
+            { id: "new-step", status: "new-state" },
+            { id: "later", status: "running", startedAt: "text" },
+          ],
+        },
+      };
+      await card.getByRole("heading", { name: "Other step (later)" }).waitFor();
+      expect((await card.getByRole("listitem").allInnerTexts()).map((line) => line.replace(/\s+/g, " "))).toEqual([
+        "✓ Other step (constructor) Done",
+        "? Other step (new-step) Unknown",
+        "▶ Other step (later) Processing",
+      ]);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it.each(["application", "tex"] as const)(
+  "keeps focus, open details and the log position when the %s operation ends, and drops them for another one",
+  async (kind) => {
+    const log = "line\n".repeat(200);
+    const server: Parameters<typeof open>[1] = {
+      operation: running(kind, "verify", { log }),
+    };
+    const { page, card } = await open(kind, server);
+    try {
+      const details = card.locator("details");
+      const pre = card.locator("pre");
+      const isOpen = () => details.evaluate((node: HTMLDetailsElement) => node.open);
+      const focused = () => card.locator("summary").evaluate((node) => document.activeElement === node);
+      await card.locator("summary").focus();
+      await page.keyboard.press("Enter");
+      expect(await isOpen()).toBe(true);
+      await page.keyboard.press("Tab");
+      expect(await card.getByRole("button").evaluate((node) => document.activeElement === node)).toBe(true);
+      await page.keyboard.press("Tab");
+      expect(await card.getByRole("region", { name: text.detailedLog }).evaluate((node) => document.activeElement === node)).toBe(true);
+      await pre.evaluate((node) => {
+        node.scrollTop = 150;
+      });
+      await page.waitForFunction(() => document.querySelector("article pre")?.scrollTop === 150);
+      await card.locator("summary").focus();
+
+      const failed = steps(kind, "verify", "failed");
+      server.operation = running(kind, "verify", {
+        status: "failed",
+        finishedAt: at(60),
+        log: log + "failed",
+        progress: { steps: failed },
+      });
+      // The page is written again after the end and then knows the running version.
+      await card.getByText(kinds[kind].current, { exact: true }).waitFor();
+      expect(await isOpen()).toBe(true);
+      expect(await focused()).toBe(true);
+      expect(await pre.evaluate((node) => node.scrollTop)).toBe(150);
+
+      server.operation = { ...running(kind, "check"), id: "op-2", log: "Second log" };
+      await page.locator("#refresh").click();
+      await page.locator('article[data-operation-id="op-2"]').waitFor();
+      expect(await card.count()).toBe(1);
+      expect(await isOpen()).toBe(false);
+      expect(await pre.textContent()).toBe("Second log");
+      expect(await step(page, "verify").innerText()).toMatch(/Planned$/);
+      expect(await card.locator(".notice").isVisible()).toBe(false);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it("copies the state, operation ID, error and log", async () => {
+  const { page, card } = await open("tex", {
+    operation: {
+      id: "op-1",
+      type: "rollback",
+      status: "failed",
+      error: "Internal error text",
+      log: "Failure log",
+    },
+  });
+  try {
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: (value: string) => {
+            document.body.dataset.copied = value;
+            return Promise.resolve();
+          },
+        },
+      });
+    });
+    await card.locator("summary").click();
+    await card.getByRole("button", { name: text.copyAllFields }).click();
+    expect(await page.evaluate(() => document.body.dataset.copied)).toBe(
+      "Failed\n\nOperation ID: op-1 (rollback)\n\nInternal error text\n\nFailure log",
+    );
+    expect(await card.locator(".notice p").allTextContents()).toEqual([
+      kinds.tex.current,
+      text.progressCheckRequired,
+    ]);
+  } finally {
+    await page.close();
+  }
+});

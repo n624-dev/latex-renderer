@@ -4,8 +4,10 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "aa315bcaf579"
+translatedFrom: "c4b367603832"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -69,6 +71,56 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 ```
 
 De uitvoer is JSON. Afsluitcodes zijn 0 bij succes, 2 voor ongeldige invoer of goedkeuring, 3 voor authenticatie of rechten, 4 bij een fout en 5 als herstel nodig is. Controleer na een onderbreking `server config status` en gebruik zo nodig `server config recover`. Bereid de eigenaar voor met `server auth prepare-owner` voordat je van aanmeldmethode wisselt. Geef geheimen door via de standaardinvoer of privébestanden. [Eerste installatie, privé-invoer en JSON-specificatie](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### De wachtrijlimiet op een draaiende server wijzigen {#稼働中のキュー上限を変更する}
+
+`system config` toont per instelling de actieve waarde, de bron, de hoststandaard, de eenheid en het toegestane bereik. Voer bijvoorbeeld deze opdrachten uit om alle onvoltooide taken, in de wachtrij en actief, tot 50 te beperken.
+
+```sh
+n624-latex admin system config
+n624-latex admin system config set max_queue_length 50 --reason "Queue capacity review" --yes
+```
+
+Met deze opdracht hef je de aanpassing op en herstel je de hoststandaard.
+
+```sh
+n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
+```
+
+Ook de systeempagina van het webbeheer toont de actieve waarde, de bron en de hoststandaard. Kies **Standaardwaarde van de host herstellen**, geef een reden op en bevestig om de aanpassing op te heffen. Instellen en opheffen vereist schrijftoegang tot de Admin API. Alleen een eigenaar kan een limiet verhogen.
+
+### Voorwaarden om een rendering te starten {#start-conditions}
+
+Voor de start controleert de Worker het vrije RAM, de geheugendruk, de druk op schijf-I/O en de vrije opslagruimte. Zolang aan een voorwaarde niet is voldaan, blijven nieuwe taken in de wachtrij. Ze starten automatisch zodra aan alle voorwaarden is voldaan. Lopende taken gaan door. De controles reserveren geen geheugen en veranderen de geheugenlimiet van een lopende rendering niet.
+
+Druk (PSI in Linux) is het deel van de laatste 10 seconden waarin alle actieve processen stilstonden omdat ze op geheugen of schijf-I/O wachtten. De standaardlimieten zijn 10% voor geheugen en 50% voor schijf-I/O. Geef een percentage boven 0 en tot en met 100 op, of `off` om die controle over te slaan. De controle van het vrije RAM blijft gelden.
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+De sleutel voor geheugendruk is `renderer_memory_psi_limit_percent`. Bij een hoge limiet of `off` kan werk starten terwijl de host weinig geheugen heeft of de opslag overbelast is. Het renderen kan dan andere diensten vertragen of zonder geheugen komen te zitten. Alleen een Owner kan een limiet verhogen of een controle uitschakelen. Op hosts zonder PSI worden deze controles overgeslagen.
+
+Geplande back-ups, geplande TeX-updates, de automatische opschoning van images en extra opschoning van verlopen bestanden controleren deze belasting ook voordat ze starten. Een back-up en werk aan images starten bovendien niet tegelijk. Een geplande back-up wacht maximaal 30 minuten. TeX-updates en de opschoning van images wachten maximaal 24 uur. Daarna starten ze ook onder belasting, maar een TeX-update meldt een fout als er nog steeds te weinig vrije opslagruimte is. Extra opschoning van bestanden wordt overgelaten aan de opschoning die elk uur altijd wordt uitgevoerd. Beveiligingsupdates, herstel, applicatie-updates en taken die u handmatig start, wachten niet. De [systeempagina](/admin/system/) toont wachtende taken en de redenen.
+
+### Bedrijfsstatus en meetwaarden {#operating-states}
+
+Het paneel **Bedrijfsstatus** op de systeempagina van het beheer en `health` in `n624-latex admin system status --json` tonen de diensten, de Worker, Docker, het aannemen van nieuwe taken en het starten van renders afzonderlijk.
+
+- Stand-by is een normale stop. Het volgende verzoek of de volgende taak start de dienst.
+- Zolang de host te weinig middelen heeft, wachten renders. Ze starten vanzelf zodra er weer genoeg is. Dit is geen storing en geen enkele dienst hoeft opnieuw te worden gestart.
+- **Niet gecontroleerd** betekent dat er geen actuele informatie is. Docker wordt alleen gecontroleerd wanneer de Worker het gebruikt.
+
+De server kan ook Prometheus-meetwaarden leveren aan een monitoringsysteem. Ze staan standaard uit. Na het inschakelen kunnen alleen beheerders van deze host ze lezen via een lokale socket. Ze zijn niet beschikbaar op de website of via de API. De server bewaart geen geschiedenis en verstuurt niets naar buiten. Bij het toepassen van de instelling wordt de Worker opnieuw gestart.
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+Zie [bedrijfsstatus en meetwaarden (Engels)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) voor de betekenis van elke waarde, een voorbeeld voor de Prometheus node exporter en de beperkingen.
 
 ### Bewaartermijnen voor resultaten en bronnen {#render-retention-controls}
 

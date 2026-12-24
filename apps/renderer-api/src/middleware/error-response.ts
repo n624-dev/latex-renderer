@@ -1,3 +1,4 @@
+import { routePath } from "hono/route";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import {
   AppError,
@@ -8,6 +9,10 @@ import {
   localizedDiagnostic,
   localizedStorageQuotaDetails,
 } from "@latex-renderer/shared/diagnostic-locale";
+import {
+  errorBodyRequestId,
+  errorLogFields,
+} from "@latex-renderer/shared/request-diagnostics";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
@@ -26,7 +31,8 @@ export function handleRendererError(error: Error, c: Context): Response {
     JSON.stringify({
       event: "renderer_api.error",
       code: safe.code,
-      path: c.req.path,
+      path: routePath(c, -1),
+      ...errorLogFields(error, c.get("requestId")),
     }),
   );
   return c.json(
@@ -36,6 +42,7 @@ export function handleRendererError(error: Error, c: Context): Response {
         message: localizedDiagnostic(safe.message, language),
         details: localizedStorageQuotaDetails(error, language, extended),
         ...publicPreviewErrorDetails(error),
+        ...errorBodyRequestId(c.get("requestId")),
       },
     },
     safe.status as ContentfulStatusCode,

@@ -4,8 +4,10 @@ category: 설치
 title: Windows에 CLI 설치하기
 description: PowerShell에서 CLI를 설치하고 API 키를 등록하여 PDF를 만듭니다.
 navOrder: 20
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "6f8daa5d0f50"
+translatedFrom: "0c13c21554ae"
 ---
 
 ## 설치 {#インストール}
@@ -40,7 +42,7 @@ PowerShell에서 `n624-latex setup`을 실행한 뒤 설정 화면에서 업데�
 
 > [!DETAILS] 履歴資料　v1.6.9 이하에서 이전하기
 >
-> [설치 단계](#インストール)에서 사용한 설치 프로그램을 `-SkipCredential` 옵션과 함께 실행합니다. 저장된 API 키를 유지하면서 `n624-latex`를 추가합니다. 설치 위치를 변경했었다면 [같은 위치를 지정](/ko/docs/reference/#windowsの配置と保護)하세요. 기존 스크립트에서는 계속 `latex-render`를 사용할 수 있습니다.
+> [설치 단계](#インストール)에서 사용한 설치 프로그램을 `-SkipCredential` 옵션과 함께 실행합니다. 저장된 API 키를 유지하면서 `n624-latex`를 추가합니다. 설치 위치를 변경했었다면 [같은 위치를 지정](/ko/docs/reference/#windowsの配置と保護)하세요.
 
 ## API 키만 삭제하기 {#apiキーだけを削除}
 

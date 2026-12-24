@@ -4,11 +4,15 @@ category: Instalace
 title: Instalace CLI
 description: Nainstalujte CLI ve Windows, macOS nebo Linuxu a vytvořte první PDF z terminálu.
 navOrder: 15
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.0.0"
+revision: "de13b73042ec"
+translatedFrom: "6111a259a22d"
 ---
 
 ## Podporované platformy {#対応環境}
+
+Aliasy — `latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
 
 Nainstalujte CLI způsobem odpovídajícím vašemu systému a uložte klíč API (`lrk_...`) od správce. Dokumenty LaTeX překládá server.
 
@@ -57,12 +61,16 @@ Klíč API i nastavení MCP si můžete ponechat. Příkazem `type -a n624-latex
 
 Má-li příkaz `n624-latex` používat verzi z Homebrew, přesuňte v `PATH` shellu adresář `bin` z Homebrew před adresář starší instalace.
 
-Pokud chcete převést i Local MCP, změňte příkaz v položce `latex-renderer` svého nástroje AI na absolutní cestu k `bin/latex-renderer-mcp` z Homebrew. Umístění instalace zjistíte pomocí `brew --prefix`.
+Pokud chcete převést i Local MCP, změňte příkaz v položce `latex-renderer` svého nástroje AI na absolutní cestu k `bin/n624-latex` z Homebrew. Umístění instalace zjistíte pomocí `brew --prefix`. Nastavte `args` na `["mcp"]`.
 
 Před odstraněním starší verze restartujte nástroj AI a ověřte, že se připojí k Local MCP z Homebrew. Při odinstalaci zadejte absolutní cestu ke staršímu spouštěči a ponechte klíč a dovednosti. Pro výchozí instalaci použijte tento příkaz.
 
 ```sh
-"$HOME/.local/bin/latex-render" setup remove --yes --keep-credential --keep-skills
+launcher="$HOME/.local/bin/n624-latex"
+if [ ! -x "$launcher" ]; then
+  launcher="$HOME/.local/bin/latex-render"
+fi
+"$launcher" setup remove --yes --keep-credential --keep-skills
 ```
 
 ## Příprava staženého instalačního programu {#配布インストーラーの準備}
@@ -124,7 +132,7 @@ brew upgrade n624-dev/tap/n624-latex
 
 1. S Node.js 24 nebo novějším nainstalujte klienta pomocí [instalačního programu ke stažení](#linux-macos).
 2. Příkazem `type -a n624-latex` zjistěte, který spouštěč shell najde jako první. Pokud má přednost Homebrew, přesuňte adresář spouštěče ze stažené instalace (standardně `$HOME/.local/bin`) na začátek proměnné `PATH`. V novém terminálu znovu zkontrolujte pořadí a ověřte funkčnost CLI příkazem `n624-latex --version`.
-3. Pokud používáte Local MCP, zkontrolujte stávající registraci příkazem `codex mcp get latex-renderer --json` nebo `claude mcp get latex-renderer`. V položce `latex-renderer` nastavte `command` na úplnou cestu ke spouštěči ze stažené instalace. Výchozí cesta je `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Nahraďte `~` absolutní cestou k domovskému adresáři. Ostatní nastavení ponechte, restartujte nástroj AI a ověřte připojení k Local MCP.
+3. Pokud používáte Local MCP, zkontrolujte stávající registraci příkazem `codex mcp get latex-renderer --json` nebo `claude mcp get latex-renderer`. Nastavte `args` na `["mcp"]`. V položce `latex-renderer` nastavte `command` na úplnou cestu ke spouštěči ze stažené instalace. Výchozí cesta je `~/Library/Application Support/LaTeXRenderer/bin/n624-latex`. Nahraďte `~` absolutní cestou k domovskému adresáři. Ostatní nastavení ponechte, restartujte nástroj AI a ověřte připojení k Local MCP.
 4. Odinstalujte balíček Homebrew příkazem `brew uninstall n624-dev/tap/n624-latex`. Uložený klíč API zůstane zachován.
 
 ### Aktualizace klienta ze staženého instalátoru {#配布インストーラー版の更新}
@@ -137,7 +145,7 @@ n624-latex setup
 
 > [!DETAILS] 履歴資料　Aktualizace klientů v1.6.9 a starších
 >
-> Pokud je nainstalován pouze `latex-render`, zopakujte instalaci. [Ve Windows můžete aktualizovat bez nového zadání uloženého klíče](/cs/docs/windows/#更新). V macOS a Linuxu lze také provést aktualizaci pomocí `latex-render setup` a nový příkaz přidat pomocí `latex-render setup repair`. Stávající skripty mohou nadále používat `latex-render`.
+> Příkaz `n624-latex` přidáte opětovným spuštěním instalačního programu. [Ve Windows můžete aktualizovat bez nového zadání uloženého klíče](/cs/docs/windows/#更新).
 
 > [!DETAILS] Jak funguje instalace a aktualizace
 >
@@ -172,5 +180,7 @@ Pro stažený instalátor spusťte tento příkaz.
 ```sh
 n624-latex setup remove --yes
 ```
+
+Ruční registrace příkazu `n624-latex mcp` v nástroji AI zůstanou zachovány. Pokud je už nepotřebujete, odstraňte je přímo v něm.
 
 Pro zachování přihlašovacích údajů přidejte `--keep-credential`, pro zachování dovedností `--keep-skills`. Odinstalaci pomocí skriptu pro Windows popisují [pokyny pro Windows](/cs/docs/windows/#アンインストール).

@@ -277,6 +277,7 @@ it("delivers the identical ZIP and original Unicode, text and binary files throu
       },
     },
   );
+  await contract(`GET ${contractBase}/file`, edge, 200);
   await expectBytes(edge, file.bytes);
   await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
 

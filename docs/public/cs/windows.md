@@ -4,8 +4,10 @@ category: Instalace
 title: Instalace CLI ve Windows
 description: Nainstalujte CLI z PowerShellu, uložte klíč API a vytvořte PDF.
 navOrder: 20
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "e7977f611b84"
+translatedFrom: "0c13c21554ae"
 ---
 
 ## Instalace {#インストール}
@@ -40,7 +42,7 @@ V PowerShellu spusťte `n624-latex setup` a na obrazovce nastavení aktualizujte
 
 > [!DETAILS] 履歴資料　Přechod z v1.6.9 nebo starší
 >
-> Podle [pokynů k instalaci](#インストール) spusťte stejný instalační program s `-SkipCredential`. Zachová se uložený klíč a přidá se `n624-latex`. Pokud jste změnili instalační složku, [uveďte stejné umístění](/cs/docs/reference/#windowsの配置と保護). Stávající skripty mohou nadále používat `latex-render`.
+> Podle [pokynů k instalaci](#インストール) spusťte stejný instalační program s `-SkipCredential`. Zachová se uložený klíč a přidá se `n624-latex`. Pokud jste změnili instalační složku, [uveďte stejné umístění](/cs/docs/reference/#windowsの配置と保護).
 
 ## Odstranění pouze klíče API {#apiキーだけを削除}
 

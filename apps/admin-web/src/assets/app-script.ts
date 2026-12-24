@@ -8,6 +8,7 @@ import type { AppMessage } from "../app-messages.js";
 import { english } from "../app-english.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
 import type { AppBrowserPage } from "../browser-pages.js";
+import { checkJobStatusNow, jobStatusWait } from "../browser/job-status-wait.js";
 import { UploadDiagnostic, uploadMessages, type UploadCatalog, type UploadMessages } from "./upload-messages.js";
 import {
   formatBytes,
@@ -882,7 +883,8 @@ async function followJob(
   initial?: { jobTicket: string; expiresAt: string },
   onDetailStatus?: (status: string) => Promise<void>,
 ) {
-  const tracker = jobTracker(fetcher, id, initial);
+  const tracker = jobTracker(fetcher, id, initial),
+    waitForNextCheck = jobStatusWait(id);
   let failures = 0,
     last: Job | undefined;
   for (;;) {
@@ -911,7 +913,7 @@ async function followJob(
         ].includes(last.status)
       )
         return true;
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await waitForNextCheck(last, 1500);
     } catch (error) {
       failures += 1;
       if (last)
@@ -1523,6 +1525,7 @@ function installJob(
         jobActionLabels.cancel,
         async () => {
           await json(fetcher, `${path}/cancel`, { method: "POST", body: "{}" });
+          checkJobStatusNow(id);
           feedback.textContent = jobActionLabels.canceled;
         },
         jobActionLabels.cancelConfirmation,

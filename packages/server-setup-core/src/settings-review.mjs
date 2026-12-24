@@ -7,6 +7,7 @@ import {
 import { SERVER_IDLE_DEFAULTS, SERVER_IDLE_SETTINGS } from "./idle-review.mjs";
 import { LAN_HTTPS_COMMON, validateLanHttpsProvider } from "./lan-https.mjs";
 import { profileRecord } from "./profile-shape.mjs";
+import { parsePsiLimit } from "./psi-limit.mjs";
 import { rendererOutputModes } from "./output-mode.mjs";
 import {
   BACKUP_PREFLIGHT_KEYS,
@@ -205,7 +206,7 @@ export function patchServerSetupReview(
 ) {
   const values = setupSettingsValues(base);
   const supplied = (name) => Object.hasOwn(patch, name);
-  for (const [name, value] of Object.entries(patch)) {
+  for (const [name, input] of Object.entries(patch)) {
     const definition =
       Object.hasOwn(SERVER_SETUP_SETTINGS, name) && SERVER_SETUP_SETTINGS[name];
     if (!definition || !definition.scopes.includes(scope))
@@ -214,6 +215,11 @@ export function patchServerSetupReview(
           ? "Deployment migration between Cloudflare and Standalone is unsupported"
           : "A setting is outside this setup scope",
       );
+    // Text fields and flags carry a percentage as text.
+    const value =
+      definition.type === "percent" && input !== null
+        ? (parsePsiLimit(input) ?? NaN)
+        : input;
     if (value === null && Object.hasOwn(definition, "default")) {
       values[name] = definition.allowUnset ? null : definition.default;
       continue;
@@ -224,7 +230,9 @@ export function patchServerSetupReview(
         : definition.type === "string[]"
           ? Array.isArray(value) &&
             value.every((item) => typeof item === "string")
-          : typeof value === definition.type) ||
+          : definition.type === "percent"
+            ? !Number.isNaN(value)
+            : typeof value === definition.type) ||
       (definition.values &&
         (Array.isArray(value) ? value : [value]).some(
           (item) => !definition.values.includes(item),

@@ -4,11 +4,15 @@ category: Installatie
 title: De CLI installeren
 description: Installeer de CLI op Windows, macOS of Linux en maak je eerste PDF vanuit de terminal.
 navOrder: 15
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.0.0"
+revision: "f025ee06c20f"
+translatedFrom: "6111a259a22d"
 ---
 
 ## Ondersteunde platforms {#対応環境}
+
+Aliassen — `latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
 
 Installeer de CLI met de methode voor je besturingssysteem en sla de API-sleutel (`lrk_...`) van de beheerder op. De server compileert de LaTeX-documenten.
 
@@ -57,12 +61,16 @@ Je kunt je API-sleutel en MCP-configuratie behouden. Gebruik `type -a n624-latex
 
 Wil je dat `n624-latex` de Homebrew-versie gebruikt, zet dan in de `PATH` van je shell de Homebrew-map `bin` vóór de oude installatie.
 
-Wil je ook Local MCP omzetten, wijzig dan de opdracht van de vermelding `latex-renderer` in je AI-tool in het absolute pad naar Homebrews `bin/latex-renderer-mcp`. Zoek de installatie op met `brew --prefix`.
+Wil je ook Local MCP omzetten, wijzig dan de opdracht van de vermelding `latex-renderer` in je AI-tool in het absolute pad naar Homebrews `bin/n624-latex`. Zoek de installatie op met `brew --prefix`. Stel `args` in op `["mcp"]`.
 
 Start je AI-tool opnieuw voordat je de oude versie verwijdert en controleer dat deze verbinding maakt met Local MCP van Homebrew. Gebruik het absolute pad naar de oude starter bij het verwijderen en behoud je sleutel en skills. Gebruik voor een installatie op de standaardlocatie de volgende opdracht.
 
 ```sh
-"$HOME/.local/bin/latex-render" setup remove --yes --keep-credential --keep-skills
+launcher="$HOME/.local/bin/n624-latex"
+if [ ! -x "$launcher" ]; then
+  launcher="$HOME/.local/bin/latex-render"
+fi
+"$launcher" setup remove --yes --keep-credential --keep-skills
 ```
 
 ## Het downloadbare installatieprogramma voorbereiden {#配布インストーラーの準備}
@@ -124,7 +132,7 @@ brew upgrade n624-dev/tap/n624-latex
 
 1. Zorg dat Node.js 24 of hoger beschikbaar is en installeer de client met het [downloadbare installatieprogramma](#linux-macos).
 2. Controleer met `type -a n624-latex` welk startbestand je shell als eerste vindt. Krijgt Homebrew voorrang, zet dan de map met het startbestand van de gedownloade versie (standaard `$HOME/.local/bin`) vooraan in `PATH`. Controleer de volgorde in een nieuwe terminal en test de CLI met `n624-latex --version`.
-3. Gebruik je Local MCP, bekijk dan de bestaande registratie met `codex mcp get latex-renderer --json` of `claude mcp get latex-renderer`. Vul bij `command` in de vermelding `latex-renderer` het volledige pad naar het startbestand van de gedownloade versie in. Het standaardpad is `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Vervang `~` door het absolute pad naar je thuismap. Behoud de overige instellingen, herstart je AI-tool en controleer de verbinding met Local MCP.
+3. Gebruik je Local MCP, bekijk dan de bestaande registratie met `codex mcp get latex-renderer --json` of `claude mcp get latex-renderer`. Stel `args` in op `["mcp"]`. Vul bij `command` in de vermelding `latex-renderer` het volledige pad naar het startbestand van de gedownloade versie in. Het standaardpad is `~/Library/Application Support/LaTeXRenderer/bin/n624-latex`. Vervang `~` door het absolute pad naar je thuismap. Behoud de overige instellingen, herstart je AI-tool en controleer de verbinding met Local MCP.
 4. Verwijder het Homebrew-pakket met `brew uninstall n624-dev/tap/n624-latex`. Je opgeslagen API-sleutel blijft bewaard.
 
 ### De client van het downloadbare installatieprogramma bijwerken {#配布インストーラー版の更新}
@@ -137,7 +145,7 @@ n624-latex setup
 
 > [!DETAILS] 履歴資料　Clients van v1.6.9 en ouder bijwerken
 >
-> Als alleen `latex-render` is geïnstalleerd, voer de installatie dan opnieuw uit. [In Windows kun je bijwerken zonder de opgeslagen sleutel opnieuw in te voeren](/nl/docs/windows/#更新). Op macOS en Linux kun je ook bijwerken met `latex-render setup` en de nieuwe opdracht toevoegen met `latex-render setup repair`. Bestaande scripts kunnen `latex-render` blijven gebruiken.
+> Voer het installatieprogramma opnieuw uit om `n624-latex` toe te voegen. [In Windows kun je bijwerken zonder de opgeslagen sleutel opnieuw in te voeren](/nl/docs/windows/#更新).
 
 > [!DETAILS] Hoe installatie en updates werken
 >
@@ -172,5 +180,7 @@ Gebruik voor het downloadbare installatieprogramma de volgende opdracht.
 ```sh
 n624-latex setup remove --yes
 ```
+
+Handmatig toegevoegde registraties van `n624-latex mcp` blijven in je AI-tool staan. Verwijder ze daar als je ze niet meer nodig hebt.
 
 Voeg `--keep-credential` toe om inloggegevens te behouden of `--keep-skills` om skills te behouden. Zie de [Windows-instructies](/nl/docs/windows/#アンインストール) voor verwijdering met het Windows-script.

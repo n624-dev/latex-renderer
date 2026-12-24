@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   attachmentOrigins,
@@ -87,3 +89,31 @@ describe("host-provided source attachments", () => {
     );
   });
 });
+
+it.each(["close", "abort"])(
+  "settles a pending HTTPS request on %s without a response",
+  async (event) => {
+    const controller = new AbortController();
+    const request = new EventEmitter();
+    lookup.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+    get.mockImplementation(() => {
+      queueMicrotask(() => {
+        if (event === "close") request.emit("close");
+        else controller.abort();
+      });
+      return request;
+    });
+    const origin = "https://attachments.example.test";
+    const pending = downloadAttachment(
+      origin,
+      new Set([origin]),
+      destination,
+      128,
+      "ZIP",
+      controller.signal,
+    );
+    await expect(
+      Promise.race([pending, delay(250, "pending")]),
+    ).rejects.toThrow();
+  },
+);

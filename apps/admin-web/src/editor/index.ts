@@ -16,6 +16,8 @@ import {
   displayLocales,
   matchDisplayLocale,
 } from "@latex-renderer/shared/locale";
+import { isHostResourceWait } from "@latex-renderer/client-core/status-interval";
+import { checkJobStatusNow, jobStatusWait } from "../browser/job-status-wait.js";
 import {
   formatEditorMessage,
   loadEditorCatalog,
@@ -242,6 +244,15 @@ export async function installEditor(
       error: element("editor-pdf-error"),
     },
     (key) => text(key),
+    (page) => {
+      if (!lastSuccess) return;
+      switchToPng();
+      void showResult(
+        lastSuccess,
+        AbortSignal.timeout(previewLoadTimeoutMs),
+        page,
+      );
+    },
   );
   const request = <T>(url: string, init?: RequestInit) =>
     api(url, init) as Promise<T>;
@@ -657,8 +668,8 @@ export async function installEditor(
     watch = controller;
     const signal = controller.signal;
     const aborted = () => signal.aborted;
+    const waitForNextCheck = jobStatusWait(ticket.jobId);
     let wait = 800;
-    let next: number | undefined;
     const resume = () => {
       if (document.hidden || aborted()) return;
       document.removeEventListener("visibilitychange", resume);
@@ -670,6 +681,7 @@ export async function installEditor(
         document.addEventListener("visibilitychange", resume);
         return;
       }
+      let observed: Job | undefined;
       try {
         const job = await request<Job>(`${scope}/${ticket.jobId}`, {
           signal,
@@ -694,7 +706,8 @@ export async function installEditor(
           }
           return;
         }
-        wait = Math.min(wait + 500, 3500);
+        observed = job;
+        wait = isHostResourceWait(job) ? 800 : Math.min(wait + 500, 3500);
       } catch (error) {
         if (aborted()) return;
         const status = (error as { status?: number } | null)?.status;
@@ -711,12 +724,12 @@ export async function installEditor(
         setText(previewStatus, "reconnect");
         wait = Math.min(wait * 2, 10000);
       }
-      next = window.setTimeout(() => void poll(), wait);
+      await waitForNextCheck(observed, wait);
+      void poll();
     };
     signal.addEventListener(
       "abort",
       () => {
-        clearTimeout(next);
         document.removeEventListener("visibilitychange", resume);
       },
       { once: true },
@@ -835,9 +848,17 @@ export async function installEditor(
     file.focus();
   }
 
+  /** Keep the open source usable after the PDF assets of its release are gone. */
+  function switchToPng() {
+    previewMode.value = "png";
+    setText(previewNotice, "previewReload");
+    previewNotice.hidden = false;
+  }
+
   async function showResult(
     result: NonNullable<typeof lastSuccess>,
     callerSignal: AbortSignal,
+    page?: number,
   ) {
     if (callerSignal.aborted || !isAlive()) return;
     displayRequest?.abort();
@@ -860,7 +881,7 @@ export async function installEditor(
     const started = performance.now();
     let rendered =
       format === "png"
-        ? await preview.showPng(png, signal)
+        ? await preview.showPng(png, signal, page)
         : await preview.show(pdf, signal);
     if (
       !rendered &&
@@ -872,9 +893,7 @@ export async function installEditor(
       isCurrent()
     ) {
       format = "png";
-      previewMode.value = "png";
-      setText(previewNotice, "previewReload");
-      previewNotice.hidden = false;
+      switchToPng();
       rendered = await preview.showPng(png, signal);
     }
     if (rendered && isCurrent()) {
@@ -1221,7 +1240,9 @@ export async function installEditor(
     if (!latest) return;
     cancel.disabled = true;
     try {
-      await write(`${scope}/${latest.jobId}/cancel`, "POST", {});
+      const { jobId } = latest;
+      await write(`${scope}/${jobId}/cancel`, "POST", {});
+      checkJobStatusNow(jobId);
     } catch (error) {
       showError(error, previewStatus);
     }

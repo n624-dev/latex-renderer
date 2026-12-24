@@ -15,6 +15,10 @@
       "types": "./dist/authoring-guide.d.ts",
       "import": "./dist/authoring-guide.js"
     },
+    "./request-id": {
+      "types": "./dist/request-id.d.ts",
+      "import": "./dist/request-id.js"
+    },
     "./draft-replies": {
       "types": "./dist/draft-replies.d.ts",
       "import": "./dist/draft-replies.js"

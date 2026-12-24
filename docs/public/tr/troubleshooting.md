@@ -4,8 +4,10 @@ category: Sorun giderme ve güvenlik
 title: Sorun giderme
 description: Giriş, kurulum, dönüştürme ve indirme sorunlarının nedenlerini belirleyin.
 navOrder: 60
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "abf25e428ec6"
+translatedFrom: "e5ae8bbeddd2"
 ---
 
 ## Nereden başlamalı {#確認する順序}
@@ -18,7 +20,7 @@ since: "v1.0.0"
 
 ### Kurulum ve giriş {#インストール-ログイン}
 
-- **`n624-latex` veya `latex-render` bulunamıyor.**
+- **`n624-latex` bulunamıyor.**
   Yeni bir terminal veya PowerShell penceresi açın. Sorun sürerse [Linux veya macOS’ta PATH](/tr/docs/client/#linux-macos) ya da [Windows kurulum yönergeleri](/tr/docs/windows/#インストール) bölümünü inceleyin.
 - **Web uygulamasına giriş yapılamıyor.**
   Kayıtlı hesabı ve yöneticinin belirttiği yöntemi (parola, OIDC veya Cloudflare Access) kullanın. ChatGPT veya Claude’dan bağlantı takılıyorsa [Remote MCP bağlantısını denetleme](/tr/docs/mcp/#chatgptなどの接続を確認する) bölümüne bakın.
@@ -47,7 +49,61 @@ since: "v1.0.0"
 - **Sonucun süresi dolmuş veya depolama alanı yetersiz.**
   Süresi dolan sonuç için kayıtlı revizyonu ya da yerel dosyaları yeniden dönüştürün. Kotanıza ulaştıysanız gereksiz tamamlanmış işleri silin. Sunucu diski doluysa yöneticiye bildirin.
 
+## Kendi sunucunuzda işleme çıktısı depolaması {#output-storage}
+
+Web yönetiminde **Sistem → Durum** bölümünü açın veya `n624-latex admin system status --json` komutunu çalıştırın. **Yapılandırılmış çıktı modu** ile **Etkin çıktı modu** değerlerini karşılaştırın, ardından **Çıktı koruması**, iki sınır ve **Son çıktı denetimi** alanlarını denetleyin. Neden biliniyorsa **Alternatif modun veya hatanın nedeni** altında görünür. Aynı bilgiler kurulum özetinde, `sudo n624-latex server config status` ve `sudo /usr/bin/n624-latex server setup --plan` çıktısında da yer alır.
+
+- **Otomatik mod İzleme gösteriyor.** İşleme sürebilir. Worker sınırı aşan çıktıyı algılayınca işi durdurur, ancak kullanım algılamadan önce sınırı aşabilir. Ana makinede kullanılabilir loop aygıtları veya proje kotaları uygulanan bir ext4 ya da XFS dosya sistemi bulunup bulunmadığını denetleyin. Bazı LXC konuklarında ikisi de yoktur. Docker’ı rootless tutun ve ana makinenin doğrulayabildiği modu kullanın.
+- **Açıkça seçilen mod Kullanılamıyor gösteriyor veya son denetim başarısız oldu.** Nedeni ve çıktı hizmeti ile worker günlüklerini okuyun. Hazırlanmış depolama kullanıyorsanız bağlı ve yazılabilir olduğunu, worker ile kapsayıcının eşlenen UID’sinin çalışma alanına erişebildiğini denetleyin. Seçilen modu onarın veya sunucu kurulumunda başka bir mod seçin. Worker açıkça seçilen moddan kendiliğinden çıkmaz.
+- **ZFS, Btrfs veya harici depolama Kısmi ya da Yalnızca izleme gösteriyor.** Bildirilen ortak sınırları ve ayarlanan çıktı miktarı için uygulanıp uygulanmadıklarını denetleyin. Fazla büyük ayrılan alan, ZFS’nin eşzamansız proje hesabı veya kapsayıcı ana makinesinin gizlediği kota bilgileri yüzünden yazma sırasında tek denetim canlı izleme olabilir.
+- **tmpfs bellek uyarısı veriyor veya büyük bir belge başarısız oluyor.** Ön denetim, tmpfs çıktı payını hem TeX bellek sınırına hem de başlatma eşiğine ekler ve ikisini ana makinenin bellek sınırıyla karşılaştırır. **Otomatik (önerilen)** seçildiğinde çıktılar tmpfs’ye yazılmaz.
+
+Ana makine gereksinimlerini karşıladıktan sonra bu komutları root olarak çalıştırın. Yardımcı betik worker’dan önce etkinleştirme soketini durdurur, ardından ayarlı moda göre worker’ı veya soketini başlatır.
+
+```sh
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs stop latex-renderer-worker.service
+systemctl restart latex-renderer-output.service
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs start latex-renderer-worker.service
+```
+
+Etkin modu ve sonucu yeniden denetleyin. Mod değişikliği ve gereksinimler için [İşleme çıktısı depolaması](/tr/docs/self-hosting/#output-storage) bölümüne bakın.
+
+## Bir hizmet bellek sınırı nedeniyle yeniden başlıyor {#service-memory-limits}
+
+`systemctl show -p Result,NRestarts,MemoryCurrent UNIT` komutunu çalıştırın ve hizmet günlüğünü `journalctl -u UNIT` ile okuyun. Herkese açık MCP ağ geçidi kendi günlük ad alanına yazar. Onun için `--namespace=latex-renderer-mcp-gateway` ekleyin.
+
+- **`Result=oom-kill`.** Çekirdek birimin bir işlemini sonlandırdı. Birim `MemoryMax` altında olsa bile ana makinenin tamamında bellek tükenmesi buna yol açabilir.
+- **Günlükte `Reached heap limit` veya `JavaScript heap out of memory` görünüyor.** Node.js’in `MemoryHigh` ile sınırlanan JavaScript yığını tükendi. İşlem kendini durdurduğundan `Result`, `oom-kill` yerine `core-dump` veya `signal` gösterir.
+- **Hizmet yeniden başlamadan yavaşlıyor.** Bellek kullanımı `MemoryHigh` üzerinde kalıyor ve çekirdek belleği geri alıyor.
+
+Bellek tükenmesiyle sonlandırmada `/sys/fs/cgroup/system.slice/<unit>/memory.events` değişikliklerini yeniden başlatma anındaki çekirdek günlüğüyle (`journalctl -k`) karşılaştırın. `oom_kill` sayacı iki tür bellek tükenmesini de sayar. `max` artışı birimin kesin sınırına baskı olduğunu gösterir. cgroup yeniden oluşturulduğunda sayaçlar sıfırlanabilir.
+
+- Günlükte `Memory cgroup out of memory` varsa sınırlanan cgroup’un birimin kendisi olduğunu doğrulayın. Yalnızca kendi sınırını aştıysa ve ana makinede boş RAM varsa `MemoryHigh` ile `MemoryMax` değerlerini bir drop-in ile artırın.
+- Günlükte genel bir `Out of memory` varsa yükü azaltın veya RAM ekleyin. Birim sınırını artırmak işe yaramaz.
+
+Herkese açık MCP ağ geçidi ve aracıda `GATEWAY_MAX_*` veya `RENDERER_RELAY_MAX_*` değerlerinin artırılıp artırılmadığını da denetleyin. [Hizmet bellek sınırları](/tr/docs/self-hosting/#service-memory-limits) bölümüne bakın.
+
+## İşler sunucu kaynaklarını bekliyor {#resource-wait}
+
+Sunucu kaynaklarını bekleyen bir iş kuyrukta kalır ve koşullar karşılanınca otomatik olarak başlar. Yalnızca beklemek işin başarısız olmasına yol açmaz. Artık gerekmiyorsa iptal edebilirsiniz.
+
+Yöneticiler karşılanmayan koşulları, ölçülen ve gereken değerleri ve ölçüm zamanını [Sistem sayfasındaki](/admin/system/) **Başlama koşulu** satırında veya `n624-latex admin system status --json` çıktısındaki `rendering.admission` alanında görebilir. Sunucuyu incelemek için şu komutları çalıştırın.
+
+```sh
+free -m
+cat /proc/pressure/memory /proc/pressure/io
+df -h
+df -i
+```
+
+- **Boş RAM az.** Gerekmeyen hizmetleri durdurun veya RAM ekleyin. Gereken boş RAM sunucunun RAM’inden büyükse hiçbir iş başlayamaz. Bu durumda bir uyarı görünür; ayarı gözden geçirin.
+- **Baskı yüksek.** `vmstat 5` ile yedeklemeleri, büyük kopyalama işlemlerini ve swap kullanımını araştırın. Bir sınırı yükseltmeden önce nedeni bulun.
+- **Ölçüm başarısız oluyor.** PSI okunamazsa işler en fazla 30 saniye bekler, ardından bu denetim olmadan başlar. Sayfada **denetlenmedi** görünür.
+
 ## Yardım isteme {#問い合わせ}
 
 - **Sunucu yöneticisi.** Sorunun saatini, hangi işlemin durduğunu, hata kodunu ve varsa iş kimliğini (`job_...`) iletin.
-- **GitHub’da herkese açık bildirim.** Sır veya kişisel belge içermeyen, sorunu yeniden oluşturmaya yetecek en kısa adımları verin. **API anahtarlarını, çerezleri, özgün belgeyi, PDF’yi ve ayıklanmamış tam günlükleri asla yayımlamayın.**
+- **Hata bildirmek veya iyileştirme önermek** için [herkese açık sorun listesini](https://github.com/n624-dev/latex-renderer/issues) kullanın. Ne yaptığınızı, sorunu yeniden oluşturma adımlarını ve koşullarını, varsa hata kodunu yazın. Hassas bilgileri çıkarın.
+- **Resmî ChatGPT eklentisi hakkında özel destek** için [contact@n624.jp](mailto:contact@n624.jp) adresine yazın. Gizlilik soruları ve bağlantı verilerinin silinmesi istekleri için de bu adresi kullanın. İlk iletide işlemi açıklayın ve varsa hata kodunu ekleyin.
+
+API anahtarlarını, çerezleri, özgün belgeleri, PDF’leri ve düzenlenmemiş tam günlükleri herkese açık bildirimlere veya ilk e-postaya eklemeyin.

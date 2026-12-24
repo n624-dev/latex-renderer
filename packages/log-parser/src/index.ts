@@ -18,6 +18,7 @@ export function parseCompileLog(
   let continuationPrefix: string | undefined;
   let activeTexPass: TexPass | undefined;
   let lastTexPass: TexPass | undefined;
+  let previousLine = "";
   const fileErrorMessages = new Set<string>();
   // Trailing whitespace does not distinguish two reports of the same error.
   const errorKey = (message: string) => message.trimEnd().slice(0, 2000);
@@ -31,12 +32,34 @@ export function parseCompileLog(
     }
     item.message = message.slice(0, 2000);
   };
+  const addToolError = (
+    tool: string,
+    message: string,
+    logLine: number,
+    location?: { file: string; line: number | null },
+  ) => {
+    if (errors.length >= 200) {
+      coverage.errorsOmitted++;
+      return;
+    }
+    const item: StructuredErrors["errors"][number] = {
+      file: location?.file ?? projectPath(entrypoint),
+      line: location?.line ?? null,
+      logLine,
+      tool,
+      message: "",
+    };
+    bound(item, message);
+    errors.push(item);
+  };
   for (let start = 0; start < log.length;) {
     const newline = log.indexOf("\n", start);
     const end = newline < 0 ? log.length : newline;
     const line = sanitize(log.slice(start, end)).replace(/\r$/, "");
     start = end + 1;
     const logLine = ++coverage.scannedLines;
+    const priorLine = previousLine;
+    previousLine = line;
     if (
       continued &&
       continuationPrefix &&
@@ -47,6 +70,13 @@ export function parseCompileLog(
         `${continued.message} ${line.slice(continuationPrefix.length).trim()}`,
       );
       continue;
+    }
+    if (continued?.tool === "bibtex") {
+      const position = /^--line (\d+) of file (.+)$/.exec(line);
+      if (position) {
+        continued.file = projectPath(position[2] ?? "");
+        continued.line = lineNumber(position[1]);
+      }
     }
     continued = undefined;
     continuationPrefix = undefined;
@@ -120,29 +150,41 @@ export function parseCompileLog(
     const biberSeverity = /^(?:\[\d+\] [^\n]{0,200}? - )?(WARN|ERROR) - /.exec(
       line,
     )?.[1];
+    const biberFile = biberSeverity && / file '([^']+)'/.exec(line)?.[1];
     if (biberSeverity === "ERROR") {
-      if (errors.length >= 200) coverage.errorsOmitted++;
-      else {
-        const item: StructuredErrors["errors"][number] = {
-          file: projectPath(entrypoint),
-          line: null,
-          logLine,
-          tool: "biber",
-          message: "",
-        };
-        bound(item, line);
-        errors.push(item);
-      }
+      addToolError(
+        "biber",
+        line,
+        logLine,
+        biberFile ? { file: projectPath(biberFile), line: null } : undefined,
+      );
+      continue;
+    }
+    const converter = /^(x?dvipdfmx):(warning|fatal):/.exec(line);
+    if (converter?.[1] && converter[2] === "fatal") {
+      addToolError(converter[1], line, logLine);
+      continue;
+    }
+    // Only output outside a TeX pass can come from BibTeX and its variants.
+    const bibtexError =
+      activeTexPass === undefined ? parseBibtexError(line) : null;
+    if (bibtexError !== null) {
+      // Some messages occupy the line before their position.
+      const onPriorLine = bibtexError.message === "" && priorLine.trim() !== "";
+      addToolError(
+        "bibtex",
+        onPriorLine ? priorLine : line,
+        onPriorLine ? logLine - 1 : logLine,
+        bibtexError,
+      );
       continue;
     }
     const tool =
       biberSeverity === "WARN"
         ? "biber"
-        : /^Warning--/.test(line)
+        : line.startsWith("Warning--")
           ? "bibtex"
-          : /^dvipdfmx:warning:/.test(line)
-            ? "dvipdfmx"
-            : undefined;
+          : converter?.[1];
     const missing = line.startsWith("Missing character:");
     if (!match && !latex && !tool && !missing) continue;
     if (warnings.length >= 500) {
@@ -162,7 +204,7 @@ export function parseCompileLog(
             : latex?.[1] === "LaTeX Font"
               ? "font-warning"
               : "latex-warning"),
-      file: null,
+      file: biberFile ? projectPath(biberFile) : null,
       line: affectedLine ? Number(affectedLine[1]) : null,
       logLine,
       message: "",
@@ -177,7 +219,8 @@ export function parseCompileLog(
       latex?.[2] ??
       latex?.[3] ??
       (latex?.[1] === "LaTeX Font" ? "Font" : undefined);
-    if (prefix !== undefined) {
+    if (tool === "bibtex") continued = item;
+    else if (prefix !== undefined) {
       continued = item;
       continuationPrefix = `(${prefix})`;
     }
@@ -208,6 +251,30 @@ function parseFileError(
     line: lineNumber,
     message,
   };
+}
+
+/** Reads the position BibTeX, pBibTeX and upBibTeX append to an error. */
+function parseBibtexError(
+  line: string,
+): { message: string; file: string; line: number | null } | null {
+  const at = line.lastIndexOf("---");
+  if (at < 0) return null;
+  const position = /^---(?:line (\d+) of|while reading) file (.+)$/.exec(
+    line.slice(at),
+  );
+  if (position === null) return null;
+  const message = line.slice(0, at).trim();
+  return {
+    // A style function reports its position as "while executing---line N".
+    message: message === "while executing" ? "" : message,
+    file: projectPath(position[2] ?? ""),
+    line: lineNumber(position[1]),
+  };
+}
+
+function lineNumber(value: string | undefined): number | null {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number > 0 ? number : null;
 }
 
 function parseUnprefixedError(line: string): string | null {

@@ -4,8 +4,10 @@ category: Vlastní server
 title: Aktualizace serveru a návrat k předchozí verzi
 description: Použijte stabilní vydání, ověřte výsledek a zvolte postup obnovy při selhání.
 navOrder: 68
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "ee7db2407878"
+translatedFrom: "96aad69bb91c"
 ---
 
 ## Před aktualizací {#更新する前に}
@@ -29,7 +31,7 @@ since: "v1.3.6"
 
 Pokud spustitelný soubor Node.js a celý balíček Corepack odpovídají určeným oficiálním archivům, vstupní kontrola tyto samostatně nainstalované nástroje automaticky zaregistruje. U jiných podporovaných verzí nebo bez připojení k internetu [zaregistrujte ověřené nástroje ručně](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) a kontrolu zopakujte. Pokud vstupní kontrola nemůže použít již nainstalovanou požadovanou verzi GitHub CLI, potřebuje ke stažení přístup ke službě GitHub Releases.
 
-## Starší verze
+## Starší verze {#旧版からの更新}
 
 Po každém kroku ověřte aktivní verzi Updateru.
 
@@ -39,7 +41,7 @@ Po každém kroku ověřte aktivní verzi Updateru.
 
 ## Když se aktualizace zastaví {#更新が失敗した場合}
 
-V podrobném protokolu zkontrolujte ID operace a fázi selhání.
+Stránka zobrazí **Neúspěšný krok** nebo **Poslední potvrzený krok**, příčinu, aktuální verzi a další možný postup. ID operace, technickou chybu a protokol najdete a zkopírujete v části **Podrobný protokol**.
 
 - Hlášení `Release vX has no latex-renderer-server-X.tar.gz asset` na původní stránce znamená, že je nutná vstupní kontrola. Pokud jste už zkusili verzi nainstalovat, ověřte nejprve, že vyhledání aktualizací proběhne úspěšně.
 - `Update preflight paused.` Pokud se kontrola pozastaví, dokončete probíhající úlohy nebo požadovanou obnovu a kontrolu zopakujte. Uvedený nástroj opravte nebo přeinstalujte z důvěryhodného balíčku a zkuste to znovu.
@@ -52,16 +54,28 @@ V podrobném protokolu zkontrolujte ID operace a fázi selhání.
 1. Přihlaste se jako vlastník a otevřete **Správa → Aktualizace** (`/admin/updates/`).
 2. Při každé aktualizaci zadejte přesnou cílovou verzi a zvolte **Zkontrolovat aktualizace**. Těsně před instalací ji zadejte znovu a zkontrolujte v dialogu.
 3. Vyberte **Stáhnout, ověřit a aktualizovat**, zadejte důvod změny a vyberte **Spustit aktualizaci**.
-4. Poznamenejte si **ID operace** a zkontrolujte, že stav označuje úspěšné dokončení.
+4. Sledujte kroky a uplynulý čas, dokud stav nebude **Úspěšně dokončeno**. **ID operace** je v části **Podrobný protokol**.
    - Je-li aplikace již aktuální, ale zbývá změnit aktualizační nástroj, podívejte se na výsledek stejné operace a podrobnosti nástroje.
-   - Operace pokračuje i po zavření prohlížeče. Pokud se při restartu objeví `502`, vyčkejte na opětovné připojení rozhraní.
+   - Operace pokračuje i po zavření prohlížeče. Pokud se při restartu objeví `502`, vyčkejte na opětovné připojení rozhraní. Do opětovného připojení stránka ukazuje poslední potvrzený průběh.
+   - Pokud aktualizační nástroj, který operaci provádí, ještě kroky nezaznamenává, zobrazí se jen stav a protokol. Stejně se zobrazuje i průběh aktualizací a návratů prostředí TeXu ve správě.
 5. Přihlaste se v jiném prohlížeči nebo anonymním okně. Převeďte typický dokument, zkontrolujte stažení PDF a ověřte verze aplikace a aktualizačního nástroje.
+
+Příkaz `n624-latex admin update status --json` zobrazí v `toolchain.node` verzi Node.js, kterou používá běžící Updater, a podporované hlavní verze. `toolchain.corepack` obsahuje nainstalovanou verzi Corepack, nebo `null`, pokud ji nelze zjistit.
+
+### Samostatné reverzní proxy při aktualizaci z v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+
+Updater aplikace ponechává nainstalovaná pravidla proxy beze změny. Aktualizované Renderer API předává samostatné bráně požadavky na prostředí, porovnání PDF a jednorázové stažení Source, které proxy z v1.7.2 stále posílají na port 3100. Pro každou klientskou adresu je na této cestě povoleno 120 požadavků za minutu s nárazem 20, poté následuje HTTP `429`.
+
+Pokud přehled nebo obrazovka systému ve webové správě, `n624-latex admin system status` nebo stav systému v Admin API hlásí **konfigurace reverzního proxy je zastaralá**, pravidla obnovte. Spravuje-li přístup průvodce nastavením, včetně Akebi LAN HTTPS, spusťte znovu `sudo /usr/bin/n624-latex server setup --web --ingress` a použijte zkontrolovaná nastavení.
+
+Pokud spravujete Nginx, Caddy nebo Apache sami, převezměte odpovídající pravidla z příkladu v `deploy/reverse-proxy/` nové verze, ověřte konfiguraci a proxy znovu načtěte. Nová pravidla posílají `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` a `/api/v1/sources/downloads/*` přímo na `127.0.0.1:3105`. Zachovejte název hostitele, nastavení TLS a řízení přístupu.
 
 ## Oznámení a automatické aktualizace {#通知と自動更新}
 
 V zásadách aktualizací lze zvolit kontrolu s oznámením (výchozí nastavení) nebo automatické použití po ověření.
 
 - Automaticky se používají pouze stabilní vydání.
+- Po spuštění automatické aktualizace čeká její služba systemd na dokončení. Úspěch hlásí po přepnutí aplikace i Updateru, chybu tehdy, když se aktualizace zastaví nebo selže.
 - Chcete-li vyzkoušet kandidáta na vydání v odděleném testovacím prostředí, zadejte jeho zveřejněnou značku ve tvaru `vX.Y.Z-rc.N`.
 
 ## Návrat k předchozí verzi {#前の版へ戻す}
@@ -73,5 +87,11 @@ Nejvyšší hodnota `schema_migrations.version` musí odpovídat číslu posledn
 **[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Tyto verze podporují podepsaná bezpečnostní upozornění pro TeX. Odstraňte případná zbývající přepsání Runtime pro v1.7.2 a nechte Image Manager po nové kontrole zrušit případné pozastavení ochrany. Dokud není zveřejněn katalog upozornění, může pozastavení trvat. V takovém případě skončí po zveřejnění katalogu nebo po aktualizaci na v1.8 či novější.
 
 Pouze při návratu k **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** zachovejte Runtime pomocí přepsání nastavení a výstup příkazu `--record-recovery-pause` uložte do záznamu o obnově.
+
+Dokud je aktivní v1.7.2, jsou pozastaveny kontroly podepsaných bezpečnostních upozornění pro TeX, ochrana při aktivaci, automatické opravy a opakování i automatická kontrola obrazů. Nepoužívejte **Zkontrolovat nejnovější verzi**, **Použít změny** ani návrat prostředí TeX k předchozí verzi. Tyto ruční operace mohou vyměnit Runtime bez kontroly podepsaných upozornění.
+
+Ochranu obnovíte aktualizací na v1.8 nebo novější. Ve verzích v1.7.3–v1.7.8 může pozastavení trvat, dokud nebude zveřejněn katalog upozornění. Výsledek nové kontroly najdete v **Správa → Prostředí TeX**. Image Manager porovná aktivní Runtime s aktuálním podepsaným kontrolním bodem. Pokud dotčené Runtime nedokáže bezpečně nahradit, převody pokračují a zobrazí se varování. Jsou-li zapnuté automatické bezpečnostní aktualizace, pokus se zopakuje.
+
+Při sestavování a spouštění TeX Runtime se důvěřuje účtu workeru a jeho rootless démonu Docker. Stejný démon používají i převody, takže při narušení účtu nebo démona přestávají být spolehlivé i záznamy o podepsaných opravách, které z něj Image Manager získal. Builder vlastněný správcem obrazů je plánován v [issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
 
 Viz [Migrace a obnova starších verzí](/cs/docs/reference/#旧版からの移行と特殊復旧) a [specifikace aktualizačního nástroje a uchovávání dat](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

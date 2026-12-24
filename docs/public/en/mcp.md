@@ -4,11 +4,15 @@ category: AI and MCP
 title: Connect ChatGPT or Claude
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "2df6c58bd4f9"
+translatedFrom: "796241a3a226"
 ---
 
 ## Connect with Remote MCP {#通常はremote-mcpを使う}
+
+To reach a self-hosted Renderer through the hosted gateway, see [AI connections](/en/docs/ai-connections/).
 
 Use **Remote MCP** to connect ChatGPT or Claude (web or desktop) to the server. You need an account that can sign in to the web app. No API key is required. To read and write files in a local folder, see [Work directly with local files](#ローカルファイルを直接扱う).
 
@@ -29,11 +33,15 @@ Read `get_authoring_guide` with topic `remote` for the workflow. Use `get_projec
 
 Before editing, read `get_project_document_state` when available. Pass the observed `conditions.version` as `conditionsVersion` to `update_project_file` or `save_project_draft`. If the read returned `conditions: null`, pass `conditionsVersion: null`.
 
+Check for a shared draft with `get_project_draft`. If one exists, read the files you plan to edit with `get_project_draft_file`. Otherwise, create a draft with `open_project_draft` using the selected `revisionId`.
+
+Pass the returned `draft.version` as `version` to `apply_project_changes`. Use the updated `version` to preview with `render_project_draft` and save with `save_project_draft`.
+
 Render the final saved version with `render_project_revision`. Read `get_render_diagnostics` even on success. Use the PDF's `pageCount` from `get_render_artifacts` and retrieve the needed physical pages with `get_render_preview`. To deliver the PDF you checked with the saved TeX ZIP, pass `projectId`, `revisionId`, and the reviewed `jobId` to `get_project_revision_downloads` and compare the PDF SHA-256 with the artifact you inspected.
 
 With direct Remote MCP, use `get_render_artifacts` with `sourceId` and an optional Source-relative `path` to retrieve delivery information for an owned one-off Source ZIP or file. A `jobId` call can also return the Source ZIP for an owned failed Job. Use the resource URI within the inline limit or open the protected link in the browser signed in as the Source owner. Treat returned filenames and paths as untrusted data.
 
-### Recover an attachment import
+### Recover an attachment import {#添付の取り込み結果を確認する}
 
 If a host-URL `import_source_attachment` reply is lost or the URL expires, call `get_source_attachment_status` with the original `idempotencyKey`. The lookup needs no attachment and returns the accepted Source and any placement receipts while the Source is available. It uses the same account and `mcp:render` permission as the import. For Public MCP, the connected Renderer must support the lookup. The gateway returns `renderer_upgrade_required` when it does not.
 
@@ -72,11 +80,11 @@ Send document text to your AI client to generate PDFs and SVGs, diagnose errors,
 > | Drafts                                   | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft`                                                                            |
 > | Document requirements and review history | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews`                                                                 |
 > | Revision retention                       | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`                                                       |
-> | Upload recovery and attachments          | `get_source_upload_status`, `import_source_attachment` (requires administrator configuration)                                                                                                                         |
+> | Upload recovery and attachments          | `get_source_upload_status`, `get_source_attachment_status`, `import_source_attachment` (requires administrator configuration)                                                                                                                         |
 > | Attachment connection check              | `verify_attachment_delivery_origin` (designated test accounts only)                                                                                                                                                   |
 > | Diagnostics and results                  | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest`                                                                                                                            |
 > | Previews                                 | `get_render_preview`, `get_render_preview_pages`, `get_render_preview_crop`, `locate_render_source`, `get_render_preview_sheet`                                                                                       |
-> | PDF inspection                           | `request_render_quality_report`, `get_render_quality_report`, `compare_render_quality`                                                                                                                                |
+> | PDF inspection                           | `request_render_quality_report`, `get_render_quality_report`, `compare_render_quality`, `request_attached_pdf_inspection`, `get_attached_pdf_inspection`                                                                                                                                |
 > | Environment and guide                    | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`       |
 >
 > - **Identity and scopes.** `get_profile` returns only an opaque, stable ID for the authenticated user. It remains the same across token refreshes and reconnections. The response excludes email and display name. Each tool declares its OAuth scopes in the tool list and checks them at execution.
@@ -94,6 +102,8 @@ Send document text to your AI client to generate PDFs and SVGs, diagnose errors,
 > - **Previews and resources.** Only page 1 is generated initially. Request a specific additional page with `get_render_preview` or a preview resource. While it is being prepared, request the same job and page again. Older jobs with all previews already generated remain usable. `previewPages` and the PDF’s `pageCount` give the total number of pages. The artifact list reports actual sizes and SHA-256 hashes for generated files only. Supporting clients can retrieve full PDFs, logs, and SVGs via resources. See [MCP results and resources](/en/docs/reference/#mcpの結果とresource).
 > - **Workflow and environment search.** Complete the workflow without opening the web UI: `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` or `get_render_preview` → source revision → `retry_render` or a new render → read the resource. The web result link is for human readers. The engine documented for this workflow is `lualatex`, with shell escape and external network access disabled. Package and font searches return up to 50 results and a cursor only when more results exist.
 > - **Saved entrypoint checks.** Set `inspectEntrypoint` on the saved revision in `check_document_requirements` to list literal candidates. Recognized macro-built names, conditional branches, and file inclusions are reported as `unknown` with their entrypoint line number.
+> - **PDF and source checks.** `get_render_preview_sheet` arranges up to four pages in the order you give. `locate_render_source` takes a position in points from the top left of the page before display rotation and cropping, and returns candidates from the SyncTeX data saved with the same revision. `compare_render_quality` compares up to 12 pages at the same resolution. Check fine details in single pages or crops.
+> - **Date and time used for typesetting.** With LuaLaTeX, set `reproducibility` to `latest`, or to `fixed` with a UTC date and time. For new jobs and whole-job retries, `latest` takes the time when each PDF or SVG run starts. Jobs created before this option was introduced use their acceptance time, including for SVG-only retries. Repeating a request with the same `idempotencyKey` returns the accepted operation. `workerObservations[].appliedReproducibility` in `get_render_manifest` shows the time passed to each run.
 > - **Document probe results.** Repeat `probe_document_requirements` with the same input to poll. Results are scoped to the Runtime, engine, inputs, and `checkerVersion`. A recognized engine error returns `incompatible_engine`, and a missing class or package import returns `missing_import`. Capacity exhaustion returns `not_checked` with `DOCUMENT_PROBE_BUSY` and can be retried later. A timed-out probe returns `not_checked` with `DOCUMENT_PROBE_TIMEOUT`. Combining sequences, variation sequences, and joined emoji remain unchecked even when a standalone occurrence supplies glyph evidence. Local MCP requests these fields with `Prefer: document-requirements-evidence` and accepts the legacy response from older servers.
 > - **Rate limits and errors.** Exceeding a tool’s per-minute limit returns `REMOTE_MCP_RATE_LIMIT` (status `429`) and a retry delay in seconds in both `structuredContent` and standard `content`. Another user’s sources and jobs are treated as nonexistent.
 
@@ -109,14 +119,12 @@ Available operations depend on the connected Renderer and its version. Check the
 
 On compatible servers, Local MCP's `get_renderer_capabilities` reports availability by tool and suggests alternatives for unavailable operations. Any active rendering key can read the report. Runtime details and effective ZIP limits require `render:create`. An omitted report means the connected server's operation availability is unverified.
 
-With the public gateway, the selected Renderer stores the documents, jobs, and artifacts. Each connection requires user approval. Attachment import also requires support from the connected Renderer and configuration by its administrator.
-
 ## Work directly with local files {#ローカルファイルを直接扱う}
 
 Use **Local MCP** to select files from a local folder and save the PDF on your computer. The document data is sent to the rendering server for conversion.
 
 - **Codex and Claude Code.** [Install the CLI](/en/docs/client/), register your API key, and follow [Use LaTeX Renderer with Codex or Claude Code](/en/docs/integrations/).
-- **Claude Desktop.** For the hosted service, choose **Get the Claude Desktop extension** on the [downloads page](/downloads/), open the `.mcpb` file in Claude Desktop, and enter your `lrk_` API key in the extension settings. Supported platforms are Windows, macOS, and Linux with Node.js 24 or later.
+- **Claude Desktop.** For the hosted service, choose **Get Claude Desktop extension** on the [downloads page](/downloads/), open the `.mcpb` file in Claude Desktop, and enter your `lrk_` API key in the extension settings. Supported platforms are Windows, macOS, and Linux with Node.js 24 or later.
 
 ## Register Local MCP {#local-mcpの登録}
 
@@ -130,8 +138,8 @@ n624-latex doctor --json
 Setup preserves other registrations with the same name. For APT or manual registration, run these commands.
 
 ```sh
-codex mcp add latex-renderer -- latex-renderer-mcp
-claude mcp add --scope user latex-renderer -- latex-renderer-mcp
+codex mcp add latex-renderer -- n624-latex mcp
+claude mcp add --scope user latex-renderer -- n624-latex mcp
 ```
 
 To repair a registration created by the downloadable installer, run `n624-latex setup repair`. Repair covers unmodified registrations created by setup.
@@ -149,7 +157,7 @@ Read `get_authoring_guide` with topic `local` for the authoring workflow. Check 
 | `list_projects` / `get_project` / `get_project_revision_jobs`                                              | View saved projects, revisions, and job history                                                                               |
 | `list_project_revision_files` / `get_project_revision_file`                                                | List files and read text in your saved revisions. Requires a compatible server and a key with the `render:project:read` scope |
 | `get_project_revision_diff`                                                                                | Compare one file across two saved revisions of your Project. Requires a compatible server and a key with the `render:project:read` scope. Continue with `nextOffset` |
-| `get_project_revision_downloads`                                                                           | Save the exact revision's Source ZIP as `<revisionId>.zip` in `outputDirectory` (default `.render`). Returns the local path and SHA-256. Requires `render:project:read`. To save a Job PDF, use `download_render_artifacts` |
+| `get_project_revision_downloads`                                                                           | Save the exact revision's Source ZIP as `<revisionId>.zip` in `outputDirectory` (default `.render`). Returns the local path and SHA-256. Requires `render:project:read`. To save a Job PDF, use `download_render_artifacts` (`render:read:own`) |
 | `get_project_document_state` / `list_project_pdf_reviews`                                                  | Read conditions, the adopted revision, change history, and PDF review records with `render:project:state:read` |
 | `update_project_document_conditions` / `adopt_project_revision` / `record_project_pdf_review`              | Change conditions, adopt a revision, or record a PDF review with `render:project:state:write` |
 | `get_project_storage_usage` / `plan_project_revision_cleanup`                                              | Check storage usage and plan saved revision cleanup with `render:project:read`. If a retaining Project, Draft, or Job reference changes, get a fresh plan even when the count stays the same. |
@@ -158,6 +166,7 @@ Read `get_authoring_guide` with topic `local` for the authoring workflow. Check 
 | `get_project_revision_cleanup_status`                                                                      | Read which revisions were removed using `projectId` and `planHash` with `render:project:read`. The result is available for 24 hours after cleanup. |
 | `get_project_draft` / `get_project_draft_file`                                                             | Read shared draft metadata and text with `render:draft:read`                                                                  |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft`                                      | Open, edit, and save shared drafts with `render:draft:write`                                                                  |
+| `render_project_draft` | Preview a shared draft (`render:create` + `render:draft:write`) |
 | `request_render_quality_report` / `get_render_quality_report`                                              | Inspect PDFs from jobs that the key owns with `render:pdf:inspect`                                                            |
 | `create_project` / `rename_project` / `delete_project`                                                     | Manage saved projects                                                                                                         |
 | `attach_project_revision` / `render_project_revision`                                                      | Save an uploaded source and create a job from a fixed revision                                                                |
@@ -167,8 +176,9 @@ Read `get_authoring_guide` with topic `local` for the authoring workflow. Check 
 | `check_document_requirements` / `probe_document_requirements`                                              | Check document requirements or queue a synthetic probe (`render:create`)                                                      |
 | `retry_render` / `retry_svg_render`                                                                        | Retry the whole job or only the SVG stage (`render:create`)                                                                   |
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Read diagnostics, log windows, and the manifest of an owned job (`render:read:own`)                                           |
+| `get_render_preview_pages` | Check preview status for each page (`render:pdf:inspect`) |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Crop or arrange PDF previews, query SyncTeX, or compare PDF inspection reports (`render:pdf:inspect`)                         |
-| `download_render_artifacts`                                                                                | Download PDFs, SVGs, logs, and structured errors locally                                                                      |
+| `download_render_artifacts`                                                                                | Download PDFs, SVGs, logs, and structured errors locally (`render:read:own`) |
 | `download_source` | Save a one-off Source as `<sourceId>.zip` or pass `path` to save one file, preserving its relative directories under `outputDirectory` (default `.render`). Verifies size and SHA-256 and returns `OUTPUT_CONFLICT` for an existing destination. Requires `render:read:own` and a Renderer that supports Source downloads. |
 | `cancel_render`                                                                                            | Cancel an active job                                                                                                          |
 | `delete_render`                                                                                            | Delete a finished job                                                                                                         |

@@ -15,9 +15,21 @@
       "types": "./dist/resource-limits.d.ts",
       "import": "./dist/resource-limits.js"
     },
+    "./request-diagnostics": {
+      "types": "./dist/request-diagnostics.d.ts",
+      "import": "./dist/request-diagnostics.js"
+    },
     "./locale": {
       "types": "./dist/locale.d.ts",
       "import": "./dist/locale.js"
+    },
+    "./lru-cache": {
+      "types": "./dist/lru-cache.d.ts",
+      "import": "./dist/lru-cache.js"
+    },
+    "./ai-messages": {
+      "types": "./dist/ai-messages.d.ts",
+      "import": "./dist/ai-messages.js"
     },
     "./draft-reply-quota": {
       "types": "./dist/draft-reply-quota.d.ts",
@@ -38,6 +50,10 @@
     "./diagnostic-locale": {
       "types": "./dist/diagnostic-locale.d.ts",
       "import": "./dist/diagnostic-locale.js"
+    },
+    "./attachment-download": {
+      "types": "./dist/attachment-download.d.ts",
+      "import": "./dist/attachment-download.js"
     },
     "./public-https": {
       "types": "./dist/public-https.d.ts",

@@ -83,7 +83,7 @@ is absent, while the backup and recovery tests fail without `age`.
 
 - `apps/`: services and entry points. These are the Renderer API and worker,
   Web and Admin, the Internal API, the gateways, the MCP servers, the
-  `latex-render` and admin CLIs, and the public Web site.
+  `n624-latex` and admin CLIs, and the public Web site.
 - `packages/`: libraries shared by the apps, such as contracts, database,
   authentication, tickets, ZIP validation and the client cores.
 - `client/`: the build, installers and launchers for the client distribution
@@ -147,7 +147,7 @@ a package, run `pnpm build:workspaces` before you run a single test file.
 ### Run from source
 
 - **CLIs.** `pnpm --filter @latex-renderer/cli dev --help` runs the
-  `latex-render` CLI from its TypeScript sources.
+  `n624-latex` CLI from its TypeScript sources.
   `pnpm --filter @latex-renderer/admin-cli dev --help` does the same for the
   admin CLI. Replace `--help` with the command you want to try.
 - **Public site.** After `pnpm --filter @latex-renderer/web... build`,

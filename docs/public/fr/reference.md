@@ -4,8 +4,10 @@ category: Exploitation et développement
 title: Référence pour l’exploitation et le développement
 description: Consultez les détails du stockage et de la récupération côté client, de l’authentification MCP et des procédures de migration.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "3bc63611460a"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Enregistrement et récupération des sorties {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Spécifications et procédures
 >
 > Si une consultation de l’état reçoit un HTTP transitoire `502`, `503`, `504` ou du JSON invalide, la CLI répète uniquement cette consultation de la même tâche, **jusqu’à 5 fois**, après des délais de 1, 2, 4, 8 et 8 secondes sans prolonger le délai total. La création de tâches, l’envoi, le renouvellement de jetons et la vérification de fichiers ne sont pas répétés automatiquement. Les erreurs d’authentification et de permission sont renvoyées immédiatement. Si la CLI cesse d’attendre, le serveur peut poursuivre le traitement.
+>
+> Tant qu’une tâche attend des ressources du serveur, son état est consulté moins souvent. Normalement, la CLI et Local MCP le consultent chaque seconde et les pages web toutes les 1 à 4 secondes. Pendant l’attente de ressources, ils le consultent toutes les 3 à 5 secondes, puis toutes les 10 à 15 secondes lorsque l’attente dépasse 2 minutes. L’intervalle varie dans chaque plage. Une page web masquée utilise la plage suivante, plus longue, et un éditeur masqué suspend les consultations. Le début ou la fin du traitement peut donc mettre jusqu’à 5 secondes à s’afficher, ou jusqu’à 15 secondes après 2 minutes d’attente ou sur une page masquée qui attend des ressources. Dès qu’un changement d’état est constaté, l’intervalle normal reprend. Réafficher la page, l’actualiser ou annuler la tâche déclenche une consultation immédiate. Les délais limites ne changent pas. Remote MCP n’attend pas et renvoie l’état actuel à chaque appel.
 
 ## Format JSON de la CLI {#cliのjson形式}
 
@@ -81,6 +85,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   Lorsque l’acceptation de la tâche est incertaine, les erreurs de rendu contiennent `admissionUncertain` et `idempotencyKey`, ainsi que l’identifiant des sources, de la révision enregistrée ou de la tâche relancée. Si un identifiant de tâche est connu, `jobId` et `lastStatus` permettent de continuer le suivi. Si `lastStatus` vaut null, le client n’a pas encore lu l’état.
 > - **Tâche terminée en erreur, par exemple après un échec LaTeX (code de sortie `2`).** `result` contient les données de la tâche et les chemins enregistrés. La réponse comprend `success: false`.
 
 ## Migration et récupération d’anciennes versions {#旧版からの移行と特殊復旧}

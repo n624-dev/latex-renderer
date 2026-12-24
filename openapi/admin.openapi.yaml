@@ -43,6 +43,7 @@ paths:
     get:
       x-admin-cli: { reason: Browser identity bootstrap }
       summary: Return the authenticated administrator
+      description: Requires an administrator session or an admin API key with `admin:users:read`.
       responses:
         "200":
           description: "Administrator identity"
@@ -54,6 +55,7 @@ paths:
     get:
       x-admin-cli: [users list]
       summary: List users
+      description: Requires an administrator session or an admin API key with `admin:users:read`.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
@@ -69,6 +71,7 @@ paths:
     post:
       x-admin-cli: [users create]
       summary: Create a user with an explicit external identity or local credential
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`. Creating an owner requires the owner role.
       requestBody:
         required: true
         content:
@@ -84,12 +87,14 @@ paths:
     get:
       x-admin-cli: [users get]
       summary: Get a user
+      description: Requires an administrator session or an admin API key with `admin:users:read`.
       responses:
         "200": { description: "User", content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
       x-admin-cli: [users update]
       summary: Update optional email, display name, or role
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`. Changing a role requires the owner role.
       requestBody:
         required: true
         content:
@@ -111,6 +116,7 @@ paths:
     post:
       x-admin-cli: [users enable]
       summary: Enable a user
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "200": { description: "Enabled", content: { application/json: { schema: { type: object, required: [id, status], properties: { id: { type: string }, status: { const: active } } } } } }
@@ -120,6 +126,7 @@ paths:
     post:
       x-admin-cli: [users disable]
       summary: Disable a user
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "200": { description: "Disabled", content: { application/json: { schema: { type: object, required: [id, status], properties: { id: { type: string }, status: { const: disabled } } } } } }
@@ -130,7 +137,7 @@ paths:
     post:
       x-admin-cli: [users unlink-identity]
       summary: Unlink a provisioned external identity and revoke the user's sessions
-      description: Owner-only. Email attributes never cause automatic relinking.
+      description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:users:write`. Email attributes never cause automatic relinking.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - in: path
@@ -156,6 +163,7 @@ paths:
     post:
       x-admin-cli: [users set-password]
       summary: Replace a local login credential and revoke the user's sessions
+      description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:users:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       requestBody:
         required: true
@@ -178,6 +186,7 @@ paths:
     get:
       x-admin-cli: [service-accounts list]
       summary: List service accounts
+      description: Requires an administrator session or an admin API key with `admin:service-accounts:read`.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
@@ -193,6 +202,7 @@ paths:
     post:
       x-admin-cli: [service-accounts create]
       summary: Create a service account
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:service-accounts:write`.
       requestBody:
         required: true
         content:
@@ -207,12 +217,14 @@ paths:
     get:
       x-admin-cli: [service-accounts get]
       summary: Get a service account
+      description: Requires an administrator session or an admin API key with `admin:service-accounts:read`.
       responses:
         "200": { description: "Service account", content: { application/json: { schema: { $ref: "#/components/schemas/ServiceAccount" } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
       x-admin-cli: [service-accounts update]
       summary: Update a service account
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:service-accounts:write`.
       requestBody:
         required: true
         content:
@@ -224,6 +236,7 @@ paths:
     delete:
       x-admin-cli: [service-accounts delete]
       summary: Disable a service account and revoke all related API keys
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:service-accounts:write`.
       responses:
         "204": { description: Disabled and keys revoked }
         default: { $ref: "#/components/responses/Error" }
@@ -231,6 +244,7 @@ paths:
     post:
       x-admin-cli: [service-accounts enable]
       summary: Enable a service account
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:service-accounts:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "200": { description: "Enabled", content: { application/json: { schema: { type: object, required: [id, status], properties: { id: { type: string }, status: { const: active } } } } } }
@@ -239,6 +253,7 @@ paths:
     post:
       x-admin-cli: [service-accounts disable]
       summary: Disable a service account
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:service-accounts:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "200": { description: "Disabled", content: { application/json: { schema: { type: object, required: [id, status], properties: { id: { type: string }, status: { const: disabled } } } } } }
@@ -247,6 +262,7 @@ paths:
     post:
       x-admin-cli: [api-keys create]
       summary: Issue an API key for a service account
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:api-keys:write`. Issuing an admin key requires the owner role.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       requestBody:
         required: true
@@ -261,6 +277,7 @@ paths:
     get:
       x-admin-cli: [api-keys list]
       summary: List API keys without secrets
+      description: Requires an administrator session or an admin API key with `admin:api-keys:read`.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
@@ -275,6 +292,7 @@ paths:
     get:
       x-admin-cli: [api-keys get]
       summary: Get API key metadata
+      description: Requires an administrator session or an admin API key with `admin:api-keys:read`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "200": { description: "API key metadata", content: { application/json: { schema: { $ref: "#/components/schemas/ApiKey" } } } }
@@ -283,6 +301,7 @@ paths:
     post:
       x-admin-cli: [api-keys revoke]
       summary: Revoke an API key
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:api-keys:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "200": { description: "Revoked", content: { application/json: { schema: { type: object, required: [id, revoked], properties: { id: { type: string }, revoked: { const: true } } } } } }
@@ -291,6 +310,7 @@ paths:
     post:
       x-admin-cli: [api-keys rotate]
       summary: Rotate an API key and revoke the previous key
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:api-keys:write`. Rotating an admin key requires the owner role.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "201":
@@ -1077,11 +1097,15 @@ paths:
       x-admin-cli: [system status, worker status, maintenance status]
       summary: Read system status
       description: >-
+        Requires an administrator session or an admin API key with `admin:system:read`.
         rendering.queues reports depth and oldestWaitMs for render, pdfInspection,
         preview, and documentProbe. The counts describe queued work, excluding
         expired requests, exhausted previews, and PDF inspection retries in backoff.
         A ready inspection retry is aged from its retry time. oldestWaitMs is null
-        when the queue has no enqueue timestamp to measure. reverseProxyWarning is
+        when the queue has no enqueue timestamp to measure. rendering.admission
+        is the last Worker measurement for starting work, or null before the first
+        one. Unknown values are null and never zero. health keeps the operating
+        states apart, or is null when they could not be read. reverseProxyWarning is
         REVERSE_PROXY_OUTDATED when the configured Standalone HTTPS origin routes
         any moved Gateway operation through the Renderer, or REVERSE_PROXY_UNKNOWN
         when routing could not be verified. It is null when every moved operation
@@ -1090,16 +1114,16 @@ paths:
         "200":
           description: "Status"
           content: { application/json: { schema: { type: object, required: [writeEnabled, maintenance, worker, rendering,
-             jobs, cleanupBacklog, httpServices, reverseProxyWarning], properties: { writeEnabled: { type: boolean }, maintenance: { type: string },
-             worker: { type: string }, rendering: { type: object }, jobs: { type: array, items: { type: object, required: [status,
+             jobs, cleanupBacklog, httpServices, health, managementWork, reverseProxyWarning], properties: { writeEnabled: { type: boolean }, maintenance: { type: string },
+             worker: { type: string }, rendering: { type: object, properties: { admission: { oneOf: [{ $ref: "#/components/schemas/ResourceAdmission" }, { type: "null" }] } } }, jobs: { type: array, items: { type: object, required: [status,
              count], properties: { status: { type: string }, count: { type: integer, minimum: 0 } } } }, cleanupBacklog: { type: object },
-             httpServices: { type: object }, reverseProxyWarning: { $ref: "#/components/schemas/ReverseProxyWarning" } } } } }
+             httpServices: { type: object }, health: { oneOf: [{ $ref: "#/components/schemas/HealthComponents" }, { type: "null" }] }, managementWork: { type: array, items: { $ref: "#/components/schemas/WaitingManagementWork" } }, reverseProxyWarning: { $ref: "#/components/schemas/ReverseProxyWarning" } } } } }
         default: { $ref: "#/components/responses/Error" }
   /system/config:
     get:
       x-admin-cli: [system config]
       summary: Read effective limits and their configuration sources
-      description: SQLite overrides take precedence over host values. The response includes stored overrides in items and resolved limits in effective.
+      description: Requires an administrator session or an admin API key with `admin:system:read`. SQLite overrides take precedence over host values. The response includes stored overrides in items and resolved limits in effective.
       responses:
         "200":
           description: "Configuration"
@@ -1109,7 +1133,7 @@ paths:
     patch:
       x-admin-cli: [system config set]
       summary: Update a mutable limit
-      description: Retention overrides apply at Job admission. Successful changes require a reason and are audited.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`. Only an owner can raise a limit, except that admins can change retention for newly admitted Jobs within the host policy. Retention overrides apply at Job admission. Successful changes require a reason and are audited.
       requestBody:
         required: true
         content:
@@ -1118,7 +1142,7 @@ paths:
       responses:
         "200":
           description: "Updated"
-          content: { application/json: { schema: { type: object, required: [key, value], properties: { key: { $ref: "#/components/schemas/RuntimeSettingKey" }, value: { type: integer, minimum: 0 } } } } }
+          content: { application/json: { schema: { type: object, required: [key, value], properties: { key: { $ref: "#/components/schemas/RuntimeSettingKey" }, value: { $ref: "#/components/schemas/RuntimeSettingValue" } } } } }
         default: { $ref: "#/components/responses/Error" }
   /system/config/preview:
     get:
@@ -1170,6 +1194,7 @@ paths:
     post:
       x-admin-cli: [maintenance enable]
       summary: Enable maintenance mode
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`.
       requestBody:
         required: true
         content:
@@ -1182,6 +1207,7 @@ paths:
     post:
       x-admin-cli: [maintenance disable]
       summary: Disable maintenance mode
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`.
       responses:
         "200": { description: "Mode updated", content: { application/json: { schema: { type: object, required: [mode], properties: { mode: { const: normal } } } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -1189,6 +1215,7 @@ paths:
     get:
       x-admin-cli: [ticket-keys list]
       summary: List active and verification-only ticket signing key identifiers
+      description: Requires an administrator session or an admin API key with `admin:system:read`.
       responses:
         "200":
           description: "Key identifiers and the minimum revocation duration"
@@ -1198,6 +1225,7 @@ paths:
     post:
       x-admin-cli: [ticket-keys revoke]
       summary: Revoke a ticket signing key identifier
+      description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:system:write`.
       parameters:
         - in: path
           name: kid
@@ -1226,6 +1254,7 @@ paths:
     post:
       x-admin-cli: [worker pause, worker resume, worker drain]
       summary: Pause, resume, or drain the worker
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`.
       parameters:
         - in: path
           name: action
@@ -1356,6 +1385,7 @@ paths:
     get:
       x-admin-cli: [audit list]
       summary: Search and page audit log entries
+      description: Requires an administrator session or an admin API key with `admin:audit:read`.
       parameters:
         - {
             in: query,
@@ -1416,6 +1446,11 @@ components:
   responses:
     Error:
       description: Admin request failed
+      headers:
+        X-Request-Id:
+          description: Request identifier returned on success and failure. Matches error.requestId in standard JSON errors.
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     IssuedApiKey:
       description: New key issued once
@@ -1519,6 +1554,7 @@ components:
             message: { type: string }
             previewErrorCode: { type: string }
             retryable: { type: boolean }
+            requestId: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
     IssuedKey:
       { type: object, required: [id, prefix, apiKey], properties: { id: { type: string }, prefix: { type: string }, apiKey: { type: string } } }
     User:
@@ -1540,6 +1576,7 @@ components:
         finishedAt: { type: [string, "null"], format: date-time }
         error: { type: [string, "null"] }
         log: { type: string }
+        progress: { $ref: "#/components/schemas/ManagerOperationProgress" }
         securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
         activeSecurityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
         runningAffectedImage: { $ref: "#/components/schemas/TexAffectedImageWarning" }
@@ -1565,6 +1602,26 @@ components:
             cves: { type: array, items: { type: string } }
             advisoryIds: { type: array, items: { type: string } }
             securityUpdateOperationId: { type: string }
+    ManagerOperationProgress:
+      type: object
+      description: Recorded steps for display. Older managers omit this field. Use the operation status and outcome to decide whether the operation finished.
+      required: [steps]
+      properties:
+        fromVersion: { type: string, description: Application version or TeX Live date before the operation }
+        toVersion: { type: string, description: Application version or TeX Live date to install }
+        observedAt: { type: string, format: date-time, description: Server time of this response }
+        steps:
+          type: array
+          items:
+            type: object
+            required: [id, status]
+            properties:
+              id: { type: string, description: Step identifier. Newer releases can add steps. }
+              status: { enum: [planned, running, succeeded, skipped, not-run, failed, interrupted, unconfirmed] }
+              startedAt: { type: string, format: date-time }
+              finishedAt: { type: string, format: date-time }
+              receivedBytes: { type: integer, minimum: 0 }
+              totalBytes: { type: integer, minimum: 0 }
     UpdateRelease:
       { type: object, required: [version, installable], properties: { version: { type: string }, installable: { type: boolean } } }
     UpdatePolicy:
@@ -2086,7 +2143,7 @@ components:
         apiKeyId: { type: string, minLength: 1, maxLength: 128 }
     RuntimeSettingKey:
       oneOf:
-        - { type: string, enum: [max_queue_length, max_user_storage_bytes, max_user_active_jobs, max_service_account_active_jobs, source_orphan_retention_minutes] }
+        - { type: string, enum: [max_queue_length, max_user_storage_bytes, max_user_active_jobs, max_service_account_active_jobs, source_orphan_retention_minutes, renderer_memory_psi_limit_percent, renderer_io_psi_limit_percent] }
         - { $ref: "#/components/schemas/RetentionSettingKey" }
     RetentionPreview:
       type: object
@@ -2123,7 +2180,7 @@ components:
       required: [key, value, reason]
       properties:
         key: { $ref: "#/components/schemas/RuntimeSettingKey" }
-        value: { type: integer, minimum: 0 }
+        value: { $ref: "#/components/schemas/RuntimeSettingValue" }
         reason: { $ref: "#/components/schemas/AdminMutationReason" }
       if:
         properties:
@@ -2131,6 +2188,13 @@ components:
       then:
         properties:
           key: { enum: [draft_preview_keep_generations, draft_preview_max_retained_bytes_per_project] }
+      else:
+        if:
+          properties:
+            key: { enum: [renderer_memory_psi_limit_percent, renderer_io_psi_limit_percent] }
+        else:
+          properties:
+            value: { type: integer }
     ResetSystemConfigRequest:
       type: object
       additionalProperties: false
@@ -2138,20 +2202,175 @@ components:
       properties:
         key: { $ref: "#/components/schemas/RuntimeSettingKey" }
         reason: { $ref: "#/components/schemas/AdminMutationReason" }
+    RuntimeSettingValue:
+      description: >-
+        An integer, except for the PSI limits. These take a percentage above 0 and
+        up to 100 with at most two decimals, or off. Off disables that check only.
+      oneOf:
+        - { type: number, minimum: 0 }
+        - { type: string, const: "off" }
     EffectiveSystemConfigEntry:
       type: object
       required:
         [key, value, source, unit, minimum, maximum, fallback, environment]
       properties:
         key: { $ref: "#/components/schemas/RuntimeSettingKey" }
-        value: { type: integer, minimum: 0 }
+        value: { $ref: "#/components/schemas/RuntimeSettingValue" }
         source: { type: string, enum: [database, host, default] }
-        unit: { type: string, enum: [jobs, bytes, minutes, hours, days, count] }
-        minimum: { type: integer, minimum: 0 }
+        unit: { type: string, enum: [jobs, bytes, minutes, hours, days, count, percent] }
+        minimum: { type: number, minimum: 0 }
         maximum: { type: integer, minimum: 1 }
-        fallback: { type: integer, minimum: 0 }
+        fallback: { $ref: "#/components/schemas/RuntimeSettingValue" }
         environment: { type: [string, "null"] }
         appliesToNewJobs: { type: boolean, const: true }
+        allowOff: { type: boolean, const: true, description: The value can be off }
+    HealthComponents:
+      type: object
+      description: >-
+        Separate states of this installation. Reading them starts no service and
+        measures nothing. idle is a normal stop and not a fault. unknown and
+        unverified mean that there is no current evidence. Clients should
+        tolerate additional states and reasons.
+      required: [checkedAt, api, authentication, worker, docker, jobIntake, renderStart, metrics]
+      properties:
+        checkedAt: { type: string, format: date-time }
+        api: { $ref: "#/components/schemas/ServiceState" }
+        authentication: { $ref: "#/components/schemas/ServiceState" }
+        gateway: { $ref: "#/components/schemas/ServiceState", description: Standalone deployments only }
+        worker: { $ref: "#/components/schemas/ServiceState" }
+        docker:
+          type: object
+          description: Result of the Worker's last use of Docker. unverified while the Worker is stopped or before its first use.
+          required: [state]
+          properties:
+            state: { type: string, enum: [ready, failed, unverified] }
+            checkedAt: { type: string, format: date-time }
+        jobIntake:
+          type: object
+          description: Whether new Jobs are accepted. Limits of a single user or service account are not included.
+          required: [state, reasons]
+          properties:
+            state: { type: string, enum: [accepting, blocked, unavailable, unknown] }
+            reasons: { type: array, items: { type: string, enum: [maintenance, queue_full, storage_low, configuration, status_unreadable] } }
+        renderStart:
+          type: object
+          description: >-
+            Whether the Worker can start a queued render. waiting ends by itself
+            when host resources recover. blocked needs a change of the settings.
+            held follows a paused or draining Worker.
+          required: [state, reasons]
+          properties:
+            state: { type: string, enum: [ready, waiting, blocked, held, busy, idle, unavailable, unknown] }
+            reasons: { type: array, items: { type: string, enum: [memory_low, memory_pressure, io_pressure, metrics_unavailable, storage_low, storage_unavailable, configuration, worker_paused, worker_draining, worker_unavailable, docker_unavailable, output_unavailable, measurement_outdated, status_unreadable] } }
+            checkedAt: { type: string, format: date-time, description: Time of the resource measurement behind this state }
+        metrics:
+          type: object
+          description: State of the optional metrics output. This API does not provide the metrics themselves.
+          required: [enabled, access]
+          properties:
+            enabled: { type: boolean }
+            access: { type: string, enum: [host-administrator] }
+    ServiceState:
+      type: object
+      required: [state]
+      properties:
+        state: { type: string, enum: [running, idle, starting, stopped, failed, unavailable, unknown, paused, draining] }
+        reason: { type: string, enum: [activation_wait, health_outdated, status_unreadable] }
+    WaitingManagementWork:
+      type: object
+      description: >-
+        A scheduled management task that waits for the host load to fall. It
+        starts at its next check after until, even if the load does not fall.
+      required: [work, since, until, checkedAt, reasons]
+      properties:
+        work: { type: string, enum: [backup, tex_update, image_cleanup, cleanup_follow_up] }
+        since: { type: string, format: date-time }
+        until: { type: string, format: date-time, description: End of the longest wait }
+        checkedAt: { type: string, format: date-time }
+        reasons: { type: array, items: { type: string, enum: [memory_low, memory_pressure, io_pressure, storage_low, storage_unavailable, metrics_unavailable, management_work_active] } }
+    ResourceAdmission:
+      type: object
+      description: >-
+        Host resources measured before starting work. The Worker does not measure
+        while it is stopped or while a render runs. Check fresh and ageSeconds
+        before using the values. This state is not a health check.
+      required: [state, reasons, checkedAt, fresh, ageSeconds, blockedSince, waitSeconds, containerMemoryBytes, memory, memoryPsi, ioPsi, cgroup, storage, findings]
+      properties:
+        state: { type: string, enum: [ready, memory_low, memory_pressure, io_pressure, storage_low, storage_unavailable, metrics_unavailable] }
+        reasons: { type: array, description: Every unmet condition. The first one is the state., items: { type: string } }
+        checkedAt: { type: string, format: date-time }
+        fresh: { type: boolean }
+        ageSeconds: { type: integer, minimum: 0 }
+        blockedSince: { type: [string, "null"], format: date-time }
+        waitSeconds: { type: [integer, "null"], minimum: 0, description: "Length of the current wait up to now, or up to checkedAt if the measurement is not fresh" }
+        containerMemoryBytes: { type: integer, description: Memory limit of a render container }
+        memory:
+          type: object
+          required: [result, availableBytes, totalBytes, swapTotalBytes, requiredBytes]
+          properties:
+            result: { type: string, enum: [met, blocked, unknown] }
+            availableBytes: { type: [integer, "null"] }
+            totalBytes: { type: [integer, "null"] }
+            swapTotalBytes: { type: [integer, "null"] }
+            requiredBytes: { type: integer }
+        memoryPsi: { $ref: "#/components/schemas/PressureAdmission" }
+        ioPsi: { $ref: "#/components/schemas/PressureAdmission" }
+        cgroup:
+          type: object
+          description: >-
+            Limits of the cgroups above render containers. status is unidentified
+            until a render container was seen and unsupported without cgroup v2.
+            Pressure and OOM counts are diagnostic and do not delay work.
+          required: [result, status, limitBytes, availableBytes, highBytes, memoryPsiPercent, ioPsiPercent, oomKills]
+          properties:
+            result: { type: string, enum: [met, blocked, unverified] }
+            status: { type: string, enum: [ok, unidentified, unsupported, failed] }
+            limitBytes: { type: [integer, "null"] }
+            availableBytes: { type: [integer, "null"] }
+            highBytes: { type: [integer, "null"] }
+            memoryPsiPercent: { type: [number, "null"] }
+            ioPsiPercent: { type: [number, "null"] }
+            oomKills: { type: [integer, "null"] }
+        storage:
+          type: array
+          description: One entry for each file system. roles lists the areas it holds.
+          items:
+            type: object
+            required: [roles, status, result, totalBytes, availableBytes, availableInodes, writable, requiredBytes, requiredInodes]
+            properties:
+              roles: { type: array, items: { type: string, enum: [data, docker] } }
+              status: { type: string, enum: [ok, failed] }
+              result: { type: string, enum: [met, blocked, unavailable, unverified] }
+              totalBytes: { type: [integer, "null"] }
+              availableBytes: { type: [integer, "null"] }
+              availableInodes: { type: [integer, "null"] }
+              writable: { type: [boolean, "null"] }
+              requiredBytes: { type: integer }
+              requiredInodes: { type: integer }
+        findings:
+          type: array
+          description: Settings that this host cannot satisfy (blocking) or that carry a risk (warning). Nothing is changed automatically.
+          items:
+            type: object
+            required: [code, severity]
+            properties:
+              code: { type: string, enum: [start_memory_exceeds_host, start_memory_exceeds_cgroup, render_memory_exceeds_host, start_memory_below_render_limit, swap_missing, free_storage_exceeds_capacity, memory_psi_relaxed, io_psi_relaxed] }
+              severity: { type: string, enum: [blocking, warning] }
+              requiredBytes: { type: integer }
+              totalBytes: { type: integer }
+    PressureAdmission:
+      type: object
+      required: [result, status, percent, limit, measuredAt]
+      properties:
+        result:
+          type: string
+          enum: [met, blocked, "off", unsupported, unknown, unverified]
+          description: unknown delays work for at most 30 seconds. unverified means the value stayed unreadable and this check is skipped.
+        status: { type: string, enum: [ok, unsupported, failed], description: Result of the last read }
+        percent: { type: [number, "null"], description: Last readable full avg10 value }
+        limit: { $ref: "#/components/schemas/RuntimeSettingValue" }
+        measuredAt: { type: [string, "null"], format: date-time }
+        failingSince: { type: string, format: date-time }
     EnableMaintenanceRequest:
       type: object
       additionalProperties: false

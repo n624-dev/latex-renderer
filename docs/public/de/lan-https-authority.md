@@ -4,8 +4,10 @@ category: Selbsthosting
 title: Einen Akebi-Zertifikatsdienst betreiben
 description: Richten Sie die DNS-Delegation für die LAN-Domain, die Zertifikatsausstellung und die offene Registrierung oder Registrierung per Einladung ein.
 navOrder: 67
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.6.0"
+revision: "050db16d216d"
+translatedFrom: "3f08c136d0bf"
 ---
 
 Diese Anleitung richtet sich an die Administration eines eigenen Zertifikatsdienstes. Zur Nutzung des gemeinsamen Dienstes mit LaTeX Renderer siehe [HTTPS im LAN mit Akebi verwenden](/de/docs/lan-https/).

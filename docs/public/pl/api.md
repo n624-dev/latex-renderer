@@ -4,8 +4,10 @@ category: API
 title: Publiczne API
 description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "c5d62e195147"
+translatedFrom: "6f29a63d8943"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -24,20 +26,32 @@ Definicje OpenAPI opisują [rezerwacje i tworzenie zadań (gateway.openapi.yaml)
 Wszystkie dane dostępowe przesyłaj w nagłówku HTTP `Authorization: Bearer <TOKEN>`.
 
 - **Klucz API (`lrk_...`).** Służy do rezerwacji wejścia, tworzenia zadań, obsługi projektów, ponownego wydawania tokenów zadania (`job-tickets`) i ponawiania SVG.
-  - `render:create` zezwala na tworzenie zadań, tworzenie i usuwanie projektów, zmianę ich nazw i zapis rewizji.
+  - `render:create` zezwala na tworzenie zadań, tworzenie i usuwanie projektów, zmianę ich nazw, zapis rewizji i ustawianie ich ochrony.
   - `render:read:own` zezwala na odnawianie krótkotrwałych tokenów własnych zadań i odczyt projektów oraz historii.
+  - `render:project:read` — odczyt plików, różnic i archiwów ZIP Source zapisanych rewizji, sprawdzanie miejsca zajętego przez projekt i planowanie czyszczenia rewizji. Wybierz je jawnie podczas wydawania klucza.
+  - `render:project:state:read` — odczyt warunków dokumentu, przyjętej rewizji i zapisów o sprawdzeniu PDF.
+  - `render:project:state:write` — zmiana warunków dokumentu, przyjęcie rewizji i zapis sprawdzenia PDF.
+  - `render:project:delete` — wykonanie czyszczenia zapisanych rewizji.
+  - `render:draft:read` — odczyt metadanych i plików wspólnej wersji roboczej.
+  - `render:draft:write` — otwieranie, edycja i zapis wspólnych wersji roboczych.
+  - `render:pdf:inspect` — zlecanie i odczyt inspekcji PDF dla zadań należących do tego klucza.
 - **Krótkotrwałe tokeny (`uploadTicket` i `jobTicket`).** Służą do przesyłania ZIP, sprawdzania stanu, anulowania, pobierania plików lub usuwania zadania.
+
+Uprawnienia do odczytu lub zmiany stanu dokumentu oraz do czyszczenia rewizji wybierz jawnie podczas wydawania klucza.
 
 > [!WARNING]
 > Nie umieszczaj klucza API, `uploadTicket` ani `jobTicket` w dziennikach, parametrach zapytań URL ani wejściowych ZIP.
 
-> [!NOTE]
-> **Zadanie należy do klucza, który je utworzył.** Inny klucz, nawet tego samego użytkownika lub konta usługi, nie może odnowić `job-tickets`, odtworzyć odpowiedzi na żądanie utworzenia z tym samym `Idempotency-Key` ani ponowić SVG. Serwer zwróci `404`. Unieważnienie pierwotnego klucza nie przenosi własności. Klucze tego samego użytkownika współdzielą jednak dane wejściowe i projekty. Innym kluczem można utworzyć **nowe zadanie** ze wspólnego wejścia za pomocą nowego `Idempotency-Key`.
+Po rotacji klucza API w panelu administracyjnym nowy klucz może dla istniejących zadań odnawiać tokeny, ponownie pobrać odpowiedź utworzenia z tym samym `Idempotency-Key` i ponowić wyodrębnianie SVG. Stary klucz i jego tokeny natychmiast tracą ważność. Zadania w kolejce mogą być kontynuowane, jeśli nowy klucz ma uprawnienie do renderowania. Dotyczy to rotacji wykonanych po aktualizacji.
+
+Klucze wydane niezależnie otrzymują przy tych operacjach `404`, nawet jeśli należą do tego samego konta usługi. Unieważnij klucz, jeśli doszło do jego ujawnienia. Użytkownik współdzieli dane wejściowe i zapisane projekty między swoimi kluczami i może utworzyć nowe zadanie ze wspólnych danych wejściowych. Jeśli wpis w historii ma `detailAccess: "different_connection"`, otwórz szczegóły przez połączenie, do którego należy zadanie.
 
 ## Punkty końcowe API {#apiエンドポイント}
 
 | Metoda | Ścieżka | Cel |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | Sprawdzenie, czy brama odpowiada. Nie wymaga uwierzytelnienia. HEAD nie zwraca treści. |
+| `GET` | `/api/v1/source-tickets` | Odczyt bieżących limitów ZIP za pomocą klucza API do renderowania |
 | `POST` | `/api/v1/source-tickets` | Rezerwacja zestawu wejściowego lub ponowne użycie ZIP tego samego użytkownika |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Przesłanie i weryfikacja wejściowego ZIP |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Pobierz oryginalny ZIP wejścia do jednorazowego renderowania |
@@ -52,12 +66,47 @@ Wszystkie dane dostępowe przesyłaj w nagłówku HTTP `Authorization: Bearer <T
 | `DELETE` | `/api/v1/jobs/{jobId}` | Oznaczenie zakończonego zadania do usunięcia |
 | `GET` / `POST` | `/api/v1/projects` | Wyświetlenie listy lub utworzenie zapisanego projektu |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Odczyt szczegółów i rewizji, zmiana nazwy lub usunięcie projektu (ukrycie wpisu) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | Pobranie metadanych i listy plików wspólnej wersji roboczej |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | Odczyt tekstu ze wskazanej wersji szkicu |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | Otwarcie wspólnej wersji roboczej |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | Zastosowanie zestawu zmian do dokładnie wskazanej wersji szkicu |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | Utworzenie lub ponowne użycie podglądu PDF wskazanej wersji |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Zapisanie wersji roboczej jako niezmiennej rewizji |
+| `GET` | `/api/v1/environment` | Odczyt środowiska renderowania i limitów |
+| `GET` | `/api/v1/environment/profiles` | Odczyt profili tworzenia dokumentów i stanu ich weryfikacji |
+| `POST` | `/api/v1/environment/packages/check` | Sprawdzenie, czy wskazane pakiety są zainstalowane |
+| `GET` | `/api/v1/environment/packages/search` | Wyszukiwanie nazw pakietów |
+| `POST` | `/api/v1/environment/fonts/check` | Sprawdzenie, czy wskazane czcionki są zainstalowane |
+| `GET` | `/api/v1/environment/fonts/search` | Wyszukiwanie nazw czcionek |
+| `POST` | `/api/v1/environment/requirements/check` | Porównanie wymagań dokumentu z Runtime |
+| `POST` | `/api/v1/environment/requirements/probe` | Dodanie małego dokumentu próbnego do kolejki lub odczyt wyniku |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Dodanie do kolejki nowego zadania z zachowanymi danymi wejściowymi i ustawieniami zakończonego zadania |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Odczyt fragmentu diagnostyki |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Odczyt dziennika według pozycji w bajtach lub numeru wiersza |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Odczyt identyfikatorów danych wejściowych, Runtime i wyników zadania |
+| `POST` | `/api/v1/pdf-inspections/compare` | Porównanie wyników inspekcji dwóch plików PDF |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Odczyt lub zlecenie inspekcji wskazanego pliku PDF |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Zapisanie gotowego wejścia jako niezmiennej rewizji |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Pobranie historii zadań rewizji |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Lista plików zapisanej rewizji lub odczyt tekstu po podaniu `path` |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Porównanie jednego pliku w dwóch zapisanych rewizjach tego samego projektu. Kontynuuj za pomocą `nextOffset` |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Ponowna konwersja rewizji |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Odczyt warunków, przyjęcia i opcjonalnie historii zmian rewizji |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Zastąpienie warunków w oczekiwanej wersji |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Ustawienie lub usunięcie przyjętej rewizji |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Odczyt wersji końcowej własnego projektu i zachowanych wyników |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Ustawienie, zmiana lub usunięcie dokładnie wskazanego zadania końcowego. Usunięcie przywraca pierwotny termin wygaśnięcia. |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Lista lub zapis sprawdzeń PDF projektu |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Odczyt miejsca zajętego przez projekt, odwołań do Source widocznych dla właściciela i limitu konta |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Ustawienie lub usunięcie jawnej ochrony zapisanej rewizji |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Planowanie czyszczenia wybranych zapisanych rewizji |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Wykonanie czyszczenia z bieżącym skrótem planu. Powtórzenie tego samego wyboru i skrótu w ciągu 24 godzin zwraca pierwotny wynik. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Podaj `planHash` jako parametr zapytania, aby w ciągu 24 godzin od czyszczenia sprawdzić, które rewizje usunięto. Brakujący lub wygasły wynik zwraca `{"cleanup":null}`. |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Pobranie dokładnie tego ZIP Source, który zapisano |
 
 > [!DETAILS] Zapisane projekty i tryby konserwacji
 >
+> - **Podgląd wspólnej wersji roboczej.** Kluczem API z uprawnieniami `render:create` i `render:draft:write` wyślij `version`. Po pobraniu tokenu dla zwróconego `jobId` ten sam użytkownik może odczytać stan i wyniki podglądu. Tokeny wspólnych podglądów nie pozwalają anulować ani usuwać.
 > - **Parametry projektu.** Polecenia listy, szczegółów i historii zadań stronicuj przez `cursor` i `pageSize`. Aby zapisać rewizję (`POST .../revisions`), prześlij `sourceId`, `entrypoint` (ścieżka względna pliku `.tex`), `displayName`, `originalFilename` i `outputs`. Jeśli projekt, wejście i plik główny są takie same, używana jest istniejąca rewizja. Renderowanie rewizji (`POST .../render`) wymaga `Idempotency-Key` o długości od 16 do 200 znaków. Po pominięciu `outputs` są używane początkowe ustawienia.
 > - **Ograniczenia konserwacji**
 >   - `reject-new-jobs` zezwala na przeglądanie i usuwanie projektów, zmianę ich nazw, zapisywanie rewizji i przygotowanie wejść. Blokuje nowe zadania.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Utwórz zadanie z gotowego `sourceId`. Domyślna wartość `entrypoint` to `main.tex`, a `outputs` to `["pdf"]`. Żądanie samego `["svg"]` jest niedozwolone.
+3. Utwórz zadanie z gotowego `sourceId`. Domyślna wartość `entrypoint` to `main.tex`, a `outputs` to `["pdf"]`. Żądanie samego `["svg"]` jest niedozwolone. Gdy wolne miejsce spadnie poniżej ustawionego minimum, nowe żądania zadań zwracają `503 STORAGE_PRESSURE`. Dotyczy to także konwersji zapisanych rewizji, nowych podglądów wersji roboczych i ponawiania samego SVG. Rezerwacje w starszym procesie z jednym zadaniem sprawdzają miejsce podczas wysyłania.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Każde nowe zadanie zapisuje ustawienia przechowywania przy przyjęciu. Zmiany d
 
 ## Typowe błędy {#共通エラー}
 
+Zgłaszając błąd, podaj wartość nagłówka odpowiedzi `X-Request-Id`. W standardowych błędach JSON pole `error.requestId` zawiera tę samą wartość. W przypadku MCP i OAuth sprawdź nagłówek.
+
+Interfejsy HTTP API zwracają ten nagłówek zarówno w przypadku powodzenia, jak i błędu. Akceptują identyfikatory o długości od 1 do 128 znaków ASCII (litery, cyfry, `_`, `-`, `=`). Jeśli brakuje identyfikatora, jest on nieprawidłowy lub ma rozpoznawalny format danych uwierzytelniających, generują UUID. Nagłówek jest zapisywany w dzienniku, dlatego nigdy nie umieszczaj w nim danych uwierzytelniających ani treści dokumentów. Publiczna brama MCP zawsze przypisuje nowy UUID i przekazuje go do usługi Renderer w uwierzytelnionych wywołaniach HTTPS.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | Stan HTTP | Znaczenie | Kiedy ponowić |

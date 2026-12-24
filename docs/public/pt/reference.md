@@ -4,8 +4,10 @@ category: Operações e desenvolvimento
 title: Referência de operações e desenvolvimento
 description: Consulte detalhes de armazenamento e recuperação do cliente, autenticação MCP e procedimentos de migração.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "93a54731a97c"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Armazenar e recuperar resultados {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Especificações e procedimentos
 >
 > Se uma consulta de estado receber um HTTP transitório `502`, `503`, `504` ou JSON inválido, a CLI repete somente a consulta do mesmo trabalho **até 5 vezes**, com esperas de 1, 2, 4, 8 e 8 segundos, sem prolongar o tempo total. Criação de trabalhos, envios, renovação de tokens e verificação de arquivos não se repetem automaticamente. Erros de autenticação e permissão são retornados de imediato. Se a CLI parar de aguardar, o trabalho pode continuar no servidor.
+>
+> Enquanto um trabalho aguarda recursos do servidor, o estado é consultado com menos frequência. Normalmente, a CLI e o Local MCP consultam a cada segundo e as páginas web a cada 1–4 segundos. Durante a espera por recursos, consultam a cada 3–5 segundos e, quando a espera passa de 2 minutos, a cada 10–15 segundos. O intervalo varia dentro de cada faixa. Uma página web oculta usa a faixa seguinte, mais longa, e um editor oculto interrompe as consultas. Por isso, o início ou o fim do processamento pode levar até 5 segundos para aparecer, ou até 15 segundos após 2 minutos de espera ou em uma página oculta que aguarda recursos. Quando uma mudança de estado é detectada, o intervalo normal é retomado. Ao exibir a página novamente, atualizá-la ou cancelar o trabalho, o estado é consultado imediatamente. Os prazos não mudam. O Remote MCP não aguarda e retorna o estado atual a cada chamada.
 
 ## Formato JSON da CLI {#cliのjson形式}
 
@@ -81,6 +85,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   Quando não se sabe se o trabalho foi aceito, os erros de renderização incluem `admissionUncertain` e `idempotencyKey`, além do identificador da entrada, da revisão salva ou do trabalho repetido. Se houver um ID de trabalho, `jobId` e `lastStatus` permitem continuar acompanhando. Se `lastStatus` for null, o cliente ainda não leu o estado.
 > - **Trabalho concluído com erro, por exemplo uma falha do LaTeX (código de saída `2`).** `result` contém os dados do trabalho e os caminhos salvos. A resposta inclui `success: false`.
 
 ## Migração e recuperação de versões anteriores {#旧版からの移行と特殊復旧}

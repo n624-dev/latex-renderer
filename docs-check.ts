@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { displayLocales } from "./packages/shared/src/locale.js";
-import { renderEngineSchema } from "./packages/contracts/src/index.js";
 import {
   assertPublicDocsValid,
+  outdatedTranslations,
   type DocsValidationInput,
 } from "./apps/admin-web/src/docs-validation.js";
 import {
@@ -224,14 +224,7 @@ function cliHelp(commandPath: string): string | undefined {
     {
       cwd: repositoryRoot,
       encoding: "utf8",
-      env: {
-        ...process.env,
-        N624_LATEX_COMMAND:
-          commandPath === "compile" ||
-          renderEngineSchema.safeParse(commandPath).success
-            ? "1"
-            : "0",
-      },
+      env: { ...process.env, N624_LATEX_COMMAND: "1" },
     },
   );
   return result.status === 0 ? result.stdout : undefined;
@@ -239,6 +232,10 @@ function cliHelp(commandPath: string): string | undefined {
 
 if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
   checkRepositoryDocs();
+  for (const path of outdatedTranslations(repositoryDocsValidationInput()))
+    process.stdout.write(
+      `Warning: ${path} is behind the Japanese page. Readers see a notice until it is updated.\n`,
+    );
   process.stdout.write(
     `Public documentation validation passed (${publicDocs.length} guides in ${displayLocales.length} languages).\n`,
   );

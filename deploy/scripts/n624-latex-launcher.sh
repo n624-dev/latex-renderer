@@ -1,12 +1,14 @@
 #!/bin/sh
 # Managed LaTeX Renderer server launcher
 set -eu
-export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+if [ "${1-}" != mcp ]; then
+  export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+fi
 
 if [ "${1-}" = server ]; then
   shift
   case "${1-}" in
-    setup|chatgpt|config|auth|recovery) ;;
+    setup|ai|chatgpt|config|auth|recovery) ;;
     *) exit 64 ;;
   esac
   guard=/usr/local/libexec/privileged-runtime.py
@@ -51,6 +53,10 @@ if [ "${1-}" = server ]; then
     NODE_USE_SYSTEM_CA=1 \
     TERM="${TERM:-dumb}" SUDO_USER="${SUDO_USER:-}" SUDO_UID="${SUDO_UID:-}" \
     "$@"
+fi
+if [ "${1-}" = mcp ]; then
+  shift
+  exec /usr/local/bin/node /usr/local/lib/n624-latex/latex-renderer-mcp.cjs "$@"
 fi
 if [ -x /usr/bin/n624-latex ]; then
   exec /usr/bin/n624-latex "$@"

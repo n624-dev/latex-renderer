@@ -22,6 +22,7 @@ import { isVersionedWebFont, webFontAsset } from "./assets/font-assets.js";
 import { sharedContentSecurityPolicy } from "./content-security-policy.js";
 import { createEditorAssets } from "./editor-assets.js";
 import { favicon } from "./favicon.js";
+import { robotsTxt, sitemapXml } from "./search-metadata.js";
 import type { StatusProbe } from "./status-probe.js";
 import {
   binaryResponse,
@@ -82,6 +83,7 @@ export function createWebApp(
       checkedAt: new Date().toISOString(),
     }),
   editorAssets = createEditorAssets(),
+  origin?: string,
 ): Hono {
   const app = new Hono();
   const editorVersion = editorAssets.version;
@@ -145,6 +147,18 @@ export function createWebApp(
       },
     }),
   );
+
+  for (const root of ["/app", "/admin", "/login"])
+    app.use(`${root}/*`, async (c, next) => {
+      await next();
+      c.header("X-Robots-Tag", "noindex");
+    });
+  app.get("/robots.txt", (c) => c.text(robotsTxt(origin)));
+  if (origin !== undefined)
+    app.get("/sitemap.xml", (c) => {
+      c.header("Content-Type", "application/xml; charset=utf-8");
+      return c.body(sitemapXml(origin));
+    });
 
   app.get("/favicon.svg", (c) => {
     c.header("Content-Type", "image/svg+xml");
@@ -244,7 +258,7 @@ export function createWebApp(
     ),
   );
 
-  app.get("/", (c) => c.html(homePage(pageLocale(c))));
+  app.get("/", (c) => c.html(homePage(pageLocale(c), origin)));
   app.get("/login", (c) => c.redirect("/login/", 308));
   app.get("/login/", (c) => {
     const locale = pageLocale(c);
@@ -263,10 +277,10 @@ export function createWebApp(
     ...localizedDocumentation.flatMap(({ pages }) => pages),
   ]) {
     app.get(url.slice(0, -1), (c) => c.redirect(url, 308));
-    app.get(url, (c) => c.html(render()));
+    app.get(url, (c) => c.html(render(origin)));
   }
   for (const locale of displayLocales) {
-    app.get(`/${locale}/`, (c) => c.html(homePage(pageLocale(c, locale))));
+    app.get(`/${locale}/`, (c) => c.html(homePage(pageLocale(c, locale), origin)));
     app.get(`/${locale}/downloads/`, (c) =>
       c.html(
         downloadsPage(
@@ -274,6 +288,7 @@ export function createWebApp(
           distribution.archiveName,
           distribution.mcpbName,
           pageLocale(c, locale),
+          origin,
         ),
       ),
     );
@@ -300,6 +315,7 @@ export function createWebApp(
         distribution.archiveName,
         distribution.mcpbName,
         pageLocale(c),
+        origin,
       ),
     ),
   );

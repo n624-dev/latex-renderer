@@ -14,6 +14,7 @@ import { storageDiagnosticsPreference } from "../packages/contracts/src/index.js
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 import { responseContract } from "./helpers/openapi-response.js";
+import { withoutRequestId } from "./helpers/request-id.js";
 
 const databases: RendererDatabase[] = [];
 const temporary: string[] = [];
@@ -182,7 +183,7 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
   const legacy = await checkGateway(operation, legacyResponse, 429);
   const legacyWeb = await send("web");
   expect(legacyWeb.status).toBe(429);
-  expect(await legacyWeb.json()).toEqual(legacy);
+  expect(withoutRequestId(await legacyWeb.json())).toEqual(withoutRequestId(legacy));
   expect(legacy).toHaveProperty("error.details.storageQuota", {
     requestedBytes: 12,
     used: 12,

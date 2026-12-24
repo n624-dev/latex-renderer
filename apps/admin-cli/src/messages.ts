@@ -12,6 +12,8 @@ const english = {
   previewRetentionChange: "Preview a retention change",
   previewRetentionReset: "Omit the value to preview a reset",
   configIntegerRequired: "Enter a non-negative integer.",
+  configPercentageRequired:
+    "Enter a percentage above 0 and up to 100 with at most two decimals, or off.",
   sourceOwnerKey: "ID of the render key whose user will own the Source",
   renderSourceAfterRegistration: "Queue a Job after registration",
   registerAndOptionallyRenderSource:
@@ -86,6 +88,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "保持設定の変更をプレビュー",
     previewRetentionReset: "値を省略すると既定値への変更をプレビュー",
     configIntegerRequired: "0以上の整数を入力してください。",
+    configPercentageRequired: "0より大きく100以下の割合（小数第2位まで）、またはoffを入力してください。",
     sourceOwnerKey: "Sourceの所有者を指定する描画キーID",
     renderSourceAfterRegistration: "登録後にJobをキューに追加する",
     registerAndOptionallyRenderSource:
@@ -158,6 +161,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "预览保留设置变更",
     previewRetentionReset: "省略该值可预览重置",
     configIntegerRequired: "请输入非负整数。",
+    configPercentageRequired: "请输入大于 0 且不超过 100 的百分比（最多两位小数），或输入 off。",
     sourceOwnerKey: "用于指定源文件所有者的渲染密钥 ID",
     renderSourceAfterRegistration: "登记后将任务加入队列",
     registerAndOptionallyRenderSource: "登记文件夹或 ZIP，并可选择渲染",
@@ -221,6 +225,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "보존 설정 변경 미리보기",
     previewRetentionReset: "값을 생략하면 기본값 복원을 미리 볼 수 있습니다",
     configIntegerRequired: "0 이상의 정수를 입력하세요.",
+    configPercentageRequired: "0보다 크고 100 이하인 비율(소수점 둘째 자리까지) 또는 off를 입력하세요.",
     sourceOwnerKey: "소스를 소유할 사용자의 렌더 키 ID",
     renderSourceAfterRegistration: "등록 후 작업을 대기열에 추가",
     registerAndOptionallyRenderSource:
@@ -292,6 +297,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Previsualizar un cambio de retención",
     previewRetentionReset: "Omite el valor para previsualizar el restablecimiento",
     configIntegerRequired: "Introduce un número entero no negativo.",
+    configPercentageRequired:
+      "Introduce un porcentaje mayor que 0 y de hasta 100, con dos decimales como máximo, u off.",
     sourceOwnerKey:
       "ID de la clave de renderizado del usuario que será propietario de la fuente",
     renderSourceAfterRegistration:
@@ -371,6 +378,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Pré-visualizar uma alteração de retenção",
     previewRetentionReset: "Omita o valor para pré-visualizar a reposição",
     configIntegerRequired: "Introduza um número inteiro não negativo.",
+    configPercentageRequired:
+      "Introduza uma percentagem superior a 0 e até 100, com duas casas decimais no máximo, ou off.",
     sourceOwnerKey:
       "ID da chave de renderização do usuário que será dono da fonte",
     renderSourceAfterRegistration: "Colocar uma tarefa na fila após o registro",
@@ -447,6 +456,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Prévisualiser un changement de conservation",
     previewRetentionReset: "Omettre la valeur pour prévisualiser la réinitialisation",
     configIntegerRequired: "Saisissez un entier positif ou nul.",
+    configPercentageRequired:
+      "Saisissez un pourcentage supérieur à 0 et d’au plus 100, avec deux décimales au maximum, ou off.",
     sourceOwnerKey:
       "ID de la clé de rendu de la personne qui sera propriétaire de la source",
     renderSourceAfterRegistration:
@@ -528,6 +539,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Aufbewahrungsänderung prüfen",
     previewRetentionReset: "Wert weglassen, um das Zurücksetzen zu prüfen",
     configIntegerRequired: "Eine nichtnegative Ganzzahl eingeben.",
+    configPercentageRequired:
+      "Einen Prozentwert über 0 bis höchstens 100 mit maximal zwei Nachkommastellen oder off eingeben.",
     sourceOwnerKey:
       "ID des Render-Schlüssels, dessen Benutzer die Quelle besitzen soll",
     renderSourceAfterRegistration: "Nach der Registrierung einen Job einreihen",
@@ -604,6 +617,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Mostra l’anteprima della modifica alla conservazione",
     previewRetentionReset: "Ometti il valore per vedere l’anteprima del ripristino",
     configIntegerRequired: "Inserisci un intero non negativo.",
+    configPercentageRequired:
+      "Inserisci una percentuale maggiore di 0 e fino a 100, con al massimo due decimali, oppure off.",
     sourceOwnerKey:
       "ID della chiave di rendering dell’utente che possiederà il sorgente",
     renderSourceAfterRegistration: "Accoda un job dopo la registrazione",
@@ -681,6 +696,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Просмотр изменения срока хранения",
     previewRetentionReset: "Опустите значение для предварительного просмотра сброса",
     configIntegerRequired: "Введите целое неотрицательное число.",
+    configPercentageRequired:
+      "Введите процент больше 0 и не больше 100, не более двух знаков после запятой, или off.",
     sourceOwnerKey:
       "ID ключа рендеринга пользователя, которому будет принадлежать источник",
     renderSourceAfterRegistration:
@@ -759,6 +776,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Saklama değişikliğini önizle",
     previewRetentionReset: "Sıfırlamayı önizlemek için değeri boş bırakın",
     configIntegerRequired: "Negatif olmayan bir tam sayı girin.",
+    configPercentageRequired:
+      "0’dan büyük ve en fazla 100 olan, en çok iki ondalık basamaklı bir yüzde veya off girin.",
     sourceOwnerKey:
       "Kaynağın sahibi olacak kullanıcının işleme anahtarı kimliği",
     renderSourceAfterRegistration: "Kayıttan sonra bir işi kuyruğa ekle",
@@ -834,6 +853,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Podejrzyj zmianę retencji",
     previewRetentionReset: "Pomiń wartość, aby podejrzeć przywrócenie ustawienia domyślnego",
     configIntegerRequired: "Wprowadź nieujemną liczbę całkowitą.",
+    configPercentageRequired:
+      "Wprowadź wartość procentową większą od 0 i nie większą niż 100, z najwyżej dwoma miejscami po przecinku, albo off.",
     sourceOwnerKey:
       "Identyfikator klucza renderowania użytkownika, który będzie właścicielem źródła",
     renderSourceAfterRegistration: "Dodaj zadanie do kolejki po rejestracji",
@@ -913,6 +934,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Zobrazit dopad změny doby uchování",
     previewRetentionReset: "Vynecháním hodnoty zobrazíte dopad obnovení výchozího nastavení",
     configIntegerRequired: "Zadejte nezáporné celé číslo.",
+    configPercentageRequired:
+      "Zadejte procento větší než 0 a nejvýše 100, nejvýše se dvěma desetinnými místy, nebo off.",
     sourceOwnerKey:
       "ID klíče pro vykreslování uživatele, který bude vlastníkem zdroje",
     renderSourceAfterRegistration: "Po registraci zařadit úlohu do fronty",
@@ -989,6 +1012,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Een wijziging in bewaartermijn vooraf bekijken",
     previewRetentionReset: "Laat de waarde weg om herstel van de standaardwaarde vooraf te bekijken",
     configIntegerRequired: "Voer een niet-negatief geheel getal in.",
+    configPercentageRequired:
+      "Voer een percentage boven 0 en tot en met 100 in, met maximaal twee decimalen, of off.",
     sourceOwnerKey:
       "ID van de rendersleutel van de gebruiker die eigenaar van de bron wordt",
     renderSourceAfterRegistration: "Zet na registratie een taak in de wachtrij",
@@ -1066,6 +1091,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Förhandsvisa en ändring av lagringstiden",
     previewRetentionReset: "Utelämna värdet för att förhandsvisa en återställning",
     configIntegerRequired: "Ange ett icke-negativt heltal.",
+    configPercentageRequired:
+      "Ange en procentsats över 0 och högst 100, med högst två decimaler, eller off.",
     sourceOwnerKey:
       "ID för renderingsnyckeln för användaren som ska äga källan",
     renderSourceAfterRegistration: "Köa ett jobb efter registrering",
@@ -1143,6 +1170,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Forhåndsvis en endring i oppbevaringstiden",
     previewRetentionReset: "Utelat verdien for å forhåndsvise en tilbakestilling",
     configIntegerRequired: "Angi et ikke-negativt heltall.",
+    configPercentageRequired:
+      "Angi en prosent over 0 og høyst 100, med maksimalt to desimaler, eller off.",
     sourceOwnerKey:
       "ID-en til gjengivelsesnøkkelen til brukeren som skal eie kilden",
     renderSourceAfterRegistration: "Legg en jobb i kø etter registrering",
@@ -1221,6 +1250,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Se konsekvensen af en ændring af opbevaringstiden",
     previewRetentionReset: "Udelad værdien for at se konsekvensen af en nulstilling",
     configIntegerRequired: "Angiv et ikke-negativt heltal.",
+    configPercentageRequired:
+      "Angiv en procent over 0 og højst 100, med højst to decimaler, eller off.",
     sourceOwnerKey:
       "ID for gengivelsesnøglen til den bruger, der skal eje kilden",
     renderSourceAfterRegistration: "Sæt et job i kø efter registrering",
@@ -1298,6 +1329,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Esikatsele säilytysasetuksen muutosta",
     previewRetentionReset: "Jätä arvo pois, jos haluat esikatsella oletusarvon palautusta",
     configIntegerRequired: "Anna ei-negatiivinen kokonaisluku.",
+    configPercentageRequired:
+      "Anna prosenttiluku, joka on yli 0 ja enintään 100, enintään kahdella desimaalilla, tai off.",
     sourceOwnerKey:
       "Lähteen omistajaksi tulevan käyttäjän renderöintiavaimen tunnus",
     renderSourceAfterRegistration: "Lisää työ jonoon rekisteröinnin jälkeen",

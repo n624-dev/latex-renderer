@@ -4,8 +4,10 @@ category: 개발 및 기여
 title: 문서에 기여하기
 description: Markdown 원고를 수정하고 변경 사항을 로컬에서 검증합니다.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "df815a93702b"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## 본문 수정 {#本文を編集する}

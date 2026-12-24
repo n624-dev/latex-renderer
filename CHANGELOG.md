@@ -30,6 +30,33 @@
 - Upgrading the Updater no longer rolls back when another service reopens the Updater's socket during the switch.
 - The Worker's periodic queue check no longer reports a failure when it runs while the Worker is starting.
 - The interactive first setup shows why restoring the TeX runtime's package and font lists failed, as the noninteractive mode already does.
+- The hosted gateway now accepts more MCP apps, including Claude’s public OAuth client, when open registration for client metadata is enabled. Check the app and return destination before approving access. Switch between HTTPS and the outbound agent without changing accounts. ChatGPT attachments can now travel through the agent too.
+- Follow the new AI connections guide and updated MCP instructions in all 18 languages. Operators can use `n624-latex server ai` or its earlier name `server chatgpt`.
+- Start Local MCP with `n624-latex mcp`. Existing client installations can add the new launcher after an update.
+- Use the request ID shown on API errors to help your operator trace a failed request.
+- Changing your display name or language keeps you signed in and leaves running jobs valid.
+- Sign-in picks up updated OpenID Connect settings and signing keys without a restart. HTTP services, the gateway and the agent now have individual memory and task limits.
+- Serve the guides and interface text faster when several languages are in use at the same time (#604).
+- The guides show the date of their last change. A translation which is behind the original says so and links to the current version (#600, #610).
+- All guides are up to date in all 18 languages, including storage modes, memory limits, connection management and whole-job retries (#600).
+- Search engines find the guides in the reader's language through descriptions, language links, `robots.txt` and `sitemap.xml`. Sign-in, app and administration pages ask not to be listed (#611).
+- The hosted gateway renews an HTTPS connection before a write when its sign-in is about to expire, so the write no longer ends with an unknown outcome.
+- The hosted gateway shows the accepted Job or the received upload bytes in its text reply too, so a lost reply can be recovered in apps that do not show structured results.
+- Render diagnostics include BibTeX, pBibTeX and upBibTeX errors, name the bibliography file and line where the tool reports them, and cover the PDF conversion step of XeLaTeX and pLaTeX documents.
+- Local MCP and the CLI state why a preview failed and whether a retry can help. Local MCP also states how long to wait where this is known.
+- The hosted gateway shows render diagnostics, log ranges and how to continue them in its text reply too.
+- The Admin and Gateway OpenAPI documents now state the required API key scope, and the owner role where it applies, for every operation.
+- If a page in an open editor needs PDF display data that a server update has removed, the editor switches to PNG instead of showing the page without some of its text. Unsaved edits stay open.
+- Set the memory and disk I/O pressure limits that postpone new renders, or turn either check off, in Admin Web, the admin CLI or server setup. The defaults stay at 10% and 50%.
+- See every reason why renders are waiting, with the measured values and their age, on the System page. Setup and the System page warn about memory, swap and storage settings that the host cannot satisfy.
+- New renders also wait when storage or the container memory limit has too little room. If pressure readings keep failing, work waits up to 30 seconds and then starts without that check.
+- The waiting message of a Job no longer contains the host's memory values. Administrators find them on the System page.
+- Attached PDFs, file cleanup and TeX runtime recovery now wait until files are saved or removed on disk before recording the result.
+- The web pages, the CLI and Local MCP check a Job less often while it waits for server resources or the page is hidden. Showing the page again or canceling the Job checks its status immediately (#539).
+- The Updates and TeX environment pages show each step of an update or rollback with its duration and the elapsed time. After a failure they name the step, the current version and what to do next. The first update from an older updater still shows the status and log only (#687).
+- The System page and `n624-latex admin system status --json` show the services, the Worker, Docker, the intake of new Jobs and the start of renders separately. A normal standby, a wait for host resources, a fault and an unknown state are no longer mixed up. Existing health routes answer as before (#540).
+- Administrators of the host can turn on Prometheus metrics on the local status socket. They are off by default and not available on public routes (#540).
+- Scheduled backups, TeX updates, image cleanup and extra file cleanup wait for a limited time while the host is under load, and avoid starting together. The System page shows the reason and the end of the wait. Security updates, recovery and work that you start manually do not wait (#542).
 
 ## 1.8.0 - 2026-12-24
 

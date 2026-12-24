@@ -9,18 +9,24 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { request, type IncomingMessage } from "node:http";
+import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import type { RendererRelayDownloadTarget } from "@latex-renderer/contracts";
+import type { RendererRelayDownloadTarget } from "../packages/contracts/src/renderer-relay.js";
 import { expect, it, vi } from "vitest";
 import { createGateway } from "../apps/public-mcp-gateway/src/gateway.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
 import * as httpsJson from "../apps/public-mcp-gateway/src/https-json.js";
 import { RelayReferences } from "../apps/public-mcp-gateway/src/relay-references.js";
+import {
+  bodyWithGatewayRequestId,
+  currentGatewayRequestId,
+  gatewayRouteLabel,
+  withGatewayRequestId,
+} from "../apps/public-mcp-gateway/src/request-context.js";
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
 import { publicGatewayBearer } from "./helpers/public-mcp.js";
 
@@ -131,6 +137,7 @@ it("keeps payloads out of gateway logs during requests and failed download strea
   using error = vi.spyOn(console, "error").mockImplementation(() => {});
   using debug = vi.spyOn(console, "debug").mockImplementation(() => {});
   using upstream = vi.spyOn(httpsJson, "requestHttpsJson");
+  const allowRegistration = vi.fn(() => true);
   const gateway = createGateway({
     origin,
     version: "test",
@@ -140,8 +147,8 @@ it("keeps payloads out of gateway logs during requests and failed download strea
       pending: 5,
       maxBodyBytes: 1024,
       maxSourceBytes: 1024,
-      maxResponseBytes: 1024,
-      maxDownloadBytes: 1024,
+      maxResponseBytes: 1024 * 1024,
+      maxDownloadBytes: 512 * 1024,
       maxSockets: 2,
       concurrency: 1,
       registrations: 5,
@@ -158,7 +165,7 @@ it("keeps payloads out of gateway logs during requests and failed download strea
         },
       ],
     ]),
-    allowRegistration: () => true,
+    allowRegistration,
   });
   try {
     gateway.server.listen(0, "127.0.0.1");
@@ -181,6 +188,7 @@ it("keeps payloads out of gateway logs during requests and failed download strea
             method: body === undefined ? "GET" : "POST",
             headers: {
               Host: host,
+              "X-Request-Id": "external-untrusted",
               "Content-Type": "application/json",
               ...headers,
             },
@@ -190,8 +198,12 @@ it("keeps payloads out of gateway logs during requests and failed download strea
         outgoing.once("error", reject);
         outgoing.end(body);
       });
+      const requestId = response.headers["x-request-id"];
+      expect(requestId).toMatch(/^[a-f0-9-]{36}$/);
+      if (typeof requestId === "string") requestIds.push(requestId);
       return { status: response.statusCode, body: await text(response) };
     }
+    const requestIds: string[] = [];
     const registered = await send(
       "/oauth/register",
       JSON.stringify({ client_name: requestBody, redirect_uris: [redirect] }),
@@ -270,32 +282,119 @@ it("keeps payloads out of gateway logs during requests and failed download strea
       offset: 0,
       data: "",
     };
+    const upstreamRequestIds: (string | undefined)[] = [];
+    const answer = (value: unknown) => () => {
+      upstreamRequestIds.push(currentGatewayRequestId());
+      return Promise.resolve(value);
+    };
     upstream
-      .mockResolvedValueOnce(metadata)
-      .mockResolvedValueOnce({ ...metadata, data: pdf.toString("base64") })
-      .mockResolvedValueOnce(metadata)
-      .mockResolvedValueOnce({ ...metadata, [upstreamBody]: pdf.toString() });
+      .mockImplementationOnce(answer(metadata))
+      .mockImplementationOnce(answer({ ...metadata, data: pdf.toString("base64") }))
+      .mockImplementationOnce(answer(metadata))
+      .mockImplementationOnce(answer({ ...metadata, [upstreamBody]: pdf.toString() }));
     expect(await download()).toEqual({ status: 200, body: pdf.toString() });
+    // Every Renderer call made for one download, including streamed chunks,
+    // carries that download's request ID.
+    const downloadId = requestIds.at(-1);
+    expect(upstreamRequestIds.slice(0, 2)).toEqual([downloadId, downloadId]);
     await expect(download()).rejects.toThrow();
     expect(upstream).toHaveBeenCalledTimes(4);
+
+    expect(upstreamRequestIds.slice(2)).toEqual([
+      expect.any(String),
+      expect.any(String),
+    ]);
+    expect(upstreamRequestIds[2]).not.toBe(downloadId);
+    expect(new Set(requestIds).size).toBe(requestIds.length);
+    const requestLogs = info.mock.calls
+      .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+      .filter((line) => line.event === "public_mcp_gateway.request");
+    expect(requestLogs.map(({ route, status }) => [route, status])).toEqual([
+      ["/oauth/register", 201],
+      ["/oauth/register", 400],
+      ["/mcp", 200],
+      ["/downloads/*", 200],
+      ["/downloads/*", 200],
+    ]);
+    expect(requestLogs.slice(0, 4).map(({ requestId }) => requestId)).toEqual(
+      requestIds.slice(0, 4),
+    );
+
+    allowRegistration.mockImplementationOnce(() => {
+      throw new Error("registration failed");
+    });
+    const failed = await send("/oauth/register", "{}");
+    expect(failed.status).toBe(503);
+    expect(JSON.parse(failed.body)).toEqual({
+      error: "gateway_unavailable",
+    });
+    expect(JSON.parse(String(info.mock.lastCall?.[0]))).toMatchObject({
+      status: 503,
+      requestId: requestIds.at(-1),
+    });
 
     gateway.cleanup();
     expect(info).toHaveBeenCalledWith(
       expect.stringContaining('"event":"public_mcp_gateway.cleanup"'),
     );
-    expect(error).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Renderer download failed" }),
-    );
+    expect(error.mock.calls).toEqual([
+      [JSON.stringify({
+        event: "public_mcp_gateway.stream_failed",
+        requestId: upstreamRequestIds[2],
+      })],
+    ]);
+
+    // Keep the final write buffered after the download reader has closed.
+    error.mockClear();
+    const final = Buffer.alloc(512 * 1024);
+    const large = { ...metadata, size: final.length };
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => { release = resolve; });
+    upstream.mockResolvedValueOnce(large).mockImplementationOnce(async () => {
+      await ready;
+      return { ...large, data: final.toString("base64") };
+    });
+    const received = once(gateway.server, "request");
+    const client = request(new URL(`/downloads/${auth.id}/${ticket}`, local), {
+      headers: { Host: host },
+    });
+    const headers = once(client, "response");
+    client.end();
+    try {
+      const [, outgoing] = (await received) as [IncomingMessage, ServerResponse];
+      const [response] = (await headers) as [IncomingMessage];
+      const id = response.headers["x-request-id"];
+      expect(id).toMatch(/^[a-f0-9-]{36}$/);
+      outgoing.socket?.cork();
+      release();
+      await vi.waitFor(() => expect(outgoing.writableNeedDrain).toBe(true));
+      expect(outgoing.writableFinished).toBe(false);
+      const closed = once(outgoing, "close");
+      client.destroy();
+      await closed;
+      expect(error.mock.calls).toEqual([
+        [JSON.stringify({
+          event: "public_mcp_gateway.stream_failed",
+          requestId: id,
+        })],
+      ]);
+    } finally {
+      release();
+      client.destroy();
+    }
     const output = inspect(
       [log, info, warn, error, debug].map((sink) => sink.mock.calls),
       { depth: null },
     );
     for (const value of [
+      "external-untrusted",
       requestBody,
       malformedBody,
       rpcId,
       pdf.toString(),
       upstreamBody,
+      ticket,
+      auth.id,
     ])
       expect(output).not.toContain(value);
   } finally {
@@ -303,4 +402,59 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     await gateway.server[Symbol.asyncDispose]();
     store.close();
   }
+});
+
+it("keeps the gateway request ID while a streamed body is read later", async () => {
+  const seen: (string | undefined)[] = [];
+  let count = 0;
+  const id = "6f1c2b9a-8e4d-4f30-92ab-45cd00112233";
+  const source = withGatewayRequestId(
+    id,
+    () =>
+      new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            await new Promise((resolve) => setTimeout(resolve, 1));
+            seen.push(currentGatewayRequestId());
+            if (++count > 3) controller.close();
+            else controller.enqueue(new Uint8Array([count]));
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+  );
+  // The HTTP server reads the body later, outside the request's context.
+  const reader = bodyWithGatewayRequestId(id, source).getReader();
+  const chunks: number[] = [];
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(...value);
+  }
+  expect(chunks).toEqual([1, 2, 3]);
+  expect(seen).toEqual([id, id, id, id]);
+});
+
+it("labels gateway routes without identifiers or tickets", () => {
+  expect(gatewayRouteLabel("/mcp")).toBe("/mcp");
+  expect(gatewayRouteLabel("/downloads/conn_1/ticket")).toBe("/downloads/*");
+  expect(gatewayRouteLabel("/oauth/downloads/conn_1/ticket")).toBe(
+    "/oauth/downloads/*",
+  );
+  expect(gatewayRouteLabel("/uploads/abc")).toBe("/uploads/*");
+  expect(gatewayRouteLabel("/private-path-value")).toBe("other");
+});
+
+it("logs one correlated failure on cancellation during a pending read", async () => {
+  using log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const source = new ReadableStream<Uint8Array>();
+  const reader = bodyWithGatewayRequestId("download", source).getReader();
+  const pending = reader.read();
+  await Promise.resolve();
+  await reader.cancel("cancelled");
+  await pending;
+  expect(log.mock.calls).toEqual([
+    [JSON.stringify({ event: "public_mcp_gateway.stream_failed", requestId: "download" })],
+  ]);
 });

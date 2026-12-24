@@ -2,10 +2,12 @@
 slug: projects
 category: Projets
 title: Préparer les fichiers TeX et ZIP
-description: Préparez vos sources, vérifiez les limites et testez un projet minimal avec LuaLaTeX.
+description: Choisissez les fichiers à envoyer, vérifiez les limites et configurez les modèles et bibliographies pour chaque moteur.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "6f6098ac47b6"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Structure du projet {#構成}
@@ -40,6 +42,22 @@ Le moteur par défaut est **LuaLaTeX**. Pour essayer un document en japonais, en
 
 Recherchez les paquets et polices disponibles dans l’[environnement de rendu](/app/environment/). La liste est établie à partir du conteneur du serveur lors du déploiement et sert également aux recherches dans Remote MCP. S’il manque un paquet, transmettez à l’administrateur le message correspondant de `compile.log`.
 
+## Modèles et bibliographies par moteur {#エンジン別のテンプレートと書誌}
+
+Commencez avec un fichier `main.tex` en UTF-8. Pour un document vide, l’éditeur propose les modèles `article` et `report`. Si vous choisissez pLaTeX ou upLaTeX, il propose aussi le modèle japonais `jsarticle`. La classe LuaLaTeX `ltjsarticle` présentée ci-dessus nécessite un environnement avec la collection japonaise.
+
+| Moteur | Exemple de classe de document | Exemple de configuration des polices | Bibliographie BibTeX classique | Bibliographie Biber avec `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` ou `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Tables de polices de l’environnement japonais | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Tables de polices de l’environnement japonais | pBibTeX, `jplain` | Biber |
+
+pLaTeX et upLaTeX nécessitent la collection japonaise. `fontspec` fonctionne avec LuaLaTeX et XeLaTeX. Les exemples du tableau sont testés en UTF-8. Pour modifier des fichiers Shift_JIS ou EUC-JP dans l’éditeur, consultez [la préparation d’une copie en UTF-8](/fr/docs/web/#ブラウザーで文書を編集する).
+
+Le document détermine la façon dont sa bibliographie est traitée. Une bibliographie classique utilise `\bibliographystyle{plain}` (`jplain` dans les exemples japonais) et `\bibliography{references}`. Pour Biber, placez `\usepackage[backend=biber]{biblatex}` et `\addbibresource{references.bib}` dans le préambule et `\printbibliography` dans le corps du texte. Dans les deux cas, il faut `\cite{sample}` et un fichier `.bib` contenant l’entrée correspondante. Les combinaisons du tableau sont les exemples représentatifs pour lesquels la CI de l’image du moteur de rendu vérifie la résolution des citations et de la bibliographie.
+
 ## Projets et révisions enregistrés {#保存projectと改訂}
 
 Les documents convertis dans l’application web (`/app/`) sont enregistrés dans des projets.
@@ -56,7 +74,7 @@ Utilisez [`projects final`](/fr/docs/cli/#project-final-version) pour lire `sele
 
 Le propriétaire peut aussi utiliser `GET` et `PATCH` sur `/api/v1/projects/{projectId}/final-version` avec une clé API, ou sur `/app/api/v1/projects/{id}/final-version` avec une session navigateur. La clé API doit disposer de la portée `render:project:state:read` pour la lecture et de `render:project:state:write` pour les modifications. Pour un PATCH effectué avec une session navigateur, l’application Web exige sa propre origine dans l’en-tête `Origin` et le jeton CSRF dans l’en-tête `X-CSRF-Token`. Dans PATCH, envoyez la valeur lue comme `expectedSelectionRevision` (`null` si la sélection n’a jamais changé) et un `target` avec `revisionId` et `jobId`. Pour retirer la sélection, utilisez `target: null`. En cas de `409 FINAL_VERSION_CHANGED`, relisez la sélection.
 
-### Accès aux tâches des projets partagés
+### Accès aux tâches des projets partagés {#共有-project-の-job-アクセス}
 
 Le tableau concerne les tâches ordinaires associées à une révision enregistrée. Le propriétaire du projet voit dans l’historique les tâches créées par chacun des quatre modes d’accès. Dans l’historique MCP et HTTP, `detailAccess: "different_connection"` signale une tâche dont les détails sont inaccessibles depuis la connexion actuelle. Les tâches et projets d’un autre utilisateur sont inaccessibles. La mention `available` ne dispense ni de l’autorisation requise pour l’opération ni des conditions liées à l’état de la tâche.
 

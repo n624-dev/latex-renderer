@@ -4,8 +4,10 @@ category: Desarrollo y contribuciones
 title: Contribuir a la documentación
 description: Edita las guías en Markdown y verifica los cambios localmente.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "07b14fd48276"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## Editar una guía {#本文を編集する}

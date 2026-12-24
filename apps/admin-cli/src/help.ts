@@ -63,7 +63,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "system status": ["Read system status, including the effective output mode and output protection", "system status --json"],
   "system config": ["Read current runtime settings and their effective sources", "system config --json"],
   "system config preview": ["Preview a new Job retention policy", "system config preview source_retention_hours 336 --json"],
-  "system config set": ["Set an integer runtime override", "system config set max_queue_length 40 --reason Capacity --yes"],
+  "system config set": ["Set a runtime override", "system config set max_queue_length 40 --reason Capacity --yes"],
   "system config reset": ["Return a runtime setting to its host default", "system config reset max_queue_length --reason Capacity --yes"],
   backup: ["Inspect and schedule backups and manage retention", "backup status"],
   "backup status": ["Read backup and verification status", "backup status"],
@@ -126,7 +126,9 @@ const optionDescriptions: Readonly<Record<string, string>> = {
 
 const conditions: Readonly<Record<string, string>> = {
   "system status":
-    "Use --json to inspect rendering.output for the configured and effective modes, limit enforcement, and the last output check.\nTmpfs is not recommended. Large documents can run out of memory because TeX and its output share host RAM.",
+    "Use --json to inspect rendering.output for the configured and effective modes, limit enforcement, and the last output check.\nTmpfs is not recommended. Large documents can run out of memory because TeX and its output share host RAM.\nrendering.admission shows the last measurement for starting work: current values, limits, every unmet condition, waiting time, and findings about the settings. fresh is false when the Worker is stopped or a render is running.\nhealth keeps the services, Docker, new Jobs and starting renders apart. idle is a normal stop, waiting ends when host resources recover, and unknown or unverified means there is no current evidence. health.metrics shows whether this host provides metrics.\nmanagementWork lists scheduled management tasks that wait, with the reasons and the end of the longest wait.",
+  "system config set":
+    "Limits take a non-negative integer. renderer_memory_psi_limit_percent and renderer_io_psi_limit_percent take a percentage above 0 and up to 100, or off. New work waits while the full avg10 value of host pressure is at or above the limit. Off removes only that check, so work can start while the host is overloaded. Only an owner can relax a limit.",
   "users create":
     "Password requires --login-name and --password-stdin. External requires --subject.",
   "users update":

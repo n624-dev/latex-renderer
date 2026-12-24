@@ -4,8 +4,10 @@ category: 故障排查与安全
 title: 账号与文档安全
 description: 了解如何保护凭据、上传的文件、渲染器和管理区域。
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "317b0600c9d3"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - API 密钥泄露时，请立即联系服务器管理员撤销该密钥并重新签发。
@@ -33,7 +35,7 @@ since: "v1.0.0"
 
 ## 本地设置 Web 界面 {#local-setup-web-ui}
 
-`n624-latex setup --gui`（旧版为 `latex-render setup --gui`）仅侦听本机 `127.0.0.1` 的随机端口。
+`n624-latex setup --gui`仅侦听本机 `127.0.0.1` 的随机端口。
 
 - CLI 打开的 URL 片段（`#...`）包含一次性引导令牌。浏览器会立即将其从历史记录中移除，并换取短期会话。
 - 所有操作 API 都要求完全匹配的 `Origin`、Bearer 会话和单独的 CSRF 令牌。界面禁用 CORS，验证 Host 和回环来源，并启用严格的 CSP、`frame-ancestors 'none'` 和 `no-store`。

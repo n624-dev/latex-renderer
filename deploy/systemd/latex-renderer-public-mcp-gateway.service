@@ -19,6 +19,13 @@ StandardOutput=journal
 StandardError=journal
 Restart=on-failure
 RestartSec=5s
+# Provisional limits (#614), pending production measurement. To override
+# them, run `systemctl edit` on the unit name that is actually running.
+OOMPolicy=stop
+MemoryHigh=1536M
+MemoryMax=2G
+MemorySwapMax=0
+TasksMax=256
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict

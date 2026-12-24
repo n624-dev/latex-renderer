@@ -4,8 +4,10 @@ category: Webapp
 title: Konvertér dokumenter i browseren
 description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "ff942036c570"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}

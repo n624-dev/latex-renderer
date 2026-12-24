@@ -10,6 +10,11 @@ import {
 } from "@latex-renderer/shared";
 import type { ClientTransport, RenderOptions } from "./index.js";
 import { createJobTicketAccess } from "./job-ticket-access.js";
+import {
+  createStatusInterval,
+  defaultStatusIntervalMs,
+  isHostResourceWait,
+} from "./status-interval.js";
 
 const terminalStatuses = new Set([
   "succeeded",
@@ -21,14 +26,18 @@ const terminalStatuses = new Set([
   "expired",
 ]);
 
-/** Keep both the status request and any injected/custom transport bounded. */
+/**
+ * Keep both the status request and any injected/custom transport bounded.
+ * Without an explicit interval, status reads become less frequent while the
+ * Job waits for host resources.
+ */
 export async function pollUntilTerminal(
   client: Pick<ClientTransport, "job" | "renewJobTicket">,
   ticket: SourceRenderResponse,
   options: RenderOptions,
   ready?: (job: JobResponse) => boolean,
 ): Promise<{ job: JobResponse; jobTicket: string; ticketExpiresAt: string }> {
-  const interval = options.pollIntervalMs ?? 1000,
+  const interval = options.pollIntervalMs ?? defaultStatusIntervalMs,
     timeout = options.pollTimeoutMs,
     now = options.now ?? Date.now,
     customSleep = options.sleep;
@@ -94,6 +103,22 @@ export async function pollUntilTerminal(
         wait,
       },
     );
+  const adaptiveInterval = createStatusInterval({
+    now,
+    random: options.random,
+  });
+  const nextDelay = (job: JobResponse): number => {
+    if (options.pollIntervalMs !== undefined) return interval;
+    const delay = adaptiveInterval(job, interval);
+    if (delay <= interval) return delay;
+    // Still read the status once shortly before a known deadline, as with the
+    // normal interval.
+    const remaining = Math.min(
+      timeout === undefined ? Infinity : timeout - (now() - startedAt),
+      options.remainingMs?.() ?? Infinity,
+    );
+    return Math.min(delay, Math.max(interval, remaining - interval));
+  };
   scheduleDeadline();
   try {
     for (;;) {
@@ -105,9 +130,7 @@ export async function pollUntilTerminal(
         type: "job.status",
         jobId: ticket.jobId,
         status: job.status,
-        ...(job.status === "queued" &&
-        job.errorCode === "HOST_RESOURCE_WAIT" &&
-        job.errorMessage
+        ...(isHostResourceWait(job) && job.errorMessage
           ? { resourceWait: job.errorMessage }
           : {}),
       });
@@ -117,7 +140,7 @@ export async function pollUntilTerminal(
           jobTicket: access.credential.jobTicket,
           ticketExpiresAt: access.credential.expiresAt,
         };
-      await wait(interval);
+      await wait(nextDelay(job));
     }
   } finally {
     if (timer !== undefined) clearTimeout(timer);

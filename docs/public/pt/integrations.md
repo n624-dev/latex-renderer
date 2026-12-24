@@ -4,8 +4,10 @@ category: IA e MCP
 title: Usar o Codex ou Claude Code
 description: Compartilhe as credenciais salvas no seu computador entre a CLI e o MCP.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "cdee678fc568"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Instalar a skill {#skillの導入}

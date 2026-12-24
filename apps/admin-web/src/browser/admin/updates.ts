@@ -13,6 +13,7 @@ import {
   type UpdateState,
   type UpdateToolchain,
 } from "./update-responses.js";
+import { createOperationProgress } from "./operation-progress.js";
 
 interface UpdateRequests {
   check: { version?: string };
@@ -44,7 +45,7 @@ export function updateOperationLabel(
 }
 
 export function createUpdates({
-  adminMessage, adminAction, beginManagerWatch, confirmDialog, err, esc, jsonBody, ok, out, request, section, watchManagerOperation
+  adminMessage, adminAction, beginManagerWatch, bytes, confirmDialog, err, esc, jsonBody, ok, out, request, section, watchManagerOperation
 }: AdminView) {
 let currentState: UpdateState | undefined;
 let operationRequestPending = false;
@@ -119,29 +120,24 @@ async function readOperation(id: string, signal: AbortSignal) {
   return operation;
 }
 function updateVersion(value: string | null | undefined){return value?'v'+value:'—'}
-// One bounded view state; no log text or credentials are retained here.
-let updateLogView: {id: string | null; open: boolean; scrollTop: number} = {id:null,open:false,scrollTop:0};
-function rememberUpdateLogView(){
-  const card=document.querySelector<HTMLElement>('#update-operation > article');
-  if(card&&card.dataset.operationId===updateLogView.id){updateLogView.open=requireElement<HTMLDetailsElement>(card,'details').open;updateLogView.scrollTop=requireElement<HTMLPreElement>(card,'pre').scrollTop}
-}
-function renderUpdateOperation(operation: UpdateOperation | null,reconnecting=false){
-  const target=document.querySelector('#update-operation');if(!target||!operation)return;
-  const status=reconnecting?adminMessage("reconnectingToAdminApi"):updateOperationLabel(adminMessage, operation);
-  rememberUpdateLogView();
-  if(updateLogView.id!==operation.id)updateLogView={id:operation.id,open:false,scrollTop:0};
-  let card=target.firstElementChild as HTMLElement | null;
-  if(!card||card.dataset.operationId!==operation.id){
-    target.replaceChildren();card=document.createElement('article');card.className='card';card.dataset.operationId=operation.id;
-    const strong=document.createElement('strong'),details=document.createElement('details'),summary=document.createElement('summary'),identifier=document.createElement('p'),pre=document.createElement('pre');
-    details.open=updateLogView.open;summary.textContent=adminMessage("detailedLog");identifier.className='muted';identifier.textContent=(adminMessage("operationId")+" ")+(operation.id||'');
-    details.addEventListener('toggle',()=>{if(updateLogView.id===operation.id)updateLogView.open=details.open});
-    pre.addEventListener('scroll',()=>{if(updateLogView.id===operation.id)updateLogView.scrollTop=pre.scrollTop});
-    pre.className='update-log';details.append(summary,identifier,pre);card.append(strong,details);target.append(card);
-  }
-  requireElement<HTMLElement>(card,'strong').textContent=status;
-  const pre=requireElement<HTMLPreElement>(card,'pre'),text=operation.log||adminMessage("noLogEntriesYet");
-  if(pre.textContent!==text){const scrollTop=updateLogView.scrollTop;pre.textContent=text;pre.scrollTop=scrollTop}
+const operationProgress = createOperationProgress("application", { adminMessage, bytes, err });
+// `state` is passed only when it was read after the operation ended.
+function renderUpdateOperation(operation: UpdateOperation, reconnecting = false, state?: UpdateState) {
+  const target = document.querySelector("#update-operation");
+  if (!target) return;
+  operationProgress.render(operation, {
+    target,
+    reconnecting,
+    status: updateOperationLabel(adminMessage, operation),
+    pending: updateOperationPending(operation),
+    complete: updateCompletion(operation.status, operation.outcome) === "complete",
+    current: state?.installed?.version
+      ? { label: adminMessage("currentVersion"), version: updateVersion(state.installed.version) }
+      : undefined,
+    rollback: state?.previousReleaseId && state.previousRollbackCompatible
+      ? adminMessage("rollBackToPrevious")
+      : undefined,
+  });
 }
 function toolchainDetails(toolchain: UpdateToolchain | null | undefined) {
   if (!toolchain?.node) return "";
@@ -175,14 +171,16 @@ async function updates(){
     : "";
   const stateCards=("<div class=\"grid\"><article class=\"card\"><h3>"+esc(adminMessage("currentVersion"))+"</h3><p><strong>")+esc(updateVersion(installed.version))+("</strong></p></article><article class=\"card\"><h3>"+esc(adminMessage("updateCandidate"))+"</h3><p><strong>")+esc(updateVersion(available&&available.version))+'</strong></p><p>'+(policy.mode==='automatic'?adminMessage("applyAutomatically"):adminMessage("notifyOnly"))+("</p></article></div><details><summary>"+esc(adminMessage("versionDetails"))+"</summary><p>"+esc(adminMessage("currentReleaseId"))+" <code>")+esc(installed.releaseId||'—')+("</code></p><p>"+esc(adminMessage("updateChannel"))+" <code>")+esc(policy.channel)+("</code></p><p>"+esc(adminMessage("recoveryTarget"))+" <code>")+esc(state.previousReleaseId||adminMessage("noPreviousWorkingVersion"))+'</code></p></details>';
   const policyForm=("<form id=\"update-policy-form\" class=\"form-grid\"><label>"+esc(adminMessage("stableUpdates"))+"<select name=\"mode\"><option value=\"notify\"")+(policy.mode==='notify'?' selected':'')+(">"+esc(adminMessage("checkAndNotifyOnlyDefault"))+"</option><option value=\"automatic\"")+(policy.mode==='automatic'?' selected':'')+((">"+esc(adminMessage("applyAutomaticallyAfterVerification"))+"</option></select></label><label class=\"wide\">")+esc(adminMessage("reasonForTheChangeSavedIn"))+"<textarea name=\"reason\" required minlength=\"1\" maxlength=\"500\"></textarea><small>"+esc(adminMessage("doNotEnterSecretsOrApi"))+"</small></label><p class=\"wide\">"+esc(adminMessage("withAutomaticUpdatesServicesRestartAfter"))+"</p><button>"+esc(adminMessage("savePolicy"))+"</button></form>");
-  const operationForm=("<form id=\"update-version-form\" class=\"form-grid\"><label>"+esc(adminMessage("versionLeaveBlankForTheLatest"))+"<input name=\"version\" pattern=\"v?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:-rc\\.[1-9]\\d*)?\" placeholder=\"vX.Y.Z\"></label><small class=\"wide\">"+esc(adminMessage("releaseCandidateVersionHint"))+"</small><div class=\"actions wide\"><button type=\"button\" id=\"update-check\" class=\"secondary\">"+esc(adminMessage("checkForUpdates"))+"</button><button type=\"button\" id=\"update-apply\">"+esc(adminMessage("downloadVerifyAndUpdate"))+"</button><button type=\"button\" id=\"update-rollback\" class=\"danger\"")+(state.previousReleaseId&&state.previousRollbackCompatible?'':' disabled')+(">"+esc(adminMessage("rollBackToPrevious"))+"</button></div></form><div id=\"update-operation\" class=\"stack\" aria-live=\"polite\"></div>");
-  rememberUpdateLogView();
+  const operationForm=("<form id=\"update-version-form\" class=\"form-grid\"><label>"+esc(adminMessage("versionLeaveBlankForTheLatest"))+"<input name=\"version\" pattern=\"v?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:-rc\\.[1-9]\\d*)?\" placeholder=\"vX.Y.Z\"></label><small class=\"wide\">"+esc(adminMessage("releaseCandidateVersionHint"))+"</small><div class=\"actions wide\"><button type=\"button\" id=\"update-check\" class=\"secondary\">"+esc(adminMessage("checkForUpdates"))+"</button><button type=\"button\" id=\"update-apply\">"+esc(adminMessage("downloadVerifyAndUpdate"))+"</button><button type=\"button\" id=\"update-rollback\" class=\"danger\"")+(state.previousReleaseId&&state.previousRollbackCompatible?'':' disabled')+(">"+esc(adminMessage("rollBackToPrevious"))+"</button></div></form><div id=\"update-operation\" class=\"stack\"></div>");
+  operationProgress.remember();
   const lastErrorHeading =
     state.lastOperationOutcome === "interrupted"
       ? "applicationUpdateInterrupted"
       : "applicationUpdatePreviousOperationFailed";
   const receiptWarning = `<p id="update-receipt-warning" class="notice warning" role="alert" hidden>${esc(adminMessage("updateOperationReceiptUnconfirmed"))}</p>`;
   out.innerHTML=("<div class=\"page-heading\"><h1>"+esc(adminMessage("applicationUpdate"))+"</h1></div>")+section(adminMessage("status"),persistenceWarning+stateCards+updaterCard+toolchainDetails(state.toolchain)+unavailable+(state.lastError?("<div class=\"notice warning\"><strong>"+esc(adminMessage(lastErrorHeading))+"</strong><p>")+esc(state.lastError)+'</p></div>':''))+section(adminMessage("updatePolicy"),policyForm)+section(adminMessage("actions"),receiptWarning+operationForm);
+  const operationId=state.activeOperationId||state.lastOperationId;
+  operationProgress.restore(document.querySelector("#update-operation"), operationId);
   currentState = state;
   syncUpdateActions();
   const version=()=>formText(new FormData(requireElement<HTMLFormElement>(document,'#update-version-form')),'version','').trim();
@@ -243,13 +241,12 @@ async function updates(){
     watchUnconfirmedReceipt(receiptRecovery.id, signal);
     return;
   }
-  const operationId=state.activeOperationId||state.lastOperationId;
   if(operationId && operationId !== receiptRecovery?.previousId){
     const operation=await readOperation(operationId,signal)
       .catch((error: unknown)=>{if(!signal.aborted)throw error;return undefined});
     if(aborted()||operation===undefined)return;
     if(updateOperationPending(operation))startUpdateOperation(operation,signal);
-    else renderUpdateOperation(operation);
+    else renderUpdateOperation(operation,false,state);
   }
 }
 function updateOperationPending(operation: UpdateOperation) {

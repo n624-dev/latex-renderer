@@ -760,9 +760,20 @@ function shortSummary(output: McpToolOutput): string {
   if (!output.success) {
     const error = output.error;
     const quota = error && (error.code === "USER_STORAGE_QUOTA" || error.details);
-    const summary = quota
-      ? storageQuotaSummary(error)
-      : `${output.operation} failed (${error?.code ?? "UNKNOWN"}).`;
+    const summary = [
+      quota
+        ? storageQuotaSummary(error)
+        : `${output.operation} failed (${error?.code ?? "UNKNOWN"}).`,
+      ...(error?.previewErrorCode === undefined
+        ? []
+        : [`Preview failure: ${error.previewErrorCode}. The PDF is not affected.`]),
+      ...(error?.retryable === undefined
+        ? []
+        : [`Retryable: ${String(error.retryable)}.`]),
+      ...(error?.retryAfterSeconds === undefined
+        ? []
+        : [`Retry after seconds: ${error.retryAfterSeconds}.`]),
+    ].join(" ");
     const recovery = renderRecoveryMessage(error);
     if (error?.jobId && !error.admissionUncertain)
       return `${summary} The server Job was not canceled by this client. ${recovery}`;

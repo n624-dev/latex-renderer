@@ -70,7 +70,7 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const TRANSFER_TIMEOUT_MS = 30 * 60_000;
 
 export const program = new Command()
-  .name("latex-render-admin")
+  .name("n624-latex admin")
   .version(CLIENT_VERSION)
   .option("--json", "write results as JSON and diagnostics as JSON lines")
   .exitOverride()
@@ -674,9 +674,9 @@ system
   .action(async () => print(await request("GET", "/system/status")));
 type EffectiveSetting = {
   key: string;
-  value: number;
+  value: number | "off";
   source: "database" | "host" | "default";
-  fallback: number;
+  fallback: number | "off";
   unit: string;
   minimum: number;
   maximum: number;
@@ -722,6 +722,13 @@ function configInteger(raw: string): number {
   if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(value))
     throw new AppError("INVALID_OPTION", humanText("configIntegerRequired"), 400);
   return value;
+}
+function configValue(key: string, raw: string): number | "off" {
+  if (!key.endsWith("_psi_limit_percent")) return configInteger(raw);
+  if (raw === "off") return raw;
+  if (!/^[0-9]{1,3}(?:\.[0-9]{1,2})?$/.test(raw))
+    throw new AppError("INVALID_OPTION", humanText("configPercentageRequired"), 400);
+  return Number(raw);
 }
 
 systemConfig
@@ -784,7 +791,7 @@ systemConfig
   .requiredOption("--reason <reason>")
   .requiredOption("--yes")
   .action(async (key: string, raw: string, options: { reason: string }) => {
-    const value = configInteger(raw);
+    const value = configValue(key, raw);
     print(
       await request("PATCH", "/system/config", {
         key,

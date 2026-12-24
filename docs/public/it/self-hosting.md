@@ -4,8 +4,10 @@ category: Hosting in proprio
 title: Gestire LaTeX Renderer sul proprio server
 description: Scegli una configurazione supportata, prepara l’host e installa il servizio con aggiornamenti e backup.
 navOrder: 63
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.2.0"
+revision: "d222c9a43ab5"
+translatedFrom: "5593018946d8"
 ---
 
 ## Opzioni di installazione {#現在の提供状況}
@@ -80,6 +82,22 @@ Quando riesci ad accedere come proprietario a `/admin/`, registra gli utenti.
 - **Web e Remote MCP.** Crea l’utente in **Utenti**, registrane l’identità per il metodo di accesso scelto e forniscigli l’URL dell’applicazione web.
 - **CLI, Local MCP e API HTTP.** Crea un account di servizio collegato all’utente. In **Chiavi API → Emetti chiave API**, emetti una chiave di rendering con `render:create` e `render:read:own` (prefisso `lrk_...`) e consegnala tramite un canale sicuro.
 
+### Sostituire una chiave API il cui segreto non è mai arrivato {#発行済み-api-キーのシークレットを受け取れなかった場合}
+
+Se la chiave è stata emessa ma il segreto, mostrato una sola volta, non è arrivato al destinatario, revocala e creane una nuova per lo stesso account di servizio con i permessi previsti.
+
+Nella CLI di amministrazione cerca l’ID della chiave emessa, l’account di servizio e i permessi. L’esempio riemette una chiave di rendering. Sostituisci ID, nome e permessi con i tuoi.
+
+```bash
+n624-latex admin api-keys list --query render-client
+n624-latex admin api-keys get KEY_ID
+n624-latex admin api-keys revoke KEY_ID --yes
+n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
+  --name render-client --scope render:create render:read:own
+```
+
+In `/admin/` apri **Chiavi API** e trova la chiave in base a nome e prefisso. In **Dettagli** verifica ID della chiave, account di servizio e permessi. Fai clic su **Revoca** in quella riga e conferma. Poi scegli **Emetti chiave API**, seleziona account di servizio, tipo di chiave e permessi previsti, inserisci un nome e fai clic su **Emetti**. Prendi il segreto con **Copia e chiudi** e consegnalo tramite un canale sicuro.
+
 ## Aggiornamenti e ripristino della versione {#更新とロールバック}
 
 ### Aggiornare l’applicazione {#アプリケーションを更新する}
@@ -122,6 +140,59 @@ Per backup periodici, punti precedenti a un aggiornamento, prove di ripristino e
 | Si manifestano problemi subito dopo un aggiornamento | Blocca l’ammissione di nuovi processi e confronta le versioni vecchie e nuove di applicazione e ambiente prima di decidere se ripristinare |
 
 Annota l’ID operazione, la fase dell’errore e un codice di errore che puoi condividere. Consulta [Risoluzione dei problemi](/it/docs/troubleshooting/), [Sicurezza di account e documenti](/it/docs/security/) e [Configurazione del deployment e relativi file (DEPLOYMENT.md)](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md).
+
+## Limiti di memoria dei servizi {#service-memory-limits}
+
+I servizi sempre attivi partono con limiti provvisori di memoria e task. I valori verranno rivisti dopo le misurazioni sugli host di produzione.
+
+| Servizi | `MemoryHigh` | `MemoryMax` |
+| --- | --- | --- |
+| `latex-renderer-api`, `latex-renderer-admin-api`, `latex-renderer-internal-api`, `latex-renderer-remote-mcp` | 1 GiB | 1,5 GiB |
+| `latex-renderer-public-mcp-gateway` | 1,5 GiB | 2 GiB |
+| `latex-renderer-web`, `latex-renderer-standalone-gateway`, `latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
+
+Ogni servizio imposta anche `TasksMax=256`, `MemorySwapMax=0` e `OOMPolicy=stop`. Se il kernel termina un processo dell’unità per liberare memoria, systemd arresta il servizio e lo riavvia.
+
+I limiti contengono un singolo servizio fuori controllo. Valgono per unità, non riservano RAM e non impediscono l’esaurimento della memoria dell’intero host. Le tre API, l’MCP remoto e il web hanno insieme un `MemoryMax` di circa 7 GiB, o 8 GiB con il gateway autonomo. È già più della RAM dei piccoli host. Il gateway MCP pubblico e l’agente aggiungono 2 GiB e 1 GiB sullo stesso host. Sui piccoli host riduci i limiti in modo da lasciare RAM sufficiente al worker di rendering, ai suoi processi e al sistema operativo.
+
+Node.js dimensiona l’heap JavaScript in base a questi limiti. In pratica `MemoryHigh` limita l’heap a poco più di metà del proprio valore: circa 432 MiB con 768 MiB, 560 MiB con 1 GiB e 864 MiB con 1,5 GiB. Le versioni precedenti si basavano sulla RAM dell’host.
+
+Per modificarli esegui `sudo systemctl edit UNIT` con il nome dell’unità effettivamente in esecuzione, aggiungi i nuovi valori e riavvia il servizio:
+
+```ini
+[Service]
+MemoryHigh=1536M
+MemoryMax=2G
+```
+
+Sugli host installati prima del servizio web unificato, questo si chiama `latex-renderer-admin-web.service`. Crea il drop-in con quel nome. `systemctl status latex-renderer-web.service latex-renderer-admin-web.service` mostra quale è caricato. I drop-in in `/etc/systemd/system/UNIT.d/` restano dopo gli aggiornamenti dell’applicazione.
+
+I limiti del gateway MCP pubblico e dell’agente devono coprire i rispettivi limiti di richiesta configurati. Se aumenti `GATEWAY_MAX_*` in `gateway.env` o `RENDERER_RELAY_MAX_*` in `agent-limits.env`, aumenta anche `MemoryHigh` e `MemoryMax` dello stesso servizio. Per distinguere i tipi di errore vedi [Limiti di memoria dei servizi](/it/docs/troubleshooting/#service-memory-limits) nella risoluzione dei problemi.
+
+## Archiviazione dell’output di rendering {#output-storage}
+
+Lo spazio di output contiene file temporanei durante una fase di rendering. Prima di accettare i risultati, il worker controlla anche la dimensione logica e il numero di file e directory. Documenti e output salvati hanno limiti propri.
+
+| Modalità | Requisiti dell’host e protezione dell’output |
+| --- | --- |
+| `auto` — Automatico (consigliato) | Prova prima **Volume ext4** e poi **Quota di progetto**. Entrambi i limiti del file system devono essere verificati. Se nessuno funziona, usa **Monitoraggio**, così il rendering continua anche su host senza dispositivi loop o quote di progetto utilizzabili, come alcuni guest LXC. |
+| `ext4-volume` — Volume ext4 | **Completa** dopo la verifica del worker. Richiede dispositivi loop utilizzabili, spazio su disco e gli strumenti `e2fsprogs` e `quota`. Il servizio dell’host prepara un volume ext4 dedicato con limiti di byte e inode. |
+| `project-quota` — Quota di progetto | **Completa** quando il worker verifica limiti rigidi di byte e inode applicati sul file system ext4 o XFS esistente. La configurazione li assegna a una directory dedicata. Con una quota flessibile o non leggibile dal worker, il limite corrispondente resta non verificato. XFS può usare `prjquota`. ext4 richiede le funzionalità `project` e `quota` e le quote di progetto attive. |
+| `zfs-quota` — Quota ZFS | Al massimo **Parziale**. Richiede gli strumenti OpenZFS e il supporto ACL POSIX. Un valore verificato di `quota` o `refquota` del dataset può fornire un limite di byte condiviso. I limiti di byte e oggetti dei progetti ZFS sono indicati a parte perché vengono applicati in modo asincrono. |
+| `btrfs-quota` — Quota Btrfs | Al massimo **Parziale**. Richiede `btrfs-progs`, un subvolume dedicato e dati delle quote leggibili dal worker. Un qgroup o una quota semplice verificati possono fornire un limite di byte condiviso. Btrfs qui non fornisce un limite al numero di file. Il calcolo delle quote può ridurre le prestazioni, soprattutto con extent condivisi e snapshot. |
+| `external-storage` — Archiviazione esterna | **Parziale** o **Solo monitoraggio**, secondo ciò che il worker può verificare. Usa un punto di montaggio o una directory già pronti, per esempio un mount point Proxmox LXC, una partizione dedicata, un volume LVM, un dataset, un subvolume o una directory con quota. I limiti valgono per lo spazio condiviso. |
+| `tmpfs` — tmpfs (sconsigliato) | **Completa** dopo che il worker ha verificato il montaggio. TeX e il suo output condividono la RAM dell’host, quindi i documenti grandi possono esaurirla. La configurazione somma la quota di output al limite di memoria di TeX e alla soglia di memoria libera e avvisa se il limite di memoria dell’host non copre entrambi. |
+| `monitoring` — Monitoraggio | **Solo monitoraggio**. Il worker controlla l’output durante il rendering e ferma le fasi oltre un limite. Tra un controllo e l’altro l’uso può superarlo. |
+
+**Completa** significa che il file system applica all’area di lavoro un limite di byte e uno di inode per file e directory. **Parziale** significa che almeno un limite applicabile è verificato su spazio condiviso. **Solo monitoraggio** significa che nessuno dei due limiti è verificato per l’output configurato. La modalità automatica preferisce un volume proprio, perché può impostare entrambi i limiti senza modificare il file system esistente. Con la quota di progetto può riutilizzare un file system in cui queste quote sono già attive. Le modalità ZFS, Btrfs ed esterna usano spazio condiviso e vanno scelte esplicitamente. Scegli esplicitamente anche `tmpfs` per i rendering completi. Con un worker su disco, una fase con una quota di output più piccola può usare un tmpfs privato con un proprio limite di byte e memoria conteggiata.
+
+Se una modalità scelta esplicitamente non è più disponibile, lo stato ne mostra il motivo e il worker ne attende il ripristino prima di avviare nuovi rendering. Per cambiare modalità usa la configurazione del server.
+
+Per ZFS, Btrfs e archiviazione esterna prepara in `/var/lib/latex-renderer/output-storage` un percorso separato, di proprietà di root e senza permesso di scrittura per gruppo e altri. Il worker e l’UID corrispondente del container Docker rootless devono poter attraversare le directory superiori. La configurazione vi gestisce la propria area di lavoro e i permessi. Non modifica partizioni, file system, montaggi o quote dell’host. Docker resta rootless, anche quando l’host è un guest LXC.
+
+Nell’amministrazione web apri **Sistema → Stato** e controlla **Modalità di output configurata**, **Modalità di output effettiva**, **File system di output**, entrambi i limiti, **Protezione dell’output** e **Ultimo controllo dell’output**, oltre a **Motivo dell’alternativa o dell’errore** se presente. Gli stessi dati sono in `rendering.output` di `n624-latex admin system status --json`. Sull’host `sudo n624-latex server config status` li riporta come `output` e `sudo /usr/bin/n624-latex server setup --plan` include stato dell’output e avvisi.
+
+Per cambiare modalità apri `sudo /usr/bin/n624-latex server setup --web` o `--cui` e scegli **Capacità e termini → Modalità di archiviazione dell’output**. Verifica e applica la modifica, poi controlla modalità effettiva e limiti nell’amministrazione. Per l’automazione vedi l’anteprima di `--set runtime.outputMode=MODE` con `server config preview`, poi passa la stessa modifica e l’ID restituito in `--approval` a `server config apply`.
 
 ## Modificare l’ambiente TeX {#tex環境の初期設定}
 
@@ -266,6 +337,8 @@ Con APT e `sudo /usr/bin/n624-latex server setup`, l’assistente esegue o guida
 > ```
 >
 > ### Creare la configurazione specifica dell’host {#ホスト固有設定を作成}
+>
+> Per una nuova installazione manuale imposta `RENDERER_OUTPUT_MODE` in `renderer.env`. Il valore predefinito è `auto`. I requisiti delle modalità e la modifica di un’installazione gestita sono descritti in [Archiviazione dell’output di rendering](/it/docs/self-hosting/#output-storage).
 >
 > Crea `renderer.env` per tutti i profili e configura `PUBLIC_ORIGIN`, `DEPLOYMENT_MODE` e `AUTH_MODE`. Non esiste un alias come `ADMIN_ALLOWED_ORIGINS`. L’origine consentita per le operazioni del browser deve coincidere esattamente con `PUBLIC_ORIGIN`.
 >

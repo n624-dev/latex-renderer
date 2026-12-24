@@ -48,6 +48,10 @@ describe("application updater privilege boundary", () => {
           redact: (text: string) => text,
           readRequest: () => Promise.resolve(request),
           helperMutationLock: null,
+          recordStep: () => {},
+          createHelperProgress: () => () => {},
+          helperProgressPath: "/steps",
+          appendFileSync: () => {}, rmSync: () => {}, writeFileSync: () => {},
           hasPendingUpdaterActivation: () => scenario === "activating",
           acquireInheritedMutationLock: () => {
             events.push("locked");

@@ -64,7 +64,11 @@ normal CI. The job also runs:
 - the isolated registry metadata check (`deploy/ci/check-base-index.mjs`);
 - the packaged client deployment check (`pnpm test:client:deployment`);
 - the Debian package schema and dry setup plan check
-  (`deploy/ci/check-apt-package.sh`).
+  (`deploy/ci/check-apt-package.sh`);
+- ShellCheck warnings in tracked `*.sh` files and actionlint for the workflows,
+  including their `run` blocks (`deploy/ci/lint-scripts.sh`). On x86-64 Linux,
+  run it locally with `TMPDIR` set. It downloads both linters at pinned versions
+  and verifies their SHA-256 before use. New files must be added to Git first.
 
 Separate jobs run the browser suite in WebKit with touch enabled
 (`webkit-touch`) and repeat the native tests, client checks and Debian package

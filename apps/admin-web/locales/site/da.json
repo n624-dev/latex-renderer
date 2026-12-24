@@ -77,6 +77,7 @@
   "statusGuide": "fejlfindingsvejledningen",
   "website": "Websted",
   "renderingService": "Renderingstjeneste",
+  "docsTranslationBehind": "Denne oversættelse kan være forældet. Den aktuelle version findes på dette sprog: {language}.",
   "notFound": "Siden blev ikke fundet",
   "returnHome": "gå tilbage til forsiden",
   "notFoundInstruction": "Tjek URL'en, eller {homeLink}.",

@@ -16,18 +16,24 @@ import { recoverOutputPools } from "./output-recovery.js";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { isArtifactStorageFull, recordFailure } from "./failure.js";
 import { startWorkerHeartbeat } from "./heartbeat.js";
+import { createWorkerMetrics } from "./metrics.js";
 import { workerOutputHealth } from "./output-health.js";
 import { processJob } from "./job-processor.js";
 import { createPeriodicLeaseRecovery } from "./periodic-recovery.js";
 import { claimNextJob, workerClaimsAllowed } from "./queue.js";
 import {
-  assessHostResources,
+  createAdmissionPublisher,
+  createWorkerResourceMonitor,
   readHostResources,
   resourceWaitMessage,
+  storageNeeds,
+  type AdmissionState,
 } from "./admission.js";
 import { planRenderMemory, rememberRenderMemory, RENDER_MEMORY_MAX } from "./memory-plan.js";
 import { diagnosticWriter } from "../../../deploy/scripts/service-diagnostics.mjs";
+import { resourceSampleMaxAgeMs } from "../../../deploy/scripts/host-resources.mjs";
 import { workerHasDemand } from "../../../deploy/scripts/worker-demand.mjs";
+import type { ContainerEngineState } from "../../../deploy/scripts/worker-health.mjs";
 import {
   acquireInheritedMutationLockForPath,
   type InheritedMutationLock,
@@ -149,12 +155,33 @@ export async function runWorker(
   const diagnostic = diagnosticWriter(config.storageRoot, "renderer-worker");
   config.diagnostic = diagnostic;
   const outputHealth = workerOutputHealth(config);
-  const stopHeartbeat = startWorkerHeartbeat(database, config.workerId, config.healthFile, () => outputHealth.read()),
+  let engine: ContainerEngineState | undefined;
+  const recordEngine = (state: ContainerEngineState["state"]) => {
+    engine = { state, checkedAt: nowIso() };
+  };
+  const metrics = config.metricsEnabled ? createWorkerMetrics(clock) : undefined;
+  if (metrics) config.observeContainerOomKills = (count) => metrics.containerFinished(count);
+  const stopHeartbeat = startWorkerHeartbeat(
+      database, config.workerId, config.healthFile, () => outputHealth.read(), () => engine,
+      metrics && (() => metrics.read()),
+    ),
     recoverExpiredLeases = createPeriodicLeaseRecovery(database, config);
   const outputMemory = rendererOutputMemory(config);
   const minimumMemory = config.minimumAvailableMemoryBytes === undefined
     ? undefined : config.minimumAvailableMemoryBytes + outputMemory;
   const memoryCeiling = (config.maximumMemoryBytes ?? RENDER_MEMORY_MAX) + outputMemory;
+  const monitor = minimumMemory === undefined
+    ? undefined : createWorkerResourceMonitor(database, config, readHostResources);
+  const publishAdmission = createAdmissionPublisher(database, {
+    startMemoryBytes: minimumMemory ?? 0,
+    maximumMemoryBytes: memoryCeiling,
+    maximumSwapBytes: config.maximumSwapBytes ?? 0,
+    minFreeStorageBytes: config.minFreeStorageBytes ?? 0,
+  }, diagnostic);
+  const storageNeed = storageNeeds(config);
+  const assessWork = (memoryBytes: number | undefined, storage: typeof storageNeed.render) =>
+    monitor === undefined || memoryBytes === undefined
+      ? undefined : monitor.assess({ memoryBytes, storage });
   const admissionProbe: {
     image?: string | undefined;
     backend?: RendererOutputBackend | undefined;
@@ -204,6 +231,15 @@ export async function runWorker(
     stopHeartbeat.refresh?.();
     diagnostic({ event: "renderer_worker.output_wait", message });
   };
+  const assertEngine = async () => {
+    try {
+      await assertDockerIsolation(config);
+      recordEngine("ready");
+    } catch (error) {
+      recordEngine("failed");
+      throw error;
+    }
+  };
   const canClaim = async () => {
     const journal = config.runtimeActivationJournal;
     let activating = await runtimeActivationPending(journal);
@@ -246,7 +282,7 @@ export async function runWorker(
           await outputLease();
           await recoverOutput(true);
         }
-        await assertDockerIsolation(config);
+        await assertEngine();
         await assertRendererAdmission({ ...config, image });
         if (config.outputDisk) {
           const stage = rendererStageOutputConfig({ ...config, image, maxOutputBytes: Math.min(config.maxOutputBytes, 4 * 1024 ** 2) });
@@ -263,7 +299,7 @@ export async function runWorker(
         if (!auto) throw error;
         admissionProbe.backend = outputHealth.select();
         try {
-          await assertDockerIsolation(config);
+          await assertEngine();
           await assertRendererAdmission({ ...config, image });
         } finally {
           outputHealth.retryMountAt(image, Date.now() + backoff);
@@ -289,15 +325,14 @@ export async function runWorker(
     await Promise.race([admissionProbe.pending, nextTurn()]);
     return hasAdmission(image);
   };
-  let nextResourceCheck = 0,
-    previousAdmission = "";
-  let resources = readHostResources();
+  let hostState: AdmissionState | undefined;
   let admissionAfter: { queued_at: string; id: string } | undefined;
   let nextPreviewRecovery = 0;
   let nextSourceTreeCollection = 0;
   let lastClaimWasAuxiliary = false;
   try {
     while (!isShuttingDown()) {
+      metrics?.waitEnded();
       await recoverExpiredLeases();
       if (Date.now() >= nextSourceTreeCollection) {
         const starting = nextSourceTreeCollection === 0;
@@ -361,8 +396,11 @@ export async function runWorker(
           !row ||
           (!["running", "validating"].includes(row.status) &&
             !(row.status === "canceled" && row.lease_owner !== null))
-        )
+        ) {
           awaitingRecovery.delete(id);
+          // The failed cleanup is over. Docker is unverified until its next use.
+          if (!awaitingRecovery.size) engine = undefined;
+        }
       }
       if (
         awaitingRecovery.size ||
@@ -385,17 +423,34 @@ export async function runWorker(
         continue;
       }
       if (isShuttingDown()) break;
-      if (
-        config.minimumAvailableMemoryBytes !== undefined &&
-        Date.now() >= nextResourceCheck
-      ) {
-        resources = readHostResources();
-        nextResourceCheck = Date.now() + 5000;
+      // Work that is about to start needs a current reading. While the host
+      // holds every Job back, one reading serves several turns.
+      const sampled = monitor?.sample(hostState === "ready" ? 1000 : resourceSampleMaxAgeMs);
+      const host = assessWork(minimumMemory, storageNeed.render);
+      const previousState = hostState;
+      hostState = host?.state ?? "ready";
+      if (host) publishAdmission(host, memoryCeiling);
+      if (hostState === "ready") {
+        if (previousState !== "ready")
+          database.worker.setAdmissionReason(false, nowIso());
+      } else if (sampled || hostState !== previousState) {
+        // Every render needs at least this much, so no Job can start. Mark the
+        // queue once for each reading instead of checking Jobs one by one.
+        database.worker.setQueuedAdmissionReason({
+          message: resourceWaitMessage(hostState, false),
+          longWaitMessage: resourceWaitMessage(hostState, true),
+          longWaitBefore: new Date(
+            Date.now() - (config.admissionWaitTimeoutMs ?? 900000),
+          ).toISOString(),
+          timestamp: nowIso(),
+        });
       }
-      let candidates = database.worker.admissionCandidates(admissionAfter);
+      let candidates = hostState === "ready"
+        ? database.worker.admissionCandidates(admissionAfter) : [];
       if (!candidates.length && admissionAfter) {
         admissionAfter = undefined;
-        candidates = database.worker.admissionCandidates();
+        if (hostState === "ready")
+          candidates = database.worker.admissionCandidates();
       }
       const planned = candidates.map((candidate) => {
         const plan = planRenderMemory(
@@ -406,22 +461,19 @@ export async function runWorker(
           Date.now(),
           config.maximumMemoryBytes,
         );
-        const state: ReturnType<typeof assessHostResources> =
-          plan.minimum === undefined
-            ? "ready"
-            : assessHostResources(resources, plan.minimum);
-        database.worker.setAdmissionReason(
-          state !== "ready",
-          nowIso(),
-          candidate.id,
-          resourceWaitMessage(
-            state,
-            resources,
-            plan.minimum ?? 0,
-            Date.now() - Date.parse(candidate.queued_at) >=
-              (config.admissionWaitTimeoutMs ?? 900000),
-          ),
-        );
+        const state: AdmissionState =
+          assessWork(plan.minimum, storageNeed.render)?.state ?? "ready";
+        if (state !== "ready")
+          database.worker.setAdmissionReason(
+            true,
+            nowIso(),
+            candidate.id,
+            resourceWaitMessage(
+              state,
+              Date.now() - Date.parse(candidate.queued_at) >=
+                (config.admissionWaitTimeoutMs ?? 900000),
+            ),
+          );
         // Preserve literal states on the returned object; annotating the local
         // variable alone still allows map's mutable properties to widen.
         return { candidate, plan, state } as const;
@@ -439,30 +491,39 @@ export async function runWorker(
           Date.now(),
           config.maximumMemoryBytes,
         );
-      const admission: ReturnType<typeof assessHostResources> =
-        selected?.state ??
-        planned[0]?.state ??
-        (plan.minimum === undefined
-          ? "ready"
-          : assessHostResources(resources, plan.minimum));
-      if (admission !== previousAdmission) {
-        diagnostic({ event: "renderer_worker.admission", state: admission });
-        database.settings.upsert(
-          "worker_admission",
-          {
-            state: admission,
-            checkedAt: nowIso(),
-            availableBytes: resources.availableBytes,
-            requiredBytes: plan.minimum ?? null,
-            containerMemoryBytes: plan.limit + outputMemory,
-          },
-          "system",
-          nowIso(),
-        );
-        previousAdmission = admission;
+      const admission: AdmissionState =
+        selected?.state ?? planned[0]?.state ?? hostState;
+      const renderReady =
+        admission === "ready" && database.worker.nextQueued() !== undefined;
+      if (metrics && admission !== "ready" && database.worker.nextQueued())
+        metrics.waitStarted();
+      const auxiliaryAllowed = () => {
+        if (minimumMemory === undefined)
+          return { allowPreview: true, allowProbe: true };
+        const auxiliaryOutputMemory = config.outputDisk
+          ? tmpfsOutputMemory(Math.min(config.maxOutputBytes, 10 * 1024 ** 2))
+          : outputMemory;
+        const allowed = (memoryBytes: number) =>
+          assessWork(memoryBytes + auxiliaryOutputMemory, storageNeed.auxiliary)?.state === "ready";
+        return {
+          allowPreview: allowed(384 * 1024 * 1024),
+          allowProbe: allowed(minimumMemory - outputMemory),
+        };
+      };
+      let auxiliaryAdmission = auxiliaryAllowed();
+      if (
+        (auxiliaryAdmission.allowPreview || auxiliaryAdmission.allowProbe) &&
+        monitor?.sample(1000)
+      )
+        auxiliaryAdmission = auxiliaryAllowed();
+      if (
+        admission !== "ready" &&
+        !auxiliaryAdmission.allowPreview &&
+        !auxiliaryAdmission.allowProbe
+      ) {
+        await idleDelay();
+        continue;
       }
-      const queuedRender = database.worker.nextQueued();
-      const renderReady = admission === "ready" && queuedRender !== undefined;
       const work =
         config.hostRuntimeRoot === undefined ||
         workerHasDemand(database.raw, { includeMaintenance: false })
@@ -487,26 +548,11 @@ export async function runWorker(
                 const job = claimRender();
                 if (job) return { job };
               }
-              const minimum = minimumMemory;
-              let allowPreview = true,
-                allowProbe = true;
-              if (minimum !== undefined) {
-                const auxiliaryOutputMemory = config.outputDisk
-                  ? tmpfsOutputMemory(Math.min(config.maxOutputBytes, 10 * 1024 ** 2))
-                  : outputMemory;
-                const auxiliaryResources = readHostResources();
-                allowPreview =
-                  assessHostResources(auxiliaryResources, 384 * 1024 * 1024 + auxiliaryOutputMemory) ===
-                  "ready";
-                allowProbe =
-                  assessHostResources(auxiliaryResources, minimum - outputMemory + auxiliaryOutputMemory) === "ready";
-              }
               const auxiliary = claimAuxiliaryWork(database, config, {
                 renderReady:
                   renderReady &&
                   (!preferRender || database.worker.nextQueued() !== undefined),
-                allowPreview,
-                allowProbe,
+                ...auxiliaryAdmission,
               });
               if (auxiliary) return { auxiliary };
               if (!preferRender && admission === "ready")
@@ -553,9 +599,11 @@ export async function runWorker(
         executionConfig.observeContainerMemory = (container, peak) => {
           samples.set(container, Math.max(samples.get(container) ?? 0, peak));
         };
+      const began = clock();
       try {
         await processJob(database, executionConfig, job);
         const terminal = database.jobs.get(job.id);
+        if (terminal?.status === "succeeded") recordEngine("ready");
         const requiredSamples = job.outputs_json.includes('"svg"') ? 2 : 1;
         const peak =
           samples.size >= requiredSamples
@@ -598,6 +646,7 @@ export async function runWorker(
         if (error instanceof RendererCleanupDeferred) {
           if (error instanceof RendererOutputUnavailable)
             database.worker.expireRecoveryClaim(job.id, config.workerId, job.lease_generation, nowIso());
+          else recordEngine("failed");
           awaitingRecovery.add(job.id);
           console.error(
             JSON.stringify({
@@ -649,6 +698,11 @@ export async function runWorker(
             message,
           }),
         );
+      }
+      if (metrics) {
+        const finished = database.worker.runtimeState(job.id);
+        if (finished?.lease_generation === job.lease_generation)
+          metrics.jobFinished(finished.status, clock() - began);
       }
       lastWork = clock();
     }

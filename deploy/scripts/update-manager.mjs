@@ -32,7 +32,15 @@ import {
 import { githubJson as readGitHubJson } from "./github-json.mjs";
 import { collectUpdateLogs, updateLogPolicy } from "./update-log-retention.mjs";
 import {
+  createProgress,
+  createProgressFile,
   createUpdateManagerState,
+  dropUnreported,
+  helperProgressPath,
+  mergeHelperProgress,
+  settleProgress,
+  startStep,
+  storedProgress,
   UpdateManagerWriteError,
 } from "./update-manager-state.mjs";
 import { syncDirectory } from "./durable-storage.mjs";
@@ -171,6 +179,9 @@ if (
 await chmod(stagingRoot, 0o700);
 const statePath = join(stateRoot, "state.json");
 const operationsRoot = join(stateRoot, "operations");
+const progressFile = createProgressFile(join(stateRoot, "progress.json"), {
+  readFile, writeFile,
+});
 let activationPending = await hasPendingUpdaterActivation();
 if (activationPending && await hasPendingSlot()) {
   await checkDeploymentAccountForActivation();
@@ -455,6 +466,10 @@ async function runPrivileged(operation, request, rollbackUpdater) {
     // A new verb is essential: legacy helpers must reject the request rather
     // than silently ignore an unfamiliar protocol field and mutate unlocked.
     request = { ...request, verb: `${request.verb}-locked`, lockProtocol: 2 };
+    // Only the operation's own deployment reports steps. The helper removes
+    // an earlier record when it restores the previous release after a failure.
+    if (operation.helperProgress === undefined)
+      request.operationId = operation.id;
     await operation.mutationLock.release();
   }
   try {
@@ -464,7 +479,76 @@ async function runPrivileged(operation, request, rollbackUpdater) {
     if (rollbackUpdater && error?.code === "UPDATE_PREPARATION_FAILED")
       operation.expectedUpdater = null;
     throw error;
+  } finally {
+    if (request.operationId) {
+      operation.helperProgress = await readHelperProgress(operation);
+      void progressFile.save(operation.id, operation.progress);
+    }
   }
+}
+
+const updateSteps = [
+  "check", "download", "verify", "build", "backup",
+  "preflight", "switch", "health", "finalize",
+];
+const updaterSteps = ["updater-wait", "updater-switch", "updater-check"];
+const progressSteps = {
+  apply: updateSteps,
+  "automatic-apply": updateSteps,
+  rollback: ["check", "backup", "preflight", "switch", "health", "finalize"],
+};
+
+function beginStep(operation, id) {
+  startStep(operation.progress, id);
+  void progressFile.save(operation.id, operation.progress);
+}
+
+function recordVersions(operation, fromVersion, toVersion) {
+  if (operation.progress) Object.assign(operation.progress, { fromVersion, toVersion });
+}
+
+// Read-only for the controller; a missing or foreign file adds nothing.
+async function readHelperProgress(operation, progress = operation.progress) {
+  try {
+    return mergeHelperProgress(progress, operation.id, await readFile(helperProgressPath, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+/** Progress for display. Updater steps follow the confirmed outcome only. */
+async function progressView(operation, outcome, updater) {
+  const progress = storedProgress(operation.progress);
+  if (!progress) return undefined;
+  if (operation.status === "running" && operation.helperProgress === undefined)
+    await readHelperProgress(operation, progress);
+  if (operation.status === "unconfirmed") settleProgress(progress, "unconfirmed");
+  if (operation.type !== "rollback") {
+    const states = updaterStepStates(operation, progress, outcome, updater);
+    progress.steps.push(...states.map((status, index) => ({
+      id: updaterSteps[index], status,
+      ...(index === 0 && status === "running" ? { startedAt: operation.finishedAt } : {}),
+    })));
+  }
+  return { ...progress, observedAt: new Date().toISOString() };
+}
+
+function updaterStepStates(operation, progress, outcome, updater) {
+  if (operation.status === "running") return updaterSteps.map(() => "planned");
+  if (operation.status !== "succeeded") {
+    // The switch is scheduled at the end of the application update.
+    const last = progress.steps.find((step) => step.id === "finalize")?.status;
+    const scheduled = ["succeeded", "interrupted", "unconfirmed"].includes(last);
+    return updaterSteps.map(() => (scheduled ? "unconfirmed" : "not-run"));
+  }
+  if (outcome?.updater === "succeeded") return updaterSteps.map(() => "succeeded");
+  if (outcome?.updater === "needs-attention") return updaterSteps.map(() => "unconfirmed");
+  if (outcome?.updater !== "activating") return [];
+  const current = updater.pending
+    ? 1
+    : updater.candidateSlotId === operation.expectedUpdater.slotId ? 0 : 2;
+  return updaterSteps.map((_, index) =>
+    index < current ? "succeeded" : index === current ? "running" : "planned");
 }
 
 async function callPrivilegedHelper(request, onOutput) {
@@ -499,6 +583,7 @@ function operationView(operation) {
     finishedAt: operation.finishedAt ?? null,
     error: operation.error ?? null,
     expectedUpdater: operation.expectedUpdater ?? null,
+    ...(operation.progress ? { progress: operation.progress } : {}),
   };
 }
 
@@ -578,6 +663,7 @@ async function recoverInterruptedOperation() {
     throw error;
   }
   if (operation.status !== "running") return;
+  operation.progress = (await progressFile.load(operation.id)) ?? storedProgress(operation.progress);
   recoveringOperation = operation;
   let lock;
   try {
@@ -592,6 +678,8 @@ async function recoverInterruptedOperation() {
     const message =
       "Update Manager restarted while this operation was running; inspect the active release before retrying";
     await managerState.update({ lastError: message });
+    await readHelperProgress(operation);
+    settleProgress(operation.progress, "interrupted");
     await writeAtomic(path, {
       ...operation,
       status: "failed",
@@ -645,17 +733,20 @@ async function operationWithLog(id, includeLog = true) {
       if (error?.code !== "ENOENT") throw error;
     }
   }
+  const latest = id === managerState.current.lastOperationId;
+  const updater = latest && operation.status === "succeeded" ? await updaterStatus() : null;
+  const outcome = latest
+    ? updateOutcome(operation, updater)
+    : {
+        application: applicationOutcome(operation),
+        updater: "historical",
+        complete: false,
+      };
   return {
     ...operationView(operation),
+    progress: await progressView(operation, outcome, updater),
     log,
-    outcome:
-      id === managerState.current.lastOperationId
-        ? updateOutcome(operation, operation.status === "succeeded" ? await updaterStatus() : null)
-        : {
-            application: applicationOutcome(operation),
-            updater: "historical",
-            complete: false,
-          },
+    outcome,
   };
 }
 
@@ -826,6 +917,9 @@ async function publicAttestationBundle(release, stage) {
 }
 
 async function downloadBundle(operation, release, path) {
+  beginStep(operation, "download");
+  const step = operation.progress?.steps.find(({ id }) => id === "download") ?? {};
+  Object.assign(step, { receivedBytes: 0, totalBytes: release.size });
   const response = await globalThis.fetch(release.url, {
     redirect: "follow",
     headers: { "User-Agent": "latex-renderer-update-manager" },
@@ -841,6 +935,7 @@ async function downloadBundle(operation, release, path) {
   const limiter = new Transform({
     transform(chunk, _encoding, callback) {
       bytes += chunk.length;
+      step.receivedBytes = bytes;
       if (bytes > maxBundleBytes)
         return callback(
           new Error("Release bundle exceeds the configured size limit"),
@@ -859,6 +954,7 @@ async function downloadBundle(operation, release, path) {
   } finally {
     await handle.close().catch(() => {});
   }
+  beginStep(operation, "verify");
   if (bytes !== release.size)
     throw new Error(
       `Release bundle size mismatch: expected ${release.size}, received ${bytes}`,
@@ -1044,6 +1140,8 @@ async function deployPrepared(operation, release, prepared) {
       operation,
       "Deployment failed; attempting to restore the previous known-good release.\n",
     );
+    settleProgress(operation.progress, failedStepStatus(operation));
+    beginStep(operation, "restore");
     try {
       await runPrivileged(operation, {
         verb: "rollback",
@@ -1051,11 +1149,13 @@ async function deployPrepared(operation, release, prepared) {
         expectedReleaseId: (await installedRelease())?.releaseId,
       });
     } catch (rollbackError) {
+      settleProgress(operation.progress, "failed");
       throw new Error(
         `Deployment failed and automatic rollback also failed: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}. ${fullRecoveryRequired} Original failure: ${deploymentError.message}`,
         { cause: rollbackError },
       );
     }
+    settleProgress(operation.progress, "succeeded");
     throw new Error(
       `Deployment failed and the previous release was restored: ${deploymentError instanceof Error ? deploymentError.message : String(deploymentError)}`,
       { cause: deploymentError },
@@ -1089,6 +1189,7 @@ async function applyRelease(operation, requestedVersion) {
     "Application release installation",
   );
   const installed = await installedRelease();
+  recordVersions(operation, installed?.version, release.version);
   if (installed?.version === release.version)
     throw new Error(`v${release.version} is already installed`);
   if (installed && compareVersions(release.version, installed.version) < 0) {
@@ -1122,6 +1223,8 @@ async function rollbackRelease(operation) {
   if (!(await rollbackTargetAvailable(releaseId)))
     throw new Error(fullRecoveryRequired);
   const current = await installedRelease();
+  const targetVersion = /^v(\d+\.\d+\.\d+(?:-rc\.\d+)?)-[a-f0-9]{12}$/.exec(releaseId)?.[1];
+  recordVersions(operation, current?.version, targetVersion);
   const updater = await updaterStatus();
   if (
     !updater.running ||
@@ -1250,7 +1353,9 @@ async function startOperation(type, requestedVersion, task) {
         requestedVersion,
         startedAt: new Date().toISOString(),
         mutationLock,
+        progress: createProgress(progressSteps[type]),
       };
+      startStep(operation.progress, "check", { at: operation.startedAt });
       operation.logPath = join(operationsRoot, `${operation.id}.log`);
       activeOperation = operation;
       // The journal and bounded diagnostic storage must be ready before
@@ -1317,14 +1422,22 @@ async function startOperation(type, requestedVersion, task) {
         lastOperationCompleted = Date.now();
       }),
   )();
-  return operationView(operation);
+  return { ...operationView(operation), progress: await progressView(operation) };
+}
+
+// Without the helper's record, only the last recorded step is known.
+function failedStepStatus(operation) {
+  return operation.helperProgress === false ? "unconfirmed" : "failed";
 }
 
 async function finishOperation(operation, status, error) {
   const finishedAt = new Date().toISOString();
+  const progress = storedProgress(operation.progress);
+  if (status === "succeeded") dropUnreported(progress);
+  settleProgress(progress, status === "failed" ? failedStepStatus(operation) : status, finishedAt);
   await managerState.update({ lastError: error });
-  await saveOperation({ ...operation, status, error, finishedAt });
-  Object.assign(operation, { status, error, finishedAt });
+  await saveOperation({ ...operation, status, error, finishedAt, progress });
+  Object.assign(operation, { status, error, finishedAt, progress });
 }
 
 function httpError(status, code, message) {

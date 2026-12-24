@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { previewPng } from "../fixtures/preview-png.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
+import { holdLongTimers } from "../helpers/held-timers.js";
 import {
   adminPage,
   adminDocsPage,
@@ -89,6 +90,7 @@ type JobArtifactFixture = {
 };
 type JobFixture = Omit<typeof job, "artifacts" | "previews"> & {
   artifacts: JobArtifactFixture[];
+  error_code?: string | null;
   error_message?: string;
   preview_page_count?: number;
   preview_recovery?: PreviewRecovery & { retryUrl: string | null };
@@ -2154,6 +2156,20 @@ it("keeps a job's chosen disclosures across a status refresh", async () => {
   expect(await page.locator(".error-summary").textContent()).toBe(
     "fixture error",
   );
+  expect(errors).toEqual([]);
+});
+
+it("checks a followed job less often while it waits for resources", async () => {
+  const { page, errors, jobState } = await fixture("jobs", { query: `?job=${jobId}` });
+  await page.locator("#job-technical").waitFor({ state: "attached" });
+  const timers = await holdLongTimers(page);
+  jobState.current = { ...job, status: "queued", error_code: "HOST_RESOURCE_WAIT" };
+  await page.locator("#refresh").click();
+  await expect.poll(async () => (await timers.delays()).at(-1)).toBeGreaterThanOrEqual(3_000);
+  expect((await timers.delays()).at(-1)).toBeLessThanOrEqual(5_000);
+  jobState.current = { ...job, status: "running", error_code: null };
+  await timers.setHidden(false);
+  await expect.poll(async () => (await timers.delays()).at(-1)).toBe(1_500);
   expect(errors).toEqual([]);
 });
 

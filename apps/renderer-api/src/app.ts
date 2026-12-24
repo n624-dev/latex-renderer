@@ -1,5 +1,11 @@
+import { requestIdOptions } from "@latex-renderer/contracts/request-id";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
+import {
+  errorBodyRequestId,
+  requestIdHeader,
+} from "@latex-renderer/shared/request-diagnostics";
 import { Hono } from "hono";
+import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import { installGatewayForwarding } from "./gateway-forwarding.js";
 import { handleRendererError } from "./middleware/error-response.js";
@@ -15,6 +21,12 @@ export function createRendererApp(
   trustLoopbackProxy = false,
 ): Hono {
   const app = new Hono();
+  app.use("*", requestId(requestIdOptions));
+  // Raw Response objects (including downloads) bypass Hono's prepared headers.
+  app.use("*", async (c, next) => {
+    await next();
+    c.res.headers.set(requestIdHeader, c.get("requestId"));
+  });
   app.use("*", secureHeaders());
   installNoStore(app);
   if (standalone) installGatewayForwarding(app, trustLoopbackProxy);
@@ -29,7 +41,19 @@ export function createRendererApp(
   });
   app.onError(handleRendererError);
   app.notFound((c) =>
-    c.json({ error: { code: "NOT_FOUND", message: localizedDiagnostic("Route not found", c.req.header("Accept-Language")) } }, 404),
+    c.json(
+      {
+        error: {
+          code: "NOT_FOUND",
+          message: localizedDiagnostic(
+            "Route not found",
+            c.req.header("Accept-Language"),
+          ),
+          ...errorBodyRequestId(c.get("requestId")),
+        },
+      },
+      404,
+    ),
   );
   return app;
 }

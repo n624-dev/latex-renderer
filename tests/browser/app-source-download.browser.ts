@@ -426,8 +426,10 @@ it("requires browser authentication and hides a foreign Source from an administr
   expect(await visitor.getByRole("link", { name: zipLabel }).count()).toBe(0);
   const unknownPath = `/app/api/v1/sources/${newId("source")}`;
   for (const suffix of ["", "/archive", "/file?path=main.tex"]) {
-    const foreign = await visitor.request.get(origin + input.apiPath + suffix);
-    const missing = await visitor.request.get(origin + unknownPath + suffix);
+    // The replies differ only in the ID that identifies each request.
+    const headers = { "X-Request-Id": "foreign-source" };
+    const foreign = await visitor.request.get(origin + input.apiPath + suffix, { headers });
+    const missing = await visitor.request.get(origin + unknownPath + suffix, { headers });
     expect(foreign.status()).toBe(404);
     expect(await foreign.json()).toEqual(await missing.json());
   }

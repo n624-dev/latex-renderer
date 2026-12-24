@@ -4,8 +4,10 @@ category: Rozwiązywanie problemów i bezpieczeństwo
 title: Rozwiązywanie problemów
 description: Jak ustalić przyczynę problemów z logowaniem, instalacją, konwersją i pobieraniem.
 navOrder: 60
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "08e3bd78ff68"
+translatedFrom: "e5ae8bbeddd2"
 ---
 
 ## Od czego zacząć {#確認する順序}
@@ -18,7 +20,7 @@ since: "v1.0.0"
 
 ### Instalacja i logowanie {#インストール-ログイン}
 
-- **Nie znaleziono `n624-latex` lub `latex-render`.**
+- **Nie znaleziono `n624-latex`.**
   Otwórz nowy terminal lub okno PowerShell. Jeśli problem się powtarza, sprawdź [PATH w systemie Linux lub macOS](/pl/docs/client/#linux-macos) bądź [instrukcje instalacji w Windows](/pl/docs/windows/#インストール).
 - **Nie można zalogować się w aplikacji internetowej.**
   Użyj zarejestrowanego konta i metody wskazanej przez administratora (hasło, OIDC lub Cloudflare Access). Jeśli połączenie z ChatGPT lub Claude utknęło, zobacz [sprawdzanie połączenia Remote MCP](/pl/docs/mcp/#chatgptなどの接続を確認する).
@@ -47,7 +49,61 @@ since: "v1.0.0"
 - **Wynik wygasł lub brakuje miejsca.**
   Jeśli wynik wygasł, przekonwertuj ponownie zapisaną rewizję lub pliki lokalne. Jeśli wyczerpiesz swój przydział, usuń zbędne zakończone zadania. Jeśli pełny jest dysk serwera, poinformuj administratora.
 
+## Pamięć wyników renderowania na własnym serwerze {#output-storage}
+
+Otwórz **System → Stan** w panelu administracyjnym lub uruchom `n624-latex admin system status --json`. Porównaj **Skonfigurowany tryb wyników** z **Aktywny tryb wyników**, a następnie sprawdź **Ochrona wyników**, oba limity i **Ostatnie sprawdzenie wyników**. Jeśli przyczyna jest znana, znajdziesz ją w polu **Powód trybu zastępczego lub błędu**. Te same informacje pokazują podsumowanie konfiguracji, `sudo n624-latex server config status` oraz `sudo /usr/bin/n624-latex server setup --plan`.
+
+- **Tryb automatyczny pokazuje Monitorowanie.** Renderowanie może trwać dalej. Worker zatrzymuje zadanie po wykryciu przekroczenia limitu, ale do tego czasu użycie może przekroczyć limit. Sprawdź, czy host ma dostępne urządzenia loop albo istniejący system plików ext4 lub XFS z egzekwowanymi limitami projektów. Niektóre kontenery LXC nie mają żadnej z tych możliwości. Pozostaw Docker w trybie rootless i użyj trybu, który host może zweryfikować.
+- **Tryb wybrany jawnie pokazuje Niedostępne lub ostatnie sprawdzenie się nie powiodło.** Przeczytaj przyczynę oraz dzienniki usługi wyników i workera. W przypadku przygotowanej pamięci sprawdź, czy jest zamontowana i zapisywalna oraz czy worker i przypisany UID kontenera mają dostęp do obszaru roboczego. Napraw wybrany tryb lub wybierz inny w konfiguracji serwera. Worker sam nie zmienia trybu wybranego jawnie.
+- **ZFS, Btrfs lub pamięć zewnętrzna pokazuje Częściowa albo Tylko monitorowanie.** Sprawdź podane limity współdzielone i to, czy są egzekwowane dla ustawionej ilości wyników. Zbyt duży przydział, asynchroniczne rozliczanie projektów w ZFS lub dane o limitach ukryte przez host kontenera mogą sprawić, że podczas zapisu pozostanie tylko bieżące monitorowanie.
+- **tmpfs ostrzega o pamięci lub duży dokument się nie udaje.** Kontrola wstępna dodaje przydział wyników tmpfs do limitu pamięci TeX i do progu uruchomienia, a potem porównuje obie wartości z limitem pamięci hosta. Po wybraniu **Automatyczny (zalecany)** wyniki nie trafiają do tmpfs.
+
+Po spełnieniu wymagań hosta uruchom te polecenia jako root. Skrypt pomocniczy zatrzymuje gniazdo aktywacji przed workerem, a potem zależnie od ustawionego trybu uruchamia workera lub jego gniazdo.
+
+```sh
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs stop latex-renderer-worker.service
+systemctl restart latex-renderer-output.service
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs start latex-renderer-worker.service
+```
+
+Ponownie sprawdź aktywny tryb i wynik. Zmianę trybu i wymagania opisuje [Pamięć wyników renderowania](/pl/docs/self-hosting/#output-storage).
+
+## Usługa uruchamia się ponownie z powodu limitu pamięci {#service-memory-limits}
+
+Uruchom `systemctl show -p Result,NRestarts,MemoryCurrent UNIT` i przeczytaj dziennik usługi poleceniem `journalctl -u UNIT`. Publiczna brama MCP zapisuje do własnej przestrzeni nazw dziennika, więc dodaj dla niej `--namespace=latex-renderer-mcp-gateway`.
+
+- **`Result=oom-kill`.** Jądro zakończyło proces jednostki. Może to spowodować brak pamięci na całym hoście, nawet gdy jednostka jest poniżej `MemoryMax`.
+- **Dziennik zawiera `Reached heap limit` lub `JavaScript heap out of memory`.** Node.js wyczerpał stertę JavaScript ograniczoną przez `MemoryHigh`. Proces zatrzymuje się sam, dlatego `Result` pokazuje `core-dump` lub `signal` zamiast `oom-kill`.
+- **Usługa zwalnia, ale się nie restartuje.** Użycie pamięci utrzymuje się powyżej `MemoryHigh`, a jądro odzyskuje od niej pamięć.
+
+Po zakończeniu z braku pamięci porównaj zmiany w `/sys/fs/cgroup/system.slice/<unit>/memory.events` z dziennikiem jądra (`journalctl -k`) z chwili ponownego uruchomienia. Licznik `oom_kill` obejmuje oba rodzaje braku pamięci. Wzrost `max` oznacza nacisk na twardy limit jednostki. Po ponownym utworzeniu cgroup liczniki mogą zostać wyzerowane.
+
+- Jeśli dziennik zawiera `Memory cgroup out of memory`, sprawdź, czy ograniczoną cgroup jest sama jednostka. Zwiększ `MemoryHigh` i `MemoryMax` plikiem drop-in tylko wtedy, gdy przekroczyła własny limit, a host ma wolną pamięć RAM.
+- Jeśli zawiera globalne `Out of memory`, zmniejsz obciążenie lub dodaj RAM. Zwiększenie limitu jednostki nie pomoże.
+
+W przypadku publicznej bramy MCP i agenta sprawdź też, czy zwiększono `GATEWAY_MAX_*` lub `RENDERER_RELAY_MAX_*`. Zobacz [Limity pamięci usług](/pl/docs/self-hosting/#service-memory-limits).
+
+## Zadania czekają na zasoby serwera {#resource-wait}
+
+Zadanie czekające na zasoby serwera pozostaje w kolejce i zaczyna się automatycznie po spełnieniu warunków. Samo oczekiwanie nie powoduje błędu. Jeśli zadanie nie jest już potrzebne, możesz je anulować.
+
+Administratorzy znajdą niespełnione warunki, wartości zmierzone i wymagane oraz czas pomiaru w pozycji **Warunek rozpoczęcia** na [stronie System](/admin/system/) lub w `rendering.admission` w wyniku `n624-latex admin system status --json`. Stan hosta sprawdzisz tymi poleceniami.
+
+```sh
+free -m
+cat /proc/pressure/memory /proc/pressure/io
+df -h
+df -i
+```
+
+- **Mało wolnej pamięci RAM.** Zatrzymaj niepotrzebne usługi lub dodaj pamięć RAM. Jeśli wymagana wolna pamięć RAM przekracza pamięć RAM hosta, żadne zadanie się nie rozpocznie. Pojawia się wtedy ostrzeżenie i trzeba sprawdzić ustawienie.
+- **Presja jest wysoka.** Za pomocą `vmstat 5` sprawdź kopie zapasowe, duże operacje kopiowania i użycie swapu. Znajdź przyczynę, zanim podniesiesz limit.
+- **Pomiar się nie udaje.** Jeśli nie można odczytać PSI, zadania czekają do 30 sekund, a potem zaczynają się bez tej kontroli. Strona pokazuje **niesprawdzony**.
+
 ## Uzyskiwanie pomocy {#問い合わせ}
 
 - **Administrator serwera.** Podaj godzinę zdarzenia, operację, która się zatrzymała, kod błędu oraz identyfikator zadania (`job_...`), jeśli go masz.
-- **Publiczne zgłoszenie na GitHubie.** Podaj minimalne kroki odtworzenia problemu, bez sekretów ani prywatnych dokumentów. **Nigdy nie publikuj kluczy API, ciasteczek, oryginalnego dokumentu, pliku PDF ani pełnych nieocenzurowanych dzienników.**
+- **Zgłoś błąd lub zaproponuj ulepszenie** w [publicznym rejestrze zgłoszeń](https://github.com/n624-dev/latex-renderer/issues). Opisz wykonywaną czynność, kroki i warunki potrzebne do odtworzenia problemu oraz kod błędu, jeśli się pojawił. Usuń poufne informacje.
+- **Prywatną pomoc dotyczącą oficjalnej wtyczki ChatGPT** uzyskasz pod adresem [contact@n624.jp](mailto:contact@n624.jp). Pisz tam również w sprawach prywatności i usunięcia danych połączenia. W pierwszej wiadomości opisz operację i podaj kod błędu, jeśli go masz.
+
+Nie umieszczaj kluczy API, plików cookie, oryginalnych dokumentów, plików PDF ani pełnych, nieedytowanych dzienników w publicznych zgłoszeniach ani w pierwszym e-mailu.

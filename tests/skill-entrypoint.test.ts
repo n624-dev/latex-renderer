@@ -30,9 +30,13 @@ describe("LaTeX Renderer Skill entrypoint workflow", () => {
         "integrations/latex-renderer/skills/latex-renderer/scripts/render.ps1",
       );
 
-    expect(shell).toContain('latex-render render "$1" --entrypoint "$2"');
+    expect(shell).toContain("cli=n624-latex");
+    expect(shell).toContain("|| cli=latex-render");
+    expect(powershell).toContain("Get-Command n624-latex");
+    expect(powershell).toContain("else { 'latex-render' }");
+    expect(shell).toContain('"$cli" render "$1" --entrypoint "$2"');
     expect(powershell).toContain(
-      "latex-render render $Project --entrypoint $Entrypoint",
+      "$cli render $Project --entrypoint $Entrypoint",
     );
   });
 });

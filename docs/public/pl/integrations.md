@@ -4,8 +4,10 @@ category: AI i MCP
 title: Korzystanie z Codex lub Claude Code
 description: Używaj tych samych lokalnie zapisanych danych uwierzytelniających w CLI i MCP.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "dabb2c5ea21a"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Instalacja umiejętności {#skillの導入}

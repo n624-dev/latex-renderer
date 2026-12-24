@@ -4,8 +4,10 @@ category: Self-hosting
 title: Run LaTeX Renderer on your own server
 description: Choose a supported server configuration, prepare the host, and set up updates and backups.
 navOrder: 63
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.2.0"
+revision: "d05afbd59ff6"
+translatedFrom: "5593018946d8"
 ---
 
 ## Installation options {#現在の提供状況}
@@ -87,10 +89,10 @@ If issuance succeeded and the one-time secret never reached the recipient, revok
 In the Admin CLI, look up the issued key ID, service account, and scopes. The example reissues a rendering key. Substitute your IDs, name, and scopes.
 
 ```bash
-latex-render-admin api-keys list --query render-client
-latex-render-admin api-keys get KEY_ID
-latex-render-admin api-keys revoke KEY_ID --yes
-latex-render-admin api-keys create --service-account SERVICE_ACCOUNT_ID \
+n624-latex admin api-keys list --query render-client
+n624-latex admin api-keys get KEY_ID
+n624-latex admin api-keys revoke KEY_ID --yes
+n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
@@ -138,6 +140,34 @@ See [Create, verify, and restore backups](/en/docs/backups/) for scheduled backu
 | A problem appears immediately after an update | Stop accepting new jobs. Check the old and new release and runtime before deciding whether to roll back. |
 
 When investigating, record the operation ID, failed stage, and a safe error code. See [Troubleshooting](/en/docs/troubleshooting/), [Account and document security](/en/docs/security/), and [Deployment configuration and configuration files](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md).
+
+## Service memory limits {#service-memory-limits}
+
+The long-running services start with provisional memory and task limits. The values will be revised after measurement on production hosts.
+
+| Services | `MemoryHigh` | `MemoryMax` |
+| --- | --- | --- |
+| `latex-renderer-api`, `latex-renderer-admin-api`, `latex-renderer-internal-api`, `latex-renderer-remote-mcp` | 1 GiB | 1.5 GiB |
+| `latex-renderer-public-mcp-gateway` | 1.5 GiB | 2 GiB |
+| `latex-renderer-web`, `latex-renderer-standalone-gateway`, `latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
+
+Each service also sets `TasksMax=256`, `MemorySwapMax=0` and `OOMPolicy=stop`. If the kernel kills a process in the unit to free memory, systemd stops and restarts the service.
+
+These limits bound a single runaway service. They apply per unit and do not reserve RAM or prevent host-wide memory pressure. The three APIs, remote MCP and Web together have a combined `MemoryMax` of about 7 GiB, or 8 GiB with the standalone gateway. That already exceeds the RAM on small hosts. The public MCP gateway and agent add 2 GiB and 1 GiB respectively if installed on the same host. On small hosts, lower the limits so that the sum for the units in use leaves enough RAM for the renderer worker, its render jobs and the operating system.
+
+Node.js sizes its JavaScript heap from these limits, so `MemoryHigh` is in effect a hard cap on the heap at a little over half its value: about 432 MiB at 768 MiB, 560 MiB at 1 GiB and 864 MiB at 1.5 GiB. Earlier releases sized the heap from the host's RAM.
+
+To change the limits, run `sudo systemctl edit UNIT` on the unit name that is actually running, add the new values and restart the service:
+
+```ini
+[Service]
+MemoryHigh=1536M
+MemoryMax=2G
+```
+
+Hosts installed before the unified Web service run the Web service as `latex-renderer-admin-web.service`. Put its drop-in on that name; `systemctl status latex-renderer-web.service latex-renderer-admin-web.service` shows which one is loaded. Drop-ins under `/etc/systemd/system/UNIT.d/` are kept when the application is updated.
+
+The limits of the public MCP gateway and the agent must cover their configured request limits. When you raise `GATEWAY_MAX_*` in `gateway.env` or `RENDERER_RELAY_MAX_*` in `agent-limits.env`, raise `MemoryHigh` and `MemoryMax` of the same service as well. To tell the failure modes apart, see [Service memory limits](/en/docs/troubleshooting/#service-memory-limits) in Troubleshooting.
 
 ## Render output storage {#output-storage}
 

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { localOperationScopes } from "../apps/internal-api/src/local-operation-availability.js";
 import { asRendererTool } from "../apps/public-mcp-gateway/src/renderer-dispatch.js";
 import {
   rendererApiAuthoringRoutes,
@@ -102,14 +103,31 @@ it("documents each MCP tool and its connection support", () => {
       .map(({ name }) => `docs/public/${name}/mcp.md`),
   ];
   for (const guide of guides) {
-    const localTools = read(guide)
-      .split(/\| `upload_source` +\|/)[1]
-      ?.split("\n\n")[0];
-    for (const [name, scope] of localScopes)
-      expect(
-        localTools?.split("\n").find((row) => row.includes(`\`${name}\``)),
-        `${guide} ${name}`,
-      ).toContain(`\`${scope}\``);
+    const table = read(guide)
+      .split("\n\n")
+      .find((block) => block.includes("| `upload_source`"));
+    const inventory = new Map<string, string>();
+    for (const row of table?.split("\n") ?? []) {
+      const column = row.split("|")[1] ?? "";
+      for (const [, name] of column.matchAll(/`([a-z_]+)`/g))
+        if (name) inventory.set(name, row);
+    }
+    expect([...inventory.keys()].sort(), guide).toEqual([...local].sort());
+    for (const [name, scope] of [...localScopes, ...localProjectScopes])
+      expect(inventory.get(name), `${guide} ${name}`).toContain(`\`${scope}\``);
+    for (const name of [
+      "render_project_draft",
+      "get_render_preview_pages",
+      "download_render_artifacts",
+    ] as const) {
+      const scope = localOperationScopes[name];
+      expect(inventory.get(name)?.match(/render:[a-z:]+/g), `${guide} ${name}`)
+        .toEqual(typeof scope === "string" ? [scope] : scope);
+    }
+    const downloads = inventory.get("get_project_revision_downloads");
+    expect(downloads, guide).toMatch(
+      /`render:project:read`.*`download_render_artifacts`.*`render:read:own`/,
+    );
   }
   const policies = new Map<string, { scope: string | null }>(
     Object.entries(rendererMcpToolPolicies),

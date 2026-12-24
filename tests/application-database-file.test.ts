@@ -246,6 +246,7 @@ it.each([
     const initial = scenario !== "existing-update";
     const invoke = runInNewContext(`${entry}; deploySealedAssembly`, {
       helperMutationLock: null,
+      recordStep: () => {},
       acquireInheritedMutationLock: () => {
         events.push("common-lock");
         return { fd: 3, release: () => events.push("common-release") };

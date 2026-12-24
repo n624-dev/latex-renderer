@@ -3,8 +3,7 @@ import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { serverArchive } from "../deploy/scripts/release-build-policy.mjs";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { docsPage as selectedDocsPage } from "../apps/admin-web/src/docs-pages.js";
+import { describe, expect, it } from "vitest";
 import {
   docsPage,
   getPublicDocs,
@@ -13,13 +12,8 @@ import {
   renderPublicDoc,
   renderMarkdown,
 } from "../apps/admin-web/src/markdown-docs.js";
-import {
-  legacyApiDocsPage,
-  legacyDocsPage,
-} from "../apps/admin-web/src/templates-docs.js";
 
 describe("Markdown public documentation", () => {
-  afterEach(() => vi.unstubAllEnvs());
   it("bounds empty YAML merge sources in the actual frontmatter dependency", () => {
     const require = createRequire(
       new URL("../apps/admin-web/package.json", import.meta.url),
@@ -45,6 +39,7 @@ describe("Markdown public documentation", () => {
       "cli",
       "integrations",
       "mcp",
+      "ai-connections",
       "projects",
       "outputs",
       "troubleshooting",
@@ -208,7 +203,9 @@ describe("Markdown public documentation", () => {
     expect(page).toContain('id="最短でpdfを作る"');
     expect(page).toContain('href="#最短でpdfを作る"');
     expect(page).toContain('aria-current="page"');
-    expect(page).toContain('<time datetime="2026-11-22">');
+    expect(page).toContain(
+      `<time datetime="${publicDocs[0]?.updated}">`,
+    );
   });
 
   it("deduplicates heading fragments and escapes raw HTML", () => {
@@ -333,12 +330,7 @@ describe("Markdown public documentation", () => {
     expect(skill.split("\n").length).toBeLessThan(30);
   });
 
-  it("is deterministic and retains the legacy templates as a rollback path", () => {
+  it("is deterministic", () => {
     expect(docsPage()).toBe(docsPage());
-    expect(legacyDocsPage()).toContain("最短でPDFを作る");
-    expect(legacyApiDocsPage()).toContain("POST /api/v1/render-tickets");
-
-    vi.stubEnv("PUBLIC_DOCS_SOURCE", "legacy");
-    expect(selectedDocsPage()).toBe(legacyDocsPage());
   });
 });

@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { expect, it, vi } from "vitest";
+import { helperProgressPath, type OperationProgress } from "../deploy/scripts/update-manager-state.mjs";
 import { defined } from "./helpers/assert-defined.js";
+import { responseContract } from "./helpers/openapi-response.js";
 
 const hostState = "/var/lib/latex-renderer/update-manager";
 const hostReleases = "/opt/latex-renderer/releases";
@@ -53,6 +55,7 @@ async function managerFixture() {
     if (path === "/opt/latex-renderer/current") return current;
     if (path === "/run/latex-renderer") return root;
     if (path === tokenPath) return path;
+    if (path === helperProgressPath) return join(root, "helper-steps");
     throw new Error(`Unexpected Update Manager path: ${path}`);
   }
   const rename = vi.fn((source: string, destination: string) =>
@@ -420,6 +423,100 @@ it("persists an interrupted automatic apply on startup without resetting the sav
         },
       },
     });
+  } finally {
+    await f.close();
+  }
+});
+
+const conform = responseContract("admin");
+async function readSteps(f: Awaited<ReturnType<typeof managerFixture>>, id: string) {
+  const { status, body } = await f.request(`operations/${id}?includeLog=0`);
+  const operation = await conform("GET /updates/operations/{id}", Response.json(body, { status }), 200) as {
+    status: string; progress?: OperationProgress;
+  };
+  return {
+    ...operation,
+    steps: operation.progress?.steps.map((step) => `${step.id}:${step.status}`),
+  };
+}
+
+it("records a failed check with the versions and keeps it across a restart", async () => {
+  const f = await managerFixture();
+  try {
+    // Losing the display file must not affect the operation.
+    await fs.mkdir(join(f.root, "progress.json"));
+    await f.start();
+    const accepted = (await f.request("apply", { version })).body as { id: string; progress: OperationProgress };
+    expect(accepted.progress.steps[0]).toMatchObject({ id: "check", status: "running" });
+    expect((await readSteps(f, accepted.id)).steps).toContain("updater-check:planned");
+    f.apply.resolve();
+    await vi.waitFor(async () => expect((await readSteps(f, accepted.id)).status).toBe("failed"));
+    const failed = await readSteps(f, accepted.id);
+    // The fixture already runs the requested version.
+    expect(failed.progress).toMatchObject({ fromVersion: version, toVersion: version });
+    expect(failed.steps).toEqual([
+      "check:failed",
+      ...["download", "verify", "build", "backup", "preflight", "switch", "health", "finalize",
+        "updater-wait", "updater-switch", "updater-check"].map((id) => `${id}:not-run`),
+    ]);
+    await f.start();
+    expect((await readSteps(f, accepted.id)).steps).toEqual(failed.steps);
+  } finally {
+    await f.close();
+  }
+});
+
+it("shows the last helper step after an interruption and ignores another operation's steps", async () => {
+  const f = await managerFixture();
+  const id = "updop_1700000000000_steps";
+  const journal = join(f.root, "operations", `${id}.json`);
+  const at = (second: number) => `2026-12-01T00:00:0${second}.000Z`;
+  const interrupt = async (progress: object | undefined, owner: string) => {
+    await fs.writeFile(f.statePath, JSON.stringify({ ...(await f.disk()), lastOperationId: id }));
+    await fs.writeFile(journal, JSON.stringify({ id, type: "apply", status: "running", startedAt: at(0) }));
+    await fs.writeFile(join(f.root, "progress.json"), JSON.stringify({ id, progress }));
+    await fs.writeFile(join(f.root, "helper-steps"),
+      `${owner}\nbuild ${at(2)}\nbackup ${at(4)}\npreflight 2026-12-01T00:00:04Z\nswitch 2026-12-01T00:00:07Z\n`);
+  };
+  const running = { steps: [
+    { id: "check", status: "succeeded", startedAt: at(0), finishedAt: at(1) },
+    { id: "verify", status: "running", startedAt: at(1) },
+    ...["build", "backup", "preflight", "switch", "health", "finalize"].map((step) => ({ id: step, status: "planned" })),
+  ] };
+  try {
+    await f.start();
+    // The helper can still work after the controller restarts.
+    await interrupt(running, id);
+    const lock = await f.acquire();
+    await f.start();
+    const recovering = await readSteps(f, id);
+    expect(recovering.status).toBe("running");
+    expect(recovering.steps?.slice(4, 8)).toEqual([
+      "preflight:succeeded", "switch:running", "health:planned", "finalize:planned",
+    ]);
+    await lock.release();
+    await f.start();
+    const interrupted = await readSteps(f, id);
+    expect(interrupted.status).toBe("failed");
+    expect(interrupted.steps).toEqual([
+      "check:succeeded", "verify:succeeded", "build:succeeded", "backup:succeeded", "preflight:succeeded",
+      "switch:interrupted", "health:not-run", "finalize:not-run",
+      "updater-wait:not-run", "updater-switch:not-run", "updater-check:not-run",
+    ]);
+    expect(interrupted.progress?.steps[2]).toMatchObject({ startedAt: at(2), finishedAt: at(4) });
+
+    await interrupt(running, "updop_1600000000000_other");
+    await f.start();
+    expect((await readSteps(f, id)).steps?.slice(0, 3)).toEqual(["check:succeeded", "verify:interrupted", "build:not-run"]);
+
+    // Journals and display files of earlier or damaged installations.
+    for (const damaged of [undefined, { steps: [{ id: "check", status: "done" }] }, { steps: "check" }]) {
+      await interrupt(damaged, id);
+      await f.start();
+      const old = await readSteps(f, id);
+      expect(old.status).toBe("failed");
+      expect(old).not.toHaveProperty("progress");
+    }
   } finally {
     await f.close();
   }

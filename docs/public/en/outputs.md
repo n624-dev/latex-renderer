@@ -4,8 +4,10 @@ category: Web and CLI
 title: Get PDF, PNG, and SVG output
 description: Save a PDF, download page images, and export or retry SVGs of equations and TikZ diagrams.
 navOrder: 55
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.5.0"
+revision: "96b7264ef161"
+translatedFrom: "e97403b09546"
 ---
 
 ## Open and save a PDF {#pdf-を開く-保存する}

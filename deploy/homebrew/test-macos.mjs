@@ -282,6 +282,12 @@ try {
       stdio: ["pipe", "pipe", "ignore"],
     }),
   );
+  await checkPackagedMcp(
+    spawn(publishedCli, ["mcp"], {
+      env: freshEnv,
+      stdio: ["pipe", "pipe", "ignore"],
+    }),
+  );
   await checkPackagedRender(join(stage, "render"), (cwd, endpoint) =>
     cli(publishedCli, ["main.tex"], {
       cwd,

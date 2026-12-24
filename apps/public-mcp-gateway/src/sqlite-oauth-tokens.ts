@@ -1,17 +1,24 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { RendererMcpScope } from "@latex-renderer/contracts";
+import { callbackHost } from "./oauth-redirects.js";
 import {
   decodeStoredScopes,
   isActiveAuthorization,
   type ConnectionAuthorization,
 } from "./connections.js";
+import { dcrClientAwaitingConsent } from "./oauth-clients.js";
 import {
   accessTokenLifetimeMs,
   authorizationLifetimeMs,
+  RefreshRateLimit,
   type TokenExchangeStore,
   type IssuedGrant,
   type ConsentProof,
 } from "./oauth-tokens.js";
+
+// A 30-day grant rotated at each ten-minute access deadline uses 4,320 pairs.
+export const maxTokenPairsPerFamily = 8192;
+const refreshHistoryMs = 86_400_000;
 
 const codeMatch = `SELECT authorization_id, scopes FROM oauth_codes
   WHERE hash = ? AND client_id = ? AND redirect_uri = ? AND resource = ?
@@ -55,7 +62,7 @@ export class SqliteOAuthTokens implements TokenExchangeStore {
       this.db
         .prepare("DELETE FROM oauth_consents WHERE expires_at <= ?")
         .run(now);
-      return (
+      const started =
         this.db
           .prepare(
             `
@@ -74,8 +81,15 @@ export class SqliteOAuthTokens implements TokenExchangeStore {
             capacity,
             proof.clientId,
             proof.clientId,
-          ).changes === 1
-      );
+          ).changes === 1;
+      // The registration is in use from here on and follows the normal retention.
+      if (started)
+        this.db
+          .prepare(
+            "UPDATE oauth_dcr_clients SET last_authorization_end = 0 WHERE id = ? AND last_authorization_end = ?",
+          )
+          .run(proof.clientId, dcrClientAwaitingConsent);
+      return started;
     });
   }
 
@@ -145,6 +159,9 @@ export class SqliteOAuthTokens implements TokenExchangeStore {
       if (stored) {
         this.db.prepare("UPDATE authorizations SET oauth_client_id=? WHERE id=?")
           .run(clientId, grant.id);
+        this.db
+          .prepare("INSERT OR REPLACE INTO authorization_callbacks VALUES (?, ?)")
+          .run(grant.id, callbackHost(redirectUri));
         this.consumeConsent(input.consent, input.now);
       }
       else if (paired)
@@ -200,13 +217,12 @@ export class SqliteOAuthTokens implements TokenExchangeStore {
         RefreshRow | undefined;
       const grant = old && this.#active(old.authorization_id, input.now);
       if (!old || !grant) return undefined;
-      const previousScopes = decodeStoredScopes(old.scopes).filter((scope) =>
-        grant.scopes.includes(scope),
-      );
+      const originalScopes = decodeStoredScopes(old.scopes);
+      const previousScopes = originalScopes.filter((scope) => grant.scopes.includes(scope));
       const scopes = input.requestedScopes ?? previousScopes;
       if (
         !scopes.length ||
-        scopes.some((scope) => !previousScopes.includes(scope))
+        scopes.some((scope) => !originalScopes.includes(scope))
       )
         return undefined;
       if (old.consumed_at !== null) {
@@ -231,14 +247,41 @@ export class SqliteOAuthTokens implements TokenExchangeStore {
             input.now,
           ) as { scopes: string; access_expires_at: number } | undefined;
         if (!replay) return undefined;
-        const grantedScopes = decodeStoredScopes(replay.scopes);
-        return grantedScopes.length === scopes.length &&
-          grantedScopes.every((scope) => scopes.includes(scope))
+        // Compare explicit retries with the original reply before applying a later reduction.
+        const issued = decodeStoredScopes(replay.scopes);
+        const grantedScopes = issued.filter((scope) => grant.scopes.includes(scope));
+        const expected = input.requestedScopes ? issued : grantedScopes;
+        return grantedScopes.length > 0 && expected.length === scopes.length &&
+          expected.every((scope) => scopes.includes(scope))
           ? { scopes: grantedScopes, accessExpiresAt: replay.access_expires_at }
           : undefined;
       }
-      if (old.sequence !== old.current_sequence) return undefined;
+      if (old.sequence !== old.current_sequence || scopes.some((scope) => !grant.scopes.includes(scope)))
+        return undefined;
       const sequence = old.sequence + 1;
+      // Reserve one slot for the current pair. Each successful rotation uses
+      // one of the other 8,191 slots for at least 24 hours after consumption.
+      // Earlier releases may have left more than one row beyond the limit.
+      if (sequence >= maxTokenPairsPerFamily) {
+        const cutoff = sequence - maxTokenPairsPerFamily;
+        const limit = this.db
+          .prepare(
+            `SELECT max(max(access_expires_at, consumed_at + ?)) AS available_at
+             FROM oauth_tokens WHERE authorization_id = ? AND sequence <= ?`,
+          )
+          .get(refreshHistoryMs, grant.id, cutoff) as {
+          available_at: number | null;
+        };
+        if (limit.available_at !== null && limit.available_at > input.now)
+          throw new RefreshRateLimit(
+            Math.ceil((limit.available_at - input.now) / 1000),
+          );
+        this.db
+          .prepare(
+            "DELETE FROM oauth_tokens WHERE authorization_id = ? AND sequence <= ?",
+          )
+          .run(grant.id, cutoff);
+      }
       this.db
         .prepare(
           "UPDATE oauth_tokens SET consumed_at = ? WHERE refresh_hash = ?",

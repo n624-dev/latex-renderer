@@ -4,8 +4,10 @@ category: Eigen server
 title: Een eigen Akebi-certificaatdienst beheren
 description: Stel DNS-delegatie van het LAN-domein, certificaatuitgifte en open registratie of registratie op uitnodiging in.
 navOrder: 67
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.6.0"
+revision: "565c6c1c4749"
+translatedFrom: "3f08c136d0bf"
 ---
 
 Deze handleiding is voor beheerders van een eigen certificaatdienst. Wil je de gedeelde dienst met LaTeX Renderer gebruiken, zie dan [HTTPS op het LAN met Akebi](/nl/docs/lan-https/).

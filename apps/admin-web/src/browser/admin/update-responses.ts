@@ -39,6 +39,11 @@ export interface UpdateOperation {
     complete?: boolean;
     updater?: string;
   } | null;
+  type?: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  // Display data only. The progress view reads what it understands of it.
+  progress?: unknown;
   log?: string;
   error?: string | null;
 }
@@ -156,6 +161,9 @@ export function isUpdateOperation(value: unknown): value is UpdateOperation {
         optional(outcome.complete, isBoolean) &&
         optional(outcome.updater, isString),
     ) &&
+    optional(value.type, isString) &&
+    nullable(value.startedAt, isString) &&
+    nullable(value.finishedAt, isString) &&
     optional(value.log, isString) &&
     nullable(value.error, isString)
   );

@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { createProgress, startStep } from "../deploy/scripts/update-manager-state.mjs";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   managedRelease,
@@ -230,6 +231,7 @@ it("defers inherited automatic Apply but admits explicit application cutover", a
       cleanupOperationLogs: vi.fn(),
       activity: { track: () => vi.fn() },
       operationView: (operation: unknown) => operation,
+      createProgress, startStep, progressSteps: { apply: ["check"] }, progressView: () => undefined,
     },
   ) as { refreshPolicy(): Promise<unknown>; apply(): Promise<unknown> };
   await expect(api.refreshPolicy()).resolves.toMatchObject({ status: "available" });

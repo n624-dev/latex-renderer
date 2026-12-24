@@ -4,8 +4,10 @@ category: API
 title: API pública
 description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PDF.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "5f659796b216"
+translatedFrom: "6f29a63d8943"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -24,20 +26,32 @@ As definições OpenAPI abrangem [reservas e criação de trabalhos (gateway.ope
 Envie todas as credenciais no cabeçalho HTTP `Authorization: Bearer <TOKEN>`.
 
 - **Chave de API (`lrk_...`).** Usada para reservar entradas, criar trabalhos, gerenciar projetos, reemitir tokens de trabalho (`job-tickets`) e repetir a extração de SVG.
-  - `render:create` permite criar trabalhos, criar, renomear e excluir projetos e salvar revisões.
+  - `render:create` permite criar trabalhos, criar, renomear e excluir projetos, salvar revisões e definir a proteção delas.
   - `render:read:own` permite renovar tokens de curta duração dos próprios trabalhos e consultar projetos e histórico.
+  - `render:project:read` — Ler arquivos, diferenças e ZIPs de Source das revisões salvas, consultar o armazenamento do projeto e planejar a limpeza de revisões. Selecione-o explicitamente ao emitir a chave.
+  - `render:project:state:read` — Ler as condições do documento, a revisão adotada e os registros de revisão do PDF.
+  - `render:project:state:write` — Alterar as condições do documento, adotar uma revisão e registrar uma revisão do PDF.
+  - `render:project:delete` — Executar a limpeza de revisões salvas.
+  - `render:draft:read` — Ler os metadados e arquivos do rascunho compartilhado.
+  - `render:draft:write` — Abrir, editar e salvar rascunhos compartilhados.
+  - `render:pdf:inspect` — Solicitar e ler inspeções de PDF dos trabalhos pertencentes a essa chave.
 - **Tokens de curta duração (`uploadTicket` e `jobTicket`).** Usados para enviar o ZIP, consultar o estado, cancelar, baixar arquivos ou excluir um trabalho.
+
+Ao emitir a chave, selecione explicitamente as permissões para ler ou alterar o estado do documento e executar a limpeza de revisões.
 
 > [!WARNING]
 > Mantenha a chave de API, `uploadTicket` e `jobTicket` fora dos registros, parâmetros de consulta de URLs e ZIPs de entrada.
 
-> [!NOTE]
-> **O trabalho pertence à chave que o criou.** Mesmo que outra chave pertença ao mesmo usuário ou conta de serviço, ela não pode renovar `job-tickets`, repetir a resposta de criação usando a mesma `Idempotency-Key` nem solicitar nova tentativa de SVG. O servidor retorna `404`. Revogar a chave original não transfere a propriedade. As entradas e projetos são compartilhados entre as chaves do mesmo usuário. Outra chave pode criar um **novo trabalho** a partir de uma entrada compartilhada usando uma nova `Idempotency-Key`.
+Ao fazer a rotação de uma chave de API na administração, a nova chave pode, nos trabalhos existentes, renovar tokens, recuperar a resposta de criação com a mesma `Idempotency-Key` e tentar novamente a extração de SVG. A chave antiga e seus tokens expiram imediatamente. Os trabalhos na fila podem continuar se a nova chave tiver permissão de renderização. Isso vale para rotações feitas após a atualização.
+
+Chaves emitidas separadamente recebem `404` nessas operações, mesmo que pertençam à mesma conta de serviço. Revogue uma chave comprometida. O usuário compartilha entradas e projetos salvos entre suas chaves e pode criar um novo trabalho a partir de uma entrada compartilhada. Se um item do histórico tiver `detailAccess: "different_connection"`, abra os detalhes com a conexão dona do trabalho.
 
 ## Endpoints da API {#apiエンドポイント}
 
 | Método | Caminho | Finalidade |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | Verificar se o gateway responde. Não exige autenticação. HEAD não retorna conteúdo. |
+| `GET` | `/api/v1/source-tickets` | Consultar os limites atuais de ZIP com uma chave de API de renderização |
 | `POST` | `/api/v1/source-tickets` | Reservar uma entrada ou reutilizar um ZIP do mesmo usuário |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Enviar e verificar o ZIP de entrada |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Baixa o ZIP original de uma fonte de renderização avulsa |
@@ -52,12 +66,47 @@ Envie todas as credenciais no cabeçalho HTTP `Authorization: Bearer <TOKEN>`.
 | `DELETE` | `/api/v1/jobs/{jobId}` | Marcar um trabalho concluído para exclusão |
 | `GET` / `POST` | `/api/v1/projects` | Listar ou criar projetos salvos |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Consultar detalhes e revisões, renomear ou excluir o projeto (ocultar o registro) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | Obter os metadados e a lista de arquivos do rascunho compartilhado |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | Ler texto da versão indicada do rascunho |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | Abrir um rascunho compartilhado |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | Aplicar um conjunto de alterações à versão exata do rascunho |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | Gerar ou reutilizar uma prévia em PDF da versão indicada |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Salvar um rascunho como revisão imutável |
+| `GET` | `/api/v1/environment` | Consultar o ambiente de renderização e os limites |
+| `GET` | `/api/v1/environment/profiles` | Consultar os perfis de redação e seu estado de verificação |
+| `POST` | `/api/v1/environment/packages/check` | Verificar se os pacotes indicados estão instalados |
+| `GET` | `/api/v1/environment/packages/search` | Pesquisar nomes de pacotes |
+| `POST` | `/api/v1/environment/fonts/check` | Verificar se as fontes indicadas estão instaladas |
+| `GET` | `/api/v1/environment/fonts/search` | Pesquisar nomes de fontes |
+| `POST` | `/api/v1/environment/requirements/check` | Comparar os requisitos do documento com a Runtime |
+| `POST` | `/api/v1/environment/requirements/probe` | Colocar na fila um pequeno documento de teste ou ler o resultado |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Colocar na fila um novo trabalho com a entrada e as configurações mantidas de um trabalho concluído |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Ler um trecho dos diagnósticos |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Ler o log por posição em bytes ou número da linha |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Ler os identificadores das entradas, da Runtime e das saídas do trabalho |
+| `POST` | `/api/v1/pdf-inspections/compare` | Comparar os resultados de inspeção de dois PDFs |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Ler ou solicitar a inspeção do PDF indicado |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Salvar uma entrada pronta como revisão imutável |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Obter o histórico de trabalhos de uma revisão |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Listar os arquivos de uma revisão salva ou ler texto informando `path` |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Comparar um arquivo entre duas revisões salvas do mesmo projeto. Continue com `nextOffset` |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Converter uma revisão novamente |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Ler as condições, a adoção e, opcionalmente, o histórico de alterações das revisões |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Substituir as condições na versão esperada |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Definir ou remover a revisão adotada |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Ler a versão final do próprio projeto e as saídas mantidas |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Definir, substituir ou remover o trabalho final exato. A remoção restaura o prazo de expiração original. |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Listar ou registrar revisões de PDF do projeto |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Consultar o armazenamento do projeto, as referências de Source visíveis ao proprietário e a cota da conta |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Definir ou remover a proteção explícita de uma revisão salva |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Planejar a limpeza das revisões salvas selecionadas |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Executar a limpeza com o hash do plano atual. Repita a mesma seleção e o mesmo hash em até 24 horas para recuperar o resultado original. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Informe `planHash` como parâmetro de consulta para ver, até 24 horas após a limpeza, quais revisões foram removidas. Um resultado ausente ou expirado retorna `{"cleanup":null}`. |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Baixar o ZIP exato de Source salvo |
 
 > [!DETAILS] Projetos salvos e modos de manutenção
 >
+> - **Prévia do rascunho compartilhado.** Com uma chave de API que tenha `render:create` e `render:draft:write`, envie `version`. Ao obter o token do `jobId` retornado, o mesmo usuário pode ler o estado e as saídas da prévia. Os tokens de prévias compartilhadas não permitem cancelar nem excluir.
 > - **Parâmetros de projeto.** Use `cursor` e `pageSize` para paginar listas, detalhes e histórico de trabalhos. Para salvar uma revisão (`POST .../revisions`), envie `sourceId`, `entrypoint` (caminho relativo até um arquivo `.tex`), `displayName`, `originalFilename` e `outputs`. Se o projeto, a entrada e o ponto de entrada coincidirem, a revisão será reutilizada. A renderização de uma revisão (`POST .../render`) exige uma `Idempotency-Key` de 16 a 200 caracteres. Se omitir `outputs`, serão usadas as configurações iniciais.
 > - **Restrições de manutenção**
 >   - `reject-new-jobs` permite visualizar, renomear e excluir projetos, salvar revisões e preparar entradas. Novos trabalhos são rejeitados.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Crie o trabalho com o `sourceId` pronto. O padrão de `entrypoint` é `main.tex` e o de `outputs` é `["pdf"]`. Não é permitido solicitar somente `["svg"]`.
+3. Crie o trabalho com o `sourceId` pronto. O padrão de `entrypoint` é `main.tex` e o de `outputs` é `["pdf"]`. Não é permitido solicitar somente `["svg"]`. Se o espaço livre ficar abaixo do mínimo configurado, as novas solicitações de trabalho retornam `503 STORAGE_PRESSURE`. Isso também vale para a conversão de revisões salvas, novas prévias de rascunho e novas tentativas somente de SVG. As reservas do fluxo antigo de um único trabalho verificam o espaço durante o envio.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Cada trabalho novo registra as configurações de retenção na admissão. As al
 
 ## Erros frequentes {#共通エラー}
 
+Ao comunicar um erro, indique o valor do cabeçalho de resposta `X-Request-Id`. Nos erros JSON padrão, `error.requestId` contém o mesmo valor. Para MCP e OAuth, consulte o cabeçalho.
+
+As APIs HTTP devolvem este cabeçalho tanto em caso de sucesso como de erro. Aceitam um identificador de 1 a 128 caracteres ASCII (letras, algarismos, `_`, `-`, `=`). Se o identificador estiver em falta, for inválido ou corresponder a um formato de credenciais conhecido, geram um UUID. O cabeçalho fica registado nos logs, pelo que nunca deve incluir credenciais nem conteúdo de documentos. O gateway MCP público atribui sempre um novo UUID e envia-o ao Renderer nas chamadas HTTPS autenticadas.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | Estado HTTP | Significado | Quando repetir |

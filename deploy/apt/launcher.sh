@@ -7,9 +7,9 @@ case "${0##*/}" in
     if [ "${1-}" = server ]; then
       shift
       case "${1-}" in
-        setup|chatgpt|config|auth|recovery|update-preflight|updater-bootstrap) ;;
+        setup|ai|chatgpt|config|auth|recovery|update-preflight|updater-bootstrap) ;;
         *)
-          echo 'Usage: n624-latex server {setup|chatgpt|config|auth|recovery|update-preflight|updater-bootstrap} ...' >&2
+          echo 'Usage: n624-latex server {setup|ai|config|auth|recovery|update-preflight|updater-bootstrap} ...' >&2
           exit 64
           ;;
       esac
@@ -80,8 +80,13 @@ case "${0##*/}" in
         TERM="${TERM:-dumb}" SUDO_USER="${SUDO_USER:-}" SUDO_UID="${SUDO_UID:-}" \
         "$root/runtime/bin/node" "$root/server/deploy/scripts/n624-latex-server.mjs" "$@"
     fi
-    export N624_LATEX_COMMAND=1
-    entry=latex-render
+    if [ "${1-}" = mcp ]; then
+      shift
+      entry=latex-renderer-mcp
+    else
+      export N624_LATEX_COMMAND=1
+      entry=latex-render
+    fi
     ;;
   latex-render|latex-renderer-mcp)
     entry="${0##*/}"

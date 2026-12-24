@@ -1,5 +1,5 @@
 import { renderEngineSchema } from "@latex-renderer/contracts";
-import type { PublicDoc } from "./markdown-docs.js";
+import { isTranslationBehind, type PublicDoc } from "./markdown-docs.js";
 
 export interface OpenApiDocument {
   name: string;
@@ -28,8 +28,8 @@ const setupCliOptions = new Set([
   "--api-key-stdin",
 ]);
 const mcpSetupCommands = [
-  "codex mcp add latex-renderer -- latex-renderer-mcp",
-  "claude mcp add --scope user latex-renderer -- latex-renderer-mcp",
+  "codex mcp add latex-renderer -- n624-latex mcp",
+  "claude mcp add --scope user latex-renderer -- n624-latex mcp",
 ] as const;
 
 export function assertPublicDocsValid(input: DocsValidationInput): void {
@@ -62,10 +62,69 @@ export function validatePublicDocs({
     }
   }
 
+  for (const localized of localizedDocs)
+    validateSections(docs, localized.docs, errors);
+  validateRevisions([...docsByPath.values()], errors);
   validateCliExamples([...docsByPath.values()], resolveCliHelp, errors);
   validateMcpExamples(docs, errors);
   validateOpenApiCoverage(docs, openApis, errors);
   return errors;
+}
+
+/** Every translation has the sections of the Japanese page in the same order. */
+function validateSections(
+  sources: readonly PublicDoc[],
+  translations: readonly PublicDoc[],
+  errors: string[],
+): void {
+  const sections = (doc: PublicDoc) =>
+    doc.headings.map(({ depth, id }) => `${"#".repeat(depth)} ${id}`);
+  for (const translation of translations) {
+    const source = sources.find(({ slug }) => slug === translation.slug);
+    if (source === undefined || source === translation) continue;
+    const expected = sections(source);
+    const actual = sections(translation);
+    const missing = expected.filter((section) => !actual.includes(section));
+    const extra = actual.filter((section) => !expected.includes(section));
+    if (missing.length !== 0)
+      errors.push(
+        `${translation.sourcePath}: missing sections ${missing.join(", ")}`,
+      );
+    if (extra.length !== 0)
+      errors.push(
+        `${translation.sourcePath}: sections absent from ${source.sourcePath}: ${extra.join(", ")}`,
+      );
+    if (
+      missing.length === 0 &&
+      extra.length === 0 &&
+      actual.join("\n") !== expected.join("\n")
+    )
+      errors.push(
+        `${translation.sourcePath}: sections are in a different order from ${source.sourcePath}`,
+      );
+  }
+}
+
+function validateRevisions(
+  docs: readonly PublicDoc[],
+  errors: string[],
+): void {
+  for (const doc of new Set(docs))
+    if (doc.recordedRevision !== doc.revision)
+      errors.push(
+        `${doc.sourcePath}: changed since its updated date was recorded; run pnpm docs:stamp`,
+      );
+}
+
+/** Translations whose Japanese page has changed since they were translated.
+ * Readers see a notice until they are brought up to date. */
+export function outdatedTranslations({
+  localizedDocs = [],
+}: Pick<DocsValidationInput, "localizedDocs">): string[] {
+  return localizedDocs
+    .flatMap(({ docs }) => docs)
+    .filter(isTranslationBehind)
+    .map(({ sourcePath }) => sourcePath);
 }
 
 function validateLink(
@@ -96,7 +155,7 @@ function validateLink(
   if (
     linkedDoc === undefined ||
     !(linkedDoc.headings.some(({ id }) => id === fragment) ||
-      (linkedDoc.anchorAliases !== undefined && Object.hasOwn(linkedDoc.anchorAliases, fragment)))
+      linkedDoc.anchorAliases.has(fragment))
   ) {
     errors.push(`${source.sourcePath}: missing heading anchor ${target}`);
   }
@@ -132,8 +191,7 @@ function validateCliExamples(
             ? engine.data
             : documentedCommandPath(invocation);
       const compile = commandPath === "compile" || engine.success;
-      const helpBinary = compile ? "n624-latex" : "latex-render";
-      const usage = `Usage: ${helpBinary} ${commandPath}`.trimEnd();
+      const usage = `Usage: n624-latex ${commandPath}`.trimEnd();
       let help = cache.get(commandPath);
       if (!cache.has(commandPath)) {
         help = resolveCliHelp(commandPath);
@@ -167,7 +225,10 @@ function cliInvocations(
   markdown: string,
 ): Array<{ binary: CliBinary; invocation: string }> {
   return codeBlockLines(markdown).flatMap((line) => {
-    if (line.trimStart().startsWith("#")) return [];
+    if (
+      line.trimStart().startsWith("#") ||
+      /^(?:codex|claude) mcp add\b/.test(line.trimStart())
+    ) return [];
     const match = line.match(/\b(latex-render|n624-latex)\s+(.+?)\s*$/);
     const binary = match?.[1];
     const invocation = match?.[2];

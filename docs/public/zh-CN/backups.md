@@ -4,8 +4,10 @@ category: 自托管
 title: 创建、验证和恢复备份
 description: 了解定期备份与更新恢复点的区别，验证备份并恢复数据。
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "b8b59650b65b"
+translatedFrom: "5919926de283"
 ---
 
 ## 备份包含哪些内容 {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## 手动创建备份 {#手動で作成する}
 
 1. 以所有者身份登录，打开**管理 → 系统 → 备份**。
-2. 点击**创建备份**并等待完成。
-3. 点击**验证最新备份**，确认**上次验证**显示目标文件名和验证时间。验证时服务器上必须有解密密钥。
+2. 点击**创建备份**，然后刷新页面查看服务结果。在**最新本地备份**中核对归档名称和时间。**备份磁盘可用空间**显示备份位置的可用空间。
+3. 点击**验证最新备份**，在**上次验证**中核对文件名和验证时间。服务器上需要有解密密钥。
 
 ### 通过命令行创建并验证 {#コマンドで作成-検証する}
 
-1. 在服务器上立即创建加密备份。保存位置由 `/etc/latex-renderer/backup.env` 中的 `BACKUP_DIRECTORY` 指定，默认为 `/var/lib/latex-renderer/backups`；定期备份由 `latex-renderer-backup.timer` 执行。
+在客户端配置所有者的 Admin API 密钥，然后请求备份。
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. 将生成的 `.tar.age` 归档复制到用于验证的 Linux 主机。准备 GNU `tar`、`age`、支持 `node:sqlite` 的 Node.js（24 或 26）及解密密钥。长期保存时，请将归档和解密密钥分开存放。
-3. 按[手动下载和验证步骤](/zh-CN/docs/self-hosting/#v1-6-9をダウンロードして検証)取得与创建备份的应用版本相符的服务器发行包并解压。先按该版本设置 `version=` 和 `asset=`，再把 `release_dir` 设为解压目录，并运行发行包中的脚本。
+创建完成后，运行 `n624-latex admin backup verify`。使用 `n624-latex admin backup status` 核对 `latestVerification` 中的文件名和时间。服务器将备份保存在 `BACKUP_DIRECTORY`，默认为 `/var/lib/latex-renderer/backups`。旧版客户端没有 `backup` 命令时，请使用上述管理页面。
+
+在服务器设置的**产能和时间限制**部分，可选择每天 02:15（默认）、每 12 小时的 02:15 和 14:15，或每周日 02:15。所有时间均采用服务器时区。
+
+首次安装时，设置向导可以创建第一份备份，并根据备份大小和可用空间建议保留上限。核对并确认上限和删除列表后，即会启用清理。也可以先完成设置，稍后再处理此步骤。非交互式安装请使用 [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention)。
+
+`n624-latex admin backup retention` 显示已配置的计划、建议上限和当前的本地保留方案。同时指定 `--max-age-days`、`--max-generations` 和 `--max-total-bytes`，可预览删除列表和警告。核对后，使用相同的上限运行 `backup retention set`，并通过 `--preview-token` 传入返回的 `previewToken`，同时提供 `--reason` 和 `--yes`。升级后，现有保留策略也要等待此确认才会清理。确认后立即清理，此后每次备份成功后也会清理。最新归档和最近一次通过恢复验证的归档受到保护。已上传的副本遵循其自身的保留策略。
+
+如需为其他任务保留空间，请在服务器设置中打开**产能和时间限制** → **高级设置**，以字节为单位设置备份工作区和备份位置的预留空间。两者默认均为 `0`，并会加到备份所需的估算空间中。如果两个位置在同一文件系统上，检查会将两个估算值相加，并采用较大的预留值。新设置从下一次备份起生效。对应的 `sudo n624-latex server config` 设置请参阅[服务器配置参考](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings)。
+
+### 在另一台主机上验证 {#別のホストで検証する}
+
+1. 将生成的 `.tar.age` 归档复制到用于验证的 Linux 主机。准备 GNU `tar`、`age`、支持 `node:sqlite` 的 Node.js（24 或 26）及解密密钥。长期保存时，请将归档和解密密钥分开存放。
+2. 按[手动下载和验证步骤](/zh-CN/docs/self-hosting/#v1-6-9をダウンロードして検証)取得与创建备份的应用版本相符的服务器发行包并解压。先按该版本设置 `version=` 和 `asset=`，再把 `release_dir` 设为解压目录，并运行发行包中的脚本。
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-显示 `restore_test.completed` 即表示验证完成。测试会在临时目录解压并校验 SQLite 与输入 ZIP 的一致性。已转移到外部存储的备份也可从保存位置取回验证。
+显示 `restore_test.completed` 即表示验证完成。测试会在临时目录解压并校验 SQLite 与输入 ZIP 的一致性。较新的备份可通过 `application.version` 和 `application.commit` 确认创建备份的版本。对于 `application: null` 的旧备份，请从自己的记录中查找当时使用的版本。已转移到外部存储的备份也可从保存位置取回验证。
 
 ## v1.7.2 · 保存副本 {#save-172}
 

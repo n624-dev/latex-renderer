@@ -1,67 +1,184 @@
-import { readFileSync } from "node:fs";
+import type { RendererDatabase } from "@latex-renderer/database";
+import { nowIso } from "@latex-renderer/shared";
 import { formatHostResourceWait } from "@latex-renderer/contracts/host-resource-wait";
+import {
+  createResourceMonitor,
+  readHostResources,
+  reviewResourceSettings,
+  type AdmissionSnapshot,
+  type ResourceAssessment,
+  type ResourceNeed,
+} from "../../../deploy/scripts/host-resources.mjs";
+import { parsePsiLimit, PSI_LIMIT_DEFAULTS, type PsiLimit } from "../../../packages/server-setup-core/src/psi-limit.mjs";
+import type { WorkerConfig } from "./config.js";
 
-export interface HostResources {
-  availableBytes: number | null;
-  memoryStallPercent: number;
-  ioStallPercent: number;
-}
-export function assessHostResources(
-  resources: HostResources,
-  minimumBytes: number,
-) {
-  if (resources.availableBytes === null) return "metrics_unavailable";
-  if (resources.availableBytes < minimumBytes) return "memory_low";
-  if (resources.memoryStallPercent >= 10) return "memory_pressure";
-  if (resources.ioStallPercent >= 50) return "io_pressure";
-  return "ready";
-}
-export function readHostResources(): HostResources {
-  let availableBytes: number | null = null;
-  try {
-    const match = /^MemAvailable:\s+(\d+) kB$/m.exec(
-      readFileSync("/proc/meminfo", "utf8"),
-    );
-    if (match !== null && Number.isSafeInteger(Number(match[1]) * 1024))
-      availableBytes = Number(match[1]) * 1024;
-  } catch {
-    /* Unknown is not spare capacity. */
-  }
-  const stall = (kind: string) => {
+export { readHostResources };
+export type AdmissionState = ResourceAssessment["state"];
+type StorageNeed = NonNullable<ResourceNeed["storage"]>;
+
+const admissionKey = "worker_admission";
+/** Without a measurement for this long, an earlier wait is not continued. */
+const waitGapMs = 120_000;
+const blockedRefreshMs = 10_000;
+const readyRefreshMs = 60_000;
+
+/** Administrator overrides apply without a Worker restart. */
+export function effectivePsiLimits(
+  database: Pick<RendererDatabase, "settings">,
+  configured: WorkerConfig["psiLimits"] = PSI_LIMIT_DEFAULTS,
+): { memory: PsiLimit; io: PsiLimit } {
+  const override = (
+    key: "renderer_memory_psi_limit_percent" | "renderer_io_psi_limit_percent",
+    fallback: PsiLimit,
+  ) => {
     try {
-      return Number(
-        /^full avg10=([\d.]+)/m.exec(
-          readFileSync(`/proc/pressure/${kind}`, "utf8"),
-        )?.[1] ?? 0,
-      );
+      const value = database.settings.value<unknown>(key, undefined);
+      const limit = parsePsiLimit(value);
+      return limit === value && limit !== undefined ? limit : fallback;
     } catch {
-      return 0; /* PSI is optional on older kernels. */
+      return fallback;
     }
   };
   return {
-    availableBytes,
-    memoryStallPercent: stall("memory"),
-    ioStallPercent: stall("io"),
+    memory: override("renderer_memory_psi_limit_percent", configured.memory),
+    io: override("renderer_io_psi_limit_percent", configured.io),
   };
 }
 
-// Stores the reason code and numbers rather than a sentence in one language.
-// Each client renders the record in its display language. A ready state is not
-// stored, so it has no message.
+export function createWorkerResourceMonitor(
+  database: RendererDatabase,
+  config: WorkerConfig,
+  read: typeof readHostResources,
+) {
+  let containerParent: string | undefined;
+  config.observeContainerCgroup = (directory) => {
+    containerParent = directory;
+  };
+  return createResourceMonitor({
+    read: () =>
+      read({
+        containerParent,
+        storage: [
+          { role: "data", path: config.storageRoot, checkWritable: true },
+          ...(config.dockerStorageRoot === undefined
+            ? []
+            : [{ role: "docker" as const, path: config.dockerStorageRoot }]),
+        ],
+      }),
+    limits: () => effectivePsiLimits(database, config.psiLimits),
+    previous: storedAdmission(database),
+  });
+}
+
+/** Free space that one piece of work can use. It never exceeds the reserve
+ * that was already required when the Job was accepted. */
+export function storageNeeds(config: WorkerConfig): { render: StorageNeed; auxiliary: StorageNeed } {
+  const reserve = config.minFreeStorageBytes ?? Number.MAX_SAFE_INTEGER;
+  const outputEntries = config.maxOutputFileCount + config.maxOutputDirectoryCount;
+  // Docker keeps the container's metadata and log outside the data directory.
+  const docker = { bytes: Math.min(reserve, 64 * 1024 ** 2), inodes: 256 };
+  return {
+    render: {
+      // The extracted Source, the staged output and its published copy.
+      data: {
+        bytes: Math.min(reserve, config.maxExtractedBytes + 2 * config.maxOutputBytes + config.maxLogBytes),
+        inodes: config.maxZipEntries + 2 * outputEntries,
+      },
+      docker,
+    },
+    auxiliary: {
+      data: { bytes: Math.min(reserve, config.maxOutputBytes), inodes: outputEntries },
+      docker,
+    },
+  };
+}
+
+// Stores only the stable reason. Measured values would reveal host details to
+// general users and would rewrite the row whenever a value changes. A ready
+// state is not stored, so it has no message.
 export function resourceWaitMessage(
-  state: ReturnType<typeof assessHostResources>,
-  resources: HostResources,
-  requiredBytes: number,
+  state: AdmissionState,
   longWait: boolean,
 ): string {
-  if (state === "ready") return "";
-  return formatHostResourceWait({
-    reason: state,
-    availableMiB:
-      resources.availableBytes === null
-        ? null
-        : Math.floor(resources.availableBytes / 1024 ** 2),
-    requiredMiB: Math.ceil(requiredBytes / 1024 ** 2),
-    longWait,
-  });
+  return state === "ready" ? "" : formatHostResourceWait({ reason: state, longWait });
+}
+
+function storedAdmission(database: RendererDatabase) {
+  try {
+    return database.settings.value<Partial<AdmissionSnapshot> | null>(admissionKey, null);
+  } catch {
+    return null;
+  }
+}
+
+/** Publishes measurements for administrators. Changes are stored at once and
+ * logged once. Unchanged states only refresh their values now and then. */
+export function createAdmissionPublisher(
+  database: RendererDatabase,
+  settings: Omit<Parameters<typeof reviewResourceSettings>[0], "psi">,
+  diagnostic: (record: Readonly<Record<string, unknown>>) => void,
+) {
+  const previous = storedAdmission(database);
+  let blockedSince = previous?.blockedSince ?? null;
+  let measuredAt = Date.parse(previous?.checkedAt ?? "");
+  let publishedKey = "";
+  let publishedAt = 0;
+  const failing = new Set<string>();
+  return (assessment: ResourceAssessment, containerMemoryBytes: number) => {
+    const time = Date.parse(assessment.checkedAt);
+    if (assessment.state === "ready" || !(Math.abs(time - measuredAt) <= waitGapMs))
+      blockedSince = null;
+    if (assessment.state !== "ready") blockedSince ??= assessment.checkedAt;
+    measuredAt = time;
+
+    const { state, reasons, memory, memoryPsi, ioPsi, cgroup, storage } = assessment;
+    const findings = reviewResourceSettings(
+      { ...settings, psi: { memory: memoryPsi.limit, io: ioPsi.limit } },
+      {
+        totalBytes: memory.totalBytes,
+        swapTotalBytes: memory.swapTotalBytes,
+        cgroupLimitBytes: cgroup.limitBytes,
+        storageTotalBytes: storage.find(({ roles }) => roles.includes("data"))?.totalBytes ?? null,
+      },
+    );
+    const summary = {
+      state,
+      reasons,
+      memoryPsi: [memoryPsi.result, memoryPsi.status, memoryPsi.limit],
+      ioPsi: [ioPsi.result, ioPsi.status, ioPsi.limit],
+      cgroup: [cgroup.result, cgroup.status],
+      storage: storage.map(({ roles, result }) => [roles.join("+"), result]),
+      findings: findings.map(({ code }) => code),
+    };
+    const key = JSON.stringify(summary);
+    const now = Date.now();
+    const refresh = state === "ready" ? readyRefreshMs : blockedRefreshMs;
+    if (key === publishedKey && Math.abs(now - publishedAt) < refresh) return;
+    if (key !== publishedKey)
+      diagnostic({ event: "renderer_worker.admission", ...summary });
+    for (const [metric, { status, limit }] of Object.entries({ memoryPsi, ioPsi })) {
+      if ((status === "failed" && limit !== "off") === failing.has(metric)) continue;
+      const recovered = failing.delete(metric);
+      if (!recovered) failing.add(metric);
+      console.error(
+        JSON.stringify({
+          event: recovered
+            ? "renderer_worker.resource_measurement_recovered"
+            : "renderer_worker.resource_measurement_failed",
+          metric,
+        }),
+      );
+    }
+    const snapshot: AdmissionSnapshot = {
+      ...assessment,
+      blockedSince,
+      availableBytes: memory.availableBytes,
+      requiredBytes: memory.requiredBytes,
+      containerMemoryBytes,
+      findings,
+    };
+    database.settings.upsert(admissionKey, snapshot, "system", nowIso());
+    publishedKey = key;
+    publishedAt = now;
+  };
 }

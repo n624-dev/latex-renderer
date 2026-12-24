@@ -87,12 +87,19 @@ describe("application release versions", () => {
       mkdirSync(join(root, "client"));
       cpSync(build, join(root, build));
       cpSync(
+        "client/plugin-package-checks.mjs",
+        join(root, "client/plugin-package-checks.mjs"),
+      );
+      cpSync(
         "integrations/latex-renderer",
         join(root, "integrations/latex-renderer"),
         {
           recursive: true,
         },
       );
+      cpSync("integrations/listing", join(root, "integrations/listing"), {
+        recursive: true,
+      });
       const manifestPath = join(root, claudeManifestPath);
       const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
         version: string;

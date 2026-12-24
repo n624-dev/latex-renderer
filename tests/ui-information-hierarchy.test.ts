@@ -27,6 +27,8 @@ describe("concise public UI", () => {
         beginManagerWatch: () => new AbortController().signal,
         me: { role: "owner" },
         adminMessage: japaneseAdminMessage,
+        bytes: String,
+        err: {},
         request: (path: string) =>
           Promise.resolve(
             path.endsWith("/state")
@@ -126,6 +128,8 @@ describe("concise public UI", () => {
       `${part6}\ntexRuntimeCard(runtime, '現在の環境')`,
       {
         adminMessage: japaneseAdminMessage,
+        bytes: String,
+        err: {},
         runtime: {
           languages: ["collection-langjapanese"],
           effectiveLanguageCollections: [

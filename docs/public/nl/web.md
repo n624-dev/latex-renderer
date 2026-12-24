@@ -4,8 +4,10 @@ category: Webapp
 title: Documenten omzetten in de browser
 description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de resultaten van eerdere conversies.
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "135ada65df4b"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}

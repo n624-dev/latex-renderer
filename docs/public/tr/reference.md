@@ -4,8 +4,10 @@ category: İşletim ve geliştirme
 title: İşletim ve geliştirme başvuru kılavuzu
 description: İstemcinin çıktıları saklama ve kurtarma davranışını, MCP kimlik doğrulamasını ve geçiş işlemlerini inceleyin.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "981675ce3757"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Çıktıları saklama ve kurtarma {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Belirtimler ve işlemler
 >
 > Durum sorgusunda geçici HTTP `502`, `503`, `504` veya geçersiz JSON alınırsa CLI yalnızca aynı işin durum sorgusunu **en fazla 5 kez** yeniden dener. Beklemeler 1, 2, 4, 8 ve 8 saniyedir, toplam süre uzamaz. İş oluşturma, yükleme, belirteç yenileme ve dosya doğrulama otomatik yinelenmez. Kimlik doğrulama ve izin hataları hemen döner. CLI’nin beklemeyi bırakması sunucudaki işin durduğu anlamına gelmez.
+>
+> Bir iş sunucu kaynaklarını beklerken durumu daha seyrek sorgulanır. Normalde CLI ve Local MCP her saniye, web sayfaları 1–4 saniyede bir sorgular. Kaynak beklenirken sorgu 3–5 saniyede bir, bekleme 2 dakikayı aşınca 10–15 saniyede bir yapılır. Aralık bu sınırlar içinde değişir. Gizli bir web sayfası bir sonraki daha uzun aralığı kullanır, gizli düzenleyici ise sorguları duraklatır. Bu nedenle işlemin başlangıcı veya bitişi en fazla 5 saniye, 2 dakikalık beklemeden sonra ya da kaynak bekleyen gizli bir sayfada en fazla 15 saniye gecikmeyle görünebilir. Durum değişikliği görüldüğünde normal aralığa dönülür. Sayfayı yeniden gösterdiğinizde, yenilediğinizde veya işi iptal ettiğinizde durum hemen sorgulanır. Süre sınırları değişmez. Remote MCP beklemez ve her çağrıda güncel durumu döndürür.
 
 ## CLI JSON biçimi {#cliのjson形式}
 
@@ -81,6 +85,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   İşin kabul edilip edilmediği belirsizse işleme hataları `admissionUncertain` ve `idempotencyKey` alanlarını ve ilgili girdinin, kayıtlı revizyonun veya yeniden denenen işin kimliğini içerir. Bir iş kimliği varsa `jobId` ve `lastStatus` ile işi izlemeyi sürdürebilirsiniz. `lastStatus` null ise istemci durumu henüz okumamıştır.
 > - **LaTeX hatası gibi bir sorunla sona eren iş (çıkış kodu `2`).** `result` iş verilerini ve kaydedilen yolları içerir. Yanıtta `success: false` bulunur.
 
 ## Eski sürümlerden geçiş ve kurtarma {#旧版からの移行と特殊復旧}

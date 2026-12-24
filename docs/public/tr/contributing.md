@@ -4,8 +4,10 @@ category: Geliştirme ve katkı
 title: Belgelere katkıda bulunma
 description: Markdown kılavuzlarını düzenleyin ve değişiklikleri yerel olarak doğrulayın.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "c970efe817c2"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## Bir kılavuzu düzenleme {#本文を編集する}

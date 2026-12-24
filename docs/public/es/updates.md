@@ -4,8 +4,10 @@ category: Alojamiento propio
 title: Actualizar el servidor o volver a una versión anterior
 description: Aplica una versión estable, comprueba el resultado y elige una vía de recuperación si falla.
 navOrder: 68
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "f83227f9f438"
+translatedFrom: "96aad69bb91c"
 ---
 
 ## Antes de actualizar {#更新する前に}
@@ -29,7 +31,7 @@ since: "v1.3.6"
 
 La comprobación previa registra automáticamente las herramientas instaladas por separado si el ejecutable de Node.js y todo el paquete de Corepack coinciden con los archivos oficiales indicados. Si usas otras versiones compatibles o el servidor no tiene conexión, [registra manualmente las herramientas verificadas](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) y repite la comprobación. Si la comprobación previa no puede reutilizar la versión requerida de GitHub CLI, el servidor necesita acceso a GitHub Releases para descargarla.
 
-## Versiones anteriores
+## Versiones anteriores {#旧版からの更新}
 
 Compruebe la versión activa de Updater tras cada paso.
 
@@ -39,7 +41,7 @@ Compruebe la versión activa de Updater tras cada paso.
 
 ## Si se detiene la actualización {#更新が失敗した場合}
 
-Revisa el ID de operación y la fase del fallo en el registro detallado.
+La página muestra **Paso con error** o **Último paso confirmado**, la causa, la versión actual y lo que puedes hacer a continuación. En **Registro detallado** puedes ver y copiar el ID de operación, el error técnico y el registro.
 
 - Si la página antigua muestra `Release vX has no latex-renderer-server-X.tar.gz asset`, necesitas la comprobación previa. Si intentaste aplicar la versión, comprueba que la búsqueda de actualizaciones finalice correctamente.
 - `Update preflight paused.` Si la comprobación se interrumpe, termina las tareas pendientes o la recuperación indicada y repítela. Repara o reinstala la herramienta indicada desde un paquete de confianza antes de volver a intentarlo.
@@ -52,16 +54,28 @@ Revisa el ID de operación y la fase del fallo en el registro detallado.
 1. Inicia sesión como propietario y abre **Administración → Actualizaciones** (`/admin/updates/`).
 2. En cada actualización, escribe la versión de destino exacta y selecciona **Buscar actualizaciones**. Vuelve a escribirla justo antes de aplicarla y compruébala en el cuadro de diálogo.
 3. Selecciona **Descargar, verificar y actualizar**, indica el motivo del cambio y selecciona **Iniciar actualización**.
-4. Anota el **ID de operación** y comprueba que el estado indique que finalizó correctamente.
+4. Sigue los pasos y el tiempo transcurrido hasta que el estado sea **Completado correctamente**. El **ID de operación** está en **Registro detallado**.
    - Si la aplicación ya está actualizada pero falta cambiar el actualizador, consulta el resultado de la misma operación y los detalles del actualizador.
-   - La operación continúa aunque cierres el navegador. Si aparece un `502` durante un reinicio, espera a que la interfaz se vuelva a conectar.
+   - La operación continúa aunque cierres el navegador. Si aparece un `502` durante un reinicio, espera a que la interfaz se vuelva a conectar. Hasta entonces, la página conserva el último progreso confirmado.
+   - Si el actualizador que ejecuta la operación aún no registra los pasos, solo aparecen el estado y el registro. Las actualizaciones y reversiones del entorno TeX en la administración muestran el progreso de la misma forma.
 5. Inicia sesión con otro navegador o una ventana privada. Convierte un documento representativo, comprueba la descarga del PDF y verifica las versiones de la aplicación y del actualizador.
+
+Ejecuta `n624-latex admin update status --json` para ver en `toolchain.node` la versión de Node.js que usa el Updater en ejecución y las versiones principales admitidas. `toolchain.corepack` muestra la versión instalada de Corepack, o `null` si no se puede determinar.
+
+### Proxies inversos independientes al actualizar desde v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+
+El Updater de la aplicación no modifica las reglas de proxy instaladas. La Renderer API actualizada reenvía al Gateway independiente las solicitudes de entorno, comparación de PDF y descarga puntual de Source que los proxies de v1.7.2 siguen enviando al puerto 3100. Esta ruta admite 120 solicitudes por minuto, con ráfagas de 20, por dirección de cliente y después devuelve HTTP `429`.
+
+Si el panel o la pantalla del sistema de la administración web, `n624-latex admin system status` o el estado del sistema de la Admin API indican que **la configuración del proxy inverso está desactualizada**, actualiza las reglas. Si el asistente gestiona el acceso, también con Akebi LAN HTTPS, vuelve a ejecutar `sudo /usr/bin/n624-latex server setup --web --ingress` y aplica los ajustes revisados.
+
+Si gestionas Nginx, Caddy o Apache por tu cuenta, incorpora las reglas correspondientes del ejemplo de `deploy/reverse-proxy/` de la nueva versión, valida la configuración y recarga el proxy. Las nuevas reglas envían `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` y `/api/v1/sources/downloads/*` directamente a `127.0.0.1:3105`. Conserva el nombre de host, la configuración de TLS y los controles de acceso.
 
 ## Notificaciones y actualizaciones automáticas {#通知と自動更新}
 
 En la política de actualización puedes escoger entre comprobar y notificar (opción predeterminada) o aplicar automáticamente después de verificar.
 
 - La aplicación automática solo abarca versiones estables.
+- Cuando comienza una actualización automática, su servicio systemd espera a que termine. Finaliza correctamente cuando la aplicación y el Updater han cambiado de versión y registra un error si la actualización se detiene o falla.
 - Para probar una versión candidata en un entorno de pruebas dedicado, especifica su etiqueta publicada con el formato `vX.Y.Z-rc.N`.
 
 ## Volver a la versión anterior {#前の版へ戻す}
@@ -73,5 +87,11 @@ El valor máximo de `schema_migrations.version` debe coincidir con el número de
 **[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Estas versiones admiten avisos de seguridad firmados de TeX. Elimina las anulaciones del Runtime para v1.7.2 que queden y deja que Image Manager levante cualquier pausa tras volver a comprobar el Runtime. La pausa puede continuar mientras no se haya publicado un catálogo de avisos. En ese caso, termina tras la publicación o al actualizar a v1.8 o posterior.
 
 Solo al volver a **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** debes conservar el Runtime mediante anulaciones de configuración y guardar la salida de `--record-recovery-pause` en el registro de recuperación.
+
+Mientras v1.7.2 está activa, quedan en pausa la comprobación de los avisos de seguridad firmados de TeX, la protección al activar, las correcciones y reintentos automáticos y la comprobación automática de imágenes. Evita **Buscar la última versión**, **Aplicar cambios** y la reversión del entorno TeX. Estas operaciones manuales pueden sustituir la Runtime sin una comprobación firmada.
+
+Para recuperar la protección, actualiza a v1.8 o posterior. En v1.7.3–v1.7.8, la pausa puede continuar hasta que se publique un catálogo de avisos. Consulta el resultado de la nueva comprobación en **Administración → Entorno TeX**. Image Manager compara la Runtime activa con el punto de control firmado actual. Si no puede sustituir de forma segura una Runtime afectada, la conversión continúa y aparece una advertencia. Las actualizaciones de seguridad automáticas lo reintentan si están activadas.
+
+Para crear y ejecutar las Runtimes de TeX se confía en la cuenta del worker y en su daemon de Docker rootless. La conversión usa ese mismo daemon. Si la cuenta o el daemon se ven comprometidos, tampoco son fiables las pruebas de correcciones firmadas que Image Manager obtuvo de él. En el [issue #553](https://github.com/n624-dev/latex-renderer/issues/553) está previsto un builder propiedad de Image Manager.
 
 Consulta [Migración y recuperación de versiones anteriores](/es/docs/reference/#旧版からの移行と特殊復旧) y la [especificación y política de conservación del actualizador](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

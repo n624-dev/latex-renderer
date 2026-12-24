@@ -82,6 +82,7 @@ export const english = {
   statusGuide: "troubleshooting guide",
   website: "Website",
   renderingService: "Rendering service",
+  docsTranslationBehind: "This translation may be out of date. The current version is available in {language}.",
   notFound: "Page not found",
   returnHome: "return to the home page",
   notFoundInstruction: "Check the URL or {homeLink}.",

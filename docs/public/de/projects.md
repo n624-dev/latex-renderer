@@ -2,10 +2,12 @@
 slug: projects
 category: Projekte
 title: TeX- und ZIP-Dateien vorbereiten
-description: Bereiten Sie Quellen vor, prüfen Sie die Grenzen und testen Sie ein minimales LuaLaTeX-Projekt.
+description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und richten Sie Vorlagen und Literaturverzeichnisse für jeden Satzmotor ein.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "df9d4f64d759"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Projektstruktur {#構成}
@@ -40,6 +42,22 @@ Der Standard-Satzmotor ist **LuaLaTeX**. Speichern Sie für ein japanisches Test
 
 In der [Render-Umgebung](/app/environment/) können Sie verfügbare Pakete und Schriftarten suchen. Die Liste entsteht bei der Bereitstellung aus dem Servercontainer und wird auch für Suchanfragen über Remote MCP verwendet. Fehlt ein Paket, senden Sie der Administration die zugehörige Meldung aus `compile.log`.
 
+## Vorlagen und Literaturverzeichnisse nach Satzmotor {#エンジン別のテンプレートと書誌}
+
+Beginnen Sie mit `main.tex` in UTF-8. Für ein leeres Dokument bietet der Editor die Vorlagen `article` und `report` an. Wenn Sie pLaTeX oder upLaTeX wählen, steht auch die japanische Vorlage `jsarticle` zur Verfügung. Die oben gezeigte LuaLaTeX-Klasse `ltjsarticle` benötigt eine Umgebung mit der japanischen Sammlung.
+
+| Satzmotor | Beispiel für die Dokumentklasse | Beispiel für die Schrifteinrichtung | Klassisches BibTeX-Literaturverzeichnis | Biber-Literaturverzeichnis mit `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` oder `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Schriftzuordnungen der japanischen Laufzeitumgebung | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Schriftzuordnungen der japanischen Laufzeitumgebung | pBibTeX, `jplain` | Biber |
+
+pLaTeX und upLaTeX benötigen die japanische Sammlung. `fontspec` funktioniert mit LuaLaTeX und XeLaTeX. Die Beispiele in der Tabelle werden in UTF-8 geprüft. Wenn Sie Dateien in Shift_JIS oder EUC-JP im Editor bearbeiten möchten, lesen Sie, [wie Sie eine UTF-8-Kopie vorbereiten](/de/docs/web/#ブラウザーで文書を編集する).
+
+Das Dokument legt fest, wie das Literaturverzeichnis verarbeitet wird. Ein klassisches Literaturverzeichnis verwendet `\bibliographystyle{plain}` (in den japanischen Beispielen `jplain`) und `\bibliography{references}`. Für Biber setzen Sie `\usepackage[backend=biber]{biblatex}` und `\addbibresource{references.bib}` in die Präambel und `\printbibliography` in den Text. In beiden Fällen brauchen Sie `\cite{sample}` und eine `.bib`-Datei mit dem passenden Eintrag. Die Kombinationen in der Tabelle sind die repräsentativen Beispiele, bei denen die CI des Renderer-Images aufgelöste Zitate und Literaturverzeichnisse prüft.
+
 ## Gespeicherte Projekte und Revisionen {#保存projectと改訂}
 
 In der Webanwendung (`/app/`) umgewandelte Dokumente werden in Projekten gespeichert.
@@ -56,7 +74,7 @@ Lesen Sie mit [`projects final`](/de/docs/cli/#project-final-version) den aktuel
 
 Dem Projektinhaber stehen auch `GET` und `PATCH` zur Verfügung: mit API-Schlüssel unter `/api/v1/projects/{projectId}/final-version` oder mit Browsersitzung unter `/app/api/v1/projects/{id}/final-version`. Der API-Schlüssel benötigt zum Lesen `render:project:state:read` und zum Ändern `render:project:state:write`. Bei PATCH über die Browsersitzung verlangt die Webanwendung ihre eigene Origin im Header `Origin` und das CSRF-Token im Header `X-CSRF-Token`. Senden Sie bei PATCH den gelesenen Wert als `expectedSelectionRevision` (`null`, wenn noch nie eine Endfassung ausgewählt wurde) und die IDs als `target` mit `revisionId` und `jobId`. Zum Aufheben setzen Sie `target` auf `null`. Lesen Sie nach `409 FINAL_VERSION_CHANGED` die aktuelle Auswahl erneut.
 
-### Zugriff auf Aufträge in gemeinsam genutzten Projekten
+### Zugriff auf Aufträge in gemeinsam genutzten Projekten {#共有-project-の-job-アクセス}
 
 Die Tabelle gilt für reguläre Aufträge einer gespeicherten Revision. Der Projektinhaber sieht im Verlauf die Aufträge aus allen vier Zugriffswegen. Im Verlauf von MCP und HTTP kennzeichnet `detailAccess: "different_connection"` einen Auftrag, dessen Details über die aktuelle Verbindung nicht abrufbar sind. Aufträge und Projekte anderer Benutzer sind nicht zugänglich. Auch bei `available` gelten die erforderliche Berechtigung und der für die Aktion zulässige Auftragsstatus.
 

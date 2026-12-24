@@ -1,0 +1,79 @@
+---
+slug: ai-connections
+category: AI a MCP
+title: Připojení k AI
+description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a spravujte přístup.
+navOrder: 46
+updated: "2026-12-23"
+since: "v1.9.0"
+revision: "a08fe027ddc9"
+translatedFrom: "b9a1a3ef61a5"
+---
+
+Hostovaná brána předává požadavky. Ke zpracování dokumentů potřebujete účet na vlastním serveru LaTeX Renderer s povoleným připojením k AI. Dokumenty, úlohy a výstupy ukládá připojený Renderer.
+
+## Přidání aplikace {#アプリを追加する}
+
+- **ChatGPT** · Ve webovém nastavení aplikací podle potřeby zapněte vývojářský režim a vytvořte vlastní aplikaci.
+- **Claude** · V nastavení konektorů přidejte vlastní konektor.
+
+Integrace zatím není v žádném z katalogů. Ověřte tarif a nastavení pracovního prostoru. Jako server MCP zadejte `https://latex-mcp.n624.jp/mcp` a zahajte připojení přes OAuth.
+
+Zkontrolujte doménu u položky **Po schválení návrat na** a případně údaj **Žádá**. Nespoléhejte jen na **Název uvedený aplikací (neověřeno)**. Pokud žádost nebo návrat do místní aplikace nečekáte, zvolte **Zrušit**.
+
+## Volba připojení {#renderer-への接続方式を選ぶ}
+
+### HTTPS {#https}
+
+Pokud správce nastavil veřejný přístup brány přes HTTPS na portu 443, zadejte do pole **Adresa HTTPS Rendereru** adresu serveru končící na `/mcp`, například `https://renderer.example.com/mcp`. Zvolte **Připojit přes HTTPS**, přihlaste se k Rendereru a povolte přístup.
+
+### Agent {#エージェント}
+
+Ověřte, že Renderer otevřete například přes místní síť nebo VPN.
+
+1. Pro soukromý server musí správce zaregistrovat a spustit agenta, který se připojí k bráně. Zvolte **Použít kód připojení**.
+2. Přihlaste se k Rendereru a otevřete **Připojení k AI** na `/oauth/relay`. Do pole **Kód připojení** zadejte osm číslic a zvolte **Pokračovat**. Na schválení máte standardně pět minut od otevření stránky se žádostí. Pak kód vyprší.
+3. Ověřte aplikaci a oprávnění. Zvolte **Povolit přístup** a v původním prohlížeči **Zkontrolovat schválení**.
+
+### Oprávnění {#権限}
+
+Výchozí oprávnění jsou **Čtení dokumentů** a **Vytváření, úpravy a vykreslování dokumentů**. Pokud je k dispozici volba **Povolit rušení úloh vykreslování**, zaškrtněte ji jen podle potřeby. **Mazání uloženého obsahu** vyžaduje samostatný souhlas po povolení čtení nebo vykreslování.
+
+Na bráně zkontrolujte **Instalace**, **Účet** a **Oprávnění**. Zvolte **Potvrdit připojení**.
+
+## Přílohy a stahování {#添付とダウンロード}
+
+Je-li povolen import z ChatGPT, přiložte jeden ZIP se zdroji TeX, 2–100 jednotlivých souborů nebo jedno PDF ke kontrole (nejvýše 20 MiB). PDF i zpráva jsou dostupné hodinu od přijetí.
+
+Výchozí limit Rendereru je 20 MiB na ZIP, po rozbalení celkem 100 MiB a nejvýše 500 souborů.
+
+Přes HTTPS stahuje přílohy Renderer, při použití agenta brána.
+
+Nativní přenos souborů v Claude vyžaduje zařazení do katalogu, schválení hostitele a způsobilý účet. Pokud je přenos aktivní, Claude přijme najednou jeden ZIP, 1–10 neprázdných souborů nebo jedno PDF ke kontrole. V jedné odpovědi nabídne ke stažení až deset souborů.
+
+Ukázková konfigurace povoluje celkem 20 MiB na import přes agenta a 200 MiB na stažený soubor. Platí i limity klienta a serveru. Chráněné odkazy na PDF nebo ZIP otevřete v prohlížeči použitém ke schválení a nesdílejte je. Po vypršení (standardně deset minut) požádejte o nový odkaz. Velké soubory stáhněte ve webové aplikaci Rendereru.
+
+## Správa připojení {#接続を管理する}
+
+Otevřete [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) v prohlížeči použitém ke schválení. Po vypršení přístupu (nejvýše 30 dní) se z aplikace připojte znovu.
+
+- **Odpojit** · Ukončí tento přístup a zachová dokumenty. Poté záznam odstraňte volbou **Zapomenout připojení**.
+- **Změnit způsob připojení** · Potvrďte druhý způsob na stejné instalaci se stejným účtem. Oprávnění nelze rozšířit ani prodloužit platnost.
+- **Přihlásit se znovu** · Na výzvu u HTTPS schvalte původní oprávnění pod stejným účtem a zvolte **Potvrdit přihlášení**.
+
+Brána ukládá údaje o připojení, identifikátory účtů, oprávnění a šifrované přihlašovací údaje HTTPS. Soukromý klíč agenta zůstává na serveru. Brána přenáší zdroje, přílohy a výsledky bez trvalého uložení. Ověřte i pravidla služby AI.
+
+## Řešení potíží {#接続できないとき}
+
+- **Připojení k Rendereru se nepodařilo ověřit** · Zkontrolujte veřejnou adresu HTTPS, verzi Rendereru a nastavení předávání a zkuste to znovu.
+- `agent_upgrade_required` / `renderer_upgrade_required` · Požádejte správce o aktualizaci agenta a Rendereru.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Požádejte správce o kontrolu nastavení importu. Pokud platnost odkazu vyprší, před opětovným přiložením souborů ověřte, zda se import zdařil.
+- Při `invalid_client` zkontrolujte adresu a znovu zaregistrujte aplikaci.
+- Při neplatném kódu začněte znovu. Při stavu **Offline** požádejte správce o kontrolu agenta.
+- Při **Probíhá údržba** nebo `429` počkejte. Po přerušení před opakováním zkontrolujte úlohu.
+
+## Správa serveru {#管理者向けの操作}
+
+`server ai` funguje i pod starším názvem `server chatgpt`. Volba `--skip` odloží nastavení. Zaregistrujte agenta příkazem `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Službu nastavte a spusťte zvlášť. Stav ověříte příkazem `sudo n624-latex server ai --status`.
+
+`--stop` zastaví a zakáže službu. `--retire-key` nejprve zneplatní klíč. Pro výměnu klíče přidejte k registraci `--rotate-agent-key`. Po úspěšné výměně restartujte službu agenta.

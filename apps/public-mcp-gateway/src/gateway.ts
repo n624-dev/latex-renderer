@@ -1,5 +1,5 @@
 import { createAdaptorServer } from "@hono/node-server";
-import { Server } from "node:http";
+import { Server, ServerResponse } from "node:http";
 import { createAgentEnrollmentHandler } from "./agent-enrollment-http.js";
 import { GatewayAgentEnrollment } from "./agent-enrollment.js";
 import { GatewayAgentPairing } from "./agent-pairing.js";
@@ -10,11 +10,21 @@ import { HttpsCredentialKeys } from "./https-credential-keys.js";
 import { createHttpsDispatch } from "./https-dispatch.js";
 import { createNativeUploads } from "./native-uploads.js";
 import { type CimdClientTrust } from "./oauth-clients.js";
-import { createGatewayOAuthHandler } from "./oauth-http.js";
+import {
+  createGatewayOAuthHandler,
+  type OAuthClientMode,
+} from "./oauth-http.js";
+import type { ClientMetadataFetcher } from "./client-metadata.js";
 import { GatewayOAuthTokens } from "./oauth-tokens.js";
 import { createPublicMcp } from "./public-mcp.js";
 import { RelayReferences } from "./relay-references.js";
 import { RendererDispatch } from "./renderer-dispatch.js";
+import {
+  bodyWithGatewayRequestId,
+  gatewayRouteLabel,
+  newGatewayRequestId,
+  withGatewayRequestId,
+} from "./request-context.js";
 import type { SqliteConnectionStore } from "./sqlite-connections.js";
 
 export interface GatewayLimits {
@@ -26,6 +36,8 @@ export interface GatewayLimits {
   maxSockets: number;
   concurrency: number;
   registrations: number;
+  /** Unfinished consent requests one caller address may hold at a time. */
+  pendingPerPeer?: number;
   attempts: { perTransport: number; perInstance: number; total: number };
   pairingLifetimeMs?: number;
   downloadLinkLifetimeMs?: number;
@@ -44,15 +56,23 @@ export function createGateway(options: {
   origin: string;
   version: string;
   limits: GatewayLimits;
+  fileOrigins?: string | undefined;
   secrets: {
     refresh: Uint8Array;
     pairing: Uint8Array;
     references: Uint8Array;
     https: HttpsCredentialKeys;
   };
+  /** Defaults to `restricted`: only the listed CIMD clients are accepted. */
+  clientMode?: OAuthClientMode;
+  legacyPins?: boolean;
+  blockedHosts?: ReadonlySet<string>;
+  auditClient?: (host: string) => void;
   dcrRedirectUris: ReadonlySet<string>;
   cimdClients: ReadonlyMap<string, CimdClientTrust>;
   allowRegistration: (request: Request) => boolean;
+  allowAuthorization?: (request: Request) => boolean;
+  fetchClientMetadata?: ClientMetadataFetcher;
 }) {
   const { origin, store, secrets, limits } = options;
   const tokens = new GatewayOAuthTokens(
@@ -73,6 +93,8 @@ export function createGateway(options: {
     store,
     pairing,
     maxFrameBytes: limits.maxResponseBytes,
+    maxSourceBytes: limits.maxSourceBytes,
+    fileOrigins: options.fileOrigins,
     capacity: limits.concurrency,
     timeoutMs: limits.timeoutMs,
     heartbeatMs: 30_000,
@@ -97,23 +119,36 @@ export function createGateway(options: {
     keys: secrets.https,
     references,
     capacity: limits.pending,
+    ...(limits.pendingPerPeer === undefined
+      ? {}
+      : { capacityPerPeer: limits.pendingPerPeer }),
     timeoutMs: limits.timeoutMs,
     maxMetadataBytes: limits.maxBodyBytes,
-    revokeHttps: (id, mcpUrl) => https.revoke(id, mcpUrl),
+    revokeHttps: https.revoke,
+    verifyAgentGrant: (grant, signal) => agent.verifyGrant(grant, signal),
     agentOnline: (id) => agent.online(id),
+    agentNeedsUpdate: (id) => !agent.supportsProductionDownloads(id),
     deliverAgentRevocations: agent.deliverRevocations,
   });
   const oauth = createGatewayOAuthHandler({
     tokens,
     clients: store,
+    clientMode: options.clientMode ?? "restricted",
+    legacyPins: options.legacyPins ?? false,
+    ...(options.blockedHosts ? { blockedHosts: options.blockedHosts } : {}),
+    ...(options.auditClient ? { auditClient: options.auditClient } : {}),
     dcrRedirectUris: options.dcrRedirectUris,
     cimdClients: options.cimdClients,
     dcrCapacity: limits.registrations,
     maxBodyBytes: limits.maxBodyBytes,
-    maxMetadataBytes: limits.maxBodyBytes,
-    networkTimeoutMs: limits.timeoutMs,
     assertionLifetimeSeconds: 300,
     allowRegistration: options.allowRegistration,
+    ...(options.allowAuthorization
+      ? { allowAuthorization: options.allowAuthorization }
+      : {}),
+    ...(options.fetchClientMetadata
+      ? { fetchMetadata: options.fetchClientMetadata }
+      : {}),
     claimAssertion: (hash, expiry, now) =>
       store.claimClientAssertion(hash, expiry, now),
     showConsent: browser.showConsent,
@@ -167,6 +202,7 @@ export function createGateway(options: {
     maxSourceBytes: limits.maxSourceBytes,
     maxDownloadBytes: limits.maxDownloadBytes,
     transport: (id) => store.transport(id),
+    agentSupportsAttachments: agent.supportsAttachments,
     agentSupportsProductionDownloads: agent.supportsProductionDownloads,
     download: downloads.link,
     browserDownload: downloads.browserLink,
@@ -180,6 +216,7 @@ export function createGateway(options: {
     const startedAt = new Date(now).toISOString();
     try {
       const counts = store.pruneExpiredCredentials(now);
+      void browser.cleanup(now);
       lastCleanup = {
         status: "ok",
         startedAt,
@@ -196,18 +233,54 @@ export function createGateway(options: {
     }
   }
 
-  async function fetch(incoming: Request): Promise<Response> {
+  async function fetch(incoming: Request, outgoing?: ServerResponse): Promise<Response> {
+    const requestId = newGatewayRequestId();
+    const startedAt = performance.now();
+    const response = await withGatewayRequestId(requestId, () =>
+      handle(incoming),
+    );
+    const headers = new Headers(response.headers);
+    headers.set("X-Request-Id", requestId);
+    const routeLabel = gatewayRouteLabel(new URL(incoming.url).pathname);
+    // Method, fixed route label, status and timing only: no query, header or body.
+    if (routeLabel !== "/health" || !response.ok)
+      console.info(
+        JSON.stringify({
+          event: "public_mcp_gateway.request",
+          requestId,
+          method: ["GET", "HEAD", "POST", "DELETE", "OPTIONS"].includes(
+            incoming.method,
+          )
+            ? incoming.method
+            : "other",
+          route: routeLabel,
+          status: response.status,
+          durationMs: Math.round(performance.now() - startedAt),
+        }),
+      );
+    return new Response(
+      response.body === null
+        ? null
+        : bodyWithGatewayRequestId(requestId, response.body, outgoing),
+      { status: response.status, statusText: response.statusText, headers },
+    );
+  }
+
+  async function handle(incoming: Request): Promise<Response> {
     const url = new URL(incoming.url);
     if (
       url.host !== new URL(origin).host ||
       (incoming.headers.get("Host") ?? url.host) !== url.host
     )
       return new Response(null, { status: 400 });
-    const canonical = new Request(
-      new URL(origin + url.pathname + url.search),
-      incoming,
-    );
     try {
+      const canonical = new Request(
+        new URL(origin + url.pathname + url.search),
+        incoming,
+      );
+      // In Node.js, a copied signal can stop following the caller after garbage
+      // collection. Handlers use the original signal.
+      Object.defineProperty(canonical, "signal", { value: incoming.signal });
       const response =
         (await browser.handle(canonical)) ??
         (await enrollment(canonical)) ??
@@ -238,7 +311,11 @@ export function createGateway(options: {
     }
   }
 
-  const server = createAdaptorServer({ fetch, hostname: "127.0.0.1" });
+  const server = createAdaptorServer({
+    fetch: (incoming, { outgoing }) =>
+      fetch(incoming, outgoing instanceof ServerResponse ? outgoing : undefined),
+    hostname: "127.0.0.1",
+  });
   if (!(server instanceof Server))
     throw new Error("The gateway requires a local HTTP/1 listener");
   agent.listen(server);

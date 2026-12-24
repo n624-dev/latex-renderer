@@ -61,3 +61,7 @@ The server checks the effective `max_queue_length`, `max_user_active_jobs` (20 b
 Production may lower limits. Raising them requires capacity and sandbox review.
 
 `MIN_FREE_STORAGE_BYTES` defaults to 5 GiB. The internal API, admin API (including the web app), and Remote MCP return `503 STORAGE_PRESSURE` when available storage falls below this threshold for a new ready-Source render, a new draft preview, or a whole-Job or SVG-only retry. Idempotent replays and draft preview reuse require no new registration. For legacy reservations, the renderer API enforces the threshold when the Source is uploaded.
+
+Before each start the Worker also checks host free memory, memory and I/O pressure, the container cgroup limit, and storage. `RENDERER_MEMORY_PSI_LIMIT_PERCENT` (10) and `RENDERER_IO_PSI_LIMIT_PERCENT` (50) set the pressure limits. `off` skips a check. Start conditions are separate from the limits of a running container. See [start conditions](docs/runtime-resource-and-oauth-recovery.md#ホストの資源が不足した場合).
+
+Waiting for host resources is not a health failure. See [operating states and metrics](docs/health-and-metrics.md).

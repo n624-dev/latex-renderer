@@ -4,8 +4,10 @@ category: Selbsthosting
 title: Einrichtungsassistent für den Server
 description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf einem vorbereiteten Server im Browser oder Terminal.
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "b0936f181254"
+translatedFrom: "c4b367603832"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -69,6 +71,56 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 ```
 
 Die Ausgabe erfolgt als JSON. Die Exitcodes sind 0 für Erfolg, 2 für ungültige Eingaben oder Freigabe, 3 für Authentifizierung oder Berechtigung, 4 für einen Fehler und 5 für erforderliche Wiederherstellung. Prüfen Sie nach einer Unterbrechung `server config status` und nutzen Sie bei Bedarf `server config recover`. Bereiten Sie den Eigentümer vor einem Anmeldewechsel mit `server auth prepare-owner` vor. Geben Sie Geheimnisse über die Standardeingabe oder private Dateien ein. [Ersteinrichtung, private Eingaben und JSON-Referenz](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Warteschlangengrenze im laufenden Betrieb ändern {#稼働中のキュー上限を変更する}
+
+`system config` zeigt zu jeder Einstellung den wirksamen Wert, die Quelle, den Host-Standard, die Einheit und den zulässigen Bereich. Um zum Beispiel alle nicht abgeschlossenen Aufträge, wartende und laufende, auf 50 zu begrenzen, führen Sie diese Befehle aus.
+
+```sh
+n624-latex admin system config
+n624-latex admin system config set max_queue_length 50 --reason "Queue capacity review" --yes
+```
+
+Mit diesem Befehl heben Sie die Überschreibung auf und stellen den Host-Standard wieder her.
+
+```sh
+n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
+```
+
+Auch die Systemseite der Verwaltung zeigt wirksamen Wert, Quelle und Host-Standard. Zum Aufheben wählen Sie **Host-Standardwert wiederherstellen**, geben einen Grund ein und bestätigen. Setzen und Aufheben erfordern Schreibzugriff auf die Admin-API. Nur Eigentümer dürfen eine Grenze erhöhen.
+
+### Bedingungen für den Start eines Renderings {#start-conditions}
+
+Vor dem Start prüft der Worker freien RAM, Speicherdruck, Druck auf die Datenträger-E/A und freien Speicherplatz. Solange eine Bedingung nicht erfüllt ist, bleiben neue Aufträge in der Warteschlange. Sie starten automatisch, sobald alle Bedingungen erfüllt sind. Laufende Aufträge werden fortgesetzt. Die Prüfungen reservieren keinen Arbeitsspeicher und ändern nicht das Speicherlimit eines laufenden Renderings.
+
+Druck (PSI unter Linux) ist der Anteil der letzten 10 Sekunden, in dem alle aktiven Prozesse stillstanden, weil sie auf Arbeitsspeicher oder Datenträger-E/A warteten. Die Standardgrenzwerte sind 10 % für Arbeitsspeicher und 50 % für Datenträger-E/A. Geben Sie einen Prozentwert über 0 und bis 100 ein oder `off`, um die jeweilige Prüfung auszulassen. Die Prüfung des freien RAM gilt weiterhin.
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+Der Schlüssel für den Speicherdruck ist `renderer_memory_psi_limit_percent`. Bei einem hohen Grenzwert oder `off` kann Arbeit starten, obwohl dem Host Arbeitsspeicher fehlt oder sein Datenspeicher überlastet ist. Das Rendern kann dann andere Dienste verlangsamen oder den Arbeitsspeicher erschöpfen. Nur ein Owner kann einen Grenzwert erhöhen oder eine Prüfung abschalten. Auf Hosts ohne PSI entfallen diese Prüfungen.
+
+Auch geplante Backups, geplante TeX-Aktualisierungen, die automatische Image-Bereinigung und zusätzliche Bereinigungen abgelaufener Dateien prüfen diese Last vor dem Start. Ein Backup und Image-Arbeiten starten außerdem möglichst nicht gleichzeitig. Ein geplantes Backup wartet bis zu 30 Minuten. TeX-Aktualisierungen und die Image-Bereinigung warten bis zu 24 Stunden. Danach starten sie auch unter Last. Ist dann noch zu wenig Speicherplatz frei, meldet die TeX-Aktualisierung stattdessen einen Fehler. Zusätzliche Dateibereinigungen übernimmt die stündliche Bereinigung, die immer läuft. Sicherheitsaktualisierungen, Wiederherstellung, Anwendungsaktualisierungen und manuell gestartete Aufgaben warten nicht. Die [Systemseite](/admin/system/) zeigt wartende Aufgaben und die Gründe.
+
+### Betriebszustände und Metriken {#operating-states}
+
+Der Bereich **Betriebszustände** auf der Systemseite der Verwaltung und `health` in `n624-latex admin system status --json` zeigen die Dienste, den Worker, Docker, die Annahme neuer Aufträge und den Start von Renderings getrennt an.
+
+- Bereitschaft ist ein normaler Stopp. Die nächste Anfrage oder der nächste Auftrag startet den Dienst.
+- Solange dem Host Ressourcen fehlen, warten Renderings und starten von selbst, sobald wieder genug vorhanden ist. Das ist keine Störung, und kein Dienst muss neu gestartet werden.
+- **Nicht geprüft** bedeutet, dass keine aktuellen Angaben vorliegen. Docker wird nur geprüft, wenn der Worker es verwendet.
+
+Für ein Überwachungssystem kann der Server auch Prometheus-Metriken bereitstellen. Sie sind standardmäßig ausgeschaltet. Nach dem Einschalten können nur Administratoren dieses Hosts sie über einen lokalen Socket lesen. Über die Website oder die API sind sie nicht verfügbar. Der Server speichert keinen Verlauf und sendet nichts nach außen. Beim Anwenden der Einstellung wird der Worker neu gestartet.
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+Die Bedeutung der Werte, ein Beispiel für den Prometheus Node Exporter und die Grenzen beschreibt [Betriebszustände und Metriken (Englisch)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md).
 
 ### Aufbewahrung von Render-Ergebnissen und Quellen {#render-retention-controls}
 

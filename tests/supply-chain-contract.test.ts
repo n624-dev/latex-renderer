@@ -72,6 +72,21 @@ describe("public supply-chain controls", () => {
     );
   });
 
+  it("requires the pinned shell and workflow linters in the validate job", () => {
+    const { jobs } = parse(read(".github/workflows/ci.yml")) as Workflow;
+    const lint = jobs.validate?.steps?.find(
+      (step) => step.run === "bash deploy/ci/lint-scripts.sh",
+    );
+    expect(lint).toBeDefined();
+    expect(lint?.if).toBeUndefined();
+    expect(lint?.["continue-on-error"]).toBeUndefined();
+    const script = read("deploy/ci/lint-scripts.sh");
+    const downloads = [...script.matchAll(/^fetch "https:\/\/github\.com\/.*$/gm)];
+    expect(downloads).toHaveLength(2);
+    expect(script.match(/^ {2}[a-f0-9]{64} \\$/gm)).toHaveLength(2);
+    expect(script).toContain("sha256sum --strict --check -");
+  });
+
   describe.skipIf(process.platform !== "linux")("signer checksum contracts", () => {
     it.each([
       { workflow: "server-release", version: "1.2.3" },

@@ -186,8 +186,8 @@ async function exerciseUpdateReconnect(
     append(...children: ElementFixture[]) {
       this.children.push(...children);
     }
-    replaceChildren() {
-      this.children = [];
+    replaceChildren(...children: ElementFixture[]) {
+      this.children = children;
     }
     querySelector(selector: string): ElementFixture | null {
       for (const child of this.children) {
@@ -198,6 +198,8 @@ async function exerciseUpdateReconnect(
       return null;
     }
     addEventListener() {}
+    setAttribute() {}
+    removeAttribute() {}
   }
   const elements = new Map(
     [

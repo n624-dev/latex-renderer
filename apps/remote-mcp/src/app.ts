@@ -1,3 +1,4 @@
+import { consentIdBytes, oauthCsrfCookie as OAUTH_CSRF_COOKIE } from "@latex-renderer/contracts/request-id";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { Hono } from "hono";
@@ -83,7 +84,6 @@ const registerSchema = z
   })
   .loose();
 
-const OAUTH_CSRF_COOKIE = "oauth_csrf";
 const OAUTH_CSRF_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/;
 export const defaultRelayClockSkewMs = 2_000;
 export const maxRelayClockSkewMs = 10_000;
@@ -108,7 +108,19 @@ export function createRemoteMcpApp(
     registrationLimiter =
       deps.registrationLimiter ?? new AnonymousRegistrationLimiter(),
     loginContinuations = new RemoteMcpLoginContinuations(deps.database);
-  app.use("*", requestId());
+  // Remote MCP diagnostics only record UUIDs. Replace other IDs at ingress
+  // so the response and the diagnostic record always agree.
+  app.use("*", requestId({
+    headerName: "",
+    generator: (c) => {
+      const id = diagnosticRequestId(c.req.header("X-Request-Id"));
+      return id === "unavailable" ? crypto.randomUUID() : id;
+    },
+  }));
+  app.use("*", async (c, next) => {
+    await next();
+    c.header("X-Request-Id", c.get("requestId"));
+  });
   app.use("*", (c, next) =>
     withMcpDiagnostics(c.get("requestId"), "mcp_request", next),
   );
@@ -130,7 +142,9 @@ export function createRemoteMcpApp(
                 ? "token"
                 : route.startsWith("/.well-known/oauth-")
                   ? "discovery"
-                  : null;
+                  : route.startsWith("/mcp/relay/")
+                    ? "relay"
+                    : null;
     if (stage)
       console.info(
         JSON.stringify({
@@ -331,7 +345,7 @@ export function createRemoteMcpApp(
         loginContinuations,
         request.clientId,
       ),
-      csrf = randomBytes(24).toString("base64url");
+      csrf = randomBytes(consentIdBytes).toString("base64url");
     if (session instanceof Response) {
       oauthStage("login_required", c.get("requestId"));
       return session;
@@ -612,12 +626,12 @@ export function createRemoteMcpApp(
     return c.json(
       oauth
         ? { error: oauthErrorCode(safe.code), error_description: safe.message }
-        : { error: { code: safe.code, message: safe.message } },
+        : { error: { code: safe.code, message: safe.message, requestId: c.get("requestId") } },
       safe.status as 400,
     );
   });
   app.notFound((c) =>
-    c.json({ error: { code: "NOT_FOUND", message: "Route not found" } }, 404),
+    c.json({ error: { code: "NOT_FOUND", message: "Route not found", requestId: c.get("requestId") } }, 404),
   );
   return app;
 
@@ -709,10 +723,7 @@ function oauthStage(stage: string, requestId: unknown): void {
     JSON.stringify({
       event: "remote_mcp.oauth_stage",
       stage,
-      requestId:
-        typeof requestId === "string" && /^[a-f0-9-]{36}$/i.test(requestId)
-          ? requestId
-          : "unavailable",
+      requestId: diagnosticRequestId(requestId),
     }),
   );
 }

@@ -4,8 +4,10 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "3b2097d4b957"
+translatedFrom: "c4b367603832"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -86,6 +88,39 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 The admin web System page also shows the effective value, source, and host default. To clear an override, choose **Return to host default**, enter a reason, and confirm. Setting and clearing an override require write access to the admin API. Only an owner can raise a limit.
+
+### Conditions for starting a render {#start-conditions}
+
+Before a render starts, the Worker checks free RAM, memory pressure, disk I/O pressure and free storage. While any of them falls short, new jobs stay queued. They start automatically once all conditions are met. Running jobs continue. The checks do not reserve memory or change the memory limit of a running render.
+
+Pressure (Linux PSI) is the share of the last 10 seconds during which all active tasks were stalled waiting for memory or disk I/O. The default limits are 10% for memory and 50% for disk I/O. Enter a percentage above 0 and up to 100, or `off` to skip that check. The free RAM check still applies.
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+The key for memory pressure is `renderer_memory_psi_limit_percent`. With a high limit or `off`, work can start while the host is short of memory or its storage is overloaded. Rendering can then slow down other services or run out of memory. Only an owner can raise a limit or turn a check off. On hosts without PSI support, these checks are skipped.
+
+Scheduled backups, scheduled TeX updates, automatic image cleanup and extra cleanup passes for expired files also check this load before they start. A backup and image work also avoid starting at the same time. A scheduled backup waits up to 30 minutes. TeX updates and image cleanup wait up to 24 hours. After that they start even under load, but a TeX update reports an error if free storage is still too low. Extra cleanup passes are left to the hourly cleanup, which always runs. Security updates, recovery, application updates and work that you start manually do not wait. The [System page](/admin/system/) lists waiting tasks and the reasons.
+
+### Operating states and metrics {#operating-states}
+
+The **Operating states** panel on the admin web System page and `health` in `n624-latex admin system status --json` show the services, the Worker, Docker, the intake of new jobs and the start of renders separately.
+
+- Standby is a normal stop. The next request or job starts the service.
+- While host resources are short, renders wait and start on their own once the resources recover. This is not a fault, and no service needs a restart.
+- **Not checked** means that there is no current information. Docker is checked only when the Worker uses it.
+
+The server can also provide Prometheus metrics for a monitoring system. They are off by default. Once enabled, only administrators of this host can read them through a local socket. They are not available on the website or through the API. The server keeps no history and sends nothing out. Applying the setting restarts the Worker.
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+See [operating states and metrics](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) for the meaning of each value, an example for the Prometheus node exporter and the limits.
 
 ### Render and Source retention {#render-retention-controls}
 

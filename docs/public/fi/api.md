@@ -4,8 +4,10 @@ category: API
 title: Julkinen API
 description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "9ce243749b59"
+translatedFrom: "6f29a63d8943"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -24,20 +26,32 @@ OpenAPI-määritykset kattavat [varaukset ja töiden luomisen (gateway.openapi.y
 Lähetä kaikki tunnistetiedot HTTP-otsakkeessa `Authorization: Bearer <TOKEN>`.
 
 - **API-avain (`lrk_...`).** Avaimella varataan syötteitä, luodaan töitä, käsitellään projekteja, myönnetään töille uusia tunnisteita (`job-tickets`) ja yritetään SVG-vaihetta uudelleen.
-  - `render:create` sallii töiden luomisen, projektien luomisen, nimeämisen ja poistamisen sekä versioiden tallentamisen.
+  - `render:create` sallii töiden luomisen, projektien luomisen, nimeämisen ja poistamisen sekä versioiden tallentamisen ja suojaamisen.
   - `render:read:own` sallii omien töiden lyhytikäisten tunnisteiden uusimisen sekä projektien ja historian lukemisen.
+  - `render:project:read` — Lue tallennettujen versioiden tiedostoja, eroja ja Source-ZIP-tiedostoja, tarkista projektin tallennustilan käyttö ja suunnittele versioiden siivous. Valitse oikeus erikseen avainta myönnettäessä.
+  - `render:project:state:read` — Lue asiakirjan ehdot, hyväksytty versio ja PDF-tarkastusten merkinnät.
+  - `render:project:state:write` — Muuta asiakirjan ehtoja, hyväksy versio ja kirjaa PDF-tarkastus.
+  - `render:project:delete` — Suorita tallennettujen versioiden siivous.
+  - `render:draft:read` — Lue jaetun luonnoksen metatiedot ja tiedostot.
+  - `render:draft:write` — Avaa, muokkaa ja tallenna jaettuja luonnoksia.
+  - `render:pdf:inspect` — Pyydä ja lue avaimen omistamien töiden PDF-tarkistuksia.
 - **Lyhytikäiset tunnisteet (`uploadTicket` ja `jobTicket`).** Niillä lähetetään ZIP, tarkistetaan tila, perutaan työ, ladataan tiedostoja tai poistetaan työ.
+
+Valitse asiakirjan tilan lukemisen ja muuttamisen sekä versioiden siivouksen oikeudet erikseen avainta myönnettäessä.
 
 > [!WARNING]
 > Pidä API-avain, `uploadTicket` ja `jobTicket` poissa lokeista, URL-osoitteiden kyselymerkkijonoista ja syöte-ZIP-tiedostoista.
 
-> [!NOTE]
-> **Työ kuuluu sen luoneelle avaimelle.** Toisella avaimella ei voi uusia tunnistetta `job-tickets`, saada samaa luontivastausta samalla `Idempotency-Key`-arvolla tai yrittää SVG-vaihetta uudelleen, vaikka avain kuuluisi samalle käyttäjälle tai palvelutilille. Palvelin palauttaa `404`. Alkuperäisen avaimen mitätöinti ei siirrä omistajuutta. Saman käyttäjän avaimet voivat käyttää samoja syötteitä ja projekteja. Toisella avaimella voidaan luoda jaetusta syötteestä **uusi työ** uudella `Idempotency-Key`-arvolla.
+Kun API-avain kierrätetään hallinnassa, uusi avain voi uusia olemassa olevien töiden tunnisteet, hakea luontivastauksen uudelleen samalla `Idempotency-Key`-arvolla ja yrittää SVG-poimintaa uudelleen. Vanha avain ja sen tunnisteet lakkaavat toimimasta heti. Jonossa olevat työt voivat jatkua, jos uudella avaimella on renderöintioikeus. Tämä koskee päivityksen jälkeen tehtyjä kierrätyksiä.
+
+Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikka ne kuuluisivat samaan palvelutiliin. Mitätöi vaarantunut avain. Käyttäjän syötteet ja tallennetut projektit ovat yhteisiä kaikille hänen avaimilleen, ja yhteisestä syötteestä voi luoda uuden työn. Jos historian kohdassa on `detailAccess: "different_connection"`, avaa tiedot sillä yhteydellä, joka omistaa työn.
 
 ## API:n päätepisteet {#apiエンドポイント}
 
 | Menetelmä | Polku | Tarkoitus |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | Tarkista, vastaako yhdyskäytävä. Ei vaadi todennusta. HEAD ei palauta sisältöä. |
+| `GET` | `/api/v1/source-tickets` | Lue nykyiset ZIP-rajat renderöintiin tarkoitetulla API-avaimella |
 | `POST` | `/api/v1/source-tickets` | Varaa syöte tai käytä uudelleen saman käyttäjän ZIP-tiedostoa |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Lähetä ja tarkista syöte-ZIP |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Lataa kertatyön alkuperäinen ZIP-paketti |
@@ -52,12 +66,47 @@ Lähetä kaikki tunnistetiedot HTTP-otsakkeessa `Authorization: Bearer <TOKEN>`.
 | `DELETE` | `/api/v1/jobs/{jobId}` | Merkitse päättynyt työ poistettavaksi |
 | `GET` / `POST` | `/api/v1/projects` | Luettele tai luo tallennettuja projekteja |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Hae tiedot ja versiot, nimeä projekti uudelleen tai poista se (piilottaa tietueen) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | Hae jaetun luonnoksen metatiedot ja tiedostoluettelo |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | Lue tekstiä annetusta luonnosversiosta |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | Avaa jaettu luonnos |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | Tee joukko muutoksia täsmälleen annettuun luonnosversioon |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | Luo annetun version PDF-esikatselu tai käytä valmista uudelleen |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Tallenna luonnos muuttumattomaksi versioksi |
+| `GET` | `/api/v1/environment` | Lue renderöintiympäristön tiedot ja rajat |
+| `GET` | `/api/v1/environment/profiles` | Lue kirjoitusprofiilit ja niiden tarkistuksen tila |
+| `POST` | `/api/v1/environment/packages/check` | Tarkista, onko annetut paketit asennettu |
+| `GET` | `/api/v1/environment/packages/search` | Hae pakettien nimiä |
+| `POST` | `/api/v1/environment/fonts/check` | Tarkista, onko annetut fontit asennettu |
+| `GET` | `/api/v1/environment/fonts/search` | Hae fonttien nimiä |
+| `POST` | `/api/v1/environment/requirements/check` | Vertaa asiakirjan vaatimuksia Runtimeen |
+| `POST` | `/api/v1/environment/requirements/probe` | Lisää pieni koeasiakirja jonoon tai lue sen tulos |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Lisää jonoon uusi työ, joka käyttää päättyneen työn säilytettyä syötettä ja asetuksia |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Lue osa diagnostiikasta |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Lue lokia tavusijainnin tai rivinumeron mukaan |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Lue työn syötteiden, Runtimen ja tulosten tunnisteet |
+| `POST` | `/api/v1/pdf-inspections/compare` | Vertaa kahden PDF:n tarkistustuloksia |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Lue tai pyydä annetun PDF:n tarkistus |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Tallenna valmis syöte muuttumattomaksi versioksi |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Hae version työhistoria |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Luettele tallennetun version tiedostot tai lue tekstiä antamalla `path` |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Vertaa yhtä tiedostoa saman projektin kahden tallennetun version välillä. Jatka arvolla `nextOffset` |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Muunna versio uudelleen |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Lue ehdot, hyväksyntä ja halutessasi versioiden muutoshistoria |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Korvaa ehdot odotetussa versiossa |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Aseta tai poista hyväksytty versio |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Lue oman projektin lopullinen versio ja säilytetyt tulokset |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Aseta, vaihda tai poista täsmälleen määritetty lopullinen työ. Poisto palauttaa työn alkuperäisen vanhenemisajan. |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Luettele tai kirjaa projektin PDF-tarkastuksia |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Lue projektin tallennustila, omistajalle näkyvät Source-viittaukset ja tilin kiintiö |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Aseta tai poista tallennetun version erillinen suojaus |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Suunnittele valittujen tallennettujen versioiden siivous |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Suorita siivous nykyisen suunnitelman tiivisteellä. Sama valinta ja tiiviste palauttavat alkuperäisen tuloksen 24 tunnin ajan. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Anna `planHash` kyselyparametrina, niin näet 24 tunnin ajan siivouksesta, mitkä versiot poistettiin. Puuttuva tai vanhentunut tulos palauttaa `{"cleanup":null}`. |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Lataa täsmälleen tallennettu Source-ZIP |
 
 > [!DETAILS] Tallennetut projektit ja huoltotilat
 >
+> - **Jaetun luonnoksen esikatselu.** Lähetä `version` API-avaimella, jolla on oikeudet `render:create` ja `render:draft:write`. Kun palautetun `jobId`-arvon tunniste haetaan, sama käyttäjä voi lukea esikatselun tilan ja tulokset. Jaettujen esikatselujen tunnisteilla ei voi peruuttaa eikä poistaa.
 > - **Projektien parametrit.** Sivuta luettelot, tiedot ja työhistoria parametreilla `cursor` ja `pageSize`. Tallenna versio (`POST .../revisions`) antamalla `sourceId`, `entrypoint` (suhteellinen polku `.tex`-tiedostoon), `displayName`, `originalFilename` ja `outputs`. Jos projekti, syöte ja aloitustiedosto täsmäävät, nykyistä versiota käytetään uudelleen. Version muunnos (`POST .../render`) vaatii 16–200 merkin pituisen `Idempotency-Key`-arvon. Jos `outputs` jätetään pois, käytetään alkuperäisiä asetuksia.
 > - **Huoltotilan rajoitukset**
 >   - `reject-new-jobs` sallii projektien tarkastelun, uudelleennimeämisen ja poistamisen, versioiden tallentamisen ja syötteiden valmistelun. Uudet työt hylätään.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Luo työ valmiin `sourceId`-arvon avulla. Asetuksen `entrypoint` oletus on `main.tex` ja asetuksen `outputs` oletus on `["pdf"]`. Pelkkää tulostetta `["svg"]` ei voi pyytää.
+3. Luo työ valmiin `sourceId`-arvon avulla. Asetuksen `entrypoint` oletus on `main.tex` ja asetuksen `outputs` oletus on `["pdf"]`. Pelkkää tulostetta `["svg"]` ei voi pyytää. Jos vapaa tila alittaa asetetun rajan, uudet työpyynnöt palauttavat vastauksen `503 STORAGE_PRESSURE`. Sama koskee tallennettujen versioiden muunnoksia, uusia luonnosten esikatseluja ja pelkän SVG:n uusintayrityksiä. Vanhan yhden työn menettelyn varaukset tarkistavat tilan lähetyksen yhteydessä.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Uuden työn säilytysasetukset tallennetaan, kun työ otetaan vastaan. Muutokset
 
 ## Yleisimmät virheet {#共通エラー}
 
+Liitä virheilmoitukseen vastauksen `X-Request-Id`-otsakkeen arvo. JSON-muotoisissa vakiovirheissä sama arvo on kentässä `error.requestId`. Käytä MCP- ja OAuth-vastauksissa otsaketta.
+
+HTTP-rajapinnat palauttavat otsakkeen sekä onnistuneissa vastauksissa että virhetilanteissa. Tunnisteessa saa olla 1–128 ASCII-merkkiä (kirjaimet, numerot, `_`, `-`, `=`). Jos tunniste puuttuu, on virheellinen tai vastaa tunnettua kirjautumistietojen muotoa, rajapinta luo UUID-tunnisteen. Otsake kirjataan lokiin, joten älä koskaan lisää siihen kirjautumistietoja tai asiakirjan sisältöä. Julkinen MCP-yhdyskäytävä luo aina uuden UUID-tunnisteen ja välittää sen Renderer-palvelulle todennetuissa HTTPS-kutsuissa.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | HTTP-tila | Merkitys | Milloin kannattaa yrittää uudelleen |
