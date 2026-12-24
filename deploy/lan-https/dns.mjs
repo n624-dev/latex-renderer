@@ -109,6 +109,8 @@ export function createLanHttpsDnsResponder(input) {
   const managed = new RegExp(
     `^i-[a-z0-9]{1,50}\\.instances\\.${domain.replaceAll(".", "\\.")}$`,
   );
+  // These names have no records of their own, but names below them exist.
+  const parents = [`instances.${domain}`, `authority-control.${domain}`];
   const eligibleName = (name) => {
     try {
       lanHttpsAddress(name, domain);
@@ -220,7 +222,7 @@ export function createLanHttpsDnsResponder(input) {
       try {
         address = lanHttpsAddress(name, domain);
       } catch {
-        if (!managed.test(name)) {
+        if (!managed.test(name) && !parents.includes(name)) {
           authorities = [soa];
           return reply(3);
         }

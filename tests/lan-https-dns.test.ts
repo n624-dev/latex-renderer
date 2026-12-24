@@ -98,6 +98,20 @@ describe("authoritative stateless LAN DNS", () => {
     expect(reply.readUInt16BE(2) & 15).toBe(3);
     expect(reply.readUInt16BE(8)).toBe(1);
   });
+  it.each(["instances", "authority-control"])(
+    "answers NODATA for %s because names below it exist",
+    (label) => {
+      for (const type of [1, 16, 28]) {
+        const reply = answer(`${label}.${domain}`, type);
+        expect(reply.readUInt16BE(2) & 15).toBe(0);
+        expect(reply.readUInt16BE(6)).toBe(0);
+        expect(reply.readUInt16BE(8)).toBe(1);
+      }
+      expect(
+        answer(`_acme-challenge.instances.${domain}`, 16).readUInt16BE(2) & 15,
+      ).toBe(3);
+    },
+  );
   it("returns the question with its original letter case", () => {
     const request = query("192-168-1-50.LaN.eXample.TEST");
     const reply = responder()(request);
