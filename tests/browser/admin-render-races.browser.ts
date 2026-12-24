@@ -1110,3 +1110,26 @@ it.each(["en", "ja"] as const)(
     expect(errors).toEqual([]);
   },
 );
+
+it("logs out from the render page", async () => {
+  const logouts: (string | undefined)[] = [];
+  const { page, errors } = await fixture(async (route) => {
+    const request = route.request(),
+      path = new URL(request.url()).pathname;
+    if (path === "/auth/logout") {
+      logouts.push(request.headers()["x-csrf-token"]);
+      await route.fulfill({ status: 204 });
+      return true;
+    }
+    if (path === "/login/") {
+      await route.fulfill({ contentType: "text/html", body: "Login" });
+      return true;
+    }
+    return false;
+  });
+  await page.locator(".header-options summary").click();
+  await page.locator(".header-options button").last().click();
+  await page.waitForURL(`${origin}/login/`);
+  expect(logouts).toEqual(["fixture-csrf"]);
+  expect(errors).toEqual([]);
+});
