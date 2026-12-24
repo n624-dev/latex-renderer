@@ -13,6 +13,7 @@
 - The daily automatic update retries for up to an hour when another host operation is running, instead of waiting until the next day.
 - Upgrading the Updater no longer rolls back when another service reopens the Updater's socket during the switch.
 - The Worker's periodic queue check no longer reports a failure when it runs while the Worker is starting.
+- The interactive first setup shows why restoring the TeX runtime's package and font lists failed, as the noninteractive mode already does.
 
 ## 1.8.0 - 2026-12-24
 
