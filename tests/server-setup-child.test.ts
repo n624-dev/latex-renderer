@@ -228,7 +228,7 @@ describe.skipIf(process.platform !== "linux")(
           request(script, "private-input", { maxOutputBytes: 16 }),
         ).rejects.toThrow(/^Prepared setup child input failed$/);
       } finally {
-        delete scope[hook];
+        Reflect.deleteProperty(scope, hook);
       }
     });
 

@@ -759,9 +759,9 @@ it.each([1, 3])(
       transport("stop");
       expect(active.size).toBe(0);
     } else
-      expect(() => transport("stop")).toThrow(
-        "Check the Update Manager socket transport",
-      );
+      expect(() => {
+        transport("stop");
+      }).toThrow("Check the Update Manager socket transport");
   },
 );
 
