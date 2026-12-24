@@ -12,6 +12,7 @@
 - `server update-preflight` retries for up to 30 seconds when host jobs are still queued or the Updater has just started, instead of stopping at once.
 - The daily automatic update retries for up to an hour when another host operation is running, instead of waiting until the next day.
 - Upgrading the Updater no longer rolls back when another service reopens the Updater's socket during the switch.
+- The Worker's periodic queue check no longer reports a failure when it runs while the Worker is starting.
 
 ## 1.8.0 - 2026-12-24
 
