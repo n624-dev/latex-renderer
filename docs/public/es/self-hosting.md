@@ -300,7 +300,7 @@ Con APT y `sudo /usr/bin/n624-latex server setup`, el asistente lleva a cabo o g
 > sudo nginx -t && sudo systemctl reload nginx
 > ```
 >
-> - **Con `AUTH_MODE=oidc`.** Registra `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` en el IdP. En `renderer.env` configura `OIDC_ISSUER` y `OIDC_CLIENT_ID` y guarda el secreto en un archivo separado sin salto de línea final.
+> - **Con `AUTH_MODE=oidc`.** Registra `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` en el IdP. En `renderer.env` configura `OIDC_ISSUER` y `OIDC_CLIENT_ID` y guarda el secreto en un archivo separado sin salto de línea final. La sesión dura hasta que caduca el token de ID del IdP, con un máximo de 8 horas. Si es demasiado poco, amplía la vigencia del token de ID en el IdP.
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0440 /dev/null \

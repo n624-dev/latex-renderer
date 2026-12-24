@@ -300,7 +300,7 @@ APT 패키지와 `sudo /usr/bin/n624-latex server setup`를 쓰는 표준 설치
 > sudo nginx -t && sudo systemctl reload nginx
 > ```
 >
-> - **`AUTH_MODE=oidc` 사용 시.** IdP에 `https://<PUBLIC_ORIGIN의 호스트>/auth/oidc/callback`를 등록하고 `renderer.env`에 `OIDC_ISSUER` 및 `OIDC_CLIENT_ID`를 설정한 뒤 클라이언트 시크릿은 끝에 줄바꿈 없이 별도 파일에 저장합니다.
+> - **`AUTH_MODE=oidc` 사용 시.** IdP에 `https://<PUBLIC_ORIGIN의 호스트>/auth/oidc/callback`를 등록하고 `renderer.env`에 `OIDC_ISSUER` 및 `OIDC_CLIENT_ID`를 설정한 뒤 클라이언트 시크릿은 끝에 줄바꿈 없이 별도 파일에 저장합니다. 로그인 상태는 IdP의 ID 토큰이 만료될 때까지 유지되며 최대 8시간입니다. 너무 짧으면 IdP에서 ID 토큰의 유효 기간을 늘리세요.
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0440 /dev/null \

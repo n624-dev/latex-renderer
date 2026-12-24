@@ -343,7 +343,7 @@ For a standard APT installation, `sudo /usr/bin/n624-latex server setup` guides 
 > sudo nginx -t && sudo systemctl reload nginx
 > ```
 >
-> - **`AUTH_MODE=oidc`.** Register `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` with your IdP. Set `OIDC_ISSUER` and `OIDC_CLIENT_ID` in `renderer.env` and store the client secret in a separate file without a trailing newline.
+> - **`AUTH_MODE=oidc`.** Register `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` with your IdP. Set `OIDC_ISSUER` and `OIDC_CLIENT_ID` in `renderer.env` and store the client secret in a separate file without a trailing newline. A sign-in lasts until the ID token from your IdP expires, up to 8 hours. If that is too short, extend the ID token lifetime in your IdP.
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0440 /dev/null \

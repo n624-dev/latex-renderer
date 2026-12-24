@@ -300,7 +300,7 @@ Med APT og `sudo /usr/bin/n624-latex server setup` utfører eller beskriver veiv
 > sudo nginx -t && sudo systemctl reload nginx
 > ```
 >
-> - **Med `AUTH_MODE=oidc`.** Registrer `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` hos IdP-en. I `renderer.env` setter du `OIDC_ISSUER` og `OIDC_CLIENT_ID` og lagrer hemmeligheten i en egen fil uten avsluttende linjeskift.
+> - **Med `AUTH_MODE=oidc`.** Registrer `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` hos IdP-en. I `renderer.env` setter du `OIDC_ISSUER` og `OIDC_CLIENT_ID` og lagrer hemmeligheten i en egen fil uten avsluttende linjeskift. En pålogging varer til ID-tokenet fra IdP-en utløper, men høyst 8 timer. Er det for kort, forlenger du levetiden til ID-tokenet hos IdP-en.
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0440 /dev/null \

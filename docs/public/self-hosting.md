@@ -343,7 +343,7 @@ APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準�
 > sudo nginx -t && sudo systemctl reload nginx
 > ```
 >
-> - **`AUTH_MODE=oidc` の場合**：IdP に `https://<PUBLIC_ORIGINのホスト>/auth/oidc/callback` を登録し、`renderer.env` に `OIDC_ISSUER` と `OIDC_CLIENT_ID` を記入したうえで、改行なしの Client Secret を別ファイルに保存します。
+> - **`AUTH_MODE=oidc` の場合**：IdP に `https://<PUBLIC_ORIGINのホスト>/auth/oidc/callback` を登録し、`renderer.env` に `OIDC_ISSUER` と `OIDC_CLIENT_ID` を記入したうえで、改行なしの Client Secret を別ファイルに保存します。サインインの状態は IdP の ID トークンの期限までで、最長 8 時間です。短すぎる場合は、IdP 側で ID トークンの有効期間を延ばしてください。
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0440 /dev/null \

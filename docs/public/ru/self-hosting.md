@@ -300,7 +300,7 @@ since: "v1.2.0"
 > sudo nginx -t && sudo systemctl reload nginx
 > ```
 >
-> - **При `AUTH_MODE=oidc`.** Зарегистрируйте `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` в IdP. В `renderer.env` задайте `OIDC_ISSUER` и `OIDC_CLIENT_ID` и сохраните секрет в отдельном файле без завершающего перевода строки.
+> - **При `AUTH_MODE=oidc`.** Зарегистрируйте `https://<PUBLIC_ORIGIN-host>/auth/oidc/callback` в IdP. В `renderer.env` задайте `OIDC_ISSUER` и `OIDC_CLIENT_ID` и сохраните секрет в отдельном файле без завершающего перевода строки. Вход действует до истечения срока ID-токена, выданного IdP, но не дольше 8 часов. Если этого мало, увеличьте срок действия ID-токена в IdP.
 >
 > ```bash
 > sudo install -o root -g latex-renderer -m 0440 /dev/null \
