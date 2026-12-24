@@ -10,6 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join, win32 } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 type Launcher =
   "latex-render" | "latex-renderer-mcp" | "n624-latex" | "latex-render-admin";
@@ -87,11 +88,14 @@ export async function manageWindowsLaunchers(
     }
     const destination = join(binDirectory, `${name}.cmd`),
       expected = windowsLauncherContents(installDirectory, binDirectory, name);
-    const info = await launcherInfo(destination).catch((error: unknown) => {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-      throw error;
-    });
-    if (info === undefined) {
+    const current = await readLauncher(destination, expected).catch(
+      (error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT")
+          return undefined;
+        throw error;
+      },
+    );
+    if (current === undefined) {
       if (!remove) {
         // Exclusive creation never overwrites another install/user's launcher.
         try {
@@ -108,8 +112,8 @@ export async function manageWindowsLaunchers(
         });
         result.repaired.push(`launcher:${name}`);
       }
-    } else if (info.isFile() && info.nlink === 1 && info.size < 16_384) {
-      const contents = await readFile(destination, "utf8");
+    } else if (current.contents !== undefined) {
+      const { contents } = current;
       const legacy =
         name !== "latex-render-admin" &&
         contents === launcherContents(installDirectory, binDirectory, name, 1);
@@ -129,20 +133,29 @@ export async function manageWindowsLaunchers(
   return result;
 }
 
-async function launcherInfo(destination: string) {
-  const info = await lstat(destination);
-  // A concurrent publication briefly has both the temporary and final names.
-  return info.nlink === 2 ? lstat(destination) : info;
+/** Reads a launcher. `contents` is undefined if the file cannot be one of ours.
+ * Another start publishes its launcher in short steps: the file briefly has a
+ * second name, or only a first part of its contents on volumes without hard
+ * links. Such a file is read again until it is complete or a second has passed. */
+async function readLauncher(destination: string, expected: string) {
+  for (let attempt = 0; ; attempt++) {
+    const info = await lstat(destination);
+    const contents =
+      info.isFile() && info.nlink === 1 && info.size < 16_384
+        ? await readFile(destination, "utf8")
+        : undefined;
+    const incomplete =
+      (info.isFile() && info.nlink === 2) ||
+      (contents !== undefined &&
+        contents !== expected &&
+        expected.startsWith(contents));
+    if (!incomplete || attempt === 50) return { contents };
+    await delay(20);
+  }
 }
 
 async function isCurrentLauncher(destination: string, expected: string) {
-  const info = await launcherInfo(destination);
-  return (
-    info.isFile() &&
-    info.nlink === 1 &&
-    info.size < 16_384 &&
-    (await readFile(destination, "utf8")) === expected
-  );
+  return (await readLauncher(destination, expected)).contents === expected;
 }
 
 async function publishLauncher(

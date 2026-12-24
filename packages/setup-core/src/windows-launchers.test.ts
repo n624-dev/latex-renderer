@@ -1,7 +1,15 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  link,
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -98,6 +106,32 @@ describe("managed custom Windows launchers", () => {
       "launcher:latex-render",
       "launcher:latex-renderer-mcp",
     ]);
+  });
+  it("waits for a launcher that another start is still publishing", async () => {
+    const { install, bin } = await fixture();
+    await mkdir(bin, { recursive: true });
+    const [linked, partial] = (
+      ["latex-render", "latex-renderer-mcp"] as const
+    ).map((name) => ({
+      path: join(bin, `${name}.cmd`),
+      contents: windowsLauncherContents(install, bin, name),
+    })) as [
+      { path: string; contents: string },
+      { path: string; contents: string },
+    ];
+    await writeFile(linked.path, linked.contents);
+    await link(linked.path, `${linked.path}.part-other`);
+    await writeFile(partial.path, partial.contents.slice(0, 40));
+    const finish = delay(100).then(async () => {
+      await rm(`${linked.path}.part-other`);
+      await delay(100);
+      await writeFile(partial.path, partial.contents);
+    });
+    expect(await manageWindowsLaunchers(install, bin)).toEqual({
+      repaired: [],
+      preserved: [],
+    });
+    await finish;
   });
   it("upgrades exact legacy launchers and preserves modified ones", async () => {
     const { install, bin } = await fixture();
