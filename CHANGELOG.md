@@ -8,6 +8,13 @@
 - Settings changes report the services that did not resume even when a later cleanup step also fails.
 - Downloads of the TeX runtime image and of the build tool pnpm continue after a short network failure, up to three attempts.
 - Make the CI and release tests independent of scheduled maintenance, slow package mirrors and short network failures.
+- Web pages load faster. Static files are cached and carry versioned addresses, and the setup-managed Nginx and the example proxy configurations compress them. After an update, an existing proxy keeps its configuration until you apply the ingress settings again (#602).
+- The render page loads the 50 most recently updated projects first and more on demand (#607).
+- The CLI and the local MCP server check the output location before they upload a source or submit a render (#623, #646).
+- `auth logout` reports a credential file left by an old version, and `--remove-legacy` deletes it. The browser setup offers the same (#645).
+- The state of a direct deployment can be checked on the host after its launcher has exited. An interrupted deployment restores the services that were running before (#697).
+- TeX base images can be identified on hosts with a Docker Engine older than version 25 (#558).
+- LAN HTTPS: the built-in DNS server answers more resolvers correctly. It returns the question with its original letter case, and reports names that only have subordinate names as existing without data.
 - Client setup on Linux and macOS recognizes the Claude MCP registration it created, so setup no longer reports a different command and uninstall removes the registration.
 - The sign-out button on the administration render page works.
 - Downloading all successful PDFs together works for more than 100 documents.
