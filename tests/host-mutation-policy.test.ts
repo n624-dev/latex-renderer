@@ -285,3 +285,32 @@ it("pins the same checked tool view across legacy unit commands", async () => {
   expect(policy("image-manager")).toMatch(/ExecStartPre=.+ legacy-unit restore-managed-runtime/);
   expect(policy("image-manager")).toMatch(/ExecStartPost=.+ legacy-unit wait-image-manager-http/);
 });
+
+it("lets only the periodic checks store the digests of unchanged files", async () => {
+  const { readdir } = await import("node:fs/promises");
+  const { stageLegacyUnitPolicy } = await import("../deploy/scripts/host-mutation-policy.mjs");
+  const guard = await readFile("deploy/scripts/privileged-runtime.py", "utf8");
+  expect(guard).toContain('CHECKED_FILES = "/run/latex-renderer-checked"');
+  const writers: string[] = [];
+  for (const name of await readdir("deploy/systemd")) {
+    if (!name.endsWith(".service")) continue;
+    const unit = await readFile("deploy/systemd/" + name, "utf8");
+    if (!unit.includes("latex-renderer-checked")) continue;
+    writers.push(name);
+    expect(unit.match(/^(?:User|Runtime)\w*=.*$/gm)).toEqual([
+      "User=root",
+      "RuntimeDirectory=latex-renderer-checked",
+      "RuntimeDirectoryMode=0700",
+      "RuntimeDirectoryPreserve=yes",
+    ]);
+  }
+  expect(writers.sort()).toEqual([
+    "latex-renderer-engine-idle.service",
+    "latex-renderer-image-operation-watchdog.service",
+  ]);
+  // The generated overrides must keep the directory of these units.
+  await stageLegacyUnitPolicy((name: string, contents: string) => {
+    if (writers.some((unit) => name.startsWith(unit + ".d/"))) expect(contents).not.toContain("RuntimeDirectory");
+    expect(contents).not.toContain("latex-renderer-checked");
+  });
+});

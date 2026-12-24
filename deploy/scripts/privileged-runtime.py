@@ -49,6 +49,8 @@ PREDECESSORS = {
     "1.7.4": ("9d81e5f0114ecb146b386686e7e0d249ead1e19d1d8e07fbd86cf30e79dd76f7",
               "b3da1c56a75893a92ee34e653f016a22b0fd5f33bb1107f7365f009436458fb1"),
 }
+# RuntimeDirectory= of the periodic units. Other units can only read it.
+CHECKED_FILES = "/run/latex-renderer-checked"
 SYSTEM_PATH = "/usr/bin:/usr/sbin:/bin:/sbin"
 REPAIR = (
     "Use root-owned, sealed host directories and verified Node.js, Corepack "
@@ -2259,7 +2261,7 @@ def run_deployment(user, build, source, args):
             run("/bin/sh", source + "/deploy/scripts/deployment-pnpm.sh", build, binary + "/pnpm", *args)
 
 
-def check_code_tree(directory, hashes=None, *, release=False):
+def check_code_tree(directory, hashes=None, *, release=False, checked=None):
     expected = dict(hashes or {})
     versions, digests = {}, {}
     with open_sealed(directory, stat.S_ISDIR) as (_, fd):
@@ -2268,7 +2270,7 @@ def check_code_tree(directory, hashes=None, *, release=False):
             name = path[len(directory) + 1:]
             if hashes is None:
                 if stat.S_ISREG(info.st_mode):
-                    digests[path] = sha256(child)
+                    digests[path] = checked.digest(path, child, info) if checked else sha256(child)
             elif name in expected or name == "mutation-lock.mjs":
                 if not stat.S_ISREG(info.st_mode):
                     raise ValueError("Expected a regular bootstrap module")
@@ -2278,6 +2280,99 @@ def check_code_tree(directory, hashes=None, *, release=False):
     if expected:
         raise ValueError("Missing installed bootstrap-v1 modules")
     return CheckedTree(directory, versions, digests, release)
+
+
+class CheckedFiles:
+    """Reuse digests of files that have not changed since an earlier unit start.
+
+    Callers still walk and validate the complete tree. Only the contents of a
+    file with the same path and metadata are not read again. The record is lost
+    at reboot. Without a usable record every file is read.
+    """
+
+    FORMAT = 1
+    LIMIT = 8 * 1024 * 1024
+    # A later write within one timestamp tick would leave the metadata unchanged.
+    SETTLED_NS = 10 * 1_000_000_000
+
+    def __init__(self):
+        self.guard, self.stored = None, {}
+        try:
+            with open_sealed(LIBEXEC + "/privileged-runtime.py") as (_, fd):
+                self.guard = sha256(fd)
+            self.stored = self.load()
+        except (OSError, ValueError, RecursionError):
+            pass
+        self.hashed, self.current = {}, {}
+
+    @contextmanager
+    def directory(self):
+        with open_sealed(CHECKED_FILES, stat.S_ISDIR) as (_, fd):
+            if stat.S_IMODE(os.fstat(fd).st_mode) != 0o700:
+                raise ValueError("Expected a private record directory")
+            yield fd
+
+    def load(self):
+        with self.directory(), open_sealed(CHECKED_FILES + "/files.json") as (_, fd):
+            info = os.fstat(fd)
+            if stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1 or info.st_size > self.LIMIT:
+                raise ValueError("Expected a private file record")
+            with os.fdopen(fd, "rb", closefd=False) as source:
+                data = source.read(self.LIMIT + 1)
+        if len(data) > self.LIMIT:
+            raise ValueError("Expected a bounded file record")
+        match json.loads(data):
+            case {"format": self.FORMAT, "guard": self.guard, "files": dict(files)} if all(
+                    isinstance(entry, list) and len(entry) == 2 and isinstance(entry[1], str)
+                    and re.fullmatch("[a-f0-9]{64}", entry[1]) for entry in files.values()):
+                return files
+        raise ValueError("Unsupported file record")
+
+    @staticmethod
+    def version(info):
+        return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns,
+                info.st_mode, info.st_uid, info.st_gid, info.st_nlink]
+
+    def digest(self, path, fd, info):
+        version = self.version(info)
+        entry = self.stored.get(path)
+        if entry and entry[0] == version:
+            self.current[path] = entry
+            return entry[1]
+        # One start walks deploy/scripts twice, alone and in the release.
+        entry = self.hashed.get(path)
+        if entry and entry[0] == version:
+            return entry[1]
+        settled = max(info.st_mtime_ns, info.st_ctime_ns) < time.time_ns() - self.SETTLED_NS
+        entry = [version, sha256(fd)]
+        if self.version(os.fstat(fd)) == version:
+            self.hashed[path] = entry
+            if settled:
+                self.current[path] = entry
+        return entry[1]
+
+    def save(self):
+        """Keep the current digests for the next start, if this unit can write them."""
+        if self.guard is None or self.current == self.stored:
+            return
+        data = json.dumps({"format": self.FORMAT, "guard": self.guard, "files": self.current},
+                          separators=(",", ":")).encode()
+        if len(data) > self.LIMIT:
+            return
+        name = f"files.{os.getpid()}"
+        try:
+            with self.directory() as directory:
+                fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                             0o600, dir_fd=directory)
+                try:
+                    with os.fdopen(fd, "wb") as target:
+                        target.write(data)
+                    os.rename(name, "files.json", src_dir_fd=directory, dst_dir_fd=directory)
+                except OSError:
+                    os.unlink(name, dir_fd=directory)
+                    raise
+        except (OSError, ValueError):
+            pass
 
 
 def host_modules(*names):
@@ -2341,15 +2436,15 @@ def predecessor_metadata(release, tree):
     return checked, PREDECESSORS[version][1]
 
 
-def check_recovery_release(release, *, refresh=False):
-    scripts = check_code_tree(release + "/deploy/scripts")
+def check_recovery_release(release, *, refresh=False, checked=None):
+    scripts = check_code_tree(release + "/deploy/scripts", checked=checked)
     predecessor, expected_modules = predecessor_metadata(release, scripts)
     if refresh:
         return scripts, predecessor
 
     # Both recovery protocols load application modules outside deploy/scripts.
     # Bind the full release to the scripts and metadata that selected the protocol.
-    application = check_code_tree(release, release=True)
+    application = check_code_tree(release, release=True, checked=checked)
     if any(application.versions.get(path) != version for path, version in scripts.versions.items()):
         raise ValueError("Selected recovery scripts changed during validation")
     if predecessor:
@@ -2882,11 +2977,11 @@ def preflight_record():
     return record
 
 
-def check_tool_generation(root, pins, *, mounted=True):
+def check_tool_generation(root, pins, *, mounted=True, checked=None):
     if not re.fullmatch(re.escape(APP) + "/legacy-tools/[a-f0-9]{64}", root):
         raise ValueError("Expected a verified host tool generation")
     pins.pin(root)
-    tree = check_code_tree(root)
+    tree = check_code_tree(root, checked=checked)
     files = {path[len(root)+1:]: value for path, value in tree.digests.items()}
     data = (json.dumps(files, sort_keys=True, separators=(",", ":")) + "\n").encode()
     if hashlib.sha256(data).hexdigest() != os.path.basename(root):
@@ -2924,15 +3019,23 @@ def launch_account_command(pins, command):
                   pins=pins, credentials=(user.pw_uid, group, groups))
 
 
-def legacy_unit(pins, command):
+def legacy_unit(pins, command, checked=None):
     if command == "run-update-refresh":
         return launch_account_command(pins, command)
     tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
     if not tools:
         raise ValueError("Expected the installed legacy unit policy")
+    # The other mode needs no work here. Return before reading the release.
+    # Any other mode value continues to the selected command, which rejects it.
+    mode = os.environ.get("RENDERER_RUNTIME_MODE", "classic")
+    if (command in ("wait-rootless-docker", "restore-managed-runtime") and mode == "compact"
+            or command == "idle-container-engine" and mode == "classic"):
+        return
     with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
         pins.pin(release)
-        tree, _ = check_recovery_release(release)
+        tree, _ = check_recovery_release(release, checked=checked)
+        if checked:
+            checked.save()
         node = tools + "/node"
         if command == "prepare-renderer-output":
             return _run_node(node, "deploy/scripts/prepare-renderer-output.mjs", cwd=release, trees=(tree,), pins=pins)
@@ -2963,8 +3066,6 @@ def legacy_unit(pins, command):
             return _run_node(node, "deploy/scripts/" + script, cwd=release, settings=env, trees=(tree,), pins=pins)
         if command not in ("wait-rootless-docker", "restore-managed-runtime", "wait-image-manager-http"):
             raise ValueError("Expected a supported legacy unit command")
-        if command != "wait-image-manager-http" and env.get("RENDERER_RUNTIME_MODE") == "compact":
-            return
         if (command == "restore-managed-runtime" and
                 release + "/deploy/scripts/security-advisories.mjs" not in tree.digests):
             # Preserve the published runtime on the v1.7.2 compatibility path.
@@ -3023,9 +3124,13 @@ def main(args):
 
 
 def dispatch(args, pins):
+    checked = None
     tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
     if tools and args and args[0] in ("legacy-unit", "backup", "host-boot", "updater-recover"):
-        check_tool_generation(tools, pins)
+        # Boot, recovery and backup always read every file.
+        if args[0] == "legacy-unit" and args[1:] != ["run-update-refresh"]:
+            checked = CheckedFiles()
+        check_tool_generation(tools, pins, checked=checked)
     match args:
         case ["updater-activation"]:
             activation()
@@ -3038,7 +3143,7 @@ def dispatch(args, pins):
         case ["update-preflight"]:
             run_preflight()
         case ["legacy-unit", command]:
-            legacy_unit(pins, command)
+            legacy_unit(pins, command, checked)
         case ["mutation-permissions"]:
             mutation_permissions()
         case ["recovery-allowed"]:
