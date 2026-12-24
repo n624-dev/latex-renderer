@@ -720,20 +720,26 @@ done
 """
         self.write(scripts / "configure-rootless-docker.sh", shell)
         self.write(scripts / "restore-managed-runtime.sh", """
-[ "$1" = --deployment-node ] && [ "$2" = "$LATEX_RENDERER_DEPLOY_NODE" ] && [ "$3" = --cold ] || exit 64
+printf '%s\\n' "$@"
 [ "$IMAGE_MANAGER_REPO_ROOT" = "$PWD" ] && [ "$LATEX_RENDERER_RESTORE_LOCK_HELD" = 1 ] || exit 1
 """ + shell)
-        for request in (["docker", str(release)], ["restore", str(release), "--cold"]):
+        for request in (["docker", str(release)], ["restore", str(release), "--cold"],
+                        ["restore", str(release), "--cold", "--defer-rebuild"]):
             result = subprocess.run(["/usr/bin/python3", "-I", "-B", "-S", __file__, "exec-setup",
                                      str(self.root), "setup", *request], env={"NODE_OPTIONS": "--invalid"},
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.strip(), str(node))
+            expected = ["--deployment-node", "/proc/self/fd/3", *request[2:]] if request[0] == "restore" else []
+            self.assertEqual(result.stdout.splitlines(), [*expected, str(node)])
             (local / "node").symlink_to(node)
         with self.assertRaisesRegex(ValueError, "release changed"):
             runtime.main(["setup", "image", str(release) + "-other"])
         with self.assertRaisesRegex(ValueError, "Unsupported setup"):
             runtime.main(["setup", "image", str(release), "--eval"])
+        for flags in (["--defer-rebuild"], ["--cold", "--override-security-update"],
+                      ["--cold", "--defer-rebuild", "--reconcile-legacy"]):
+            with self.assertRaisesRegex(ValueError, "Unsupported setup"):
+                runtime.main(["setup", "restore", str(release), *flags])
         for lock in (self.root / "generation-locks").glob("*.lock"):
             subprocess.run(["/usr/bin/flock", "-n", str(lock), "/usr/bin/true"], check=True)
 
@@ -1822,9 +1828,11 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
         build.mkdir()
         source.mkdir(parents=True)
         self.host.owners[str(build)] = 1234
-        commands = []
+        commands, failures = [], []
 
         def run(argv, **options):
+            if argv[0] == "/usr/bin/systemctl":
+                return subprocess.CompletedProcess(argv, 5, stderr="")
             self.assertEqual(argv[0], "/usr/bin/systemd-run")
             self.assertIn("--property=FileDescriptorStoreMax=2", argv)
             self.assertRegex(next(arg for arg in argv if arg.startswith("--unit=")),
@@ -1841,7 +1849,8 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
                 with lock.open() as stream, self.assertRaises(BlockingIOError):
                     fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
             commands.append(argv)
-            return subprocess.CompletedProcess(argv, 0, "pnpm@11.24.0")
+            failed = "prepare" in argv and failures and failures.pop(0)
+            return subprocess.CompletedProcess(argv, failed or 0, "pnpm@11.24.0")
 
         args = ["deployment-run", "deploy", str(build), str(source)]
         with patch.object(runtime.pwd, "getpwnam") as account, patch.object(subprocess, "run", side_effect=run):
@@ -1854,6 +1863,18 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
             self.assertEqual(commands[4][-6:-4], ["/bin/sh", str(source / "deploy/scripts/deployment-pnpm.sh")])
             with self.assertRaisesRegex(ValueError, "Unsupported deployment"):
                 runtime.main([*args, "exec", "node", "/other.mjs"])
+            with patch.object(runtime.time, "sleep") as sleep:
+                for codes, attempts, status in (([1, 1], 3, 0), ([1, 1, 1], 3, 1), ([143], 1, 143)):
+                    del commands[5:]
+                    failures[:] = codes
+                    try:
+                        runtime.main([*args, "prepare"])
+                        result = 0
+                    except SystemExit as error:
+                        result = error.code
+                    self.assertEqual((result, sum("prepare" in argv for argv in commands[5:])), (status, attempts))
+                self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (10,)] * 2)
+            del commands[5:]
             account.return_value.pw_uid = 0
             with self.assertRaisesRegex(ValueError, "build directory"):
                 runtime.main([*args, "prepare"])
@@ -3182,7 +3203,8 @@ assert.match(invoke('replace'), /--prepare-initial-runtime/);
 assert.match(invoke('confirm'), /--confirm-initial-runtime/);
 assert.match(invoke('restore'), /--restore-runtime/);
 copyFileSync('{before}', '{self.root}/busy');
-assert.equal(invoke('restore'), ''); // status 75 uses the checked inline reader
+// A manager failure must reach the boot helper, even for an unconfigured image.
+assert.throws(() => invoke('restore'), {{ status: 1 }});
 function replace(path) {{
   copyFileSync(path, path + '.new');
   renameSync(path + '.new', path);
@@ -3743,6 +3765,11 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
                 self.assertEqual(source.count(include), 1)
                 source = source.replace(include, "")
                 data.update(re.findall(r'\$repo_root/([^"]+)', source))
+            if name == "restore-managed-runtime.sh":
+                writer = ('TMPDIR="$tmp_root" exec "$node" ${node_option:+"$node_option"} \\\n'
+                          '    "$repo_root/deploy/scripts/image-manager.mjs" "$@"')
+                self.assertEqual(source.count(writer), 1)
+                source = source.replace(writer, writer.replace("exec ", ""))
             self.assertFalse(sources_file(source), name)
             for line in source.splitlines():
                 line = line.strip()

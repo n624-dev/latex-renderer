@@ -205,6 +205,7 @@ async function finish(store, host, journal, recover = false) {
     throw new Error("Installation changed during health checks");
   await store.saveJournal({ ...journal, phase: "committed" });
   await host.finalize?.(journal.units);
+  host.refreshTimers?.resume();
   await store.clear();
 }
 /** Read-only boot handoff while a foreground installer owns the lock. Exact
@@ -239,6 +240,8 @@ export async function recoverInstallation(
   const owner = await host.ownerState(journal.id);
   if (owner === "foreign")
     throw new Error("Installation owner changed outside transaction");
+  using refresh = host.refreshTimers;
+  refresh?.pause(journal.units);
   if (journal.phase === "committed") {
     if (
       owner !== "ours" ||
@@ -249,6 +252,7 @@ export async function recoverInstallation(
     if (beforeStart) {
       // Boot recovery is a dependency of consumers; never start recursively.
       await host.finalize?.(journal.units);
+      refresh?.resume();
       await store.clear();
     } else {
       // Durable commit may precede persistent enable. Foreground recovery must
@@ -307,6 +311,7 @@ export async function recoverInstallation(
       await store.saveJournal({ ...journal, phase: "committed" });
       await host.finalize?.(journal.units);
     }
+    refresh?.resume();
     await store.clear();
     return journal.recoverForward
       ? { recovered: true, committed: true }
@@ -423,6 +428,17 @@ export async function applyInstallation(
   // unapproved candidate, even when repairing the same ingress endpoint.
   const { recoverForward, ...rollbackJournal } = journal;
   await store.saveJournal(verifyQuiesced ? rollbackJournal : journal);
+  using refresh = host.refreshTimers;
+  try {
+    refresh?.pause(journal.units);
+  } catch (error) {
+    // Nothing else has changed yet. Keep the record of an earlier attempt;
+    // without a journal no recovery is needed.
+    refresh?.resume();
+    if (pending) await store.saveJournal(pending);
+    else await store.clear();
+    throw error;
+  }
   let restoredReviewFailure = false;
   try {
     await stop(host, journal.units);
@@ -436,6 +452,7 @@ export async function applyInstallation(
         for (const unit of previouslyActive)
           if (!(await host.active(unit)))
             throw new Error("Consumer did not restart", { cause: error });
+        refresh?.resume();
         await store.clear();
         restoredReviewFailure = true;
         throw error;
@@ -455,7 +472,9 @@ export async function applyInstallation(
       try {
         if (recoverForward && (await store.journal())?.recoverForward)
           throw new Error("Forward recovery required", { cause: error });
-        await recoverInstallation(store, host);
+        const result = await recoverInstallation(store, host);
+        if (result.committed) return { installed: true };
+        if (!result.rolledBack) throw error;
       } catch (cause) {
         throw new Error("INSTALLATION_FAILED_RECOVERY_REQUIRED", { cause });
       }

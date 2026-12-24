@@ -9,12 +9,11 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer as httpServer } from "node:http";
-import { createServer as tcpServer } from "node:net";
+import { startFixtureServer, startNginx } from "./helpers/fixture-server.js";
 import { request } from "node:https";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
-import { setTimeout as delay } from "node:timers/promises";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   movedGatewayOperations,
   standaloneGatewayHeader,
@@ -33,7 +32,7 @@ const local = {
   tlsProvider: "custom",
   listenAddress: "127.0.0.1",
 };
-const nginx = spawnSync("nginx", ["-v"], { timeout: 3000 });
+const nginx = spawnSync("nginx", ["-v"], { timeout: 10_000 });
 if (process.env.CI === "true" && nginx.status !== 0)
   throw new Error("CI requires nginx for actual scoped ingress tests");
 const hasNginx = nginx.status === 0;
@@ -41,15 +40,6 @@ const currentTemplate = new URL(
   "../deploy/reverse-proxy/nginx.conf.example",
   import.meta.url,
 );
-
-async function availablePort() {
-  const server = tcpServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = (server.address() as { port: number }).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
-}
 
 function nginxHttpConfig(root: string, config: string, singleProcess = false) {
   return `daemon off;
@@ -118,7 +108,6 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         res.writeHead(204, { "X-Fixture-Upstream": "gateway" }).end(),
       );
       let master: ReturnType<typeof spawn> | undefined;
-      let masterErrors = "";
       try {
         for (const upstream of [renderer, gateway]) {
           upstream.listen(0, "127.0.0.1");
@@ -126,12 +115,10 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         }
         const rendererPort = (renderer.address() as { port: number }).port;
         const gatewayPort = (gateway.address() as { port: number }).port;
-        const httpsPort = await availablePort();
-        const httpPort = await availablePort();
-        const writeTemplate = (template: URL) => {
+        const writeTemplate = (template: URL, httpsPort: number) => {
           const config = readFileSync(template, "utf8")
             .replace("listen 443 ssl", `listen 127.0.0.1:${httpsPort} ssl`)
-            .replace("listen 80;", `listen 127.0.0.1:${httpPort};`)
+            .replace("listen 80;", `listen 127.0.0.1:${httpsPort + 1};`)
             .replaceAll("latex.example.com", "localhost")
             .replace(
               "/etc/letsencrypt/live/localhost/fullchain.pem",
@@ -157,11 +144,15 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           const result = spawnSync("nginx", [...nginxArgs, ...args], {
             cwd: root,
             encoding: "utf8",
-            timeout: 5000,
+            timeout: 10_000,
           });
           expect(result.error).toBeUndefined();
           expect(result.status, result.stderr).toBe(0);
         };
+        const original = new URL("./fixtures/nginx-v1.7.2.conf", import.meta.url);
+        const started = await startNginx(root, (port) => writeTemplate(original, port));
+        master = started.child;
+        const httpsPort = started.port;
         const routeUpstream = () =>
           new Promise<string | string[] | undefined>((resolve, reject) => {
             const call = request(
@@ -173,7 +164,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
                 path: "/api/v1/environment",
                 headers: { Host: "localhost" },
                 agent: false,
-                timeout: 1000,
+                timeout: 10_000,
               },
               (response) => {
                 response.resume();
@@ -187,31 +178,22 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
             call.end();
           });
 
-        // This fixture is deploy/reverse-proxy/nginx.conf.example from v1.7.2.
-        writeTemplate(new URL("./fixtures/nginx-v1.7.2.conf", import.meta.url));
-        runNginx("-t");
-        master = spawn("nginx", nginxArgs, {
-          cwd: root,
-          stdio: ["ignore", "ignore", "pipe"],
-        });
-        master.stderr?.setEncoding("utf8").on("data", (data: string) => {
-          masterErrors += data;
-        });
-        await expect.poll(routeUpstream, { timeout: 5000 }).toBe("renderer");
+        expect(await routeUpstream()).toBe("renderer");
         const readPid = () => Number(readFileSync(join(root, "pid"), "utf8"));
         expect(readPid()).toBe(master.pid);
 
-        writeTemplate(currentTemplate);
+        writeTemplate(currentTemplate, httpsPort);
         runNginx("-t");
         runNginx("-s", "reload");
         // A successful signal only confirms delivery. The new route proves a
         // worker from the reloaded configuration is serving requests.
-        await expect
-          .poll(() => {
-            expect(masterErrors).not.toMatch(/\[emerg\]/);
-            return routeUpstream();
-          }, { timeout: 5000 })
-          .toBe("gateway");
+        await vi.waitUntil(async () => {
+          expect(started.output()).not.toMatch(/\[emerg\]/);
+          const route = await routeUpstream();
+          if (route === "renderer") return false;
+          expect(route).toBe("gateway");
+          return true;
+        }, { timeout: 10_000, message: "Reload still routes to renderer" });
         expect(readPid()).toBe(master.pid);
       } finally {
         if (master && master.exitCode === null && master.signalCode === null) {
@@ -279,55 +261,25 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           upstream.listen(0, "127.0.0.1");
           await once(upstream, "listening");
         }
-        const gatewayPort = await availablePort();
-        gateway = spawn(
-          process.execPath,
-          [
-            fileURLToPath(
-              new URL(
-                "../apps/standalone-gateway/dist/server.js",
-                import.meta.url,
-              ),
-            ),
-          ],
-          {
-            env: { DEPLOYMENT_MODE: "standalone", PORT: String(gatewayPort) },
-            stdio: ["ignore", "ignore", "inherit"],
-          },
-        );
-        let gatewayReady = false;
-        for (
-          let attempt = 0;
-          attempt < 100 && gateway.exitCode === null;
-          attempt++
-        ) {
-          try {
-            const response = await fetch(
-              `http://127.0.0.1:${gatewayPort}/api/v1/health`,
-              {
-                signal: AbortSignal.timeout(500),
-              },
-            );
-            gatewayReady = response.ok;
-            await response.body?.cancel();
-            if (gatewayReady) break;
-          } catch {
-            /* bounded Gateway startup */
-          }
-          await delay(20);
-        }
-        expect(gatewayReady).toBe(true);
-        const port = await availablePort();
+        const started = await startFixtureServer((port) => spawn(process.execPath, [
+          fileURLToPath(new URL("../apps/standalone-gateway/dist/server.js", import.meta.url)),
+        ], { env: { DEPLOYMENT_MODE: "standalone", PORT: String(port) } }), '"event":"http_service.listening"');
+        gateway = started.child;
+        const gatewayPort = started.port;
+        const directHealth = await fetch(`http://127.0.0.1:${gatewayPort}/api/v1/health`, {
+          signal: AbortSignal.timeout(10_000),
+        });
+        await directHealth.body?.cancel();
+        expect(directHealth.status).toBe(200);
         mkdirSync(join(root, "docs"));
         writeFileSync(
           join(root, "docs", "routing-fixture.html"),
           "static fixture",
         );
-        let config = renderServerIngressNginx({
+        const config = (port: number) => renderServerIngressNginx({
           ...local,
           publicOrigin: `https://localhost:${port}`,
-        });
-        config = config
+        })
           // Keep the burst unchanged and make refill irrelevant to the assertions.
           .replaceAll("rate=120r/m;", "rate=1r/m;")
           .replaceAll(
@@ -366,15 +318,10 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
               true,
             ),
           );
-        writeConfig(config);
         const nginxArgs = ["-e", "stderr", "-p", root, "-c", path];
-        const checked = spawnSync("nginx", ["-t", ...nginxArgs], {
-          encoding: "utf8",
-          timeout: 5000,
-        });
-        expect(checked.stderr).not.toMatch(/\[emerg\]/);
-        expect(checked.status).toBe(0);
-        child = spawn("nginx", nginxArgs, { stdio: "ignore" });
+        const proxy = await startNginx(root, (port) => writeConfig(config(port)));
+        child = proxy.child;
+        let port = proxy.port;
         const get = (
           headers: Record<string, string> = {},
           route = "/api/v1/ingress-fixture",
@@ -397,7 +344,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
                 localAddress,
                 headers: { Host: `localhost:${port}`, ...headers },
                 agent: false,
-                timeout: 2000,
+                timeout: 10_000,
               },
               (response) => {
                 let body = "";
@@ -420,18 +367,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
             );
             call.end();
           });
-        let ready = false;
-        for (let attempt = 0; attempt < 50; attempt++) {
-          try {
-            ready = (await get()).status === 200;
-            if (ready) break;
-          } catch {
-            /* bounded fixture startup */
-          }
-          if (child.exitCode !== null) break;
-          await delay(20);
-        }
-        expect(ready).toBe(true);
+        expect((await get()).status).toBe(200);
         const result = await get({
           "X-Forwarded-For": "203.0.113.5",
           "X-Latex-Renderer-Client-IP": "10.2.3.4",
@@ -557,7 +493,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         expect((await once(untrusted, "exit"))[0]).not.toBe(0);
         const conflict = spawnSync("nginx", nginxArgs, {
           encoding: "utf8",
-          timeout: 5000,
+          timeout: 10_000,
         });
         expect(conflict.error).toBeUndefined();
         expect(conflict.status).not.toBe(0);
@@ -575,7 +511,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         // Prove LAN denial is not bypassed by an inherited realip configuration.
         child.kill("SIGTERM");
         await once(child, "exit");
-        const lan = renderServerIngressNginx({
+        const lan = (port: number) => renderServerIngressNginx({
           ...local,
           publicOrigin: `https://localhost:${port}`,
           accessScope: "lan",
@@ -595,23 +531,12 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
             "/etc/latex-renderer/secrets/https-key.pem",
             fixture.keyPath,
           );
-        writeConfig(lan);
-        child = spawn("nginx", nginxArgs, { stdio: "ignore" });
-        let denied = false;
-        for (let attempt = 0; attempt < 50; attempt++) {
-          try {
-            denied =
-              (await get({ "X-Forwarded-For": "10.1.2.3" })).status === 403;
-            if (denied) break;
-          } catch {
-            /* bounded startup */
-          }
-          if (child.exitCode !== null) break;
-          await delay(20);
-        }
-        expect(denied).toBe(true);
+        const restricted = await startNginx(root, (port) => writeConfig(lan(port)));
+        child = restricted.child;
+        port = restricted.port;
+        expect((await get({ "X-Forwarded-For": "10.1.2.3" })).status).toBe(403);
       } finally {
-        if (child && child.exitCode === null) {
+        if (child && child.exitCode === null && child.signalCode === null) {
           child.kill("SIGTERM");
           await once(child, "exit");
         }

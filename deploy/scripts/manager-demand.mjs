@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
+import { lstat, open, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { maxAdvisoryBytes } from "./security-advisories.mjs";
 
@@ -63,6 +63,44 @@ export function serializeManagerRecord(value) {
   if (Buffer.byteLength(contents) > maxManagerRecordBytes)
     throw new Error("Manager operation state exceeds the size limit");
   return contents;
+}
+
+/** The boot restoration receipt is written last, after both derived files.
+ * Initial setup must not report success for a missing/different Runtime. */
+export async function requireInitialRuntimeInventory(root, image, identity) {
+  if (!/^sha256:[a-f0-9]{64}$/.test(image) || (await realpath(root)) !== root)
+    throw new Error("Initial Runtime inventory identity is invalid");
+  const directory = await lstat(root);
+  if (!directory.isDirectory() || directory.uid !== identity.uid ||
+      directory.gid !== identity.gid || (directory.mode & 0o7777) !== 0o750)
+    throw new Error("Runtime inventory directory has unsafe ownership or permissions");
+  for (const name of ["packages.txt", "fonts.txt", "runtime-image.txt"]) {
+    const handle = await open(
+      `${root}/${name}`,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      const info = await handle.stat();
+      if (
+        !info.isFile() ||
+        info.nlink !== 1 ||
+        info.dev !== directory.dev ||
+        info.uid !== identity.uid ||
+        info.gid !== identity.gid ||
+        (info.mode & 0o7777) !== 0o640 ||
+        info.size < 1 ||
+        info.size > 8 * 1024 ** 2
+      )
+        throw new Error("Initial Runtime inventory file is unsafe or empty");
+      const text = (await handle.readFile("utf8")).trim();
+      if (!text || (name === "runtime-image.txt" && text !== image))
+        throw new Error(
+          "Initial Runtime inventory does not match the selected image",
+        );
+    } finally {
+      await handle.close();
+    }
+  }
 }
 
 export async function readManagerRecord(path) {

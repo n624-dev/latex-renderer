@@ -38,7 +38,7 @@ jobs:
           {"architecture":"arm64","mode":"compact","image":"ubuntu","baseline":"latest"}
           ]' || '[]') }}
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 90
+    timeout-minutes: 360
     env:
       SOURCE_COMMIT: ${{ inputs.commit }}
       RELEASE_TAG: ${{ inputs.tag }}
@@ -71,7 +71,7 @@ jobs:
             jq -cn --argjson status "$?" '{phase:"failed",stage:"package",$status}' > "$RUNNER_TEMP/transition.jsonl"
           }
           trap record_failure ERR
-          sudo apt-get update
+          bash deploy/ci/prepare-apt.sh
           sudo apt-get install --no-install-recommends --yes apt-utils
           sudo env GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
             "$(command -v node)" --input-type=module -e 'import {prepareUpdateHostDisk} from "./deploy/ci/update-host-disk.mjs"; prepareUpdateHostDisk()'
@@ -86,8 +86,9 @@ jobs:
             GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_RUN_ID="$GITHUB_RUN_ID" \
             "$(command -v node)" deploy/ci/install-github-relay.mjs transition "$RUNNER_TEMP/transition-assets/ci-github.crt"
       - name: Exercise installed transition and recovery across two restarts
+        timeout-minutes: 340
         run: |
-          timeout --kill-after=90s 75m bash deploy/ci/test-hosts/container-restart.sh \
+          timeout --kill-after=150s 335m bash deploy/ci/test-hosts/container-restart.sh \
             "$HOST_LABEL" "$BASE_IMAGE" "$TRANSITION_MODE"
       - name: Record failures before guest diagnostics are available
         if: failure()

@@ -265,49 +265,17 @@ describe("cache-free CI validation", () => {
     expect(workflow).not.toContain("contents: write");
   });
 
-  it.skipIf(process.platform === "win32")(
-    "uses the same signed Ubuntu archive route in both WebKit workflows",
-    () => {
-      const commands = ["ci", "release-browser-validation"].map((name) => {
-        const workflow = read(`.github/workflows/${name}.yml`);
-        return workflowStepRun(
-          workflow,
-          "Install WebKit and its disposable-runner prerequisites",
-        );
-      });
-      expect(commands[0]).toBe(commands[1]);
-      const command = commands[0];
-      if (command === undefined)
-        throw new Error("Missing Ubuntu mirror command");
-      const root = mkdtempSync(join(tmpdir(), "ci-ubuntu-mirror-"));
-      try {
-        const file = join(root, "mirrors.txt");
-        writeFileSync(
-          file,
-          "http://azure.archive.ubuntu.com/ubuntu/\nhttps://azure.archive.ubuntu.com/ubuntu/\nhttps://security.ubuntu.com/ubuntu/\n",
-        );
-        const script = command
-          .replaceAll("/etc/apt/apt-mirrors.txt", file)
-          .replace("sudo sed", "sed")
-          .replace("pnpm exec playwright install --with-deps webkit", "");
-        expect(spawnSync("sh", ["-eu", "-c", script]).status).toBe(0);
-        expect(readFileSync(file, "utf8")).toBe(
-          "https://archive.ubuntu.com/ubuntu/\nhttps://archive.ubuntu.com/ubuntu/\nhttps://security.ubuntu.com/ubuntu/\n",
-        );
-        for (const unsafe of [
-          "trusted=yes",
-          "AllowUnauthenticated",
-          "Check-Valid-Until",
-          "--allow-unauthenticated",
-        ])
-          expect(script).not.toContain(unsafe);
-        rmSync(file);
-        expect(spawnSync("sh", ["-eu", "-c", script]).status).not.toBe(0);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    },
-  );
+  it("uses the workflow revision to prepare APT even for older WebKit releases", () => {
+    const release = read(".github/workflows/release-browser-validation.yml");
+    expect(release).toContain("ref: ${{ github.workflow_sha }}");
+    expect(release).toContain("sparse-checkout: deploy/ci/prepare-apt.sh");
+    const step = "Install WebKit and its disposable-runner prerequisites";
+    const commands = workflowStepRun(release, step);
+    expect(commands).toContain("bash .ci-browser/deploy/ci/prepare-apt.sh browser");
+    expect(commands.replace(".ci-browser/", "")).toBe(
+      workflowStepRun(read(".github/workflows/ci.yml"), step),
+    );
+  });
 
   it("builds fresh once and retains every pnpm check phase and distribution verification", () => {
     const workflow = read(".github/workflows/ci.yml");

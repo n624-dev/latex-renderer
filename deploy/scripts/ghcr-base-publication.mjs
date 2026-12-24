@@ -637,8 +637,7 @@ export async function publishBase(
     );
   await archive?.save(bytes, registry);
   await registry.put(expected.date, bytes);
-  if ((await registry.manifest(expected.date))?.digest !== digest)
-    throw new Error("Published date digest not confirmed");
+  await confirmTag(expected.date, digest, registry, sleep);
   return digest;
 }
 
@@ -797,14 +796,18 @@ async function readReceipt(directory, arch) {
   return JSON.parse(await readFile(path, "utf8"));
 }
 
-async function confirmTag(tag, digest, registry, pause) {
+async function confirmTag(tag, digest, registry, pause, previous) {
   // GHCR can acknowledge the write before a tag lookup returns the new index.
   // Retry reads only. Transport and integrity failures still fail the job.
+  let observed;
   for (const delay of [0, 1000, 2000, 4000, 8000, 15000]) {
     if (delay > 0) await pause(delay);
-    if ((await registry.manifest(tag))?.digest === digest) return;
+    observed = (await registry.manifest(tag))?.digest;
+    if (observed === digest) return;
+    if (observed && observed !== previous)
+      throw new Error(`${tag} promotion digest not confirmed: expected ${digest}, found ${observed}`);
   }
-  throw new Error(`${tag} promotion digest not confirmed after 6 reads`);
+  throw new Error(`${tag} promotion digest not confirmed after 6 reads: expected ${digest}, found ${observed ?? "absent"}`);
 }
 
 function requirePeriodPin(tag, digest, recorded) {
@@ -857,8 +860,9 @@ export async function promoteBase(
     writes.push({ tag, source });
   }
 
+  const previous = await registry.manifest("latest");
   await registry.put("latest", index.bytes);
-  await confirmTag("latest", digest, registry, pause);
+  await confirmTag("latest", digest, registry, pause, previous?.digest);
   for (const { tag, source } of writes) {
     await registry.put(tag, source.bytes);
     await confirmTag(tag, source.digest, registry, pause);

@@ -14,7 +14,7 @@ release is needed. Each cell provisions once and uses the same container
 for three boots. Debian 13 and Ubuntu 24.04 each run classic and compact
 on native amd64 and arm64, starting at v1.7.4. Two more cells of a full run
 start at v1.7.8, reached from v1.7.4 by an automatic update: Debian amd64 classic and Ubuntu arm64 compact. The ceiling
-is 90 runner-minutes for one cell or 900 for all ten, plus the shared build and verification jobs. Record
+is 360 runner-minutes for one cell or 3,600 for all ten, plus the shared build and verification jobs. Record
 actual durations in the first hosted rehearsal.
 
 ## Evidence by scenario

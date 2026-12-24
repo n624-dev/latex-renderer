@@ -1,7 +1,8 @@
 import { managedRelease, serverArchive, serverDirectory } from "../scripts/release-build-policy.mjs";
 import assert from "node:assert/strict";
 import { publishRollbackFixture } from "./application-rollback.mjs";
-import { registerCiRuntime } from "./host-runtime.mjs";
+import { maintenancePause, withRestoration } from "./host-maintenance.mjs";
+import { registerCiRuntime, restoreInitialInventory } from "./host-runtime.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -43,7 +44,6 @@ import {
   readPredecessorFixture,
   readRecoveryDatabase,
   restorePredecessor,
-  stopRendererUnits,
   seedPredecessorSettings,
   verifyPredecessorFixture,
   verifyRestoredOwnerLogin,
@@ -71,6 +71,7 @@ import {
   checkAutomaticPolicy,
   copyAsCaller,
   installedController,
+  phaseTimeLeft,
   requireAppliedOperation,
   runUpdatePreflight,
   stageCandidateArchive,
@@ -168,17 +169,18 @@ async function completeDeferredRuntimeRebuild() {
   );
   if (!deferred(before)) return;
   const since = Date.now();
+  assert(phaseTimeLeft() > 30_000, "Too little phase time to start Runtime rebuild");
   const started = await call("/v1/refresh", "POST");
   if (started.status !== 202)
     throw new Error(`Image Manager refresh was not accepted: ${started.status}`);
-  const deadline = Date.now() + 45 * 60_000;
+  const deadline = Date.now() + Math.min(45 * 60_000, phaseTimeLeft());
   let operation;
   for (;;) {
     operation = (await call(`/v1/operations/${started.body.id}`)).body;
     const state = (await call("/v1/state")).body;
     if (["failed", "succeeded"].includes(operation.status) && !state.activeOperationId) break;
     if (Date.now() > deadline)
-      throw new Error("Deferred Runtime rebuild did not finish");
+      throw new Error(`Deferred Runtime rebuild ${started.body.id} did not finish: ${operation.status}`);
     await delay(5_000);
   }
   const after = (await call("/v1/state")).body;
@@ -202,7 +204,9 @@ async function completeDeferredRuntimeRebuild() {
 }
 const root = await mkdtemp("/opt/latex-renderer/update-staging/bootstrap-");
 const run = (cmd, args, options = {}) =>
-  execFileSync(cmd, args, { stdio: "inherit", timeout: 5_400_000, ...options });
+  execFileSync(cmd, args, {
+    stdio: "inherit", ...options, timeout: Math.min(options.timeout ?? 5_400_000, phaseTimeLeft(2)),
+  });
 function mcpbSignatureDigest(bytes) {
   const footer = Buffer.from("MCPB_SIG_END"),
     marker = Buffer.from("MCPB_SIG_V1");
@@ -223,6 +227,8 @@ function mcpbSignatureDigest(bytes) {
     .update(bytes.subarray(offset + 4, end))
     .digest("hex");
 }
+// Maintenance has its own short command limit and must still run during cleanup.
+const maintenance = maintenancePause(execFileSync);
 let settingsRoot;
 async function runUpdate() {
   // Check the actual mapping and system trust on every boot, without using
@@ -293,7 +299,7 @@ async function runUpdate() {
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (transitionHost && process.env.TRANSITION_PHASE !== "pause") {
     const { resumeTransition } = await import("./test-hosts/transition.mjs");
-    return resumeTransition({ root, run, target, completeDeferredRuntimeRebuild });
+    return resumeTransition({ root, run, target, maintenance, completeDeferredRuntimeRebuild });
   }
   await stage("publication");
   // Use the signed candidate's actual publication code on a tiny private
@@ -406,6 +412,7 @@ async function runUpdate() {
         process.stdout.write = write;
         if (initialInstall) delete process.env.NODE_USE_SYSTEM_CA;
       }
+      await maintenance.deployed(source === candidate);
       return builtMcpb;
     } finally {
       await rm(stage, { recursive: true, force: true });
@@ -487,6 +494,7 @@ async function runUpdate() {
   }
   if (predecessor) await seedPredecessorSettings();
   await stage("classic-deploy");
+  await maintenance.pause();
   await deploy(
     (seed ?? baseline).source,
     seed ? { ...seed, tag: seedTag } : { ...baseline, tag: baselineTag },
@@ -521,6 +529,7 @@ async function runUpdate() {
       historicalHop: true,
       automatic: transitionHost,
     });
+    await maintenance.deployed();
     await activateUpdater();
     verifyControllerIdentity(
       await waitForInstalledController(await installedController()),
@@ -573,6 +582,7 @@ async function runUpdate() {
       await rm(caDropIn);
       run("/usr/bin/systemctl", ["daemon-reload"]);
     }
+    await maintenance.deployed();
     await lstat(bootstrap);
     await activateUpdater();
     const { state: selection } = await verifySelectedUpdater(slots, historical);
@@ -704,11 +714,6 @@ async function runUpdate() {
           .join("\n") +
         "\n",
     );
-    // In v1.7.4, a scheduled image refresh can start the Image Manager again
-    // while its listener is being set up. Later releases use the listener.
-    const refresh = "latex-renderer-image-refresh";
-    if (transitionHost)
-      stopRendererUnits(run, refresh + ".timer", refresh + ".service");
     await retryCiMutation(() =>
       run(
         "/usr/local/bin/node",
@@ -719,7 +724,7 @@ async function runUpdate() {
         { stdio: "pipe" },
       ),
     );
-    if (transitionHost) run("/usr/bin/systemctl", ["start", refresh + ".timer"]);
+    await maintenance.pause(["worker-reconcile", "engine-idle"]);
     // The real installed an inherited listener before the
     // upgrade. Its live service is deliberately not stopped by the CI driver.
     const call = await installedController();
@@ -742,11 +747,12 @@ async function runUpdate() {
   }
   if (transitionHost) {
     const { pauseTransition } = await import("./test-hosts/transition.mjs");
-    return pauseTransition({ run, target, slots, fixture, data,
+    return pauseTransition({ run, target, slots, fixture, data, maintenance,
       baseline: { ...baseline, tag: baselineTag,
         artifact: join(oldStage, serverArchive(baseline.version)),
         attestationBundle: join(oldStage, "attestation.jsonl") } });
   }
+  if (predecessor) maintenance.resume();
   const predecessorHost = predecessor
     ? await capturePredecessorHost({
         root,
@@ -755,6 +761,7 @@ async function runUpdate() {
         pinnedBaseline: variant === "predecessor" || managedOnly,
       })
     : null;
+  if (predecessor) await maintenance.pause();
   // This disposable host drives activation synchronously. Prevent the signed
   // driver's delayed systemd job from racing our positive/negative fixtures.
   // Activation and recovery still take the shared host lock.
@@ -880,7 +887,7 @@ async function runUpdate() {
           release.version === candidateManifest.version &&
           candidateManifest.minimumApplicationVersion !== undefined &&
           previousRelease.version === candidateManifest.buildReceiptTransitionVersion,
-      });
+      }).then(() => maintenance.deployed(source === candidate));
     if (predecessor) {
       const proxy = managedIngress ?? predecessorHost.proxy;
       if (managedIngress !== null) {
@@ -1349,6 +1356,7 @@ async function runUpdate() {
       );
       throw error;
     }
+    await maintenance.pause();
     const gateway = execFileSync(
       "/usr/bin/systemctl",
       [
@@ -1438,7 +1446,7 @@ async function runUpdate() {
       "Missing immutable Runtime for initial inventory acceptance",
     );
   const runRestrictedInventory = () =>
-    run("/usr/bin/systemd-run", [
+    restoreInitialInventory(run, [
       "--quiet",
       "--wait",
       "--pipe",
@@ -1578,7 +1586,8 @@ async function runUpdate() {
     const { verifyGatewayFailureRecovery } = await import(
       pathToFileURL(join(candidate, "deploy/ci/gateway-failure-recovery.mjs"))
     );
-    await verifyGatewayFailureRecovery();
+    await verifyGatewayFailureRecovery(maintenance);
+    maintenance.resumeIdle();
     // The separate HTTP off/on acceptance starts from classic mode; preserve
     // the candidate Runtime/configuration and restore only these idle keys.
     const keys = new Set([
@@ -1612,15 +1621,18 @@ async function runUpdate() {
       ),
     );
   }
+  await maintenance.pause();
   await completeDeferredRuntimeRebuild();
   const { verifyHttpApplicationIdle } = await import(
     pathToFileURL(join(candidate, "deploy/ci/http-application-idle.mjs"))
   );
+  maintenance.resumeIdle();
   await verifyHttpApplicationIdle();
   const { verifyCompactApplicationIdle } = await import(
     pathToFileURL(join(candidate, "deploy/ci/compact-application-idle.mjs"))
   );
   await verifyCompactApplicationIdle();
+  await maintenance.pause();
   run("/usr/bin/env", smokeArgs);
   // Historical controllers require Node 24 exactly. Migrate their controller
   // first, then test the same candidate after switching the disposable host to
@@ -1640,6 +1652,7 @@ async function runUpdate() {
       // Legacy units bind a private tool generation. Refresh it while the
       // candidate and its controller are still selected and idle.
       await runUpdatePreflight(run);
+      await maintenance.pause();
       const record = JSON.parse(await readFile(join(slots.root, "host-mutation-v1/preflight.json"), "utf8"));
       assert.equal(record.phase, "complete");
       assert.match(record.tools, /^\/opt\/latex-renderer\/legacy-tools\/[a-f0-9]{64}$/);
@@ -1827,8 +1840,10 @@ async function runUpdate() {
     // The helper checks the active application's schema on each request.
     // Return directly to the unchanged publication under test.
     rollback(from, rollbackRoot);
+    await maintenance.pause();
     await verifyRollback(rollbackRoot);
     rollback(rollbackRoot, publishedRoot);
+    await maintenance.deployed(true);
     await verifyRollback(publishedRoot);
     console.log(
       JSON.stringify({
@@ -1845,6 +1860,7 @@ async function runUpdate() {
     const restoredNode = await switchRuntime("24.15.0");
     const { recovered } = await verifyUpdateRecoveryPoint(firstRecovery);
     await restorePredecessor({
+      maintenance,
       run,
       root,
       recovered,
@@ -1865,6 +1881,7 @@ async function runUpdate() {
     if (firstManaged) assert.equal(controller.policy.mode, "notify");
     await verifyManagerExecutables(restoredNode);
   }
+  maintenance.resume();
   console.log(
     JSON.stringify({
       node24To26Migration: true,
@@ -1909,7 +1926,7 @@ async function runUpdate() {
 }
 
 try {
-  await runUpdate();
+  await withRestoration(runUpdate, maintenance.resume);
 } catch (error) {
   await recordUpdateFailure(error);
   throw error;

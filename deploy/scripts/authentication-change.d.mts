@@ -112,6 +112,7 @@ export class AuthenticationChangeStore {
   clear(): Promise<void>;
 }
 export interface AuthenticationChangeHost {
+  refreshTimers?: ReturnType<typeof import("./http-services.mjs").refreshTimerGuard>;
   prepareBackupSchedule?(contents: string): Promise<void>;
   prepareServices?(
     this: void,

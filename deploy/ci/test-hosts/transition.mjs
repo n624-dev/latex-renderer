@@ -7,13 +7,14 @@ import {
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  applyWithInstalledController, checkAutomaticPolicy, installedController, retryHostJob,
+  applyWithInstalledController, checkAutomaticPolicy, installedController, phaseTimeLeft, retryHostJob,
   verifyControllerIdentity, verifySelectedUpdater, waitForInstalledController,
 } from "../installed-update-apply.mjs";
 import {
   capturePredecessorHost, expectedSchema, readPredecessorFixture, readRecoveryDatabase,
-  stopRendererUnits, restorePredecessor, verifyPredecessorFixture, verifyUpdateRecoveryPoint,
+  restorePredecessor, verifyPredecessorFixture, verifyUpdateRecoveryPoint,
 } from "../predecessor-recovery.mjs";
+import { maintenancePause, restoreHost, withRestoration } from "../host-maintenance.mjs";
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
 import { transitionBaselineTag } from "../update-baseline.mjs";
 import { retryCiMutation } from "../retry-ci-mutation.mjs";
@@ -144,34 +145,49 @@ async function passiveSnapshot() {
   return { host: await snapshot(), units: rendererUnits(), files: await hostPolicy() };
 }
 
-async function installPackage(run, target) {
+export async function verifyPassiveInstall(maintenance, capture, install, probe) {
+  return withRestoration(async () => {
+    await maintenance.pause();
+    return maintenance.withRefresh(async () => {
+      const initial = await capture();
+      await install(initial.host);
+      assert.deepEqual(await capture(), initial);
+      await probe();
+      assert.deepEqual(await capture(), initial);
+      return initial.host;
+    });
+  }, maintenance.resume);
+}
+
+async function installPackage(run, target, maintenance) {
   const version = target.version.replace("-rc.", "~rc.");
   await writeFile("/etc/apt/sources.list.d/transition.list",
     "deb [signed-by=/repo/transition.gpg] file:/repo ./\n", { flag: "wx" });
   run("/usr/bin/apt-get", ["update", "--error-on=any"]);
-  const initial = await passiveSnapshot();
-  const before = initial.host;
-  assert.equal(before.current, baselineRoot);
-  assert.equal(before.policy.mode, "automatic");
-  assert.equal(active(listener), mode === "compact");
-  assert(active(manager) && active(timer));
-  run("/usr/bin/apt-get", ["install", "--no-install-recommends", "-y", "n624-latex=" + version]);
-  assert.equal(output("/usr/bin/dpkg-query", "-W", "-f=${Version}", "n624-latex"), version);
-  assert.deepEqual(await passiveSnapshot(), initial);
-  await stage("lock-contention");
-  // Let flock wait out scheduled jobs. Run the refusal probe exactly once.
-  const busy = spawnSync("/usr/bin/flock", [
-    "--timeout", "120", "--conflict-exit-code", "200",
-    "/run/latex-renderer-mutation/mutation.lock", cli, "server", "update-preflight",
-  ], { timeout: 150_000, encoding: "utf8" });
-  assert.equal(busy.status, 75);
-  assert.match(busy.stderr, /Host operation in progress/);
-  assert.deepEqual(await passiveSnapshot(), initial);
-  await assert.rejects(lstat(policy), { code: "ENOENT" });
+  const before = await verifyPassiveInstall(maintenance, passiveSnapshot, (host) => {
+    assert.equal(host.current, baselineRoot);
+    assert.equal(host.policy.mode, "automatic");
+    assert.equal(active(listener), mode === "compact");
+    assert(active(manager) && active(timer));
+    assert.equal(show(timer, "UnitFileState"), "enabled");
+    run("/usr/bin/apt-get", ["install", "--no-install-recommends", "-y", "n624-latex=" + version]);
+    assert.equal(output("/usr/bin/dpkg-query", "-W", "-f=${Version}", "n624-latex"), version);
+  }, async () => {
+    await stage("lock-contention");
+    const busy = spawnSync("/usr/bin/flock", [
+      "--timeout", "120", "--conflict-exit-code", "200",
+      "/run/latex-renderer-mutation/mutation.lock", cli, "server", "update-preflight",
+    ], { timeout: 150_000, encoding: "utf8" });
+    assert.equal(busy.status, 75);
+    assert.match(busy.stderr, /Host operation in progress/);
+    await assert.rejects(lstat(policy), { code: "ENOENT" });
+  });
+  // The interrupted preflight must record the real active transport.
+  assert.deepEqual(await snapshot(), before);
   return before;
 }
 
-export async function pauseTransition({ run, slots, target, fixture, data, baseline: published }) {
+export async function pauseTransition({ run, slots, target, fixture, data, maintenance, baseline: published }) {
   const { state } = await verifySelectedUpdater(slots, baseline);
   await stage("installed-latest");
   await checkAutomaticPolicy(run, published, "up-to-date");
@@ -179,7 +195,7 @@ export async function pauseTransition({ run, slots, target, fixture, data, basel
   await stage("managed-latest");
   await checkAutomaticPolicy(run, { ...target, tag: "v" + stable, version: stable }, "unavailable");
   await stage("apt-install");
-  const before = await installPackage(run, target);
+  const before = await installPackage(run, target, maintenance);
   const unregistered = tag === transitionBaselineTag("latest");
   const registration = "/usr/local/libexec/latex-renderer-runtime.json";
   if (unregistered) {
@@ -258,11 +274,14 @@ async function ready(slots, installed, target) {
 
 async function rollbackRequest(call, refusal) {
   // A maintenance timer may hold the mutation lock. A refusal starts nothing.
-  const { id } = await retryCiMutation(() => call("/v1/rollback", {}, 202),
-    { wait: () => delay(2000) });
-  const deadline = Date.now() + (refusal ? 75_000 : 15 * 60_000);
+  const { id } = await retryCiMutation(() => {
+    assert(phaseTimeLeft() > 30_000, "Too little phase time to start rollback");
+    return call("/v1/rollback", {}, 202);
+  }, { wait: () => delay(2000) });
+  const deadline = Date.now() + Math.min(refusal ? 75_000 : 15 * 60_000, phaseTimeLeft());
+  let op;
   while (Date.now() < deadline) {
-    const op = await call("/v1/operations/" + id + "?includeLog=0");
+    op = await call("/v1/operations/" + id + "?includeLog=0");
     if (op.status !== "running" && !(await call("/v1/state")).activeOperationId) {
       assert.equal(op.status, refusal ? "failed" : "succeeded");
       if (refusal) assert.match(op.error, refusal);
@@ -270,7 +289,7 @@ async function rollbackRequest(call, refusal) {
     }
     await delay(250);
   }
-  throw new Error("Timed out waiting for rollback decision");
+  throw new Error(`Timed out waiting for rollback ${id} (status: ${op?.status})`);
 }
 
 async function rollbackApplication(target, restore) {
@@ -378,38 +397,22 @@ async function verifyBackup(run) {
 // dependency after cutover on the compact v1.7.8 transition.
 const idleBackup = mode === "compact" && tag === transitionBaselineTag("latest");
 
-export async function idleDatabase(run, { limitMs = 60_000, wait = () => delay(250) } = {}) {
-  const ctl = (...args) => run("/usr/bin/systemctl", args, {
+export async function idleDatabase(run, options = {}) {
+  const maintenance = maintenancePause(options.control ?? execFileSync, { limitMs: 60_000, ...options });
+  const state = (unit) => run("/usr/bin/systemctl", ["show", "-p", "ActiveState", "--value", unit], {
     timeout: 30_000, stdio: "pipe", encoding: "utf8",
   }).trim();
-  const state = (unit) => ctl("show", "-p", "ActiveState", "--value", unit);
-  const running = (unit) => state(unit) === "active";
-  const maintenance = ["engine-idle", "worker-reconcile", "cleanup", "audit-export", "backup", "host-runtime-refresh"];
   const consumers = ["worker", "api", "internal-api", "admin-api", "remote-mcp", "standalone-gateway"];
-  const triggers = [...maintenance.map((name) => `latex-renderer-${name}.timer`),
-    "latex-renderer-cleanup-follow-up.timer", "latex-renderer-host-runtime-refresh.path",
-    "latex-renderer-backup-control.socket"].filter(running);
+  const running = (unit) => state(unit) === "active";
   const sockets = consumers.map((name) => `latex-renderer-${name}.socket`).filter(running);
   const services = consumers.map((name) => `latex-renderer-${name}.service`);
-  const resume = () => {
-    if (sockets.length || triggers.length) ctl("start", ...sockets, ...triggers);
-  };
+  const activeServices = services.filter(running);
+  const backup = "latex-renderer-backup-control.socket";
   try {
-    if (triggers.length) stopRendererUnits(run, ...triggers);
-    // A timer may already have queued a job. Let reconciliation finish any
-    // Worker wake before stopping the activation sockets and their services.
-    const jobs = [...maintenance.map((name) => `latex-renderer-${name}.service`),
-      "latex-renderer-backup-control@*.service", "latex-renderer-backup-verify.service",
-      "latex-renderer-sqlite-wal-reader.service"];
-    const deadline = Date.now() + limitMs;
-    for (;;) {
-      const busy = ctl("list-jobs", "--no-legend", "--no-pager", ...jobs) ||
-        ctl("list-units", "--plain", "--no-legend", "--no-pager", "--state=active,activating,deactivating", ...jobs);
-      if (!busy) break;
-      assert(Date.now() < deadline, `Timed out waiting for database maintenance to finish: ${busy}`);
-      await wait();
-    }
-    ctl("stop", ...sockets, ...services);
+    if (state(backup) === "active") maintenance.stop([backup]);
+    await maintenance.pause();
+    // Reconciliation may wake the Worker before it finishes.
+    maintenance.stop([...sockets, ...services], [...sockets, ...activeServices]);
     for (const unit of [...sockets, ...services])
       assert.equal(state(unit), "inactive", `Database consumer still running: ${unit}`);
     // Let SQLite perform last-close cleanup under the application identity.
@@ -425,9 +428,9 @@ db.close()
 for suffix in ("-wal", "-shm"):
     assert not Path(path + suffix).exists(), suffix
 `], { timeout: 30_000 });
-    return resume;
+    return maintenance.resume;
   } catch (error) {
-    resume();
+    restoreHost(maintenance.resume, error);
     throw error;
   }
 }
@@ -452,11 +455,7 @@ with socket.socket(socket.AF_UNIX) as client:
     }
   }
   const resume = await idleDatabase(run);
-  try {
-    await verifyBackup(run);
-  } finally {
-    resume();
-  }
+  await withRestoration(() => verifyBackup(run), resume);
 }
 
 export function verifyNewBackup(before, after, started, receipt) {
@@ -467,7 +466,7 @@ export function verifyNewBackup(before, after, started, receipt) {
   assert(Date.parse(receipt.verifiedAt) >= started);
 }
 
-export async function resumeTransition({ root, run, target, completeDeferredRuntimeRebuild }) {
+export async function resumeTransition({ root, run, target, maintenance, completeDeferredRuntimeRebuild }) {
   const slots = new UpdaterSlots(app + "/updater", 0);
   const { before, data, schema, fixtureHash } = await json("/etc/latex-renderer/ci/transition.json");
   assert.equal(await readFile(sentinel, "utf8"), data);
@@ -504,16 +503,20 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   const databaseBefore = readRecoveryDatabase(undefined, fixture.job.id);
   let host, resumeTriggers;
   await stage("bootstrap");
-  await applyWithInstalledController({
+  await maintenance.pause();
+  await withRestoration(() => applyWithInstalledController({
     run, slots, from: baseline, release: target,
     packagedReady: async (slot) => {
       assert.equal(await ready(slots, baseline, target), slot);
+      maintenance.resume();
       host = await capturePredecessorHost({ root, run, baselineSource: baselineRoot });
       await stage("controller-apply");
       await evidence(target, "ready", slot, { notify: true, restoredUnits: true });
+      await maintenance.pause();
       if (idleBackup) resumeTriggers = await idleDatabase(run);
     },
-  }).finally(() => resumeTriggers?.());
+  }), () => resumeTriggers?.());
+  await maintenance.deployed(true);
   await stage("runtime-rebuild");
   await completeDeferredRuntimeRebuild();
   await stage("candidate-smoke");
@@ -521,7 +524,9 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   await verifyPredecessorFixture(fixture, await expectedSchema(target.source));
   assert.equal(await readFile(sentinel, "utf8"), data);
   run("/usr/bin/env", standaloneSmokeArgs);
+  maintenance.resume();
   await evidence(target, "applied", slot, { data: true, render: true });
+  await maintenance.pause();
   if (idleBackup) await verifyIdleBackup(run);
   await stage("recovery-point");
   const store = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
@@ -545,13 +550,15 @@ export async function resumeTransition({ root, run, target, completeDeferredRunt
   assert.equal((await status()).pending, false);
   await stage("rollback");
   const route = await rollbackApplication(target, () => restorePredecessor({
-    run, root, recovered, baseline, baselineRoot, retainedUpdater: target,
+    run, root, recovered, baseline, baselineRoot, maintenance, retainedUpdater: target,
     slots, host, fixture, passwordFile: "/etc/latex-renderer/ci/password", sentinel, data,
   }));
   await verifyPredecessorFixture(fixture, schema);
   assert.equal(await realpath(current), baselineRoot);
   assert.equal(await ready(slots, baseline, target), slot);
   await stage("advisory");
+  await maintenance.pause();
   await verifyLegacyServices(run);
+  maintenance.resume();
   await evidence(target, "restored", slot, { route, verifiedRecovery: true, advisory: true, backup: true });
 }

@@ -1,3 +1,4 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer, request } from "node:https";
@@ -464,7 +465,7 @@ describe("shared runtime/setup OIDC discovery", () => {
               ...process.env,
               NODE_EXTRA_CA_CERTS: fixture.certificatePath,
             },
-            timeout: 5000,
+            timeout: fixtureCommandTimeout,
             maxBuffer: 8192,
           },
         );

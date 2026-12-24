@@ -46,12 +46,17 @@ export function controlServices(
     enabledFor?: (unit: string) => boolean;
   },
 ): void;
+export function refreshTimerGuard(
+  run: (...args: string[]) => string,
+  settingsRoot?: string,
+): Disposable & { pause(units?: readonly string[]): void; resume(): void };
 export function prepareHttpActivation(
   source: string,
   options?: {
     run?: (...args: string[]) => string;
     unitRoot?: string;
     values?: NodeJS.ProcessEnv;
+    units?: readonly string[];
     preserveUpdater?: boolean;
     validateCompact?: () => unknown;
   },
@@ -59,7 +64,6 @@ export function prepareHttpActivation(
 export function prepareIdleActivation(
   source: string,
   options?: NonNullable<Parameters<typeof prepareHttpActivation>[1]> & {
-    units?: readonly string[];
     beforeStart?: boolean;
   },
 ): void;

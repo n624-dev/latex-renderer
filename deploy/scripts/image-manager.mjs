@@ -4,7 +4,7 @@ import { withContainerEngine } from "./on-demand-engine.mjs";
 import { collectDocumentRequirementsInventory, recoveryInventory, recoveryDistributions } from "./document-requirements-inventory.mjs";
 import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
 import {
-  activationJournalRecord, readManagerRecord, restoreActivationJournalRecord, serializeManagerRecord,
+  activationJournalRecord, readManagerRecord, requireInitialRuntimeInventory, restoreActivationJournalRecord, serializeManagerRecord,
 } from "./manager-demand.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
 import { baseDigestIdentities, baseRepository, periodPinStore, registryClient } from "./ghcr-base-publication.mjs";
@@ -67,6 +67,7 @@ import {
   snapshotDateFromRepository,
   hasTrustedRuntimeBuildProof,
 } from "./runtime-image-identity.mjs";
+import { retryImagePull } from "./image-pull.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
 import { readWorkerHealth } from "./worker-health.mjs";
 import {
@@ -96,17 +97,22 @@ const coldRestore = startupRebuild && process.argv.includes("--cold");
 const bootstrapInitialRuntime = coldRestore && process.argv.includes("--bootstrap-initial-runtime");
 const confirmingInitialRuntime = command === "--confirm-initial-runtime";
 const preparingInitialRuntime = command === "--prepare-initial-runtime";
-// Acquire before reading or initializing state. Deployment and the initial
-// setup transaction can call this process while they already hold the lock.
 if ((startupRebuild || confirmingInitialRuntime || preparingInitialRuntime) && process.geteuid?.() !== 0)
   throw new Error("Offline Runtime operations require root");
-const offlineLock = (startupRebuild || confirmingInitialRuntime || preparingInitialRuntime) &&
-    process.env.LATEX_RENDERER_RESTORE_LOCK_HELD !== "1"
-  ? await acquireMutationLock().catch((error) => {
-      if (startupRebuild && error.code === "MUTATION_LOCK_BUSY") process.exit(75);
-      throw error;
-    })
-  : null;
+const deferRebuild = startupRebuild && process.argv.includes("--defer-rebuild");
+const overrideSecurityUpdate = startupRebuild && process.argv.includes("--override-security-update");
+const reconcileLegacy = startupRebuild && process.argv.includes("--reconcile-legacy");
+const restoreLockHeld = process.env.LATEX_RENDERER_RESTORE_LOCK_HELD === "1";
+const deferredStartup = coldRestore && deferRebuild && !reconcileLegacy;
+if (startupRebuild) {
+  const flags = process.argv.slice(3);
+  if (flags.some((flag) => !["--cold", "--override-security-update", "--defer-rebuild",
+    "--reconcile-legacy", "--bootstrap-initial-runtime"].includes(flag)) ||
+      new Set(flags).size !== flags.length || (deferRebuild && (!coldRestore || overrideSecurityUpdate)) ||
+      (reconcileLegacy && !deferRebuild) ||
+      (flags.includes("--bootstrap-initial-runtime") && (!coldRestore || deferRebuild || overrideSecurityUpdate)))
+    throw new Error("Usage as root: image-manager.mjs --restore-runtime [--cold] [--override-security-update] or --restore-runtime --cold [--defer-rebuild [--reconcile-legacy] | --bootstrap-initial-runtime]");
+}
 const cleanupPolicy = imageCleanupPolicy(process.env);
 const port = validPortEnvironment(process.env, "IMAGE_MANAGER_PORT", 3110);
 const tokenFile =
@@ -170,15 +176,65 @@ if (!/^[a-z_][a-z0-9_-]{0,30}\$?$/i.test(workerUser))
   throw new Error("Invalid renderer worker account name");
 requireAbsolutePath(stateRoot);
 requireAbsolutePath(workerDockerConfig);
-await mkdir(stateRoot, { recursive: true, mode: 0o750 });
-const token = (await readFile(tokenFile, "utf8")).trim();
-if (token.length < 32) throw new Error("Image manager token is too short");
 const workerUid = Number((await runCapture("/usr/bin/id", ["-u", "--", workerUser])).trim());
 if (!Number.isSafeInteger(workerUid) || workerUid < 1 || workerUid >= 2 ** 32 - 1)
   throw new Error("Could not resolve renderer worker uid");
 const workerGid = Number((await runCapture("/usr/bin/id", ["-g", "--", workerUser])).trim());
 if (!Number.isSafeInteger(workerGid) || workerGid < 1 || workerGid >= 2 ** 32 - 1)
   throw new Error("Could not resolve renderer worker gid");
+const workerPasswd = (await runCapture("/usr/bin/getent", ["--", "passwd", workerUser]))
+  .trim()
+  .split(":");
+const workerHome = workerPasswd[5];
+requireAbsolutePath(workerHome);
+const runtimeDir = `/run/user/${workerUid}`;
+const dockerHost = `unix://${runtimeDir}/docker.sock`;
+const activationJournalPath = join(stateRoot, "activation-journal.json");
+
+// Acquire before reading or initializing state. Deployment and initial setup
+// already hold the lock while publishing the inventory.
+async function offlineMutationLock() {
+  if (restoreLockHeld || !(startupRebuild || confirmingInitialRuntime || preparingInitialRuntime)) return null;
+  // ExecStartPre can be waiting on the very operation that started the unit.
+  const waitSeconds = deferredStartup ? 1 : 30;
+  try {
+    return await acquireMutationLock(startupRebuild ? { waitSeconds } : undefined);
+  } catch (error) {
+    if (!startupRebuild || error.code !== "MUTATION_LOCK_BUSY") throw error;
+  }
+
+  const finishBusy = (reason, status = 75) => {
+    console.error(`Host mutation lock still busy after ${waitSeconds}s. ${reason}`);
+    process.exit(status);
+  };
+  if (await readActivationJournal()) {
+    // Only the live manager can finish recovery after its consumers start.
+    if (deferredStartup)
+      finishBusy("The Image Manager will handle pending activation recovery.", 0);
+    finishBusy("Runtime activation recovery is pending");
+  }
+  if (bootstrapInitialRuntime) finishBusy("Initial Runtime publication is pending");
+  const configured = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
+  if (deferredStartup && !/^sha256:[a-f0-9]{64}$/.test(configured))
+    throw new Error("Configured Runtime must be one immutable image ID");
+  if (deferredStartup && configured === emptyRuntimeImage)
+    finishBusy("No Runtime image is configured yet. Skipping inventory restoration.", 0);
+  let reason = "Verified the existing Runtime inventory for the configured image.";
+  try {
+    await requireInitialRuntimeInventory(environmentRoot, configured, {
+      uid: process.getuid(), gid: workerGid,
+    });
+  } catch (error) {
+    if (!deferredStartup) finishBusy(`Runtime inventory is unavailable for the configured image. ${error.message}`);
+    reason = "Runtime inventory is unavailable. Starting Image Manager with the configured image.";
+  }
+  await inspectRuntimeImage(configured, undefined, { timeoutMs: 10_000 });
+  finishBusy(reason, 0);
+}
+const offlineLock = await offlineMutationLock();
+await mkdir(stateRoot, { recursive: true, mode: 0o750 });
+const token = (await readFile(tokenFile, "utf8")).trim();
+if (token.length < 32) throw new Error("Image manager token is too short");
 await mkdir(workerDockerConfig, { recursive: true, mode: 0o700 });
 await chown(workerDockerConfig, workerUid, workerGid);
 await chmod(workerDockerConfig, 0o700);
@@ -192,17 +248,9 @@ if (startupRebuild) {
   await chmod(environmentRoot, 0o750);
   await chown(environmentRoot, 0, workerGid);
 }
-const workerPasswd = (await runCapture("/usr/bin/getent", ["--", "passwd", workerUser]))
-  .trim()
-  .split(":");
-const workerHome = workerPasswd[5];
-requireAbsolutePath(workerHome);
-const runtimeDir = `/run/user/${workerUid}`;
-const dockerHost = `unix://${runtimeDir}/docker.sock`;
 if (process.geteuid?.() === 0) await migrateDockerBuildProxies();
 const statePath = process.env.IMAGE_MANAGER_STATE_FILE ?? join(stateRoot, "state.json");
 const operationsRoot = join(stateRoot, "operations");
-const activationJournalPath = join(stateRoot, "activation-journal.json");
 const legacyMigrationMarker = join(stateRoot, "migrate-legacy-languages");
 await mkdir(operationsRoot, { recursive: true, mode: 0o750 });
 
@@ -574,8 +622,11 @@ async function runLogged(op, command, args, options = {}) {
     shell: false,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  const consume = async (stream) => {
-    for await (const chunk of stream) await appendLog(op, String(chunk));
+  const consume = async (stream, onData) => {
+    for await (const chunk of stream) {
+      onData?.(String(chunk));
+      await appendLog(op, String(chunk));
+    }
   };
   const closed = new Promise((resolve, reject) => {
     child.once("error", reject);
@@ -585,7 +636,7 @@ async function runLogged(op, command, args, options = {}) {
     const [code] = await Promise.all([
       closed,
       consume(child.stdout),
-      consume(child.stderr),
+      consume(child.stderr, options.onStderr),
     ]);
     if (code !== 0) throw new Error(`${command} exited with code ${code}`);
   } catch (error) {
@@ -612,6 +663,7 @@ function dockerRunuserArgs(args) {
 }
 
 async function dockerCapture(args, trustedEnv, options = {}) {
+  if (restoreLockHeld && deferredStartup) options = { timeoutMs: 120_000, ...options };
   return withContainerEngine(() =>
     trustedEnv ? runCapture("/usr/bin/docker", args, { ...options, env: trustedEnv })
       : runCapture("/usr/sbin/runuser", dockerRunuserArgs(args), options),
@@ -621,6 +673,18 @@ async function dockerCapture(args, trustedEnv, options = {}) {
 async function dockerLogged(op, args) {
   return withContainerEngine(() =>
     runLogged(op, "/usr/sbin/runuser", dockerRunuserArgs(args)),
+  );
+}
+
+async function dockerPull(op, ref) {
+  return withContainerEngine(() =>
+    retryImagePull(
+      (onStderr) =>
+        runLogged(op, "/usr/sbin/runuser", dockerRunuserArgs(["pull", ref]), {
+          onStderr,
+        }),
+      { report: (message) => appendLog(op, message) },
+    ),
   );
 }
 
@@ -1091,7 +1155,7 @@ async function pullOrRebuildBase(op, selector, rebuildIfMissing) {
     ref = selectorReference({ mode: "digest", value: pinned.digest });
   }
   try {
-    await dockerLogged(op, ["pull", ref]);
+    await dockerPull(op, ref);
     return inspectBase(ref);
   } catch (pullError) {
     if (!(selector.mode === "date" && rebuildIfMissing)) {
@@ -2441,7 +2505,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
       await gateReplacement(op, source, base, replacementMode({ overrideSecurityUpdate, rebuildActiveBase: true }));
       if (current.baseRef !== `${baseRepository}@${current.baseDigest}`)
         throw new Error("Active Base is unavailable for a verified Runtime build");
-      await dockerLogged(op, ["pull", requireImageReference(current.baseRef)]);
+      await dockerPull(op, requireImageReference(current.baseRef));
       base = await resolveManagedBase(current.baseImageId, recordedBase(current));
       if (base.localMissing) throw new Error("Managed Base does not match the reconciliation target");
     }
@@ -2878,7 +2942,7 @@ async function selectSignedReplacement(op, source, mode, languages, options = {}
     let base = source;
     if (digest !== source.digest || source.localMissing) {
       const ref = selectorReference({ mode: "digest", value: digest });
-      await dockerLogged(op, ["pull", ref]);
+      await dockerPull(op, ref);
       base = await inspectBase(ref);
     }
     if (op.id) {
@@ -3153,7 +3217,7 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
     }
   }
   const ref = selectorReference({ mode: "digest", value: candidate.digest });
-  await dockerLogged(op, ["pull", ref]);
+  await dockerPull(op, ref);
   const base = await inspectBase(ref);
   if (
     target.selector.mode !== "latest" &&
@@ -3587,16 +3651,6 @@ function send(res, status, value) {
 }
 
 if (startupRebuild) {
-  const flags = process.argv.slice(3);
-  const overrideSecurityUpdate = flags.includes("--override-security-update");
-  const deferRebuild = flags.includes("--defer-rebuild");
-  const reconcileLegacy = flags.includes("--reconcile-legacy");
-  if (flags.some((flag) => !["--cold", "--override-security-update", "--defer-rebuild",
-    "--reconcile-legacy", "--bootstrap-initial-runtime"].includes(flag)) ||
-      new Set(flags).size !== flags.length || (deferRebuild && (!coldRestore || overrideSecurityUpdate)) ||
-      (reconcileLegacy && !deferRebuild) ||
-      (flags.includes("--bootstrap-initial-runtime") && (!coldRestore || deferRebuild || overrideSecurityUpdate)))
-    throw new Error("Usage as root: image-manager.mjs --restore-runtime [--cold] [--override-security-update] or --restore-runtime --cold [--defer-rebuild [--reconcile-legacy] | --bootstrap-initial-runtime]");
   async function finishRestore() {
     await offlineLock?.release();
     process.exit(0);

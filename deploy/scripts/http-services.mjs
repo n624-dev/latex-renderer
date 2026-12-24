@@ -5,6 +5,7 @@ import {
   lstatSync,
   writeFileSync,
   renameSync,
+  unlinkSync,
 } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -32,12 +33,14 @@ const managerUnits = [
   "latex-renderer-image-manager.service",
   "latex-renderer-update-manager.service",
 ];
-const systemctl = (...args) =>
+const timedSystemctl = (args, timeout) =>
   execFileSync("/usr/bin/systemctl", args, {
     encoding: "utf8",
-    timeout: args[0] === "show" ? 5000 : 15 * 60_000,
+    timeout,
     stdio: ["ignore", "pipe", "pipe"],
   });
+const systemctl = (...args) =>
+  timedSystemctl(args, args[0] === "show" ? 5000 : 15 * 60_000);
 export function httpSocketUnit(unit) {
   return Object.hasOwn(HTTP_SERVICE_PORTS, unit) ||
     unit === "latex-renderer-worker.service" ||
@@ -45,11 +48,11 @@ export function httpSocketUnit(unit) {
     ? unit.replace(/\.service$/, ".socket")
     : undefined;
 }
-function properties(unit, run) {
+function properties(unit, run, extra = "") {
   const text = run(
     "show",
     "--no-pager",
-    "--property=LoadState,ActiveState,SubState,Result,UnitFileState,MainPID",
+    "--property=LoadState,ActiveState,SubState,Result,UnitFileState,MainPID" + extra,
     unit,
   );
   return Object.fromEntries(
@@ -355,6 +358,74 @@ export function controlServices(
     controlService(action, unit, { run, enabled: enabledFor(unit) });
 }
 
+const refreshTimers = [
+  "latex-renderer-image-refresh.timer",
+  "latex-renderer-update-refresh.timer",
+];
+
+// The host mutation lock serializes these markers. An enabled timer may have
+// been stopped deliberately, so enablement cannot recover an interrupted pause.
+export function refreshTimerGuard(run, settingsRoot = "/etc/latex-renderer") {
+  const pending = new Map();
+  function stop(unit) {
+    try {
+      run("stop", unit);
+    } catch (error) {
+      if (error.code !== "ETIMEDOUT") throw error;
+      const state = properties(unit, run);
+      throw new Error(
+        `Timed out stopping ${unit} (${state.ActiveState}/${state.SubState})`,
+        { cause: error },
+      );
+    }
+  }
+  return {
+    pause(units = managerUnits) {
+      if (!units.some((unit) => managerUnits.includes(unit))) return;
+      const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+      if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(boot))
+        throw new Error("Invalid boot identity");
+      for (const timer of refreshTimers) {
+        const marker = join(settingsRoot, ".resume-" + timer);
+        const { ActiveState } = properties(timer, run);
+        const running = ["active", "activating", "reloading"].includes(ActiveState);
+        if (existsSync(marker)) {
+          if (readFileSync(marker, "utf8") === boot + "\n") pending.set(timer, marker);
+          else unlinkSync(marker);
+        }
+        if (!running) continue;
+        if (!pending.has(timer)) {
+          writeFileSync(marker, boot + "\n", { flag: "wx", mode: 0o600 });
+          pending.set(timer, marker);
+        }
+        stop(timer);
+      }
+      // These oneshots are clients. The managers own the actual operations
+      // under the same lock. Synchronous stop also cancels queued starts.
+      for (const timer of refreshTimers) {
+        const service = timer.replace(/\.timer$/, ".service");
+        if (properties(service, run).LoadState === "loaded") stop(service);
+      }
+    },
+    resume() {
+      let failure;
+      for (const [timer, marker] of pending) {
+        pending.delete(timer);
+        try {
+          run("start", timer);
+          unlinkSync(marker);
+        } catch (error) {
+          failure ??= error;
+        }
+      }
+      if (failure) throw failure;
+    },
+    [Symbol.dispose]() {
+      this.resume();
+    },
+  };
+}
+
 function checkCompactTransport(source) {
   const args = [join(source, "deploy/scripts/updater-transport.mjs"), "check"];
   const options = { timeout: 30000, stdio: ["ignore", "pipe", "pipe"] };
@@ -374,6 +445,7 @@ export function prepareHttpActivation(
     run = systemctl,
     unitRoot = "/etc/systemd/system",
     values,
+    units = [],
     preserveUpdater = process.env.LATEX_RENDERER_APPLICATION_ROLLBACK === "1",
     validateCompact = () => checkCompactTransport(source),
   } = {},
@@ -508,6 +580,20 @@ export function prepareHttpActivation(
     renameSync(temporary, path);
   }
   run("daemon-reload");
+  // A job queued against the old dependencies may have restarted a backend
+  // after the initial stop. Only quiesce roles owned by this cutover.
+  for (const service of units) {
+    if (
+      !activationEnabledFor(service, { source, values }) ||
+      (preserveUpdater && service === managerUnits[1])
+    )
+      continue;
+    const socket = properties(httpSocketUnit(service), run);
+    if (socket.ActiveState === "active") continue;
+    if (["active", "activating", "reloading", "deactivating"].includes(
+      properties(service, run).ActiveState,
+    )) run("stop", service);
+  }
   return { enabled };
 }
 
@@ -667,15 +753,33 @@ export function resumeFailureReason(error) {
 // The unit states after a failed resume tell an occupied listener, a backend
 // started outside its socket and a failed start limit apart.
 function resumeFailureStates(service, run, collect) {
-  return [service, httpSocketUnit(service)]
+  const read = (unit, timeout, extra) =>
+    properties(
+      unit,
+      run === systemctl ? (...args) => timedSystemctl(args, timeout) : run,
+      extra,
+    );
+  let started;
+  const units = [service, httpSocketUnit(service)]
     .filter(Boolean)
     .map((unit) =>
-      collect(() => {
-        const value = properties(unit, run);
+      collect((timeout) => {
+        const value = read(unit, timeout, unit === service ? ",ExecMainStartTimestamp" : "");
+        if (unit === service) started = value.ExecMainStartTimestamp;
         return `${unit}=${value.ActiveState ?? "unknown"}/${value.SubState ?? "unknown"}/${value.Result || "none"}`;
       }, unit),
     )
     .join(" ");
+  const timers = refreshTimers.map((timer) =>
+    collect((timeout) => {
+      const value = read(timer, timeout, ",LastTriggerUSec");
+      return `${timer} LastTriggerUSec=${value.LastTriggerUSec || "unknown"}`;
+    }, timer),
+  );
+  return {
+    units,
+    timing: `ExecMainStartTimestamp=${started || "unknown"} ${timers.join(" ")}`,
+  };
 }
 
 const readJournal = (args, timeout) =>
@@ -792,9 +896,12 @@ export async function reconcileHttpServices({
       gatewayListener.UnitFileState === "enabled";
     let stopping = false,
       prepared = false;
+    const attemptedStarts = new Set();
     // Only systemd messages from this reconciliation explain its failures.
     const startedAt = Math.floor(now() / 1000);
+    using refresh = refreshTimerGuard(run, settingsRoot);
     try {
+      refresh.pause();
       // Stop listeners first, so quiescing one backend cannot wake another.
       stopping = true;
       // Gateway requests can activate Internal API using the old dependencies.
@@ -815,7 +922,20 @@ export async function reconcileHttpServices({
         run("enable", enabled ? httpSocketUnit(service) : service);
       if (gatewayConfigured)
         run("enable", gatewayEnabled ? httpSocketUnit(gateway) : gateway);
-      prepareHttpActivation(source, { run, unitRoot, values });
+      prepareHttpActivation(source, {
+        run: (...args) => {
+          const output = run(...args);
+          // From here on systemd holds the new dependencies, even if a later check fails.
+          if (args[0] === "daemon-reload") prepared = true;
+          return output;
+        },
+        unitRoot,
+        values,
+        units: [
+          ...units.map(({ service }) => service),
+          ...(gatewayConfigured ? [gateway] : []),
+        ],
+      });
       prepared = true;
       if (compactCapable) configureEngine(compact);
       const failures = [];
@@ -835,7 +955,13 @@ export async function reconcileHttpServices({
         try {
           controlService("enable", service, { run, enabled });
           step = "start";
-          controlService("start", service, { run, enabled });
+          controlService("start", service, {
+            run: (...args) => {
+              if (args[0] === "start") attemptedStarts.add(service);
+              return run(...args);
+            },
+            enabled,
+          });
         } catch (error) {
           diagnosticDeadline ??= now() + RESUME_DIAGNOSTIC_BUDGET_MS;
           const failure = {
@@ -843,7 +969,7 @@ export async function reconcileHttpServices({
             step,
             activation: enabled ? "socket" : "service",
             reason: resumeFailureReason(error),
-            units: resumeFailureStates(service, run, collect),
+            ...resumeFailureStates(service, run, collect),
             systemd: collect((timeout) =>
               systemdUnitMessage(
                 enabled ? httpSocketUnit(service) : service,
@@ -863,27 +989,33 @@ export async function reconcileHttpServices({
         }
       };
       for (const { service, enabled } of units) resume(service, enabled);
-      finishIdleActivation([], { source, run, values });
+      let auxiliaryError;
+      try {
+        finishIdleActivation([], { source, run, values });
+      } catch (error) {
+        if (!failures.length) throw error;
+        auxiliaryError = error;
+      }
       if (gatewayConfigured) resume(gateway, gatewayEnabled);
       if (failures.length)
         throw Object.assign(
           new Error(
             `HTTP settings reconciliation could not resume every consumer: ${failures
               .map(
-                ({ service, step, reason, units, systemd }) =>
-                  `${service} (${step}: ${reason}; ${units}; systemd: ${systemd})`,
+                ({ service, step, reason, units, timing, systemd }) =>
+                  `${service} (${step}: ${reason}; ${units}; ${timing}; systemd: ${systemd})`,
               )
               .join("; ")}`,
           ),
-          { code: "HTTP_RESUME_FAILED", failures },
+          { code: "HTTP_RESUME_FAILED", failures, auxiliaryError },
         );
       return { enabled };
     } catch (error) {
-      // No database or user data is changed. Resume every previously active
-      // role where possible; a retry reconciles partially changed boot links.
+      // Recover roles that were stopped before preparation failed. Do not
+      // repeat a failed start or disturb consumers that already resumed.
       if (stopping) {
         for (const { service, active, listener, enabled } of units)
-          if (active) {
+          if (active && !attemptedStarts.has(service)) {
             try {
               // Until daemon-reload completes, the gateway's live dependency
               // still expects the original listener mode. Current entrypoints
@@ -896,7 +1028,7 @@ export async function reconcileHttpServices({
               /* retain primary failure */
             }
           }
-        if (gatewayConfigured)
+        if (gatewayConfigured && !attemptedStarts.has(gateway))
           try {
             controlService("start", gateway, {
               run,
@@ -908,6 +1040,11 @@ export async function reconcileHttpServices({
           } catch {
             /* retain primary failure */
           }
+      }
+      try {
+        refresh.resume();
+      } catch (cause) {
+        error.cleanupError = cause;
       }
       throw error;
     }

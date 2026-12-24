@@ -1,3 +1,4 @@
+import { requireInitialRuntimeInventory } from "./manager-demand.mjs";
 import { readSettingsInventory } from "./server-settings-inventory.mjs";
 import {
   freshImageUpdatePolicy,
@@ -13,6 +14,8 @@ import {
   httpServiceStatus,
   httpSocketUnit,
   prepareHttpActivation,
+  refreshTimerGuard,
+  resumeFailureReason,
   prepareIdleActivation,
   activateIdleEngine,
   finishIdleActivation,
@@ -109,6 +112,8 @@ import {
   parseEnvironmentFile,
 } from "../../packages/server-setup-core/src/index.mjs";
 
+export { requireInitialRuntimeInventory };
+
 const databasePath = "/var/lib/latex-renderer/renderer.sqlite3";
 const journalRoot = installationJournalRoot;
 const secretRoot = "/etc/latex-renderer/secrets";
@@ -122,41 +127,6 @@ const childEnvironment = {
   PATH: "/usr/local/bin:/usr/bin:/bin",
   LANG: "C.UTF-8",
 };
-
-/** The boot restoration receipt is written last, after both derived files.
- * Initial setup must not report success for a missing/different Runtime. */
-export async function requireInitialRuntimeInventory(root, image, identity) {
-  if (!/^sha256:[a-f0-9]{64}$/.test(image) || (await realpath(root)) !== root)
-    throw new Error("Initial Runtime inventory identity is invalid");
-  const device = (await lstat(root)).dev;
-  for (const name of ["packages.txt", "fonts.txt", "runtime-image.txt"]) {
-    const handle = await open(
-      `${root}/${name}`,
-      constants.O_RDONLY | constants.O_NOFOLLOW,
-    );
-    try {
-      const info = await handle.stat();
-      if (
-        !info.isFile() ||
-        info.nlink !== 1 ||
-        info.dev !== device ||
-        info.uid !== identity.uid ||
-        info.gid !== identity.gid ||
-        (info.mode & 0o7777) !== 0o640 ||
-        info.size < 1 ||
-        info.size > 8 * 1024 ** 2
-      )
-        throw new Error("Initial Runtime inventory file is unsafe or empty");
-      const text = (await handle.readFile("utf8")).trim();
-      if (!text || (name === "runtime-image.txt" && text !== image))
-        throw new Error(
-          "Initial Runtime inventory does not match the selected image",
-        );
-    } finally {
-      await handle.close();
-    }
-  }
-}
 
 /** Private replacement EnvironmentFile, not a public configuration review.
  * HTTPS-only changes preserve operator settings, comments and rotated key IDs.
@@ -803,6 +773,29 @@ function preflightInitialRuntime(release, image, confirm = false) {
     { ...childEnvironment, ...setupRuntimeEnvironment(release) },
   );
 }
+
+// Setup owns the mutation lock. Rebuilding would change the journaled image.
+function restoreRuntimeInventory(release, recoveryArgs) {
+  try {
+    runSetupRecoveryCommand(recoveryArgs ? "/usr/bin/systemd-run" : "/bin/sh",
+      recoveryArgs ?? [`${release}/deploy/scripts/restore-managed-runtime.sh`, "--cold", "--defer-rebuild"], {
+        timeout: (recoveryArgs ? 7 : 5) * 60_000,
+        killSignal: "SIGKILL",
+        maxBuffer: 64 * 1024,
+        stdio: ["ignore", "ignore", "pipe"],
+        env: recoveryArgs ? childEnvironment : { ...childEnvironment, ...setupRuntimeEnvironment(release) },
+      });
+  } catch (error) {
+    const stderr = error.stderr?.toString().trim();
+    const detail = stderr?.match(/^\w*Error: .+$/m)?.[0] ?? stderr?.split("\n").at(-1);
+    const reason = resumeFailureReason(detail ? { code: error.code, stderr: detail } : error)
+      .replace(/(?:authorization|password|secret|token|credential|api[_-]?key)\s*[=:].*/i, "[withheld]");
+    throw Object.assign(new Error(`Runtime inventory restoration failed: ${reason}`), {
+      code: error.code, status: error.status,
+    });
+  }
+}
+
 /** Fresh application setup on prepared infrastructure. No OS installer, user
  * creation, Docker reconfiguration, downloads, Cloudflare API or shell input.
  */
@@ -873,6 +866,7 @@ export async function createInitialServerSetupHost(
   }
   const adapter = {
     kind,
+    refreshTimers: kind === "ingress" ? refreshTimerGuard(systemctl) : undefined,
     async validateReview(candidate) {
       if (await authenticationChangeStatus())
         throw Object.assign(new Error("Recover authentication first"), {
@@ -1267,13 +1261,9 @@ export async function createInitialServerSetupHost(
         } catch {
           // Forward recovery can publish renderer.env for the first time during
           // this boot. Compact startup has no Image Manager ExecStartPre.
-          if (bootRecovery) recoverRuntime(values, "restore");
-          else await withScopedContainerEngine(() => command(
-            "/bin/sh",
-            [`${release}/deploy/scripts/restore-managed-runtime.sh`, "--cold"],
-            5 * 60_000,
-            { ...childEnvironment, ...setupRuntimeEnvironment(release) },
-          ), values);
+          if (bootRecovery) restoreRuntimeInventory(release,
+            setupRuntimeRecoveryArgs(release, workerUid, runtimeMode(values), "restore"));
+          else await withScopedContainerEngine(() => restoreRuntimeInventory(release), values);
           await verifyInitialRuntime(files.environment);
         }
       }
@@ -1282,15 +1272,8 @@ export async function createInitialServerSetupHost(
       const values = runtimeEnvironment(files.environment);
       if (managers.some((unit) => units.includes(unit)))
         activateIdleEngine(values);
-      // Compact uses the manager socket without the classic restore ExecStartPre.
-      // Publish the same inventory before starting consumers on first install.
-      if (kind === "initial" && runtimeMode(values) === "compact") {
-        command(
-          "/bin/sh",
-          [`${release}/deploy/scripts/restore-managed-runtime.sh`, "--cold"],
-          5 * 60_000,
-          { ...childEnvironment, ...setupRuntimeEnvironment(release) },
-        );
+      if (kind === "initial") {
+        restoreRuntimeInventory(release);
         await verifyInitialRuntime(files.environment);
       }
     },

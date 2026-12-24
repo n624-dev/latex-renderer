@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { buildFileDigest } from "./release-build-digest.mjs";
 import { updateBuildEnvironment } from "./update-build-environment.mjs";
 
@@ -71,11 +72,21 @@ const cwd = buildSource;
 const corepack = process.env.LATEX_RENDERER_COREPACK;
 if (!corepack?.startsWith("/")) throw new Error("Expected the selected Corepack entry");
 run(process.execPath, [corepack, "enable", "--install-directory", pnpmBin, "pnpm"], { cwd, env });
-const actualVersion = execFileSync(join(pnpmBin, "pnpm"), ["--version"], {
-  cwd,
-  env,
-  encoding: "utf8",
-}).trim();
+let actualVersion;
+// The first call downloads pnpm, and Corepack does not retry a download.
+for (let attempt = 1; actualVersion === undefined; attempt += 1) {
+  try {
+    actualVersion = execFileSync(join(pnpmBin, "pnpm"), ["--version"], {
+      cwd,
+      env,
+      encoding: "utf8",
+    }).trim();
+  } catch (error) {
+    if (attempt === 3) throw error;
+    console.error(`Preparing pnpm failed; trying again (attempt ${attempt + 1}/3)`);
+    await delay(attempt * 5_000);
+  }
+}
 if (actualVersion !== packageManager.slice(5))
   throw new Error("Build pnpm version differs from the release");
 for (const command of ["install", "build:production-services", "build:client"])

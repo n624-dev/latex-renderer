@@ -47,3 +47,9 @@ export async function configureDockerRepository(
   );
   run("/usr/bin/apt-get", ["update"]);
 }
+
+export function installCiPackages(run, packages) {
+  const args = ["install", "--no-install-recommends", "-y", ...packages];
+  run("/usr/bin/apt-get", [...args, "--download-only"], { timeout: 1_800_000 });
+  run("/usr/bin/apt-get", [...args, "--no-download"]);
+}

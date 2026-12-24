@@ -88,7 +88,7 @@
     ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", \"latex-renderer-update\"]"],
     ["execFileSync", "\"/usr/bin/setfacl\"", "[\"--set\", \"u::r--,\" + reader + \"g::---,m::r--,o::---\", \"/proc/self/fd/3\"]"],
     ["spawn", "\"/usr/bin/flock\"", "[ \"--exclusive\", \"--nonblock\", \"--no-fork\", \"--conflict-exit-code\", \"75\", lockPath, \"/bin/sh\", \"-c\", `printf '${READY}'; exec /usr/bin/cat >/dev/null`, ]"],
-    ["spawn", "\"/usr/bin/flock\"", "[ shared ? \"--shared\" : \"--exclusive\", \"--nonblock\", \"--conflict-exit-code\", \"75\", \"3\", ]"]
+    ["spawn", "\"/usr/bin/flock\"", "[ shared ? \"--shared\" : \"--exclusive\", ...(waitSeconds ? [\"--timeout\", String(waitSeconds)] : [\"--nonblock\"]), \"--conflict-exit-code\", \"75\", \"3\", ]"]
   ],
   "deploy/scripts/n624-latex-server.mjs": [
     ["execFileSync", "executable", "args"],

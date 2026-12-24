@@ -136,7 +136,7 @@ export async function recoverSetupRuntime(mode, action, image, {
       run("/usr/local/bin/node", [`${release}/deploy/scripts/image-manager.mjs`, "--prepare-initial-runtime", image]);
     else
       run("/bin/sh", [`${release}/deploy/scripts/restore-managed-runtime.sh`,
-        ...(action === "restore" ? ["--cold"] : ["--confirm-initial-image", image])]);
+        ...(action === "restore" ? ["--cold", "--defer-rebuild"] : ["--confirm-initial-image", image])]);
   }, values);
 }
 

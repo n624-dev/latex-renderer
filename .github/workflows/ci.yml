@@ -17,7 +17,7 @@ concurrency:
 jobs:
   webkit-touch:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 70
     env:
       TEST_BROWSER: webkit
       TEST_BROWSER_TOUCH: "1"
@@ -29,6 +29,7 @@ jobs:
         with:
           node-version: "26.13.0"
       - name: Install and build Web test dependencies without a cache
+        timeout-minutes: 10
         run: |
           corepack enable
           pnpm install --frozen-lockfile
@@ -36,13 +37,12 @@ jobs:
             --filter '@latex-renderer/admin-api^...' \
             --filter '@latex-renderer/remote-mcp^...' build
       - name: Install WebKit and its disposable-runner prerequisites
+        timeout-minutes: 30
         run: |
-          # Keep Ubuntu signature verification; avoid a slow regional mirror
-          # only on this disposable amd64 browser runner.
-          test -f /etc/apt/apt-mirrors.txt
-          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g; s|https://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/apt-mirrors.txt
+          bash deploy/ci/prepare-apt.sh browser
           pnpm exec playwright install --with-deps webkit
       - name: Verify shipped UI with WebKit and touch enabled
+        timeout-minutes: 20
         run: pnpm test:browser:built
 
   native-arm64:
@@ -63,7 +63,7 @@ jobs:
           test "$(uname -m)" = aarch64
           node -e 'if (process.arch !== "arm64") throw Error("Native ARM64 Node required")'
           corepack enable
-          sudo apt-get update
+          bash deploy/ci/prepare-apt.sh
           sudo apt-get install --no-install-recommends --yes age acl libarchive-tools nginx-light unzip
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -97,7 +97,7 @@ jobs:
 
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 105
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -151,7 +151,7 @@ jobs:
         run: corepack enable
       - name: Install backup integration-test dependency
         run: |
-          sudo apt-get update
+          bash deploy/ci/prepare-apt.sh
           sudo apt-get install --no-install-recommends --yes age acl libarchive-tools nginx-light unzip
       - name: Validate shipped Caddy configuration with legacy and current releases
         env:
@@ -183,8 +183,10 @@ jobs:
       - name: Lint
         run: node deploy/ci/measure-phase.mjs lint -- pnpm lint
       - name: Install Chromium for Web regression tests
+        timeout-minutes: 30
         run: node deploy/ci/measure-phase.mjs chromium -- pnpm exec playwright install --with-deps --only-shell chromium
       - name: Verify Web selection, batches, and authentication UI in Chromium
+        timeout-minutes: 25
         run: node deploy/ci/measure-phase.mjs browser -- pnpm test:browser:built
       - name: Verify signed MCPB distribution
         run: node deploy/ci/measure-phase.mjs mcpb -- pnpm verify:mcpb

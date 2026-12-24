@@ -1,3 +1,4 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -88,7 +89,7 @@ describe("prepared-host deployment wiring regressions", () => {
     ${selection}
     printf '%s' "$web_service"`,
         ],
-        { encoding: "utf8", timeout: 5000 },
+        { encoding: "utf8", timeout: fixtureCommandTimeout },
       );
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toBe(expected);

@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { expect, it, vi } from "vitest";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, onTestFinished, vi } from "vitest";
 
 function runContainerRestart(startResult: "timeout" | "success", exitCode = 130) {
   return spawnSync(
@@ -185,22 +187,25 @@ it("accepts only a vanished renderer unit when stopping transient jobs", async (
     expect(() => stop(error)).toThrow();
 });
 
-it.each(["success", "stop", "timeout", "checkpoint"])(
+it.each(["success", "stop", "timeout", "checkpoint", "expired"])(
   "drains database jobs and restores active triggers during idle backup (%s)",
   async (scenario) => {
     const { idleDatabase } = await import("../deploy/ci/test-hosts/transition.mjs");
     const reconcile = "latex-renderer-worker-reconcile.service";
     const worker = "latex-renderer-worker.service";
-    const triggers = ["worker-reconcile.timer", "cleanup.timer", "worker.socket", "api.socket", "backup-control.socket"]
+    const triggers = ["update-recovery-gc.timer", "image-refresh.timer", "update-refresh.timer",
+      "image-operation-watchdog.timer", "worker-reconcile.timer", "cleanup.timer", "worker.socket", "api.socket", "api.service", "backup-control.socket"]
       .map((name) => "latex-renderer-" + name);
     const active = new Set(triggers);
     let queued = true, checkpoint = false;
     const run = (command: string, [verb, ...args]: string[], options: { timeout: number }) => {
-      expect(options.timeout).toBeGreaterThan(0);
+      expect(options.timeout).toBe(30_000);
       if (command === "/usr/sbin/runuser") {
         expect(active.size).toBe(0);
         if (scenario === "checkpoint") throw new Error("checkpoint failed");
         checkpoint = true;
+      } else if (verb === "list-units" && args.includes("latex-renderer-cleanup.timer")) {
+        return [...active].filter((unit) => args.includes(unit)).map((unit) => unit + " loaded active waiting").join("\n");
       } else if (verb === "show") return active.has(args.at(-1) ?? "") ? "active" : "inactive";
       else if (verb === "stop") {
         for (const unit of args) active.delete(unit);
@@ -226,12 +231,19 @@ it.each(["success", "stop", "timeout", "checkpoint"])(
       queued = false;
       return Promise.resolve();
     };
-    const idle = idleDatabase(run, { wait, limitMs: scenario === "timeout" ? 0 : 60_000 });
-    if (scenario === "success") {
+    const work = (...args: Parameters<typeof run>) => {
+      if (scenario === "expired" && checkpoint) throw new Error("no time left for work");
+      return run(...args);
+    };
+    const idle = idleDatabase(work, { control: run, wait, limitMs: scenario === "timeout" ? 0 : 60_000 });
+    if (scenario === "success" || scenario === "expired") {
       const resume = await idle;
       expect(checkpoint).toBe(true);
       expect(active.size).toBe(0);
-      resume();
+      if (scenario === "expired") {
+        const { withRestoration } = await import("../deploy/ci/host-maintenance.mjs");
+        await expect(withRestoration(() => { throw new Error("backup timeout"); }, resume)).rejects.toThrow("backup timeout");
+      } else resume();
     } else {
       await expect(idle).rejects.toThrow(scenario === "timeout" ? /Timed out.*worker-reconcile/ : scenario + " failed");
     }
@@ -315,4 +327,247 @@ it("waits only for outer lock acquisition with a separate timeout status", () =>
   expect(probe).toContain('"--timeout", "120", "--conflict-exit-code", "200"');
   expect(probe).not.toContain("--nonblock");
   expect(probe).toContain("assert.equal(busy.status, 75)");
+});
+
+it("retains the failed idle checkpoint and the failed trigger restoration", async () => {
+  const { idleDatabase } = await import("../deploy/ci/test-hosts/transition.mjs");
+  const errors = [new Error("checkpoint"), new Error("restore")] as const;
+  const run = (command: string, [verb, ...args]: string[]) => {
+    if (command.endsWith("runuser")) throw errors[0];
+    if (verb === "start") throw errors[1];
+    if (verb === "show") return args.at(-1)?.endsWith("backup-control.socket") ? "active" : "inactive";
+    return "";
+  };
+  await expect(idleDatabase(run, { control: run })).rejects.toMatchObject({ name: "AggregateError", errors });
+});
+
+it("reports lock contention on the first restore without reading or retrying an absent inventory", async () => {
+  const { restoreInitialInventory } = await import("../deploy/ci/host-runtime.mjs");
+  const failure = Object.assign(new Error("restore failed"), { status: 75 });
+  const run = vi.fn(() => { throw failure; });
+  expect(() => restoreInitialInventory(run, ["--wait"])).toThrow(/mutation\.lock.*75/);
+  expect(run).toHaveBeenCalledExactlyOnceWith("/usr/bin/systemd-run", ["--wait"]);
+  failure.status = 77;
+  expect(() => restoreInitialInventory(run, [])).toThrow(failure);
+  expect(run).toHaveBeenCalledTimes(2);
+});
+
+function maintenanceHost(initial: string[]) {
+  const active = new Set(initial);
+  const disabled = new Set<string>();
+  const gc = "latex-renderer-update-recovery-gc.service";
+  let now = 0;
+  let heldUntil = 0;
+  let queued: string | undefined;
+  const run = (_cmd: string, [verb, ...args]: string[]) => {
+    if (verb === "list-jobs") {
+      expect(args).toContain(gc);
+      if (queued) {
+        const name = queued;
+        queued = undefined;
+        active.add(name);
+        if (args.includes(name)) return "41 " + name + " start waiting";
+      }
+      return now < heldUntil && now === 0 ? "42 " + gc + " start waiting" : "";
+    }
+    if (verb === "list-units") {
+      if (args.includes(gc)) return now < heldUntil ? gc + " loaded activating start" : "";
+      return [...active].filter((unit) => args.includes(unit)).map((unit) => unit + " loaded active waiting").join("\n");
+    }
+    if (verb === "daemon-reload") return "";
+    if (verb === "show" && args.includes("--property=ActiveState"))
+      return active.has(args[0] ?? "") ? "active" : "inactive";
+    if (verb === "show") return disabled.has(args.at(-1) ?? "") ? "disabled" : "enabled";
+    if (verb !== "start" && verb !== "stop") throw new Error("Unexpected change to unit enablement");
+    for (const unit of args) {
+      expect(unit).toMatch(/\.(timer|path)$/);
+      if (verb === "stop") active.delete(unit);
+      else active.add(unit);
+    }
+    return "";
+  };
+  return {
+    run, active, disabled,
+    queue: (name: string) => { queued = name; },
+    hold: (ms: number) => { heldUntil = now + ms; },
+    clock: { now: () => now, wait: (ms: number) => { now += ms; return Promise.resolve(); } },
+  };
+}
+
+it("drains a queued lock holder after each deployment and restores only the installed triggers", async () => {
+  const { maintenancePause, withRestoration } = await import("../deploy/ci/host-maintenance.mjs");
+  const legacy = ["update-refresh", "image-refresh", "image-operation-watchdog", "image-log-cleanup"]
+    .map((name) => "latex-renderer-" + name + ".timer");
+  const gc = "latex-renderer-update-recovery-gc.timer";
+  const idle = ["latex-renderer-engine-idle.timer", "latex-renderer-worker-reconcile.timer"];
+  const current = [...legacy, gc, ...idle, "latex-renderer-host-runtime-refresh.path"];
+  const host = maintenanceHost(legacy);
+  const pause = maintenancePause(host.run, host.clock);
+  const action = vi.fn(async () => {
+    await pause.deployed();
+    expect(host.active.size).toBe(0);
+    for (const unit of current) host.active.add(unit);
+    host.queue("latex-renderer-host-runtime-refresh.timer");
+    host.hold(25_000);
+    await pause.deployed(true);
+    expect(host.clock.now()).toBe(25_000);
+    expect(host.active.size).toBe(0);
+    pause.resumeIdle();
+    expect(host.active).toEqual(new Set(idle));
+    await pause.pause();
+    throw new Error("product failure");
+  });
+  await expect(withRestoration(action, pause.resume)).rejects.toThrow("product failure");
+  expect(action).toHaveBeenCalledOnce();
+  expect(host.active).toEqual(new Set([...current, "latex-renderer-host-runtime-refresh.timer"]));
+  await pause.pause();
+  const { restorePredecessorUnits } = await import("../deploy/ci/predecessor-recovery.mjs");
+  const socket = "latex-renderer-backup-control.socket";
+  const activeUnits = [...legacy, socket];
+  pause.restoreFrom(activeUnits);
+  let listening = false;
+  restorePredecessorUnits({ activeUnits }, (_cmd: string, [verb, ...args]: string[]) => {
+    if (verb === "list-units") return [...host.active, ...(listening ? [socket] : [])].join("\n");
+    expect(host.active.size).toBe(0);
+    expect(args).toEqual([socket]);
+    listening = true;
+    return "";
+  }, pause);
+  expect(host.active).toEqual(new Set(legacy));
+  host.disabled.add(legacy[0] ?? "");
+  await expect(pause.deployed()).rejects.toThrow(/update-refresh/);
+  host.disabled.clear();
+  await expect(pause.deployed(true)).rejects.toThrow(/update-recovery-gc/);
+  const skipped = maintenancePause((cmd: string, args: string[]) =>
+    args[0] === "start" ? "" : host.run(cmd, args));
+  await skipped.pause();
+  expect(() => skipped.resume()).toThrow(/Failed to restore.*update-refresh/);
+});
+
+it("names the remaining lock holder at the deadline and never starts the protected step", async () => {
+  const { maintenancePause, withRestoration } = await import("../deploy/ci/host-maintenance.mjs");
+  const initial = ["latex-renderer-cleanup.timer", "latex-renderer-cleanup-follow-up.timer"];
+  const host = maintenanceHost(initial);
+  host.hold(26_000);
+  const pause = maintenancePause(host.run, { ...host.clock, limitMs: 25_010 });
+  const step = vi.fn();
+  await expect(withRestoration(async () => {
+    await pause.pause();
+    step();
+  }, pause.resume)).rejects.toThrow(/Timed out.*update-recovery-gc.service.*activating/);
+  expect(step).not.toHaveBeenCalled();
+  expect(host.clock.now()).toBe(25_010);
+  expect(host.active).toEqual(new Set(initial));
+});
+
+it.each(["normal", "restart", "install", "probe"])("checks live timers across APT and lock refusal (%s)", async (fault) => {
+  const { maintenancePause } = await import("../deploy/ci/host-maintenance.mjs");
+  const { verifyPassiveInstall } = await import("../deploy/ci/test-hosts/transition.mjs");
+  const root = mkdtempSync(join(tmpdir(), "passive-install-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const refresh = ["latex-renderer-image-refresh.timer", "latex-renderer-update-refresh.timer"] as const;
+  const initial = [...refresh, "latex-renderer-worker-reconcile.timer", "latex-renderer-engine-idle.timer",
+    "latex-renderer-update-recovery-gc.timer"];
+  const host = maintenanceHost(initial);
+  const pause = maintenancePause(host.run, { ...host.clock, root });
+  let invocation = 0;
+  const capture = () => ({ invocation, units: [...host.active] });
+  const dropIn = (unit: string) => join(root, unit + ".d/90-ci-cutover.conf");
+  const tick = (phase: string) => {
+    if (fault === "normal") expect(host.active).toEqual(new Set(refresh));
+    for (const unit of host.active) {
+      if (!existsSync(dropIn(unit))) invocation++;
+      else expect(readFileSync(dropIn(unit), "utf8")).toContain("OnCalendar=\nOnActiveSec=1d\nPersistent=false");
+    }
+    if (fault === "restart") invocation++;
+    if (fault === phase) host.active.delete(refresh[phase === "install" ? 0 : 1]);
+  };
+  const probe = vi.fn(() => tick("probe"));
+  const check = verifyPassiveInstall(pause, capture, () => tick("install"), probe);
+  if (fault === "normal") await check;
+  else await expect(check).rejects.toThrow(/deep-equal/);
+  expect(probe).toHaveBeenCalledTimes(fault === "normal" || fault === "probe" ? 1 : 0);
+  expect(host.active).toEqual(new Set(initial));
+  for (const unit of refresh) expect(existsSync(dropIn(unit))).toBe(false);
+});
+
+it.each(["start", "verification"])("keeps stopped timers for outer cleanup after failed %s", async (failure) => {
+  const { maintenancePause, withRestoration } = await import("../deploy/ci/host-maintenance.mjs");
+  const timers = ["latex-renderer-engine-idle.timer", "latex-renderer-cleanup.timer"];
+  const host = maintenanceHost(timers);
+  let starts = 0;
+  const pause = maintenancePause((cmd: string, args: string[]) => {
+    if (args[0] === "start" && ++starts === 1) {
+      if (failure === "start") throw new Error("start failed");
+      return "";
+    }
+    return host.run(cmd, args);
+  });
+  await expect(withRestoration(async () => {
+    await pause.pause();
+    pause.resumeIdle();
+  }, pause.resume)).rejects.toThrow(failure === "start" ? "start failed" : "Failed to restore");
+  expect(host.active).toEqual(new Set(timers));
+  expect(starts).toBe(2);
+});
+
+it.skipIf(process.platform !== "linux")("fits provisioning, two Apply operations and both restarts inside the transition job", async () => {
+  const { parse } = await import("yaml");
+  const { jobs: { transition } } = parse(readFileSync(".github/workflows/installed-transition.yml", "utf8")) as {
+    jobs: { transition: { "timeout-minutes": number; steps: { run?: string; "timeout-minutes"?: number }[] } };
+  };
+  const step = transition.steps.find(({ run }) => run?.includes("container-restart.sh"));
+  const wrapper = step?.run?.match(/--kill-after=(\d+)s (\d+)m/);
+  if (!wrapper) throw new Error("Missing transition timeout");
+  const result = spawnSync("bash", ["-euc", `
+    name=fixture mode=compact label=ubuntu CI_ARCHITECTURE=amd64 RUNNER_TEMP=/tmp
+    RELEASE_TAG=v1 SOURCE_COMMIT=fake GITHUB_WORKFLOW_REF=release fixture_dir=.
+    wait_for_boot() { echo boot; }
+    guest() { if [[ $1 == dpkg ]]; then echo amd64; fi; }
+    restart_host() { echo restart; }
+    jq() { :; }
+    copy_evidence() { :; }
+    run_docker() {
+      if [[ $* == *--workdir* ]]; then
+        echo "$stage \${1%s} $*"
+        SECONDS=$((SECONDS + \${1%s}))
+      fi
+    }
+    source deploy/ci/test-hosts/transition-container.sh
+  `], { encoding: "utf8", timeout: 5000 });
+  expect(result.status, result.stderr).toBe(0);
+  const calls = result.stdout.trim().split("\n");
+  expect(calls.map((line) => line.split(" ")[0])).toEqual(["provision", "pause", "restart", "apply", "restart", "recovered"]);
+  let seconds = 0;
+  for (const line of calls) {
+    if (line === "restart") continue;
+    const [stage, value] = line.split(" ");
+    const limit = Number(value);
+    seconds += limit;
+    if (stage === "provision") {
+      // Two 30-minute transfers, two installs, Docker index and rootless setup.
+      expect(limit).toBeGreaterThan((2 * 30 + 4 * 10) * 60);
+    } else {
+      if (stage !== "recovered") expect(limit).toBeGreaterThan(80 * 60);
+      expect(line).toContain(`TRANSITION_PHASE_SECONDS=${limit}`);
+    }
+  }
+  // Build, copy, three boots and two restarts before failure collection.
+  expect(Number(wrapper[2]) * 60 - seconds).toBeGreaterThanOrEqual(40 * 60);
+  expect(Number(wrapper[1])).toBeGreaterThan(2 * 10 + 2 * 15 + 3 * 10);
+  const stepMinutes = step?.["timeout-minutes"] ?? 0;
+  expect(stepMinutes * 60).toBeGreaterThan(Number(wrapper[2]) * 60 + Number(wrapper[1]));
+  expect(transition["timeout-minutes"] - stepMinutes).toBeGreaterThanOrEqual(20);
+  expect(transition["timeout-minutes"]).toBeLessThanOrEqual(360);
+});
+
+it("budgets for the separate container and VM reboot checks", async () => {
+  const { parse } = await import("yaml");
+  const { jobs } = parse(readFileSync(".github/workflows/test-host-hardening.yml", "utf8")) as {
+    jobs: Record<string, { "timeout-minutes": number }>;
+  };
+  // Build, two boots, restart, transient check and cleanup.
+  expect(jobs["systemd-container"]?.["timeout-minutes"]).toBeGreaterThan((360 + 2 * 150 + 85 + 60) / 60 + 5);
+  // Three image fetch attempts, initial SSH, four boots and three preflight commands.
+  expect(jobs["kvm-reboot"]?.["timeout-minutes"]).toBeGreaterThan((3 * 180 + 8 * 150) / 60 + 5);
 });

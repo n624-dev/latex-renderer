@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   writeFileSync,
@@ -7,11 +8,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import {
   HTTP_SERVICE_UNITS,
   httpSocketUnit,
   reconcileHttpServices,
+  refreshTimerGuard,
   resumeFailureReason,
   RESUME_DIAGNOSTIC_BUDGET_MS,
 } from "../deploy/scripts/http-services.mjs";
@@ -166,6 +168,194 @@ function fixture(traffic = false) {
     },
   };
 }
+
+const imageTimer = "latex-renderer-image-refresh.timer";
+const updateTimer = "latex-renderer-update-refresh.timer";
+const imageRefresh = "latex-renderer-image-refresh.service";
+const imageManager = "latex-renderer-image-manager.service";
+const imageSocket = "latex-renderer-image-manager.socket";
+
+function refreshFixture() {
+  const f = fixture();
+  const guarded = vi.fn();
+  vi.stubGlobal(Symbol.for("latex-renderer.runRecovery"), guarded);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    rmSync(f.root, { recursive: true, force: true });
+  });
+  const values = { RENDERER_RUNTIME_MODE: "compact", HTTP_IDLE_ENABLED: "true", WORKER_IDLE_ENABLED: "true" };
+  writeFileSync(join(f.source, "deploy/scripts/updater-socket-v1.mjs"), "");
+  for (const unit of [imageSocket, imageManager, imageRefresh, "latex-renderer-update-refresh.service"]) {
+    const text = readFileSync(join("deploy/systemd", unit), "utf8");
+    writeFileSync(join(f.source, "deploy/systemd", unit), text);
+    writeFileSync(join(f.unitRoot, unit), text);
+  }
+  for (const unit of [imageTimer, imageRefresh, imageManager, imageSocket, updateTimer,
+    "latex-renderer-update-refresh.service", "latex-renderer-engine-idle.timer"]) {
+    f.states.set(unit, {
+      socket: unit === imageSocket,
+      active: [imageTimer, imageRefresh, imageManager].includes(unit),
+      enabled: [updateTimer, imageManager].includes(unit),
+    });
+  }
+  return { ...f, values, guarded, configureEngine: vi.fn() };
+}
+
+it.skipIf(process.platform !== "linux")("resumes the classic manager without requesting inventory during reconciliation", async () => {
+  const f = refreshFixture();
+  await reconcileHttpServices({ ...f, values: { RENDERER_RUNTIME_MODE: "classic" } });
+  expect(f.guarded).not.toHaveBeenCalled();
+  expect(f.states.get(imageManager)?.active).toBe(true);
+  expect(f.released()).toBe(1);
+});
+
+it.skipIf(process.platform === "win32").each(["timer", "queued start"])(
+  "handles a refresh from a %s immediately after the first enable during compact cutover",
+  async (trigger) => {
+    const f = refreshFixture();
+    const manager = f.states.get(imageManager);
+    if (!manager) throw new Error("Missing manager");
+    let triggered = false;
+    const run = (...args: string[]) => {
+      if (args[0] === "start" && args[1] === imageSocket && manager.active)
+        throw new Error("Socket service already active, refusing");
+      const output = f.run(...args);
+      if (!triggered && args[0] === "enable") {
+        triggered = true;
+        if (trigger === "queued start" || f.states.get(imageTimer)?.active) {
+          f.run("start", imageRefresh);
+          if (readFileSync(join(f.unitRoot, imageRefresh), "utf8").includes("Requires=" + imageManager))
+            f.run("start", imageManager);
+        }
+      }
+      return output;
+    };
+    await reconcileHttpServices({ ...f, run });
+    expect(triggered).toBe(true);
+    const stops = f.calls.filter(([action]) => action === "stop");
+    expect(stops.slice(0, 2)).toEqual([["stop", imageTimer], ["stop", imageRefresh]]);
+    expect(f.calls).not.toContainEqual(["start", updateTimer]);
+    expect(f.states.get(imageTimer)).toMatchObject({ active: true, enabled: false });
+    expect(f.states.get(updateTimer)).toMatchObject({ active: false, enabled: true });
+    expect(f.calls.at(-1)).toEqual(["start", imageTimer]);
+    const afterReload = f.calls.slice(f.calls.findIndex(([action]) => action === "daemon-reload") + 1);
+    if (trigger === "queued start") {
+      expect(afterReload.find(([action]) => action !== "show")).toEqual(["stop", imageManager]);
+    } else expect(f.calls).not.toContainEqual(["start", imageRefresh]);
+    for (const unit of [imageSocket, "latex-renderer-internal-api.socket", "latex-renderer-remote-mcp.socket"])
+      expect(f.states.get(unit)?.active).toBe(true);
+  },
+);
+
+it.skipIf(process.platform === "win32")("resumes just the previously active timer after an interrupted pause", async () => {
+  const f = refreshFixture();
+  // Lose all in-memory state between stopping the timers and resuming.
+  const lock = await f.acquire();
+  refreshTimerGuard(f.run, f.settingsRoot).pause();
+  await lock.release();
+  expect(f.states.get(imageTimer)?.active).toBe(false);
+  await reconcileHttpServices(f);
+  expect(f.states.get(imageTimer)).toMatchObject({ active: true, enabled: false });
+  expect(f.states.get(updateTimer)).toMatchObject({ active: false, enabled: true });
+});
+
+it.skipIf(process.platform !== "linux")("discards a disabled timer's resume marker after a reboot", async () => {
+  const f = refreshFixture();
+  const lock = await f.acquire();
+  refreshTimerGuard(f.run, f.settingsRoot).pause();
+  await lock.release();
+  const marker = join(f.root, ".resume-" + imageTimer);
+  const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+  const recorded = readFileSync(marker, "utf8").trim();
+  writeFileSync(marker, (boot.startsWith("0") ? "1" : "0") + boot.slice(1) + "\n");
+  await reconcileHttpServices(f);
+  expect(f.calls).not.toContainEqual(["start", imageTimer]);
+  expect(f.states.get(imageTimer)).toMatchObject({ active: false, enabled: false });
+  expect(existsSync(marker)).toBe(false);
+  expect(recorded).toBe(boot);
+});
+
+it.skipIf(process.platform !== "linux").each([
+  ["start", imageTimer],
+  ["enable", "latex-renderer-engine-idle.timer"],
+  ["start", "latex-renderer-status.socket"],
+])("keeps the failed consumer and a subsequent %s failure for %s", async (action, unit) => {
+  const f = refreshFixture();
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  onTestFinished(() => { log.mockRestore(); });
+  if (unit.endsWith(".socket")) {
+    writeFileSync(join(f.source, "deploy/scripts/passive-health.py"), "");
+    f.states.set(unit, { active: false, enabled: true, socket: true });
+  }
+  const api = "latex-renderer-api.socket";
+  f.failOn("start", api);
+  f.failOn(action, unit);
+  const failure = await resumeFailure(f);
+  expect(failure.code).toBe("HTTP_RESUME_FAILED");
+  expect(failure.failures).toMatchObject([{ service: "latex-renderer-api.service", step: "start" }]);
+  if (unit === imageTimer) expect(failure.cleanupError?.message).toContain(imageTimer);
+  else expect(failure.auxiliaryError?.message).toContain(unit);
+  for (const unit of [api, imageTimer])
+    expect(f.calls.filter(([action, name]) => action === "start" && name === unit)).toHaveLength(1);
+  expect(existsSync(join(f.root, ".resume-" + imageTimer))).toBe(unit === imageTimer);
+});
+
+it.skipIf(process.platform !== "linux").each([
+  ["daemon-reload", undefined, imageSocket],
+  ["enable", "latex-renderer-api.socket", "latex-renderer-api.socket"],
+])("resumes in the loaded mode when a state query fails after %s %s", async (action, target, socket) => {
+  const f = refreshFixture();
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  onTestFinished(() => { log.mockRestore(); });
+  let reloaded = false, armed = false, failed = false;
+  const run = (...args: string[]) => {
+    if (armed && !failed && args[0] === "show" && args.at(-1) === socket) {
+      failed = true;
+      throw new Error("state query failed");
+    }
+    const output = f.run(...args);
+    reloaded ||= args[0] === "daemon-reload";
+    armed ||= reloaded && args[0] === action && args[1] === target;
+    return output;
+  };
+  await expect(reconcileHttpServices({ ...f, run })).rejects.toThrow("state query failed");
+  expect(failed).toBe(true);
+  expect(f.calls.filter(([verb, unit]) => verb === "start" && unit === socket)).toHaveLength(1);
+  for (const unit of [socket, imageSocket, imageTimer]) expect(f.states.get(unit)?.active).toBe(true);
+  expect(f.calls).not.toContainEqual(["start", imageManager]);
+});
+
+it.skipIf(process.platform === "win32")("reports the refresh oneshot state if stopping it times out before cutover", async () => {
+  const f = refreshFixture();
+  const run = (...args: string[]) => {
+    if (args[0] === "stop" && args[1] === imageRefresh)
+      throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+    if (args[0] === "show" && args.at(-1) === imageRefresh)
+      return "LoadState=loaded\nActiveState=activating\nSubState=start\n";
+    return f.run(...args);
+  };
+  await expect(reconcileHttpServices({ ...f, run })).rejects.toThrow(/image-refresh.service.*activating.*start/);
+  expect(f.states.get(imageTimer)?.active).toBe(true);
+  expect(f.calls).not.toContainEqual(["stop", imageManager]);
+});
+
+it.skipIf(process.platform === "win32")("restores active refresh timers on failure and remembers interrupted restoration", async () => {
+  const f = refreshFixture();
+  const second = f.states.get(updateTimer);
+  if (!second) throw new Error("Missing update timer");
+  second.active = true;
+  f.interrupt();
+  await expect(reconcileHttpServices(f)).rejects.toThrow("interrupted preparation");
+  expect(f.calls).toContainEqual(["start", updateTimer]);
+  expect(f.states.get(imageTimer)?.active).toBe(true);
+  f.failOn("start", imageTimer);
+  await expect(reconcileHttpServices(f)).rejects.toThrow(/image-refresh/);
+  expect(f.states.get(imageTimer)?.active).toBe(false);
+  expect(second.active).toBe(true);
+  await reconcileHttpServices(f);
+  expect(f.states.get(imageTimer)).toMatchObject({ active: true, enabled: false });
+  expect(second).toMatchObject({ active: true, enabled: true });
+});
 
 it.each(["installation-transaction", "authentication-transaction"])(
   "refuses to reconcile while the %s journal is pending under the lock",
@@ -408,6 +598,15 @@ it.skipIf(process.platform === "win32")(
       f.fail();
       const failure = await reconcileHttpServices({
         ...f,
+        run: (...args) => {
+          const result = f.run(...args);
+          if (args[0] !== "show") return result;
+          if (args.join().includes("ExecMainStartTimestamp") && args.at(-1) === "latex-renderer-api.service")
+            return result + "ExecMainStartTimestamp=Thu 2026-12-24 03:00:03 UTC\n";
+          if (args.join().includes("LastTriggerUSec"))
+            return result + `LastTriggerUSec=Thu 2026-12-24 03:00:0${args.at(-1) === imageTimer ? 1 : 2} UTC\n`;
+          return result;
+        },
         values: { HTTP_IDLE_ENABLED: "false" },
       }).then(
         () => undefined,
@@ -420,6 +619,14 @@ it.skipIf(process.platform === "win32")(
       expect(failure?.message).toContain(
         "systemd: Socket service latex-renderer-api.service already active, refusing.)",
       );
+      for (const timing of [
+        "ExecMainStartTimestamp=Thu 2026-12-24 03:00:03 UTC",
+        `${imageTimer} LastTriggerUSec=Thu 2026-12-24 03:00:01 UTC`,
+        `${updateTimer} LastTriggerUSec=Thu 2026-12-24 03:00:02 UTC`,
+      ]) {
+        expect(failure?.message).toContain(timing);
+        expect(log.mock.calls[0]?.[0]).toContain(timing);
+      }
       // The service manager's own message is read once, bounded, for this run only.
       expect(f.journalCalls).toEqual([
         [
@@ -435,6 +642,7 @@ it.skipIf(process.platform === "win32")(
           5000,
         ],
       ]);
+      expect(f.calls.filter(([action, unit]) => action === "start" && unit === "latex-renderer-api.service")).toHaveLength(1);
       // Only the failed consumer is named; the others resumed.
       expect(failure?.failures).toEqual([
         expect.objectContaining({
@@ -490,6 +698,8 @@ async function resumeFailure(
     (error: unknown) =>
       error as Error & {
         code?: string;
+        auxiliaryError?: Error;
+        cleanupError?: Error;
         failures?: { service: string; step: string; activation: string; units: string; systemd: string }[];
       },
   );

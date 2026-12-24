@@ -9,3 +9,8 @@ export function activationJournalRecord(value: {
 export function restoreActivationJournalRecord(value: unknown): unknown;
 export function serializeManagerRecord(value: unknown): string;
 export function readManagerRecord(path: string): Promise<unknown>;
+export function requireInitialRuntimeInventory(
+  root: string,
+  image: string,
+  identity: { uid: number; gid: number },
+): Promise<void>;

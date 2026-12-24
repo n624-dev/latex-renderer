@@ -1,3 +1,4 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
@@ -26,7 +27,7 @@ async function fixture() {
 }
 const request = (script: string, options = {}) =>
   runDeploymentJsonCheck(process.execPath, ["-e", script], {
-    timeoutMs: 2000,
+    timeoutMs: fixtureCommandTimeout,
     killGraceMs: 100,
     ...options,
   });
@@ -158,7 +159,7 @@ describe("bounded deployment JSON receipts", () => {
       const pidPath = join(root, "descendant-pid");
       const child = `require('node:fs').writeFileSync(${JSON.stringify(pidPath)},String(process.pid));process.on('SIGTERM',()=>{});process.stdout.write('x'.repeat(65537));setInterval(()=>{},1000);`;
       const parent = `const {spawn}=require('node:child_process');spawn(process.execPath,['-e',${JSON.stringify(child)}],{stdio:'inherit'});process.on('SIGTERM',()=>process.exit(0));setInterval(()=>{},1000);`;
-      expect((await request(parent, { timeoutMs: 5000 })).exitCode).toBe(125);
+      expect((await request(parent, { timeoutMs: fixtureCommandTimeout })).exitCode).toBe(125);
       const pid = Number(await readFile(pidPath, "utf8"));
       expect(pid).toBeGreaterThan(1);
       const stat = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => "");

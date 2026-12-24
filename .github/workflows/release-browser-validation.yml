@@ -18,7 +18,7 @@ concurrency:
 jobs:
   webkit-touch:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 70
     env:
       TEST_BROWSER: webkit
       TEST_BROWSER_TOUCH: "1"
@@ -51,18 +51,26 @@ jobs:
             console.log(JSON.stringify({event:"ci.release_browser_source",tag,commit}));
           '
       - name: Install and build Web test dependencies without a cache
+        timeout-minutes: 10
         run: |
           corepack enable
           pnpm install --frozen-lockfile
           pnpm --filter @latex-renderer/web... --filter @latex-renderer/setup-web... \
             --filter '@latex-renderer/admin-api^...' \
             --filter '@latex-renderer/remote-mcp^...' build
+      - name: Read runner preparation from the workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .ci-browser
+          sparse-checkout: deploy/ci/prepare-apt.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Install WebKit and its disposable-runner prerequisites
+        timeout-minutes: 30
         run: |
-          # Keep Ubuntu signature verification; avoid a slow regional mirror
-          # only on this disposable amd64 browser runner.
-          test -f /etc/apt/apt-mirrors.txt
-          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g; s|https://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/apt-mirrors.txt
+          bash .ci-browser/deploy/ci/prepare-apt.sh browser
           pnpm exec playwright install --with-deps webkit
       - name: Verify shipped UI with WebKit and touch enabled
+        timeout-minutes: 20
         run: pnpm test:browser:built

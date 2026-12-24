@@ -7,6 +7,7 @@ import { request } from "node:http";
 import { registerHooks } from "node:module";
 import { join } from "node:path";
 import process from "node:process";
+import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { readControllerState } from "../../deploy/scripts/updater-activation.mjs";
@@ -97,12 +98,14 @@ registerHooks({
     return result;
   },
 });
+const reply = Promise.withResolvers();
 globalThis.fetch = async (url) => {
   if (url.endsWith("/git/ref/tags/v" + version))
     return globalThis.Response.json({
       object: { type: "commit", sha: "a".repeat(40) },
     });
   assert.ok(url.endsWith("/releases/tags/v" + version));
+  if (point === "intent") await reply.promise;
   return globalThis.Response.json({
     tag_name: "v" + version,
     draft: false,
@@ -169,14 +172,21 @@ await new Promise((resolve, reject) => {
   req.once("error", reject);
   req.end(JSON.stringify(point === "rollback" ? {} : { version }));
 });
+const deadline = performance.now() + 15_000;
+const releaseAt = performance.now() + 2_000;
 let failed;
-for (let i = 0; i < 100; i++) {
+while (performance.now() < deadline) {
   failed = await state();
-  if (!failed.activeOperationId && failed.lastOperationOutcome === "failed")
-    break;
+  if (performance.now() >= releaseAt) reply.resolve();
+  // Tagged controllers read the outcome before slot verification and the ID after it.
+  if (failed.activeOperationId === null && failed.lastOperationOutcome === "failed") break;
   await delay(20);
 }
-assert.equal(failed.activeOperationId, null);
+assert(failed?.activeOperationId === null && failed.lastOperationOutcome === "failed",
+  "Historical operation did not finish: " + JSON.stringify({
+    activeOperationId: failed?.activeOperationId, outcome: failed?.lastOperationOutcome,
+    lastError: failed?.lastError,
+  }));
 assert.ok(
   failed.lastError.includes(
     point === "rollback"

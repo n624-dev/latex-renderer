@@ -63,11 +63,13 @@ it("runs the historical baseline lanes", () => {
       expect(workflow).toContain(`'["legacy","installed"]'`);
     } else {
       expect(workflow).toContain(
-        `format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}]'`,
+        `format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}{1}]'`,
       );
       expect(workflow).toContain("default: all");
     }
-    expect(workflow).toContain("CI_UPDATE_BASELINE: ${{ matrix.baseline }}");
+    expect(workflow).toMatch(
+      /CI_UPDATE_BASELINE: \$\{\{ (?:matrix\.baseline == 'idle' && 'installed' \|\| )?matrix\.baseline \}\}/,
+    );
     expect(workflow).toContain('CI_UPDATE_BASELINE="$CI_UPDATE_BASELINE"');
   }
 });
@@ -144,7 +146,11 @@ it("rejects unrecognized installed modules before preparing the host", async () 
 });
 
 // Full-history checkouts exercise the byte layouts shipped by each predecessor.
-for (const tag of ["v1.3.4-rc.6", "v1.3.5-rc.1", "v1.3.5-rc.2"]) {
+for (const tag of [
+  "v1.3.4-rc.6", "v1.3.5-rc.1", "v1.3.5-rc.2",
+  // First Stable with each distinct bootstrap layout.
+  "v1.3.4", "v1.7.3", "v1.8.0",
+]) {
   const available =
     spawnSync(
       "git",

@@ -343,11 +343,20 @@ it.each(["zip", "tex"])(
     await expect
       .poll(() => f.page.locator("#render-selection").innerText())
       .toContain(`B.${extension}`);
-    await f.page.evaluate(() =>
-      (globalThis as typeof globalThis & { releaseA: () => void }).releaseA(),
-    );
-    // Let the old File read and crypto digest settle before pressing submit.
-    await f.page.waitForTimeout(150);
+    await f.page.evaluate(() => {
+      const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
+      subtle.digest = async (...args) => {
+        const result = await digest(...args);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        subtle.digest = digest;
+        document.body.dataset.oldDigest = "complete";
+        return result;
+      };
+      (globalThis as typeof globalThis & { releaseA: () => void }).releaseA();
+    });
+    await expect
+      .poll(() => f.page.locator("body").getAttribute("data-old-digest"))
+      .toBe("complete");
     await f.page.locator("#render-target").selectOption("key_fixture");
     await f.page.locator("#start-render").click();
     await expect.poll(() => uploads).toBe(1);

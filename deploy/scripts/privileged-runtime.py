@@ -2245,7 +2245,16 @@ def run_deployment(user, build, source, args):
                 raise ValueError("Expected the release pnpm version")
             run("/usr/bin/mkdir", "-p", binary, home)
             run(node, corepack, "enable", "--install-directory", binary, "pnpm")
-            run(node, corepack, "prepare", manager, "--activate")
+            for attempt in range(1, 4):
+                try:
+                    run(node, corepack, "prepare", manager, "--activate")
+                    break
+                except SystemExit as error:
+                    # Corepack does not retry its download. A signal ends the deployment.
+                    if attempt == 3 or not isinstance(error.code, int) or error.code >= 128:
+                        raise
+                print(f"Preparing pnpm failed; trying again (attempt {attempt + 1}/3).", flush=True)
+                time.sleep(attempt * 5)
         else:
             run("/bin/sh", source + "/deploy/scripts/deployment-pnpm.sh", build, binary + "/pnpm", *args)
 
@@ -2820,8 +2829,9 @@ def launch_setup(pins, operation, expected, args):
             case "agent", ["--retire-key"] | ["--connect", _] | ["--connect", _, "--rotate-agent-key"]:
                 entry = "apps/public-mcp-agent/dist/setup.js"
                 args.insert(1 if len(args) == 1 else 2, "/etc/latex-renderer/chatgpt")
-            case "restore", ["--cold"] | ["--confirm-initial-image", _] | ["--check-initial-image", _] if (
-                    len(args) == 1 or re.fullmatch(image, args[1])):
+            case "restore", ["--cold"] | ["--cold", "--defer-rebuild"]:
+                return setup_shell(pins, release, "restore-managed-runtime.sh", args)
+            case "restore", ["--confirm-initial-image", target] | ["--check-initial-image", target] if re.fullmatch(image, target):
                 return setup_shell(pins, release, "restore-managed-runtime.sh", args)
             case "install-launcher", []:
                 return setup_shell(pins, release, "install-n624-latex.sh", args)

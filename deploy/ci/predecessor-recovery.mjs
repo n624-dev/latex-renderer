@@ -374,14 +374,15 @@ function verifyPredecessorUnits(host, run) {
   );
 }
 
-export function restorePredecessorUnits(host, run) {
+export function restorePredecessorUnits(host, run, maintenance) {
   const stopped = missingUnits(host.activeUnits, activeRendererUnits(run));
   if (!stopped.length) return;
   // systemd refuses a socket whose service is already running.
   const sockets = stopped.filter((unit) => unit.endsWith(".socket"));
-  const others = stopped.filter((unit) => !unit.endsWith(".socket"));
+  const others = stopped.filter((unit) => !unit.endsWith(".socket") && !maintenance?.paused(unit));
   for (const units of [sockets, others])
     if (units.length) run("/usr/bin/systemctl", ["start", ...units]);
+  maintenance?.resume();
   verifyPredecessorUnits(host, run);
 }
 
@@ -786,6 +787,7 @@ export function stopRendererUnits(run, ...units) {
 // recovery format contains data, so use the verified baseline release and the
 // separately saved host settings to restart against the restored database.
 export async function restorePredecessor({
+  maintenance,
   run,
   root,
   recovered,
@@ -808,6 +810,7 @@ export async function restorePredecessor({
   assert.equal(manifest.commit, baseline.commit);
   assert.equal(await realpath(baselineRoot), baselineRoot);
   const systemctl = (...args) => run("/usr/bin/systemctl", args);
+  await maintenance.pause();
   systemctl("stop", "nginx");
   stopRendererUnits(run,
     "latex-renderer-*.timer",
@@ -879,6 +882,7 @@ export async function restorePredecessor({
     });
     if (managedIngress !== null) await assertRetainedManagedIngress(managedIngress);
     systemctl("daemon-reload");
+    maintenance.restoreFrom(host.activeUnits);
     if (!retainedUpdater)
       await slots.nominate(
         await slots.stage(baseline.source, baselineUpdater.envelope),
@@ -929,7 +933,7 @@ export async function restorePredecessor({
     "latex-renderer-worker.service",
     "latex-renderer-standalone-gateway.service",
   );
-  restorePredecessorUnits(host, run);
+  restorePredecessorUnits(host, run, maintenance);
   await verifyPredecessorHost({ host, run });
   if (managedIngress !== null) {
     systemctl("start", "latex-renderer-ingress.service");

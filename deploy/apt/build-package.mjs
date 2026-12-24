@@ -14,6 +14,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, URL } from "node:url";
 
 import { upstream } from "../scripts/github-cli.mjs";
@@ -43,27 +44,36 @@ const work = await mkdtemp(join(tmpdir(), "n624-latex-deb-"));
 const output = resolve(destination);
 try {
   const archive = join(work, archiveName);
-  execFileSync(
-    "curl",
-    [
-      "--fail",
-      "--silent",
-      "--show-error",
-      "--location",
-      "--proto",
-      "=https",
-      "--proto-redir",
-      "=https",
-      "--max-time",
-      "180",
-      "--max-filesize",
-      "83886080",
-      "--output",
-      archive,
-      `https://nodejs.org/dist/v${runtime.version}/${archiveName}`,
-    ],
-    { stdio: "inherit" },
-  );
+  const download = [
+    "--disable",
+    "--fail",
+    "--silent",
+    "--show-error",
+    "--location",
+    "--proto",
+    "=https",
+    "--proto-redir",
+    "=https",
+    "--max-time",
+    "180",
+    "--max-filesize",
+    "83886080",
+    "--output",
+    archive,
+    `https://nodejs.org/dist/v${runtime.version}/${archiveName}`,
+  ];
+  for (let attempt = 1; ; attempt++) {
+    try {
+      execFileSync("curl", download, { stdio: "inherit" });
+      break;
+    } catch (error) {
+      // DNS, connection, partial transfer, timeout, empty reply and HTTP/2 errors.
+      if (attempt >= 3 || ![5, 6, 7, 16, 18, 28, 52, 55, 56, 92].includes(error.status))
+        throw error;
+      await rm(archive, { force: true });
+      await sleep(attempt * 1000);
+    }
+  }
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(archive)) hash.update(chunk);
   if (hash.digest("hex") !== runtime.sha256[architecture])

@@ -532,9 +532,9 @@ describe("shipped admin authentication controls", () => {
   it("waits for admin initialization when configuration takes more than one second", async () => {
     const configGate = gate();
     const { page, errors, writes } = await fixture({ admin: true, configGate });
-    const timer = setTimeout(() => configGate.release(), 1_500);
+    const timer = setTimeout(() => configGate.release(), 2_000);
     try {
-      await ready(page, true);
+      await expect.poll(() => page.locator("#user-create").isVisible()).toBe(true);
       expect(await page.locator("[data-u-password]").count()).toBe(1);
       expect(errors).toEqual([]);
       expect(writes).toEqual([]);

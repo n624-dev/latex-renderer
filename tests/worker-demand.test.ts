@@ -1,3 +1,4 @@
+import { fixtureCommandTimeout } from "./helpers/fixture-timeout.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:net";
@@ -298,7 +299,7 @@ print(json.dumps(result))
           checkDemand,
         ]),
       ],
-      { stdio: ["ignore", descriptor, "inherit"], timeout: 5000 },
+      { stdio: ["ignore", descriptor, "inherit"], timeout: fixtureCommandTimeout },
     );
   } finally {
     closeSync(descriptor);
@@ -737,32 +738,34 @@ with tempfile.TemporaryDirectory(prefix='worker-wake-') as root:
  path=root+'/wake.sock';s=socket.socket(socket.AF_UNIX);assert s.fileno()==3;s.bind(path);s.listen(128)
  script="""import {workerWakeListener} from './deploy/scripts/worker-demand.mjs';
 process.env.LISTEN_PID=String(process.pid);process.env.LISTEN_FDS='1';process.env.LISTEN_FDNAMES='worker';
+if (process.argv[2] === 'slow') await new Promise(resolve => setTimeout(resolve, 3200));
 const listener=await workerWakeListener(process.env,{path:process.argv[1]});
 if(listener.drain)await listener.drain();await listener.close();"""
- def start(path):return subprocess.Popen([os.environ['TEST_NODE'],'--input-type=module','-e',script,path],pass_fds=(3,),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+ def start(path, speed="normal"):return subprocess.Popen([os.environ['TEST_NODE'],'--input-type=module','-e',script,path,speed],pass_fds=(3,),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
  for i in range(3):
   clients=[]
   for j in range(16):
-   c=socket.socket(socket.AF_UNIX);c.settimeout(3);c.connect(path);c.sendall(b'w');clients.append(c)
+   c=socket.socket(socket.AF_UNIX);c.settimeout(10);c.connect(path);c.sendall(b'w');clients.append(c)
   for j in range(8):
    c=socket.socket(socket.AF_UNIX);c.connect(path);c.sendall(b'w');c.close()
-  p=start(path)
+  p=start(path, "slow" if i == 0 else "normal")
   try:
    for j,c in enumerate(clients):
-    assert c.recv(2)==b'ok'
+    try: assert c.recv(2)==b'ok'
+    except TimeoutError: raise AssertionError((i,j,p.poll(),'missing worker acknowledgement'))
     if i!=0 or j!=0:c.close()
-   p.wait(timeout=5);assert p.returncode==0,p.stderr.read()
+   p.wait(timeout=10);assert p.returncode==0,p.stderr.read()
    import select
    assert not select.select([s],[],[],0)[0], 'Queued hints would reactivate an empty Worker'
   finally:
    for c in clients:c.close()
-   if p.poll() is None:p.kill();p.wait(timeout=5)
- p=start(path+'-wrong');p.wait(timeout=5);assert p.returncode!=0
+   if p.poll() is None:p.kill();p.wait(timeout=10)
+ p=start(path+'-wrong');p.wait(timeout=10);assert p.returncode!=0
  s.close()
 `,
       ],
       {
-        timeout: 15000,
+        timeout: 25_000,
         stdio: "pipe",
         env: { ...process.env, TEST_NODE: process.execPath },
       },

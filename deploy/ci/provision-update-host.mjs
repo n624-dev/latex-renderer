@@ -3,9 +3,9 @@ import { networkFailure, recordFailure } from "./release-failure.mjs";
 import { prepareCiCertificate } from "./standalone-https.mjs";
 import { provisionCiRuntime } from "./host-runtime.mjs";
 import { execFileSync } from "node:child_process";
-import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { configureDockerRepository } from "./docker-repository.mjs";
+import { configureDockerRepository, installCiPackages } from "./docker-repository.mjs";
 import { nativeBaseDigest } from "../scripts/ghcr-base-publication.mjs";
 import { prepareUpdateHostDisk } from "./update-host-disk.mjs";
 import {
@@ -65,8 +65,8 @@ const baseDigest = await nativeBaseDigest(
 });
 // This workflow step has no relay credential, even on stdin.
 if (process.argv[2] === "legacy") await publicLookup();
-const run = (program, args) =>
-  execFileSync(program, args, { stdio: "inherit", timeout: 600_000 });
+const run = (program, args, options = {}) =>
+  execFileSync(program, args, { stdio: "inherit", timeout: 600_000, ...options });
 await writeFile(
   "/etc/latex-renderer-ci-host.json",
   JSON.stringify({
@@ -84,27 +84,17 @@ await writeFile(
   withoutUserEnvironmentDefaults(machineEnvironment),
 );
 for (const key of userEnvironmentKeys) delete process.env[key];
-// The runner's Microsoft feed supplies none of the host-test dependencies.
-// Keep its availability out of the test while keeping APT signature checks.
-for (const format of ["list", "sources"]) {
-  const path = `/etc/apt/sources.list.d/microsoft-prod.${format}`;
-  try {
-    await rename(path, `${path}.disabled`);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-}
 await sealHostToolDirectories();
 const sealed = await provisionCiRuntime(source, "24.15.0");
+run("/bin/bash", [resolve(source, "deploy/ci/prepare-apt.sh"), "host", sealed], {
+  timeout: 1_800_000,
+});
 run("/bin/sh", [resolve(sealed, "deploy/scripts/install-host.sh")]);
 run("/usr/local/bin/node", [
   resolve(source, "deploy/ci/check-database-access.mjs"),
 ]);
 await configureDockerRepository(run);
-run("/usr/bin/apt-get", [
-  "install",
-  "--no-install-recommends",
-  "-y",
+installCiPackages(run, [
   "nginx",
   ...(process.env.container === "docker" ? ["docker-ce", "docker-ce-cli", "docker-buildx-plugin"] : []),
   "docker-ce-rootless-extras",
@@ -121,6 +111,13 @@ execFileSync(
 run("/bin/sh", [
   resolve(sealed, "deploy/scripts/configure-rootless-docker.sh"),
 ]);
+// The published baseline pulls this Base without retrying. Fetch its layers
+// now, so that installation only has to check the pinned digest.
+const dockerSocket = `/run/user/${execFileSync("/usr/bin/id", ["-u", "latex-render-worker"], { encoding: "utf8" }).trim()}/docker.sock`;
+run(process.execPath, [
+  resolve(source, "deploy/ci/retry-download.mjs"), "docker", "pull",
+  `ghcr.io/n624-dev/latex-renderer-texlive@${baseDigest}`,
+], { env: { ...process.env, DOCKER_HOST: `unix://${dockerSocket}` }, timeout: 5_500_000 });
 // Keep the standalone application proxy offline while acquiring the external baseline.
 // E2E activates the fixture only after immutable download verification finishes.
 run("/usr/bin/systemctl", ["stop", "nginx"]);

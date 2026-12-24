@@ -9,7 +9,6 @@ import {
   describe,
   expect,
   it,
-  vi,
 } from "vitest";
 import {
   appHistoryPage,
@@ -201,6 +200,7 @@ async function fixture(kind: Kind) {
       const cursor = url.searchParams.get("cursor");
       cursors.push(cursor);
       if (cursor === "next" && cursors.length === 2) {
+        if (kind === "jobs") await new Promise((resolve) => setTimeout(resolve, 1_500));
         await route.fulfill({
           status: 503,
           json: { error: { message: "Temporary failure" } },
@@ -256,15 +256,13 @@ describe("App pagination retry in a real browser", () => {
         const button = page.locator(selector);
         await button.waitFor();
         await button.click();
-        await vi.waitFor(async () =>
-          expect(await button.isEnabled()).toBe(true),
-        );
+        await expect.poll(() => button.isEnabled()).toBe(true);
         expect(await page.locator("#app-error").textContent()).toContain(
           "Temporary failure",
         );
         expect(cursors).toEqual([null, "next"]);
         await button.click();
-        await vi.waitFor(() => expect(cursors).toHaveLength(3));
+        await expect.poll(() => cursors.length).toBe(3);
         expect(await button.isEnabled()).toBe(false);
         await page.evaluate((target) => {
           const element = document.querySelector<HTMLButtonElement>(target);

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { managedRelease, serverArchive } from "../scripts/release-build-policy.mjs";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
@@ -282,8 +283,9 @@ async function withReleaseFixture(release, run, historicalHop, legacyVerifier, b
   } finally {
     for (const path of created) await rm(path);
     if (created.length) {
-      systemctl("daemon-reload");
-      if (!legacyVerifier) systemctl("restart", controller);
+      const restore = (...args) => execFileSync("/usr/bin/systemctl", args, { timeout: 30_000, stdio: "inherit" });
+      restore("daemon-reload");
+      if (!legacyVerifier) restore("restart", controller);
     }
     await rm(root, { recursive: true, force: true });
   }
@@ -385,6 +387,16 @@ export async function waitForInstalledController(call) {
   }
 }
 
+// The guest starts a new Node process for each phase. Leave time for the
+// controller fixture, maintenance restoration and host failure collection.
+export function phaseTimeLeft(reserveMinutes = 5) {
+  const seconds = process.env.TRANSITION_PHASE_SECONDS;
+  if (seconds === undefined) return Infinity;
+  const remaining = Number(seconds) * 1000 - Math.ceil(performance.now()) - reserveMinutes * 60_000;
+  assert(remaining > 0, `Transition phase ${process.env.TRANSITION_PHASE} has no time left for work`);
+  return remaining;
+}
+
 // A scheduled check applies the Latest release itself in automatic mode.
 async function startAutomaticApply(call, release) {
   await call("/v1/policy", { channel: "stable", mode: "automatic" });
@@ -402,6 +414,7 @@ async function startAutomaticApply(call, release) {
 async function startApply({ call, release, automatic, budgetMs, sleep, log }) {
   let waitedMs = 0;
   for (let attempt = 1; ; attempt++) {
+    assert(phaseTimeLeft() > (automatic ? 60_000 : 30_000), "Too little phase time to start Apply");
     try {
       const { id } = automatic
         ? await startAutomaticApply(call, release)
@@ -452,11 +465,13 @@ export async function requireAppliedOperation({
   log = (entry) => console.log(JSON.stringify(entry)),
 }) {
   const id = await startApply({ call, release, automatic, budgetMs: lockBusyRetryMs, sleep, log });
-  const deadline = performance.now() + timeoutMs;
+  const deadline = performance.now() + Math.min(timeoutMs, phaseTimeLeft());
+  let status;
   while (performance.now() < deadline) {
     const operation = JSON.parse(
       await readFile(join(operationsRoot, `${id}.json`), "utf8"),
     );
+    status = operation.status;
     assert.equal(operation.id, id);
     assert.equal(operation.type, automatic ? "automatic-apply" : "apply");
     assert.equal(operation.requestedVersion, release.version);
@@ -488,7 +503,7 @@ export async function requireAppliedOperation({
     await wait();
   }
   throw new Error(
-    `Timed out waiting for persisted apply ${id} for ${release.tag}`,
+    `Timed out waiting for persisted apply ${id} for ${release.tag} (status: ${status})`,
   );
 }
 

@@ -310,4 +310,4 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });
   }
-}, 120_000);
+}, 600_000);

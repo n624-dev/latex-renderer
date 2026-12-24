@@ -260,6 +260,12 @@ function execute(command, args, options) {
         `${args.find((arg) => arg.startsWith("DOCKER_CONFIG="))}\n`);
       if (docker[1].endsWith(":latest") && existsSync(join(root, "unavailable-latest")))
         throw new Error("Fixture latest is unavailable");
+      const interruptions = join(root, "interrupted-pulls");
+      if (existsSync(interruptions)) {
+        const left = Number(readFileSync(interruptions, "utf8"));
+        writeFileSync(interruptions, String(left - 1));
+        if (left > 0) throw new Error("failed to copy: read tcp 192.0.2.1:49368->192.0.2.2:443: read: connection reset by peer");
+      }
       return "";
     }
     if (docker[0] === "run") {
@@ -279,10 +285,33 @@ function execute(command, args, options) {
 childProcess.execFileSync = execute;
 const realSpawn = childProcess.spawn;
 childProcess.spawn = (command, args, options) => {
+  if (process.env.TEST_STALL_INVENTORY && command === "/usr/sbin/runuser" && args.includes("run")) {
+    // Expire the capture deadline as soon as the inventory command has started.
+    const schedule = globalThis.setTimeout;
+    globalThis.setTimeout = (callback, ms) => {
+      globalThis.setTimeout = schedule;
+      return schedule(callback, ms > 0 && ms < 300_000 ? 0 : ms);
+    };
+    return realSpawn("/bin/sleep", ["2"], options);
+  }
   if (command === "/usr/bin/head") {
     const { uid, gid, ...readOptions } = options;
     if (uid !== workerUid || gid !== workerGid) throw new Error("Expected worker identity for proxy migration");
     return realSpawn(command, args, readOptions);
+  }
+  if (command === "/usr/bin/flock" && process.argv[2] === "--restore-runtime" && args.includes("--timeout")) {
+    const seconds = Number(args[args.indexOf("--timeout") + 1]);
+    if (!(seconds > 0 && seconds <= 30)) throw new Error("Expected a bounded lock wait");
+    if (process.env.TEST_WAIT_FOR_RELEASE)
+      return realSpawn("/bin/sh", ["-c", `
+        /usr/bin/flock --nonblock --conflict-exit-code 75 3 && exit 1
+        [ "$?" = 75 ] || exit 1
+        touch "$IMAGE_MANAGER_TEST_HOST/contended"
+        exec /usr/bin/flock "$@"
+      `, "fixture", ...args], options);
+    // Expire a contended wait immediately in synchronous restore tests.
+    writeFileSync(join(root, "wait-seconds"), String(seconds));
+    args[args.indexOf("--timeout") + 1] = "0.01";
   }
   if (command === "/usr/bin/flock")
     return realSpawn(command, args.map((arg) =>
