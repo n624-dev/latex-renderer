@@ -52,6 +52,8 @@
 - The audit log records server settings that are changed or recovered with Setup Web, the terminal wizard or `server config apply`. Add a reason with `--reason` (#381).
 - In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
 - A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
+- On a host with slow storage, a delayed check of the output limits no longer stops a render and starts it again. A changed limit still stops the render at once.
+- The operations matrix explains the three web screens and how to open them, uses the same column names in every table, and lists the configuration file key and the order of precedence for each setting.
 
 ## 1.8.2 - 2026-12-25
 
