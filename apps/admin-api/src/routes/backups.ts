@@ -79,14 +79,34 @@ function requestBackup(action: string, retention = false): Promise<object> {
 
 export function createBackupsRouter(deps: AdminDependencies): Hono {
   const router = new Hono();
+  // The socket accepts four controls at a time. Page reloads share a running
+  // read, so they cannot use all of them on a slow host.
+  const reads = new Map<string, Promise<object>>();
+  const read = (key: string, request: () => Promise<object>) => {
+    const running = reads.get(key);
+    if (running) return running;
+    const result = request().finally(() => {
+      if (reads.get(key) === result) reads.delete(key);
+    });
+    reads.set(key, result);
+    return result;
+  };
+  // A read that started before a change must not answer a later request.
+  const change = async <T>(request: () => Promise<T>) => {
+    try {
+      return await request();
+    } finally {
+      reads.clear();
+    }
+  };
   router.get("/status", async (c) => {
     await requireOwnerActor(deps, c, "admin:system:read");
-    return c.json(await requestBackup("status"));
+    return c.json(await read("status", () => requestBackup("status")));
   });
   for (const action of ["create", "verify"] as const) {
     router.post(`/${action}`, async (c) => {
       const actor = await requireOwnerActor(deps, c, "admin:system:write");
-      const status = await requestBackup(action);
+      const status = await change(() => requestBackup(action));
       deps.database.audit({
         actorType: actor.type,
         actorId: actor.id,
@@ -109,7 +129,9 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
         ? undefined
         : parse(proposal, Object.fromEntries(query));
     return c.json(
-      await requestRetention(deps.minFreeStorageBytes, proposedPolicy),
+      await read(`retention ${JSON.stringify(proposedPolicy)}`, () =>
+        requestRetention(deps.minFreeStorageBytes, proposedPolicy),
+      ),
     );
   });
   router.post("/retention", async (c) => {
@@ -166,14 +188,16 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
       });
     });
 
-    const prune = await requestBackup("prune", true).catch((error: unknown) => {
-      if (
-        !(error instanceof AppError) ||
-        error.code !== "BACKUP_CONTROL_UNAVAILABLE"
-      )
-        throw error;
-      return { status: "failed", warnings: [error.code] };
-    });
+    const prune = await change(() => requestBackup("prune", true)).catch(
+      (error: unknown) => {
+        if (
+          !(error instanceof AppError) ||
+          error.code !== "BACKUP_CONTROL_UNAVAILABLE"
+        )
+          throw error;
+        return { status: "failed", warnings: [error.code] };
+      },
+    );
     return c.json({ policy, prune });
   });
   return router;

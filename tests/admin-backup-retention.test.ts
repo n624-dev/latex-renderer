@@ -210,6 +210,66 @@ describe("admin backup retention routes", () => {
     },
   );
 
+  it("shares a running read, but not with other limits or after a change", async () => {
+    const connected: (() => void)[] = [];
+    connect.mockImplementation(() => {
+      const socket = new FakeSocket(respond);
+      connected.push(() => socket.emit("connect"));
+      return socket;
+    });
+    const send = (method: string, action: string) =>
+      app.request(`/admin/api/v1/backups/${action}`, {
+        method,
+        headers: { Authorization: "Bearer fixture" },
+      });
+    const opened = (count: number) =>
+      vi.waitFor(() => expect(connected).toHaveLength(count));
+    const authenticated = (count: number) =>
+      vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(count));
+
+    // More reloads than the four connections accepted by the socket.
+    const reloads = Array.from({ length: 6 }, () => send("GET", "status"));
+    await authenticated(6);
+    await opened(1);
+    const retention = [get(), get()];
+    const preview = get("?maxAgeDays=7&maxGenerations=2&maxTotalBytes=0");
+    await opened(3);
+
+    // The change is requested while the first status read is still running.
+    const create = send("POST", "create");
+    await opened(4);
+    connected[3]?.();
+    expect((await create).status).toBe(202);
+    const later = send("GET", "status");
+    await opened(5);
+
+    for (const connect of [0, 1, 2]) connected[connect]?.();
+    for (const response of await Promise.all([
+      ...reloads,
+      ...retention,
+      preview,
+    ]))
+      expect(response.status).toBe(200);
+    // Finishing the old read keeps the newer one shared.
+    const shared = send("GET", "status");
+    await authenticated(12);
+    connected[4]?.();
+    expect((await later).status).toBe(200);
+    expect((await shared).status).toBe(200);
+    expect(connected).toHaveLength(5);
+
+    // A completed or failed read is not reused.
+    respond.mockReturnValueOnce(new Error("Control socket unavailable"));
+    const failed = send("GET", "status");
+    await opened(6);
+    connected[5]?.();
+    expect((await failed).status).toBe(503);
+    const retry = send("GET", "status");
+    await opened(7);
+    connected[6]?.();
+    expect((await retry).status).toBe(200);
+  });
+
   it("forwards the configured reserve and the proposed policy and returns the socket plan", async () => {
     await expect(
       conform("GET /backups/retention", await get(), 200),
