@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { managedStable as version } from "./fixtures/managed-version.js";
 import { UpdaterSlots } from "../deploy/scripts/updater-slots.mjs";
+import { optionalStat, policyRoot } from "../deploy/scripts/host-mutation-boot.mjs";
 import { hasPendingUpdaterActivation, updaterStatus } from "../deploy/scripts/updater-status.mjs";
 import * as fs from "node:fs/promises";
 import type { Server } from "node:http";
@@ -53,6 +54,8 @@ async function managerFixture(installed = version) {
   const owner = { uid: 0 };
   function local(path: string) {
     if (path === "/opt/latex-renderer/updater/preflight-policy.json") return recordPath;
+    if (path === join(policyRoot, "intent.json")) return join(root, "intent.json");
+    if (path === join(policyRoot, "completing")) return join(root, "completing");
     if (path.startsWith(`${hostState}/`) || path === hostState)
       return root + path.slice(hostState.length);
     if (path.startsWith(`${hostReleases}/`) || path === hostReleases)
@@ -147,6 +150,8 @@ async function managerFixture(installed = version) {
     acquireMutationLock: acquire,
   }));
   vi.doMock("../deploy/scripts/host-mutation-boot.mjs", () => ({
+    policyRoot,
+    optionalStat: (path: string) => optionalStat(local(path)),
     ensureHostMutationReady: () => Promise.resolve(),
   }));
   vi.doMock("../deploy/scripts/server-toolchain-status.mjs", () => ({
@@ -920,6 +925,38 @@ it("keeps Apply and automatic refresh closed through manual activation recovery"
     expect(resumed.status, resumed.stderr).toBe(0);
     expect((await status()).status).toBe("ready");
     expect((await f.request("policy", notify)).status).toBe(200);
+  } finally {
+    await f.close();
+  }
+});
+
+it("keeps automatic Apply closed across an interrupted preflight without changing policy", async () => {
+  const f = await managerFixture(version.replace(/\d+$/, "0"));
+  try {
+    await f.preflight();
+    await f.request("policy", { ...notify, preflight: true });
+    await f.completedOperation();
+    await f.start();
+    const before = await f.disk();
+    expect(before).toMatchObject({
+      policy: automatic, policyPreflightId: receipt.id,
+      policyEvents: [{ cause: "preflight" }, { cause: "restore" }],
+    });
+    const refresh = f.request("refresh", {});
+    await f.refreshStarted.promise;
+    await fs.writeFile(join(f.root, "intent.json"), "{}");
+    f.latest.resolve();
+    expect(await refresh).toMatchObject({ body: { status: "available" } });
+    await fs.rename(join(f.root, "intent.json"), join(f.root, "completing"));
+    await f.start();
+    expect(await f.request("refresh", {})).toMatchObject({ body: { status: "available" } });
+    expect(await f.disk()).toMatchObject({
+      policy: automatic, policyReason: null, policyPreflightId: receipt.id,
+      policyEvents: before.policyEvents, lastOperationId: "updop_fixture",
+    });
+    expect(await fs.readdir(join(f.root, "operations"))).toEqual(["updop_fixture.json"]);
+    await fs.unlink(join(f.root, "completing"));
+    expect(await f.request("refresh", {})).toMatchObject({ body: { status: "started" } });
   } finally {
     await f.close();
   }
