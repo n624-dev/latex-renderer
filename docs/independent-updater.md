@@ -801,8 +801,9 @@ Creating or verifying a backup through them only starts the systemd unit,
 which reads every file itself. Pruning runs in the control process, whose
 modules Node.js compares with their digests. Without a record, for example
 after a reboot or an update, a request reads every file. The unit therefore
-has 60 seconds, Admin API waits 70 seconds and the CLI 150 seconds, since
-confirming retention limits uses two requests.
+has 60 seconds. The database reader that starts before it can wait 30 seconds
+for a busy database, so Admin API waits 100 seconds and the CLI 210 seconds,
+since confirming retention limits uses two requests.
 
 Steps without work in the selected runtime mode return before the release
 check. These are the two `ExecStartPre=` commands of the Image Manager in

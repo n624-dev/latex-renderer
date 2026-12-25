@@ -75,6 +75,10 @@ describe("production hardening", () => {
     };
     const unit = "deploy/systemd/latex-renderer-backup-control@.service";
     const limit = seconds(unit, /^RuntimeMaxSec=(\d+)s$/m);
+    const reader = seconds(
+      "deploy/systemd/latex-renderer-sqlite-wal-reader.service",
+      /uri=True, timeout=(\d+)\)/,
+    );
     const api = seconds("apps/admin-api/src/routes/backups.ts", /controlTimeoutMs = ([\d_]+);/);
     const cli = seconds("apps/admin-cli/src/index.ts", /BACKUP_TIMEOUT_MS = ([\d_]+);/);
     const caddy = seconds(
@@ -82,7 +86,8 @@ describe("production hardening", () => {
       /reverse_proxy @backups [^}]*response_header_timeout (\d+)s/,
     );
     expect(limit).toBeGreaterThanOrEqual(60);
-    expect(api).toBeGreaterThan(limit);
+    // The reader starts before the limit of the control applies.
+    expect(api).toBeGreaterThan(reader + limit);
     // Confirming retention limits calls the controls twice.
     expect(cli).toBeGreaterThan(2 * api);
     expect(caddy).toBeGreaterThan(2 * api);

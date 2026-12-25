@@ -13,8 +13,9 @@ const limits = z.strictObject({
   maxGenerations: z.int().positive(),
   maxTotalBytes: z.int().nonnegative(),
 });
-// Longer than RuntimeMaxSec in latex-renderer-backup-control@.service.
-const controlTimeoutMs = 70_000;
+// Longer than RuntimeMaxSec in latex-renderer-backup-control@.service and the
+// wait of latex-renderer-sqlite-wal-reader.service, which starts before it.
+const controlTimeoutMs = 100_000;
 const token = z.string().regex(/^[a-f0-9]{64}$/);
 export const backupRetentionRequestSchema = limits.extend({
   reason: adminMutationReasonSchema,
