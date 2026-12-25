@@ -31,10 +31,17 @@ class Element {
   querySelector(selector: string) {
     return this.selectors.get(selector) ?? null;
   }
-  querySelectorAll() {
-    return this.children;
+  querySelectorAll(selector: string) {
+    const name = /^\[data-([a-z-]+)\]$/.exec(selector)?.[1]?.replace(
+      /-([a-z])/g,
+      (_, letter: string) => letter.toUpperCase(),
+    );
+    return name === undefined
+      ? this.children
+      : this.children.filter((child) => name in child.dataset);
   }
 }
+const noFinalVersion = { selectionRevision: null, finalVersion: null };
 type Fetcher = (
   input: RequestInfo | URL,
   init?: RequestInit,
@@ -67,6 +74,8 @@ function fixture(elements: Map<string, Element>, pathname = "/app/render/") {
         return Promise.resolve(Response.json({ csrfToken: "test-csrf" }));
       if (input === "/app/api/v1/me")
         return Promise.resolve(Response.json({ isAdmin: false }));
+      if (typeof input === "string" && input.endsWith("/final-version"))
+        return Promise.resolve(Response.json(noFinalVersion));
       return fetcher(input, init);
     });
   };

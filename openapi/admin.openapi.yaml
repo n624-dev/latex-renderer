@@ -504,6 +504,7 @@ paths:
                     properties:
                       artifacts: { type: array, items: { type: object } }
                       previews: { type: array, items: { type: object } }
+                      preview_variants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }
         "404": { $ref: "#/components/responses/Error", description: "Job not found" }
         default: { $ref: "#/components/responses/Error" }
     delete:
@@ -660,6 +661,10 @@ paths:
           required: true
           description: Page number from 1 to 100.
           schema: { type: string, pattern: "^page-[0-9]{1,3}\\.png$" }
+        - $ref: "#/components/parameters/PreviewDpi"
+        - $ref: "#/components/parameters/PreviewLongEdgePx"
+        - $ref: "#/components/parameters/PreviewWidthPx"
+        - $ref: "#/components/parameters/PreviewHeightPx"
       responses:
         "200":
           description: Integrity-labelled PNG stream
@@ -1426,6 +1431,26 @@ components:
       name: Idempotency-Key
       required: true
       schema: { type: string, minLength: 16, maxLength: 200 }
+    PreviewDpi:
+      in: query
+      name: dpi
+      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 1200 }
+    PreviewLongEdgePx:
+      in: query
+      name: longEdgePx
+      description: Length of the longer side of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
+    PreviewWidthPx:
+      in: query
+      name: widthPx
+      description: Width of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
+    PreviewHeightPx:
+      in: query
+      name: heightPx
+      description: Height of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
     Id:
       in: path
       name: id
@@ -1534,6 +1559,25 @@ components:
               id: { type: string }
               retryOfJobId: { type: string }
   schemas:
+    PreviewVariant:
+      type: object
+      required:
+        [page, resolution, pixelWidth, pixelHeight, relativePath, size, sha256, createdAt, downloadUrl]
+      properties:
+        page: { type: integer, minimum: 1, maximum: 100 }
+        resolution:
+          type: object
+          required: [mode, value]
+          properties:
+            mode: { type: string, enum: [dpi, longEdgePx, widthPx, heightPx] }
+            value: { type: integer, minimum: 1 }
+        pixelWidth: { type: integer, minimum: 1 }
+        pixelHeight: { type: integer, minimum: 1 }
+        relativePath: { type: string }
+        size: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        createdAt: { type: string, format: date-time }
+        downloadUrl: { type: string }
     ReverseProxyWarning:
       oneOf:
         - type: "null"

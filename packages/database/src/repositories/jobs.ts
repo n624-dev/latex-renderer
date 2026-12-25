@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { projectLinkedJobIdsSql, userJobSql } from "../user-visible.js";
 import { readySourceSql } from "../source-lifecycle.js";
+import { previewQueueSql } from "../preview-queue.js";
 import { jobCredentialId } from "../job-credentials.js";
 import { jobIsFinalSql } from "../artifact-availability.js";
 import { draftRetentionPolicyRevisionKey, SettingsRepository } from "./settings.js";
@@ -539,7 +540,7 @@ export class JobsRepository {
         FROM job_rows j
       ), preview_usage AS (
         SELECT COALESCE(SUM(p.reserved_bytes),0) AS previewReservationBytes
-        FROM job_rows j ${join} job_preview_requests p ON p.job_id=j.id
+        FROM job_rows j ${join} ${previewQueueSql} p ON p.job_id=j.id
         WHERE p.status='running'
       ), source_map_usage AS (
         SELECT COALESCE(SUM(CASE WHEN ${metadataCondition} THEN octet_length(m.paths_json) END),0) AS sourceMapPathsBytes,

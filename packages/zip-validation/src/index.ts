@@ -13,7 +13,7 @@ import { dirname, extname, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Readable, Transform } from "node:stream";
 import yauzl, { type Entry, type ZipFile } from "yauzl";
-import { AppError } from "@latex-renderer/shared";
+import { AppError, SOURCE_FILE_EXTENSIONS } from "@latex-renderer/shared";
 export {
   reclaimZipIntake,
   withZipIntake,
@@ -27,20 +27,7 @@ export {
   type VerifiedSourceTree,
 } from "./verified-tree.js";
 
-const allowedExtensions = new Set([
-  ".tex",
-  ".sty",
-  ".cls",
-  ".bib",
-  ".bst",
-  ".csv",
-  ".dat",
-  ".txt",
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".pdf",
-]);
+const allowedExtensions = new Set(SOURCE_FILE_EXTENSIONS);
 const windowsReserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 
 export interface ZipLimits {

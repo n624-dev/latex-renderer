@@ -4,10 +4,10 @@ category: Webová aplikace
 title: Převod dokumentů v prohlížeči
 description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky dřívějších převodů.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "09a57cec51d9"
-translatedFrom: "9e0ef43afa5c"
+revision: "ece2858a13cd"
+translatedFrom: "b0d09a2dc271"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -15,9 +15,10 @@ translatedFrom: "9e0ef43afa5c"
 1. Otevřete [webovou aplikaci](/app/) a přihlaste se způsobem určeným správcem.
 2. Vyberte soubory nebo je přetáhněte na stránku.
    - Pokud je dokument v jediném souboru, vyberte přímo `.tex`.
-   - Pokud obsahuje obrázky, bibliografii nebo více souborů `.tex` (například propojených přes `\input`), zabalte dokument i závislosti do `.zip`. Viz [Podporované soubory a struktura ZIP](/cs/docs/projects/).
-   - Vyberete-li několik souborů `.tex` jednotlivě, každý se převede jako samostatný dokument.
-3. Obsahuje-li ZIP několik souborů `.tex` a zobrazí se výběr, zvolte jako vstupní soubor hlavní dokument.
+   - Pokud obsahuje obrázky, bibliografii nebo více souborů `.tex` (například propojených přes `\input`), vyberte všechny soubory najednou nebo zvolte složku v poli **Složka projektu**. Obojí můžete na stránku také přetáhnout, případně použít jeden `.zip`. Viz [Podporované soubory a struktura ZIP](/cs/docs/projects/).
+   - Vyberete-li pouze soubory `.tex`, zvolte, zda se každý převede jako samostatný dokument, nebo všechny společně jako jeden dokument. Je-li mezi nimi `main.tex`, je předvolen společný převod.
+   - Skryté soubory a nepodporované typy souborů ze složky se neodešlou. Stránka je před převodem vypíše.
+3. Hlavním dokumentem (vstupním souborem) je `main.tex` na nejvyšší úrovni. Pokud chybí a souborů `.tex` je více, vyberte hlavní dokument.
 4. Klikněte na **Převést do PDF**. Po dokončení se na stránce výsledků zobrazí PDF a náhledy stran.
 
 Chcete-li použít jiný engine než LuaLaTeX, vyberte jej v části **Cíl a možnosti výstupu → Sázecí nástroj**. V [prostředí vykreslování](/app/environment/) najdete dostupné enginy i informaci, zda byly ověřeny výstupy PDF, SVG a souřadnice SVG. pLaTeX a upLaTeX vyžadují na serveru japonskou jazykovou kolekci.
@@ -54,6 +55,8 @@ Na začátku vznikne pouze náhled PNG první strany. Další se vytvoří při 
 ## Stažení vstupu {#source-downloads}
 
 Přihlaste se jako vlastník vstupu. Otevřete podrobnosti vstupu z výsledku jednorázové úlohy nebo přejděte na `/app/sources/<sourceId>/`, pokud znáte ID. Stránka ukazuje dostupnost a umožní stáhnout původní ZIP či jednotlivý soubor, dokud je vstup uchováván a lze jej stáhnout.
+
+**Stáhnout zdroj a výsledky jako ZIP** ve výsledku jednorázové úlohy vloží původní `source.zip` a dostupné výstupy do jednoho ZIP. ZIP se zdrojem uložené revize stáhnete na stránce projektu.
 
 ## Veřejné a soukromé informace {#公開される情報}
 

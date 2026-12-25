@@ -107,6 +107,13 @@ const english = {
   manageSavedProjectsSharedWithWeb:
     "manage saved Projects shared with Web and MCP",
   revisionDisplayName: "revision display name",
+  listOneOffSources: "list one-off Sources, newest first",
+  showOneOffSource: "show the state, expiry and files of a one-off Source",
+  downloadOneOffSource: "save the original ZIP or one file of a one-off Source",
+  downloadOneSourceFile:
+    "save only this file, using a path shown by source get",
+  includeJobSource: "also save the original Source ZIP of the Job",
+  downloadRevisionSource: "save the Source ZIP of a saved revision",
   usePdfAndSvgAsInitial: "use PDF and SVG as initial output defaults",
   queueAJobForAnExact: "queue a Job for an exact saved revision",
   usePdfAndSvgInsteadOf: "use PDF and SVG instead of the revision defaults",
@@ -116,6 +123,10 @@ const english = {
     "download the committed PDF without waiting for SVG",
   generateSelectedPreviewPages1100:
     "generate selected preview pages (1..100), not every page",
+  previewDpi: "PNG resolution of --preview-page in DPI (default 150)",
+  previewLongEdge: "PNG long edge of --preview-page in pixels",
+  previewWidth: "PNG width of --preview-page in pixels",
+  previewHeight: "PNG height of --preview-page in pixels",
   thisInstallationDoesNotContainThe:
     "This installation does not contain the Admin CLI.",
   partialSuccessPdfAndPreviewsWere:
@@ -229,6 +240,12 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Web・MCPと共用の保存済みプロジェクトを管理します",
     revisionDisplayName: "リビジョンの表示名",
+    listOneOffSources: "単発Sourceを新しい順に一覧表示します",
+    showOneOffSource: "単発Sourceの状態、有効期限、ファイルを表示します",
+    downloadOneOffSource: "単発Sourceの原本ZIPまたは1ファイルを保存します",
+    downloadOneSourceFile: "source getで表示されたパスのファイルだけを保存します",
+    includeJobSource: "ジョブの原本Source ZIPも保存します",
+    downloadRevisionSource: "保存済みリビジョンのSource ZIPを保存します",
     usePdfAndSvgAsInitial: "初期の出力設定をPDFとSVGにします",
     queueAJobForAnExact:
       "指定した保存済みリビジョンのジョブを待ち行列に追加します",
@@ -239,6 +256,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "SVGを待たずに確定済みPDFをダウンロード",
     generateSelectedPreviewPages1100:
       "選択したページ（1～100）のみプレビューを生成",
+    previewDpi: "--preview-page のPNG解像度（DPI、既定値は150）",
+    previewLongEdge: "--preview-page のPNGの長辺（ピクセル）",
+    previewWidth: "--preview-page のPNGの幅（ピクセル）",
+    previewHeight: "--preview-page のPNGの高さ（ピクセル）",
     thisInstallationDoesNotContainThe:
       "このインストールには管理CLIが含まれていません。",
     partialSuccessPdfAndPreviewsWere:
@@ -341,12 +362,22 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     pdfWasSavedButOpeningIt: "PDF 已保存，但无法打开。请手动打开已保存的 PDF。",
     manageSavedProjectsSharedWithWeb: "管理与 Web 和 MCP 共用的已保存项目",
     revisionDisplayName: "修订显示名称",
+    listOneOffSources: "按从新到旧的顺序列出单次渲染的源文件",
+    showOneOffSource: "显示单次渲染源文件的状态、到期时间和文件",
+    downloadOneOffSource: "保存单次渲染源文件的原始 ZIP 或其中一个文件",
+    downloadOneSourceFile: "仅保存此文件，路径以 source get 显示的为准",
+    includeJobSource: "同时保存任务的原始源文件 ZIP",
+    downloadRevisionSource: "保存已保存修订的源文件 ZIP",
     usePdfAndSvgAsInitial: "将 PDF 和 SVG 设为初始默认输出",
     queueAJobForAnExact: "将指定已保存修订的任务加入队列",
     usePdfAndSvgInsteadOf: "使用 PDF 和 SVG 替代修订的默认输出",
     uploadALocalSourceAndAttach: "上传本地源文件并附加不可变的项目修订",
     downloadTheCommittedPdfWithoutWaiting: "无需等待 SVG，下载已提交的 PDF",
     generateSelectedPreviewPages1100: "仅为选定页（1–100）生成预览",
+    previewDpi: "--preview-page 的 PNG 分辨率（DPI，默认 150）",
+    previewLongEdge: "--preview-page 的 PNG 长边（像素）",
+    previewWidth: "--preview-page 的 PNG 宽度（像素）",
+    previewHeight: "--preview-page 的 PNG 高度（像素）",
     thisInstallationDoesNotContainThe: "此安装不包含管理 CLI。",
     partialSuccessPdfAndPreviewsWere:
       "部分成功：已保存 PDF 和预览。SVG 失败；使用 jobs retry-svg 重试 SVG，无需重新编译 PDF。",
@@ -458,6 +489,12 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "PDF는 저장했지만 열지 못했습니다. 저장된 PDF를 직접 여세요.",
     manageSavedProjectsSharedWithWeb: "웹 및 MCP와 공유되는 저장 프로젝트 관리",
     revisionDisplayName: "리비전 표시 이름",
+    listOneOffSources: "일회성 렌더링용 소스를 최신순으로 표시",
+    showOneOffSource: "일회성 렌더링용 소스의 상태, 만료 시각, 파일 표시",
+    downloadOneOffSource: "일회성 렌더링용 소스의 원본 ZIP 또는 파일 하나를 저장",
+    downloadOneSourceFile: "source get에 표시된 경로의 파일만 저장",
+    includeJobSource: "작업의 원본 소스 ZIP도 저장",
+    downloadRevisionSource: "저장된 리비전의 소스 ZIP 저장",
     usePdfAndSvgAsInitial: "초기 기본 출력을 PDF와 SVG로 설정",
     queueAJobForAnExact: "지정한 저장 리비전의 작업을 대기열에 추가",
     usePdfAndSvgInsteadOf: "리비전 기본값 대신 PDF와 SVG 사용",
@@ -466,6 +503,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     downloadTheCommittedPdfWithoutWaiting:
       "SVG를 기다리지 않고 확정된 PDF 다운로드",
     generateSelectedPreviewPages1100: "선택한 페이지(1~100)만 미리보기 생성",
+    previewDpi: "--preview-page PNG 해상도(DPI, 기본값 150)",
+    previewLongEdge: "--preview-page PNG의 긴 변(픽셀)",
+    previewWidth: "--preview-page PNG 너비(픽셀)",
+    previewHeight: "--preview-page PNG 높이(픽셀)",
     thisInstallationDoesNotContainThe:
       "이 설치에는 관리자 CLI가 포함되어 있지 않습니다.",
     partialSuccessPdfAndPreviewsWere:
@@ -587,6 +628,18 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Gestionar proyectos guardados compartidos con Web y MCP",
     revisionDisplayName: "Nombre visible de la revisión",
+    listOneOffSources:
+      "Listar las fuentes de renderizados puntuales, de la más reciente a la más antigua",
+    showOneOffSource:
+      "Mostrar el estado, la caducidad y los archivos de una fuente de un renderizado puntual",
+    downloadOneOffSource:
+      "Guardar el ZIP original o un archivo de una fuente de un renderizado puntual",
+    downloadOneSourceFile:
+      "Guardar solo este archivo, con una ruta mostrada por source get",
+    includeJobSource:
+      "Guardar también el ZIP original de la fuente del trabajo",
+    downloadRevisionSource:
+      "Guardar el ZIP de la fuente de una revisión guardada",
     usePdfAndSvgAsInitial:
       "Usar PDF y SVG como salidas predeterminadas iniciales",
     queueAJobForAnExact:
@@ -599,6 +652,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "descargar el PDF confirmado sin esperar al SVG",
     generateSelectedPreviewPages1100:
       "generar vistas previas solo de las páginas seleccionadas (1–100)",
+    previewDpi: "resolución PNG de --preview-page en DPI (150 por defecto)",
+    previewLongEdge: "lado largo del PNG de --preview-page en píxeles",
+    previewWidth: "anchura del PNG de --preview-page en píxeles",
+    previewHeight: "altura del PNG de --preview-page en píxeles",
     thisInstallationDoesNotContainThe:
       "Esta instalación no incluye la CLI de administración.",
     partialSuccessPdfAndPreviewsWere:
@@ -720,6 +777,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Gerir projetos guardados partilhados com Web e MCP",
     revisionDisplayName: "Nome de apresentação da revisão",
+    listOneOffSources:
+      "Listar as fontes de renderizações avulsas, da mais recente para a mais antiga",
+    showOneOffSource:
+      "Mostrar o estado, a expiração e os arquivos de uma fonte de renderização avulsa",
+    downloadOneOffSource:
+      "Salvar o ZIP original ou um arquivo de uma fonte de renderização avulsa",
+    downloadOneSourceFile:
+      "Salvar apenas este arquivo, com um caminho mostrado por source get",
+    includeJobSource: "Salvar também o ZIP original da fonte do trabalho",
+    downloadRevisionSource: "Salvar o ZIP da fonte de uma revisão salva",
     usePdfAndSvgAsInitial: "Usar PDF e SVG como saídas iniciais predefinidas",
     queueAJobForAnExact:
       "Colocar na fila uma tarefa para uma revisão guardada específica",
@@ -731,6 +798,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "baixar o PDF já confirmado sem aguardar o SVG",
     generateSelectedPreviewPages1100:
       "gerar prévias apenas das páginas selecionadas (1–100)",
+    previewDpi: "resolução PNG de --preview-page em DPI (padrão: 150)",
+    previewLongEdge: "lado maior do PNG de --preview-page em pixels",
+    previewWidth: "largura do PNG de --preview-page em pixels",
+    previewHeight: "altura do PNG de --preview-page em pixels",
     thisInstallationDoesNotContainThe:
       "Esta instalação não inclui a CLI de administração.",
     partialSuccessPdfAndPreviewsWere:
@@ -853,6 +924,18 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Gérer les projets enregistrés partagés avec le Web et MCP",
     revisionDisplayName: "Nom affiché de la révision",
+    listOneOffSources:
+      "Lister les sources de rendu ponctuel, de la plus récente à la plus ancienne",
+    showOneOffSource:
+      "Afficher l’état, l’expiration et les fichiers d’une source de rendu ponctuel",
+    downloadOneOffSource:
+      "Enregistrer le ZIP d’origine ou un fichier d’une source de rendu ponctuel",
+    downloadOneSourceFile:
+      "Enregistrer uniquement ce fichier, avec un chemin affiché par source get",
+    includeJobSource:
+      "Enregistrer aussi le ZIP d’origine de la source de la tâche",
+    downloadRevisionSource:
+      "Enregistrer le ZIP source d’une révision enregistrée",
     usePdfAndSvgAsInitial:
       "Utiliser PDF et SVG comme sorties initiales par défaut",
     queueAJobForAnExact:
@@ -865,6 +948,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "télécharger le PDF finalisé sans attendre le SVG",
     generateSelectedPreviewPages1100:
       "générer des aperçus pour les seules pages choisies (1 à 100)",
+    previewDpi: "résolution PNG de --preview-page en DPI (150 par défaut)",
+    previewLongEdge: "grand côté du PNG de --preview-page en pixels",
+    previewWidth: "largeur du PNG de --preview-page en pixels",
+    previewHeight: "hauteur du PNG de --preview-page en pixels",
     thisInstallationDoesNotContainThe:
       "Cette installation ne contient pas la CLI d’administration.",
     partialSuccessPdfAndPreviewsWere:
@@ -986,6 +1073,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Mit Web und MCP gemeinsam genutzte gespeicherte Projekte verwalten",
     revisionDisplayName: "Anzeigename der Revision",
+    listOneOffSources:
+      "Quellen für einmalige Renderings auflisten, neueste zuerst",
+    showOneOffSource:
+      "Status, Ablaufzeit und Dateien einer Quelle für ein einmaliges Rendering anzeigen",
+    downloadOneOffSource:
+      "Original-ZIP oder eine Datei einer Quelle für ein einmaliges Rendering speichern",
+    downloadOneSourceFile:
+      "Nur diese Datei speichern, mit einem Pfad aus source get",
+    includeJobSource: "Auch das Original-ZIP der Quelle des Auftrags speichern",
+    downloadRevisionSource: "Quell-ZIP einer gespeicherten Revision speichern",
     usePdfAndSvgAsInitial:
       "PDF und SVG als anfängliche Standardausgaben verwenden",
     queueAJobForAnExact:
@@ -998,6 +1095,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "fertiggestelltes PDF herunterladen, ohne auf SVG zu warten",
     generateSelectedPreviewPages1100:
       "Vorschauen nur für ausgewählte Seiten (1–100) erzeugen",
+    previewDpi: "PNG-Auflösung für --preview-page in DPI (Standard: 150)",
+    previewLongEdge: "lange PNG-Seite für --preview-page in Pixeln",
+    previewWidth: "PNG-Breite für --preview-page in Pixeln",
+    previewHeight: "PNG-Höhe für --preview-page in Pixeln",
     thisInstallationDoesNotContainThe:
       "Diese Installation enthält keine Admin-CLI.",
     partialSuccessPdfAndPreviewsWere:
@@ -1118,6 +1219,17 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Gestisci i progetti salvati condivisi con Web e MCP",
     revisionDisplayName: "Nome visualizzato della revisione",
+    listOneOffSources:
+      "Elencare le sorgenti per rendering singoli, dalla più recente",
+    showOneOffSource:
+      "Mostrare lo stato, la scadenza e i file di una sorgente per un rendering singolo",
+    downloadOneOffSource:
+      "Salvare lo ZIP originale o un file di una sorgente per un rendering singolo",
+    downloadOneSourceFile:
+      "Salvare solo questo file, con un percorso mostrato da source get",
+    includeJobSource:
+      "Salvare anche lo ZIP originale della sorgente del processo",
+    downloadRevisionSource: "Salvare lo ZIP sorgente di una revisione salvata",
     usePdfAndSvgAsInitial: "Usa PDF e SVG come output iniziali predefiniti",
     queueAJobForAnExact:
       "Accoda un processo per una specifica revisione salvata",
@@ -1129,6 +1241,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "scaricare il PDF confermato senza attendere SVG",
     generateSelectedPreviewPages1100:
       "generare anteprime solo per le pagine scelte (1–100)",
+    previewDpi: "risoluzione PNG di --preview-page in DPI (predefinita: 150)",
+    previewLongEdge: "lato lungo del PNG di --preview-page in pixel",
+    previewWidth: "larghezza del PNG di --preview-page in pixel",
+    previewHeight: "altezza del PNG di --preview-page in pixel",
     thisInstallationDoesNotContainThe:
       "Questa installazione non include la CLI amministrativa.",
     partialSuccessPdfAndPreviewsWere:
@@ -1251,6 +1367,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Управлять сохранёнными проектами, общими с веб-приложением и MCP",
     revisionDisplayName: "Отображаемое имя ревизии",
+    listOneOffSources:
+      "Показать исходные файлы для разовых сборок, сначала новые",
+    showOneOffSource:
+      "Показать состояние, срок хранения и список файлов для разовой сборки",
+    downloadOneOffSource:
+      "Сохранить исходный ZIP или один файл для разовой сборки",
+    downloadOneSourceFile:
+      "Сохранить только этот файл, указав путь из source get",
+    includeJobSource: "Также сохранить исходный ZIP-архив задания",
+    downloadRevisionSource: "Сохранить ZIP исходных файлов сохранённой ревизии",
     usePdfAndSvgAsInitial:
       "Использовать PDF и SVG как исходные форматы вывода по умолчанию",
     queueAJobForAnExact:
@@ -1263,6 +1389,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "скачать зафиксированный PDF, не ожидая SVG",
     generateSelectedPreviewPages1100:
       "создать предпросмотр только выбранных страниц (1–100)",
+    previewDpi: "разрешение PNG для --preview-page в DPI (по умолчанию 150)",
+    previewLongEdge: "длинная сторона PNG для --preview-page в пикселях",
+    previewWidth: "ширина PNG для --preview-page в пикселях",
+    previewHeight: "высота PNG для --preview-page в пикселях",
     thisInstallationDoesNotContainThe:
       "В этой установке нет CLI администратора.",
     partialSuccessPdfAndPreviewsWere:
@@ -1381,6 +1511,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Web ve MCP ile paylaşılan kayıtlı projeleri yönet",
     revisionDisplayName: "Revizyonun görünen adı",
+    listOneOffSources:
+      "Tek seferlik render kaynaklarını yeniden eskiye listele",
+    showOneOffSource:
+      "Tek seferlik render kaynağının durumunu, son kullanma zamanını ve dosyalarını göster",
+    downloadOneOffSource:
+      "Tek seferlik render kaynağının özgün ZIP arşivini veya bir dosyasını kaydet",
+    downloadOneSourceFile:
+      "Yalnızca source get ile gösterilen yoldaki bu dosyayı kaydet",
+    includeJobSource: "İşin özgün kaynak ZIP arşivini de kaydet",
+    downloadRevisionSource: "Kayıtlı bir revizyonun kaynak ZIP arşivini kaydet",
     usePdfAndSvgAsInitial: "İlk varsayılan çıktılar olarak PDF ve SVG kullan",
     queueAJobForAnExact: "Belirli bir kayıtlı revizyon için işi kuyruğa ekle",
     usePdfAndSvgInsteadOf:
@@ -1391,6 +1531,11 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "SVG’yi beklemeden kesinleşen PDF’yi indir",
     generateSelectedPreviewPages1100:
       "yalnızca seçilen sayfalar (1–100) için önizleme oluştur",
+    previewDpi:
+      "--preview-page için DPI cinsinden PNG çözünürlüğü (varsayılan 150)",
+    previewLongEdge: "--preview-page için piksel cinsinden PNG uzun kenarı",
+    previewWidth: "--preview-page için piksel cinsinden PNG genişliği",
+    previewHeight: "--preview-page için piksel cinsinden PNG yüksekliği",
     thisInstallationDoesNotContainThe:
       "Bu kurulum yönetici CLI’sini içermiyor.",
     partialSuccessPdfAndPreviewsWere:
@@ -1511,6 +1656,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Zarządzaj zapisanymi projektami wspólnymi dla Web i MCP",
     revisionDisplayName: "Nazwa wyświetlana rewizji",
+    listOneOffSources:
+      "Pokaż wejścia do jednorazowego renderowania, od najnowszych",
+    showOneOffSource:
+      "Pokaż stan, termin wygaśnięcia i pliki wejścia do jednorazowego renderowania",
+    downloadOneOffSource:
+      "Zapisz oryginalny ZIP lub jeden plik wejścia do jednorazowego renderowania",
+    downloadOneSourceFile:
+      "Zapisz tylko ten plik, podając ścieżkę z source get",
+    includeJobSource: "Zapisz także oryginalny ZIP wejścia zadania",
+    downloadRevisionSource: "Zapisz ZIP źródeł zapisanej rewizji",
     usePdfAndSvgAsInitial:
       "Użyj PDF i SVG jako początkowych domyślnych formatów wyjścia",
     queueAJobForAnExact:
@@ -1522,6 +1677,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "pobierz zatwierdzony PDF bez czekania na SVG",
     generateSelectedPreviewPages1100:
       "wygeneruj podgląd tylko wybranych stron (1–100)",
+    previewDpi: "rozdzielczość PNG dla --preview-page w DPI (domyślnie 150)",
+    previewLongEdge: "dłuższy bok PNG dla --preview-page w pikselach",
+    previewWidth: "szerokość PNG dla --preview-page w pikselach",
+    previewHeight: "wysokość PNG dla --preview-page w pikselach",
     thisInstallationDoesNotContainThe:
       "Ta instalacja nie zawiera administracyjnego CLI.",
     partialSuccessPdfAndPreviewsWere:
@@ -1642,6 +1801,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Spravovat uložené projekty sdílené s webem a MCP",
     revisionDisplayName: "Zobrazovaný název revize",
+    listOneOffSources:
+      "Vypsat vstupy pro jednorázové vykreslení od nejnovějších",
+    showOneOffSource:
+      "Zobrazit stav, dobu platnosti a soubory vstupu pro jednorázové vykreslení",
+    downloadOneOffSource:
+      "Uložit původní ZIP nebo jeden soubor vstupu pro jednorázové vykreslení",
+    downloadOneSourceFile:
+      "Uložit jen tento soubor s cestou zobrazenou příkazem source get",
+    includeJobSource: "Uložit také původní ZIP vstupu úlohy",
+    downloadRevisionSource: "Uložit zdrojový ZIP uložené revize",
     usePdfAndSvgAsInitial: "Použít PDF a SVG jako počáteční výchozí výstupy",
     queueAJobForAnExact: "Zařadit do fronty úlohu pro přesnou uloženou revizi",
     usePdfAndSvgInsteadOf: "Použít PDF a SVG místo výchozích výstupů revize",
@@ -1651,6 +1820,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "stáhnout uložené PDF bez čekání na SVG",
     generateSelectedPreviewPages1100:
       "vygenerovat náhledy pouze vybraných stran (1–100)",
+    previewDpi: "rozlišení PNG pro --preview-page v DPI (výchozí 150)",
+    previewLongEdge: "delší strana PNG pro --preview-page v pixelech",
+    previewWidth: "šířka PNG pro --preview-page v pixelech",
+    previewHeight: "výška PNG pro --preview-page v pixelech",
     thisInstallationDoesNotContainThe:
       "Tato instalace neobsahuje správcovské CLI.",
     partialSuccessPdfAndPreviewsWere:
@@ -1771,6 +1944,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Opgeslagen projecten beheren die met Web en MCP worden gedeeld",
     revisionDisplayName: "Weergavenaam van de revisie",
+    listOneOffSources:
+      "Bronnen voor losse renderopdrachten weergeven, nieuwste eerst",
+    showOneOffSource:
+      "Status, vervaltijd en bestanden van een bron voor een losse renderopdracht tonen",
+    downloadOneOffSource:
+      "Originele ZIP of één bestand van een bron voor een losse renderopdracht opslaan",
+    downloadOneSourceFile:
+      "Alleen dit bestand opslaan, met een pad uit source get",
+    includeJobSource: "Ook de originele bron-ZIP van de taak opslaan",
+    downloadRevisionSource: "Bron-ZIP van een opgeslagen revisie opslaan",
     usePdfAndSvgAsInitial: "PDF en SVG als eerste standaarduitvoer gebruiken",
     queueAJobForAnExact:
       "Een taak voor de opgegeven opgeslagen revisie in de wachtrij zetten",
@@ -1782,6 +1965,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "de vastgelegde PDF downloaden zonder op SVG te wachten",
     generateSelectedPreviewPages1100:
       "alleen voorbeelden voor geselecteerde pagina’s (1–100) genereren",
+    previewDpi: "PNG-resolutie voor --preview-page in DPI (standaard 150)",
+    previewLongEdge: "lange zijde van de PNG voor --preview-page in pixels",
+    previewWidth: "PNG-breedte voor --preview-page in pixels",
+    previewHeight: "PNG-hoogte voor --preview-page in pixels",
     thisInstallationDoesNotContainThe:
       "Deze installatie bevat geen beheer-CLI.",
     partialSuccessPdfAndPreviewsWere:
@@ -1904,6 +2091,15 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Hantera sparade projekt som delas med webb och MCP",
     revisionDisplayName: "Revisionens visningsnamn",
+    listOneOffSources: "Lista underlag för fristående renderingar, nyast först",
+    showOneOffSource:
+      "Visa status, utgångstid och filer för en fristående renderings underlag",
+    downloadOneOffSource:
+      "Spara ursprungligt ZIP-arkiv eller en fil för en fristående rendering",
+    downloadOneSourceFile:
+      "Spara bara den här filen, med en sökväg som visas av source get",
+    includeJobSource: "Spara även jobbets ursprungliga ZIP-arkiv",
+    downloadRevisionSource: "Spara käll-ZIP för en sparad revision",
     usePdfAndSvgAsInitial: "Använd PDF och SVG som inledande standardutdata",
     queueAJobForAnExact: "Köa ett jobb för en bestämd sparad revision",
     usePdfAndSvgInsteadOf:
@@ -1914,6 +2110,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "hämta den fastställda PDF-filen utan att vänta på SVG",
     generateSelectedPreviewPages1100:
       "skapa förhandsvisningar enbart av valda sidor (1–100)",
+    previewDpi: "PNG-upplösning för --preview-page i DPI (standard 150)",
+    previewLongEdge: "PNG-bildens långsida för --preview-page i pixlar",
+    previewWidth: "PNG-bredd för --preview-page i pixlar",
+    previewHeight: "PNG-höjd för --preview-page i pixlar",
     thisInstallationDoesNotContainThe:
       "Installationen innehåller inget administratörs-CLI.",
     partialSuccessPdfAndPreviewsWere:
@@ -2037,6 +2237,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Administrer lagrede prosjekter delt med nett og MCP",
     revisionDisplayName: "Revisjonens visningsnavn",
+    listOneOffSources:
+      "List opp inndata til enkeltstående konverteringer, nyeste først",
+    showOneOffSource:
+      "Vis status, utløpstid og filer for inndata til en enkeltstående konvertering",
+    downloadOneOffSource:
+      "Lagre den opprinnelige ZIP-filen eller én fil fra en enkeltstående konvertering",
+    downloadOneSourceFile:
+      "Lagre bare denne filen, med en bane vist av source get",
+    includeJobSource: "Lagre også jobbens opprinnelige ZIP-fil",
+    downloadRevisionSource: "Lagre kilde-ZIP for en lagret revisjon",
     usePdfAndSvgAsInitial: "Bruk PDF og SVG som opprinnelige standardutdata",
     queueAJobForAnExact: "Legg en jobb for en bestemt lagret revisjon i kø",
     usePdfAndSvgInsteadOf:
@@ -2047,6 +2257,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "last ned den ferdiglagrede PDF-en uten å vente på SVG",
     generateSelectedPreviewPages1100:
       "lag forhåndsvisninger bare av valgte sider (1–100)",
+    previewDpi: "PNG-oppløsning for --preview-page i DPI (standard 150)",
+    previewLongEdge: "langsiden av PNG-bildet for --preview-page i piksler",
+    previewWidth: "PNG-bredde for --preview-page i piksler",
+    previewHeight: "PNG-høyde for --preview-page i piksler",
     thisInstallationDoesNotContainThe:
       "Denne installasjonen inneholder ikke administrasjons-CLI-et.",
     partialSuccessPdfAndPreviewsWere:
@@ -2168,6 +2382,15 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Administrér gemte projekter, som deles med web og MCP",
     revisionDisplayName: "Revisionens viste navn",
+    listOneOffSources:
+      "Vis input til enkeltstående konverteringer, nyeste først",
+    showOneOffSource:
+      "Vis status, udløbstid og filer for input til en enkeltstående konvertering",
+    downloadOneOffSource:
+      "Gem den oprindelige ZIP-fil eller én fil fra en enkeltstående konvertering",
+    downloadOneSourceFile: "Gem kun denne fil med en sti vist af source get",
+    includeJobSource: "Gem også jobbets oprindelige ZIP-fil",
+    downloadRevisionSource: "Gem kilde-ZIP for en gemt revision",
     usePdfAndSvgAsInitial: "Brug PDF og SVG som oprindeligt standardoutput",
     queueAJobForAnExact: "Sæt et job for en bestemt gemt revision i kø",
     usePdfAndSvgInsteadOf:
@@ -2178,6 +2401,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "hent den gemte PDF uden at vente på SVG",
     generateSelectedPreviewPages1100:
       "opret kun forhåndsvisninger af valgte sider (1–100)",
+    previewDpi: "PNG-opløsning for --preview-page i DPI (standard 150)",
+    previewLongEdge: "PNG-billedets lange side for --preview-page i pixels",
+    previewWidth: "PNG-bredde for --preview-page i pixels",
+    previewHeight: "PNG-højde for --preview-page i pixels",
     thisInstallationDoesNotContainThe:
       "Denne installation indeholder ikke administrations-CLI’en.",
     partialSuccessPdfAndPreviewsWere:
@@ -2299,6 +2526,15 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     manageSavedProjectsSharedWithWeb:
       "Hallitse verkkosovelluksen ja MCP:n kanssa yhteisiä tallennettuja projekteja",
     revisionDisplayName: "Version näyttönimi",
+    listOneOffSources: "Luettele kertatöiden lähteet uusimmasta alkaen",
+    showOneOffSource:
+      "Näytä kertatyön lähteen tila, vanhenemisaika ja tiedostot",
+    downloadOneOffSource:
+      "Tallenna kertatyön alkuperäinen ZIP-paketti tai yksi tiedosto",
+    downloadOneSourceFile:
+      "Tallenna vain tämä tiedosto; käytä source get -komennon näyttämää polkua",
+    includeJobSource: "Tallenna myös työn alkuperäinen ZIP-paketti",
+    downloadRevisionSource: "Tallenna tallennetun version lähde-ZIP",
     usePdfAndSvgAsInitial:
       "Käytä PDF:ää ja SVG:tä alkuperäisinä oletustulosteina",
     queueAJobForAnExact:
@@ -2311,6 +2547,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "lataa vahvistettu PDF odottamatta SVG:tä",
     generateSelectedPreviewPages1100:
       "luo esikatselut vain valituista sivuista (1–100)",
+    previewDpi: "--preview-page-sivun PNG-tarkkuus DPI-arvona (oletus 150)",
+    previewLongEdge: "--preview-page-sivun PNG-kuvan pitkä sivu pikseleinä",
+    previewWidth: "--preview-page-sivun PNG-kuvan leveys pikseleinä",
+    previewHeight: "--preview-page-sivun PNG-kuvan korkeus pikseleinä",
     thisInstallationDoesNotContainThe:
       "Tämä asennus ei sisällä ylläpidon komentorivityökalua.",
     partialSuccessPdfAndPreviewsWere:

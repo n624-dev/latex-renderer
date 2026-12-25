@@ -4,10 +4,10 @@ category: Web a CLI
 title: Získání PDF, PNG a SVG
 description: Uložte PDF, stáhněte obrázky jednotlivých stran a exportujte vzorce a obrázky TikZ jako SVG nebo jejich extrakci zopakujte.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "05ed36f8b245"
-translatedFrom: "e97403b09546"
+revision: "1484dfb1d866"
+translatedFrom: "591789b053c4"
 ---
 
 ## Otevření a uložení PDF {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ Potřebujete-li obrázky celých stran, použijte náhledy PNG. Na začátku se 
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+Obrázky PNG mají ve výchozím stavu 150 DPI. Pro jinou velikost zadejte právě jednu hodnotu: rozlišení (DPI), delší stranu, šířku nebo výšku.
+
+- **Webová aplikace.** Na stránce výsledků otevřete **Uložit jako PNG v jiné velikosti**, zadejte hodnotu a zvolte **Uložit PNG**.
+- **CLI.** K `--preview-page` přidejte `--dpi` nebo jednu z voleb `--long-edge-px`, `--width-px`, `--height-px`. Příklad uloží soubory jako `.render/previews/dpi-300/page-2.png`.
+- **HTTP API a MCP.** Při žádosti o náhled strany zadejte jeden z parametrů `dpi`, `longEdgePx`, `widthPx`, `heightPx`.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+Lze zadat nejvýše 1 200 DPI nebo 8 192 px na stranu obrázku. Obrázek může mít nejvýše 16 milionů pixelů a 10 MiB, což je u A4 asi 400 DPI. Větší požadavek vrátí chybu, nikdy menší obrázek. PDF se znovu nekompiluje.
 
 ## Uložení vzorců a obrázků TikZ jako SVG {#数式と-tikz-を-svg-で保存する}
 

@@ -4,10 +4,10 @@ category: Komentorivityökalu
 title: Asiakirjojen muuntaminen ja tulosten lataaminen komentoriviltä
 description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esikatselukuvat.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "e085493d4f34"
-translatedFrom: "d54355b9417a"
+revision: "156f9d084710"
+translatedFrom: "763be9a8b6f3"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+Voit myös tarkistaa, milloin lähetetty aineisto vanhenee, katsoa sen tiedostot ja tallentaa alkuperäisen ZIP-tiedoston tai yksittäisen tiedoston. Jos samanniminen tiedosto on jo olemassa, komento pysähtyy korvaamatta sitä. Käytä tallennetun projektin versiolle komentoa `projects source`.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Kohteen siivous, pois jätettävät tiedostot ja päällekkäiset lähetykset
 >
 > - Käytä tuloksille omaa hakemistoa. Asiakas tarkistaa kohteen ennen tiedostojen tai työn lähettämistä ja uudelleen tallennuksen yhteydessä. Se kopioi muiden tiedostojen sisällön ja korvaa koko hakemiston. Inode-numerot vaihtuvat, joten käynnistä tiedostojen seuranta uudelleen. Tiedostoja, joilla on useita kovia linkkejä, ei hyväksytä. POSIX-järjestelmissä uusien hakemistojen käyttöoikeudet ovat 0700. Asiakas palauttaa tiedostojen aikaleimat, jos tiedostojärjestelmä tukee sitä, mutta niiden tarkkuus voi heikentyä.
@@ -174,6 +183,7 @@ n624-latex projects create <name>
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
@@ -204,11 +214,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **Lataaminen ja odottaminen.** Nämä komennot uusivat lyhytikäisen tunnisteen API-avaimella. `jobs download` odottaa työn päättymistä ennen tallennettujen tulosten korvaamista. Jos odotus epäonnistuu tai keskeytyy, aiempi tulosjoukko säilyy. `delete` koskee vain päättyneitä töitä.
+- **Aineiston tallentaminen tulosten mukana.** `jobs download --include-source` tallentaa alkuperäisen aineiston ZIP-tiedoston nimellä `<sourceId>.zip` tulosten yhteyteen. Jos aineisto ei ole saatavilla, komento kertoo syyn eikä tallenna mitään.
 - **Koko työn uusiminen.** `jobs retry` lisää jonoon uuden työn, jossa on päättyneen työn syöte, päätiedosto, moottori ja tulosmuodot. Syötteen on oltava yhä tallessa, ja työn voimassa olevalla renderöintiavaimella (myös kierrätyksessä syntyneellä seuraajalla) on oltava oikeus `render:create`. Kun toistat saman työn tunnuksen ja `--idempotency-key`-arvon 24 tunnin kuluessa, saat saman uuden työn. Avaimessa on 16–200 ASCII-kirjainta, numeroa tai merkkiä `.`, `_`, `:` tai `-`, ja se alkaa kirjaimella tai numerolla. Jos jätät avaimen pois, CLI luo sen ja näyttää sen virheessä, jos lähetystä ei voi vahvistaa. Valitsimella `--json` tulos sisältää kentät `jobId`, `retryOfJobId` ja nykyisen tilan `status`. Paluuarvo `0` tarkoittaa hyväksyntää tai onnistunutta toistoa, `1` CLI- tai API-virhettä ja `130` Ctrl+C-keskeytystä lähetyksen aikana. Tarkista valmistuminen komennolla `jobs get` ja uudella tunnuksella.
 - **Toiminnon aikaraja.** Lähetyksellä, renderöinnillä ja latauksella on yhteinen 30 minuutin aikaraja. Palvelin voi jatkaa hyväksytyn työn käsittelyä sen jälkeen. Jatka samalla työn tunnuksella komennolla `jobs get` tai `jobs download`.
 - **Lisää PNG-esikatseluja.** Aluksi luodaan vain ensimmäinen sivu. Tavallinen lataus noutaa valmiit PNG:t. Esimerkiksi `--preview-page 2 5` luo pyydetyt sivut, tarkistaa niiden koon ja SHA-256-tiivisteen ja tallentaa ne. Tämä ei käännä PDF:ää uudelleen eikä pidennä säilytysaikaa.

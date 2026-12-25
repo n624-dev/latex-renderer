@@ -29,6 +29,8 @@ export const movedGatewayOperations = [
   ["POST", "/api/v1/environment/requirements/check"],
   ["POST", "/api/v1/environment/requirements/probe"],
   ["POST", "/api/v1/pdf-inspections/compare"],
+  ["GET", "/api/v1/sources/downloads/list"],
+  ["GET", source],
   ["GET", `${source}/archive`],
   ["GET", `${source}/file?path=main.tex`],
 ] as const;

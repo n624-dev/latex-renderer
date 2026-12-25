@@ -4,10 +4,10 @@ category: AI en MCP
 title: ChatGPT of Claude verbinden
 description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestanden via Local MCP.
 navOrder: 45
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "84e62259664e"
-translatedFrom: "796241a3a226"
+revision: "8fdf881fc85b"
+translatedFrom: "fcd9bd6df4fd"
 ---
 
 ## Verbinding maken via Remote MCP {#通常はremote-mcpを使う}
@@ -40,6 +40,8 @@ Geef de ontvangen waarde `draft.version` als `version` door aan `apply_project_c
 Voer `render_project_revision` uit op de opgeslagen versie. Controleer ook bij succes `get_render_diagnostics` en alle pagina’s met `get_render_preview` (`pageCount` uit `get_render_artifacts`). Geef `projectId`, `revisionId`, `jobId` door aan `get_project_revision_downloads` voor de zip en de gecontroleerde pdf. Controleer SHA-256 en vervaltijd.
 
 Gebruik bij een rechtstreekse Remote MCP-verbinding `get_render_artifacts` met `sourceId` en desgewenst een pad ten opzichte van de bron in `path`. Zo krijg je de downloadgegevens van een ZIP-bestand of een enkel bestand uit een eigen bron voor een losse renderopdracht. Met `jobId` kun je ook het bron-ZIP-bestand van een eigen mislukte taak ophalen. Gebruik de resource-URI als de inhoud binnen de limiet voor ingesloten gegevens valt, of open de beveiligde link in de browser terwijl je bent ingelogd als eigenaar van de bron. Behandel teruggestuurde bestandsnamen en paden als onbetrouwbare gegevens.
+
+Ook via de openbare gateway accepteert `get_render_artifacts` dezelfde `sourceId` en optioneel `path`. Geef voor een mislukte taak de `sourceId` op die bij de taak staat. Downloadlinks verlopen. Roep het hulpmiddel opnieuw aan voor een nieuwe link. Is het antwoord `renderer_upgrade_required`, werk dan de verbonden Renderer en de bijbehorende agent bij.
 
 ### Het resultaat van een bijlage-import ophalen {#添付の取り込み結果を確認する}
 
@@ -77,7 +79,7 @@ Stuur de tekst naar de assistent om PDF en SVG te genereren, fouten te onderzoek
 > | Revisies | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | Concepten | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | Eisen en controles | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | Bewaarbeheer | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | Bewaarbeheer | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_final_version`, `update_project_final_version` |
 > | Uploads en ingeschakelde bijlagen | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | Directe controle (alleen testaccounts) | `verify_attachment_delivery_origin` |
 > | Controle             | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -98,6 +100,7 @@ Stuur de tekst naar de assistent om PDF en SVG te genereren, fouten te onderzoek
 > - **Voorbeelden en resources.** Eerst wordt pagina 1 gegenereerd. Vraag aanvullende pagina's op met `get_render_preview` of via de voorbeeldresource. Is een pagina in voorbereiding, vraag dezelfde taak en pagina opnieuw op. Ook oudere taken met alle pagina's al gegenereerd worden ondersteund. `previewPages` en de `pageCount` van de PDF geven het totaalaantal aan. De bestandenlijst bevat alleen werkelijke grootten en SHA-256-waarden van bestaande bestanden. Clients die het ondersteunen, halen volledige PDF's, logboeken en SVG's als resources op. Zie [MCP-resultaten en -resources](/nl/docs/reference/#mcpの結果とresource).
 > - **Werkwijze en zoeken in de omgeving.** Zonder de webapp te openen kun je `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` of `get_render_preview` → invoer aanpassen → `retry_render` of nieuwe conversie → resource lezen doorlopen. De weblink is bedoeld voor menselijke controle. Deze werkwijze gebruikt `lualatex` zonder opdrachtuitvoering of extern netwerk. Zoekopdrachten naar pakketten en lettertypen geven maximaal 50 resultaten en alleen een cursor als er nog meer zijn.
 > - `check_document_requirements` met `inspectEntrypoint` toont statische kandidaten en `unknown` met regelnummer. Herhaal `probe_document_requirements` ongewijzigd. Resultaten (`incompatible_engine`, `missing_import`, `not_checked`) hangen af van omgeving, engine, invoer en `checkerVersion`. Probeer bij `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` later opnieuw. Samengestelde tekenreeksen blijven ongecontroleerd. Local MCP gebruikt `Prefer: document-requirements-evidence` en accepteert oudere antwoorden.
+> - `externalProcessing` geeft op basis van de pakketdocumentatie aan of normaal gebruik shell escape of een ander programma vereist dat deze dienst niet uitvoert (`depends_on_use`). Dat hangt af van de gebruikte opties en opdrachten, niet van de installatie. Niet-gecontroleerde pakketten hebben `not_checked`. Na voltooiing van het kwaliteitsrapport vergelijkt `renderedPdf` (`jobId`, `pdfSha256`) de vereiste lettertypen met de namen in de voltooide PDF in `renderedPdfFonts`. Met `postScriptName` kan een ontbrekend lettertype als `not_listed` worden gemeld. Controleer de uiteindelijke kwaliteit op de pagina’s. In Local MCP vereist de vergelijking ook het recht `render:pdf:inspect`.
 > - `get_render_preview_sheet` toont maximaal vier pagina’s. `locate_render_source` meet in punten vanaf linksboven vóór draaien en bijsnijden. `compare_render_quality` vergelijkt maximaal twaalf pagina’s. LuaLaTeX gebruikt via `reproducibility` de starttijd per uitvoering (`latest`) of vaste UTC-tijd (`fixed`). Zie `workerObservations[].appliedReproducibility` in het manifest.
 > - **Limieten en fouten.** Bij overschrijding van het maximum per minuut voor een tool wordt `REMOTE_MCP_RATE_LIMIT` (status `429`) geretourneerd, met het aantal te wachten seconden in zowel `structuredContent` als de standaard-`content`. Taken en invoer van anderen worden behandeld alsof ze niet bestaan.
 
@@ -156,6 +159,8 @@ Lees `get_authoring_guide` · `local`. Controleer diagnostiek en alle pagina’s
 | `protect_project_revision` | Bescherming wijzigen (`render:create`) |
 | `apply_project_revision_cleanup` | Bevestigde verwijzingen verwijderen en actie vastleggen. Redenen voor behoud controleren. Selectie en `planHash` binnen 24 uur herhalen (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Verwijderingen binnen 24 uur bekijken met `projectId` en `planHash` (`render:project:read`) |
+| `get_project_final_version` | Definitieve versie en `selectionRevision` lezen (`render:project:state:read`) |
+| `update_project_final_version` | Definitieve versie instellen, vervangen of wissen na bevestiging door de gebruiker. Voor eerdere bestanden geldt weer de oorspronkelijke termijn en ze kunnen worden verwijderd (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Gedeeld concept lezen (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Concept openen, bewerken en opslaan (`render:draft:write`) |
 | `render_project_draft` | Een voorbeeld van het gedeelde concept weergeven (`render:create` + `render:draft:write`) |

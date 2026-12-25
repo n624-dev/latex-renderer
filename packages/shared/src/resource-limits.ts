@@ -12,6 +12,22 @@ export const DEFAULT_RESOURCE_LIMITS: Readonly<ResourceLimits> = Object.freeze({
   maxZipEntries: 1_000,
 });
 
+/** File types which a Source may contain. */
+export const SOURCE_FILE_EXTENSIONS: readonly string[] = Object.freeze([
+  ".tex",
+  ".sty",
+  ".cls",
+  ".bib",
+  ".bst",
+  ".csv",
+  ".dat",
+  ".txt",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".pdf",
+]);
+
 export function effectiveResourceLimits(
   configured: Partial<ResourceLimits>,
 ): ResourceLimits {

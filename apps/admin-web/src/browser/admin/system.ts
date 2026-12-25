@@ -202,7 +202,7 @@ export function createSystem(view: AdminView) {
         <dt>${label("worker")}</dt><dd>${esc(workerLabel)}</dd>
         <dt>${label("writes")}</dt><dd>${status.writeEnabled ? t("enabled") : t("paused")}</dd>
         ${output?.lastVerification ? outputStatusRows(output, t).map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("") : ""}
-      </dl>${output?.effectiveMode === "monitoring" ? `<p class="notice warning">${label("outputMonitoringWarning")}</p>` : output?.configuredMode === "tmpfs" ? `<p class="notice warning">${label("outputTmpfsWarning")}</p>` : output?.warning ? `<p class="notice warning">${esc(output.warning)}</p>` : ""}<details><summary>${label("detailedDataJson")}</summary><pre id="system-json"></pre></details>`,
+      </dl>${output?.effectiveMode === "monitoring" ? `<p class="notice warning">${label("outputMonitoringWarning")}</p>` : output?.configuredMode === "tmpfs" ? `<p class="notice warning">${label("outputTmpfsWarning")}</p>` : output?.warning ? `<p class="notice warning">${esc(output.warning)}</p>` : ""}<details><summary>${label("detailedDataJson")}</summary><pre id="system-json" tabindex="0" role="region" aria-label="${label("detailedDataJson")}"></pre></details>`,
     );
     out.innerHTML =
       reverseProxyWarning(view, status.reverseProxyWarning) +

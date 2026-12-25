@@ -19,6 +19,7 @@
   "copied": "Kopyalandı",
   "copyError": "Kopyalanamadı",
   "noMatches": "Eşleşen sayfa yok.",
+  "searchCount": "Gösterilen sayfalar: {count}",
   "searchError": "Arama başarısız oldu. Yeniden denemek için sorguyu değiştirin.",
   "docsUsing": "Kullanım",
   "docsRunning": "Sunucu işletimi",

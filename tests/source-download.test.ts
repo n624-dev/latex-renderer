@@ -15,6 +15,7 @@ import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import type { RemoteSourceSummary } from "../packages/remote-mcp-core/src/index.js";
 import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
+import { readZipBytes } from "./fixtures/zip-text-files.mjs";
 import { responseContract } from "./helpers/openapi-response.js";
 import {
   pipelineDocument,
@@ -159,12 +160,83 @@ async function browserSourceRequests(f: Fixture) {
     get: (path: string) => app.request(origin + "/app/api/v1/sources" + path, {
       headers: { Cookie: `${SESSION_COOKIE}=${session.token}` },
     }),
+    job: (path: string, headers: Record<string, string> = {}, method = "GET") =>
+      app.request(origin + "/app/api/v1/jobs/" + path, {
+        method,
+        headers: { Cookie: `${SESSION_COOKIE}=${session.token}`, ...headers },
+      }),
     revoke: () => f.database.browserAuth.revokeSession(
       sha256Hex(session.token),
       new Date().toISOString(),
     ),
   };
 }
+
+it("puts a Job's outputs and its original Source in one ZIP, or fails as a whole", async () => {
+  const f = await sourcePipelineFixture({}, { inProcess: true });
+  onTestFinished(f.close);
+  const { id, zip } = await upload(f);
+  const render = async (client: Fixture["client"], source: string, key: string) => {
+    const { jobId } = await client.createSourceJob(source, "main.tex", key, ["pdf"], "xelatex");
+    await f.runNext();
+    return jobId;
+  };
+  const jobId = await render(f.client, id, "source-and-results-job");
+  const { job } = await browserSourceRequests(f);
+  const set = `${jobId}/archive?includeSource=true`;
+  const idle = async () => {
+    await vi.waitFor(() => {
+      expect(leaseCount(f)).toEqual({ count: 0 });
+      expect(
+        f.database.raw.prepare("SELECT COUNT(*) AS count FROM artifact_download_leases").get(),
+      ).toEqual({ count: 0 });
+    });
+  };
+  const files = async (path: string) => {
+    const reply = await job(path);
+    expect(reply.status).toBe(200);
+    return readZipBytes(Buffer.from(await reply.arrayBuffer()));
+  };
+  const outputs = await files(`${jobId}/archive`);
+  expect(outputs.has("source.zip")).toBe(false);
+  expect(outputs.has("result.pdf")).toBe(true);
+  expect(await files(set)).toEqual(new Map([["source.zip", zip], ...outputs]));
+  await idle();
+
+  const head = await job(set, {}, "HEAD");
+  expect(head.status).toBe(200);
+  expect(await head.text()).toBe("");
+  await idle();
+  const canceled = await job(set);
+  expect(leaseCount(f)).toEqual({ count: 1 });
+  await canceled.body?.cancel();
+  await idle();
+
+  async function expectFailure(status: number, code: string, path = set, headers = {}) {
+    const reply = await job(path, headers);
+    expect(reply.status).toBe(status);
+    expect(await reply.json()).toMatchObject({ error: { code } });
+    await idle();
+  }
+  await expectFailure(400, "INVALID_REQUEST", `${jobId}/archive?includeSource=1`);
+  await expectFailure(403, "CROSS_SITE_REJECTED", set, { "Sec-Fetch-Site": "cross-site" });
+  const foreign = await upload(f, undefined, f.outsider);
+  const foreignJob = await render(f.outsider, foreign.id, "foreign-source-results-job");
+  await expectFailure(404, "JOB_NOT_FOUND", `${foreignJob}/archive?includeSource=true`);
+
+  const stored = join(f.storage, "sources", id, "source.zip");
+  await rename(stored, stored + ".held");
+  await expectFailure(410, "SOURCE_ARCHIVE_UNAVAILABLE");
+  await rename(stored + ".held", stored);
+  f.database.raw.prepare("UPDATE sources SET one_off_download=0 WHERE id=?").run(id);
+  await expectFailure(404, "SOURCE_NOT_FOUND");
+  const page = await job(set, { "Sec-Fetch-Mode": "navigate" });
+  expect(page.status).toBe(303);
+  expect(page.headers.get("Location")).toBe(`/app/sources/${id}/?download=failed`);
+  f.database.raw.prepare("UPDATE sources SET one_off_download=1 WHERE id=?").run(id);
+  f.database.raw.prepare("DELETE FROM artifacts WHERE job_id=?").run(jobId);
+  await expectFailure(404, "ARTIFACT_NOT_FOUND");
+});
 
 it("reports an indexed Source unavailable when its archive changes without changing size", async () => {
   const f = await sourcePipelineFixture({}, { inProcess: true });
@@ -304,6 +376,87 @@ it("delivers the identical ZIP and original Unicode, text and binary files throu
   await expectBytes(await request(f, `${base}/archive`), zip);
   await expectBytes(await request(f, `${base}/file?path=main.tex`), tex);
   await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+});
+
+it("lists only the owner's one-off Sources and reads their state without changing them", async () => {
+  const f = await sourcePipelineFixture({}, { authoringScopes: [], sameOriginUploads: true });
+  onTestFinished(f.close);
+  const files = [
+    { path: "main.tex", bytes: tex },
+    { path: "章/図.csv", bytes: Buffer.from("1,2") },
+  ];
+  const { id, zip } = await upload(f, files);
+  const second = await f.client.createSource(10, "b".repeat(64), "source-list-reserved");
+  // A Source created by a Project edit stays out of every one-off route.
+  const project = `source_${"c".repeat(32)}`;
+  f.database.sources.insertReserved({
+    id: project,
+    ownerUserId: "pipeline_user",
+    size: 1,
+    sha256: "c".repeat(64),
+    storageKey: `sources/${project}/source.zip`,
+    timestamp: new Date().toISOString(),
+    expiresAt: "2099-01-01T00:00:00.000Z",
+  });
+  const original = f.database.sources.get(id);
+
+  const listPath = `${downloadBase}/list`;
+  await contract(`GET ${listPath}`, await request(f, listPath), 200);
+  const first = await f.client.listSources({ pageSize: 1 });
+  expect(first).toMatchObject({ hasMore: true });
+  const rest = await f.client.listSources({ cursor: first.nextCursor ?? "" });
+  expect(rest).toMatchObject({ hasMore: false, nextCursor: null });
+  const listed = [...first.items, ...rest.items];
+  expect(new Set(listed.map((item) => item.id))).toEqual(new Set([id, second.sourceId]));
+  const summary = {
+    id,
+    availability: "ready",
+    size: zip.length,
+    sha256: sha256Hex(zip),
+    createdAt: original?.created_at,
+    expiresAt: original?.expires_at,
+  };
+  expect(listed.find((item) => item.id === id)).toEqual(summary);
+  expect(listed.find((item) => item.id === second.sourceId)).toMatchObject({
+    availability: "not_ready",
+    expiresAt: null,
+  });
+
+  const detailPath = `${downloadBase}/${id}`;
+  await contract(`GET ${contractBase}`, await request(f, detailPath), 200);
+  const detail = await f.client.getSource(id);
+  expect(detail).toEqual({ ...summary, paths: files.map(({ path }) => path) });
+  const page = await request(f, `${detailPath}?offset=1`);
+  expect(await page.json()).toMatchObject({ paths: ["章/図.csv"], nextOffset: null });
+  expect((await request(f, `${detailPath}?offset=-1`)).status).toBe(400);
+  expect(f.database.sources.get(id)).toEqual(original);
+
+  // Another user sees neither the entry nor the reason why it is unavailable.
+  expect((await f.outsider.listSources()).items).toEqual([]);
+  await expect(f.outsider.getSource(id)).rejects.toMatchObject({ code: "SOURCE_NOT_FOUND" });
+  await expect(f.client.getSource(project)).rejects.toMatchObject({ code: "SOURCE_NOT_FOUND" });
+  const writeOnly = createKey(f, ["render:create"]);
+  for (const path of [listPath, detailPath])
+    expect((await request(f, path, writeOnly.token)).status).toBe(403);
+
+  orphan(f, id);
+  const expiredState = { availability: "expired", expiresAt: null };
+  expect((await f.client.listSources()).items.find((item) => item.id === id))
+    .toMatchObject(expiredState);
+  expect(await f.client.getSource(id)).toMatchObject({ ...expiredState, paths: [] });
+});
+
+it("splits a long Source file list into bounded replies", async () => {
+  const f = await sourcePipelineFixture({}, { authoringScopes: [], sameOriginUploads: true });
+  onTestFinished(f.close);
+  const { id } = await upload(f);
+  const paths = Array.from({ length: 400 }, (_, index) => `${"名".repeat(600)}/${index}.tex`);
+  f.database.raw.prepare("UPDATE sources SET paths_json=? WHERE id=?")
+    .run(JSON.stringify(paths), id);
+  const reply = await request(f, `${downloadBase}/${id}`);
+  expect(reply.status).toBe(200);
+  expect(await reply.json()).toMatchObject({ nextOffset: expect.any(Number) as number });
+  expect((await f.client.getSource(id)).paths).toEqual(paths);
 });
 
 it("applies owner and scope checks before exposing Source state or contents", async () => {

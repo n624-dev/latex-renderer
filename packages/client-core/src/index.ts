@@ -27,6 +27,9 @@ import { pipeline } from "node:stream/promises";
 import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import type {
   JobResponse,
+  PreviewResolution,
+  PreviewResolutionInput,
+  PreviewVariant,
   SourceRenderResponse,
   SourceTicketResponse,
   RenderOutput,
@@ -34,6 +37,9 @@ import type {
 } from "@latex-renderer/contracts";
 import {
   maxLocalPreviewDownloadPages,
+  normalizePreviewResolution,
+  previewRelativePath,
+  previewResolutionModes,
   renderIdempotencyKeyPattern,
   renderRecoverySchema,
   structuredErrorsSchema,
@@ -88,6 +94,7 @@ import {
   assertSafeOutputFile,
 } from "./output-safety.js";
 export { ensureSecureDirectory } from "./output-safety.js";
+export { saveJobSource, saveSourceDownload } from "./source-download.js";
 export { withSourceDownloadDestination } from "./source-download-destination.js";
 
 export { shouldExcludeProjectPath } from "./project-files.js";
@@ -104,6 +111,7 @@ export {
 };
 
 export {
+  previewResolutionModes,
   renderEngineSchema,
   renderIdempotencyKeyPattern,
   type RenderEngine,
@@ -117,7 +125,10 @@ export interface ClientTransport {
     jobId: string,
     page: number,
     ticket: string,
-    options?: { signal?: AbortSignal | undefined },
+    options?: {
+      signal?: AbortSignal | undefined;
+      resolution?: PreviewResolution | undefined;
+    },
   ): Promise<void>;
   retrySvgJob?(
     jobId: string,
@@ -159,7 +170,11 @@ export interface ClientTransport {
     action: "cancel" | "delete",
   ): Promise<void>;
   artifactUrl(jobId: string, name: string): string;
-  previewUrl(jobId: string, page: string): string;
+  previewUrl(
+    jobId: string,
+    page: string,
+    resolution?: PreviewResolution,
+  ): string;
   download(
     url: string,
     ticket: string,
@@ -212,6 +227,8 @@ export interface ClientCoreOptions {
   pdfOnly?: boolean;
   /** Explicitly generate these pages; default downloads only existing PNGs. */
   previewPages?: readonly number[];
+  /** PNG size of `previewPages`. The default is 150 DPI. */
+  previewResolution?: PreviewResolutionInput;
 }
 
 export interface UploadedSource {
@@ -870,6 +887,7 @@ export async function downloadJobArtifacts(
   options: RenderOptions = {},
 ): Promise<DownloadArtifactsResult> {
   const { signal } = options;
+  const resolution = selectedPreviewResolution(options);
   const renewed = await abortable(signal, () =>
     client.renewJobTicket(jobId, { signal }),
   );
@@ -904,14 +922,7 @@ export async function downloadJobArtifacts(
         400,
       );
     for (const page of new Set(options.previewPages)) {
-      if (
-        job.previews.some(
-          (a) =>
-            Number(/^previews\/page-(\d+)\.png$/.exec(a.relativePath)?.[1]) ===
-            page,
-        )
-      )
-        continue;
+      if (hasPreview(job, page, resolution)) continue;
       if (!client.preparePreview)
         throw new AppError(
           "PREVIEW_UNSUPPORTED",
@@ -920,7 +931,12 @@ export async function downloadJobArtifacts(
         );
       const preparePreview = client.preparePreview.bind(client);
       await access.read((value) =>
-        abortable(signal, () => preparePreview(jobId, page, value, { signal })),
+        abortable(signal, () =>
+          preparePreview(jobId, page, value, {
+            signal,
+            ...(resolution && { resolution }),
+          }),
+        ),
       );
     }
     // Sizes/digests always come from the published artifact transaction.
@@ -929,14 +945,15 @@ export async function downloadJobArtifacts(
     );
     checkDownloadAvailability(job);
     for (const page of new Set(options.previewPages))
-      if (
-        !job.previews.some(
-          (a) =>
-            Number(/^previews\/page-(\d+)\.png$/.exec(a.relativePath)?.[1]) ===
-            page,
-        )
-      )
-        throw new AppError(
+      if (!hasPreview(job, page, resolution))
+        // A server without this feature answers with its 150 DPI preview.
+        throw resolution
+          ? new AppError(
+              "PREVIEW_UNSUPPORTED",
+              "The server did not provide the requested PNG size",
+              501,
+            )
+          : new AppError(
           "PREVIEW_PENDING",
           "Preview metadata is not available",
           503,
@@ -949,8 +966,61 @@ export async function downloadJobArtifacts(
     access,
     output,
     options,
+    resolution === undefined
+      ? []
+      : (job.previewVariants ?? []).filter(
+          (item) =>
+            options.previewPages?.includes(item.page) === true &&
+            sameResolution(item.resolution, resolution),
+        ),
   );
   return { job, outputDirectory: output, artifacts };
+}
+
+function selectedPreviewResolution(
+  options: ClientCoreOptions,
+): PreviewResolution | undefined {
+  const input = options.previewResolution;
+  if (
+    input === undefined ||
+    previewResolutionModes.every((mode) => input[mode] === undefined)
+  )
+    return undefined;
+  const resolution = normalizePreviewResolution(input);
+  if (resolution === null)
+    throw new AppError(
+      "PREVIEW_RESOLUTION_INVALID",
+      "Set at most one of dpi, longEdgePx, widthPx and heightPx, as an integer within its range",
+      400,
+    );
+  if (options.pdfOnly === true || !options.previewPages?.length)
+    throw new AppError(
+      "PREVIEW_RESOLUTION_INVALID",
+      "A PNG size needs selected preview pages and cannot be used with PDF-only downloads",
+      400,
+    );
+  return resolution;
+}
+
+function sameResolution(left: PreviewResolution, right: PreviewResolution) {
+  return left.mode === right.mode && left.value === right.value;
+}
+
+function hasPreview(
+  job: JobResponse,
+  page: number,
+  resolution: PreviewResolution | undefined,
+): boolean {
+  return resolution === undefined
+    ? job.previews.some(
+        (a) =>
+          Number(/^previews\/page-(\d+)\.png$/.exec(a.relativePath)?.[1]) ===
+          page,
+      )
+    : (job.previewVariants ?? []).some(
+        (item) =>
+          item.page === page && sameResolution(item.resolution, resolution),
+      );
 }
 
 export async function retryJob(
@@ -1355,9 +1425,10 @@ async function downloadArtifacts(
   access: JobTicketAccess,
   outputDirectory: string,
   options: ClientCoreOptions,
+  variants: readonly PreviewVariant[] = [],
 ): Promise<ArtifactPaths> {
   checkDownloadAvailability(job);
-  const advertised = [...job.artifacts, ...job.previews];
+  const advertised = [...job.artifacts, ...job.previews, ...variants];
   if (
     advertised.length > 10_000 ||
     advertised.some(
@@ -1386,7 +1457,7 @@ async function downloadArtifacts(
               }
             : event,
         ),
-    });
+    }, variants);
     options.signal?.throwIfAborted();
     const finalPath = (path: string) =>
       join(outputDirectory, relative(stage, path));
@@ -1415,6 +1486,7 @@ async function stageArtifacts(
   access: JobTicketAccess,
   outputDirectory: string,
   options: ClientCoreOptions,
+  variants: readonly PreviewVariant[],
 ): Promise<ArtifactPaths> {
   await ensureSecureDirectory(outputDirectory);
   const paths = new Map(
@@ -1456,6 +1528,16 @@ async function stageArtifacts(
     access,
     outputDirectory,
     options,
+  );
+  previews.push(
+    ...(await downloadPreviewVariants(
+      client,
+      job.id,
+      access,
+      outputDirectory,
+      variants,
+      options,
+    )),
   );
   const svg: string[] = [];
   for (const artifact of (options.pdfOnly === true ? [] : job.artifacts).filter(
@@ -1597,6 +1679,48 @@ async function downloadPreviews(
     });
   }
   return previews;
+}
+
+/** Each size has its own folder, so a file never replaces another size. */
+async function downloadPreviewVariants(
+  client: ClientTransport,
+  jobId: string,
+  access: JobTicketAccess,
+  output: string,
+  variants: readonly PreviewVariant[],
+  options: ClientCoreOptions,
+): Promise<string[]> {
+  const paths = new Set<string>();
+  for (const variant of variants) {
+    const { page, resolution, relativePath } = variant;
+    if (
+      relativePath !== previewRelativePath(page, resolution) ||
+      paths.has(relativePath)
+    )
+      throw new AppError(
+        "INVALID_ARTIFACT_PATH",
+        "Server returned an unsafe preview path",
+        502,
+      );
+    paths.add(relativePath);
+    const destination = join(output, relativePath);
+    await ensureSecureDirectory(join(output, "previews"));
+    await ensureSecureDirectory(dirname(destination));
+    await assertSafeOutputFile(destination);
+    await downloadVerified(
+      client,
+      client.previewUrl(jobId, `page-${page}.png`, resolution),
+      access,
+      destination,
+      variant,
+    );
+    options.onEvent?.({
+      type: "artifact.downloaded",
+      name: relativePath,
+      path: destination,
+    });
+  }
+  return [...paths].map((path) => join(output, path));
 }
 
 async function downloadNamedArtifact(

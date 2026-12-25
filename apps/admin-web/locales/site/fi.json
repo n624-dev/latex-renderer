@@ -19,6 +19,7 @@
   "copied": "Kopioitu",
   "copyError": "Kopiointi epäonnistui",
   "noMatches": "Vastaavia sivuja ei löytynyt.",
+  "searchCount": "Näytetyt sivut: {count}",
   "searchError": "Haku epäonnistui. Yritä uudelleen muuttamalla hakusanaa.",
   "docsUsing": "Käyttö",
   "docsRunning": "Palvelimen ylläpito",

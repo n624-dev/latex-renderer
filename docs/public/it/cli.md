@@ -4,10 +4,10 @@ category: CLI
 title: Convertire documenti e scaricare i risultati con la CLI
 description: Compila TeX nel terminale e scarica PDF, log e anteprime.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "8871a5ffe045"
-translatedFrom: "d54355b9417a"
+revision: "834a9ce3d6dd"
+translatedFrom: "763be9a8b6f3"
 ---
 
 Nella cartella che contiene `main.tex`, esegui `n624-latex main.tex` per salvare il PDF nella stessa cartella. Al primo utilizzo, [installa la CLI](/it/docs/client/) e configura la connessione.
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+Puoi anche vedere la scadenza di un input caricato, elencarne i file e salvare lo ZIP originale o un singolo file. Se esiste già un file con lo stesso nome, il comando si interrompe senza sostituirlo. Per una revisione di un progetto salvato, usa `projects source`.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Pulizia della destinazione, esclusioni e caricamenti duplicati
 >
 > - Usa una cartella dedicata ai risultati. Il client controlla la destinazione prima di caricare i file o inviare il lavoro e di nuovo al salvataggio. Copia il contenuto degli altri file e sostituisce l’intera cartella. Gli inode cambiano, quindi riavvia il monitoraggio dei file. I file con più collegamenti fisici vengono rifiutati. Su POSIX, le nuove cartelle hanno permessi 0700. Il client ripristina le date di accesso e modifica dei file se il file system lo consente, con una possibile perdita di precisione.
@@ -174,6 +183,7 @@ n624-latex projects create <name>
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
@@ -204,11 +214,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **Scaricare e attendere.** Questi comandi usano la chiave API per rinnovare un token di breve durata. `jobs download` attende la fine del processo prima di sostituire l’insieme dei file salvati. Se l’attesa fallisce o viene interrotta, i file precedenti restano intatti. `delete` si applica solo ai processi terminati.
+- **Salvare anche l’input.** `jobs download --include-source` salva lo ZIP originale dell’input come `<sourceId>.zip` insieme ai risultati. Se l’input non è disponibile, il comando indica il motivo e non salva nulla.
 - **Ripetere l’intero processo.** `jobs retry` mette in coda un nuovo processo con input, file principale, motore e output del processo terminato. Richiede che l’input sia ancora conservato e che la chiave di rendering attiva del processo (anche quella successiva a una rotazione) abbia il permesso `render:create`. Ripetendo entro 24 ore lo stesso ID del processo e `--idempotency-key` ottieni lo stesso nuovo processo. Le chiavi hanno da 16 a 200 lettere ASCII, cifre, `.`, `_`, `:` o `-` e iniziano con una lettera o una cifra. Se la ometti, la CLI ne genera una e la riporta nell’errore quando non può confermare l’invio. Con `--json` il risultato contiene `jobId`, `retryOfJobId` e lo `status` attuale. Il codice di uscita `0` indica accettazione o ripetizione riuscita, `1` un errore della CLI o dell’API e `130` Ctrl+C durante l’invio. Controlla il completamento con `jobs get` e il nuovo ID.
 - **Limite di tempo.** Caricamento, rendering e download hanno un limite complessivo di 30 minuti. Il server può continuare a elaborare un processo accettato. Prosegui con lo stesso ID usando `jobs get` o `jobs download`.
 - **Ottenere altre anteprime PNG.** All’inizio viene generata solo la prima pagina. Il download normale recupera i PNG già generati. Usa per esempio `--preview-page 2 5` per generare quelle pagine, verificarne dimensioni e SHA-256 e salvarle. Il PDF non viene ricompilato e la conservazione non viene prolungata.

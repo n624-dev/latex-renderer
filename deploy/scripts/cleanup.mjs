@@ -283,7 +283,8 @@ const eligibleDraftPreviewsSql = `
     )
     SELECT e.id,e.user_id,e.finished_at FROM eligible e
     WHERE NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=e.id AND l.expires_at>:now)
-      AND NOT EXISTS (SELECT 1 FROM job_preview_requests q WHERE q.job_id=e.id AND q.status='running')`;
+      AND NOT EXISTS (SELECT 1 FROM job_preview_requests q WHERE q.job_id=e.id AND q.status='running')
+      AND NOT EXISTS (SELECT 1 FROM job_preview_variants q WHERE q.job_id=e.id AND q.status='running')`;
 let draftPreviewsScheduled = 0;
 try {
   draftPreviewsScheduled = Number(

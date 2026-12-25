@@ -19,6 +19,7 @@
   "copied": "Kopiert",
   "copyError": "Kunne ikke kopiere",
   "noMatches": "Ingen samsvarende sider.",
+  "searchCount": "Viste sider: {count}",
   "searchError": "Søket mislyktes. Endre søkeordet for å prøve på nytt.",
   "docsUsing": "Bruke LaTeX Renderer",
   "docsRunning": "Drifte en server",

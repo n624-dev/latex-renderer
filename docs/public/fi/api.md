@@ -4,10 +4,10 @@ category: API
 title: Julkinen API
 description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "848cd5137e2d"
-translatedFrom: "070c91d5af01"
+revision: "1afdecf24e5b"
+translatedFrom: "c79f509c08fe"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -54,15 +54,18 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 | `GET` | `/api/v1/source-tickets` | Lue nykyiset ZIP-rajat renderöintiin tarkoitetulla API-avaimella |
 | `POST` | `/api/v1/source-tickets` | Varaa syöte tai käytä uudelleen saman käyttäjän ZIP-tiedostoa |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Lähetä ja tarkista syöte-ZIP |
+| `GET` | `/api/v1/sources/downloads/list` | Luettele kertatöiden lähteet uusimmasta alkaen (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Hae kertatyön lähteen tila, vanhenemisaika ja tiedostoluettelo |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Lataa kertatyön alkuperäinen ZIP-paketti |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Lataa parametrin `path` osoittaman tiedoston alkuperäiset tavut |
 | `POST` | `/api/v1/render-tickets` | Luo työ syötteestä, yritä SVG-vaihetta uudelleen tai varaa lähetys yksittäiselle työlle |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Myönnä omalle työlle uusi `jobTicket` |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Hae päättyneen työn tulokset yhtenä ZIP-tiedostona (syöte mukaan: `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Lähetä ZIP suoraan aiemmassa yksittäisen työn työnkulussa |
 | `GET` | `/api/v1/jobs/{jobId}` | Hae työn tila ja virheet |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Peru jonossa tai käynnissä oleva työ |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Hae PDF, lokit, rakenteiset virheet tai SVG:t |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hae esikatselu `page-N.png` |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hae esikatselu `page-N.png` (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Merkitse päättynyt työ poistettavaksi |
 | `GET` / `POST` | `/api/v1/projects` | Luettele tai luo tallennettuja projekteja |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Hae tiedot ja versiot, nimeä projekti uudelleen tai poista se (piilottaa tietueen) |
@@ -121,6 +124,8 @@ Käytä renderöinnin API-avainta, jolla on oikeus `render:read:own`. Syötteen 
 Kun lataat yhden tiedoston, URL-koodaa ZIP-paketin sisäinen täydellinen suhteellinen polku kyselyparametrin `path` arvoksi. Säilytä alkuperäinen kirjoitusasu ja kirjainkoko. Molemmat reitit palauttavat liitteen, jonka SHA-256 on `Content-Digest`-otsakkeessa, lainausmerkeissä oleva heksadesimaalinen SHA-256 `ETag`-otsakkeessa ja koko tavuina `X-Source-Download-Size`-otsakkeessa. ZIP-paketin voi lähettää uudelleen.
 
 `404` tarkoittaa tuntematonta tai käyttöoikeuksien ulkopuolella olevaa syötettä tai puuttuvaa tiedostoa. `409 SOURCE_NOT_READY` tarkoittaa keskeneräistä lähetystä. `410` erottaa tapaukset `SOURCE_EXPIRED`, `SOURCE_DELETED` ja `SOURCE_ARCHIVE_UNAVAILABLE` (arkisto puuttuu tai eheystarkistus epäonnistui). `429 SOURCE_DOWNLOAD_LIMIT` tarkoittaa, että omistajan tai palvelun samanaikaisten latausten raja on täynnä. Yritä uudelleen, kun jokin siirto päättyy.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` palauttaa päättyneen työn tulokset ja alkuperäisen syötteen (`source.zip`) yhdessä ZIP-tiedostossa. Tarvitset vain työn omistavan renderöinnin API-avaimen, jolla on `render:read:own`-oikeus. `jobTicket`-arvoa ei tarvita. Ilman `includeSource`-parametria ZIP sisältää vain tulokset. Mukana ovat vielä säilytettävät tulokset; esikatselut ja lokit voivat vanhentua ennen PDF-tiedostoa. Kaikki tiedostot tarkistetaan ennen siirron alkua, ja koko pyyntö epäonnistuu, jos yksikin niistä ei ole saatavilla. Käynnissä oleva työ palauttaa `409 JOB_NOT_FINISHED` ja puuttuvat tulokset `410 ARTIFACT_NOT_AVAILABLE`. Jos yhteys katkeaa kesken, ZIP on vajaa. Hylkää se ja yritä uudelleen.
 
 ## Työn luominen {#ジョブ作成}
 

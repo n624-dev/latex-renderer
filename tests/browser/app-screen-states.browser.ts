@@ -99,6 +99,10 @@ async function openPage(locale: DisplayLocale) {
       return route.fulfill({ json: { csrfToken: "test-csrf" } });
     if (path === "/app/api/v1/me")
       return route.fulfill({ json: { isAdmin: false } });
+    if (path === `/app/api/v1/projects/${projectId}/final-version`)
+      return route.fulfill({
+        json: { projectId, selectionRevision: null, finalVersion: null },
+      });
     if (path.startsWith("/app/api/")) {
       errors.push(`Unexpected API request: ${request.method()} ${path}`);
       return route.fulfill({ status: 404 });

@@ -677,6 +677,22 @@ describe("CLI structured output", () => {
       error: { code: "CLI_USAGE_ERROR", status: 400 },
     });
   });
+  it.each([
+    [["--preview-page", "1", "--dpi", "1.5"]],
+    [["--preview-page", "1", "--dpi", "300", "--width-px", "640"]],
+    [["--long-edge-px", "2048"]],
+    [["--preview-page", "1", "--pdf-only", "--height-px", "640"]],
+  ])("rejects an unusable PNG size before connecting: %j", (options) => {
+    const result = run([
+      "jobs", "download", `job_${"a".repeat(32)}`, ...options, "--json",
+    ]);
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      success: false,
+      error: { code: "PREVIEW_RESOLUTION_INVALID" },
+    });
+  });
+
   it("advertises early PDF download and both Job retry commands", () => {
     const help = run(["jobs", "download", "--help"]),
       wholeRetry = run(["jobs", "retry", "--help"], undefined, {

@@ -33,7 +33,7 @@ Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADM
 | `search_packages`             | パッケージ検索                         |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
 | `check_fonts`                 | 指定フォントの有無                     |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
 | `search_fonts`                | フォント検索                           |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
-| `check_document_requirements` | クラス・パッケージ・フォントの要件確認 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
+| `check_document_requirements` | クラス・パッケージ・フォントの要件確認 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`。Localの `renderedPdf` には `render:pdf:inspect` も必要。旧サーバーは `renderedPdf` を受け付けず、`externalProcessing` を返さない |
 | `probe_document_requirements` | 検証用文書を描画して要件確認           |     ○     |       ○        |    ○    | Remote系 `mcp:render`。Local `render:create`                            |
 
 ## 入力ファイル
@@ -86,6 +86,8 @@ Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADM
 | `plan_project_revision_cleanup`      | 保存版整理の候補を確認           |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:project:read`                                                            |
 | `apply_project_revision_cleanup`     | 確認済みの保存版整理を実行       |     ○     |       ○        |    ○    | Remote系 `mcp:delete`。Local `render:project:delete`                                                        |
 | `get_project_revision_cleanup_status` | 整理済みの保存版を確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:read` |
+| `get_project_final_version` | 期限なしで保存する最終版を確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:state:read` |
+| `update_project_final_version` | 最終版を設定、差し替え、解除 | ○ | ○ | ○ | Remote系 `mcp:delete`。Local `render:project:state:write`。差し替えと解除では以前のファイルが元の期限に戻る |
 
 ## 描画・成果物・プレビュー
 
@@ -103,10 +105,10 @@ Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADM
 | `get_render_diagnostics`    | 診断一覧とページング                               |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`                                                  |
 | `read_render_log`           | ログの範囲読み取り                                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`                                                  |
 | `get_render_manifest`       | 描画のマニフェスト                                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`。Localの成果物取得は `download_render_artifacts` |
-| `get_render_artifacts`      | 成果物情報と取得用参照                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。直接Remoteのみ `sourceId` と任意の `path` で単発Sourceを取得。Localは `download_render_artifacts` または `download_source` |
-| `download_render_artifacts` | ローカルにPDF・SVG・ログ・指定PNGを保存            |     ○     |       ×        |    ×    | —                                                                                             |
+| `get_render_artifacts`      | 成果物情報と取得用参照                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。`sourceId` と任意の `path` で単発Sourceを取得。公開MCPでは未対応の旧Rendererとエージェントに `renderer_upgrade_required` を返す。Localは `download_render_artifacts` または `download_source` |
+| `download_render_artifacts` | ローカルにPDF・SVG・ログ・指定PNGを保存            |     ○     |       ×        |    ×    | PNGは `previewPages` と `dpi`・`longEdgePx`・`widthPx`・`heightPx` のいずれかでサイズを指定可 |
 | `download_source`           | 単発Sourceの原本ZIPまたは個別ファイルを保存        |     ○     |       ×        |    ×    | Local `render:read:own`。出力先の既存ファイルは保護される                                      |
-| `get_render_preview`        | 個別のページプレビュー                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。Localは成果物ダウンロードで指定ページのPNGを保存可                       |
+| `get_render_preview`        | 個別のページプレビュー                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。Localは成果物ダウンロードで指定ページのPNGを保存可。`dpi`・`longEdgePx`・`widthPx`・`heightPx` のいずれかでサイズを指定可 |
 | `get_render_preview_pages`  | 指定ページ群のプレビュー                           |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect` で所有Jobの各ページの状態を取得。PNGは `download_render_artifacts` で保存可 |
 | `get_render_preview_crop`   | ページの指定領域を拡大                             |     ○     |       ○        |    ○    | Remote系 `mcp:read`。`compareTo` に別のJobとPDFのSHA-256を指定すると、両方から同じ物理ページ番号と正規化矩形を切り出す。Local `render:pdf:inspect` |
 | `get_render_preview_sheet`  | 複数ページを並べたプレビュー                       |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                               |

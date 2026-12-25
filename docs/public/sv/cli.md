@@ -4,10 +4,10 @@ category: CLI
 title: Konvertera dokument och hämta resultat med CLI
 description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhandsvisningar.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "6d9a4da6aa75"
-translatedFrom: "d54355b9417a"
+revision: "a72a7d0207ac"
+translatedFrom: "763be9a8b6f3"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+Du kan också se när ett uppladdat underlag upphör att gälla, lista dess filer och spara det ursprungliga ZIP-arkivet eller en enskild fil. Om det redan finns en fil med samma namn avbryts kommandot utan att ersätta den. Använd `projects source` för en revision av ett sparat projekt.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Rensning av mål, uteslutning och dubbla uppladdningar
 >
 > - Använd en separat mapp för resultaten. Klienten kontrollerar målet före uppladdning eller när jobbet ska skickas och på nytt när resultatet sparas. Den kopierar innehållet i övriga filer och ersätter hela mappen. Inodnumren ändras, så starta om filövervakningen. Filer med flera hårda länkar avvisas. På POSIX-system får de nya mapparna behörigheten 0700. Klienten återställer filernas tidsstämplar om filsystemet stöder det, men precisionen kan minska.
@@ -174,6 +183,7 @@ n624-latex projects create <name>
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
@@ -204,11 +214,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **Hämta och vänta.** Kommandona använder API-nyckeln för att förnya en kortlivad token. `jobs download` väntar tills jobbet är klart innan den sparade filuppsättningen ersätts. Om väntan avbryts eller misslyckas behålls den tidigare uppsättningen. `delete` gäller bara slutförda jobb.
+- **Spara även underlaget.** `jobs download --include-source` sparar underlagets ursprungliga ZIP-arkiv som `<sourceId>.zip` tillsammans med resultaten. Om underlaget inte är tillgängligt anger kommandot orsaken och sparar ingenting.
 - **Kör om hela jobbet.** `jobs retry` lägger ett nytt jobb i kön med det avslutade jobbets underlag, huvudfil, motor och utdataformat. Underlaget måste finnas kvar och jobbets aktiva renderingsnyckel (även en efterträdare efter rotation) måste ha behörigheten `render:create`. Om du inom 24 timmar upprepar samma jobb-id och `--idempotency-key` får du tillbaka samma nya jobb. Nycklar består av 16–200 ASCII-bokstäver, siffror, `.`, `_`, `:` eller `-` och börjar med en bokstav eller siffra. Utelämnar du nyckeln skapar CLI:t en och visar den i felet om inskickningen inte kan bekräftas. Med `--json` innehåller resultatet `jobId`, `retryOfJobId` och aktuell `status`. Slutkod `0` betyder att jobbet togs emot eller att upprepningen lyckades, `1` ett CLI- eller API-fel och `130` Ctrl+C under inskickningen. Kontrollera med `jobs get` och det nya id:t om jobbet är klart.
 - **Tidsgräns.** Uppladdning, rendering och nedladdning har en gemensam gräns på 30 minuter. Servern kan fortsätta att bearbeta ett mottaget jobb därefter. Fortsätt med samma jobb-id via `jobs get` eller `jobs download`.
 - **Hämta fler PNG-förhandsvisningar.** Först skapas endast den första sidan. En vanlig nedladdning hämtar befintliga PNG-filer. Använd till exempel `--preview-page 2 5` för att skapa de sidorna, verifiera storlek och SHA-256 och spara dem. PDF-filen kompileras inte om och lagringstiden förlängs inte.

@@ -19,6 +19,7 @@
   "copied": "복사됨",
   "copyError": "복사하지 못했습니다",
   "noMatches": "일치하는 페이지가 없습니다.",
+  "searchCount": "표시된 페이지: {count}개",
   "searchError": "가이드 검색에 실패했습니다. 검색어를 다시 입력하면 재시도합니다.",
   "docsUsing": "이용하기",
   "docsRunning": "서버 운영하기",

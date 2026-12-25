@@ -19,6 +19,7 @@
   "copied": "已复制",
   "copyError": "无法复制",
   "noMatches": "没有匹配的页面。",
+  "searchCount": "显示 {count} 个页面",
   "searchError": "搜索失败，修改关键词后可重试。",
   "docsUsing": "使用指南",
   "docsRunning": "运维服务器",

@@ -4,10 +4,10 @@ category: Webanwendung
 title: Dokumente im Browser umwandeln
 description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie frühere Ergebnisse ab.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "d1055d5a8835"
-translatedFrom: "9e0ef43afa5c"
+revision: "7ee2ca55ba7e"
+translatedFrom: "b0d09a2dc271"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -15,9 +15,10 @@ translatedFrom: "9e0ef43afa5c"
 1. Öffnen Sie die [Webanwendung](/app/) und melden Sie sich mit dem von der Administration angegebenen Verfahren an.
 2. Wählen Sie die Dateien aus oder ziehen Sie sie auf die Seite.
    - Besteht das Dokument aus einer einzigen Datei, wählen Sie die `.tex` direkt aus.
-   - Enthält es Bilder, Literaturdatenbanken oder mehrere `.tex` (etwa über `\input`), packen Sie das Dokument und seine Abhängigkeiten in eine `.zip`. Siehe [Unterstützte Dateien und ZIP-Struktur](/de/docs/projects/).
-   - Wählen Sie mehrere einzelne `.tex` aus, wird jede als eigenständiges Dokument umgewandelt.
-3. Enthält das ZIP mehrere `.tex` und erscheint eine Auswahl, wählen Sie das Hauptdokument als Einstiegspunkt.
+   - Enthält es Bilder, Literaturdatenbanken oder mehrere `.tex` (etwa über `\input`), wählen Sie alle Dateien zusammen aus oder den Ordner unter **Projektordner**. Beides können Sie auch auf die Seite ziehen oder als eine `.zip` auswählen. Siehe [Unterstützte Dateien und ZIP-Struktur](/de/docs/projects/).
+   - Wählen Sie nur `.tex`-Dateien aus, legen Sie fest, ob jede als eigenständiges Dokument oder alle zusammen als ein Dokument umgewandelt werden. Ist `main.tex` darunter, ist die gemeinsame Umwandlung vorausgewählt.
+   - Ausgeblendete Dateien und nicht unterstützte Dateitypen in einem Ordner werden nicht gesendet. Die Seite führt sie vor der Umwandlung auf.
+3. Eine `main.tex` auf der obersten Ebene ist das Hauptdokument (der Einstiegspunkt). Fehlt sie und gibt es mehrere `.tex`, wählen Sie das Hauptdokument aus.
 4. Klicken Sie auf **In PDF umwandeln**. Nach Abschluss erscheinen das PDF und die Seitenvorschauen auf der Ergebnisseite.
 
 Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Ziel und Ausgabeoptionen → Engine**. Die [Render-Umgebung](/app/environment/) zeigt verfügbare Motoren und die Prüfergebnisse für PDF, SVG und SVG-Positionen. pLaTeX und upLaTeX erfordern die japanische Sammlung auf dem Server.
@@ -54,6 +55,8 @@ Zunächst wird nur die PNG-Vorschau der ersten Seite erzeugt. Weitere Seiten ent
 ## Quelle herunterladen {#source-downloads}
 
 Melden Sie sich als Eigentümer der Quelle an. Öffnen Sie die Quelldetails im Ergebnis eines einmaligen Auftrags oder rufen Sie `/app/sources/<sourceId>/` mit einer bekannten Quellen-ID auf. Die Seite zeigt, ob die Quelle verfügbar ist. Solange sie zum Download berechtigt und noch gespeichert ist, können Sie das Original-ZIP oder eine einzelne Datei herunterladen.
+
+**Quelle und Ergebnisse als ZIP herunterladen** im Ergebnis eines einmaligen Auftrags fasst die ursprüngliche `source.zip` und die verfügbaren Ausgaben in einem ZIP zusammen. Das Quell-ZIP einer gespeicherten Revision laden Sie auf der Projektseite herunter.
 
 ## Öffentliche und private Informationen {#公開される情報}
 

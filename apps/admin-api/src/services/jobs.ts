@@ -194,6 +194,13 @@ export class AdminJobsService {
       this.deps.database.previews.resultMetadata(id, {
         retentionHours: this.deps.artifactRetentionHours ?? 24,
       });
+    const previewVariants = available
+      ? this.deps.database.previews.variantDetails(
+          id,
+          { retentionHours: this.deps.artifactRetentionHours ?? 24 },
+          `/admin/api/v1/jobs/${encodeURIComponent(id)}`,
+        )
+      : [];
     return {
       id: row.id,
       user_id: row.user_id,
@@ -233,6 +240,7 @@ export class AdminJobsService {
       previews: artifacts
         .filter((artifact) => artifact.type === "preview")
         .map(item),
+      ...(previewVariants.length > 0 && { preview_variants: previewVariants }),
       ...(previewDocument && !previewExpired
         ? { preview_page_count: previewDocument.page_count }
         : {}),

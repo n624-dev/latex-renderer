@@ -9,6 +9,7 @@ import {
 import { validateEntrypointPath } from "@latex-renderer/zip-validation";
 import type {
   ProjectDocumentCondition,
+  ProjectFinalVersionUpdate,
   RenderEngine,
 } from "@latex-renderer/contracts";
 import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-mcp-definitions";
@@ -27,6 +28,7 @@ export class RemoteProjects {
     private readonly savedSources: RendererSavedSources,
     private readonly maxUserStorageBytes: number,
     private readonly artifactRetentionHours: number,
+    private readonly storageRoot: string,
   ) {}
 
   projectStorageUsage(
@@ -55,6 +57,29 @@ export class RemoteProjects {
       projectId,
       revisionId,
       value,
+    );
+  }
+
+  projectFinalVersion(identity: RemoteMcpIdentity, projectId: string) {
+    requireScope(identity.scopes, "mcp:read");
+    return new ProjectOperations(this.database).finalVersion(
+      projectActor(identity),
+      projectId,
+    );
+  }
+
+  updateProjectFinalVersion(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    update: ProjectFinalVersionUpdate,
+  ) {
+    requireScope(identity.scopes, "mcp:delete");
+    return new ProjectOperations(this.database).updateFinalVersion(
+      projectActor(identity),
+      projectId,
+      update,
+      this.storageRoot,
+      this.artifactRetentionHours,
     );
   }
 

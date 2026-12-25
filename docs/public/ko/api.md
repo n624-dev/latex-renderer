@@ -4,10 +4,10 @@ category: API
 title: 공개 API
 description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF를 받습니다.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "57e01cbae2bb"
-translatedFrom: "070c91d5af01"
+revision: "8686d7347d89"
+translatedFrom: "c79f509c08fe"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -54,15 +54,18 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `GET` | `/api/v1/source-tickets` | 렌더링 API 키로 현재 ZIP 제한 조회 |
 | `POST` | `/api/v1/source-tickets` | 소스 예약 또는 같은 사용자의 기존 ZIP 재사용 |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | 소스 ZIP 업로드 및 검증 |
+| `GET` | `/api/v1/sources/downloads/list` | 일회성 렌더링용 소스를 최신순으로 나열(`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | 일회성 렌더링용 소스의 상태, 만료 시각, 파일 목록 조회 |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | 일회성 렌더링용 소스의 원본 ZIP 다운로드 |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | `path`로 지정한 파일을 원본 바이트 그대로 다운로드 |
 | `POST` | `/api/v1/render-tickets` | 기존 소스에서 작업 생성, SVG 재시도 또는 기존 단일 작업 흐름 예약 |
 | `POST` | `/api/v1/job-tickets/{jobId}` | 소유 작업의 `jobTicket` 재발행 |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | 완료된 작업의 출력을 하나의 ZIP으로 받기(`includeSource=true`로 소스 추가) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | 기존 단일 작업 흐름에서 ZIP 직접 업로드 |
 | `GET` | `/api/v1/jobs/{jobId}` | 작업 상태 및 오류 정보 조회 |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | 대기 또는 처리 중인 작업 취소 |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | PDF, 로그, 구조화된 오류 및 SVG 조회 |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | `page-N.png` 페이지 미리 보기 조회 |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | `page-N.png` 페이지 미리 보기 조회 (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | 종료된 작업을 삭제 대상으로 전환 |
 | `GET` / `POST` | `/api/v1/projects` | 저장 프로젝트 목록 조회 또는 생성 |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | 프로젝트 상세 및 버전 기록 조회, 이름 변경 또는 삭제(기록 숨김) |
@@ -121,6 +124,8 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 파일 하나를 받으려면 ZIP 안의 전체 상대 경로를 대소문자와 표기를 그대로 유지하여 URL 인코딩한 뒤 `path` 쿼리 값으로 전달하세요. 두 경로 모두 첨부 파일과 함께 SHA-256 `Content-Digest`, 따옴표로 감싼 16진수 SHA-256 `ETag`, 바이트 단위의 `X-Source-Download-Size`를 반환합니다. ZIP은 다시 업로드할 수 있습니다.
 
 소스를 찾을 수 없거나 접근할 수 없거나 파일이 없으면 `404`를 반환합니다. `409 SOURCE_NOT_READY`는 업로드가 끝나지 않았다는 뜻입니다. `410`은 `SOURCE_EXPIRED`, `SOURCE_DELETED`, `SOURCE_ARCHIVE_UNAVAILABLE`(압축 파일이 없거나 무결성 검증 실패)을 구분합니다. `429 SOURCE_DOWNLOAD_LIMIT`는 소유자 또는 서비스의 동시 다운로드 한도에 도달했다는 뜻입니다. 전송이 하나 끝나면 다시 시도하세요.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`는 완료된 작업의 출력과 원본 소스(`source.zip`)를 하나의 ZIP으로 반환합니다. 작업을 소유하고 `render:read:own` 권한이 있는 렌더링 API 키만 있으면 되며 `jobTicket`은 필요하지 않습니다. `includeSource`를 생략하면 출력만 포함됩니다. 보관 중인 출력이 대상이며 미리보기와 로그는 PDF보다 먼저 만료될 수 있습니다. 전송을 시작하기 전에 모든 파일을 확인하고, 하나라도 받을 수 없으면 요청 전체가 실패합니다. 실행 중인 작업은 `409 JOB_NOT_FINISHED`, 출력을 받을 수 없으면 `410 ARTIFACT_NOT_AVAILABLE`을 반환합니다. 연결이 도중에 끊긴 ZIP은 불완전하므로 버리고 다시 시도하세요.
 
 ## 작업 만들기 {#ジョブ作成}
 

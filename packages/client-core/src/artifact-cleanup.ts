@@ -1,6 +1,7 @@
 import type { Stats } from "node:fs";
 import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { parsePreviewVariantPath } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import {
   assertOutputDirectory,
@@ -40,6 +41,7 @@ export async function readPreviousManifest(root: string) {
     id?: unknown;
     artifacts?: unknown;
     previews?: unknown;
+    previewVariants?: unknown;
     retainedPaths?: unknown;
   };
 }
@@ -56,7 +58,7 @@ export async function pruneGeneratedArtifacts(
   if (Array.isArray(record.retainedPaths))
     for (const path of record.retainedPaths as unknown[])
       if (typeof path === "string" && generatedPath(path)) candidates.add(path);
-  for (const items of [record.artifacts, record.previews]) {
+  for (const items of [record.artifacts, record.previews, record.previewVariants]) {
     if (!Array.isArray(items)) continue;
     for (const item of items as unknown[]) {
       if (typeof item !== "object" || item === null) continue;
@@ -107,6 +109,7 @@ function generatedPath(path: string): boolean {
       "svg/dependencies.json",
     ].includes(path) ||
     /^previews\/page-[0-9]+\.png$/.test(path) ||
+    parsePreviewVariantPath(path) !== undefined ||
     /^svg\/objects\/(?:math|tikz)-[0-9]{6}\.svg$/.test(path)
   );
 }

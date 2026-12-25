@@ -4,16 +4,16 @@ category: Projecten
 title: TeX- en ZIP-bestanden voorbereiden
 description: Kies de bestanden die je verstuurt, controleer de limieten en stel sjablonen en bibliografieën per engine in.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "a3c95c4ad31c"
-translatedFrom: "bbec825625fd"
+revision: "c1a49f4109d8"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## Projectstructuur {#構成}
 
 - **Document van één bestand.** Upload het `.tex` rechtstreeks in de webapp of voer `n624-latex main.tex` uit in de CLI.
-- **Document met afbeeldingen, een bibliografie of meerdere bronbestanden.** Verpak alles in **één ZIP-archief** met behoud van relatieve paden. In de CLI kun je ook een map opgeven.
+- **Document met afbeeldingen, een bibliografie of meerdere bronbestanden.** Behoud de relatieve paden. Selecteer in de webapp de bestanden samen of een hele map. Je kunt ook alles in **één ZIP-archief** verpakken. In de CLI kun je direct een map opgeven.
 - **Het ZIP-archief maken.** Selecteer de inhoud van de map, bijvoorbeeld `main.tex` en `images/`, bij het comprimeren. Neem je de bovenliggende map op, dan moet je bij het converteren een invoerpad zoals `project/main.tex` opgeven.
 
 ```text
@@ -69,6 +69,8 @@ Documenten die in de webapp (`/app/`) worden geconverteerd, worden in projecten 
 ### Definitieve projectversie {#project-final-version}
 
 De projecteigenaar kan een voltooide opdracht van een specifieke opgeslagen revisie markeren als definitieve versie, zolang de gepubliceerde PDF nog geldig is. De PDF en gepubliceerde SVG-bestanden verlopen niet zolang de opdracht is geselecteerd. Wis de selectie voordat je het project of de geselecteerde opdracht verwijdert. Bij wissen of vervangen geldt voor de vorige opdracht weer de oorspronkelijke termijn, die mogelijk al is verstreken.
+
+Kies op de projectpagina van de webapp **Instellen als definitieve versie** in de conversiegeschiedenis, of **Definitieve versie wissen** om de selectie te wissen. Voor vervangen of wissen vraagt de pagina je te bevestigen dat voor de eerdere bestanden weer de oorspronkelijke termijn geldt. In MCP lees je de selectie met `get_project_final_version` en wijzig je die met `update_project_final_version`. Wijzigingen via directe Remote MCP en openbare MCP vereisen `mcp:delete`. Een AI-client moet het gevolg uitleggen en je bevestiging krijgen voordat die de selectie vervangt of wist.
 
 Lees `selectionRevision` met [`projects final`](/nl/docs/cli/#project-final-version). Geef de waarde door aan `projects mark-final` om de selectie te wijzigen of aan [`projects unmark-final`](/nl/docs/cli/#project-final-version) om die te wissen. Bij het markeren mag je het token alleen weglaten als de selectie nooit is gewijzigd.
 

@@ -555,10 +555,10 @@ export function createRemoteMcpApp(
       const access = deps.oauth.verifyAccessToken(parseBearer(c.req.header("Authorization")));
       const parsed = rendererRelayDownloadRequestSchema.safeParse(await readJson(c.req.raw, 4096));
       if (!parsed.success) throw new AppError("INVALID_RELAY_REQUEST", "Invalid download request", 400);
-      const { instanceId, grant, target, offset, limit } = parsed.data;
+      const { instanceId, grant, target, offset, limit, transfer } = parsed.data;
       if (instanceId !== instance.id || grant !== access.grantId || access.scopes.includes("mcp"))
         throw new AppError("INVALID_RELAY_GRANT", "Renderer relay grant is not authorized", 403);
-      const result = await download(access, target, offset, limit);
+      const result = await download(access, target, offset, limit, transfer);
       return c.json(result, 200, { [rendererRelayMaintenanceHeader]: relayMaintenance() });
     });
   }

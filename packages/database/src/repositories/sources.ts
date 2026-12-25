@@ -263,6 +263,48 @@ export class SourcesRepository {
     };
   }
 
+  /** One owner's Sources that qualify for one-off downloads, newest first. */
+  listOneOffDownloads(
+    ownerUserId: string,
+    timestamp: string,
+    options: {
+      serviceAccountId?: string | undefined;
+      cursor?: string | undefined;
+      limit: number;
+    },
+  ) {
+    const { limit } = options;
+    const cursor = decodePageCursor(options.cursor, ["createdAt", "id"], "source-downloads");
+    const rows = this.db
+      .prepare(
+        `SELECT s.*, ${readySourceSql("s")} AS available,
+           ${sourceReferenceCountSql("s", true, false)}>0 AS retained
+         FROM sources s
+         WHERE s.owner_user_id=? AND s.one_off_download=1 AND s.status!='deleted'
+           AND s.purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user')
+           ${cursor === undefined ? "" : "AND (s.created_at<? OR (s.created_at=? AND s.id<?))"}
+         ORDER BY s.created_at DESC,s.id DESC LIMIT ?`,
+      )
+      .all(
+        timestamp,
+        ownerUserId,
+        options.serviceAccountId ?? "",
+        ...(cursor === undefined ? [] : [cursor.createdAt, cursor.createdAt, cursor.id]),
+        limit + 1,
+      ) as unknown as (SourceRow & { available: 0 | 1; retained: 0 | 1 })[];
+    const hasMore = rows.length > limit;
+    if (hasMore) rows.pop();
+    const last = rows.at(-1);
+    return {
+      items: rows,
+      hasMore,
+      nextCursor:
+        hasMore && last !== undefined
+          ? encodePageCursor({ createdAt: last.created_at, id: last.id }, "source-downloads")
+          : null,
+    };
+  }
+
   markDeleting(id: string, timestamp: string): number {
     return Number(
       this.db

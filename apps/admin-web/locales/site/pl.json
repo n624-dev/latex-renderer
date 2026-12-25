@@ -19,6 +19,7 @@
   "copied": "Skopiowano",
   "copyError": "Nie udało się skopiować",
   "noMatches": "Brak pasujących stron.",
+  "searchCount": "Wyświetlone strony: {count}",
   "searchError": "Wyszukiwanie nie powiodło się. Zmień zapytanie, aby spróbować ponownie.",
   "docsUsing": "Korzystanie",
   "docsRunning": "Utrzymanie serwera",

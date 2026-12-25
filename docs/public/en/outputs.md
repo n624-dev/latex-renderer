@@ -4,10 +4,10 @@ category: Web and CLI
 title: Get PDF, PNG, and SVG output
 description: Save a PDF, download page images, and export or retry SVGs of equations and TikZ diagrams.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "96b7264ef161"
-translatedFrom: "e97403b09546"
+revision: "f79598d03629"
+translatedFrom: "591789b053c4"
 ---
 
 ## Open and save a PDF {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ Use PNG previews when you need images of full pages. The server generates page 1
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+PNGs are 150 DPI by default. For another size, set exactly one of density (DPI), long edge, width or height.
+
+- **Web app.** Open **Save as PNG in another size** on the results page, enter the setting and choose **Save PNG**.
+- **CLI.** Add `--dpi` or one of `--long-edge-px`, `--width-px`, `--height-px` to `--preview-page`. The example below saves files such as `.render/previews/dpi-300/page-2.png`.
+- **HTTP API and MCP.** Set one of `dpi`, `longEdgePx`, `widthPx`, `heightPx` when you request a page preview.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+You can request up to 1,200 DPI or 8,192 px per side. An image can have up to 16 million pixels and 10 MiB, which is about 400 DPI for A4. A larger request returns an error, never a smaller image. The PDF is not recompiled.
 
 ## Save equations and TikZ diagrams as SVGs {#数式と-tikz-を-svg-で保存する}
 

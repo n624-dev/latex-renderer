@@ -19,6 +19,7 @@
   "copied": "Kopieret",
   "copyError": "Kunne ikke kopiere",
   "noMatches": "Ingen matchende sider.",
+  "searchCount": "Viste sider: {count}",
   "searchError": "Søgningen mislykkedes. Ændr søgeordet for at prøve igen.",
   "docsUsing": "Brug af LaTeX Renderer",
   "docsRunning": "Drift af server",

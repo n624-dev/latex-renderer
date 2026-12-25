@@ -4,16 +4,16 @@ category: 프로젝트
 title: TeX 파일과 ZIP 준비하기
 description: 업로드할 파일과 제한을 확인하고 엔진별 템플릿과 참고문헌을 설정합니다.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "6d0122219398"
-translatedFrom: "bbec825625fd"
+revision: "993d0278cbf8"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## 프로젝트 구성 {#構成}
 
 - **파일 하나로 된 문서.** 웹 앱에 `.tex` 파일을 그대로 올리거나 CLI에서 `n624-latex main.tex`을 실행합니다.
-- **이미지, 참고문헌 또는 여러 소스 파일이 있는 문서.** 상대 경로를 유지하여 **하나의 ZIP**으로 묶습니다. CLI에서는 폴더를 직접 지정할 수도 있습니다.
+- **이미지, 참고문헌 또는 여러 소스 파일이 있는 문서.** 상대 경로를 유지합니다. 웹 앱에서는 파일을 한꺼번에 선택하거나 폴더 전체를 선택합니다. **하나의 ZIP**으로 묶을 수도 있습니다. CLI에서는 폴더를 직접 지정할 수 있습니다.
 - **ZIP 만들기.** 부모 폴더 대신 그 안의 `main.tex`, `images/` 등을 선택해 압축합니다. 부모 폴더를 포함했다면 변환할 때 `project/main.tex`과 같은 상대 경로를 진입점으로 지정합니다.
 
 ```text
@@ -69,6 +69,8 @@ pLaTeX와 upLaTeX에는 일본어 컬렉션이 필요합니다. `fontspec`은 Lu
 ### 프로젝트 최종 버전 {#project-final-version}
 
 프로젝트 소유자는 특정 저장된 리비전에서 실행을 마친 작업을 최종 버전으로 지정할 수 있습니다. 게시된 PDF의 보관 기한이 지나지 않아야 합니다. 작업이 선택된 동안 PDF와 게시된 SVG가 기한 없이 보관됩니다. 프로젝트나 선택된 작업을 삭제하기 전에 최종 버전 지정을 해제하세요. 선택을 해제하거나 바꾸면 이전 작업의 원래 기한이 다시 적용되며, 이미 지났을 수 있습니다.
+
+웹의 프로젝트 화면에서는 변환 기록의 **최종 버전으로 지정**으로 지정하고 **최종 버전 해제**로 해제합니다. 바꾸거나 해제하기 전에 이전 파일에 원래 기한이 다시 적용된다는 확인을 거칩니다. MCP에서는 `get_project_final_version`로 현재 선택을 확인하고 `update_project_final_version`로 변경합니다. 직접 Remote MCP와 공개 MCP에서 변경하려면 `mcp:delete`가 필요합니다. AI 클라이언트는 선택을 바꾸거나 해제하기 전에 영향을 설명하고 사용자의 확인을 받아야 합니다.
 
 [`projects final`](/ko/docs/cli/#project-final-version)로 현재 `selectionRevision`을 확인합니다. 선택을 바꿀 때는 `projects mark-final`에, 해제할 때는 [`projects unmark-final`](/ko/docs/cli/#project-final-version)에 이 값을 전달합니다. 최종 버전을 지정할 때 이 토큰을 생략할 수 있는 경우는 선택을 한 번도 변경하지 않았을 때뿐입니다.
 

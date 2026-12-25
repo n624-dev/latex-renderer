@@ -4,16 +4,16 @@ category: Projetos
 title: Preparar arquivos TeX e ZIP
 description: Selecione os arquivos para envio, confira os limites e configure modelos e bibliografias para cada motor.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "4d57ada578bd"
-translatedFrom: "bbec825625fd"
+revision: "4f53ee878ebc"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## Estrutura do projeto {#構成}
 
 - **Documento com um arquivo.** Envie o `.tex` diretamente pelo aplicativo web ou execute `n624-latex main.tex` pela CLI.
-- **Documento com imagens, bibliografia ou fontes divididas.** Reúna tudo em **um ZIP**, preservando os caminhos relativos. A CLI também aceita a pasta diretamente.
+- **Documento com imagens, bibliografia ou fontes divididas.** Preserve os caminhos relativos. No aplicativo web, selecione os arquivos juntos ou uma pasta inteira. Também é possível reunir tudo em **um ZIP**. A CLI aceita a pasta diretamente.
 - **Como criar o ZIP.** Selecione o conteúdo da pasta, como `main.tex` e `images/`, ao compactar. Se incluir a pasta superior, informe um ponto de entrada como `project/main.tex` na conversão.
 
 ```text
@@ -69,6 +69,8 @@ Os documentos convertidos na aplicação web (`/app/`) são salvos em projetos.
 ### Versão final de um projeto {#project-final-version}
 
 O proprietário pode marcar como versão final um trabalho concluído de uma revisão salva específica cujo PDF publicado ainda esteja dentro do prazo. Enquanto o trabalho estiver selecionado, o PDF e as saídas SVG publicadas são preservados sem expiração. Limpe a seleção antes de excluir o projeto ou o trabalho selecionado. Limpar ou trocar a seleção restaura o prazo original do trabalho anterior, que pode já ter vencido.
+
+Na página do projeto no aplicativo web, escolha **Definir como versão final** no histórico de conversões ou **Limpar versão final** para remover a seleção. Antes de substituir ou limpar, a página pede que você confirme que os arquivos anteriores voltam ao prazo original. No MCP, consulte a seleção com `get_project_final_version` e altere-a com `update_project_final_version`. Alterações pelo Remote MCP direto e pelo MCP público exigem `mcp:delete`. Um cliente de IA deve explicar o efeito e obter sua confirmação antes de substituir ou limpar a seleção.
 
 Use [`projects final`](/pt/docs/cli/#project-final-version) para consultar `selectionRevision`. Passe esse valor a `projects mark-final` para trocar a seleção ou a [`projects unmark-final`](/pt/docs/cli/#project-final-version) para limpá-la. Você só pode omitir o token ao marcar se a seleção nunca tiver mudado.
 

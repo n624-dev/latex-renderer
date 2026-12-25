@@ -4,10 +4,10 @@ category: Applicazione web
 title: Convertire documenti nel browser
 description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conversioni precedenti.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "b333e75111e9"
-translatedFrom: "9e0ef43afa5c"
+revision: "f323521ef13a"
+translatedFrom: "b0d09a2dc271"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -15,9 +15,10 @@ translatedFrom: "9e0ef43afa5c"
 1. Apri l’[applicazione web](/app/) e accedi con il metodo indicato dall’amministratore.
 2. Seleziona i file o trascinali sulla pagina.
    - Per un documento costituito da un solo file, seleziona direttamente il `.tex`.
-   - Se comprende immagini, bibliografie o più file `.tex` (per esempio tramite `\input`), raccogli il documento e le dipendenze in uno `.zip`. Consulta i [file supportati e la struttura dello ZIP](/it/docs/projects/).
-   - Se selezioni più file `.tex` separati, ognuno viene convertito come documento autonomo.
-3. Se lo ZIP include più file `.tex` e viene mostrato un selettore, scegli il documento principale come punto di ingresso.
+   - Se comprende immagini, bibliografie o più file `.tex` (per esempio tramite `\input`), seleziona tutti i file insieme oppure scegli la cartella in **Cartella del progetto**. Puoi anche trascinarli sulla pagina o usare un unico `.zip`. Consulta i [file supportati e la struttura dello ZIP](/it/docs/projects/).
+   - Se selezioni solo file `.tex`, scegli se convertire ognuno come documento autonomo o tutti insieme come un unico documento. La conversione insieme è preselezionata quando tra i file c’è `main.tex`.
+   - I file nascosti e i tipi non supportati di una cartella non vengono inviati. La pagina li elenca prima della conversione.
+3. Un `main.tex` al primo livello è il documento principale (il punto di ingresso). Se manca e ci sono più file `.tex`, scegli il documento principale.
 4. Fai clic su **Converti in PDF**. Al termine, la pagina dei risultati mostra il PDF e le anteprime delle pagine.
 
 Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni di output → Motore**. L’[ambiente di rendering](/app/environment/) mostra i motori disponibili e le verifiche di PDF, SVG e posizioni degli SVG. pLaTeX e upLaTeX richiedono la collezione giapponese sul server.
@@ -54,6 +55,8 @@ All’inizio viene generata solo l’anteprima PNG della prima pagina. Le altre 
 ## Scaricare una sorgente {#source-downloads}
 
 Accedi come proprietario della sorgente. Apri i dettagli della sorgente dal risultato di un lavoro singolo oppure visita `/app/sources/<sourceId>/` se conosci l’ID. La pagina mostra la disponibilità e consente di scaricare lo ZIP originale o un singolo file finché la sorgente è idonea e conservata.
+
+**Scarica sorgente e risultati in uno ZIP**, nel risultato di un lavoro singolo, riunisce il file `source.zip` originale e i risultati disponibili in un unico ZIP. Lo ZIP sorgente di una revisione salvata si scarica dalla pagina del progetto.
 
 ## Informazioni pubbliche e private {#公開される情報}
 

@@ -437,7 +437,7 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     read_render_log: [job],
     get_render_preview_pages: [{ ...quality, pages: [1] }],
     get_render_preview: [job],
-    get_render_artifacts: [job],
+    get_render_artifacts: [job, { sourceId }, { sourceId, path }],
     get_renderer_capabilities: [{}],
     check_document_requirements: [
       {
@@ -485,6 +485,15 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     plan_project_revision_cleanup: [selection],
     apply_project_revision_cleanup: [{ ...selection, planHash: sha256 }],
     get_project_revision_cleanup_status: [{ ...project, planHash: sha256 }],
+    get_project_final_version: [project],
+    update_project_final_version: [
+      {
+        projectId,
+        expectedSelectionRevision: null,
+        target: { revisionId, jobId: job.jobId },
+      },
+      { projectId, expectedSelectionRevision: seal(`final_${"f".repeat(32)}`), target: null },
+    ],
     get_project_draft: [project],
     open_project_draft: [revision],
     get_project_draft_file: [{ ...draft, path }],
@@ -1839,9 +1848,9 @@ describe("public gateway wire", () => {
       const inputs: Record<string, Record<string, unknown>[]> = catalogInputs(
         fixture.seal,
       );
-      expect(assertCompleteWireCatalog(result).toolCount).toBe(
-        Object.keys(inputs).length,
-      );
+      const { toolCount, bytes } = assertCompleteWireCatalog(result);
+      expect(toolCount).toBe(Object.keys(inputs).length);
+      expect(bytes).toBeLessThan(256 * 1024);
       expect(result.tools.map(({ name }) => name).sort()).toEqual(
         Object.keys(inputs).sort(),
       );

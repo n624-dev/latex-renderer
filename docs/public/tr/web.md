@@ -4,10 +4,10 @@ category: Web uygulaması
 title: Belgeleri tarayıcıda dönüştürme
 description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönüşümlerin sonuçlarını görüntüleyin.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "3dce45cf459a"
-translatedFrom: "9e0ef43afa5c"
+revision: "5dde7b8137d1"
+translatedFrom: "b0d09a2dc271"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -15,9 +15,10 @@ translatedFrom: "9e0ef43afa5c"
 1. [Web uygulamasını](/app/) açın ve yöneticinizin belirttiği yöntemle giriş yapın.
 2. Dosyaları seçin veya sayfaya sürükleyin.
    - Tek dosyalı bir belge için `.tex` dosyasını doğrudan seçin.
-   - Görsel, kaynakça veya birden çok `.tex` dosyası (örneğin `\input` ile) kullanılıyorsa belgeyi ve bağımlılıklarını tek bir `.zip` arşivine koyun. [Desteklenen dosyalar ve ZIP yapısı](/tr/docs/projects/) bölümüne bakın.
-   - Birden fazla `.tex` dosyasını ayrı ayrı seçerseniz her biri bağımsız bir belge olarak dönüştürülür.
-3. ZIP’te birden çok `.tex` dosyası varsa ve uygulama seçim istiyorsa giriş noktası olarak ana belgeyi seçin.
+   - Görsel, kaynakça veya birden çok `.tex` dosyası (örneğin `\input` ile) kullanılıyorsa tüm dosyaları birlikte seçin veya **Proje klasörü** alanından klasörü seçin. Bunları sayfaya sürükleyebilir ya da tek bir `.zip` kullanabilirsiniz. [Desteklenen dosyalar ve ZIP yapısı](/tr/docs/projects/) bölümüne bakın.
+   - Yalnızca `.tex` dosyaları seçerseniz her birinin bağımsız bir belge olarak mı yoksa tümünün tek bir belge olarak mı dönüştürüleceğini belirleyin. Aralarında `main.tex` varsa birlikte dönüştürme önceden seçilidir.
+   - Klasördeki gizli dosyalar ve desteklenmeyen dosya türleri gönderilmez. Sayfa bunları dönüştürmeden önce listeler.
+3. En üst düzeydeki `main.tex` ana belgedir (giriş noktası). Bu dosya yoksa ve birden çok `.tex` dosyası varsa ana belgeyi seçin.
 4. **PDF’ye dönüştür** düğmesine basın. İşlem bitince sonuç sayfasında PDF ve sayfa önizlemeleri görünür.
 
 LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri → Motor** bölümünden seçin. [İşleme ortamında](/app/environment/) kullanılabilen motorları ve PDF, SVG, SVG konumları için doğrulama durumunu görebilirsiniz. pLaTeX ve upLaTeX için sunucuda Japonca koleksiyonu gerekir.
@@ -54,6 +55,8 @@ Başlangıçta yalnızca ilk sayfanın PNG önizlemesi oluşturulur. Diğer sayf
 ## Kaynağı indirme {#source-downloads}
 
 Kaynağın sahibi olarak oturum açın. Tek seferlik işin sonucundan kaynak ayrıntılarını açın veya kaynak kimliğini biliyorsanız `/app/sources/<sourceId>/` adresine gidin. Kaynak saklandığı ve indirmeye uygun olduğu sürece sayfadan özgün ZIP’i veya tek bir dosyayı indirebilirsiniz.
+
+Tek seferlik işin sonucundaki **Kaynak ve sonuçları ZIP olarak indir** bağlantısı, özgün `source.zip` dosyasını ve kullanılabilir çıktıları tek bir ZIP’te toplar. Kayıtlı bir revizyonun kaynak ZIP’ini proje sayfasından indirebilirsiniz.
 
 ## Herkese açık ve özel bilgiler {#公開される情報}
 

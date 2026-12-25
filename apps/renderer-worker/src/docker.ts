@@ -55,6 +55,8 @@ export interface RendererStageOptions {
   mode: "pdf" | "svg" | "preview" | "inspection";
   pdfDirectory?: string;
   page?: number;
+  /** A page with another size than the default preview. */
+  variant?: { sequence: number; script: string; arguments: readonly string[] };
   deferFirstPreview?: boolean;
   outputs?: readonly ("pdf" | "svg")[];
   reuseInputChecks?: boolean;
@@ -81,6 +83,7 @@ export function spawnRenderer(
       : stage?.mode === "preview"
         ? stage.page
         : undefined,
+    stage?.variant?.sequence,
   );
   const args = rendererRunArguments(
     config,
@@ -252,6 +255,7 @@ export function rendererRunArguments(
     stage?.mode === "inspection" ? stage.inspectionScript : undefined;
   if (stage?.mode === "inspection" && !inspectionScript)
     throw new Error("Missing PDF inspector");
+  const script = inspectionScript ?? stage?.variant?.script;
   const maximum = config.maximumMemoryBytes ?? RENDER_MEMORY_MAX;
   const memory = rendererWorkingMemory(config);
   const swap = config.maximumSwapBytes ?? 0;
@@ -297,13 +301,13 @@ export function rendererRunArguments(
   // Older images cannot select non-Lua engines, but still use the same
   // default entrypoint for LuaLaTeX, PDF inspection and saved PDF previews.
   const command =
-    inspectionScript !== undefined
+    script !== undefined
       ? [
           "/bin/sh",
           "-ec",
-          inspectionScript,
+          script,
           "pdf-inspector",
-          ...(stage?.inspectionArguments ?? []),
+          ...(stage?.inspectionArguments ?? stage?.variant?.arguments ?? []),
         ]
       : [
           engine === undefined || engine === "lualatex" || conversion
@@ -313,6 +317,7 @@ export function rendererRunArguments(
   const containerName = rendererContainerName(
     jobId, leaseGeneration,
     stage?.mode === "inspection" ? "inspection" : stage?.mode === "preview" ? stage.page : undefined,
+    stage?.variant?.sequence,
   );
   return [
     "run",
@@ -448,6 +453,7 @@ export function rendererContainerName(
   jobId: string,
   leaseGeneration: number,
   previewPage?: number | "inspection",
+  previewVariant?: number,
 ): string {
   if (!/^[A-Za-z0-9_-]+$/.test(jobId))
     throw new Error("Invalid renderer job identifier");
@@ -459,7 +465,12 @@ export function rendererContainerName(
     (!Number.isSafeInteger(previewPage) || previewPage < 1 || previewPage > 100)
   )
     throw new Error("Invalid preview page");
-  return `latex-render-${jobId}${previewPage === undefined ? "" : previewPage === "inspection" ? "-inspect" : `-p${previewPage}`}-g${leaseGeneration}`;
+  if (
+    previewVariant !== undefined &&
+    (!Number.isSafeInteger(previewVariant) || previewVariant < 1)
+  )
+    throw new Error("Invalid preview variant");
+  return `latex-render-${jobId}${previewPage === undefined ? "" : previewPage === "inspection" ? "-inspect" : `-p${previewPage}${previewVariant === undefined ? "" : `v${previewVariant}`}`}-g${leaseGeneration}`;
 }
 export async function dockerStop(name: string): Promise<void> {
   await dockerStopVerified(name);

@@ -19,6 +19,7 @@
   "copied": "Zkopírováno",
   "copyError": "Nelze zkopírovat",
   "noMatches": "Žádné odpovídající stránky.",
+  "searchCount": "Zobrazené stránky: {count}",
   "searchError": "Vyhledávání selhalo. Změnou dotazu to zkusíte znovu.",
   "docsUsing": "Používání",
   "docsRunning": "Provoz serveru",

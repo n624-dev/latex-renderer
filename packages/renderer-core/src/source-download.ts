@@ -9,13 +9,20 @@ import {
   type RendererDatabase,
   type SourceRow,
 } from "@latex-renderer/database";
-import { AppError, newId, type ResourceLimits } from "@latex-renderer/shared";
+import type {
+  SourceDownloadDetail,
+  SourceDownloadPage,
+} from "@latex-renderer/contracts";
+import { AppError, attachmentDisposition, newId, type ResourceLimits } from "@latex-renderer/shared";
 import {
   listValidatedSourceFiles,
   openValidatedSourceEntry,
   validateSourceFilePath,
 } from "@latex-renderer/zip-validation";
 import { openVerifiedDownload } from "./project-source.js";
+
+// Leaves room for the other fields in the Gateway's 1 MiB reply limit.
+const SOURCE_PATHS_PAGE_BYTES = 512 * 1024;
 
 interface SourceDownloadOwner {
   userId: string;
@@ -66,7 +73,11 @@ export async function describeSourceDownload(
   owner: SourceDownloadOwner,
   limits: ResourceLimits,
   signal: AbortSignal,
-) {
+): Promise<
+  Pick<SourceDownloadDetail, "availability" | "expiresAt"> & {
+    paths: readonly string[];
+  }
+> {
   const { sources } = database;
   const source = sources.getOwned(
     sourceId,
@@ -129,6 +140,72 @@ export async function describeSourceDownload(
   };
 }
 
+/** Reads metadata only. The stored archive is checked when details are read. */
+export function listSourceDownloads(
+  database: RendererDatabase,
+  owner: SourceDownloadOwner,
+  options: { cursor?: string | undefined; limit: number },
+): SourceDownloadPage {
+  const page = database.sources.listOneOffDownloads(
+    owner.userId,
+    new Date().toISOString(),
+    { ...options, serviceAccountId: owner.serviceAccountId },
+  );
+  return {
+    ...page,
+    items: page.items.map((source) => {
+      const status = oneOffSourceStatus(source);
+      const availability =
+        status === "ready" && source.available === 0 ? "expired" : status;
+      return {
+        ...sourceDownloadIdentity(source),
+        availability,
+        expiresAt:
+          availability === "ready" && source.retained === 0
+            ? sourceRetentionDeadline(source)
+            : null,
+      };
+    }),
+  };
+}
+
+export async function readSourceDownload(
+  ...[database, storageRoot, sourceId, owner, limits, signal, offset = 0]: [
+    ...Parameters<typeof describeSourceDownload>,
+    offset?: number,
+  ]
+): Promise<SourceDownloadDetail> {
+  const { paths, ...state } = await describeSourceDownload(
+    database, storageRoot, sourceId, owner, limits, signal,
+  );
+  const source = database.sources.getOwned(
+    sourceId, owner.userId, owner.serviceAccountId, true,
+  );
+  // Match the download routes: Sources outside the contract stay unnamed.
+  if (!source || state.availability === "not_eligible")
+    throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
+  let end = offset;
+  for (let bytes = 0; end < paths.length; end++) {
+    bytes += Buffer.byteLength(JSON.stringify(paths[end])) + 1;
+    if (bytes > SOURCE_PATHS_PAGE_BYTES && end > offset) break;
+  }
+  return {
+    ...sourceDownloadIdentity(source),
+    ...state,
+    paths: paths.slice(offset, end),
+    nextOffset: end < paths.length ? end : null,
+  };
+}
+
+function sourceDownloadIdentity(source: SourceRow) {
+  return {
+    id: source.id,
+    size: source.size,
+    sha256: source.sha256,
+    createdAt: source.created_at,
+  };
+}
+
 export function sourceDownloadTarget(
   kind: "archive" | "file",
   query: URLSearchParams,
@@ -147,10 +224,6 @@ export async function sourceDownloadResponse(
 ) {
   const { stream, closed, filename, size, sha256, mimeType } =
     await openSourceDownload(input);
-  const encoded = encodeURIComponent(filename).replace(/[!'()*]/g, (char) =>
-    `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  const fallback = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
   const body = Readable.toWeb(stream, {
     strategy: {
       highWaterMark: stream.readableHighWaterMark,
@@ -167,7 +240,7 @@ export async function sourceDownloadResponse(
       "Content-Type": mimeType,
       "Content-Length": String(size),
       "X-Source-Download-Size": String(size),
-      "Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
+      "Content-Disposition": attachmentDisposition(filename),
       "Content-Digest": `sha-256=:${Buffer.from(sha256, "hex").toString("base64")}:`,
       ETag: `"${sha256}"`,
       "Cache-Control": "private, no-store",

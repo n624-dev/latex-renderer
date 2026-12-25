@@ -198,3 +198,8 @@ way when the application migrates it after restoration. API key names are
 cleaned too. A service account name is left unchanged when the cleaned name
 would duplicate another name of the same owner. Only a UTF-8 database is
 changed.
+
+Migration 50 adds a queue for PNG pages requested with another DPI or pixel
+size. It does not change default 150 DPI pages or existing records. Deploy the
+application, Worker and cleanup together. Restore the matching pre-upgrade
+database and storage to roll back.

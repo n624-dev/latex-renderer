@@ -1,5 +1,7 @@
 import type { ContentBlock } from "@modelcontextprotocol/server";
+import { projectFinalVersionSchema } from "@latex-renderer/contracts";
 import {
+  projectFinalVersionText,
   renderDiagnosticsSchema,
   renderLogSchema,
   renderLogText,
@@ -147,6 +149,14 @@ export function modelReadableContent(
         ...cleanupRetentionLines(cleanup),
       ]);
     }
+    case "get_project_final_version":
+    case "update_project_final_version":
+      return textContent(
+        projectFinalVersionText(
+          projectFinalVersionSchema.parse(result),
+          operation === "update_project_final_version",
+        ).split("\n"),
+      );
     case "get_project_draft":
     case "open_project_draft": {
       if (result.draft === null)
@@ -628,6 +638,7 @@ export function modelReadableContent(
           (item) =>
             `${stringField(item, "kind")} ${quoted(stringField(item, "name"))}: ${stringField(item, "state")} (${stringField(item, "evidence")}).`,
         ),
+        ...documentRequirementNotes(result),
         ...recordArray(source.unknownRequirements).map(
           (item) =>
             `Entrypoint line ${numberField(item, "line")} has an unknown requirement from ${stringField(item, "command")} (${stringField(item, "reason")}).`,
@@ -653,6 +664,29 @@ export function modelReadableContent(
         `Accepted: ${String(result.accepted === true)}`,
       ]);
   }
+}
+
+function documentRequirementNotes(result: Record<string, unknown>) {
+  const comparison = recordField(result, "renderedPdfFonts");
+  return [
+    ...recordArray(result.items).flatMap((item) => {
+      const external = recordField(item, "externalProcessing");
+      return external.state === "depends_on_use"
+        ? [
+            `package ${quoted(stringField(item, "name"))}: normal use needs ${stringField(external, "program")}, which this Renderer does not run. Depends on the options and commands in use. ${nullableString(external.supportedUse) ?? "No alternative has been checked."} See ${stringField(external, "documentation")}.`,
+          ]
+        : [];
+    }),
+    ...recordArray(comparison.items).map(
+      (item) =>
+        `Finished PDF, font ${quoted(nullableString(item.postScriptName) ?? stringField(item, "name"))}: ${stringField(item, "state")}${typeof item.reason === "string" ? ` (${item.reason})` : ""}.`,
+    ),
+    ...(typeof comparison.status === "string"
+      ? [
+          "The font comparison covers names in the PDF only. Check the pages for the final quality.",
+        ]
+      : []),
+  ];
 }
 
 function pageContinuation(

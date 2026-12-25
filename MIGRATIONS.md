@@ -413,6 +413,19 @@ unchanged.
 
 Verify schema 49 after startup. Keep `rollbackCompatible` set to `false`.
 
+## Migration 050: PNG pages in other sizes
+
+Adds `job_preview_variants` for PNG pages requested with another DPI, long
+edge, width or height. The table starts empty. Default 150 DPI pages stay in
+`job_preview_requests`, and existing rows and files are unchanged. The Worker
+takes the oldest request from both tables. The files are stored as ordinary
+preview artifacts under `previews/<size>/`, so storage quotas, retention and
+backups cover them.
+
+Deploy the application, Worker and scheduled cleanup together. Verify schema 50
+after startup. Keep `rollbackCompatible` set to `false`. Restore the
+pre-migration backup to downgrade.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

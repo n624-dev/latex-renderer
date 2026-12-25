@@ -204,6 +204,7 @@ export function createGateway(options: {
     transport: (id) => store.transport(id),
     agentSupportsAttachments: agent.supportsAttachments,
     agentSupportsProductionDownloads: agent.supportsProductionDownloads,
+    agentSupportsSourceDownloads: agent.supportsSourceDownloads,
     download: downloads.link,
     browserDownload: downloads.browserLink,
     uploads,

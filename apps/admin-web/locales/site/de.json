@@ -19,6 +19,7 @@
   "copied": "Kopiert",
   "copyError": "Kopieren fehlgeschlagen",
   "noMatches": "Keine passenden Seiten gefunden.",
+  "searchCount": "Angezeigte Seiten: {count}",
   "searchError": "Suche fehlgeschlagen. Ändern Sie die Eingabe für einen neuen Versuch.",
   "docsUsing": "LaTeX Renderer nutzen",
   "docsRunning": "Einen Server betreiben",

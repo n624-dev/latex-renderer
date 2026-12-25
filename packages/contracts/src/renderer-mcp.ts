@@ -166,6 +166,10 @@ export const rendererMcpToolPolicies = {
     scope: "mcp:read",
     replay: "read",
   },
+  get_project_final_version: {
+    scope: "mcp:read",
+    replay: "read",
+  },
   get_project_revision_diff: {
     scope: "mcp:read",
     replay: "read",
@@ -330,6 +334,10 @@ export const rendererMcpToolPolicies = {
     scope: "mcp:render",
     replay: "check_state",
   },
+  update_project_final_version: {
+    scope: "mcp:delete",
+    replay: "check_state",
+  },
   update_project_file: {
     scope: "mcp:render",
     replay: "unknown_outcome",
@@ -359,6 +367,7 @@ export const localMcpDiagnosticsLogDigestPreference = "diagnostics-log-digest";
 export const localMcpSplitPdfComparisonPreference = "split-pdf-comparison";
 export const localMcpPdfComparisonDatesPreference = "compare-pdf-execution-dates";
 export const localMcpDocumentRequirementsPreference = "document-requirements-evidence";
+export const localMcpExternalProcessingPreference = "document-requirements-external-processing";
 export const localMcpCleanupRetentionPreference = "revision-cleanup-retention";
 export { storageDiagnosticsPreference } from "./storage-diagnostics.js";
 export const maxPreviewPagesPerRequest = 8;
@@ -392,6 +401,26 @@ export const sourceDownloadTargetSchema = z.strictObject({
   path: sourceDownloadPathSchema.optional(),
 });
 export type SourceDownloadTarget = z.infer<typeof sourceDownloadTargetSchema>;
+/** expiresAt is null while a ready Source has no fixed deadline, or when it is not ready. */
+export const sourceDownloadSummarySchema = z.object({
+  id: sourceDownloadIdSchema,
+  availability: z.enum(["ready", "not_ready", "expired", "deleted", "not_eligible", "unavailable"]),
+  size: z.int().nonnegative(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  createdAt: z.string(),
+  expiresAt: z.string().nullable(),
+});
+export const sourceDownloadPageSchema = z.object({
+  items: z.array(sourceDownloadSummarySchema),
+  hasMore: z.boolean(),
+  nextCursor: z.string().nullable(),
+});
+export const sourceDownloadDetailSchema = sourceDownloadSummarySchema.extend({
+  paths: z.array(z.string()),
+  nextOffset: z.int().positive().nullable(),
+});
+export type SourceDownloadPage = z.infer<typeof sourceDownloadPageSchema>;
+export type SourceDownloadDetail = z.infer<typeof sourceDownloadDetailSchema>;
 
 export const authoringTopics = [
   "overview",

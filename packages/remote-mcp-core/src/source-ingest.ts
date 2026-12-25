@@ -6,7 +6,12 @@ import {
   type RendererDatabase,
   type SourceRow,
 } from "@latex-renderer/database";
-import { AppError, nowIso, type ResourceLimits } from "@latex-renderer/shared";
+import {
+  AppError,
+  nowIso,
+  sha256Hex,
+  type ResourceLimits,
+} from "@latex-renderer/shared";
 import { sourceZipSizeBound } from "@latex-renderer/shared/source-zip";
 import {
   validateAndExtract,
@@ -200,14 +205,21 @@ export class RemoteSourceIngest {
     return withZipIntake(
       this.storageRoot,
       userId,
-      this.sources.archivePublicationFootprint({
-        ...limits,
-        maxArchiveBytes: archiveBytes,
-        maxExtractedBytes: Math.min(limits.maxExtractedBytes, inputBytes),
-        maxFiles: Math.min(limits.maxFiles, files.length),
-        maxEntries: Math.min(limits.maxEntries, files.length),
-        maxDepth: Math.min(limits.maxDepth, depth),
-      }),
+      {
+        ...this.sources.archivePublicationFootprint({
+          ...limits,
+          maxArchiveBytes: archiveBytes,
+          maxExtractedBytes: Math.min(limits.maxExtractedBytes, inputBytes),
+          maxFiles: Math.min(limits.maxFiles, files.length),
+          maxEntries: Math.min(limits.maxEntries, files.length),
+          maxDepth: Math.min(limits.maxDepth, depth),
+        }),
+        requestKey: `files:${sha256Hex(
+          JSON.stringify(
+            files.map(({ path, bytes }) => [path, sha256Hex(bytes)]),
+          ),
+        )}`,
+      },
       async (workspace) => {
         const archivePath = join(workspace, "source.zip");
         await writeZipFiles(files, archivePath, {

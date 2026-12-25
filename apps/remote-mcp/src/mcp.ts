@@ -29,6 +29,7 @@ import {
   rendererMcpToolDefinitions,
   withSourceDownloads,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
+import { requestedPreviewResolution } from "@latex-renderer/database";
 import { AppError } from "@latex-renderer/shared";
 import { logMcpProtocolError } from "./diagnostics.js";
 import {
@@ -123,7 +124,7 @@ export function createRemoteMcpHandler(
           ),
       );
       registerJobResources(server, renders, identity, resourceDefinitions);
-      if (!relayed) registerSourceResources(server, renders, identity, resourceDefinitions);
+      registerSourceResources(server, renders, identity, resourceDefinitions);
       registerProjectTools(server, renders, identity, definitions, relayed);
       server.registerTool("get_profile", definitions.get_profile, () => {
         const profile = { id: identity.userId };
@@ -475,21 +476,26 @@ export function createRemoteMcpHandler(
       server.registerTool(
         "get_render_preview_pages",
         definitions.get_render_preview_pages,
-        ({ jobId: id, pdfSha256, pages }) =>
-          execute("get_render_preview_pages", identity, renders, 20, () =>
+        ({ jobId: id, pdfSha256, pages, ...size }) =>
+          execute("get_render_preview_pages", identity, renders, 20, async () =>
             Promise.resolve(
-              renders.previewPages(identity, id, pdfSha256, pages),
+              renders.previewPages(
+                identity,
+                id,
+                pdfSha256,
+                pages,
+                requestedPreviewResolution(size),
+              ),
             ),
           ),
       );
       server.registerTool(
         "get_render_preview",
         definitions.get_render_preview,
-        ({ jobId: id, page }) => executePreview(identity, renders, id, page),
+        ({ jobId: id, page, ...size }) =>
+          executePreview(identity, renders, id, page, size),
       );
-      const artifactDownloads = relayed
-        ? definitions.get_render_artifacts
-        : withSourceDownloads(definitions.get_render_artifacts);
+      const artifactDownloads = withSourceDownloads(definitions.get_render_artifacts);
       server.registerTool<typeof artifactDownloads.outputSchema, typeof artifactDownloads.inputSchema>(
         "get_render_artifacts",
         artifactDownloads,
@@ -498,12 +504,13 @@ export function createRemoteMcpHandler(
           { mcpReq: { signal } }: ServerContext,
         ) =>
           execute("get_render_artifacts", identity, renders, 60, async () => {
-            if ("sourceId" in input && input.sourceId !== undefined) {
+            if (input.sourceId !== undefined) {
               const { sourceId, path } = input;
               return { sourceDownload: await renders.sourceDelivery(identity, { sourceId, path }, signal) };
             }
             if (input.jobId === undefined)
               throw new AppError("INVALID_REQUEST", "Job id or Source id is required", 400);
+            // Gateways without Source downloads also receive this reply.
             return relayed
               ? { job: renders.jobArtifacts(identity, input.jobId, true) }
               : renders.jobArtifactDownloads(identity, input.jobId, signal);
@@ -556,6 +563,7 @@ export function createRemoteMcpHandler(
               input.requirements,
               input.revision,
               input.authoringProfile,
+              input.renderedPdf,
             ),
           ),
       );
@@ -784,6 +792,22 @@ function registerProjectTools(
         Promise.resolve(
           renders.revisionCleanupStatus(identity, projectId, planHash),
         ),
+      ),
+  );
+  server.registerTool(
+    "get_project_final_version",
+    definitions.get_project_final_version,
+    ({ projectId }) =>
+      execute("get_project_final_version", identity, renders, 45, () =>
+        Promise.resolve(renders.projectFinalVersion(identity, projectId)),
+      ),
+  );
+  server.registerTool(
+    "update_project_final_version",
+    definitions.update_project_final_version,
+    ({ projectId, ...update }) =>
+      execute("update_project_final_version", identity, renders, 10, () =>
+        renders.updateProjectFinalVersion(identity, projectId, update),
       ),
   );
   server.registerTool(

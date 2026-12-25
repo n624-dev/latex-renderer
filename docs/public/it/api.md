@@ -4,10 +4,10 @@ category: API
 title: API pubblica
 description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scarica il PDF.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "b84efc7b4e93"
-translatedFrom: "070c91d5af01"
+revision: "e551469178d4"
+translatedFrom: "c79f509c08fe"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -54,15 +54,18 @@ Le chiavi emesse separatamente ricevono `404` per queste operazioni, anche se ap
 | `GET` | `/api/v1/source-tickets` | Leggere i limiti ZIP attuali con una chiave API di rendering |
 | `POST` | `/api/v1/source-tickets` | Prenotare un input o riutilizzare uno ZIP dello stesso utente |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Caricare e verificare lo ZIP di input |
+| `GET` | `/api/v1/sources/downloads/list` | Elenca le sorgenti per rendering singoli, dalla più recente (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Ottiene lo stato, la scadenza e l’elenco dei file di una sorgente per un rendering singolo |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Scarica lo ZIP originale di una sorgente per un rendering singolo |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Scarica i byte originali di un file indicato con `path` |
 | `POST` | `/api/v1/render-tickets` | Creare un processo da un input, riprovare gli SVG o prenotare un caricamento per un solo processo |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Riemettere un `jobTicket` per un proprio processo |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Ottenere i risultati di un processo terminato in uno ZIP (con la sorgente se `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Caricare direttamente lo ZIP nel flusso precedente a processo singolo |
 | `GET` | `/api/v1/jobs/{jobId}` | Ottenere stato ed errori del processo |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Annullare un processo in coda o in esecuzione |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Ottenere PDF, log, errori strutturati o SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Ottenere un’anteprima `page-N.png` |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Ottenere un’anteprima `page-N.png` (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Contrassegnare per l’eliminazione un processo terminato |
 | `GET` / `POST` | `/api/v1/projects` | Elencare o creare progetti salvati |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Consultare dettagli e revisioni, rinominare o eliminare il progetto (nascondere la registrazione) |
@@ -121,6 +124,8 @@ Usa una chiave API di rendering con l’ambito `render:read:own` e l’ID della 
 Per scaricare un file, applica la codifica URL al suo percorso relativo completo nello ZIP e passalo come parametro `path`. Mantieni la grafia originale, comprese maiuscole e minuscole. Entrambi gli endpoint restituiscono un allegato con SHA-256 in `Content-Digest`, l’hash SHA-256 esadecimale tra virgolette in `ETag` e la dimensione in byte in `X-Source-Download-Size`. Puoi caricare di nuovo lo ZIP.
 
 `404` indica una sorgente sconosciuta o inaccessibile, oppure un file mancante. `409 SOURCE_NOT_READY` indica che il caricamento è ancora in corso. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` e `SOURCE_ARCHIVE_UNAVAILABLE` (archivio mancante o verifica di integrità fallita). `429 SOURCE_DOWNLOAD_LIMIT` indica che il proprietario o il servizio ha raggiunto il limite di download simultanei. Riprova dopo la fine di un trasferimento.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` restituisce in un unico ZIP i risultati di un processo terminato e la sorgente originale (`source.zip`). Serve solo la chiave API di rendering proprietaria del processo, con `render:read:own`. Non occorre un `jobTicket`. Senza `includeSource`, lo ZIP contiene solo i risultati. Sono inclusi i risultati ancora conservati; anteprime e log possono scadere prima del PDF. Tutti i file vengono verificati prima dell’inizio del trasferimento e, se uno non è disponibile, l’intera richiesta fallisce. Un processo in corso restituisce `409 JOB_NOT_FINISHED`, i risultati non disponibili `410 ARTIFACT_NOT_AVAILABLE`. Se la connessione si interrompe, lo ZIP è incompleto. Eliminalo e riprova.
 
 ## Creare un processo {#ジョブ作成}
 

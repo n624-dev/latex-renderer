@@ -4,10 +4,10 @@ category: Web og CLI
 title: Hent PDF, PNG og SVG
 description: Gem PDF-filen, hent sidebilleder, og eksportér formler og TikZ-figurer til SVG eller gentag udtrækket.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "8ac9617ff365"
-translatedFrom: "e97403b09546"
+revision: "5699a6ce6de7"
+translatedFrom: "591789b053c4"
 ---
 
 ## Åbn og gem en PDF {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ Brug PNG-forhåndsvisninger, når du har brug for billeder af hele sider. I før
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+PNG-filer har som standard 150 DPI. Angiv præcis én værdi for at få en anden størrelse: opløsning (DPI), lang side, bredde eller højde.
+
+- **Webapp.** Åbn **Gem som PNG i en anden størrelse** på resultatsiden, indtast værdien, og vælg **Gem PNG**.
+- **CLI.** Føj `--dpi` eller en af `--long-edge-px`, `--width-px`, `--height-px` til `--preview-page`. Eksemplet gemmer filer som `.render/previews/dpi-300/page-2.png`.
+- **HTTP-API og MCP.** Angiv en af parametrene `dpi`, `longEdgePx`, `widthPx`, `heightPx`, når du anmoder om en forhåndsvisning af en side.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+Du kan bruge op til 1.200 DPI eller 8.192 px pr. side. Et billede kan højst have 16 millioner pixel og fylde 10 MiB, hvilket er omkring 400 DPI for A4. En større anmodning giver en fejl, aldrig et mindre billede. PDF-filen kompileres ikke igen.
 
 ## Gem formler og TikZ som SVG {#数式と-tikz-を-svg-で保存する}
 

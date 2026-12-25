@@ -8,7 +8,7 @@ import {
   REMOTE_MCP_MAX_INLINE_ARTIFACT_BYTES,
   type RemoteRenderService,
 } from "@latex-renderer/remote-mcp-core";
-import { rendererMcpResourceUris, sourceDownloadTargetSchema, staleExportDescriptor } from "@latex-renderer/contracts";
+import { parsePreviewVariantPath, rendererMcpResourceUris, sourceDownloadTargetSchema, staleExportDescriptor } from "@latex-renderer/contracts";
 import type { rendererMcpResourceDefinitions } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { AppError, publicPreviewErrorDetails, safeError, sha256Hex } from "@latex-renderer/shared";
 import {
@@ -231,7 +231,8 @@ export function registerJobResources(
           name === "svg/manifest.json",
         log = name === "svg/compile.log",
         svg = /^svg\/objects\/(?:math|tikz)-[0-9]{6}\.svg$/.test(name);
-      if (!json && !svg && !log)
+      const preview = parsePreviewVariantPath(name) !== undefined;
+      if (!json && !svg && !log && !preview)
         throw new AppError(
           "ARTIFACT_NOT_FOUND",
           "Artifact does not exist",
@@ -243,7 +244,7 @@ export function registerJobResources(
         resourceJobId(variables.jobId),
         name,
       );
-      if (svg) return binaryResource(uri, artifact);
+      if (svg || preview) return binaryResource(uri, artifact);
       return {
         contents: [
           {

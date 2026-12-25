@@ -12,6 +12,7 @@ import {
   describeSourceDownload,
   downloadProjectSource,
   inlineArtifactLimit,
+  openSourceDownload,
   sourceDownloadResponse,
   sourceDownloadTarget,
 } from "@latex-renderer/renderer-core";
@@ -20,6 +21,7 @@ import {
   ProjectDocumentState,
   ProjectOperations,
   ProjectStorage,
+  requestedPreviewResolution,
   type JobRow,
   type OwnedJobListRow,
 } from "@latex-renderer/database";
@@ -219,8 +221,14 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     const source = job.source_id
       ? deps.database.sources.getOwned(job.source_id, actor.userId, undefined, true)
       : undefined;
+    const previewVariants = deps.database.previews.variantDetails(
+      id,
+      { retentionHours: deps.artifactRetentionHours ?? 24 },
+      `/app/api/v1/jobs/${encodeURIComponent(id)}`,
+    );
     return c.json({
       ...jobSummary(deps, job),
+      ...(previewVariants.length > 0 && { previewVariants }),
       sourceId: source?.id ?? null,
       canRetry: jobs.canRetryOwnedJob(job),
       retryOfJobId: original?.user_id === actor.userId ? original.id : null,
@@ -240,14 +248,28 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   });
   router.get("/jobs/:id/archive", async (c) => {
     const actor = await requireAppActor(deps, c),
-      id = parse(jobId, c.req.param("id"));
-    assertOwnedJob(deps, actor, id);
-    return adminArtifactsArchiveResponse(
-      deps,
-      actor,
-      id,
-      c.req.method === "HEAD",
-    );
+      id = parse(jobId, c.req.param("id")),
+      head = c.req.method === "HEAD";
+    const job = assertOwnedJob(deps, actor, id);
+    if (parse(z.literal("true").optional(), c.req.query("includeSource")) === undefined)
+      return adminArtifactsArchiveResponse(deps, actor, id, head);
+    assertSameSiteDownload(c);
+    if (!job.source_id)
+      throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
+    let source: Awaited<ReturnType<typeof openSourceDownload>> | undefined;
+    try {
+      source = await openSourceDownload({
+        ...sourceDownloadInput(c, actor, job.source_id),
+        target: { kind: "archive" },
+        expectedSha256: job.source_sha256,
+      });
+      const response = adminArtifactsArchiveResponse(deps, actor, id, head, source);
+      if (head) source.stream.destroy();
+      return response;
+    } catch (error) {
+      source?.stream.destroy();
+      return sourceDownloadFailure(c, job.source_id, error);
+    }
   });
   router.post("/jobs/:id/access-ticket", async (c) => {
     const actor = await requireAppActor(deps, c),
@@ -285,6 +307,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       c.req.raw.signal,
       parse(artifactSha256, c.req.query("sha256")),
       c.req.method === "HEAD",
+      requestedPreviewResolution(new URL(c.req.url).searchParams),
     );
   });
   router.post("/jobs/:id/cancel", async (c) => {
@@ -340,7 +363,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     return actor;
   }
 
-  async function downloadSource(c: Context, kind: "archive" | "file") {
+  function assertSameSiteDownload(c: Context) {
     const fetchSite = c.req.header("Sec-Fetch-Site");
     if (
       fetchSite !== undefined &&
@@ -352,45 +375,57 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         "Cross-site request is not allowed",
         403,
       );
+  }
+  function sourceDownloadInput(c: Context, actor: AppActor, id: string) {
+    return {
+      database: deps.database,
+      storageRoot: deps.storageRoot,
+      limits: sourceLimits,
+      authorize: () => authorizeSourceOwner(actor),
+      reauthenticate: () => requireAppActor(deps, c),
+      sourceId: id,
+      signal: c.req.raw.signal,
+    };
+  }
+
+  async function downloadSource(c: Context, kind: "archive" | "file") {
+    assertSameSiteDownload(c);
     const id = parse(sourceId, c.req.param("id"));
     try {
       const actor = await requireAppActor(deps, c);
       return await sourceDownloadResponse(
         {
-          database: deps.database,
-          storageRoot: deps.storageRoot,
-          limits: sourceLimits,
-          authorize: () => authorizeSourceOwner(actor),
-          reauthenticate: () => requireAppActor(deps, c),
-          sourceId: id,
+          ...sourceDownloadInput(c, actor, id),
           target: sourceDownloadTarget(kind, new URL(c.req.url).searchParams),
-          signal: c.req.raw.signal,
         },
         c.req.raw.method === "HEAD",
       );
     } catch (error) {
-      // Keep the native download and let Source detail explain a stale link.
-      if (
-        error instanceof AppError &&
-        c.req.header("Sec-Fetch-Mode") === "navigate"
-      ) {
-        let reason = "failed";
-        switch (error.code) {
-          case "SOURCE_EXPIRED":
-            reason = "expired";
-            break;
-          case "SOURCE_DELETED":
-            reason = "deleted";
-            break;
-          case "SOURCE_ARCHIVE_UNAVAILABLE":
-          case "SOURCE_ARCHIVE_SIZE":
-            reason = "unavailable";
-            break;
-        }
-        return c.redirect(`/app/sources/${id}/?download=${reason}`, 303);
-      }
-      throw error;
+      return sourceDownloadFailure(c, id, error);
     }
+  }
+  // Keep the native download and let Source detail explain a stale link.
+  function sourceDownloadFailure(c: Context, id: string, error: unknown) {
+    if (
+      error instanceof AppError &&
+      c.req.header("Sec-Fetch-Mode") === "navigate"
+    ) {
+      let reason = "failed";
+      switch (error.code) {
+        case "SOURCE_EXPIRED":
+          reason = "expired";
+          break;
+        case "SOURCE_DELETED":
+          reason = "deleted";
+          break;
+        case "SOURCE_ARCHIVE_UNAVAILABLE":
+        case "SOURCE_ARCHIVE_SIZE":
+          reason = "unavailable";
+          break;
+      }
+      return c.redirect(`/app/sources/${id}/?download=${reason}`, 303);
+    }
+    throw error;
   }
   router.get("/sources/:id/archive", (c) => downloadSource(c, "archive"));
   router.get("/sources/:id/file", (c) => downloadSource(c, "file"));

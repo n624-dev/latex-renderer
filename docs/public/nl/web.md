@@ -4,10 +4,10 @@ category: Webapp
 title: Documenten omzetten in de browser
 description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de resultaten van eerdere conversies.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "135ada65df4b"
-translatedFrom: "9e0ef43afa5c"
+revision: "e51b8169f436"
+translatedFrom: "b0d09a2dc271"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -15,9 +15,10 @@ translatedFrom: "9e0ef43afa5c"
 1. Open de [webapp](/app/) en meld je aan op de manier die de beheerder heeft aangegeven.
 2. Selecteer de bestanden of sleep ze naar de pagina.
    - Bestaat het document uit één bestand, selecteer dan rechtstreeks het `.tex`.
-   - Bevat het afbeeldingen, een bibliografie of meerdere `.tex`-bestanden (bijvoorbeeld gekoppeld via `\input`), verpak het document dan samen met de benodigde bestanden in een `.zip`. Zie [Ondersteunde bestanden en ZIP-indeling](/nl/docs/projects/).
-   - Selecteer je meerdere losse `.tex`-bestanden, dan wordt elk bestand als afzonderlijk document geconverteerd.
-3. Als het ZIP-archief meerdere `.tex`-bestanden bevat en een keuzelijst verschijnt, kies dan het hoofddocument als invoerbestand.
+   - Bevat het afbeeldingen, een bibliografie of meerdere `.tex`-bestanden (bijvoorbeeld gekoppeld via `\input`), selecteer dan alle bestanden samen of kies de map onder **Projectmap**. Je kunt ze ook naar de pagina slepen of één `.zip` gebruiken. Zie [Ondersteunde bestanden en ZIP-indeling](/nl/docs/projects/).
+   - Selecteer je alleen `.tex`-bestanden, kies dan of elk bestand als afzonderlijk document wordt geconverteerd of alles samen als één document. Samen is vooraf gekozen als `main.tex` erbij zit.
+   - Verborgen bestanden en niet-ondersteunde bestandstypen in een map worden niet verzonden. De pagina toont ze vóór het converteren.
+3. Een `main.tex` op het hoogste niveau is het hoofddocument (het invoerbestand). Ontbreekt dit en zijn er meerdere `.tex`-bestanden, kies dan het hoofddocument.
 4. Klik op **Omzetten naar PDF**. Na afloop verschijnen de PDF en de paginavoorbeelden op de resultatenpagina.
 
 Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming en uitvoeropties → Engine**. In de [renderomgeving](/app/environment/) zie je welke engines beschikbaar zijn en of de PDF, SVG en SVG-posities zijn gecontroleerd. Voor pLaTeX en upLaTeX moet de Japanse taalcollectie op de server aanwezig zijn.
@@ -54,6 +55,8 @@ Aanvankelijk wordt alleen het PNG-voorbeeld van de eerste pagina gemaakt. Andere
 ## Een bron downloaden {#source-downloads}
 
 Meld je aan als eigenaar van de bron. Open de brondetails vanuit het resultaat van een losse opdracht of ga naar `/app/sources/<sourceId>/` als je de ID kent. De pagina toont of de bron beschikbaar is en biedt het originele ZIP-bestand of een afzonderlijk bestand aan zolang de bron nog bewaard wordt en in aanmerking komt.
+
+**Bron en resultaten als ZIP downloaden** in het resultaat van een losse opdracht zet de originele `source.zip` en de beschikbare resultaten in één ZIP. De bron-ZIP van een opgeslagen revisie download je op de projectpagina.
 
 ## Openbare en afgeschermde informatie {#公開される情報}
 

@@ -19,6 +19,7 @@
   "copied": "Kopierat",
   "copyError": "Kunde inte kopiera",
   "noMatches": "Inga matchande sidor.",
+  "searchCount": "Visade sidor: {count}",
   "searchError": "Sökningen misslyckades. Ändra sökfrågan för att försöka igen.",
   "docsUsing": "Använda LaTeX Renderer",
   "docsRunning": "Driva en server",

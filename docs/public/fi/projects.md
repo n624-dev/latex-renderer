@@ -4,16 +4,16 @@ category: Projektit
 title: TeX- ja ZIP-tiedostojen valmisteleminen
 description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määritä mallipohjat ja lähdeluettelot kullekin moottorille.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "971f4fd85395"
-translatedFrom: "bbec825625fd"
+revision: "31805d9442c7"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## Projektin rakenne {#構成}
 
 - **Yhden tiedoston asiakirja.** Lähetä `.tex` suoraan verkkosovelluksessa tai aja komentorivillä `n624-latex main.tex`.
-- **Kuvia, lähdeluettelon tai useita lähdetiedostoja sisältävä asiakirja.** Kokoa tiedostot **yhteen ZIP-tiedostoon** ja säilytä suhteelliset polut. Komentorivillä voit antaa myös kansion.
+- **Kuvia, lähdeluettelon tai useita lähdetiedostoja sisältävä asiakirja.** Säilytä suhteelliset polut. Valitse verkkosovelluksessa tiedostot kerralla tai koko kansio. Voit myös koota tiedostot **yhteen ZIP-tiedostoon**. Komentorivillä voit antaa kansion suoraan.
 - **ZIP-tiedoston luominen.** Valitse pakattavaksi kansion sisältö, esimerkiksi `main.tex` ja `images/`. Jos pakkaat myös niiden yläkansion, anna muunnoksessa aloitustiedoston poluksi esimerkiksi `project/main.tex`.
 
 ```text
@@ -69,6 +69,8 @@ Verkkosovelluksessa (`/app/`) muunnetut asiakirjat tallennetaan projekteihin.
 ### Projektin lopullinen versio {#project-final-version}
 
 Projektin omistaja voi merkitä tietyn tallennetun version päättyneen työn lopulliseksi, jos julkaistu PDF on yhä voimassa. PDF ja julkaistut SVG-tulosteet säilyvät ilman määräaikaa, kunnes valinta poistetaan. Poista valinta ennen projektin tai valitun työn poistamista. Valinnan poistaminen tai vaihtaminen palauttaa edellisen työn alkuperäisen määräajan, joka on saattanut jo umpeutua.
+
+Valitse verkkosovelluksen projektisivulla muunnoshistoriasta **Merkitse lopulliseksi** tai poista valinta painikkeella **Poista lopullinen valinta**. Ennen vaihtamista tai poistamista sivu pyytää vahvistamaan, että aiempien tiedostojen alkuperäinen määräaika palautuu. MCP:ssä valinta luetaan työkalulla `get_project_final_version` ja muutetaan työkalulla `update_project_final_version`. Muutokset suoran Remote MCP:n ja julkisen MCP:n kautta vaativat oikeuden `mcp:delete`. Tekoälyasiakkaan on selitettävä vaikutus ja saatava vahvistuksesi ennen valinnan vaihtamista tai poistamista.
 
 Lue `selectionRevision` komennolla [`projects final`](/fi/docs/cli/#project-final-version). Anna arvo komennolle `projects mark-final` valinnan vaihtamiseksi tai komennolle [`projects unmark-final`](/fi/docs/cli/#project-final-version) sen poistamiseksi. Merkittäessä tunnisteen voi jättää pois vain, jos valintaa ei ole koskaan muutettu.
 

@@ -4,16 +4,16 @@ category: Projekter
 title: Klargør TeX- og ZIP-filer
 description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigurer skabeloner og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "7991f6d81302"
-translatedFrom: "bbec825625fd"
+revision: "9339ca33152a"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## Projektstruktur {#構成}
 
 - **Dokument i en enkelt fil.** Upload `.tex` direkte i webappen, eller kør `n624-latex main.tex` i CLI.
-- **Dokument med billeder, bibliografi eller flere kildefiler.** Pak alt i **ét ZIP-arkiv**, som bevarer relative stier. I CLI kan du også angive en mappe.
+- **Dokument med billeder, bibliografi eller flere kildefiler.** Bevar de relative stier. I webappen vælger du filerne samlet eller en hel mappe. Du kan også pakke alt i **ét ZIP-arkiv**. I CLI kan du angive en mappe direkte.
 - **Opret ZIP-arkivet.** Vælg mappens indhold, f.eks. `main.tex` og `images/`, når du komprimerer. Tager du den overordnede mappe med, skal du angive en startsti som `project/main.tex` ved konvertering.
 
 ```text
@@ -69,6 +69,8 @@ Dokumenter, der konverteres i webappen (`/app/`), gemmes i projekter.
 ### Slutversion af et projekt {#project-final-version}
 
 Projektejeren kan markere et afsluttet job fra en bestemt gemt revision som slutversion, hvis det publicerede PDF-dokument stadig er gyldigt. PDF-dokumentet og publicerede SVG-filer bevares uden udløbsdato, så længe jobbet er valgt. Fjern valget, før du sletter projektet eller det valgte job. Hvis valget fjernes eller erstattes, bruger det tidligere job igen sin oprindelige frist, som allerede kan være udløbet.
+
+På projektsiden i webappen bruger du **Vælg som slutversion** i konverteringshistorikken eller **Fjern slutversion** for at fjerne valget. Før valget erstattes eller fjernes, skal du bekræfte, at de tidligere filer får deres oprindelige frist igen. I MCP læser du valget med `get_project_final_version` og ændrer det med `update_project_final_version`. Ændringer via direkte Remote MCP og offentlig MCP kræver `mcp:delete`. En AI-klient skal forklare virkningen og få din bekræftelse, før den erstatter eller fjerner valget.
 
 Læs `selectionRevision` med [`projects final`](/da/docs/cli/#project-final-version). Send værdien til `projects mark-final` for at ændre valget eller til [`projects unmark-final`](/da/docs/cli/#project-final-version) for at fjerne det. Ved markering kan du kun udelade værdien, hvis valget aldrig er blevet ændret.
 

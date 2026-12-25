@@ -13,6 +13,7 @@ import {
   localMcpSplitPdfComparisonPreference,
   localMcpPdfComparisonDatesPreference,
   localMcpDocumentRequirementsPreference,
+  localMcpExternalProcessingPreference,
   localMcpCleanupRetentionPreference,
   storageDiagnosticsPreference,
   type RenderApiScope,
@@ -28,10 +29,12 @@ import {
   canRenderDraftPreview,
   ProjectDocumentState,
   ProjectStorage,
+  requestedPreviewResolution,
   type ProjectActor,
 } from "@latex-renderer/database";
 import {
   compareJobPdfInspections,
+  compareRenderedPdfFonts,
   inlineArtifactLimit,
   RendererArtifactReads,
   RendererDocumentEnvironment,
@@ -485,10 +488,23 @@ export function mountAuthoringRoutes(
   });
   router.post(routes.check_document_requirements.suffix, async (c) => {
     const identity = renderKey(c, scopes.check_document_requirements);
-    const { engine, requirements, revision, authoringProfile } = parse(
-      definitions.check_document_requirements.inputSchema,
-      await json(c),
-    );
+    const { engine, requirements, revision, authoringProfile, renderedPdf } =
+      parse(
+        definitions.check_document_requirements.inputSchema,
+        await json(c),
+      );
+    const renderedPdfFonts =
+      renderedPdf &&
+      compareRenderedPdfFonts(
+        deps.database,
+        tickets.requireOwnedJob(
+          renderKey(c, scopes.get_render_quality_report),
+          renderedPdf.jobId,
+        ),
+        renderedPdf.pdfSha256,
+        retentionHours,
+        requirements,
+      );
     const { checkerVersion, items, ...result } =
       await documents.documentRequirements(
         {
@@ -501,14 +517,18 @@ export function mountAuthoringRoutes(
         revision,
         authoringProfile,
       );
-    if (c.req.header("Prefer") === localMcpDocumentRequirementsPreference)
-      return c.json({ ...result, checkerVersion, items });
+    const compared = { ...result, ...(renderedPdfFonts && { renderedPdfFonts }) };
+    const prefer = c.req.header("Prefer");
+    if (prefer === localMcpExternalProcessingPreference)
+      return c.json({ ...compared, checkerVersion, items });
+    const extended = prefer === localMcpDocumentRequirementsPreference;
     return c.json({
-      ...result,
+      ...compared,
+      ...(extended && { checkerVersion }),
       items: items.map((item) => {
-        if (!("uncheckedCodePoints" in item)) return item;
-        const legacy = { ...item };
-        delete legacy.uncheckedCodePoints;
+        const legacy: Record<string, unknown> = { ...item };
+        delete legacy.externalProcessing;
+        if (!extended) delete legacy.uncheckedCodePoints;
         return legacy;
       }),
     });
@@ -692,6 +712,8 @@ export function mountAuthoringRoutes(
           input.pdfSha256,
           input.pages,
           retentionHours,
+          undefined,
+          requestedPreviewResolution(input),
         ),
       );
     }

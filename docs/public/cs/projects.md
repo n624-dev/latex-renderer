@@ -4,16 +4,16 @@ category: Projekty
 title: Příprava souborů TeX a ZIP
 description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablony a bibliografii pro jednotlivé překladače.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "06b8fd46dbe6"
-translatedFrom: "bbec825625fd"
+revision: "29db41120fb9"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## Struktura projektu {#構成}
 
 - **Jednosouborový dokument.** Ve webové aplikaci nahrajte přímo `.tex` nebo v CLI spusťte `n624-latex main.tex`.
-- **Dokument s obrázky, bibliografií nebo více zdrojovými soubory.** Vše zabalte do **jednoho ZIP** se zachováním relativních cest. V CLI můžete také uvést složku.
+- **Dokument s obrázky, bibliografií nebo více zdrojovými soubory.** Zachovejte relativní cesty. Ve webové aplikaci vyberte soubory najednou nebo celou složku. Vše můžete také zabalit do **jednoho ZIP**. V CLI můžete uvést přímo složku.
 - **Vytvoření ZIP.** Ke kompresi vyberte obsah složky, například `main.tex` a `images/`. Přidáte-li i nadřazenou složku, bude při převodu nutné zadat cestu k hlavnímu souboru například jako `project/main.tex`.
 
 ```text
@@ -69,6 +69,8 @@ Dokumenty převedené ve webové aplikaci (`/app/`) se ukládají do projektů.
 ### Finální verze projektu {#project-final-version}
 
 Vlastník projektu může označit dokončenou úlohu konkrétní uložené revize jako finální, pokud její zveřejněné PDF ještě nevypršelo. PDF a zveřejněné výstupy SVG se uchovávají bez omezení, dokud je úloha vybraná. Před smazáním projektu nebo vybrané úlohy výběr zrušte. Zrušení nebo nahrazení výběru obnoví původní lhůtu předchozí úlohy, která už mohla uplynout.
+
+Na stránce projektu ve webové aplikaci zvolte v historii převodů **Nastavit jako finální verzi**, nebo výběr zrušte pomocí **Zrušit finální verzi**. Před nahrazením nebo zrušením vás stránka požádá o potvrzení, že pro dřívější soubory začne znovu platit původní lhůta. V MCP výběr přečtete nástrojem `get_project_final_version` a změníte nástrojem `update_project_final_version`. Změny přes přímý Remote MCP a veřejný MCP vyžadují `mcp:delete`. Klient AI musí před nahrazením nebo zrušením výběru vysvětlit důsledek a získat vaše potvrzení.
 
 Příkazem [`projects final`](/cs/docs/cli/#project-final-version) zjistíte aktuální hodnotu `selectionRevision`. Při změně výběru ji předejte příkazu `projects mark-final`, při zrušení příkazu [`projects unmark-final`](/cs/docs/cli/#project-final-version). Při označování lze token vynechat pouze tehdy, pokud se výběr ještě nikdy nezměnil.
 

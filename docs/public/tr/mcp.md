@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: ChatGPT veya Claude’u bağlama
 description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğrudan çalışmak için Local MCP kullanın.
 navOrder: 45
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "9e5392c253b1"
-translatedFrom: "796241a3a226"
+revision: "67775e6439db"
+translatedFrom: "fcd9bd6df4fd"
 ---
 
 ## Remote MCP ile bağlanma {#通常はremote-mcpを使う}
@@ -40,6 +40,8 @@ Dönen `draft.version` değerini `apply_project_changes` aracına `version` olar
 Kayıtlı sürümde `render_project_revision` çalıştırın. Başarılı olsa bile `get_render_diagnostics` sonucunu ve `get_render_preview` ile tüm sayfaları kontrol edin (`get_render_artifacts` içindeki `pageCount`). ZIP ve kontrol edilen PDF için `get_project_revision_downloads` aracına `projectId`, `revisionId`, `jobId` gönderin. SHA-256 ve süreyi denetleyin.
 
 Doğrudan Remote MCP bağlantısında `get_render_artifacts` aracını `sourceId` ve isteğe bağlı olarak kaynağa göreli `path` ile çağırın. Size ait tek seferlik bir kaynağın ZIP arşivini veya tek bir dosyasını almak için gereken bilgileri edinirsiniz. `jobId` ile çağırarak size ait başarısız bir işin kaynak ZIP arşivini de alabilirsiniz. İçerik satır içi kaynak sınırına sığıyorsa kaynak URI’sini kullanın veya tarayıcıda kaynak sahibi olarak oturum açıp korumalı bağlantıyı açın. Dönen dosya adlarını ve yolları güvenilmeyen veri olarak ele alın.
+
+Ortak ağ geçidi üzerinden de `get_render_artifacts` aracına aynı `sourceId` ve isteğe bağlı `path` değerlerini verebilirsiniz. Başarısız bir iş için işte gösterilen `sourceId` değerini kullanın. İndirme bağlantılarının süresi dolar; yeni bir bağlantı için aracı yeniden çağırın. Yanıt `renderer_upgrade_required` ise bağlı Renderer’ı ve aracısını güncelleyin.
 
 ### Ek içe aktarma sonucunu alma {#添付の取り込み結果を確認する}
 
@@ -77,7 +79,7 @@ PDF ve SVG üretmek, hataları incelemek, sayfaları görmek ve kullanılabilir 
 > | Sürümler | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | Taslaklar | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | Koşullar ve incelemeler | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | Saklama | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | Saklama | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_final_version`, `update_project_final_version` |
 > | Yüklemeler ve etkin ekler | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | Doğrudan bağlantı testi (yalnızca test hesapları) | `verify_attachment_delivery_origin` |
 > | İnceleme         | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -98,6 +100,7 @@ PDF ve SVG üretmek, hataları incelemek, sayfaları görmek ve kullanılabilir 
 > - **Önizlemeler ve kaynaklar.** Başlangıçta ilk sayfa üretilir. Ek sayfaları `get_render_preview` veya önizleme kaynağından isteyin. Hazırlanıyorsa aynı işi ve sayfayı yeniden isteyin. Tüm sayfaları önceden üretilmiş eski işler de desteklenir. `previewPages` ve PDF’nin `pageCount` alanı toplamı gösterir. Dosya listesi yalnızca var olan dosyaların gerçek boyut ve SHA-256 değerlerini döndürür. Uyumlu istemciler tam PDF, günlük ve SVG’leri kaynaklardan indirir. [MCP sonuçları ve kaynakları](/tr/docs/reference/#mcpの結果とresource) bölümüne bakın.
 > - **Akış ve ortam araması.** Web’i açmadan `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` ya da `get_render_preview` → girdiyi düzeltme → `retry_render` veya yeniden dönüştürme → kaynak okuma yolunu izleyebilirsiniz. Web bağlantısı insanların incelemesi içindir. Bu akışın motoru `lualatex` olup komut yürütme ve dış ağ kapalıdır. Paket ve yazı tipi aramaları en fazla 50 sonuç ve yalnızca devamı varsa imleç döndürür.
 > - `check_document_requirements` aracı `inspectEntrypoint` ile statik adayları ve satır numaralı `unknown` sonuçlarını verir. `probe_document_requirements` çağrısını değiştirmeden yineleyin. Sonuçlar (`incompatible_engine`, `missing_import`, `not_checked`) ortama, motora, girdilere ve `checkerVersion` değerine bağlıdır. `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` durumunda sonra deneyin. Birleşik karakter dizileri denetlenmez. Local MCP `Prefer: document-requirements-evidence` kullanır ve eski yanıtları kabul eder.
+> - `externalProcessing`, normal kullanımın shell escape veya bu hizmetin çalıştırmadığı başka bir program gerektirip gerektirmediğini paket belgelerine göre bildirir (`depends_on_use`). Bu, kuruluma değil, kullanılan seçeneklere ve komutlara bağlıdır. İncelenmemiş paketlerde `not_checked` görünür. Kalite raporu tamamlandıktan sonra `renderedPdf` (`jobId`, `pdfSha256`), gerekli yazı tiplerini bitmiş PDF’deki adlarla karşılaştırır ve sonucu `renderedPdfFonts` içinde verir. `postScriptName` belirtilirse eksik bir yazı tipi `not_listed` olarak bildirilebilir. Son kaliteyi sayfalarda denetleyin. Local MCP’de karşılaştırma için `render:pdf:inspect` izni de gerekir.
 > - `get_render_preview_sheet` en fazla dört sayfa gösterir. `locate_render_source` döndürme ve kırpma öncesinde sol üstten punto cinsinden ölçer. `compare_render_quality` en fazla on iki sayfayı karşılaştırır. LuaLaTeX, `reproducibility` ayarına göre her çalışmanın başlangıcını (`latest`) veya sabit UTC zamanını (`fixed`) kullanır. Bildirimde `workerObservations[].appliedReproducibility` alanına bakın.
 > - **Sınırlar ve hatalar.** Bir aracın dakika sınırı aşılırsa `REMOTE_MCP_RATE_LIMIT` (`429` durumu) ve bekleme süresi saniye cinsinden hem `structuredContent` hem de standart `content` içinde döner. Başkasına ait işler ve girdiler yokmuş gibi işlenir.
 
@@ -156,6 +159,8 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `protect_project_revision` | Korumayı değiştirme (`render:create`) |
 | `apply_project_revision_cleanup` | Onaylı başvuruları kaldırma ve günlüğe yazma. Saklama nedenlerini inceleyin. Seçimi ve `planHash` değerini 24 saat içinde yineleyin (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Kaldırılanları `projectId` ve `planHash` ile 24 saat içinde kontrol etme (`render:project:read`) |
+| `get_project_final_version` | Son sürümü ve `selectionRevision` değerini okuma (`render:project:state:read`) |
+| `update_project_final_version` | Kullanıcının onayıyla son sürümü ayarlama, değiştirme veya kaldırma. Önceki dosyalar için ilk son tarih yeniden geçerli olur ve dosyalar silinebilir (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Ortak taslağı okuma (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Taslağı açma, düzenleme ve kaydetme (`render:draft:write`) |
 | `render_project_draft` | Ortak taslağı önizleme (`render:create` + `render:draft:write`) |

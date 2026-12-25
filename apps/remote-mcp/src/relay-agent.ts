@@ -160,7 +160,7 @@ export function createLocalRelay(
           rendererRelayDownloadRequestSchema.safeParse(requestData);
         if (!parsed.success || parsed.data.instanceId !== options.instanceId)
           return new Response(null, { status: 400 });
-        const { grant: grantId, target, offset, limit } = parsed.data;
+        const { grant: grantId, target, offset, limit, transfer } = parsed.data;
         const grant = options.grants.lookup(grantId, Date.now());
         const user = grant && deps.database.users.get(grant.userId);
         if (
@@ -173,7 +173,7 @@ export function createLocalRelay(
             { status: 401 },
           );
         return Response.json(
-          await deps.relayDownload(grant, target, offset, limit),
+          await deps.relayDownload(grant, target, offset, limit, transfer),
         );
       }
       const parsed = localOperation.safeParse(

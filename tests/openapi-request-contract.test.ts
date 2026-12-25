@@ -495,9 +495,26 @@ const gatewayBodies: readonly ContractCase[] = [
         engine: "xelatex",
         revision: { projectId, revisionId, inspectEntrypoint: true },
       },
+      {
+        ...requirements,
+        requirements: [
+          { kind: "font", name: "Fixture", postScriptName: "Fixture-Bold" },
+        ],
+        renderedPdf: {
+          jobId: `job_${"1".repeat(32)}`,
+          pdfSha256: "a".repeat(64),
+        },
+      },
     ],
     [
       { engine: "lualatex", requirements: [] },
+      { ...requirements, renderedPdf: { jobId: "job_1", pdfSha256: "a" } },
+      {
+        ...requirements,
+        requirements: [
+          { kind: "font", name: "Fixture", postScriptName: "Fixture Bold" },
+        ],
+      },
       { ...requirements, requirements: [{ kind: "font", name: "" }] },
     ],
   ],

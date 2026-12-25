@@ -17,6 +17,8 @@ export function startEditorBrowserFixture(options?: {
   state: Readonly<{ text: string; version: number }> & {
     /** Pages in the PDF served for the latest Job. */
     pages: Array<"plain" | "cmap">;
+    /** The latest preview Job. */
+    job: { jobId: string; version: number; status: string } | null;
   };
   activateUpdate(): void;
   close(): Promise<void>;

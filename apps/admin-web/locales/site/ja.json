@@ -19,6 +19,7 @@
   "copied": "コピー済み",
   "copyError": "コピーできませんでした",
   "noMatches": "一致するページはありません。",
+  "searchCount": "{count}件のページを表示しています",
   "searchError": "ガイド内の検索に失敗しました。入力し直すと再試行できます。",
   "docsUsing": "利用する",
   "docsRunning": "サーバーを運用する",

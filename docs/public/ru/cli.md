@@ -4,10 +4,10 @@ category: CLI
 title: Преобразование документов и скачивание результатов с помощью CLI
 description: Компилируйте TeX в терминале и скачивайте PDF, журналы и изображения страниц.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "5a17aaf26e3f"
-translatedFrom: "d54355b9417a"
+revision: "e474b6f7da2b"
+translatedFrom: "763be9a8b6f3"
 ---
 
 В папке с файлом `main.tex` выполните `n624-latex main.tex`, чтобы сохранить там же PDF. При первом использовании [установите CLI](/ru/docs/client/) и настройте подключение.
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+Можно также узнать срок хранения загруженных исходников, просмотреть список файлов и сохранить исходный ZIP или один файл. Если файл с таким именем уже есть, команда завершится, не заменяя его. Для ревизии сохранённого проекта используйте `projects source`.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Очистка каталога назначения, исключения и повторные загрузки
 >
 > - Используйте отдельный каталог для результатов. Клиент проверяет путь перед загрузкой файлов или отправкой задания и повторно при сохранении. Он копирует содержимое остальных файлов и заменяет весь каталог. Номера inode меняются, поэтому перезапустите наблюдение за файлами. Файлы с несколькими жёсткими ссылками не принимаются. В системах POSIX новые каталоги получают права доступа 0700. Если файловая система поддерживает восстановление временных меток файлов, клиент восстанавливает их с возможной потерей точности.
@@ -174,6 +183,7 @@ n624-latex projects create <name>
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
@@ -204,11 +214,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **Скачивание и ожидание.** Эти команды обновляют краткоживущий токен с помощью ключа API. `jobs download` ждёт окончания задания, прежде чем заменить сохранённый набор. Если ожидание не удалось или было прервано, прежний набор сохраняется. `delete` применяется только к завершённым заданиям.
+- **Сохранение исходников вместе с результатами.** `jobs download --include-source` сохраняет исходный ZIP как `<sourceId>.zip` рядом с результатами. Если исходники недоступны, команда сообщает причину и ничего не сохраняет.
 - **Повтор всего задания.** `jobs retry` ставит в очередь новое задание с исходниками, главным файлом, движком и форматами вывода завершённого задания. Исходники должны ещё храниться, а действующий ключ рендеринга этого задания (в том числе полученный при ротации) должен иметь право `render:create`. Если в течение 24 часов повторить тот же ID задания и `--idempotency-key`, вернётся то же новое задание. Ключ состоит из 16–200 букв ASCII, цифр и символов `.`, `_`, `:` или `-` и начинается с буквы или цифры. Если ключ не указан, CLI создаёт его и показывает в ошибке, когда не может подтвердить отправку. С `--json` результат содержит `jobId`, `retryOfJobId` и текущий `status`. Код выхода `0` означает приём или успешный повтор запроса, `1` — ошибку CLI или API, `130` — нажатие Ctrl+C во время отправки. Завершение проверяйте командой `jobs get` с новым ID.
 - **Предельное время операции.** На загрузку, рендеринг и скачивание вместе отводится 30 минут. Сервер может продолжить обработку принятого задания и после этого. Продолжайте с тем же ID задания через `jobs get` или `jobs download`.
 - **Получение дополнительных PNG.** Изначально создаётся только первая страница. Обычное скачивание возвращает уже созданные PNG. Используйте, например, `--preview-page 2 5` для создания указанных страниц, проверки их размера и SHA-256 и сохранения. Это не перекомпилирует PDF и не продлевает срок хранения.

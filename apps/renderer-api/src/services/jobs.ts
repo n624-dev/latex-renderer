@@ -32,6 +32,11 @@ export class RendererJobsService {
       this.deps.database.previews.resultMetadata(id, {
         retentionHours: this.deps.artifactRetentionHours,
       });
+    const previewVariants = this.deps.database.previews.variantDetails(
+      id,
+      { retentionHours: this.deps.artifactRetentionHours },
+      `/api/v1/jobs/${encodeURIComponent(id)}`,
+    );
     return {
       id: row.id,
       status: row.status,
@@ -58,6 +63,7 @@ export class RendererJobsService {
       ),
       artifacts,
       previews,
+      ...(previewVariants.length > 0 && { previewVariants }),
       ...(previewDocument && !previewExpired
         ? { previewPageCount: previewDocument.page_count }
         : {}),

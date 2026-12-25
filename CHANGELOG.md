@@ -30,6 +30,18 @@
 - Administrators of the host can turn on Prometheus metrics on the local status socket. They are off by default and not available on public routes (#540).
 - Scheduled backups, TeX updates, image cleanup and extra file cleanup wait for a limited time while the host is under load, and avoid starting together. The System page shows the reason and the end of the wait. Security updates, recovery and work that you start manually do not wait (#542).
 - Optionally stop accepting new Jobs when the server has been too short of resources to start any Job for a set time. Accepted Jobs keep waiting. The limit is off by default and separate from maintenance modes (#541).
+- Concurrent uploads and Source edits wait for each other more reliably. An upload that stops making progress ends with `UPLOAD_TIMEOUT` after at most about a minute and can be retried, while slow uploads continue for up to five minutes (#588).
+- The document requirement check tells you when normal use of an installed package needs a program that the Renderer does not run. After a render, it can compare the required fonts with the font names in the finished PDF (#370).
+- The search in the guides reacts faster while you type. Screen readers announce only the number of pages found (#608).
+- The web app converts a document made of several files. Select or drop TeX files together with images, bibliographies and styles, or a whole folder. The page lists what is sent and asks for the main document when there is no `main.tex`. Several TeX files on their own can still be converted separately (#603).
+- A Project's final version can be viewed, set, replaced and cleared on the web project page and through MCP. Replacing or clearing it asks for confirmation first, because the earlier files return to their original expiry. Remote and public MCP connections need `mcp:delete` to change it (#527).
+- TeX syntax colors in the editor are readable in the dark theme too. Long logs and JSON details in the administration and the comparison of conflicting edits can be scrolled with the keyboard (#612).
+- The HTTP API lists your one-off Sources and shows the state, expiry and file list of each one (#525).
+- In the CLI, `source list`, `source get` and `source download` show and save your one-off Sources, `projects source` saves the ZIP of a saved revision, and `jobs download --include-source` saves the original Source with the outputs (#525).
+- In the web app, download a one-off Source and its results as one ZIP from the result page, and the Source ZIP of a saved revision from the project page (#525).
+- One HTTP API request returns the outputs of a finished Job as a ZIP, with its original one-off Source on request: `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`. The render API key that owns the Job is enough (#525).
+- Save a PDF page as a PNG in the size you need: set the density, long edge, width or height in the web pages, the CLI, the HTTP API or the MCP tools. Pages stay at 150 DPI unless you choose a size, and the PDF is not recompiled (#544).
+- Apps connected through the hosted gateway can download your one-off Sources too, as the original ZIP or a single file. This needs an updated gateway, Renderer and agent (#525).
 
 ## 1.8.1-rc.1 - 2026-12-24
 

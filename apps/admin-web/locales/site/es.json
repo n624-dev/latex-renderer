@@ -19,6 +19,7 @@
   "copied": "Copiado",
   "copyError": "No se pudo copiar",
   "noMatches": "No hay páginas coincidentes.",
+  "searchCount": "Páginas mostradas: {count}",
   "searchError": "Error al buscar. Cambie la consulta para reintentar.",
   "docsUsing": "Uso de LaTeX Renderer",
   "docsRunning": "Administrar un servidor",

@@ -4,10 +4,10 @@ category: Webbapp
 title: Konvertera dokument i webbläsaren
 description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från tidigare konverteringar.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "31ec622b466a"
-translatedFrom: "9e0ef43afa5c"
+revision: "de21932dd977"
+translatedFrom: "b0d09a2dc271"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -15,9 +15,10 @@ translatedFrom: "9e0ef43afa5c"
 1. Öppna [webbappen](/app/) och logga in på det sätt som administratören har angett.
 2. Välj filerna eller dra dem till sidan.
    - Om dokumentet består av en enda fil väljer du `.tex` direkt.
-   - Innehåller dokumentet bilder, en bibliografi eller flera `.tex`-filer (till exempel via `\input`), lägg dokumentet och alla filer det behöver i en `.zip`. Se [Filtyper och ZIP-struktur](/sv/docs/projects/).
-   - Väljer du flera separata `.tex`-filer konverteras var och en som ett eget dokument.
-3. Om ZIP-arkivet innehåller flera `.tex`-filer och en väljare visas, välj huvuddokumentet som startfil.
+   - Innehåller dokumentet bilder, en bibliografi eller flera `.tex`-filer (till exempel via `\input`), välj alla filer tillsammans eller välj mappen under **Projektmapp**. Du kan också dra dem till sidan eller använda en enda `.zip`. Se [Filtyper och ZIP-struktur](/sv/docs/projects/).
+   - Väljer du bara `.tex`-filer anger du om varje fil ska konverteras som ett eget dokument eller alla tillsammans som ett dokument. Tillsammans är förvalt när `main.tex` finns med.
+   - Dolda filer och filtyper som inte stöds skickas inte från en mapp. Sidan listar dem före konverteringen.
+3. En `main.tex` på översta nivån är huvuddokumentet (startfilen). Om den saknas och det finns flera `.tex`-filer väljer du huvuddokumentet.
 4. Klicka på **Konvertera till PDF**. När konverteringen är klar visas PDF-filen och förhandsvisningar av sidorna på resultatsidan.
 
 Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**. I [renderingsmiljön](/app/environment/) ser du vilka motorer som finns och om PDF, SVG och SVG-positioner har verifierats. pLaTeX och upLaTeX kräver den japanska språksamlingen på servern.
@@ -54,6 +55,8 @@ Till en början skapas bara PNG-förhandsvisningen av första sidan. Övriga sid
 ## Hämta ett underlag {#source-downloads}
 
 Logga in som underlagets ägare. Öppna underlagsdetaljerna i resultatet för ett fristående jobb eller gå till `/app/sources/<sourceId>/` om du känner till ID:t. Sidan visar om underlaget är tillgängligt. Där kan du hämta den ursprungliga ZIP-filen eller en enskild fil så länge underlaget är sparat och får hämtas.
+
+**Ladda ner källan och resultaten som ZIP** i resultatet för ett fristående jobb samlar den ursprungliga `source.zip` och de tillgängliga resultaten i en ZIP-fil. Käll-ZIP för en sparad revision hämtar du på projektsidan.
 
 ## Publik och privat information {#公開される情報}
 

@@ -80,8 +80,18 @@ paths:
   /jobs/{id}/archive:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     get:
+      summary: Download the available outputs of an owned Job as one ZIP
+      parameters:
+        - in: query
+          name: includeSource
+          schema: { type: string, enum: ["true"] }
+          description: >-
+            Also add the original ZIP of the Job's one-off Source as source.zip.
+            The request fails instead of returning an incomplete set when the
+            Source is not available.
       responses:
         "200": { $ref: "#/components/responses/Zip" }
+        "303": { $ref: "#/components/responses/SourceDownloadRedirect" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/artifacts/{path}:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }, { $ref: "#/components/parameters/path" }]
@@ -107,7 +117,12 @@ paths:
   /jobs/{id}/previews/{name}:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }, { $ref: "#/components/parameters/name" }]
     get:
-      parameters: [{ $ref: "#/components/parameters/expectedArtifactDigest" }]
+      parameters:
+        - $ref: "#/components/parameters/expectedArtifactDigest"
+        - $ref: "#/components/parameters/PreviewDpi"
+        - $ref: "#/components/parameters/PreviewLongEdgePx"
+        - $ref: "#/components/parameters/PreviewWidthPx"
+        - $ref: "#/components/parameters/PreviewHeightPx"
       responses:
         "200": { $ref: "#/components/responses/Preview" }
         "503": { $ref: "#/components/responses/PreviewPending" }
@@ -501,6 +516,26 @@ components:
       in: query
       description: SHA-256 from the artifact descriptor. Returns 409 with EXPORT_DESCRIPTOR_STALE if the published artifact has a different digest.
       schema: { type: string, pattern: "^[a-f0-9]{64}$" }
+    PreviewDpi:
+      in: query
+      name: dpi
+      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 1200 }
+    PreviewLongEdgePx:
+      in: query
+      name: longEdgePx
+      description: Length of the longer side of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
+    PreviewWidthPx:
+      in: query
+      name: widthPx
+      description: Width of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
+    PreviewHeightPx:
+      in: query
+      name: heightPx
+      description: Height of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
     origin:
       in: header
       name: Origin
@@ -830,7 +865,26 @@ components:
     JobDetail:
       allOf:
         - { $ref: "#/components/schemas/Job" }
-        - { type: object, required: [canRetry, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+        - { type: object, required: [canRetry, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewVariants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+    PreviewVariant:
+      type: object
+      required:
+        [page, resolution, pixelWidth, pixelHeight, relativePath, size, sha256, createdAt, downloadUrl]
+      properties:
+        page: { type: integer, minimum: 1, maximum: 100 }
+        resolution:
+          type: object
+          required: [mode, value]
+          properties:
+            mode: { type: string, enum: [dpi, longEdgePx, widthPx, heightPx] }
+            value: { type: integer, minimum: 1 }
+        pixelWidth: { type: integer, minimum: 1 }
+        pixelHeight: { type: integer, minimum: 1 }
+        relativePath: { type: string }
+        size: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        createdAt: { type: string, format: date-time }
+        downloadUrl: { type: string }
     PreviewRecovery:
       type: object
       required: [page, state, errorCode, retryable, retryUrl]

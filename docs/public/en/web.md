@@ -4,10 +4,10 @@ category: Web app
 title: Edit and compile in the browser
 description: Compile a TeX file or ZIP, edit project drafts, and download PDF and SVG output.
 navOrder: 12
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "360d236bad7a"
-translatedFrom: "9e0ef43afa5c"
+revision: "d3d9cfbdc476"
+translatedFrom: "b0d09a2dc271"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -15,9 +15,10 @@ translatedFrom: "9e0ef43afa5c"
 1. Open the [web app](/app/) and sign in using the method your administrator provides.
 2. Choose files or drop them onto the page.
    - For a self-contained document, choose its `.tex` file.
-   - For images, bibliographies, or files referenced with commands such as `\input`, place the document and its dependencies in one `.zip`. See [supported files and ZIP layout](/en/docs/projects/).
-   - If you select several `.tex` files individually, each is compiled as its own document.
-3. If the ZIP contains several `.tex` files and the app asks which to compile, select the main document (the entrypoint).
+   - For images, bibliographies, or files referenced with commands such as `\input`, select all the files together or choose the folder under **Project folder**. You can also drop either onto the page, or use one `.zip`. See [supported files and ZIP layout](/en/docs/projects/).
+   - If you select only `.tex` files, choose whether each is compiled as its own document or all of them together as one document. Together is preselected when `main.tex` is among them.
+   - Hidden files and unsupported file types in a folder are not sent. The page lists them before you convert.
+3. A `main.tex` at the top level is the main document (the entrypoint). If there is none and several `.tex` files are found, select the main document.
 4. Choose **Convert to PDF**. The results page displays the completed PDF and page previews.
 
 To use an engine other than LuaLaTeX, open **Destination and output options** and select **Engine**. The [rendering environment](/app/environment/) lists available engines and shows which support verified PDF output, SVG output, and SVG placement. pLaTeX and upLaTeX require the Japanese collection on the server.
@@ -54,6 +55,8 @@ The server initially generates a PNG preview for the first page. Opening another
 ## Download a Source {#source-downloads}
 
 Sign in as the Source owner. Open **Source details** from a one-off Job result or go to `/app/sources/<sourceId>/` with a known Source ID. The page shows availability and lets you download the original ZIP or an individual file while the Source is eligible and retained.
+
+**Download Source and results as ZIP** on a one-off Job result puts the original `source.zip` and the available outputs in one ZIP. For a saved revision, download its Source ZIP from the project page.
 
 ## What you can access {#公開される情報}
 

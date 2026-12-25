@@ -27,6 +27,10 @@
       "types": "./dist/host-resource-wait.d.ts",
       "import": "./dist/host-resource-wait.js"
     },
+    "./preview-resolution-limits": {
+      "types": "./dist/preview-resolution-limits.d.ts",
+      "import": "./dist/preview-resolution-limits.js"
+    },
     "./storage-diagnostics": {
       "types": "./dist/storage-diagnostics.d.ts",
       "import": "./dist/storage-diagnostics.js"

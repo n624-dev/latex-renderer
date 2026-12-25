@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { rendererMcpScopes } from "./renderer-mcp.js";
+import { parsePreviewVariantPath } from "./preview-resolution.js";
+import { rendererMcpScopes, sourceDownloadTargetSchema } from "./renderer-mcp.js";
 
 export const rendererRelayVersion = 1;
 export const rendererRelayOperationPath = "/mcp/relay/operation";
@@ -24,7 +25,8 @@ export const rendererRelayDownloadTargetSchema = z.discriminatedUnion("kind", [
       path: z
         .string()
         .refine((path) => {
-          if (path === "result.pdf") return true;
+          if (path === "result.pdf" || parsePreviewVariantPath(path) !== undefined)
+            return true;
           const match = /^previews\/page-([0-9]{1,3})\.png$/.exec(path);
           const page = Number(match?.[1]);
           return page >= 1 && page <= 100;
@@ -47,6 +49,11 @@ export const rendererRelayDownloadTargetSchema = z.discriminatedUnion("kind", [
     filename: z.enum(["production-manifest.json", "quality-report.json"]),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
   }),
+  z.strictObject({
+    kind: z.literal("one_off_source"),
+    ...sourceDownloadTargetSchema.shape,
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
 ]);
 export const rendererRelayDownloadRequestSchema = z
   .object({
@@ -60,8 +67,17 @@ export const rendererRelayDownloadRequestSchema = z
       .int()
       .min(0)
       .max(512 * 1024),
+    /** Chunks of one HTTP transfer share an ID, which holds one Source lease. */
+    transfer: z
+      .strictObject({ id: z.uuid(), close: z.literal(true).optional() })
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ target, transfer }) =>
+      (target.kind === "one_off_source") === (transfer !== undefined),
+    "Only one-off Source downloads use a transfer ID",
+  );
 export const rendererRelayDownloadChunkSchema = z
   .object({
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -71,6 +87,7 @@ export const rendererRelayDownloadChunkSchema = z
       "application/pdf",
       "application/zip",
       "application/json",
+      "application/octet-stream",
       "image/png",
     ]),
     data: z.string().max(699_052),
@@ -133,6 +150,7 @@ export const rendererRelaySocketProofSchema = z
       .nullable(),
     productionDownloads: z.literal(true).optional(),
     attachmentRelay: z.literal(attachmentRelayVersion).optional(),
+    sourceDownloads: z.literal(true).optional(),
     signature: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
   })
   .strict();
@@ -156,6 +174,7 @@ export function rendererRelaySocketMessage(
     proof.generation,
     ...(proof.productionDownloads ? [proof.productionDownloads] : []),
     ...(proof.attachmentRelay ? ["attachmentRelay", proof.attachmentRelay] : []),
+    ...(proof.sourceDownloads ? ["sourceDownloads", proof.sourceDownloads] : []),
   ]);
 }
 export const rendererRelayScopeSchema = z.enum(rendererMcpScopes);

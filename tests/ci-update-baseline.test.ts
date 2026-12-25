@@ -49,8 +49,13 @@ it("probes all newly routed Gateway operations over HTTPS on each applicable hop
       Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 401 }),
     ),
   );
+  // Added below the same proxy location after v1.7.3, which has no such routes.
+  const later = [
+    "/api/v1/sources/downloads/list",
+    "/api/v1/sources/downloads/{sourceId}",
+  ];
   const operations = gatewayRoutes
-    .filter(({ path }) => moved.test(path))
+    .filter(({ path }) => moved.test(path) && !later.includes(path))
     .flatMap(({ path, methods }) =>
       methods.map((method) => `${method} ${path}`),
     )

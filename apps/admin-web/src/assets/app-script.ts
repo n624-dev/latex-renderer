@@ -3,16 +3,23 @@ import {
   matchDisplayLocale,
   type DisplayLocale,
 } from "@latex-renderer/shared/locale";
+import type {
+  ProjectFinalVersion,
+  ProjectFinalVersionUpdate,
+} from "@latex-renderer/contracts";
 import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
 import type { AppMessage } from "../app-messages.js";
 import { english } from "../app-english.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
 import type { AppBrowserPage } from "../browser-pages.js";
 import { checkJobStatusNow, jobStatusWait } from "../browser/job-status-wait.js";
+import { pngSizeControl } from "../browser/png-size.js";
 import { UploadDiagnostic, uploadMessages, type UploadCatalog, type UploadMessages } from "./upload-messages.js";
 import {
+  commonSourceFolder,
   formatBytes,
   inspectZipCandidates,
+  packSourceFiles,
   parseJobStatus,
   parseSourceTicket,
   populateRenderEngines,
@@ -21,10 +28,17 @@ import {
   resourceWaitLabel,
   runBoundedBatch,
   sha256Hex,
+  sourceFileList,
   storageDiagnosticMessage,
   uploadSourceZip,
   zipSingleTex,
 } from "./render-script.js";
+import {
+  droppedSourceFiles,
+  isSupportedSourceFile,
+  pickedSourceFiles,
+  type SourceSelection,
+} from "./source-selection.js";
 
 type Fetcher = (
   input: RequestInfo | URL,
@@ -140,6 +154,8 @@ function friendly(error: unknown): { message: string; detail: string } {
       RESOURCE_SHORTAGE: appMessage("newConversionsPausedByShortage"),
       JOB_UNAVAILABLE: appMessage("thisConversionResultHasExpiredAnd"),
       JOB_IDENTITY_REVOKED: appMessage("accessToThisConversionResultHas"),
+      FINAL_VERSION_CHANGED: appMessage("finalVersionChangedElsewhere"),
+      FINAL_VERSION_UNAVAILABLE: appMessage("finalVersionUnavailable"),
     },
     diagnostics: Readonly<Record<RenderDiagnostic["code"], AppMessage>> = {
       INVALID_RESPONSE: "theServerReturnedAnInvalidResponse",
@@ -646,6 +662,11 @@ export function renderJobResult(
   const svgOpen =
     container.querySelector<HTMLDetailsElement>(".svg-artifacts")?.open ??
     false;
+  // Keep the settings and a running download when the Job state is refreshed.
+  const previousPngSize = container.querySelector<HTMLElement>(".png-size"),
+    focused = previousPngSize?.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement)
+      : undefined;
   container.replaceChildren();
   const section = document.createElement("section"),
     heading = document.createElement("h2"),
@@ -872,8 +893,23 @@ export function renderJobResult(
     runtimeChange.textContent = appMessage("thisRerunUsedADifferentTex");
     section.append(runtimeChange);
   }
-  section.append(actions, detail);
+  section.append(actions);
+  if (job.previewPageCount !== undefined) {
+    const pngSize =
+      previousPngSize?.dataset.jobId === job.id
+        ? previousPngSize
+        : pngSizeControl({
+            message: appMessage,
+            fetcher,
+            jobUrl: `/app/api/v1/jobs/${encodeURIComponent(job.id)}`,
+            page: () => Number(container.dataset.previewPage ?? "1"),
+          }).element;
+    pngSize.dataset.jobId = job.id;
+    section.append(pngSize);
+  }
+  section.append(detail);
   container.append(section);
+  focused?.focus();
 }
 
 async function followJob(
@@ -955,6 +991,7 @@ function loadSourceDownloads(
   panel: HTMLElement,
   sourceId: string | null,
   resultPage = false,
+  jobSet?: HTMLAnchorElement,
 ) {
   const validId = sourceId !== null && /^source_[a-f0-9]{32}$/.test(sourceId);
   const status =
@@ -1017,6 +1054,7 @@ function loadSourceDownloads(
         <div class="actions"><a class="button secondary" href="${base}/archive">${escape(appMessage("downloadSourceZip"))}</a>
         ${files.length === 1 ? files[0] : ""}${detail}</div>
         ${files.length > 1 ? `<ul>${files.map((link) => `<li>${link}</li>`).join("")}</ul>` : ""}`;
+      if (jobSet) actions.querySelector(".actions")?.append(jobSet);
     } catch {
       if (signal.aborted) return;
       status.textContent = appMessage(
@@ -1029,6 +1067,12 @@ function loadSourceDownloads(
   void refresh();
   return refresh;
 }
+
+const isZip = (path: string) => path.toLowerCase().endsWith(".zip");
+const isLooseTex = (path: string) =>
+  !path.includes("/") && path.toLowerCase().endsWith(".tex");
+const isTogether = (mode: HTMLInputElement) =>
+  mode.checked && mode.value === "together";
 
 async function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
   let cursor: string | null = null;
@@ -1099,7 +1143,16 @@ function installRender(
     results = document.querySelector<HTMLElement>("#app-render-results"),
     items = document.querySelector<HTMLElement>("#app-render-items"),
     recent = document.querySelector<HTMLElement>("#app-recent-jobs"),
-    drop = document.querySelector<HTMLElement>("#app-drop-zone");
+    drop = document.querySelector<HTMLElement>("#app-drop-zone"),
+    directory = document.querySelector<HTMLInputElement>("#app-directory"),
+    directoryField = directory?.closest("label"),
+    fileMode = document.querySelector<HTMLFieldSetElement>("#app-file-mode"),
+    selectionStatus = document.querySelector<HTMLElement>(
+      "#app-selection-status",
+    ),
+    selectionFiles = document.querySelector<HTMLElement>(
+      "#app-selection-files",
+    );
   if (
     !form ||
     !input ||
@@ -1125,20 +1178,41 @@ function installRender(
   let tasks: Task[] = [],
     generation = 0,
     busy = false;
+  let selection: SourceSelection = { files: [], omitted: new Set() };
+  // Several TeX files on their own can be separate documents or one document.
+  const modes = [
+    ...(fileMode?.querySelectorAll<HTMLInputElement>("input") ?? []),
+  ];
   const updateStart = () => {
     start.disabled = busy || !tasks.some((task) => task.selected);
   };
-  const inspect = async () => {
-    const current = ++generation;
+  const beginSelection = () => {
     for (const notice of fileNotices) notice.remove();
     fileNotices = [];
     tasks = [];
     choices.replaceChildren();
     choices.hidden = true;
+    selectionFiles?.replaceChildren();
+    if (selectionStatus) selectionStatus.textContent = "";
     updateStart();
+    return ++generation;
+  };
+  const showSelectionError = (error: unknown) => {
+    tasks = [];
+    start.disabled = true;
+    if (selectionStatus) selectionStatus.textContent = "";
+    const output = document.querySelector("#app-error");
+    if (!output) return;
+    fileNotices = error instanceof UploadDiagnostic
+      ? [document.createTextNode(upload.error(error))]
+      : errorNodes(error);
+    output.replaceChildren(...fileNotices);
+  };
+  const inspect = async () => {
+    const current = beginSelection();
     try {
-      const files = [...(input.files ?? [])];
-      if (files.length === 0) return;
+      const { files, omitted } = selection;
+      if (files.length === 0 && omitted.size === 0) return;
       const uploadSizeError = () =>
         new Error(
           appMessage("zipArchiveSizeLimit", {
@@ -1149,8 +1223,11 @@ function installRender(
         if (bytes > limits.maxUploadBytes) throw uploadSizeError();
       };
       let inspectedTasks: Task[];
-      if (files.length === 1 && files[0]?.name.toLowerCase().endsWith(".zip")) {
-        const file = files[0];
+      let summary = "";
+      const lists: HTMLElement[] = [];
+      const [first] = files;
+      if (files.length === 1 && first && isZip(first.path)) {
+        const { file } = first;
         assertUploadSize(file.size);
         const bytes = new Uint8Array(await file.arrayBuffer()),
           inspected = inspectZipCandidates(bytes, limits),
@@ -1164,11 +1241,13 @@ function installRender(
           bytes,
           selected: inspected.hasMainTex || entrypoints.length === 1,
         }));
-      } else {
-        if (files.some((file) => !file.name.toLowerCase().endsWith(".tex")))
-          throw new Error(appMessage("whenSelectingMultipleFilesSelectOnly"));
+      } else if (
+        files.length > 0 &&
+        files.every(({ path }) => isLooseTex(path)) &&
+        (files.length === 1 || !modes.some(isTogether))
+      ) {
         inspectedTasks = new Array<Task>(files.length);
-        await runBoundedBatch(files, 3, async (file, index) => {
+        await runBoundedBatch(files, 3, async ({ file }, index) => {
           if (current !== generation) return;
           assertUploadSize(file.size);
           const bytes = zipSingleTex(new Uint8Array(await file.arrayBuffer()), {
@@ -1183,21 +1262,63 @@ function installRender(
             selected: true,
           };
         });
+      } else {
+        for (const { path } of files) {
+          if (isZip(path)) throw UploadDiagnostic.create("mixedZipSelection");
+          if (!isSupportedSourceFile(path))
+            throw new Error(appMessage("fileTypeNotSupported", { name: path }));
+        }
+        if (selectionStatus) selectionStatus.textContent = appMessage("loading");
+        const packed = await packSourceFiles(
+          files,
+          limits,
+          (name) => new Error(appMessage("filePathUnavailable", { name })),
+          () => current === generation,
+        );
+        if (packed === undefined) return;
+        const { archive, names } = packed,
+          entrypoints = names.includes("main.tex")
+            ? ["main.tex"]
+            : packed.entrypoints.sort();
+        inspectedTasks = entrypoints.map((entrypoint) => ({
+          label: entrypoint,
+          original: entrypoint.split("/").at(-1) ?? entrypoint,
+          entrypoint,
+          bytes: archive,
+          selected: entrypoints.length === 1,
+        }));
+        summary = appMessage("filesToSend", { count: names.length });
+        lists.push(sourceFileList(appMessage("showFileList"), names.sort()));
+        if (omitted.size > 0) {
+          const prefix = `${commonSourceFolder(files) ?? ""}/`;
+          lists.push(
+            sourceFileList(
+              appMessage("filesNotSent", { count: omitted.size }),
+              [...omitted]
+                .map((path) =>
+                  path.startsWith(prefix) ? path.slice(prefix.length) : path,
+                )
+                .sort(),
+            ),
+          );
+        }
       }
       if (current !== generation) return;
       tasks = inspectedTasks;
-      projectName.value ||= (files[0]?.name ?? appMessage("document")).replace(
-        /\.(?:zip|tex)$/i,
-        "",
-      );
-      choices.replaceChildren();
+      projectName.value ||=
+        commonSourceFolder(files) ??
+        (tasks[0]?.original ?? appMessage("document")).replace(
+          /\.(?:zip|tex)$/i,
+          "",
+        );
       if (tasks.length > 1) {
+        const shared = tasks[0]?.bytes === tasks[1]?.bytes;
         choices.hidden = false;
         const heading = document.createElement("strong");
-        heading.textContent =
-          files.length === 1
-            ? appMessage("whichDocumentDoYouWantTo")
-            : appMessage("documentToConvert");
+        heading.id = "app-entrypoints-title";
+        heading.textContent = shared
+          ? appMessage("whichDocumentDoYouWantTo")
+          : appMessage("documentToConvert");
         choices.append(heading);
         tasks.forEach((task) => {
           const label = document.createElement("label"),
@@ -1211,22 +1332,44 @@ function installRender(
           label.append(checkbox, document.createTextNode(` ${task.label}`));
           choices.append(label);
         });
-      } else choices.hidden = true;
+        if (summary)
+          summary += ` · ${upload.text("candidatesReady", { count: tasks.length })}`;
+      }
+      selectionFiles?.replaceChildren(...lists);
+      if (selectionStatus) selectionStatus.textContent = summary;
       updateStart();
     } catch (error) {
-      if (current !== generation) return;
-      tasks = [];
-      start.disabled = true;
-      const output = document.querySelector("#app-error");
-      if (!output) return;
-      fileNotices = error instanceof UploadDiagnostic
-        ? [document.createTextNode(upload.error(error))]
-        : errorNodes(error);
-      output.replaceChildren(...fileNotices);
+      if (current === generation) showSelectionError(error);
     }
   };
-  input.onchange = () => void inspect();
-  void inspect();
+  const select = (selected: SourceSelection) => {
+    selection = selected;
+    const { files } = selected;
+    const choice =
+      files.length > 1 && files.every(({ path }) => isLooseTex(path));
+    if (fileMode) fileMode.hidden = !choice;
+    // A main.tex among the files suggests one document.
+    const together = choice && files.some(({ path }) => path === "main.tex");
+    for (const mode of modes)
+      mode.checked = mode.value === (together ? "together" : "separate");
+    void inspect();
+  };
+  for (const mode of modes) mode.onchange = () => void inspect();
+  if (directory && directoryField && !Reflect.has(directory, "webkitdirectory"))
+    directoryField.hidden = true;
+  // The two pickers offer alternatives. The latest selection counts.
+  input.onchange = () => {
+    if (directory) directory.value = "";
+    select(pickedSourceFiles(input.files));
+  };
+  if (directory)
+    directory.onchange = () => {
+      input.value = "";
+      select(pickedSourceFiles(directory.files));
+    };
+  select(
+    pickedSourceFiles(input.files?.length ? input.files : directory?.files),
+  );
   if (options && engineSelect) {
     let loaded = false;
     let svgSupport: ReadonlyMap<string, boolean> = new Map();
@@ -1307,14 +1450,35 @@ function installRender(
   };
   more.onclick = () => void loadProjects();
   void loadProjects();
-  if (drop) {
-    drop.ondragover = (event) => event.preventDefault();
-    drop.ondrop = (event) => {
+  for (const target of [drop, directoryField]) {
+    if (!target) continue;
+    target.ondragover = (event) => event.preventDefault();
+    target.ondrop = (event) => {
       event.preventDefault();
-      if (event.dataTransfer?.files) {
-        input.files = event.dataTransfer.files;
-        void inspect();
+      const { dataTransfer } = event;
+      if (!dataTransfer) return;
+      // The entries are only available during the event.
+      const entries = [...dataTransfer.items].flatMap((item) => {
+        const entry = item.webkitGetAsEntry();
+        return entry ? [entry] : [];
+      });
+      if (directory) directory.value = "";
+      if (!entries.some((entry) => entry.isDirectory)) {
+        input.files = dataTransfer.files;
+        select(pickedSourceFiles(input.files));
+        return;
       }
+      input.value = "";
+      if (fileMode) fileMode.hidden = true;
+      const current = beginSelection();
+      if (selectionStatus) selectionStatus.textContent = appMessage("loading");
+      void droppedSourceFiles(entries, limits, () => current === generation)
+        .then((selected) => {
+          if (selected && current === generation) select(selected);
+        })
+        .catch((error: unknown) => {
+          if (current === generation) showSelectionError(error);
+        });
     };
   }
   form.onsubmit = (event) => {
@@ -1464,6 +1628,12 @@ function installJob(
   const panel = document.createElement("div");
   const feedback = document.createElement("p");
   const controls = document.createElement("div");
+  // Shown next to the Source downloads once the Job has outputs.
+  const jobSet = document.createElement("a");
+  jobSet.className = "button secondary";
+  jobSet.href = `${path}/archive?includeSource=true`;
+  jobSet.textContent = appMessage("downloadSourceAndResults");
+  jobSet.hidden = true;
   const terminal = new Set([
     "succeeded",
     "failed",
@@ -1489,6 +1659,7 @@ function installJob(
   let lastStatus = "";
   const updateActions = (status: string, canRetry: boolean) => {
     lastStatus = status;
+    jobSet.hidden = status !== "succeeded" && status !== "failed";
     controls.replaceChildren();
     const add = (
       label: string,
@@ -1551,7 +1722,7 @@ function installJob(
       const meta = await readMeta();
       const downloads = document.createElement("section");
       panel.after(downloads);
-      loadSourceDownloads(fetcher, downloads, meta.sourceId ?? null, true);
+      loadSourceDownloads(fetcher, downloads, meta.sourceId ?? null, true, jobSet);
       if (meta.retryOfJobId && /^job_[a-f0-9]{32}$/.test(meta.retryOfJobId)) {
         const provenance = document.createElement("p");
         const original = document.createElement("a");
@@ -1678,6 +1849,79 @@ function installProjects(fetcher: Fetcher) {
         }>;
         revisionsHasMore: boolean;
       } | null = null;
+    const finalVersionPath = `/app/api/v1/projects/${projectId}/final-version`;
+    let finalSelection: ProjectFinalVersion | null = null,
+      pendingFinalVersion = false;
+    const status = document.querySelector<HTMLElement>("#app-project-status");
+    const loadFinalVersion = async () => {
+      finalSelection = (await json(
+        fetcher,
+        finalVersionPath,
+      )) as ProjectFinalVersion;
+    };
+    const updateFinalVersion = async (
+      target: ProjectFinalVersionUpdate["target"],
+    ) => {
+      const selection = finalSelection;
+      if (!selection || pendingFinalVersion) return;
+      // The previous files can expire at once, so ask before they are released.
+      if (
+        selection.finalVersion &&
+        !confirm(
+          appMessage(
+            target ? "confirmReplaceFinalVersion" : "confirmClearFinalVersion",
+          ),
+        )
+      )
+        return;
+      pendingFinalVersion = true;
+      status?.replaceChildren();
+      document.querySelector("#app-error")?.replaceChildren();
+      renderDetail();
+      let failure: unknown;
+      try {
+        finalSelection = (await json(fetcher, finalVersionPath, {
+          method: "PATCH",
+          body: JSON.stringify({
+            expectedSelectionRevision: selection.selectionRevision,
+            target,
+          }),
+        })) as ProjectFinalVersion;
+        if (status)
+          status.textContent = appMessage(
+            target ? "finalVersionSet" : "finalVersionCleared",
+          );
+      } catch (error) {
+        failure = error;
+        // The selection may have changed even if the reply was lost.
+        finalSelection = null;
+        await loadFinalVersion().catch(() => undefined);
+      }
+      pendingFinalVersion = false;
+      renderDetail();
+      if (failure !== undefined) showError(failure);
+      detail.querySelector<HTMLElement>("#app-final-version-title")?.focus();
+    };
+    const finalVersionSection = (revisions: { id: string; revisionNumber: number; displayName: string }[]) => {
+      if (!finalSelection) return "";
+      const selected = finalSelection.finalVersion;
+      const revision = revisions.find((item) => item.id === selected?.revisionId);
+      return `<section aria-labelledby="app-final-version-title"><h2 id="app-final-version-title" tabindex="-1">${escape(appMessage("finalVersion"))}</h2>${
+        selected
+          ? `<p>${revision ? `${escape(appMessage("revisionRevisionName", { revision: revision.revisionNumber, name: revision.displayName }))}・` : ""}<a href="/app/jobs/${encodeURIComponent(selected.jobId)}/">${escape(appMessage("finalVersionSelectedOn", { date: new Date(selected.markedAt).toLocaleString(appLanguage()) }))}</a></p><p>${escape(appMessage("finalVersionFilesKept", { count: selected.artifacts.length }))}</p><div class="actions"><button type="button" class="secondary" id="app-final-version-clear">${escape(appMessage("clearFinalVersion"))}</button></div>`
+          : `<p>${escape(appMessage("noFinalVersion"))}</p>`
+      }</section>`;
+    };
+    const finalVersionAction = (revisionId: string, job: { id: string; status: string; stages?: Job["stages"] }) => {
+      if (!finalSelection) return "";
+      if (finalSelection.finalVersion?.jobId === job.id)
+        return ` <strong>${escape(appMessage("finalVersion"))}</strong>`;
+      return job.status === "succeeded" ||
+        (["failed", "timeout", "canceled"].includes(job.status) &&
+          job.stages?.pdf.status === "succeeded")
+        ? ` <button type="button" class="secondary" data-final-job="${escape(job.id)}" data-final-revision="${escape(revisionId)}" aria-describedby="job-${escape(job.id)}">${escape(appMessage("setAsFinalVersion"))}</button>`
+        : "";
+    };
     const pendingJobPages = new Set<string>();
     const pendingRenders = new Set<string>();
     let pendingRevisionPage = false;
@@ -1716,11 +1960,11 @@ function installProjects(fetcher: Fetcher) {
         ].map((select) => [select.id, select.value] as const),
       );
       const currentProject = project;
-      detail.innerHTML = `<div class="hero"><h1>${escape(project.displayName)}</h1><a class="button secondary" href="/app/projects/${encodeURIComponent(projectId)}/edit/">${escape(appMessage("editTex"))}</a></div>${
+      detail.innerHTML = `<div class="hero"><h1>${escape(project.displayName)}</h1><a class="button secondary" href="/app/projects/${encodeURIComponent(projectId)}/edit/">${escape(appMessage("editTex"))}</a></div>${finalVersionSection(project.revisions)}${
         project.revisions
           .map(
             (revision) =>
-              `<section><div class="page-heading"><div><h2>${escape(appMessage("revisionRevisionName", { revision: revision.revisionNumber, name: revision.displayName }))}</h2><p>${escape(revision.originalFilename)}・${escape(revision.engine ?? "lualatex")}・${escape(new Date(revision.createdAt).toLocaleString(appLanguage()))}</p></div><label>${escape(appMessage("outputFormat"))}<select id="outputs-${escape(revision.id)}"><option value="">${escape(appMessage("revisionDefault"))}</option><option value="pdf">PDF</option><option value="svg">PDF＋SVG</option></select></label><button type="button" class="secondary" data-rerender="${escape(revision.id)}">${escape(appMessage("convertAgain"))}</button><a class="button secondary" href="/app/projects/${encodeURIComponent(projectId)}/edit/?revision=${encodeURIComponent(revision.id)}">${escape(appMessage("editFromThisRevision"))}</a></div><ul>${revision.jobs.map((job) => `<li>${escape(jobStatusLabel(job.status, job.stages))}・${escape((job.outputs ?? []).join("＋").toUpperCase())} <a href="/app/jobs/${encodeURIComponent(job.id)}/">${escape(new Date(job.createdAt).toLocaleString(appLanguage()))}</a></li>`).join("") || `<li>${escape(appMessage("noConversionHistory"))}</li>`}</ul>${revision.jobsHasMore && revision.jobsNextCursor ? `<div class="actions"><button type="button" class="secondary" data-revision-jobs-next="${escape(revision.id)}">${escape(appMessage("showMoreHistoryForThisRevision"))}</button><span class="muted">${escape(appMessage("countTotal", { count: revision.jobs.length, total: revision.jobCount }))}</span></div>` : ""}</section>`,
+              `<section><div class="page-heading"><div><h2>${escape(appMessage("revisionRevisionName", { revision: revision.revisionNumber, name: revision.displayName }))}</h2><p>${escape(revision.originalFilename)}・${escape(revision.engine ?? "lualatex")}・${escape(new Date(revision.createdAt).toLocaleString(appLanguage()))}</p></div><label>${escape(appMessage("outputFormat"))}<select id="outputs-${escape(revision.id)}"><option value="">${escape(appMessage("revisionDefault"))}</option><option value="pdf">PDF</option><option value="svg">PDF＋SVG</option></select></label><button type="button" class="secondary" data-rerender="${escape(revision.id)}">${escape(appMessage("convertAgain"))}</button><a class="button secondary" href="/app/projects/${encodeURIComponent(projectId)}/edit/?revision=${encodeURIComponent(revision.id)}">${escape(appMessage("editFromThisRevision"))}</a><a class="button secondary" href="/app/api/v1/projects/${encodeURIComponent(projectId)}/revisions/${encodeURIComponent(revision.id)}/source.zip" download>${escape(appMessage("downloadSourceZip"))}</a></div><ul>${revision.jobs.map((job) => `<li>${escape(jobStatusLabel(job.status, job.stages))}・${escape((job.outputs ?? []).join("＋").toUpperCase())} <a id="job-${escape(job.id)}" href="/app/jobs/${encodeURIComponent(job.id)}/">${escape(new Date(job.createdAt).toLocaleString(appLanguage()))}</a>${finalVersionAction(revision.id, job)}</li>`).join("") || `<li>${escape(appMessage("noConversionHistory"))}</li>`}</ul>${revision.jobsHasMore && revision.jobsNextCursor ? `<div class="actions"><button type="button" class="secondary" data-revision-jobs-next="${escape(revision.id)}">${escape(appMessage("showMoreHistoryForThisRevision"))}</button><span class="muted">${escape(appMessage("countTotal", { count: revision.jobs.length, total: revision.jobCount }))}</span></div>` : ""}</section>`,
           )
           .join("") ||
         `<section>${escape(appMessage("noRevisionsYet"))}</section>`
@@ -1825,6 +2069,23 @@ function installProjects(fetcher: Fetcher) {
             });
         };
       }
+      const clearFinal = detail.querySelector<HTMLButtonElement>(
+        "#app-final-version-clear",
+      );
+      if (clearFinal) {
+        clearFinal.disabled = pendingFinalVersion;
+        clearFinal.onclick = () => void updateFinalVersion(null);
+      }
+      for (const button of detail.querySelectorAll<HTMLButtonElement>(
+        "[data-final-job]",
+      )) {
+        button.disabled = pendingFinalVersion;
+        button.onclick = () =>
+          void updateFinalVersion({
+            revisionId: button.dataset.finalRevision ?? "",
+            jobId: button.dataset.finalJob ?? "",
+          });
+      }
       const heading = detail.querySelector("h1");
       if (heading) {
         const actions = document.createElement("div"),
@@ -1886,8 +2147,10 @@ function installProjects(fetcher: Fetcher) {
         if (select) select.value = value;
       }
     };
-    void loadDetail().catch((error: unknown) =>
-      showInitialLoadError(detail, error),
+    void loadDetail().then(
+      // The history stays usable if only the final version cannot be read.
+      () => loadFinalVersion().then(renderDetail).catch(showError),
+      (error: unknown) => showInitialLoadError(detail, error),
     );
   }
 }

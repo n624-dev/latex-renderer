@@ -180,7 +180,8 @@ function renderPage(
         <div class="docs-search">
           <label for="docs-search">${escapeHtml(t("docsSearch"))}</label>
           <input id="docs-search" type="search" autocomplete="off" placeholder="${escapeHtml(t("docsExample"))}" aria-controls="docs-search-results" data-index-url="${publicAssetUrl(indexUrl, publicDocsSearchJson(language))}">
-          <div id="docs-search-results" class="docs-search-results" role="status" aria-live="polite"></div>
+          <p id="docs-search-status" class="docs-search-status" role="status"></p>
+          <div id="docs-search-results" class="docs-search-results"></div>
         </div>
         <details class="docs-menu"><summary>${escapeHtml(t("docsAll"))}</summary><nav class="docs-nav" aria-label="${escapeHtml(t("docsNavigation"))}">${navigation}</nav></details>
       </aside>

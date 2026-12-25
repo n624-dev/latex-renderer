@@ -1,31 +1,41 @@
 import { createReadStream } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
-import { basename, normalize, sep } from "node:path";
-import { staleExportDescriptor } from "@latex-renderer/contracts";
+import { basename } from "node:path";
+import {
+  parsePreviewVariantPath,
+  previewFileName,
+  previewRelativePath,
+  staleExportDescriptor,
+  type PreviewResolution,
+} from "@latex-renderer/contracts";
 import {
   artifactStoragePath,
   artifactHoursForJob,
   artifactRetentionExpiresAt,
   bindArtifactDownloadLeases,
-  ARTIFACT_DOWNLOAD_LEASE_MS,
   ProjectOperations,
   waitForPreview,
-  type ArtifactRow,
   type JobRow,
 } from "@latex-renderer/database";
 import {
+  addArtifacts,
+  addSource,
+  archiveHeaders,
+  artifactArchiveResponse,
   assertRevisionJobMatch,
+  assertStoredArtifactPath,
   DocumentRequirementInventory,
   jobQualityReport,
+  leaseArtifact,
+  type openSourceDownload,
   openVerifiedDownload,
   openVerifiedProjectSource,
   renderJobManifest,
   requireMatchingJobPdf,
   webArtifactRoute,
 } from "@latex-renderer/renderer-core";
-import { addAbortSignal, Readable } from "node:stream";
-import { AppError, newId, nowIso, sha256Hex } from "@latex-renderer/shared";
-import yazl from "yazl";
+import { Readable } from "node:stream";
+import { AppError, sha256Hex } from "@latex-renderer/shared";
 import type { AdminDependencies, AppActor } from "../types.js";
 
 const PREVIEW_NAME = /^page-[0-9]{1,3}\.png$/;
@@ -45,6 +55,7 @@ export async function adminPreviewResponse(
   signal: AbortSignal,
   expectedSha256?: string,
   metadataOnly = false,
+  resolution?: PreviewResolution,
 ): Promise<Response> {
   if (
     !/^job_[a-f0-9]{32}$/.test(jobId) ||
@@ -57,7 +68,11 @@ export async function adminPreviewResponse(
       deps,
       actor,
       jobId,
-      name,
+      resolution === undefined
+        ? name
+        : previewRelativePath(Number(name.slice(5, -4)), resolution).slice(
+            "previews/".length,
+          ),
       true,
       false,
       { expectedSha256 },
@@ -68,7 +83,7 @@ export async function adminPreviewResponse(
     jobId,
     Number(name.slice(5, -4)),
     { retentionHours: deps.artifactRetentionHours ?? 24 },
-    { signal },
+    { signal, resolution },
   );
   return adminArtifactResponse(
     deps,
@@ -87,6 +102,8 @@ export function adminArtifactsArchiveResponse(
   actor: AppActor,
   jobId: string,
   metadataOnly = false,
+  /** The verified Source ZIP of the same Job, protected by its own lease. */
+  source?: Awaited<ReturnType<typeof openSourceDownload>>,
 ): Response {
   if (!/^job_[a-f0-9]{32}$/.test(jobId))
     throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
@@ -111,9 +128,11 @@ export function adminArtifactsArchiveResponse(
         "Artifacts are no longer available",
         410,
       );
-    const rows = deps.database.artifacts.listDownloadable(jobId, {
-      retentionHours: deps.artifactRetentionHours ?? 24,
-    });
+    const policy = { retentionHours: deps.artifactRetentionHours ?? 24 };
+    const rows = [
+      ...deps.database.artifacts.listDownloadable(jobId, policy),
+      ...deps.database.artifacts.listPreviewVariants(jobId, policy),
+    ];
     if (rows.length === 0)
       throw new AppError(
         "ARTIFACT_NOT_FOUND",
@@ -126,7 +145,7 @@ export function adminArtifactsArchiveResponse(
     }
     const leases = metadataOnly
       ? []
-      : rows.map((row) => leaseArtifact(deps, row));
+      : rows.map((row) => leaseArtifact(deps.database, row));
     deps.database.audit({
       actorType: actor.type,
       actorId: actor.id,
@@ -137,6 +156,7 @@ export function adminArtifactsArchiveResponse(
       metadata: {
         count: rows.length,
         size: rows.reduce((total, row) => total + row.size, 0),
+        ...(source ? { sourceSha256: source.sha256 } : {}),
         ...(metadataOnly ? { method: "HEAD" } : {}),
       },
     });
@@ -146,17 +166,12 @@ export function adminArtifactsArchiveResponse(
   if (metadataOnly)
     return new Response(null, { headers: archiveHeaders(filename) });
   return artifactArchiveResponse(
-    deps,
+    deps.database,
     filename,
     leased.leases,
-    (archive) => {
-      for (const row of leased.rows) {
-        archive.addFile(
-          artifactStoragePath(deps.storageRoot, row),
-          row.relative_path,
-          { compress: false },
-        );
-      }
+    (archive, output) => {
+      if (source) addSource(archive, output, source);
+      addArtifacts(archive, deps.storageRoot, leased.rows);
     },
   );
 }
@@ -224,11 +239,11 @@ export async function projectBundleResponse(
           staleExportDescriptor.message,
           409,
         );
-      const lease = leaseArtifact(deps, pdf);
+      const lease = leaseArtifact(deps.database, pdf);
       return { lease, manifest, report };
     });
     return artifactArchiveResponse(
-      deps,
+      deps.database,
       `${revisionId}-${pdf.job_id}.zip`,
       [lease],
       (archive, output) => {
@@ -252,84 +267,6 @@ export async function projectBundleResponse(
   }
 }
 
-function leaseArtifact(deps: AdminDependencies, row: ArtifactRow): string {
-  const id = newId("download");
-  deps.database.artifacts.createLease({
-    id,
-    jobId: row.job_id,
-    artifactId: row.id,
-    expiresAt: new Date(Date.now() + ARTIFACT_DOWNLOAD_LEASE_MS).toISOString(),
-    createdAt: nowIso(),
-  });
-  return id;
-}
-
-function artifactArchiveResponse(
-  deps: AdminDependencies,
-  filename: string,
-  leases: readonly string[],
-  fill: (archive: yazl.ZipFile, output: Readable) => void,
-  signal?: AbortSignal,
-): Response {
-  const archive = new yazl.ZipFile();
-  const output = archive.outputStream as unknown as Readable;
-  const cleanup = bindArtifactDownloadLeases(
-    deps.database.artifacts,
-    leases,
-    output,
-  );
-  // yazl emits file stat/read failures on ZipFile, not just outputStream.
-  // Install handlers before addFile/end and propagate failure to the response.
-  archive.on("error", (error: Error) => {
-    output.destroy(error);
-    cleanup();
-  });
-  try {
-    signal?.throwIfAborted();
-    if (signal) addAbortSignal(signal, output);
-    fill(archive, output);
-    archive.end();
-  } catch (error) {
-    output.destroy();
-    cleanup();
-    throw error;
-  }
-  // Pull chunks so canceling cannot race a pending Node 'data' event.
-  const chunks = output[Symbol.asyncIterator]() as AsyncIterableIterator<Uint8Array>;
-  let canceled = false;
-  const responseBody = new ReadableStream<Uint8Array>(
-    {
-      async pull(controller) {
-        const chunk = await chunks.next();
-        if (canceled) return;
-        if (chunk.done) controller.close();
-        else controller.enqueue(chunk.value);
-      },
-      async cancel() {
-        canceled = true;
-        output.destroy();
-        cleanup();
-        await chunks.return?.();
-      },
-    },
-    { highWaterMark: 0 },
-  );
-  return new Response(responseBody, { headers: archiveHeaders(filename) });
-}
-
-function archiveHeaders(filename: string): Record<string, string> {
-  return {
-    "Content-Type": "application/zip",
-    "Content-Disposition": `attachment; filename="${filename}"`,
-    "Cache-Control": "private, no-store, no-cache, max-age=0, must-revalidate",
-    "Cloudflare-CDN-Cache-Control": "no-store",
-    "CDN-Cache-Control": "no-store",
-    Pragma: "no-cache",
-    Expires: "0",
-    "X-Content-Type-Options": "nosniff",
-  };
-}
-
 export function adminArtifactResponse(
   deps: AdminDependencies,
   actor: AppActor,
@@ -347,7 +284,9 @@ export function adminArtifactResponse(
   if (!/^job_[a-f0-9]{32}$/.test(jobId))
     throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
   const relativePath = preview ? `previews/${name}` : name;
+  const variant = preview ? parsePreviewVariantPath(relativePath) : undefined;
   if (
+    variant === undefined &&
     webArtifactRoute(relativePath) !==
     (preview ? relativePath : `artifacts/${name}`)
   )
@@ -397,7 +336,7 @@ export function adminArtifactResponse(
         ? pdfByteRange(request?.range, row.size)
         : undefined;
     if (range === "unsatisfied") return { row, etag, range } as const;
-    const leaseId = metadataOnly ? undefined : leaseArtifact(deps, row);
+    const leaseId = metadataOnly ? undefined : leaseArtifact(deps.database, row);
     deps.database.audit({
       actorType: actor.type,
       actorId: actor.id,
@@ -464,7 +403,7 @@ export function adminArtifactResponse(
           }
         : { "Content-Digest": `sha-256=:${digest}:` }),
       "X-Artifact-SHA256": leased.row.sha256,
-      "Content-Disposition": `${disposition}; filename="${basename(name).replaceAll('"', "")}"`,
+      "Content-Disposition": `${disposition}; filename="${variant === undefined ? basename(name).replaceAll('"', "") : previewFileName(variant.page, variant.resolution)}"`,
     },
   });
 }
@@ -485,21 +424,6 @@ function pdfByteRange(header: string | undefined, size: number) {
   if (match[2] && end < start) return;
   if (start >= size) return "unsatisfied" as const;
   return { start, end: Math.min(end, size - 1) };
-}
-
-function assertStoredArtifactPath(path: string, expected = path): void {
-  const normalized = normalize(path);
-  if (
-    normalized.startsWith("..") ||
-    normalized.includes(`${sep}..${sep}`) ||
-    normalized.startsWith(sep) ||
-    normalized !== path ||
-    normalized !== expected
-  )
-    throw new AppError(
-      "ARTIFACT_PATH_INVALID",
-      "Stored artifact path is invalid",
-    );
 }
 
 export function artifactContentType(type: string): string {

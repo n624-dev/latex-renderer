@@ -4,10 +4,10 @@ category: Aplikacja internetowa
 title: Konwersja dokumentów w przeglądarce
 description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcześniejszych konwersji.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "c815319f5c6f"
-translatedFrom: "9e0ef43afa5c"
+revision: "b58a7ed7df6f"
+translatedFrom: "b0d09a2dc271"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -15,9 +15,10 @@ translatedFrom: "9e0ef43afa5c"
 1. Otwórz [aplikację internetową](/app/) i zaloguj się metodą wskazaną przez administratora.
 2. Wybierz pliki lub przeciągnij je na stronę.
    - Jeśli cały dokument mieści się w jednym pliku, wybierz bezpośrednio plik `.tex`.
-   - Jeśli zawiera ilustracje, bibliografię lub kilka plików `.tex` (np. dołączanych przez `\input`), spakuj dokument i zależności do jednego `.zip`. Zobacz [obsługiwane pliki i strukturę ZIP](/pl/docs/projects/).
-   - Jeśli wybierzesz osobno kilka plików `.tex`, każdy zostanie przekonwertowany jako niezależny dokument.
-3. Jeśli ZIP zawiera kilka plików `.tex` i pojawi się pole wyboru, wskaż dokument główny jako punkt wejścia.
+   - Jeśli zawiera ilustracje, bibliografię lub kilka plików `.tex` (np. dołączanych przez `\input`), wybierz wszystkie pliki razem albo wskaż folder w polu **Folder projektu**. Możesz też przeciągnąć je na stronę lub użyć jednego `.zip`. Zobacz [obsługiwane pliki i strukturę ZIP](/pl/docs/projects/).
+   - Jeśli wybierzesz tylko pliki `.tex`, określ, czy każdy ma zostać przekonwertowany jako niezależny dokument, czy wszystkie razem jako jeden dokument. Gdy jest wśród nich `main.tex`, wstępnie wybrana jest konwersja razem.
+   - Ukryte pliki i nieobsługiwane typy plików z folderu nie są wysyłane. Strona wymienia je przed konwersją.
+3. Plik `main.tex` na najwyższym poziomie jest dokumentem głównym (punktem wejścia). Jeśli go brakuje, a plików `.tex` jest kilka, wskaż dokument główny.
 4. Kliknij **Konwertuj do PDF**. Po zakończeniu na stronie wyników pojawią się PDF i podglądy stron.
 
 Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje wyjściowe → Silnik**. [Środowisko renderowania](/app/environment/) pokazuje dostępne silniki i wyniki weryfikacji PDF, SVG oraz położenia SVG. pLaTeX i upLaTeX wymagają kolekcji japońskiej na serwerze.
@@ -54,6 +55,8 @@ Początkowo powstaje tylko podgląd PNG pierwszej strony. Kolejne są generowane
 ## Pobieranie wejścia {#source-downloads}
 
 Zaloguj się jako właściciel wejścia. Otwórz szczegóły wejścia z wyniku zadania jednorazowego albo przejdź do `/app/sources/<sourceId>/`, jeśli znasz identyfikator. Strona pozwala pobrać oryginalny ZIP lub pojedynczy plik, dopóki wejście jest przechowywane i kwalifikuje się do pobrania.
+
+**Pobierz źródło i wyniki jako ZIP** w wyniku zadania jednorazowego umieszcza oryginalny `source.zip` i dostępne wyniki w jednym pliku ZIP. ZIP ze źródłem zapisanej rewizji pobierzesz na stronie projektu.
 
 ## Informacje publiczne i prywatne {#公開される情報}
 

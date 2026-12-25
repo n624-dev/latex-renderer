@@ -4,16 +4,16 @@ category: Projekty
 title: Przygotowanie plików TeX i ZIP
 description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony oraz bibliografię dla każdego silnika.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "577ad918df46"
-translatedFrom: "bbec825625fd"
+revision: "2642ded58cb9"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## Struktura projektu {#構成}
 
 - **Dokument jednoplikowy.** Prześlij `.tex` bezpośrednio w aplikacji internetowej lub wykonaj `n624-latex main.tex` w CLI.
-- **Dokument z ilustracjami, bibliografią lub kilkoma plikami źródłowymi.** Zbierz wszystko w **jednym archiwum ZIP**, zachowując ścieżki względne. W CLI można też wskazać katalog.
+- **Dokument z ilustracjami, bibliografią lub kilkoma plikami źródłowymi.** Zachowaj ścieżki względne. W aplikacji internetowej wybierz pliki razem lub cały folder. Możesz też zebrać wszystko w **jednym archiwum ZIP**. W CLI można bezpośrednio wskazać katalog.
 - **Tworzenie ZIP.** Zaznacz do spakowania zawartość katalogu, np. `main.tex` i `images/`. Jeśli spakujesz katalog nadrzędny, podczas konwersji musisz podać ścieżkę wejściową w rodzaju `project/main.tex`.
 
 ```text
@@ -69,6 +69,8 @@ Dokumenty konwertowane w aplikacji internetowej (`/app/`) są zapisywane w proje
 ### Wersja końcowa projektu {#project-final-version}
 
 Właściciel może oznaczyć ukończone zadanie konkretnej zapisanej rewizji jako wersję końcową, jeśli jego opublikowany PDF nadal jest dostępny. PDF i opublikowane pliki SVG są przechowywane bezterminowo, dopóki zadanie jest wybrane. Cofnij wybór przed usunięciem projektu lub wybranego zadania. Cofnięcie lub zmiana wyboru przywraca pierwotny termin poprzedniego zadania, który mógł już upłynąć.
+
+Na stronie projektu w aplikacji internetowej wybierz **Ustaw jako wersję końcową** w historii konwersji albo **Cofnij wersję końcową**, aby usunąć wybór. Przed zastąpieniem lub cofnięciem strona prosi o potwierdzenie, że wcześniejsze pliki wrócą do pierwotnego terminu. W MCP odczytaj wybór za pomocą `get_project_final_version`, a zmień go za pomocą `update_project_final_version`. Zmiany przez bezpośredni Remote MCP i publiczny MCP wymagają `mcp:delete`. Klient AI musi wyjaśnić skutek i uzyskać Twoje potwierdzenie, zanim zastąpi lub cofnie wybór.
 
 Odczytaj `selectionRevision` za pomocą [`projects final`](/pl/docs/cli/#project-final-version). Przekaż tę wartość do `projects mark-final`, aby zmienić wybór, lub do [`projects unmark-final`](/pl/docs/cli/#project-final-version), aby go cofnąć. Podczas oznaczania możesz pominąć token tylko wtedy, gdy wybór nigdy się nie zmienił.
 

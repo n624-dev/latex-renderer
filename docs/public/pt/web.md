@@ -4,10 +4,10 @@ category: Aplicativo web
 title: Converter documentos no navegador
 description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados atuais e anteriores.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "675468f98cf8"
-translatedFrom: "9e0ef43afa5c"
+revision: "a89e214a3429"
+translatedFrom: "b0d09a2dc271"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -15,9 +15,10 @@ translatedFrom: "9e0ef43afa5c"
 1. Abra o [aplicativo web](/app/) e entre pelo método indicado pelo administrador.
 2. Selecione os arquivos ou arraste-os para a página.
    - Para um documento de arquivo único, selecione diretamente o `.tex`.
-   - Se houver imagens, bibliografias ou vários arquivos `.tex` (por exemplo, com `\input`), reúna todas as dependências em um único `.zip`. Consulte os [arquivos aceitos e a estrutura do ZIP](/pt/docs/projects/).
-   - Ao selecionar vários arquivos `.tex` individualmente, cada um é convertido como documento independente.
-3. Se o ZIP contiver vários arquivos `.tex` e o aplicativo solicitar uma escolha, selecione o documento principal como ponto de entrada.
+   - Se houver imagens, bibliografias ou vários arquivos `.tex` (por exemplo, com `\input`), selecione todos os arquivos juntos ou escolha a pasta em **Pasta do projeto**. Também é possível arrastá-los para a página ou usar um único `.zip`. Consulte os [arquivos aceitos e a estrutura do ZIP](/pt/docs/projects/).
+   - Ao selecionar apenas arquivos `.tex`, escolha se cada um será convertido como documento independente ou todos juntos como um único documento. A conversão conjunta vem pré-selecionada quando `main.tex` está entre eles.
+   - Arquivos ocultos e tipos não aceitos de uma pasta não são enviados. A página os lista antes da conversão.
+3. Um `main.tex` no nível superior é o documento principal (o ponto de entrada). Se ele não existir e houver vários arquivos `.tex`, selecione o documento principal.
 4. Clique em **Converter para PDF**. Ao terminar, a página de resultados exibe o PDF e as prévias das páginas.
 
 Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída** e selecione **Motor**. O [ambiente de renderização](/app/environment/) mostra os mecanismos disponíveis e a verificação de PDF, SVG e posicionamento dos SVGs. O pLaTeX e o upLaTeX exigem a coleção de japonês no servidor.
@@ -54,6 +55,8 @@ Inicialmente só é gerada a prévia PNG da primeira página. As seguintes são 
 ## Baixar uma fonte {#source-downloads}
 
 Entre com a conta proprietária da fonte. Abra os detalhes da fonte no resultado de um trabalho avulso ou acesse `/app/sources/<sourceId>/` com um ID conhecido. A página mostra a disponibilidade e permite baixar o ZIP original ou um arquivo individual enquanto a fonte estiver retida e apta para download.
+
+**Baixar os arquivos de origem e os resultados em ZIP**, no resultado de um trabalho avulso, reúne o `source.zip` original e os resultados disponíveis em um único ZIP. O ZIP de origem de uma revisão salva pode ser baixado na página do projeto.
 
 ## Informações públicas e restritas {#公開される情報}
 

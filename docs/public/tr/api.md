@@ -4,10 +4,10 @@ category: API
 title: Genel API
 description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulayın ve PDF’yi indirin.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "1c8cf7bb3a81"
-translatedFrom: "070c91d5af01"
+revision: "47c7af137f14"
+translatedFrom: "c79f509c08fe"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -54,15 +54,18 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `GET` | `/api/v1/source-tickets` | İşleme API anahtarıyla geçerli ZIP sınırlarını okuma |
 | `POST` | `/api/v1/source-tickets` | Girdi için yer ayırma veya aynı kullanıcının ZIP’ini yeniden kullanma |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Girdi ZIP’ini yükleyip doğrulama |
+| `GET` | `/api/v1/sources/downloads/list` | Tek seferlik render kaynaklarını yeniden eskiye listeler (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Tek seferlik render kaynağının durumunu, son kullanma zamanını ve dosya listesini getirir |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Tek seferlik render için oluşturulan kaynağın özgün ZIP arşivini indirir |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | `path` ile belirtilen dosyayı özgün baytlarıyla indirir |
 | `POST` | `/api/v1/render-tickets` | Girdiden iş oluşturma, SVG’yi yeniden deneme veya tek işe yükleme için yer ayırma |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Kendi işiniz için `jobTicket` değerini yeniden verme |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Biten bir işin çıktılarını tek ZIP olarak alma (`includeSource=true` ile kaynağı da ekler) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Önceki tek iş akışında ZIP’i doğrudan yükleme |
 | `GET` | `/api/v1/jobs/{jobId}` | İşin durumunu ve hatalarını alma |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Kuyruktaki veya çalışan işi iptal etme |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | PDF, günlük, yapılandırılmış hata veya SVG alma |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | `page-N.png` önizlemesini alma |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | `page-N.png` önizlemesini alma (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Tamamlanmış işi silinmek üzere işaretleme |
 | `GET` / `POST` | `/api/v1/projects` | Kayıtlı projeleri listeleme veya oluşturma |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Ayrıntı ve revizyon alma, projeyi yeniden adlandırma veya silme (kaydı gizleme) |
@@ -121,6 +124,8 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 Tek bir dosya için ZIP içindeki göreli yolun tamamını, özgün yazımı ve büyük-küçük harfleri koruyarak URL kodlamasından geçirin ve `path` sorgu parametresinin değeri olarak gönderin. İki uç da ek dosyayla birlikte SHA-256 `Content-Digest`, tırnak içinde onaltılık SHA-256 içeren `ETag` ve bayt cinsinden `X-Source-Download-Size` döndürür. ZIP’i yeniden yükleyebilirsiniz.
 
 `404`, kaynağın bilinmediğini veya erişilemediğini ya da dosyanın eksik olduğunu gösterir. `409 SOURCE_NOT_READY`, yüklemenin tamamlanmadığı anlamına gelir. `410`, `SOURCE_EXPIRED`, `SOURCE_DELETED` ve `SOURCE_ARCHIVE_UNAVAILABLE` (arşiv eksik ya da bütünlük doğrulaması başarısız) durumlarını ayırır. `429 SOURCE_DOWNLOAD_LIMIT`, sahibin veya hizmetin eşzamanlı indirme sınırına ulaştığını belirtir. Aktarımlardan biri bitince yeniden deneyin.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`, biten bir işin çıktılarını ve özgün kaynağını (`source.zip`) tek bir ZIP’te döndürür. Yalnızca işin sahibi olan ve `render:read:own` yetkisi bulunan render API anahtarı gerekir. `jobTicket` gerekmez. `includeSource` verilmezse ZIP yalnızca çıktıları içerir. Hâlâ saklanan çıktılar eklenir; önizlemelerin ve günlüklerin süresi PDF’ten önce dolabilir. Aktarım başlamadan önce tüm dosyalar denetlenir ve biri bile kullanılamıyorsa isteğin tamamı başarısız olur. Çalışan bir iş `409 JOB_NOT_FINISHED`, kullanılamayan çıktılar `410 ARTIFACT_NOT_AVAILABLE` döndürür. Bağlantı erken kesilirse ZIP eksiktir. Dosyayı silip yeniden deneyin.
 
 ## İş oluşturma {#ジョブ作成}
 

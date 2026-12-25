@@ -4,10 +4,10 @@ category: CLI
 title: Convertir des documents et télécharger les résultats avec la CLI
 description: Compilez du TeX dans un terminal et téléchargez le PDF, les journaux et les aperçus.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "ae3ac3ba133c"
-translatedFrom: "d54355b9417a"
+revision: "d51fbc78eb1d"
+translatedFrom: "763be9a8b6f3"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+Vous pouvez aussi consulter la date d’expiration de sources envoyées, afficher leurs fichiers et enregistrer le ZIP d’origine ou un seul fichier. Si un fichier du même nom existe déjà, la commande s’arrête sans le remplacer. Pour une révision d’un projet enregistré, utilisez `projects source`.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Nettoyage de la destination, exclusions et doublons
 >
 > - Utilisez un dossier réservé aux résultats. Le client vérifie la destination avant le transfert ou l’envoi de la tâche, puis à l’enregistrement. Il copie le contenu des autres fichiers et remplace tout le dossier. Les inodes changent, pensez donc à relancer la surveillance des fichiers. Les fichiers ayant plusieurs liens physiques sont refusés. Sous POSIX, les nouveaux dossiers ont les permissions 0700. Le client rétablit les horodatages des fichiers si le système le permet, avec une éventuelle perte de précision.
@@ -174,6 +183,7 @@ n624-latex projects create <name>
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
@@ -204,11 +214,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **Téléchargement et attente.** Ces commandes utilisent la clé d’API pour renouveler un jeton de courte durée. `jobs download` attend la fin de la tâche avant de remplacer les fichiers enregistrés. En cas d’échec ou d’interruption de l’attente, les fichiers précédents sont conservés. `delete` s’applique uniquement aux tâches terminées.
+- **Enregistrer aussi les sources.** `jobs download --include-source` enregistre le ZIP d’origine des sources sous le nom `<sourceId>.zip` avec les résultats. Si les sources ne sont pas disponibles, la commande en indique la raison et n’enregistre rien.
 - **Relancer toute la tâche.** `jobs retry` met en file d’attente une nouvelle tâche avec les sources, le fichier principal, le moteur et les sorties de la tâche terminée. Les sources doivent être encore conservées et la clé de rendu active de la tâche (y compris celle issue d’une rotation) doit avoir l’autorisation `render:create`. En répétant dans les 24 heures le même identifiant de tâche et le même `--idempotency-key`, vous retrouvez la même nouvelle tâche. Une clé contient de 16 à 200 lettres ASCII, chiffres, `.`, `_`, `:` ou `-` et commence par une lettre ou un chiffre. Si vous l’omettez, la CLI en génère une et l’indique dans l’erreur lorsqu’elle ne peut pas confirmer l’envoi. Avec `--json`, le résultat contient `jobId`, `retryOfJobId` et le `status` actuel. Le code de sortie `0` indique une acceptation ou une répétition réussie, `1` une erreur de la CLI ou de l’API et `130` un Ctrl+C pendant l’envoi. Vérifiez la fin avec `jobs get` et le nouvel identifiant.
 - **Délai maximal.** L’envoi, le rendu et le téléchargement partagent un délai de 30 minutes. Le serveur peut continuer à traiter une tâche acceptée après ce délai. Reprenez avec le même identifiant au moyen de `jobs get` ou `jobs download`.
 - **Obtenir davantage d’aperçus PNG.** Initialement, seule la première page est générée. Le téléchargement normal récupère les PNG déjà produits. Utilisez par exemple `--preview-page 2 5` pour générer ces pages, vérifier leur taille et leur SHA-256 et les enregistrer. Le PDF n’est pas recompilé et sa conservation n’est pas prolongée.

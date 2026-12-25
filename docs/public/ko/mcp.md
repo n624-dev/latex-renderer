@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: ChatGPT 또는 Claude 연결하기
 description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일을 직접 다룹니다.
 navOrder: 45
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "24c093f38502"
-translatedFrom: "796241a3a226"
+revision: "0ea7381992f7"
+translatedFrom: "fcd9bd6df4fd"
 ---
 
 ## Remote MCP로 연결 {#通常はremote-mcpを使う}
@@ -40,6 +40,8 @@ ChatGPT 또는 Claude(웹, 데스크톱 등)에서 서버에 연결하려면 **R
 저장한 버전에 `render_project_revision` 도구를 실행합니다. 성공해도 `get_render_diagnostics` 결과를 확인하고 `get_render_artifacts` 의 `pageCount` 에 따라 `get_render_preview` 도구로 모든 페이지를 검토합니다. `get_project_revision_downloads` 에 `projectId`, `revisionId`, `jobId` 값을 전달해 TeX ZIP과 검토한 PDF를 받습니다. SHA-256과 만료 시간을 확인하세요.
 
 Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifacts`를 호출합니다. 소스 기준 상대 경로를 `path`에 지정하면 개별 파일을 선택할 수 있습니다. 이 호출은 본인 소유의 일회성 소스 ZIP이나 파일의 전달 정보를 반환합니다. `jobId`를 지정하면 본인 소유의 실패한 작업에 사용된 소스 ZIP도 받을 수 있습니다. 인라인 크기 제한 이내라면 리소스 URI를 사용하고, 그렇지 않으면 소스 소유자로 브라우저에 로그인해 보호된 링크를 여세요. 반환된 파일 이름과 경로는 신뢰할 수 없는 데이터로 취급하세요.
+
+공개 게이트웨이를 통해서도 `get_render_artifacts`에 같은 `sourceId`와 선택 항목인 `path`를 지정할 수 있습니다. 실패한 작업은 작업에 표시된 `sourceId`를 전달하세요. 다운로드 링크는 만료되므로 필요할 때 도구를 다시 호출해 새 링크를 받으세요. `renderer_upgrade_required`가 반환되면 연결된 Renderer와 에이전트를 업데이트하세요.
 
 ### 첨부 파일 가져오기 결과 복구 {#添付の取り込み結果を確認する}
 
@@ -77,7 +79,7 @@ Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifa
 > | 저장 버전 | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | 초안 | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | 문서 조건과 검사 기록 | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | 버전 보관 | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | 버전 보관 | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_final_version`, `update_project_final_version` |
 > | 업로드 복구 및 허용된 첨부 파일 | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | 직접 연결 확인(지정된 테스트 계정 전용) | `verify_attachment_delivery_origin` |
 > | 검사          | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -98,6 +100,7 @@ Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifa
 > - **미리 보기와 리소스.** 처음에는 첫 페이지만 생성합니다. `get_render_preview` 또는 미리 보기 리소스에서 페이지를 명시해 추가 생성합니다. 준비 중이면 새 작업을 만들지 말고 같은 작업의 같은 페이지를 요청하세요. 모든 페이지를 미리 생성한 구버전 작업도 사용할 수 있습니다. `previewPages`와 PDF의 `pageCount`는 총 페이지 수입니다. 결과 목록은 생성된 파일의 실제 크기와 SHA-256만 반환합니다. 지원하는 클라이언트에서는 리소스로 전체 PDF, 로그, SVG를 받을 수 있습니다. [MCP 결과와 리소스](/ko/docs/reference/#mcpの結果とresource)를 참고하세요.
 > - **작업 흐름과 환경 검색.** 웹 화면 없이 `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` 또는 `get_render_preview` → 소스 버전 수정 → `retry_render` 또는 재렌더링 → 리소스 읽기 순서로 완료할 수 있습니다. 웹 결과 링크는 사용자가 볼 때만 필요합니다. 이 흐름의 엔진은 `lualatex`이며 셸 이스케이프와 외부 통신은 비활성화됩니다. 패키지·글꼴 검색은 한 번에 최대 50개를 반환하며 다음 결과가 있을 때만 커서를 제공합니다.
 > - `check_document_requirements` 에서 `inspectEntrypoint` 옵션으로 정적 후보와 `unknown` 항목의 줄 번호를 확인합니다. 같은 입력으로 `probe_document_requirements` 호출을 반복합니다. 결과(`incompatible_engine`, `missing_import`, `not_checked`)는 환경, 엔진, 입력과 `checkerVersion` 에 따라 달라집니다. `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` 오류는 나중에 재시도합니다. 조합 문자 시퀀스는 검사하지 않습니다. Local MCP는 `Prefer: document-requirements-evidence` 을 사용하고 이전 응답도 허용합니다.
+> - `externalProcessing` 항목은 일반적인 사용에 shell escape 또는 이 서비스가 실행하지 않는 다른 프로그램이 필요한지를 패키지 문서에 근거해 알려 줍니다(`depends_on_use`). 필요 여부는 설치 여부가 아니라 사용하는 옵션과 명령에 따라 달라집니다. 확인하지 않은 패키지는 `not_checked` 입니다. 품질 보고서가 완료된 뒤 `renderedPdf` (`jobId`, `pdfSha256`)를 지정하면 필요한 글꼴과 완성된 PDF의 글꼴 이름을 비교해 `renderedPdfFonts` 로 반환합니다. `postScriptName` 도 지정하면 PDF에 없는 글꼴을 `not_listed` 로 표시할 수 있습니다. 최종 품질은 페이지에서 확인하세요. Local MCP에서 비교하려면 `render:pdf:inspect` 권한도 필요합니다.
 > - `get_render_preview_sheet` 도구는 최대 네 페이지를 표시합니다. `locate_render_source` 좌표는 회전과 자르기 전 왼쪽 위 기준의 포인트 값입니다. `compare_render_quality` 도구는 최대 열두 페이지를 비교합니다. LuaLaTeX의 `reproducibility` 옵션은 실행별 시작 시각(`latest`) 또는 고정 UTC 시각(`fixed`)을 사용합니다. 매니페스트에서 `workerObservations[].appliedReproducibility` 값을 확인하세요.
 > - **속도 제한과 오류.** 도구별 분당 한도 초과 시 `REMOTE_MCP_RATE_LIMIT`(상태 `429`)와 재시도까지의 초를 `structuredContent`와 표준 `content`에 모두 반환합니다. 다른 사용자의 소스와 작업은 존재하지 않는 것으로 처리합니다.
 
@@ -156,6 +159,8 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `protect_project_revision` | 보호 설정 또는 해제 (`render:create`) |
 | `apply_project_revision_cleanup` | 승인한 참조를 제거하고 감사 로그에 기록. 보관 이유 확인 후 같은 선택과 `planHash` 로 24시간 내 결과 복구 가능 (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | 24시간 내 `projectId` 와 `planHash` 로 제거 결과 확인 (`render:project:read`) |
+| `get_project_final_version` | 최종 버전과 `selectionRevision` 확인 (`render:project:state:read`) |
+| `update_project_final_version` | 사용자 확인 후 최종 버전 지정, 변경 또는 해제. 이전 파일은 원래 기한으로 돌아가며 삭제될 수 있음 (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | 공유 초안 읽기 (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | 초안 열기, 편집 및 저장 (`render:draft:write`) |
 | `render_project_draft` | 공유 초안 미리 보기 (`render:create` + `render:draft:write`) |

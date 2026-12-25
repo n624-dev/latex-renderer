@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PDF.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "d748a8bc2eb8"
-translatedFrom: "070c91d5af01"
+revision: "b6bc413fd829"
+translatedFrom: "c79f509c08fe"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -54,15 +54,18 @@ Chaves emitidas separadamente recebem `404` nessas operações, mesmo que perten
 | `GET` | `/api/v1/source-tickets` | Consultar os limites atuais de ZIP com uma chave de API de renderização |
 | `POST` | `/api/v1/source-tickets` | Reservar uma entrada ou reutilizar um ZIP do mesmo usuário |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Enviar e verificar o ZIP de entrada |
+| `GET` | `/api/v1/sources/downloads/list` | Lista as fontes de renderizações avulsas, da mais recente para a mais antiga (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Obtém o estado, a expiração e a lista de arquivos de uma fonte de renderização avulsa |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Baixa o ZIP original de uma fonte de renderização avulsa |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Baixa os bytes originais de um arquivo indicado por `path` |
 | `POST` | `/api/v1/render-tickets` | Criar um trabalho a partir de uma entrada, repetir a extração de SVG ou reservar um envio para um único trabalho |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Reemitir um `jobTicket` para um trabalho próprio |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Obter os resultados de um trabalho concluído em um ZIP (com a fonte ao usar `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Enviar o ZIP diretamente pelo fluxo anterior de trabalho único |
 | `GET` | `/api/v1/jobs/{jobId}` | Obter o estado e os erros do trabalho |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Cancelar um trabalho na fila ou em andamento |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Obter PDF, registros, erros estruturados ou SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Obter uma prévia `page-N.png` |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Obter uma prévia `page-N.png` (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Marcar um trabalho concluído para exclusão |
 | `GET` / `POST` | `/api/v1/projects` | Listar ou criar projetos salvos |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Consultar detalhes e revisões, renomear ou excluir o projeto (ocultar o registro) |
@@ -121,6 +124,8 @@ Use uma chave da API de renderização com a permissão `render:read:own` e o ID
 Para baixar um arquivo, codifique o caminho relativo completo dentro do ZIP para URL e use-o como valor do parâmetro de consulta `path`. Preserve a grafia e as maiúsculas e minúsculas. As duas rotas retornam um anexo com `Content-Digest` SHA-256, um `ETag` com o SHA-256 hexadecimal entre aspas e `X-Source-Download-Size` em bytes. É possível reenviar o ZIP.
 
 `404` indica uma fonte desconhecida ou inacessível, ou um arquivo ausente. `409 SOURCE_NOT_READY` indica que o envio ainda não terminou. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` e `SOURCE_ARCHIVE_UNAVAILABLE` (arquivo ZIP ausente ou falha na verificação de integridade). `429 SOURCE_DOWNLOAD_LIMIT` indica que o proprietário ou o serviço atingiu o limite de downloads simultâneos. Tente novamente após a conclusão de uma transferência.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` retorna em um único ZIP os resultados de um trabalho concluído e a fonte original (`source.zip`). Basta a chave de API de renderização proprietária do trabalho, com `render:read:own`. Não é necessário um `jobTicket`. Sem `includeSource`, o ZIP contém apenas os resultados. São incluídos os resultados ainda retidos; prévias e logs podem expirar antes do PDF. Todos os arquivos são verificados antes do início da transferência e, se algum não estiver disponível, toda a solicitação falha. Um trabalho em execução retorna `409 JOB_NOT_FINISHED`, e resultados indisponíveis retornam `410 ARTIFACT_NOT_AVAILABLE`. Se a conexão for interrompida, o ZIP estará incompleto. Descarte-o e tente novamente.
 
 ## Criar um trabalho {#ジョブ作成}
 

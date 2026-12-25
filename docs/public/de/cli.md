@@ -4,10 +4,10 @@ category: CLI
 title: Dokumente mit der CLI umwandeln und Ergebnisse herunterladen
 description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und Vorschauen herunter.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "21fe5b2d474c"
-translatedFrom: "d54355b9417a"
+revision: "2342e8ca16c2"
+translatedFrom: "763be9a8b6f3"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+Sie können auch das Ablaufdatum und die Dateien hochgeladener Quellen anzeigen und das Original-ZIP oder eine einzelne Datei speichern. Ist bereits eine Datei mit diesem Namen vorhanden, bricht der Befehl ab, ohne sie zu ersetzen. Für eine Revision eines gespeicherten Projekts verwenden Sie `projects source`.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Zielbereinigung, Ausschlüsse und doppelte Uploads
 >
 > - Verwenden Sie ein eigenes Ausgabeverzeichnis. Der Client prüft das Ziel vor dem Hochladen oder Absenden des Auftrags und erneut beim Speichern. Er kopiert den Inhalt anderer Dateien und ersetzt das gesamte Verzeichnis. Die Inodes ändern sich. Starten Sie die Dateiüberwachung neu. Dateien mit mehreren Hardlinks werden abgelehnt. Unter POSIX erhalten die neuen Verzeichnisse die Zugriffsrechte 0700. Wenn das Dateisystem es unterstützt, stellt der Client die Dateizeitstempel wieder her. Dabei kann die Genauigkeit abnehmen.
@@ -174,6 +183,7 @@ n624-latex projects create <name>
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
@@ -204,11 +214,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **Herunterladen und warten.** Diese Befehle verwenden den API-Schlüssel, um ein kurzlebiges Token zu erneuern. `jobs download` wartet auf den Abschluss des Auftrags, bevor die gespeicherten Dateien ersetzt werden. Scheitert das Warten oder wird es unterbrochen, bleiben die bisherigen Dateien erhalten. `delete` gilt nur für abgeschlossene Aufträge.
+- **Quellen mitspeichern.** `jobs download --include-source` speichert das Original-ZIP der Quellen als `<sourceId>.zip` zusammen mit den Ausgaben. Sind die Quellen nicht verfügbar, nennt der Befehl den Grund und speichert nichts.
 - **Ganzen Auftrag wiederholen.** `jobs retry` stellt einen neuen Auftrag mit Quelle, Einstiegsdatei, Satzmotor und Ausgabeformaten des beendeten Auftrags in die Warteschlange. Nötig sind die noch gespeicherte Quelle und der aktive Render-Schlüssel des Auftrags (auch ein durch Rotation entstandener Nachfolger) mit der Berechtigung `render:create`. Wiederholen Sie innerhalb von 24 Stunden dieselbe Auftrags-ID mit demselben `--idempotency-key`, erhalten Sie denselben neuen Auftrag zurück. Schlüssel bestehen aus 16 bis 200 ASCII-Buchstaben, Ziffern, `.`, `_`, `:` oder `-` und beginnen mit einem Buchstaben oder einer Ziffer. Ohne Angabe erzeugt die CLI einen Schlüssel und nennt ihn in der Fehlermeldung, falls sie die Annahme nicht bestätigen kann. Mit `--json` enthält das Ergebnis `jobId`, `retryOfJobId` und den aktuellen `status`. Exitcode `0` steht für Annahme oder erfolgreiche Wiederholung, `1` für einen CLI- oder API-Fehler und `130` für Strg+C während des Absendens. Den Abschluss prüfen Sie mit `jobs get` und der neuen ID.
 - **Zeitlimit für Vorgänge.** Für Hochladen, Rendern und Herunterladen gilt zusammen ein Limit von 30 Minuten. Der Server kann einen angenommenen Auftrag danach weiter bearbeiten. Setzen Sie mit derselben Auftrags-ID über `jobs get` oder `jobs download` fort.
 - **Weitere PNG-Vorschauen abrufen.** Zunächst wird nur die erste Seite erzeugt. Ein normaler Download ruft bereits vorhandene PNGs ab. Mit beispielsweise `--preview-page 2 5` können Sie die angegebenen Seiten erzeugen, Größe und SHA-256 prüfen und sie speichern. Das PDF wird nicht erneut kompiliert und die Aufbewahrungsfrist nicht verlängert.

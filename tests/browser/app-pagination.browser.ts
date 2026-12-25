@@ -180,6 +180,12 @@ async function fixture(kind: Kind) {
       await route.fulfill({ json: { isAdmin: false } });
       return;
     }
+    if (url.pathname === `/app/api/v1/projects/${projectId}/final-version`) {
+      await route.fulfill({
+        json: { projectId, selectionRevision: null, finalVersion: null },
+      });
+      return;
+    }
     if (
       kind === "revisionJobs" &&
       url.pathname === `/app/api/v1/projects/${projectId}`

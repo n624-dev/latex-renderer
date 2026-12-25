@@ -11,7 +11,7 @@ import { fontStylesheet, regionalFontStylesheets } from "./assets/font-assets.js
 const browserKeys = [
   "themeLight", "themeDark", "themeSystem", "themeLabel", "themeAria",
   "sessionError", "sessionReload", "signOutError", "table", "codeExample",
-  "copy", "copied", "copyError", "noMatches", "searchError",
+  "copy", "copied", "copyError", "noMatches", "searchCount", "searchError",
   "invalidResponse", "signInError", "cloudflareLogin", "loginName",
   "password", "signIn", "or", "providerLogin",
 ] as const;

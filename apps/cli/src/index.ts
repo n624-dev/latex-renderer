@@ -23,6 +23,9 @@ import {
   renderProject,
   renderEngineSchema,
   renderSource,
+  ensureSecureDirectory,
+  saveJobSource,
+  saveSourceDownload,
   requestJobAction,
   retryJob,
   retrySvgJob,
@@ -32,6 +35,7 @@ import {
   type ClientCoreEvent,
   type RenderProjectResult,
   type RenderEngine,
+  previewResolutionModes,
 } from "@latex-renderer/client-core";
 import { stripVTControlCharacters } from "node:util";
 import {
@@ -591,6 +595,46 @@ sources
     });
   });
 
+sources
+  .command("list")
+  .description(humanText("listOneOffSources"))
+  .option("--cursor <cursor>")
+  .action(async (options: { cursor?: string }) => {
+    const result = await (await configuredClient()).listSources(options);
+    emitSuccess("source.list", result, () =>
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
+    );
+  });
+sources
+  .command("get")
+  .description(humanText("showOneOffSource"))
+  .argument("<id>")
+  .action(async (id: string) => {
+    const source = await (await configuredClient()).getSource(id);
+    emitSuccess("source.get", source, () =>
+      process.stdout.write(`${JSON.stringify(source, null, 2)}\n`),
+    );
+  });
+sources
+  .command("download")
+  .description(humanText("downloadOneOffSource"))
+  .argument("<id>")
+  .option("--file <path>", humanText("downloadOneSourceFile"))
+  .option("--output <directory>", humanText("outputDirectory"), ".render")
+  .action(async (id: string, options: { file?: string; output: string }) => {
+    const result = await runLocalRenderOperation(async (signal) =>
+      saveSourceDownload(
+        await configuredClient(),
+        { sourceId: id, ...(options.file === undefined ? {} : { path: options.file }) },
+        options.output,
+        { signal },
+      ),
+    );
+    emitSuccess("source.download", result, () =>
+      process.stdout.write(`${result.path}\n`),
+    );
+  });
+
 const projects = program
   .command("projects")
   .description(humanText("manageSavedProjectsSharedWithWeb"));
@@ -647,6 +691,31 @@ projects
       );
     },
   );
+projects
+  .command("source")
+  .description(humanText("downloadRevisionSource"))
+  .argument("<project-id>")
+  .argument("<revision-id>")
+  .option("--output <directory>", humanText("outputDirectory"), ".render")
+  .action(async (projectId: string, revisionId: string, options: { output: string }) => {
+    const result = await runLocalRenderOperation(async (signal) => {
+      const client = await configuredClient(),
+        output = resolve(options.output),
+        path = join(output, `${revisionId}.zip`);
+      if (!/^revision_[a-f0-9]{32}$/.test(revisionId))
+        throw new AppError("CLI_USAGE_ERROR", "Revision id is invalid", 400);
+      await ensureSecureDirectory(output);
+      return {
+        projectId,
+        revisionId,
+        path,
+        ...(await client.downloadProjectRevisionSource(projectId, revisionId, path, { signal })),
+      };
+    });
+    emitSuccess("projects.source", result, () =>
+      process.stdout.write(`${result.path}\n`),
+    );
+  });
 projects
   .command("create")
   .argument("<name>")
@@ -787,17 +856,44 @@ jobs
   .argument("<id>")
   .option("--output <directory>", humanText("outputDirectory"), ".render")
   .option("--pdf-only", humanText("downloadTheCommittedPdfWithoutWaiting"))
+  .option("--include-source", humanText("includeJobSource"))
   .option(
     "--preview-page <pages...>",
     humanText("generateSelectedPreviewPages1100"),
   )
+  .option("--dpi <number>", humanText("previewDpi"))
+  .option("--long-edge-px <number>", humanText("previewLongEdge"))
+  .option("--width-px <number>", humanText("previewWidth"))
+  .option("--height-px <number>", humanText("previewHeight"))
   .action(
     async (
       id: string,
-      options: { output: string; pdfOnly?: boolean; previewPage?: string[] },
+      options: {
+        output: string;
+        includeSource?: boolean;
+        pdfOnly?: boolean;
+        previewPage?: string[];
+        dpi?: string;
+        longEdgePx?: string;
+        widthPx?: string;
+        heightPx?: string;
+      },
     ) => {
-      const result = await runLocalRenderOperation(async (signal, remainingMs) =>
-        downloadJobArtifacts(await configuredClient(), id, options.output, {
+      const previewResolution = Object.fromEntries(
+        previewResolutionModes.flatMap((mode) => {
+          const value = options[mode];
+          if (value === undefined) return [];
+          // Anything but a plain integer becomes NaN and is rejected.
+          return [[mode, /^[1-9][0-9]*$/.test(value) ? Number(value) : NaN]];
+        }),
+      );
+      const result = await runLocalRenderOperation(async (signal, remainingMs) => {
+        const client = await configuredClient();
+        // Get the Source first, so that a missing one never looks like a complete set.
+        const source = options.includeSource === true
+          ? await saveJobSource(client, await getJob(client, id, signal), options.output, signal)
+          : undefined;
+        const downloaded = await downloadJobArtifacts(client, id, options.output, {
           signal,
           remainingMs,
           ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
@@ -805,8 +901,10 @@ jobs
           ...(options.previewPage === undefined
             ? {}
             : { previewPages: options.previewPage.map(Number) }),
-        }),
-      );
+          previewResolution,
+        });
+        return source === undefined ? downloaded : { ...downloaded, source };
+      });
       emitSuccess("jobs.download", result, () => {
         process.stdout.write(
           humanText("downloadComplete", { directory: result.outputDirectory }) + "\n",

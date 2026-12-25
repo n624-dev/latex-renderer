@@ -13,7 +13,7 @@ import {
   CSRF_COOKIE,
   SESSION_COOKIE,
 } from "@latex-renderer/auth";
-import { RendererDatabase } from "@latex-renderer/database";
+import { artifactStoragePath, RendererDatabase, type ArtifactRow } from "@latex-renderer/database";
 import {
   DEFAULT_RESOURCE_LIMITS,
   newId,
@@ -28,6 +28,7 @@ import {
 } from "../../apps/admin-web/src/assets/render-script.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createRendererApp } from "../../apps/renderer-api/src/app.js";
+import { readZipBytes } from "../fixtures/zip-text-files.mjs";
 import { ingressTlsFixture } from "../fixtures/server-ingress.js";
 import { browserSettings, launchTestBrowser } from "../helpers/browser-engine.js";
 import { readFixtureBody } from "../helpers/fixture-http.js";
@@ -278,7 +279,25 @@ async function fixture(
     return `/app/jobs/${id}/`;
   }
 
-  return { database, origin, openPage, source, failedJob, contentDispositions };
+  async function log(jobPath: string, bytes: Buffer) {
+    const jobId = jobPath.split("/")[3] ?? "";
+    const artifact: ArtifactRow = {
+      id: newId("artifact"),
+      job_id: jobId,
+      type: "log",
+      relative_path: "compile.log",
+      storage_generation: 1,
+      size: bytes.length,
+      sha256: sha256Hex(bytes),
+      created_at: timestamp,
+    };
+    const path = artifactStoragePath(tls.root, artifact);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, bytes);
+    database.artifacts.insert(artifact);
+  }
+
+  return { database, origin, openPage, source, failedJob, log, contentDispositions };
 }
 
 async function downloaded(link: Locator, filename: string, bytes: Buffer) {
@@ -365,6 +384,47 @@ it("downloads the original ZIP and nested files from a failed one-off result and
   expect(
     database.raw.prepare("SELECT COUNT(*) AS count FROM jobs").get(),
   ).toEqual({ count: 1 });
+});
+
+it("downloads a Source with its results and the Source ZIP of a saved revision", async () => {
+  const { database, origin, openPage, source, failedJob, log } = await fixture();
+  const page = await openPage(userId);
+  const input = await source([tex]);
+  const jobPath = failedJob(input);
+  const logBytes = Buffer.from("! Undefined control sequence.\n");
+  await log(jobPath, logBytes);
+  await page.goto(origin + jobPath);
+  const both = page.getByRole("link", { name: "Download Source and results as ZIP" });
+  const [download] = await Promise.all([page.waitForEvent("download"), both.click()]);
+  const files = await readZipBytes(await readFile(await download.path()));
+  expect(files.get("source.zip")).toEqual(input.zip);
+  expect(files.get("compile.log")).toEqual(logBytes);
+  await download.delete();
+
+  // Edited in a Project, so only the revision offers this Source.
+  database.raw.prepare("UPDATE sources SET one_off_download=0 WHERE id=?").run(input.id);
+  await page.reload();
+  await page.getByText("This source is not eligible for one-off downloads.").waitFor();
+  expect(await both.count()).toBe(0);
+  const projectId = newId("project");
+  const revisionId = newId("revision");
+  const timestamp = new Date().toISOString();
+  database.projects.insert({ id: projectId, ownerUserId: userId, displayName: "Saved", timestamp });
+  database.projects.insertRevision({
+    id: revisionId,
+    projectId,
+    sourceId: input.id,
+    displayName: "First",
+    originalFilename: "source.zip",
+    entrypoint: tex.path,
+    timestamp,
+  });
+  await page.goto(`${origin}/app/projects/${projectId}/`);
+  await downloaded(
+    page.getByRole("link", { name: zipLabel }),
+    `${revisionId}.zip`,
+    input.zip,
+  );
 });
 
 it("shows a single file for a standalone Source and localizes its unavailable reasons", async () => {

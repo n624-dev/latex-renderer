@@ -4,10 +4,10 @@ category: API
 title: Offentlig API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og last ned PDF-filen.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "6c891cd3a34f"
-translatedFrom: "070c91d5af01"
+revision: "b65862fb4044"
+translatedFrom: "c79f509c08fe"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -54,15 +54,18 @@ Nøkler som er utstedt hver for seg, får `404` for disse handlingene, også nå
 | `GET` | `/api/v1/source-tickets` | Lese gjeldende ZIP-grenser med en API-nøkkel for rendering |
 | `POST` | `/api/v1/source-tickets` | Reservere inndata eller gjenbruke en ZIP fra samme bruker |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Laste opp og kontrollere ZIP-inndata |
+| `GET` | `/api/v1/sources/downloads/list` | List opp inndata til enkeltstående konverteringer, nyeste først (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Hent status, utløpstid og filliste for inndata til en enkeltstående konvertering |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Last ned den opprinnelige ZIP-filen med inndata til en enkeltstående konvertering |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Last ned de opprinnelige bytene til en fil angitt med `path` |
 | `POST` | `/api/v1/render-tickets` | Opprette jobb fra inndata, prøve SVG på nytt eller reservere opplasting for én jobb |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Utstede et nytt `jobTicket` for egen jobb |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Hent resultatene fra en avsluttet jobb som én ZIP-fil (med inndata ved `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Laste opp ZIP direkte i den eldre flyten for én jobb |
 | `GET` | `/api/v1/jobs/{jobId}` | Hente status og feil for jobben |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Avbryte en jobb i kø eller under kjøring |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Hente PDF, logger, strukturerte feil eller SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hente en forhåndsvisning `page-N.png` |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hente en forhåndsvisning `page-N.png` (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Merke en avsluttet jobb for sletting |
 | `GET` / `POST` | `/api/v1/projects` | Liste opp eller opprette lagrede prosjekter |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Lese detaljer og revisjoner, endre navn eller slette prosjektet (skjule oppføringen) |
@@ -121,6 +124,8 @@ Bruk en konverteringsnøkkel med `render:read:own` og inndata-ID-en fra en reser
 For én fil URL-koder du hele den relative stien i ZIP-filen som verdien til spørringsparameteren `path`. Behold skrivemåten med store og små bokstaver. Begge rutene returnerer et vedlegg med en SHA-256-`Content-Digest`, en heksadesimal SHA-256-`ETag` i anførselstegn og `X-Source-Download-Size` i byte. ZIP-filen kan lastes opp igjen.
 
 `404` betyr at inndataene er ukjente eller utilgjengelige, eller at filen mangler. `409 SOURCE_NOT_READY` betyr at opplastingen ikke er fullført. `410` skiller mellom `SOURCE_EXPIRED`, `SOURCE_DELETED` og `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet mangler eller bestod ikke integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyr at eieren eller tjenesten har nådd grensen for samtidige nedlastinger. Prøv igjen når en overføring er ferdig.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerer resultatene fra en avsluttet jobb og de opprinnelige inndataene (`source.zip`) i én ZIP-fil. Du trenger bare API-nøkkelen for rendering som eier jobben, med `render:read:own`. `jobTicket` er ikke nødvendig. Uten `includeSource` inneholder ZIP-filen bare resultatene. Den omfatter resultater som fortsatt er lagret; forhåndsvisninger og logger kan utløpe før PDF-en. Alle filer kontrolleres før overføringen starter, og hele forespørselen mislykkes hvis en av dem ikke er tilgjengelig. En jobb som kjører, gir `409 JOB_NOT_FINISHED`, og resultater som ikke er tilgjengelige, gir `410 ARTIFACT_NOT_AVAILABLE`. Hvis forbindelsen brytes for tidlig, er ZIP-filen ufullstendig. Forkast den og prøv igjen.
 
 ## Opprett en jobb {#ジョブ作成}
 

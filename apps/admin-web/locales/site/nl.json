@@ -19,6 +19,7 @@
   "copied": "Gekopieerd",
   "copyError": "Kopiëren mislukt",
   "noMatches": "Geen overeenkomende pagina's.",
+  "searchCount": "Getoonde pagina's: {count}",
   "searchError": "Zoeken mislukt. Pas uw zoekopdracht aan om het opnieuw te proberen.",
   "docsUsing": "Gebruik",
   "docsRunning": "Een server beheren",

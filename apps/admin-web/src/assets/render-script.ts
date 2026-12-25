@@ -442,6 +442,94 @@ async function zipSelectedFiles(
   return finishBrowserZip(writer, chunks);
 }
 
+export interface SelectedSourceFile {
+  /** Relative path with "/" separators. Files from a folder start with its name. */
+  path: string;
+  file: File;
+}
+
+/** Creates one Source ZIP from several selected files or a folder. */
+export async function packSourceFiles(
+  files: readonly SelectedSourceFile[],
+  limits: Readonly<ResourceLimits>,
+  invalidPath: (name: string) => Error,
+  isCurrent: () => boolean,
+): Promise<
+  | { archive: Uint8Array<ArrayBuffer>; names: string[]; entrypoints: string[] }
+  | undefined
+> {
+  const maxFiles = Math.min(limits.maxFileCount, limits.maxZipEntries, 65_534);
+  if (files.length > maxFiles)
+    throw UploadDiagnostic.create("fileCount", { limit: maxFiles });
+  const root = commonSourceFolder(files);
+  const entries = files.map(({ path, file }) => {
+    const name = root === undefined ? path : path.slice(root.length + 1);
+    if (
+      !name ||
+      name.startsWith("/") ||
+      name.includes("\\") ||
+      name
+        .split("/")
+        .some((segment) => !segment || segment === "." || segment === "..")
+    )
+      throw invalidPath(file.name);
+    return { name, size: file.size, file };
+  });
+  if (entries.some(({ size }) => size > limits.maxUploadBytes))
+    throw UploadDiagnostic.create("zipMemberSize", { limit: limits.maxUploadBytes });
+  if (
+    entries.reduce((total, { size }) => total + size, 0) >
+    limits.maxExtractedBytes
+  )
+    throw UploadDiagnostic.create("zipExpandedSize", { limit: limits.maxExtractedBytes });
+  const names = entries.map(({ name }) => name);
+  const entrypoints = names.filter((name) =>
+    name.toLowerCase().endsWith(".tex"),
+  );
+  if (entrypoints.length === 0) throw UploadDiagnostic.create("noTex");
+  const archive = await zipSelectedFiles(
+    entries,
+    maxFiles,
+    {
+      maxBytes: limits.maxUploadBytes,
+      error: () => UploadDiagnostic.create("zipSize", { limit: limits.maxUploadBytes }),
+    },
+    isCurrent,
+  );
+  return archive === undefined ? undefined : { archive, names, entrypoints };
+}
+
+/** The folder which contains all selected files, if there is one. */
+export function commonSourceFolder(
+  files: readonly SelectedSourceFile[],
+): string | undefined {
+  const first = files[0]?.path ?? "";
+  const root = first.slice(0, Math.max(first.indexOf("/"), 0));
+  return root && files.every(({ path }) => path.startsWith(root + "/"))
+    ? root
+    : undefined;
+}
+
+export function sourceFileList(
+  heading: string,
+  names: readonly string[],
+): HTMLDetailsElement {
+  const details = document.createElement("details"),
+    summary = document.createElement("summary"),
+    list = document.createElement("ul");
+  summary.textContent = heading;
+  list.className = "source-tree";
+  for (const name of names) {
+    const item = document.createElement("li"),
+      code = document.createElement("code");
+    code.textContent = name;
+    item.append(code);
+    list.append(item);
+  }
+  details.append(summary, list);
+  return details;
+}
+
 function finishBrowserZip(
   writer: SourceZipWriter,
   chunks: Uint8Array[],
@@ -1561,78 +1649,25 @@ export function installRenderWorkflow(
           });
         }
       } else {
-        const maxFiles = Math.min(
-          sourceLimits.maxFileCount,
-          sourceLimits.maxZipEntries,
-          65_534,
-        );
-        if (files.length > maxFiles)
-          throw UploadDiagnostic.create("fileCount", { limit: maxFiles });
-        const firstSegments = files.map(
-            (file) => file.webkitRelativePath.split("/")[0],
-          ),
-          stripRoot =
-            firstSegments[0] !== "" &&
-            firstSegments.every((segment) => segment === firstSegments[0]);
-        const entries = files.map((file) => {
-          const original = file.webkitRelativePath || file.name,
-            name = stripRoot
-              ? original.split("/").slice(1).join("/")
-              : original;
-          if (
-            !name ||
-            name.startsWith("/") ||
-            name.includes("\\") ||
-            name
-              .split("/")
-              .some(
-                (segment) => !segment || segment === "." || segment === "..",
-              )
-          )
-            throw new Error(message("filePathUnavailable", { name: file.name }));
-          return { name, size: file.size, file };
-        });
-        if (entries.some(({ size }) => size > sourceLimits.maxUploadBytes))
-          throw UploadDiagnostic.create("zipMemberSize", { limit: sourceLimits.maxUploadBytes });
-        if (
-          entries.reduce((total, { size }) => total + size, 0) >
-          sourceLimits.maxExtractedBytes
-        )
-          throw UploadDiagnostic.create("zipExpandedSize", { limit: sourceLimits.maxExtractedBytes });
-        const archive = await zipSelectedFiles(
-          entries,
-          maxFiles,
-          {
-            maxBytes: sourceLimits.maxUploadBytes,
-            error: () => UploadDiagnostic.create("zipSize", { limit: sourceLimits.maxUploadBytes }),
-          },
+        const packed = await packSourceFiles(
+          files.map((file) => ({
+            path: file.webkitRelativePath || file.name,
+            file,
+          })),
+          sourceLimits,
+          (name) => new Error(message("filePathUnavailable", { name })),
           () => current === generation,
         );
-        if (archive === undefined || current !== generation) return;
-        const entrypoints = entries
-          .map((file) => file.name)
-          .filter((name) => name.toLowerCase().endsWith(".tex"));
-        if (entrypoints.length === 0)
-          throw UploadDiagnostic.create("noTex");
+        if (packed === undefined || current !== generation) return;
+        const { archive, names, entrypoints } = packed;
         sharedBlob = new Blob([archive], {
           type: "application/zip",
         });
         sharedSize = archive.length;
-        const sha = await sha256Hex(archive),
-          fileList = document.createElement("details"),
-          fileSummary = document.createElement("summary"),
-          list = document.createElement("ul");
-        fileSummary.textContent = message("filesToSend", { count: entries.length });
-        list.className = "source-tree";
-        for (const file of entries) {
-          const item = document.createElement("li"),
-            code = document.createElement("code");
-          code.textContent = file.name;
-          item.append(code);
-          list.append(item);
-        }
-        fileList.append(fileSummary, list);
-        details.append(fileList);
+        const sha = await sha256Hex(archive);
+        details.append(
+          sourceFileList(message("filesToSend", { count: names.length }), names),
+        );
         prepared = entrypoints.map((entrypoint) => ({
           label: entrypoint,
           entrypoint,

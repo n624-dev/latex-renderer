@@ -4,10 +4,10 @@ category: API
 title: Public API
 description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "2ae4d26f9c3d"
-translatedFrom: "070c91d5af01"
+revision: "0312eb4e454f"
+translatedFrom: "c79f509c08fe"
 ---
 
 ## Workflow {#利用の流れ}
@@ -54,15 +54,18 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/source-tickets` | Read current ZIP limits with a rendering API key |
 | `POST` | `/api/v1/source-tickets` | Reserve a source or reuse an existing ZIP owned by the same user |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Upload and validate a source ZIP |
+| `GET` | `/api/v1/sources/downloads/list` | List one-off Sources, newest first (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Get the state, expiry, and file list of a one-off Source |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Download the original one-off Source ZIP |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Download one file as its original bytes using `path` |
 | `POST` | `/api/v1/render-tickets` | Create a job from a source, retry SVG extraction, or reserve a legacy single-job upload |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Reissue a `jobTicket` for an owned job |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Get the outputs of a finished job as one ZIP (add its Source with `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Upload a ZIP directly in the legacy single-job flow |
 | `GET` | `/api/v1/jobs/{jobId}` | Get job status and error details |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Cancel a queued or active job |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Get PDFs, logs, structured errors, or SVGs |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Get a `page-N.png` preview |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Get a `page-N.png` preview (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Mark a finished job for deletion |
 | `GET` / `POST` | `/api/v1/projects` | List or create saved projects |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | View details and revisions, rename a project, or delete it (hide its record) |
@@ -121,6 +124,8 @@ Use a render API key with `render:read:own` and the Source ID from a Source rese
 For a single file, URL-encode its full relative ZIP path as the `path` query value, including the original case and spelling. Both routes return attachments with a SHA-256 `Content-Digest`, a quoted hexadecimal SHA-256 `ETag`, and `X-Source-Download-Size` in bytes. The ZIP response is suitable for re-upload.
 
 `404` covers unknown or inaccessible Sources and missing files. `409 SOURCE_NOT_READY` means the upload has yet to complete. `410` distinguishes `SOURCE_EXPIRED`, `SOURCE_DELETED`, and `SOURCE_ARCHIVE_UNAVAILABLE` (storage missing or failed integrity verification). `429 SOURCE_DOWNLOAD_LIMIT` means the owner or service has reached its active download limit. Retry once a transfer finishes.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returns the outputs of a finished job and its original Source (`source.zip`) in one ZIP. It needs only the render API key that owns the job, with `render:read:own`. No `jobTicket` is required. Without `includeSource`, the ZIP contains the outputs only. It covers outputs that are still retained, and previews and logs can expire before the PDF. Every file is checked before the transfer starts, and the whole request fails if any of them is unavailable. A running job returns `409 JOB_NOT_FINISHED`, and unavailable outputs return `410 ARTIFACT_NOT_AVAILABLE`. If the connection closes early, the ZIP is incomplete. Discard it and try again.
 
 ## Create a job {#ジョブ作成}
 

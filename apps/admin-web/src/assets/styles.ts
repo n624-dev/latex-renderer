@@ -117,6 +117,9 @@ label.check > input { grid-column: 1; grid-row: 1 / span 2; }
 textarea { min-height: 7rem; resize: vertical; }
 label { display: grid; gap: 0.35rem; }
 fieldset { border: 1px solid var(--border); border-radius: 0.65rem; padding: 0.8rem; }
+.png-size { margin-block: 0.75rem; text-align: start; }
+.png-size fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: var(--control-gap); margin-block-start: 0.75rem; }
+.png-size fieldset > label { flex: 1 1 12rem; }
 legend { padding: 0 0.35rem; font-weight: 700; }
 
 .site-header {
@@ -245,6 +248,9 @@ details > :not(summary) { margin-inline: 0.9rem; margin-bottom: 0.75rem; }
 .drop-zone { border: 2px dashed var(--border); border-radius: 0.85rem; padding: 2rem; text-align: center; cursor: pointer; }
 .drop-zone:hover, .drop-zone:focus-within { border-color: var(--focus); background: var(--surface-subtle); }
 .drop-zone input { margin-inline: auto; }
+#app-selection-status, #app-project-status { margin: 0; }
+#app-project-detail li { margin-block: 0.35rem; }
+#app-selection-files:empty { display: none; }
 .render-result-card { border: 1px solid var(--border); border-radius: 0.75rem; padding: 1rem; background: var(--surface); }
 
 @media (max-width: 860px) {
@@ -315,6 +321,8 @@ dialog.wide { width: min(900px, calc(100% - 2rem)); }
 }
 .docs-search label { display: block; margin-bottom: 0.4rem; font-weight: 700; }
 .docs-search input::placeholder { color: var(--muted); opacity: 1; }
+.docs-search-status { margin: 0; color: var(--muted); font-size: 0.92rem; }
+.docs-search-status:not(:empty) { margin-top: 0.45rem; }
 .docs-search-results:not(:empty) {
   margin-top: 0.45rem;
   background: var(--surface);

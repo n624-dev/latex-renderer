@@ -16,8 +16,11 @@ import type {
   JobPdfTarget,
   PdfInspectionInput,
   PdfCropRequest,
+  PreviewResolution,
+  RendererRelayDownloadRequest,
   RendererRelayDownloadTarget,
   ProjectDocumentCondition,
+  ProjectFinalVersionUpdate,
   RenderEngine,
   RenderReproducibility,
   SourceDownloadTarget,
@@ -64,6 +67,7 @@ import {
   RemoteSourceRevisions,
   type ProjectFileEditInput,
 } from "./source-revisions.js";
+import { SourceTransfers } from "./source-transfers.js";
 import {
   RemoteSourceUploads,
   type RemoteSourceUpload,
@@ -80,6 +84,7 @@ export class RemoteRenderService {
   private readonly projects: RemoteProjects;
   private readonly jobs: RemoteJobs;
   private readonly artifacts: RemoteArtifacts;
+  private readonly sourceTransfers = new SourceTransfers();
   readonly draftFiles: RendererDrafts;
 
   constructor(
@@ -143,6 +148,7 @@ export class RemoteRenderService {
       savedSources,
       maxUserStorageBytes,
       artifactRetentionHours,
+      storageRoot,
     );
     this.jobs = new RemoteJobs(
       database,
@@ -375,6 +381,18 @@ export class RemoteRenderService {
       revisionId,
       value,
     );
+  }
+
+  projectFinalVersion(identity: RemoteMcpIdentity, projectId: string) {
+    return this.projects.projectFinalVersion(identity, projectId);
+  }
+
+  updateProjectFinalVersion(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    update: ProjectFinalVersionUpdate,
+  ) {
+    return this.projects.updateProjectFinalVersion(identity, projectId, update);
   }
 
   planRevisionCleanup(
@@ -858,8 +876,19 @@ export class RemoteRenderService {
     jobId: string,
     pdfSha256: string,
     requested: number[],
+    resolution?: PreviewResolution,
   ) {
-    return this.artifacts.previewPages(identity, jobId, pdfSha256, requested);
+    return this.artifacts.previewPages(
+      identity,
+      jobId,
+      pdfSha256,
+      requested,
+      resolution,
+    );
+  }
+
+  previewVariant(...args: Parameters<RemoteArtifacts["previewVariant"]>) {
+    return this.artifacts.previewVariant(...args);
   }
 
   artifact(
@@ -875,8 +904,34 @@ export class RemoteRenderService {
     target: RendererRelayDownloadTarget,
     offset: number,
     limit: number,
+    transfer?: RendererRelayDownloadRequest["transfer"],
   ) {
+    if (target.kind === "one_off_source")
+      return this.relaySourceDownload(identity, target, offset, limit, transfer);
     return this.artifacts.relayDownload(identity, target, offset, limit);
+  }
+
+  private async relaySourceDownload(
+    identity: RemoteMcpIdentity,
+    { sourceId, path, sha256 }: Extract<RendererRelayDownloadTarget, { kind: "one_off_source" }>,
+    offset: number,
+    limit: number,
+    transfer: RendererRelayDownloadRequest["transfer"],
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    if (!transfer)
+      throw new AppError("INVALID_RELAY_REQUEST", "Invalid download request", 400);
+    const key = JSON.stringify([identity.userId, transfer.id, sourceId, path, sha256]);
+    const mimeType = path === undefined ? "application/zip" as const : "application/octet-stream" as const;
+    if (transfer.close) {
+      await this.sourceTransfers.close(key);
+      return { sha256, size: 0, offset: 0, mimeType, data: "" };
+    }
+    enforceRateLimit(this.database, identity.userId, "relay_download", 500);
+    const { size, bytes } = await this.sourceTransfers.read(key, offset, limit, (signal) =>
+      this.openSource(identity, { sourceId, path }, signal, sha256),
+    );
+    return { sha256, size, offset, mimeType, data: bytes.toString("base64") };
   }
 
   projectDelivery(
@@ -932,15 +987,20 @@ export class RemoteRenderService {
     authoringProfile?: Parameters<
       RendererDocumentEnvironment["documentRequirements"]
     >[4],
+    renderedPdf?: JobPdfTarget,
   ) {
     requireScope(identity.scopes, "mcp:read");
-    return this.documents.documentRequirements(
+    const renderedPdfFonts =
+      renderedPdf &&
+      this.artifacts.comparePdfFonts(identity, renderedPdf, requirements);
+    const result = await this.documents.documentRequirements(
       projectActor(identity),
       engine,
       requirements,
       revision,
       authoringProfile,
     );
+    return { ...result, ...(renderedPdfFonts && { renderedPdfFonts }) };
   }
 
   documentProbe(identity: RemoteMcpIdentity, input: DocumentProbe) {

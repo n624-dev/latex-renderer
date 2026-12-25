@@ -102,6 +102,18 @@ describe("Cloudflare edge and Gateway routing", () => {
     ]);
   });
 });
+it("an Nginx configuration installed by v1.7.2 already sends Job archives to the Gateway", () => {
+  const config = readFileSync(
+    new URL("fixtures/nginx-v1.7.2.conf", import.meta.url),
+    "utf8",
+  );
+  const path = `/api/v1/job-tickets/job_${"0".repeat(32)}/archive`;
+  const [longest] = [...config.matchAll(/^\s*location \^~ (\S+) \{.*proxy_pass (\S+);/gm)]
+    .filter(([, prefix = ""]) => path.startsWith(prefix))
+    .sort((left, right) => (right[1]?.length ?? 0) - (left[1]?.length ?? 0));
+  expect(longest?.[2]).toBe("http://127.0.0.1:3105");
+});
+
 describe("shipped Caddy and Apache Source routing", () => {
   const source = `source_${"0".repeat(32)}`;
   const prefix = `/api/v1/sources/downloads/${source}`;
@@ -109,6 +121,7 @@ describe("shipped Caddy and Apache Source routing", () => {
     [prefix + "/archive", "3105"],
     [prefix + "/file?path=%E7%AB%A0%2Fpart%20%2B%23.tex", "3105"],
     [`/api/v1/sources/${source}/content`, "3100"],
+    [`/api/v1/job-tickets/job_${"0".repeat(32)}/archive?includeSource=true`, "3105"],
   ] as const;
 
   it.each(paths)("Caddy sends %s to %s with the original URI", (path, port) => {

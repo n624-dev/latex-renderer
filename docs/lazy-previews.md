@@ -28,6 +28,63 @@
 - ZIP取得はその時点の生成済み成果物一式です。全ページを暗黙に生成しません。
   旧クライアントでも既存PDFと生成済みPNGは取得できます。
 
+## サイズを指定したPNG
+
+ページのPNGは `dpi`・`longEdgePx`・`widthPx`・`heightPx` のうち1つを指定して取得できます。
+指定なしと `dpi=150` は従来のプレビューと同じ要求で、ファイル・URL・応答も変わりません。
+px は表示される向きの辺の長さで、縦横比は保ちます。
+
+| 経路 | 指定方法 |
+| --- | --- |
+| Renderer・App・管理API | `GET .../jobs/:id/previews/page-n.png?dpi=300` |
+| CLI | `jobs download JOB --preview-page 2 --dpi 300`（`--long-edge-px`・`--width-px`・`--height-px`） |
+| Local MCP | `download_render_artifacts` の `previewPages` と `dpi` など |
+| 直接Remote・公開ゲートウェイ | `get_render_preview` の `page` と `dpi` など |
+| Web・管理画面 | 結果画面の「サイズを指定してPNGを保存」 |
+
+- 整数以外、範囲外、複数指定、同じ項目の重複は `PREVIEW_RESOLUTION_INVALID` です。値を丸めたり、
+  小さい画像で代用したりしません。
+- 生成済みのPNGは `previews/dpi-300/page-2.png` のような名前で、Job情報の `previewVariants`
+  （管理APIは `preview_variants`）に実際の画素数と一緒に入ります。従来の `previews` には含めません。
+- 新しいTeXコンパイル・Job・Source・Revisionは作りません。PDFから要求されたページだけを変換し、
+  PDFのartifact ID・SHA-256・固定Runtimeを要求時、変換時、公開時に照合します。
+- 旧サーバーは指定を無視して150 DPIを返します。新しいCLIとLocal MCPはこれを検出し、
+  指定サイズとして保存せずに `PREVIEW_UNSUPPORTED` を返します。
+- イメージの再ビルドは不要です。必要なツールのない旧Runtimeは
+  `PREVIEW_RESOLUTION_UNSUPPORTED` になります。
+
+### 上限
+
+| 項目 | 値 |
+| --- | ---: |
+| 解像度 | 1～1,200 DPI |
+| 1辺 | 1～8,192 px |
+| 画素数 | 16,000,000 |
+| 1ファイル | 10 MiB |
+| 変換コンテナ | 256 MiB・swapなし・`pdftoppm` 60秒 |
+| 1ページあたりの保存サイズ数 | 8 |
+| 1Jobあたりの保存数 | 200 |
+| 待機要求（全体／ユーザー） | 24／6（全プレビューの32／8に含む） |
+
+画素数は `pdftoppm` を始める前にページ寸法から計算し、超える場合は `PREVIEW_PIXEL_LIMIT` にします。
+メモリ不足は `PREVIEW_MEMORY_LIMIT`、時間切れは `PREVIEW_CONVERSION_TIMEOUT`、ファイルサイズは
+`OUTPUT_LIMIT`、保存数は `PREVIEW_VARIANT_LIMIT`、容量不足は従来のユーザー容量のエラーです。
+Jobの出力予算のうち10 MiB（予算が100 MiB未満なら1/10）は、150 DPIのページのために残します。
+保存したPNGは通常のプレビューと同じ容量・保存期限・GCの対象です。
+
+上限はPoppler 22.12とA4ページで測ったプロセスの最大メモリ（MiB）から決めました。
+
+| ページ | 300 DPI（870万画素） | 400 DPI（1,550万） | 450 DPI（1,960万） | 600 DPI（3,480万） |
+| --- | ---: | ---: | ---: | ---: |
+| 文章のみ | 49 | 75 | 91 | 149 |
+| 全面画像 | 68 | 113 | 140 | 242 |
+| 透明グループ1段 | 77 | 129 | 160 | 277 |
+| 透明グループ2段 | 110 | 188 | 235 | 410 |
+| 透明グループ3段 | 144 | 248 | 310 | 543 |
+
+コンテナの256 MiBには出力ファイルも含まれるため、複雑なページは画素数の上限内でも
+`PREVIEW_MEMORY_LIMIT` になることがあります。
+
 ## Editorを開いたままサーバーを更新する場合
 
 バージョン付きのEditorアセットを配信するのは稼働中の1リリースです。

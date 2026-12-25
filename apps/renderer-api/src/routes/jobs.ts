@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { AppError } from "@latex-renderer/shared";
-import { waitForPreview } from "@latex-renderer/database";
+import { requestedPreviewResolution, waitForPreview } from "@latex-renderer/database";
 import { validatedJobId, verifyTicket } from "../security/tickets.js";
 import { artifactResponse } from "../services/artifacts.js";
 import { RendererJobsService } from "../services/jobs.js";
@@ -47,7 +47,10 @@ export function createJobsRouter(deps: RendererApiDependencies): Hono {
       id,
       Number(page.slice(5, -4)),
       { retentionHours: deps.artifactRetentionHours },
-      { signal: c.req.raw.signal },
+      {
+        signal: c.req.raw.signal,
+        resolution: requestedPreviewResolution(new URL(c.req.url).searchParams),
+      },
     );
     return artifactResponse(
       deps,

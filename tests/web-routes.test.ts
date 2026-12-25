@@ -125,7 +125,7 @@ describe("unified web", () => {
       headers: { "Accept-Language": "ja" },
     })).text();
     expect(renderPage).toContain("LaTeXをPDFに変換");
-    expect(renderPage).toContain("TeX / ZIPをここにドロップ");
+    expect(renderPage).toContain("TeXファイル・フォルダー・ZIPをここにドロップ");
     expect(renderPage).toContain('id="app-project-select"');
     expect(renderPage).not.toContain("apiKeyId");
     expect(renderPage).not.toContain("sourceRef");

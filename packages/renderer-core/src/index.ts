@@ -22,12 +22,24 @@ export {
 export { decodeSourceBase64 } from "./source-content.js";
 export {
   describeSourceDownload,
+  listSourceDownloads,
+  readSourceDownload,
   openSourceDownload,
   sourceDownloadResponse,
   sourceDownloadTarget,
 } from "./source-download.js";
 export {
+  addArtifacts,
+  addSource,
+  archiveHeaders,
+  artifactArchiveResponse,
+  assertStoredArtifactPath,
+  jobArchiveResponse,
+  leaseArtifact,
+} from "./job-archive.js";
+export {
   compareJobPdfInspections,
+  compareRenderedPdfFonts,
   jobQualityReport,
   inspectJobPdf,
   requestJobPdfCropPair,

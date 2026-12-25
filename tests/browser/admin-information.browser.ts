@@ -2236,6 +2236,54 @@ it("navigates ungenerated pages, retries a pending PNG and does not fetch untouc
   expect(errors).toEqual([]);
 });
 
+it("shows the expected PNG size of the displayed page before saving it", async () => {
+  const { page, errors, jobState } = await fixture("jobs", { query: `?job=${jobId}` });
+  const width = previewPng.readUInt32BE(16),
+    height = previewPng.readUInt32BE(20);
+  const requested: string[] = [];
+  await page.route("**/admin/api/v1/jobs/*/previews/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.search) requested.push(`${url.pathname.split("/").at(-1)}${url.search}`);
+    await route.fulfill({
+      contentType: "image/png",
+      body: previewPng,
+      headers: {
+        "X-Artifact-SHA256": createHash("sha256").update(previewPng).digest("hex"),
+      },
+    });
+  });
+  jobState.current = {
+    ...job,
+    status: "succeeded",
+    preview_page_count: 2,
+    previews: [
+      {
+        open_url: `/admin/api/v1/jobs/${jobId}/previews/page-1.png`,
+        relative_path: "previews/page-1.png",
+        type: "preview",
+        size: previewPng.length,
+        sha256: "a".repeat(64),
+      },
+    ],
+  };
+  await page.locator("#refresh").click();
+  await page.locator("#job-preview").waitFor({ state: "visible" });
+  const settings = page.locator(".png-size");
+  await settings.locator("summary").click();
+  await settings.getByRole("spinbutton").fill("300");
+  await settings.getByText(`予想サイズ：約 ${width * 2} × ${height * 2} px`).waitFor();
+  // A refreshed Job keeps the entered setting.
+  jobState.current = { ...jobState.current, preview_page_count: 3 };
+  await page.locator("#refresh").click();
+  await expect.poll(() => page.locator("#preview-count").textContent()).toBe("1 / 3");
+  expect(await settings.getByRole("spinbutton").inputValue()).toBe("300");
+  const download = page.waitForEvent("download");
+  await settings.getByRole("button", { name: "PNGを保存" }).click();
+  expect((await download).suggestedFilename()).toBe("page-1-dpi-300.png");
+  expect(requested).toEqual(["page-1.png?dpi=300"]);
+  expect(errors).toEqual([]);
+});
+
 it.each([
   ["missing", true, "1ページ目のプレビューがありません。"],
   ["failed", false, "1ページ目のプレビューを生成できませんでした。"],

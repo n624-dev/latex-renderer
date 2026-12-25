@@ -214,90 +214,109 @@ interface SearchArticle {
 function installDocsSearch(text: SiteCopy): void {
   const search = document.querySelector<HTMLInputElement>("#docs-search");
   const results = document.querySelector("#docs-search-results");
-  if (!search || !results) return;
-  let indexPromise: Promise<SearchArticle[]> | undefined;
-  let searchGeneration = 0;
+  const status = document.querySelector("#docs-search-status");
+  if (!search || !results || !status) return;
   const normalize = (value: string) =>
     value
       .normalize("NFKC")
       .trim()
       .toLocaleLowerCase(document.documentElement.lang || "en");
+  // Searches run while typing, so each article is normalized only once.
+  const prepare = (item: SearchArticle) => {
+    const title = normalize(item.title);
+    const headings = normalize(
+      item.headings.map((heading) => heading.text).join(" "),
+    );
+    const content = normalize(
+      [title, item.description, item.category, headings, item.text].join(" "),
+    );
+    return { item, title, headings, content };
+  };
+  let indexPromise: Promise<ReturnType<typeof prepare>[]> | undefined;
+  let searchGeneration = 0;
+  let timer: number | undefined;
   const loadIndex = () =>
     (indexPromise ??= fetch(
       search.dataset.indexUrl || "/assets/docs-search.json",
     )
       .then(async (response) => {
         if (!response.ok) throw new Error("Search index unavailable");
-        return (await response.json()) as SearchArticle[];
+        return ((await response.json()) as SearchArticle[])
+          .filter(
+            ({ url }) =>
+              url.startsWith("/") && !url.startsWith("//") && !url.includes("\\"),
+          )
+          .map(prepare);
       })
       .catch((error: unknown) => {
         indexPromise = undefined;
         throw error;
       }));
-  search.addEventListener("input", () => {
-    const generation = ++searchGeneration;
-    const query = normalize(search.value);
-    results.replaceChildren();
-    if (query.length < 2) return;
+  const run = async (query: string, generation: number, composing: boolean) => {
     const words = query.split(/\s+/);
-    void loadIndex()
-      .then((index) => {
-        if (generation !== searchGeneration) return;
-        const matches = index
-          .flatMap((item) => {
-            const title = normalize(item.title);
-            const headings = normalize(
-              item.headings.map((heading) => heading.text).join(" "),
-            );
-            const content = normalize(
-              [
-                title,
-                item.description,
-                item.category,
-                headings,
-                item.text,
-              ].join(" "),
-            );
-            if (!words.every((word) => content.includes(word))) return [];
-            const rank = words.every((word) => title.includes(word))
-              ? 2
-              : words.every((word) => headings.includes(word))
-                ? 1
-                : 0;
-            return [{ item, rank }];
-          })
-          .sort((left, right) => right.rank - left.rank)
-          .slice(0, 8);
-        const list = document.createElement("ul");
-        for (const { item } of matches) {
-          if (
-            !item.url.startsWith("/") ||
-            item.url.startsWith("//") ||
-            item.url.includes("\\")
-          )
-            continue;
-          const entry = document.createElement("li");
-          const link = document.createElement("a");
-          link.href = item.url;
-          link.textContent = item.title + " — " + item.description;
-          entry.append(link);
-          list.append(entry);
-        }
-        if (list.childElementCount === 0)
-          results.textContent = text(
-            "noMatches",
-            "一致するページはありません。",
-          );
-        else results.append(list);
-      })
-      .catch(() => {
-        if (generation === searchGeneration) {
-          results.textContent = text(
-            "searchError",
-            "ガイド内の検索に失敗しました。入力し直すと再試行できます。",
-          );
-        }
-      });
+    try {
+      const index = await loadIndex();
+      if (generation !== searchGeneration) return;
+      const matches = index
+        .filter(({ content }) => words.every((word) => content.includes(word)))
+        .map((entry) => ({
+          item: entry.item,
+          rank: words.every((word) => entry.title.includes(word))
+            ? 2
+            : words.every((word) => entry.headings.includes(word))
+              ? 1
+              : 0,
+        }))
+        .sort((left, right) => right.rank - left.rank)
+        .slice(0, 8);
+      const list = document.createElement("ul");
+      for (const { item } of matches) {
+        const entry = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = item.url;
+        link.textContent = item.title + " — " + item.description;
+        entry.append(link);
+        list.append(entry);
+      }
+      results.replaceChildren(...(matches.length > 0 ? [list] : []));
+      // An unconfirmed IME text updates the list but is not announced.
+      if (composing) return;
+      status.textContent =
+        matches.length > 0
+          ? text("searchCount", "{count}件のページを表示しています").replace(
+              "{count}",
+              String(matches.length),
+            )
+          : text("noMatches", "一致するページはありません。");
+    } catch {
+      if (generation !== searchGeneration) return;
+      results.replaceChildren();
+      status.textContent = text(
+        "searchError",
+        "ガイド内の検索に失敗しました。入力し直すと再試行できます。",
+      );
+    }
+  };
+  const schedule = (composing: boolean) => {
+    // A newer input also invalidates a search which still waits for the index.
+    const generation = ++searchGeneration;
+    window.clearTimeout(timer);
+    const query = normalize(search.value);
+    if (composing || query.length < 2) status.textContent = "";
+    if (query.length < 2) {
+      results.replaceChildren();
+      return;
+    }
+    timer = window.setTimeout(
+      () => void run(query, generation, composing),
+      150,
+    );
+  };
+  search.addEventListener("input", (event) => {
+    schedule(event instanceof InputEvent && event.isComposing);
+  });
+  search.addEventListener("compositionend", () => {
+    schedule(false);
   });
 }
 

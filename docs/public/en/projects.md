@@ -4,16 +4,16 @@ category: Projects
 title: Prepare TeX files and ZIP archives
 description: Choose files to upload, check limits, and set up templates and bibliographies for each engine.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "94175e39eaf4"
-translatedFrom: "bbec825625fd"
+revision: "7ac66fe7fb05"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## Project layout {#構成}
 
 - **Single-file document.** Upload the `.tex` file directly in the web app or run `n624-latex main.tex` in the CLI.
-- **Images, bibliographies, or multiple source files.** Put everything in **one ZIP**, preserving relative paths. The CLI can also take a directory directly.
+- **Images, bibliographies, or multiple source files.** Preserve the relative paths. In the web app, select the files together or choose a whole folder. You can also put everything in **one ZIP**. The CLI can take a directory directly.
 - **Creating the ZIP.** Select the contents of the project folder, such as `main.tex` and `images/`, when creating the archive. If you include the parent folder, specify an entrypoint such as `project/main.tex` when compiling.
 
 ```text
@@ -69,6 +69,8 @@ The web app (`/app/`) saves converted documents in projects.
 ### Project final version {#project-final-version}
 
 A Project owner can mark one finished Job from an exact saved revision. The Job must have an unexpired published PDF. The PDF and any published SVG outputs are kept without expiry while selected. Clear the selection before deleting the Project or the selected Job. Clearing or replacing it restores the previous Job’s original expiry, which may already have passed.
+
+On the web project page, choose **Set as final version** in the conversion history or **Clear final version** to remove the selection. Before a replacement or removal, the page asks you to confirm that the earlier files return to their original expiry. In MCP, read the selection with `get_project_final_version` and change it with `update_project_final_version`. Changes through direct Remote MCP and public MCP require `mcp:delete`. An AI client must explain the effect and get your confirmation before it replaces or clears the selection.
 
 Use [`projects final`](/en/docs/cli/#project-final-version) to read the current `selectionRevision`. Pass that token to `projects mark-final` when changing the selection or to [`projects unmark-final`](/en/docs/cli/#project-final-version) when clearing it. Omit the token when marking only if the Project’s selection has never changed.
 

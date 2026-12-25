@@ -5,6 +5,7 @@ import {
 } from "@codemirror/autocomplete";
 import {
   defaultHighlightStyle,
+  HighlightStyle,
   StreamLanguage,
   syntaxHighlighting,
 } from "@codemirror/language";
@@ -48,9 +49,29 @@ const commands = [
   "maketitle",
 ].map((command) => ({ label: `\\${command}`, type: "keyword" }));
 
+// CodeMirror's default colors are made for a white background. Replace those
+// which the TeX mode uses with readable ones for the light and the dark theme.
+// A browser without light-dark() shows such text in the normal text color.
+const syntaxColors: Readonly<Record<string, string>> = {
+  "#708": "light-dark(#708, #d9a0ff)",
+  "#219": "light-dark(#219, #a9b6ff)",
+  "#164": "light-dark(#164, #8fd6a0)",
+  "#085": "light-dark(#007a4d, #5fd3a0)",
+  "#256": "light-dark(#256, #8cc8d8)",
+  "#940": "light-dark(#940, #e0b080)",
+  "#f00": "light-dark(#c00, #ff8f8f)",
+};
+const texHighlightStyle = HighlightStyle.define(
+  defaultHighlightStyle.specs.map((spec) =>
+    typeof spec.color === "string"
+      ? { ...spec, color: syntaxColors[spec.color] ?? spec.color }
+      : spec,
+  ),
+);
+
 const texEditing: Extension = [
   tex,
-  syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+  syntaxHighlighting(texHighlightStyle, { fallback: true }),
   EditorState.languageData.of(() => [
     { closeBrackets: { brackets: ["(", "[", "{"] } },
   ]),

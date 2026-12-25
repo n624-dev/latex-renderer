@@ -7,6 +7,8 @@ import {
   projectDetailSchema,
   attachProjectRevisionResponseSchema,
   authoringProfileSchema,
+  projectFinalVersionSchema,
+  projectFinalVersionUpdateSchema,
   projectIdSchema,
   projectRevisionIdSchema,
   projectRevisionJobsPageSchema,
@@ -54,6 +56,11 @@ import {
   sourceDownloadTargetSchema,
   type RendererMcpTool,
 } from "./renderer-mcp.js";
+import {
+  previewDimensionFields,
+  previewResolutionFields,
+  previewResolutionSchema,
+} from "./preview-resolution.js";
 import { z } from "zod";
 import {
   compactMcpInputJsonSchema,
@@ -64,6 +71,7 @@ import {
   type RendererMcpTranslate,
 } from "./renderer-mcp-messages.js";
 export {
+  projectFinalVersionText,
   renderDiagnosticsText,
   renderLogText,
   safeMcpTextValue,
@@ -300,6 +308,38 @@ const sourceFileSchema = constrainInput(
   z.xor([z.object({ text: specified }), z.object({ base64: specified })]),
   "Specify exactly one of text or base64",
 );
+// The complete tool catalog has a size budget, so these schemas stay short.
+const packageExternalProcessingSchema = z
+  .strictObject({
+    state: z.enum(["depends_on_use", "not_checked"]),
+    normalUse: z.literal("unsupported_by_renderer").optional(),
+    requires: z.enum(["shell_escape", "separate_program"]).optional(),
+    program: z.string().optional(),
+    supportedUse: z.string().nullable().optional(),
+    documentation: z.string().optional(),
+    evidence: z.literal("package_documentation").optional(),
+  })
+  .describe("Documented external step, whether installed or not");
+const renderedPdfFontsSchema = z
+  .strictObject({
+    jobId: z.string(),
+    pdfSha256: z.string(),
+    status: z.enum(["compared", "not_checked"]),
+    observedFonts: z.array(z.string()),
+    truncated: z.boolean(),
+    items: z.array(
+      z.strictObject({
+        name: z.string(),
+        style: z.string().optional(),
+        postScriptName: z.string().optional(),
+        state: z.enum(["listed", "not_listed", "not_checked"]),
+        matchedFonts: z.array(z.string()),
+        reason: z.string().nullable(),
+      }),
+    ),
+    finalQuality: z.literal("not_checked"),
+  })
+  .describe("Names listed in the PDF, including figures and unused fonts");
 const looseAttachments = z.array(chatGptFile).min(2).max(100);
 const loosePaths = z.array(sourceFileSchema.shape.path).min(2).max(100);
 const jobSchema = z
@@ -846,6 +886,8 @@ function rendererMcpRenderToolDefinitions(
         style: requirementName.optional(),
         characters: z.string().max(100).optional(),
         math: z.boolean().optional(),
+        postScriptName:
+          documentProbeFontResultSchema.shape.postScriptName.optional(),
       })
       .strict(),
     z
@@ -1718,6 +1760,7 @@ function rendererMcpRenderToolDefinitions(
           .array(z.number().int().min(1).max(100))
           .min(1)
           .max(maxPreviewPagesPerRequest),
+        ...previewResolutionFields,
       }),
       outputSchema: operationOutput(
         "get_render_preview_pages",
@@ -1726,6 +1769,7 @@ function rendererMcpRenderToolDefinitions(
             jobId,
             projectRevisionId: projectRevisionIdSchema.nullable(),
             pdfSha256: z.string(),
+            resolution: previewResolutionSchema.optional(),
             pageCount: z.number().int().positive().nullable(),
             pages: z.array(
               z
@@ -1743,6 +1787,8 @@ function rendererMcpRenderToolDefinitions(
                   resourceUri: z.string().nullable(),
                   errorCode: z.string().nullable(),
                   retryable: z.boolean(),
+                  ...previewDimensionFields,
+                  size: z.int().nonnegative().optional(),
                 })
                 .strict(),
             ),
@@ -1764,11 +1810,19 @@ function rendererMcpRenderToolDefinitions(
         .object({
           jobId,
           page: z.number().int().min(1).max(100).default(1),
+          ...previewResolutionFields,
         })
         .strict(),
       outputSchema: operationOutput(
         "get_render_preview",
-        z.object({ preview: artifactSchema }).strict(),
+        z
+          .object({
+            preview: artifactSchema.extend({
+              resolution: previewResolutionSchema.optional(),
+              ...previewDimensionFields,
+            }),
+          })
+          .strict(),
       ),
       annotations: {
         readOnlyHint: true,
@@ -1861,7 +1915,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("check_document_requirements"),
       title: "Check explicit document requirements against the Runtime",
       description:
-        "Check document requirements for the selected engine and Runtime. Use inspectEntrypoint to report literal candidates and unknown requirements in a saved entrypoint.",
+        "Check document requirements for the selected engine and Runtime. Use inspectEntrypoint to report literal candidates and unknown requirements in a saved entrypoint. After a render, set renderedPdf to compare font names (postScriptName if known) with its quality report.",
       inputSchema: constrainInput(
         z.strictObject({
           engine: renderEngineSchema,
@@ -1875,6 +1929,7 @@ function rendererMcpRenderToolDefinitions(
             })
             .strict()
             .optional(),
+          renderedPdf: targetPdf.optional(),
         }),
         z.union([
           z.object({ requirements: z.array(z.unknown()).min(1) }),
@@ -1971,9 +2026,12 @@ function rendererMcpRenderToolDefinitions(
                   styles: z.array(z.string()).optional(),
                   loadable: z.literal("not_checked").optional(),
                   mathSupport: z.literal("not_checked").nullable().optional(),
+                  postScriptName: z.string().optional(),
+                  externalProcessing: packageExternalProcessingSchema.optional(),
                 })
                 .strict(),
             ),
+            renderedPdfFonts: renderedPdfFontsSchema.optional(),
           })
           .strict(),
       ),
@@ -2594,6 +2652,30 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       ),
       annotations: readOnly,
     },
+    get_project_final_version: {
+      _meta: oauthToolMeta("get_project_final_version"),
+      title: "Get the Project final version",
+      description:
+        "Read the Job whose PDF and published SVG outputs are kept without expiry for this Project, or null. Returns the selectionRevision that update_project_final_version needs.",
+      inputSchema: z.strictObject({ projectId }),
+      outputSchema: operationOutput(
+        "get_project_final_version",
+        projectFinalVersionSchema,
+      ),
+      annotations: readOnly,
+    },
+    update_project_final_version: {
+      _meta: oauthToolMeta("update_project_final_version"),
+      title: "Set, replace or clear the Project final version",
+      description:
+        "Keep one finished Job's PDF and published SVG outputs without expiry, or pass target null to clear the selection. Replacing or clearing returns the previous Job's outputs to their original expiry. That time may already have passed, and the outputs may then be deleted. Call get_project_final_version first. If a final version is set, tell the user which Job it is and what happens to its outputs, and continue only after the user confirms. Pass the returned selectionRevision, including null, as expectedSelectionRevision. After FINAL_VERSION_CHANGED, read it again and ask again.",
+      inputSchema: projectFinalVersionUpdateSchema.extend({ projectId }),
+      outputSchema: operationOutput(
+        "update_project_final_version",
+        projectFinalVersionSchema,
+      ),
+      annotations: { ...mutate, destructiveHint: true, idempotentHint: true },
+    },
     get_project_draft: {
       _meta: oauthToolMeta("get_project_draft"),
       title: "Get the shared Project draft",
@@ -3113,6 +3195,16 @@ export const rendererApiAuthoringRoutes = {
     method: "GET",
     resource: "project",
     suffix: "/revision-cleanup/status",
+  },
+  get_project_final_version: {
+    method: "GET",
+    resource: "project",
+    suffix: "/final-version",
+  },
+  update_project_final_version: {
+    method: "PATCH",
+    resource: "project",
+    suffix: "/final-version",
   },
   get_project_draft: { method: "GET", resource: "project", suffix: "/draft" },
   get_project_draft_file: {

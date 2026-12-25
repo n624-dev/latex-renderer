@@ -4,6 +4,7 @@ import { assetHash } from "./asset-url.js";
 import { localizedAppScript } from "./assets/localized-app-script.js";
 import type { AppBrowserPage } from "./browser-pages.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import { SOURCE_FILE_EXTENSIONS } from "@latex-renderer/shared/resource-limits";
 import { appLabels } from "./app-messages.js";
 import {
   editorChrome,
@@ -59,7 +60,7 @@ export function appRenderPage(locale: DisplayLocale = "ja"): string {
   return shell(
     "render",
     t("convertToPdf"),
-    `<div class="hero render-hero"><h1>${escapeHtml(t("convertLatexToPdf"))}</h1></div><section><form id="app-render-form" class="stack"><label class="file-picker drop-zone" id="app-drop-zone" for="app-files"><strong>${escapeHtml(t("dropATexOrZipFile"))}</strong><span>${escapeHtml(t("orClickToSelectFilesMax"))}</span><input id="app-files" type="file" accept=".zip,.tex,application/zip" multiple required></label><div id="app-entrypoints" class="stack" hidden></div><details id="app-render-options"><summary>${escapeHtml(t("destinationAndOutputOptions"))}</summary><label>${escapeHtml(t("destination"))}<select id="app-project-select"><option value="">${escapeHtml(t("newProject"))}</option></select></label><button type="button" class="secondary" id="app-project-more" aria-controls="app-project-select" hidden>${escapeHtml(t("loadMoreProjects"))}</button><span id="app-project-count" role="status"></span><label id="app-project-name-field">${escapeHtml(t("newProjectName"))}<input id="app-project-name" maxlength="200" placeholder="${escapeHtml(t("autoFilledFromFileName"))}"></label><label>${escapeHtml(t("engine"))}<select id="app-render-engine"><option value="lualatex">LuaLaTeX</option></select></label><label><input id="app-render-svg" type="checkbox"> ${escapeHtml(t("alsoExportMathAndTikzAs"))}</label><p id="app-render-engine-notice" hidden>${escapeHtml(t("svgOutputIsUnverifiedForThis"))}</p></details><div class="actions"><button id="app-render-start" type="submit" disabled>${escapeHtml(t("convertToPdf"))}</button></div></form></section><section id="app-render-results" hidden><h2>${escapeHtml(t("conversionStatus"))}</h2><div id="app-render-items" class="stack"></div></section><section><h2>${escapeHtml(t("recentConversions"))}</h2><div id="app-recent-jobs">${escapeHtml(t("loading"))}</div><a href="/app/history/">${escapeHtml(t("allConversionHistory"))}</a></section>`,
+    `<div class="hero render-hero"><h1>${escapeHtml(t("convertLatexToPdf"))}</h1></div><section><form id="app-render-form" class="stack"><label class="file-picker drop-zone" id="app-drop-zone" for="app-files"><strong>${escapeHtml(t("dropFilesOrFolder"))}</strong><span>${escapeHtml(t("orClickToSelectFilesMax"))}</span><input id="app-files" type="file" accept=".zip,${SOURCE_FILE_EXTENSIONS.join(",")},application/zip" multiple></label><label class="file-picker" for="app-directory"><strong>${escapeHtml(t("projectFolder"))}</strong><span>${escapeHtml(t("folderKeepsStructure"))}</span><input id="app-directory" type="file" webkitdirectory multiple></label><fieldset id="app-file-mode" class="stack" hidden><legend>${escapeHtml(t("convertTheseTexFiles"))}</legend><label><input type="radio" name="fileMode" value="separate"> ${escapeHtml(t("texFilesSeparately"))}</label><label><input type="radio" name="fileMode" value="together"> ${escapeHtml(t("texFilesTogether"))}</label></fieldset><p id="app-selection-status" role="status"></p><div id="app-selection-files" class="stack"></div><div id="app-entrypoints" class="stack" role="group" aria-labelledby="app-entrypoints-title" hidden></div><details id="app-render-options"><summary>${escapeHtml(t("destinationAndOutputOptions"))}</summary><label>${escapeHtml(t("destination"))}<select id="app-project-select"><option value="">${escapeHtml(t("newProject"))}</option></select></label><button type="button" class="secondary" id="app-project-more" aria-controls="app-project-select" hidden>${escapeHtml(t("loadMoreProjects"))}</button><span id="app-project-count" role="status"></span><label id="app-project-name-field">${escapeHtml(t("newProjectName"))}<input id="app-project-name" maxlength="200" placeholder="${escapeHtml(t("autoFilledFromFileName"))}"></label><label>${escapeHtml(t("engine"))}<select id="app-render-engine"><option value="lualatex">LuaLaTeX</option></select></label><label><input id="app-render-svg" type="checkbox"> ${escapeHtml(t("alsoExportMathAndTikzAs"))}</label><p id="app-render-engine-notice" hidden>${escapeHtml(t("svgOutputIsUnverifiedForThis"))}</p></details><div class="actions"><button id="app-render-start" type="submit" disabled>${escapeHtml(t("convertToPdf"))}</button></div></form></section><section id="app-render-results" hidden><h2>${escapeHtml(t("conversionStatus"))}</h2><div id="app-render-items" class="stack"></div></section><section><h2>${escapeHtml(t("recentConversions"))}</h2><div id="app-recent-jobs">${escapeHtml(t("loading"))}</div><a href="/app/history/">${escapeHtml(t("allConversionHistory"))}</a></section>`,
     locale,
   );
 }
@@ -89,7 +90,7 @@ export function appProjectPage(locale: DisplayLocale = "ja"): string {
   return shell(
     "projects",
     t("projectDetails"),
-    `<div id="app-project-detail">${loadingStatus(t("loading"))}</div>`,
+    `<p id="app-project-status" role="status"></p><div id="app-project-detail">${loadingStatus(t("loading"))}</div>`,
     locale,
   );
 }
@@ -260,8 +261,8 @@ export function appProjectEditorPage(
         <p id="editor-conflict-path"></p>
         <p id="editor-conflict-status" role="status"></p>
         <div id="editor-conflict-diff" class="editor-conflict-diff" hidden>
-          <div><h3 data-editor-message="currentServerFile"></h3><pre id="editor-conflict-server"></pre></div>
-          <div><h3 data-editor-message="unsaved"></h3><pre id="editor-conflict-local"></pre></div>
+          <div><h3 id="editor-conflict-server-title" data-editor-message="currentServerFile"></h3><pre id="editor-conflict-server" tabindex="0" role="region" aria-labelledby="editor-conflict-server-title"></pre></div>
+          <div><h3 id="editor-conflict-local-title" data-editor-message="unsaved"></h3><pre id="editor-conflict-local" tabindex="0" role="region" aria-labelledby="editor-conflict-local-title"></pre></div>
         </div>
         <button id="editor-conflict-apply" type="button" data-editor-message="applyMyEdits" hidden disabled></button>
         <button id="editor-conflict-reload" type="button" class="secondary" data-editor-message="reloadComparison" hidden></button>

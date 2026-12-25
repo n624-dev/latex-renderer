@@ -1,0 +1,136 @@
+import type { Browser } from "playwright";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import type {
+  ProjectFinalVersion,
+  ProjectFinalVersionUpdate,
+} from "@latex-renderer/contracts";
+import { createWebApp } from "../../apps/admin-web/src/app.js";
+import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
+import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
+import { launchTestBrowser } from "../helpers/browser-engine.js";
+
+const origin = "https://renderer.invalid";
+const projectId = `project_${"a".repeat(32)}`;
+const revisionId = `revision_${"b".repeat(32)}`;
+const jobs = { first: `job_${"1".repeat(32)}`, second: `job_${"2".repeat(32)}`, failed: `job_${"3".repeat(32)}` };
+const text = appCatalog("en");
+const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
+
+let browser: Browser;
+beforeAll(async () => {
+  browser = await launchTestBrowser();
+});
+afterAll(async () => {
+  await browser.close();
+});
+
+function selection(number: number, jobId: string | null): ProjectFinalVersion {
+  return {
+    projectId,
+    selectionRevision: `final_${String(number).repeat(32)}`,
+    finalVersion: jobId === null ? null : {
+      revisionId,
+      jobId,
+      sourceId: `source_${"c".repeat(32)}`,
+      markedAt: "2026-12-01T00:00:00.000Z",
+      artifacts: [
+        { relativePath: "result.pdf", type: "pdf", size: 10, sha256: "d".repeat(64), generation: 1 },
+      ],
+    },
+  };
+}
+
+it("sets, replaces and clears the Project final version only after showing the effect", async () => {
+  const page = await browser.newPage({ locale: "en" });
+  const updates: ProjectFinalVersionUpdate[] = [];
+  let current: ProjectFinalVersion = { projectId, selectionRevision: null, finalVersion: null };
+  let conflict = false;
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/auth/session")
+      return route.fulfill({ json: { csrfToken: "test-csrf" } });
+    if (url.pathname === `/app/api/v1/projects/${projectId}`) {
+      const job = (id: string, status: string) => ({
+        id, status, createdAt: "2026-12-01T00:00:00.000Z", outputs: ["pdf"],
+      });
+      return route.fulfill({
+        json: {
+          displayName: "Paper",
+          revisions: [{
+            id: revisionId, revisionNumber: 4, displayName: "Submission", originalFilename: "main.tex",
+            entrypoint: "main.tex", createdAt: "2026-12-01T00:00:00.000Z", jobCount: 3,
+            jobs: [job(jobs.first, "succeeded"), job(jobs.second, "succeeded"), job(jobs.failed, "failed")],
+            jobsHasMore: false, jobsNextCursor: null,
+          }],
+          revisionsHasMore: false, revisionsNextCursor: null,
+        },
+      });
+    }
+    if (url.pathname === `/app/api/v1/projects/${projectId}/final-version`) {
+      if (request.method() === "PATCH") {
+        const update = request.postDataJSON() as ProjectFinalVersionUpdate;
+        updates.push(update);
+        if (conflict) {
+          current = selection(9, jobs.first);
+          return route.fulfill({ status: 409, json: { error: { code: "FINAL_VERSION_CHANGED", message: "Changed" } } });
+        }
+        current = selection(updates.length, update.target?.jobId ?? null);
+      }
+      return route.fulfill({ json: current });
+    }
+    if (url.pathname.startsWith("/app/api/"))
+      return route.fulfill({ json: { isAdmin: false } });
+    const response = await web.request(url.href, { headers: { "Accept-Language": "en" } });
+    return route.fulfill({
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()),
+    });
+  });
+  const prompts: string[] = [];
+  let accept = false;
+  page.on("dialog", (dialog) => {
+    prompts.push(dialog.message());
+    void (accept ? dialog.accept() : dialog.dismiss());
+  });
+  await page.goto(`${origin}/app/projects/${projectId}/`);
+  const detail = page.locator("#app-project-detail");
+  const section = detail.getByRole("region", { name: text.finalVersion, exact: true });
+  const status = page.locator("#app-project-status");
+  const button = (id: string) => page.locator(`[data-final-job="${id}"]`);
+  await section.getByText(text.noFinalVersion).waitFor();
+  expect(await button(jobs.failed).count()).toBe(0);
+
+  await button(jobs.first).click();
+  await expect.poll(() => status.textContent()).toBe(text.finalVersionSet);
+  expect(prompts).toEqual([]);
+  expect(await section.innerText()).toContain("Submission");
+  expect(await section.getByRole("link").getAttribute("href")).toBe(`/app/jobs/${jobs.first}/`);
+  expect(await button(jobs.first).count()).toBe(0);
+
+  await button(jobs.second).click();
+  expect(prompts).toEqual([text.confirmReplaceFinalVersion]);
+  expect(updates).toHaveLength(1);
+  accept = true;
+  await button(jobs.second).click();
+  await button(jobs.first).waitFor();
+
+  await section.getByRole("button", { name: text.clearFinalVersion }).click();
+  await expect.poll(() => status.textContent()).toBe(text.finalVersionCleared);
+  await section.getByText(text.noFinalVersion).waitFor();
+  expect(prompts.slice(1)).toEqual([text.confirmReplaceFinalVersion, text.confirmClearFinalVersion]);
+
+  // Another client changed the selection. Show it instead of repeating the update.
+  conflict = true;
+  await button(jobs.second).click();
+  await expect.poll(() => page.locator("#app-error").textContent()).toContain(text.finalVersionChangedElsewhere);
+  await section.getByRole("button", { name: text.clearFinalVersion }).waitFor();
+  expect(updates).toEqual([
+    { expectedSelectionRevision: null, target: { revisionId, jobId: jobs.first } },
+    { expectedSelectionRevision: selection(1, null).selectionRevision, target: { revisionId, jobId: jobs.second } },
+    { expectedSelectionRevision: selection(2, null).selectionRevision, target: null },
+    { expectedSelectionRevision: selection(3, null).selectionRevision, target: { revisionId, jobId: jobs.second } },
+  ]);
+  await page.close();
+});

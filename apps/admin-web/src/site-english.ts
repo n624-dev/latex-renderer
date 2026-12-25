@@ -19,6 +19,7 @@ export const english = {
   copied: "Copied",
   copyError: "Could not copy",
   noMatches: "No matching pages.",
+  searchCount: "Pages shown: {count}",
   searchError: "Search failed. Change the query to try again.",
   docsUsing: "Using LaTeX Renderer",
   docsRunning: "Running a server",

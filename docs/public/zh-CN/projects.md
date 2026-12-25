@@ -4,16 +4,16 @@ category: 项目
 title: 准备 TeX 文件和 ZIP 压缩包
 description: 了解可上传的文件和大小限制，并为各引擎设置模板和参考文献。
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "bdfc4c600004"
-translatedFrom: "bbec825625fd"
+revision: "b1b62ab2dd10"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## 项目目录结构 {#構成}
 
 - **单文件文档。** 在 Web 应用中直接上传 `.tex`，或在 CLI 中运行 `n624-latex main.tex`。
-- **包含图片、参考文献或多个源文件的文档。** 保留相对路径，将所有文件打包为**一个 ZIP**。CLI 也支持直接指定目录。
+- **包含图片、参考文献或多个源文件的文档。** 保留相对路径。在 Web 应用中，可一次选中所有文件或选择整个文件夹，也可以打包为**一个 ZIP**。CLI 支持直接指定目录。
 - **创建 ZIP。** 选择项目目录中的 `main.tex`、`images/` 等内容进行压缩。如果把外层目录也打包了，转换时请将入口设为 `project/main.tex` 这样的相对路径。
 
 ```text
@@ -69,6 +69,8 @@ pLaTeX 和 upLaTeX 需要日文集合。`fontspec` 可用于 LuaLaTeX 和 XeLaTe
 ### 项目最终版本 {#project-final-version}
 
 项目所有者可以将某个已保存修订的已完成任务标为最终版本，前提是该任务已发布的 PDF 尚未过期。选中的任务会无限期保留 PDF 和已发布的 SVG。删除项目或选中的任务之前，请先取消最终版本。取消或更换最终版本后，原任务恢复原来的到期时间，该时间可能已经过去。
+
+在 Web 的项目页面中，可在转换历史中选择 **设为最终版本**，或使用 **取消最终版本** 取消选择。更换或取消之前，页面会请您确认原来的文件将恢复原到期时间。在 MCP 中，用 `get_project_final_version` 读取当前选择，用 `update_project_final_version` 更改。通过直接 Remote MCP 和公共 MCP 更改时需要 `mcp:delete`。AI 客户端在更换或取消选择之前，必须说明影响并获得您的确认。
 
 用 [`projects final`](/zh-CN/docs/cli/#project-final-version)读取当前 `selectionRevision`。更换最终版本时，将该令牌传给 `projects mark-final`，取消时传给 [`projects unmark-final`](/zh-CN/docs/cli/#project-final-version)。只有从未更改过选择时，标记命令才可以省略令牌。
 

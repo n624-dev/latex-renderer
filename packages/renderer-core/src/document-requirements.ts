@@ -9,6 +9,7 @@ import {
 } from "@latex-renderer/contracts";
 import type { DocumentProbeRow } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
+import { packageExternalProcessing } from "./external-processing.js";
 
 // Match the raw scan limit in deploy/scripts/document-requirements-inventory.mjs.
 const maxUncompressedInventoryBytes = 16 * 1024 * 1024;
@@ -21,6 +22,7 @@ export type DocumentRequirement =
       style?: string | undefined;
       characters?: string | undefined;
       math?: boolean | undefined;
+      postScriptName?: string | undefined;
     }
   | { kind: "feature"; name: "network" | "shell_escape" };
 
@@ -62,11 +64,15 @@ export class DocumentRequirementInventory {
           state: "unsupported_by_sandbox",
           evidence: "sandbox_policy",
         };
+      const external = requirement.kind === "package" && {
+        externalProcessing: packageExternalProcessing(requirement.name),
+      };
       if (inventory === undefined)
         return {
           ...requirement,
           state: "not_checked",
           evidence: "no_matching_runtime_inventory",
+          ...external,
         };
       if (requirement.kind !== "font") {
         const installed = data.has(`${requirement.kind}\t${requirement.name}`);
@@ -76,6 +82,7 @@ export class DocumentRequirementInventory {
           canonicalName: installed ? requirement.name : null,
           loadable: "not_checked",
           evidence: "runtime_inventory",
+          ...external,
         };
       }
       const family = requirement.name.toLocaleLowerCase("en");

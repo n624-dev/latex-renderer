@@ -4,10 +4,10 @@ category: Nettapp
 title: Konverter dokumenter i nettleseren
 description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "29ff75c68f9e"
-translatedFrom: "9e0ef43afa5c"
+revision: "50f6e95fbdf4"
+translatedFrom: "b0d09a2dc271"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -15,9 +15,10 @@ translatedFrom: "9e0ef43afa5c"
 1. Åpne [nettappen](/app/) og logg inn med metoden administratoren har oppgitt.
 2. Velg filer eller dra dem inn på siden.
    - Består dokumentet av én fil, velger du `.tex` direkte.
-   - Inneholder dokumentet bilder, bibliografi eller flere `.tex`-filer (for eksempel via `\input`), legg dokumentet og de tilhørende filene i en `.zip`. Se [Støttede filer og ZIP-struktur](/no/docs/projects/).
-   - Velger du flere separate `.tex`-filer, konverteres hver fil som et eget dokument.
-3. Hvis ZIP-arkivet inneholder flere `.tex`-filer og en meny vises, velger du hoveddokumentet som startfil.
+   - Inneholder dokumentet bilder, bibliografi eller flere `.tex`-filer (for eksempel via `\input`), velger du alle filene samlet eller mappen under **Prosjektmappe**. Du kan også dra dem inn på siden eller bruke én `.zip`. Se [Støttede filer og ZIP-struktur](/no/docs/projects/).
+   - Velger du bare `.tex`-filer, bestemmer du om hver fil konverteres som et eget dokument eller alle samlet som ett dokument. Samlet konvertering er forhåndsvalgt når `main.tex` er med.
+   - Skjulte filer og filtyper som ikke støttes, sendes ikke fra en mappe. Siden viser dem før konverteringen.
+3. En `main.tex` på øverste nivå er hoveddokumentet (startfilen). Hvis den mangler og det finnes flere `.tex`-filer, velger du hoveddokumentet.
 4. Klikk på **Konverter til PDF**. Når konverteringen er ferdig, viser resultatsiden PDF-filen og forhåndsvisningene.
 
 Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utdatavalg → Motor**. I [renderingsmiljøet](/app/environment/) ser du hvilke motorer som finnes, og om PDF, SVG og SVG-plassering er verifisert. pLaTeX og upLaTeX krever den japanske språksamlingen på serveren.
@@ -54,6 +55,8 @@ Til å begynne med lages bare PNG-forhåndsvisningen av den første siden. Øvri
 ## Last ned inndata {#source-downloads}
 
 Logg inn som eier av inndataene. Åpne inndatadetaljene fra resultatet for en enkeltstående jobb, eller gå til `/app/sources/<sourceId>/` hvis du kjenner ID-en. Siden viser om inndataene er tilgjengelige. Der kan du laste ned den opprinnelige ZIP-filen eller en enkeltfil mens inndataene beholdes og kan lastes ned.
+
+**Last ned kilde og resultater som ZIP** i resultatet for en enkeltstående jobb samler den opprinnelige `source.zip` og de tilgjengelige resultatene i én ZIP-fil. Last ned kilde-ZIP for en lagret revisjon fra prosjektsiden.
 
 ## Offentlig og privat informasjon {#公開される情報}
 

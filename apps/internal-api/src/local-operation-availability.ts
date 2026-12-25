@@ -51,6 +51,8 @@ export const localOperationScopes = {
   list_project_pdf_reviews: "render:project:state:read",
   update_project_document_conditions: "render:project:state:write",
   adopt_project_revision: "render:project:state:write",
+  get_project_final_version: "render:project:state:read",
+  update_project_final_version: "render:project:state:write",
   record_project_pdf_review: "render:project:state:write",
   get_project_draft: "render:draft:read",
   get_project_draft_file: "render:draft:read",

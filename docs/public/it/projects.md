@@ -4,16 +4,16 @@ category: Progetti
 title: Preparare i file TeX e ZIP
 description: Scegli i file da inviare, controlla i limiti e configura modelli e bibliografie per ciascun motore.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "c5c87081667e"
-translatedFrom: "bbec825625fd"
+revision: "15290fa5e17f"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## Struttura del progetto {#構成}
 
 - **Documento con un solo file.** Carica direttamente il `.tex` nell’applicazione web o esegui `n624-latex main.tex` con la CLI.
-- **Documento con immagini, bibliografia o più file sorgente.** Raccogli tutto in **un unico ZIP** mantenendo i percorsi relativi. Nella CLI puoi anche indicare una cartella.
+- **Documento con immagini, bibliografia o più file sorgente.** Mantieni i percorsi relativi. Nell’applicazione web seleziona i file insieme o un’intera cartella. Puoi anche raccogliere tutto in **un unico ZIP**. Nella CLI puoi indicare direttamente una cartella.
 - **Creare lo ZIP.** Seleziona il contenuto della cartella, per esempio `main.tex` e `images/`, e comprimilo. Se includi la cartella superiore, al momento della conversione dovrai indicare un percorso di ingresso come `project/main.tex`.
 
 ```text
@@ -69,6 +69,8 @@ I documenti convertiti nell’applicazione web (`/app/`) vengono salvati nei pro
 ### Versione finale di un progetto {#project-final-version}
 
 Il proprietario può contrassegnare come versione finale un lavoro concluso di una specifica revisione salvata, purché il PDF pubblicato non sia scaduto. Il PDF e gli SVG pubblicati restano disponibili senza scadenza finché il lavoro è selezionato. Rimuovi la selezione prima di eliminare il progetto o il lavoro selezionato. Rimuoverla o sostituirla ripristina la scadenza originale del lavoro precedente, che potrebbe essere già passata.
+
+Nella pagina web del progetto, scegli **Imposta come versione finale** nella cronologia delle conversioni o **Rimuovi versione finale** per rimuovere la selezione. Prima di sostituirla o rimuoverla, la pagina chiede di confermare che ai file precedenti si applica di nuovo la scadenza originale. In MCP, leggi la selezione con `get_project_final_version` e modificala con `update_project_final_version`. Le modifiche tramite Remote MCP diretto e MCP pubblico richiedono `mcp:delete`. Un client IA deve spiegare l’effetto e ottenere la tua conferma prima di sostituire o rimuovere la selezione.
 
 Leggi `selectionRevision` con [`projects final`](/it/docs/cli/#project-final-version). Passa il valore a `projects mark-final` per cambiare la selezione o a [`projects unmark-final`](/it/docs/cli/#project-final-version) per rimuoverla. Puoi omettere il token quando contrassegni un lavoro solo se la selezione non è mai cambiata.
 

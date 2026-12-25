@@ -16,6 +16,7 @@ import {
   renderLogText,
   rendererMcpRecoveryDetailsSchema,
   rendererMcpToolDefinitions,
+  withSourceDownloads,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   attachmentRelayVersion,
@@ -78,6 +79,7 @@ export function createPublicMcp(options: {
   transport: (id: string) => ConnectionTransport | undefined;
   agentSupportsAttachments?: (transportId: string) => boolean;
   agentSupportsProductionDownloads?: (transportId: string) => boolean;
+  agentSupportsSourceDownloads?: (transportId: string) => boolean | undefined;
   download?: (
     authorization: ConnectionAuthorization,
     target: RendererRelayDownloadTarget,
@@ -87,7 +89,7 @@ export function createPublicMcp(options: {
     target: RendererRelayDownloadTarget,
   ) => BrowserDownloadLink | undefined;
 }) {
-  const definitions = rendererMcpToolDefinitions(options.maxSourceBytes);
+  const definitions = publicToolDefinitions(options.maxSourceBytes);
   const tools: Tool[] = Object.entries(definitions).flatMap(([name, definition]) => {
     if (!asRendererTool(name)) return [];
     const { title, description, annotations, _meta, inputSchema } = definition;
@@ -384,11 +386,26 @@ export function createPublicMcp(options: {
             (await supportsAttachmentRecovery(options.dispatch, authorization, signal)) === false
           )
             return failure("renderer_upgrade_required");
-          const reply = formatReply(await options.dispatch.call(
+          const sourceDownload =
+            name === "get_render_artifacts" &&
+            "sourceId" in validation.data &&
+            validation.data.sourceId !== undefined;
+          if (
+            sourceDownload &&
+            options.transport(authorization.transportId)?.endpoint.kind === "agent" &&
+            options.agentSupportsSourceDownloads?.(authorization.transportId) === false
+          )
+            return sourceUpgradeRequired();
+          const rendererReply = await options.dispatch.call(
             authorization,
             { method: "tools/call", name, arguments: validation.data },
             signal,
-          ));
+          );
+          // A Renderer without this argument rejects it before the tool runs,
+          // so its reply has no structured result.
+          if (sourceDownload && !hasStructuredResult(rendererReply))
+            return sourceUpgradeRequired();
+          const reply = formatReply(rendererReply);
           const body = reply.structuredContent;
           if (
             name === "import_source_attachment" &&
@@ -603,12 +620,41 @@ async function supportsAttachmentRecovery(
     : undefined;
 }
 
+function publicToolDefinitions(maxSourceBytes: number) {
+  const definitions = rendererMcpToolDefinitions(maxSourceBytes);
+  return {
+    ...definitions,
+    get_render_artifacts: withSourceDownloads(definitions.get_render_artifacts),
+  };
+}
+
+function hasStructuredResult(reply: unknown): boolean {
+  return (
+    isRecord(reply) &&
+    isRecord(reply.result) &&
+    isRecord(reply.result.structuredContent)
+  );
+}
+
+function sourceUpgradeRequired(): CallToolResult {
+  return {
+    ...failure("renderer_upgrade_required"),
+    content: [
+      {
+        type: "text",
+        text: "Update the connected Renderer and its agent to download one-off Sources.",
+      },
+    ],
+  };
+}
+
 function publicArtifactOutputSchema(
-  definitions: ReturnType<typeof rendererMcpToolDefinitions>,
+  definitions: ReturnType<typeof publicToolDefinitions>,
 ): Tool["outputSchema"] {
   const output = definitions.get_render_artifacts.outputSchema;
   const result = output.shape.result.unwrap();
-  const job = result.shape.job;
+  const job = result.shape.job.unwrap();
+  const source = result.shape.sourceDownload.unwrap();
   const artifact = job.shape.artifacts.element.extend({
     resourceUri: z.string().regex(relayResourceUriPattern),
     downloadUrl: z.url().optional(),
@@ -616,10 +662,19 @@ function publicArtifactOutputSchema(
   const schema = output.extend({
     operation: output.shape.operation.optional(),
     result: result
+      .omit({ sourceUnavailableReason: true })
       .extend({
-        job: job.omit({ webResultUrl: true }).extend({
-          artifacts: z.array(artifact),
-        }),
+        job: job
+          .omit({ webResultUrl: true })
+          .extend({ artifacts: z.array(artifact) })
+          .optional(),
+        sourceDownload: source
+          .extend({
+            resourceUri: z.string().regex(relayResourceUriPattern).optional(),
+            downloadUrl: z.url().optional(),
+            protectedFallback: source.shape.protectedFallback.optional(),
+          })
+          .optional(),
       })
       .optional(),
     error: rendererMcpRecoveryDetailsSchema
@@ -699,19 +754,19 @@ function describeJobArtifacts(
   maxDownloadBytes: number | undefined,
   maxResponseBytes: number,
 ): string[] {
-  if (
-    !isRecord(result) ||
-    !isRecord(result.job) ||
-    !Array.isArray(result.job.artifacts)
-  )
-    return [];
-  result.job.unavailableArtifacts ??= [];
+  if (!isRecord(result)) return [];
+  const { job, sourceDownload } = result;
+  const files: unknown[] = [sourceDownload];
+  if (isRecord(job) && Array.isArray(job.artifacts)) {
+    job.unavailableArtifacts ??= [];
+    files.push(...(job.artifacts as unknown[]));
+  }
   const details: string[] = [];
-  for (const file of result.job.artifacts as unknown[]) {
+  for (const file of files) {
     if (!isRecord(file)) continue;
     file.availability ??= "available";
     if (file.expiresAt === undefined)
-      file.expiresAt = result.job.retentionExpiresAt ?? null;
+      file.expiresAt = (isRecord(job) && job.retentionExpiresAt) || null;
     file.inlineMaxBytes ??= null;
     delete file.protectedFallback;
     delete file.fallbackUnavailableReason;
@@ -733,6 +788,7 @@ function describeJobArtifacts(
       typeof file.size === "number" && file.size > (maxDownloadBytes ?? Infinity);
     if (tooLarge) file.fallbackUnavailableReason = "gateway_size_limit";
     if (
+      file !== sourceDownload &&
       file.relativePath !== "result.pdf" &&
       (details.length >= 20 || modes.includes("mcp_resource"))
     )
@@ -771,6 +827,7 @@ function artifactResourceFits(
     return false;
 
   const binary = mimeType === "application/pdf" ||
+    mimeType === "application/zip" || mimeType === "application/octet-stream" ||
     mimeType === "image/png" || mimeType === "image/svg+xml";
   // JSON may escape a byte of text as a six-character Unicode sequence.
   const payloadBytes = binary ? 4 * Math.ceil(size / 3) : 6 * size;

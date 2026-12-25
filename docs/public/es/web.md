@@ -4,10 +4,10 @@ category: Aplicación web
 title: Convertir documentos en el navegador
 description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resultados de conversiones anteriores.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "a51a891d5d84"
-translatedFrom: "9e0ef43afa5c"
+revision: "0d8768bc6349"
+translatedFrom: "b0d09a2dc271"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -15,9 +15,10 @@ translatedFrom: "9e0ef43afa5c"
 1. Abre la [aplicación web](/app/) e inicia sesión con el método que te indique el administrador.
 2. Selecciona los archivos o arrástralos a la página.
    - Para un documento de un solo archivo, selecciona el `.tex` directamente.
-   - Si incluye imágenes, bibliografías o varios archivos `.tex` (por ejemplo, mediante `\input`), reúne el documento y sus dependencias en un `.zip`. Consulta los [archivos admitidos y la estructura del ZIP](/es/docs/projects/).
-   - Si seleccionas varios archivos `.tex` por separado, cada uno se convierte como documento independiente.
-3. Si el ZIP contiene varios archivos `.tex` y se muestra un selector, elige el documento principal como punto de entrada.
+   - Si incluye imágenes, bibliografías o varios archivos `.tex` (por ejemplo, mediante `\input`), selecciona todos los archivos juntos o elige la carpeta en **Carpeta del proyecto**. También puedes arrastrarlos a la página o usar un solo `.zip`. Consulta los [archivos admitidos y la estructura del ZIP](/es/docs/projects/).
+   - Si seleccionas solo archivos `.tex`, elige si cada uno se convierte como documento independiente o todos juntos como un solo documento. La conversión conjunta aparece preseleccionada cuando uno de ellos es `main.tex`.
+   - Los archivos ocultos y los tipos no admitidos de una carpeta no se envían. La página los muestra antes de convertir.
+3. Un `main.tex` en el nivel superior es el documento principal (el punto de entrada). Si no existe y hay varios archivos `.tex`, elige el documento principal.
 4. Pulsa **Convertir a PDF**. Al finalizar, la página de resultados muestra el PDF y las vistas previas de las páginas.
 
 Para usar otro motor en lugar de LuaLaTeX, selecciónalo en **Destino y opciones de salida → Motor**. El [entorno de renderizado](/app/environment/) indica qué motores están disponibles y si se han verificado las salidas PDF, SVG y la posición de los SVG. pLaTeX y upLaTeX requieren la colección de japonés en el servidor.
@@ -54,6 +55,8 @@ Al principio solo se genera la vista previa PNG de la primera página. Las demá
 ## Descargar una fuente {#source-downloads}
 
 Inicia sesión como propietario de la fuente. Abre los detalles de la fuente desde el resultado de un trabajo puntual o ve a `/app/sources/<sourceId>/` si conoces el ID. La página indica si está disponible y permite descargar el ZIP original o un archivo suelto mientras la fuente sea apta y se conserve.
+
+**Descargar la fuente y los resultados en ZIP**, en el resultado de un trabajo puntual, reúne el `source.zip` original y los resultados disponibles en un solo ZIP. El ZIP de la fuente de una revisión guardada se descarga desde la página del proyecto.
 
 ## Información pública y privada {#公開される情報}
 

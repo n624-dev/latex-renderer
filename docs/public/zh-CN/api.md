@@ -4,10 +4,10 @@ category: API
 title: 公开 API
 description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "5b619cf1ce3a"
-translatedFrom: "070c91d5af01"
+revision: "afb9ec5b8546"
+translatedFrom: "c79f509c08fe"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -54,15 +54,18 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `GET` | `/api/v1/source-tickets` | 使用渲染 API 密钥读取当前 ZIP 限制 |
 | `POST` | `/api/v1/source-tickets` | 预约输入包或复用同一用户的已有 ZIP |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | 上传并验证输入 ZIP |
+| `GET` | `/api/v1/sources/downloads/list` | 按从新到旧的顺序列出单次渲染的源文件（`cursor`、`pageSize`） |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | 获取单次渲染源文件的状态、到期时间和文件列表 |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | 下载为单次渲染创建的源文件的原始 ZIP |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | 使用 `path` 按原始字节下载单个文件 |
 | `POST` | `/api/v1/render-tickets` | 从已有输入创建作业、重试 SVG，或预约旧版单作业上传 |
 | `POST` | `/api/v1/job-tickets/{jobId}` | 为自有作业重新签发 `jobTicket` |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | 以一个 ZIP 获取已结束作业的输出（`includeSource=true` 时附带源文件） |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | 在旧版单作业流程中直接上传 ZIP |
 | `GET` | `/api/v1/jobs/{jobId}` | 查询作业状态和错误信息 |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | 取消排队或处理中的作业 |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | 获取 PDF、日志、结构化错误和 SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | 获取 `page-N.png` 页面预览 |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | 获取 `page-N.png` 页面预览（例如 `?dpi=300`） |
 | `DELETE` | `/api/v1/jobs/{jobId}` | 将已结束的作业标记为待删除 |
 | `GET` / `POST` | `/api/v1/projects` | 列出或创建已保存的项目 |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | 查看项目详情与版本历史、重命名或删除项目（隐藏记录） |
@@ -121,6 +124,8 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 下载单个文件时，将文件在 ZIP 中的完整相对路径进行 URL 编码后作为查询参数 `path` 的值，并保留原始拼写和大小写。两个接口均以附件形式返回内容，并提供 SHA-256 `Content-Digest`、带引号的十六进制 SHA-256 `ETag`，以及以字节为单位的 `X-Source-Download-Size`。下载的 ZIP 可以重新上传。
 
 源文件不存在、无权访问或指定文件缺失时返回 `404`。`409 SOURCE_NOT_READY` 表示上传尚未完成。`410` 通过 `SOURCE_EXPIRED`、`SOURCE_DELETED` 和 `SOURCE_ARCHIVE_UNAVAILABLE` 分别表示已过期、已删除和归档缺失或未通过完整性验证。`429 SOURCE_DOWNLOAD_LIMIT` 表示所有者或服务的并行下载数已达上限。请在一次传输结束后重试。
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` 会将已结束作业的输出和原始源文件（`source.zip`）放入同一个 ZIP。只需使用拥有该作业且具有 `render:read:own` 权限的渲染 API 密钥，不需要 `jobTicket`。省略 `includeSource` 时，ZIP 只包含输出。仅包含仍在保留期内的输出，预览和日志可能比 PDF 更早过期。服务器会在开始传输前检查所有文件，只要有一个不可用，整个请求就会失败。作业仍在运行时返回 `409 JOB_NOT_FINISHED`，输出不可用时返回 `410 ARTIFACT_NOT_AVAILABLE`。如果连接提前中断，ZIP 不完整，请丢弃并重试。
 
 ## 创建作业 {#ジョブ作成}
 

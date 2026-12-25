@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
+import { parsePreviewVariantPath } from "@latex-renderer/contracts";
 import {
   ARTIFACT_AVAILABLE_SQL,
   ARTIFACT_CURRENT_GENERATION_SQL,
@@ -48,6 +49,13 @@ export function artifactStoragePath(
     "outputs",
     String(generation),
     row.relative_path,
+  );
+}
+
+function isPreviewVariant(row: Pick<ArtifactRow, "type" | "relative_path">) {
+  return (
+    row.type === "preview" &&
+    parsePreviewVariantPath(row.relative_path) !== undefined
   );
 }
 
@@ -199,14 +207,34 @@ export class ArtifactsRepository {
   }
 
   listRecorded(jobId: string): ArtifactRow[] {
-    return this.db
+    return (this.db
       .prepare("SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path")
-      .all(jobId) as unknown as ArtifactRow[];
+      .all(jobId) as unknown as ArtifactRow[]).filter(
+      (row) => !isPreviewVariant(row),
+    );
   }
 
+  /** Pages with another size than 150 DPI are left out: clients read
+   * `previews/page-N.png` rows as the pages of the PDF. */
   listDownloadable(
     jobId: string,
     policy: ArtifactAvailability = {},
+  ): ArtifactRow[] {
+    return this.listAvailable(jobId, policy).filter(
+      (row) => !isPreviewVariant(row),
+    );
+  }
+
+  listPreviewVariants(
+    jobId: string,
+    policy: ArtifactAvailability = {},
+  ): ArtifactRow[] {
+    return this.listAvailable(jobId, policy).filter(isPreviewVariant);
+  }
+
+  private listAvailable(
+    jobId: string,
+    policy: ArtifactAvailability,
   ): ArtifactRow[] {
     return this.db
       .prepare(

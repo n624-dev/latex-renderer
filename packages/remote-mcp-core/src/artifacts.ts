@@ -1,10 +1,13 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import {
+  parsePreviewVariantPath,
+  previewRelativePath,
   staleExportDescriptor,
   type JobPdfTarget,
   type PdfCropRequest,
   type PdfInspectionInput,
+  type PreviewResolution,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
 import {
@@ -16,6 +19,7 @@ import {
   artifactMimeType,
   assertRevisionJobMatch,
   compareJobPdfInspections,
+  compareRenderedPdfFonts,
   inspectJobPdf,
   jobQualityReport,
   previewPage,
@@ -31,6 +35,7 @@ import {
   type RenderLogReadOptions,
   type RendererSavedSources,
   type RendererSourceStore,
+  type DocumentRequirement,
   type DocumentRequirementInventory,
 } from "@latex-renderer/renderer-core";
 import { AppError, nowIso, sha256Hex } from "@latex-renderer/shared";
@@ -233,6 +238,21 @@ export class RemoteArtifacts {
     );
   }
 
+  comparePdfFonts(
+    identity: RemoteMcpIdentity,
+    { jobId, pdfSha256 }: JobPdfTarget,
+    requirements: readonly DocumentRequirement[],
+  ) {
+    const { readJob, retentionHours } = this.pdfInspectionOptions(identity);
+    return compareRenderedPdfFonts(
+      this.database,
+      readJob(jobId),
+      pdfSha256,
+      retentionHours,
+      requirements,
+    );
+  }
+
   requestPdfCropPair(
     identity: RemoteMcpIdentity,
     before: JobPdfTarget,
@@ -265,6 +285,7 @@ export class RemoteArtifacts {
     jobId: string,
     pdfSha256: string,
     requested: number[],
+    resolution?: PreviewResolution,
   ) {
     requireScope(identity.scopes, "mcp:read");
     const job = assertReadableJob(this.database, identity.userId, jobId);
@@ -275,7 +296,31 @@ export class RemoteArtifacts {
       requested,
       this.artifactRetentionHours,
       this.maxInlineArtifactBytes,
+      resolution,
     );
+  }
+
+  /** Recorded size and reference of a published page in another size than 150 DPI. */
+  previewVariant(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    page: number,
+    resolution: PreviewResolution,
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    assertReadableJob(this.database, identity.userId, jobId);
+    const path = previewRelativePath(page, resolution);
+    const variant = this.database.previews
+      .variants(jobId, { retentionHours: this.artifactRetentionHours })
+      .find(({ artifact }) => artifact.relative_path === path);
+    if (variant === undefined)
+      throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
+    return {
+      resolution,
+      pixelWidth: variant.pixelWidth,
+      pixelHeight: variant.pixelHeight,
+      resourceUri: resourceUri(jobId, path),
+    };
   }
 
   async artifact(
@@ -310,6 +355,15 @@ export class RemoteArtifacts {
           retentionHours: this.artifactRetentionHours,
         }));
     }
+    const variant = parsePreviewVariantPath(relativePath);
+    if (variant && artifact === undefined)
+      artifact = await waitForPreview(
+        this.database,
+        jobId,
+        variant.page,
+        { retentionHours: this.artifactRetentionHours },
+        { resolution: variant.resolution },
+      );
     if (artifact === undefined)
       throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
     return this.artifactReads.content(artifact);
@@ -317,7 +371,7 @@ export class RemoteArtifacts {
 
   async relayDownload(
     identity: RemoteMcpIdentity,
-    target: RendererRelayDownloadTarget,
+    target: Exclude<RendererRelayDownloadTarget, { kind: "one_off_source" }>,
     offset: number,
     limit: number,
   ) {

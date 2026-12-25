@@ -4,16 +4,16 @@ category: Projeler
 title: TeX ve ZIP dosyalarını hazırlama
 description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her motor için şablonları ve kaynakçayı ayarlayın.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "e02da72e98a7"
-translatedFrom: "bbec825625fd"
+revision: "838ced8bb32f"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## Proje yapısı {#構成}
 
 - **Tek dosyalı belge.** Web uygulamasında `.tex` dosyasını doğrudan yükleyin veya CLI’de `n624-latex main.tex` çalıştırın.
-- **Görsel, kaynakça veya birden fazla kaynak dosyası içeren belge.** Göreli yolları koruyarak tüm dosyaları **tek bir ZIP** içinde toplayın. CLI’de bir klasör de belirtebilirsiniz.
+- **Görsel, kaynakça veya birden fazla kaynak dosyası içeren belge.** Göreli yolları koruyun. Web uygulamasında dosyaları birlikte veya klasörün tamamını seçin. Tüm dosyaları **tek bir ZIP** içinde de toplayabilirsiniz. CLI’de doğrudan bir klasör belirtebilirsiniz.
 - **ZIP oluşturma.** Sıkıştırmak üzere klasörün içeriğini, örneğin `main.tex` ve `images/` öğelerini seçin. Üst klasörü de eklerseniz dönüştürürken `project/main.tex` gibi bir giriş yolu belirtmeniz gerekir.
 
 ```text
@@ -69,6 +69,8 @@ Web uygulamasında (`/app/`) dönüştürülen belgeler projelere kaydedilir.
 ### Projenin son sürümü {#project-final-version}
 
 Proje sahibi, belirli bir kayıtlı revizyona ait tamamlanmış bir işi son sürüm olarak işaretleyebilir. Yayımlanmış PDF’nin süresi dolmamış olmalıdır. İş seçili kaldığı sürece PDF ve yayımlanmış SVG çıktıları süresiz saklanır. Projeyi veya seçilen işi silmeden önce seçimi kaldırın. Seçim kaldırıldığında ya da değiştirildiğinde önceki işin ilk son tarihi yeniden geçerli olur. Bu tarih geçmiş olabilir.
+
+Web uygulamasının proje sayfasında, dönüştürme geçmişinde **Son sürüm yap** seçeneğini kullanın veya seçimi kaldırmak için **Son sürümü kaldır** seçeneğini kullanın. Değiştirme veya kaldırma öncesinde sayfa, önceki dosyalar için ilk son tarihin yeniden geçerli olacağını onaylamanızı ister. MCP’de seçimi `get_project_final_version` ile okuyun ve `update_project_final_version` ile değiştirin. Doğrudan Remote MCP ve herkese açık MCP üzerinden yapılan değişiklikler `mcp:delete` gerektirir. Yapay zekâ istemcisi, seçimi değiştirmeden veya kaldırmadan önce etkisini açıklamalı ve onayınızı almalıdır.
 
 Güncel `selectionRevision` değerini [`projects final`](/tr/docs/cli/#project-final-version) ile okuyun. Seçimi değiştirmek için bu değeri `projects mark-final` komutuna, kaldırmak için [`projects unmark-final`](/tr/docs/cli/#project-final-version) komutuna verin. İşaretleme sırasında belirteci yalnızca seçim daha önce hiç değişmemişse atlayabilirsiniz.
 

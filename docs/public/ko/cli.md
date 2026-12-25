@@ -4,10 +4,10 @@ category: CLI
 title: CLI로 변환하고 결과 받기
 description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보기를 받습니다.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "6057094bfae2"
-translatedFrom: "d54355b9417a"
+revision: "8a15f74acc00"
+translatedFrom: "763be9a8b6f3"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+업로드한 소스의 만료 시각과 파일 목록을 확인하고 원본 ZIP이나 파일 하나를 저장할 수도 있습니다. 같은 이름의 파일이 있으면 덮어쓰지 않고 종료합니다. 저장된 프로젝트의 버전은 `projects source`로 저장하세요.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] 출력 정리, 제외 및 중복 업로드 생략
 >
 > - 출력 전용 디렉터리를 사용하세요. 클라이언트는 업로드 또는 작업 제출 전과 저장 시에 출력 위치를 확인합니다. 다른 파일의 내용을 복사하고 디렉터리 전체를 교체합니다. inode가 바뀌므로 파일 감시를 다시 시작하세요. 하드 링크가 여러 개인 파일은 허용되지 않습니다. POSIX에서는 교체 후 디렉터리 권한이 0700으로 설정됩니다. 파일 시스템이 지원하면 파일 타임스탬프를 복원하지만 정밀도가 낮아질 수 있습니다.
@@ -174,6 +183,7 @@ n624-latex projects create <name>
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
@@ -204,11 +214,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **다운로드와 대기.** 작업 명령은 API 키로 단기 토큰을 갱신합니다. `jobs download`는 완료까지 기다렸다가 결과 파일을 교체합니다. 대기 중 중단되거나 실패하면 기존 파일을 보존합니다. `delete`는 종료된 작업에만 적용됩니다.
+- **소스도 함께 저장.** `jobs download --include-source`는 출력 파일과 함께 원본 소스 ZIP을 `<sourceId>.zip`으로 저장합니다. 소스를 가져올 수 없으면 이유를 표시하고 아무것도 저장하지 않습니다.
 - **전체 작업 재시도.** `jobs retry`는 완료된 작업의 소스, 기본 파일, 엔진, 출력 형식으로 새 작업을 대기열에 추가합니다. 소스가 남아 있어야 하며, 해당 작업의 유효한 렌더링 키(교체 후 이어진 키 포함)에 `render:create` 권한이 있어야 합니다. 24시간 안에 같은 작업 ID와 `--idempotency-key`를 반복하면 같은 새 작업을 다시 받습니다. 키는 ASCII 문자, 숫자, `.`, `_`, `:`, `-`로 된 16~200자이며 문자나 숫자로 시작합니다. 키를 생략하면 CLI가 생성하고, 제출을 확인할 수 없을 때 오류에 표시합니다. `--json` 결과에는 `jobId`, `retryOfJobId`와 현재 `status`가 포함됩니다. 종료 코드 `0`은 접수 또는 재전송 성공, `1`은 CLI 또는 API 오류, `130`은 제출 중 Ctrl+C를 뜻합니다. 완료 여부는 새 ID로 `jobs get`을 실행해 확인합니다.
 - **작업 제한 시간.** 업로드, 렌더링, 다운로드를 합쳐 30분의 제한 시간이 적용됩니다. 서버는 접수한 작업을 그 이후에도 계속 처리할 수 있습니다. 같은 작업 ID로 `jobs get` 또는 `jobs download`를 실행해 이어서 진행하세요.
 - **PNG 추가 다운로드.** 처음에는 1페이지만 생성합니다. 일반 다운로드는 이미 생성된 PNG만 받습니다. `--preview-page 2 5`처럼 지정하면 해당 페이지를 생성하고 크기와 SHA-256을 검증한 뒤 저장합니다. PDF를 다시 컴파일하거나 보관 기한을 늘리지 않습니다.

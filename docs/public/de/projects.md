@@ -4,16 +4,16 @@ category: Projekte
 title: TeX- und ZIP-Dateien vorbereiten
 description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und richten Sie Vorlagen und Literaturverzeichnisse für jeden Satzmotor ein.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "df9d4f64d759"
-translatedFrom: "bbec825625fd"
+revision: "253be2ac1382"
+translatedFrom: "0d1af2c80d15"
 ---
 
 ## Projektstruktur {#構成}
 
 - **Dokument aus einer Datei.** Laden Sie die `.tex` direkt in der Webanwendung hoch oder führen Sie `n624-latex main.tex` in der CLI aus.
-- **Dokument mit Bildern, Literaturdatenbank oder mehreren Quelldateien.** Packen Sie alles in **eine ZIP-Datei** und behalten Sie relative Pfade bei. In der CLI können Sie auch einen Ordner angeben.
+- **Dokument mit Bildern, Literaturdatenbank oder mehreren Quelldateien.** Behalten Sie die relativen Pfade bei. In der Webanwendung wählen Sie die Dateien zusammen oder einen ganzen Ordner aus. Sie können auch alles in **eine ZIP-Datei** packen. In der CLI können Sie direkt einen Ordner angeben.
 - **ZIP erstellen.** Wählen Sie zum Komprimieren den Ordnerinhalt wie `main.tex` und `images/` aus. Packen Sie den übergeordneten Ordner mit ein, müssen Sie beim Umwandeln einen Einstiegspfad wie `project/main.tex` angeben.
 
 ```text
@@ -69,6 +69,8 @@ In der Webanwendung (`/app/`) umgewandelte Dokumente werden in Projekten gespeic
 ### Endfassung eines Projekts {#project-final-version}
 
 Der Projektinhaber kann einen abgeschlossenen Auftrag einer bestimmten gespeicherten Revision als Endfassung markieren. Dazu muss seine veröffentlichte PDF-Datei noch verfügbar sein. Solange der Auftrag ausgewählt ist, bleiben die PDF-Datei und veröffentlichte SVG-Ausgaben ohne Ablauffrist erhalten. Heben Sie die Auswahl vor dem Löschen des Projekts oder des ausgewählten Auftrags auf. Beim Aufheben oder Ersetzen gilt für den vorherigen Auftrag wieder die ursprüngliche, möglicherweise bereits abgelaufene Frist.
+
+Wählen Sie auf der Projektseite der Web-App im Umwandlungsverlauf **Als Endfassung festlegen** oder zum Entfernen **Endfassung aufheben**. Vor dem Ersetzen oder Aufheben müssen Sie bestätigen, dass für die bisherigen Dateien wieder die ursprüngliche Frist gilt. In MCP lesen Sie die Auswahl mit `get_project_final_version` und ändern sie mit `update_project_final_version`. Änderungen über direktes Remote MCP und öffentliches MCP erfordern `mcp:delete`. Ein KI-Client muss die Folgen erklären und Ihre Bestätigung einholen, bevor er die Auswahl ersetzt oder aufhebt.
 
 Lesen Sie mit [`projects final`](/de/docs/cli/#project-final-version) den aktuellen Wert von `selectionRevision`. Übergeben Sie diesen Wert beim Ändern an `projects mark-final` und beim Aufheben an [`projects unmark-final`](/de/docs/cli/#project-final-version). Nur wenn die Auswahl noch nie geändert wurde, können Sie das Token beim Markieren weglassen.
 

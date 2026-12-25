@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import type { PreviewRecovery } from "../../packages/contracts/src/index.js";
 import { storageDiagnosticsPreference } from "../../packages/contracts/src/storage-diagnostics.js";
 import type { DisplayLocale } from "../../packages/shared/src/locale.js";
@@ -11,6 +14,11 @@ import { createWebApp } from "../../apps/admin-web/src/app.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createServer, type Server } from "node:http";
 import type { Browser, Locator, Page } from "playwright";
+import {
+  sourceArchiveBenchmarkFiles,
+  sourceArchiveBenchmarkSha256,
+  sourceArchiveEntrypoint,
+} from "../fixtures/source-archive.mjs";
 import { previewPng } from "../fixtures/preview-png.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
@@ -25,6 +33,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import yazl from "yazl";
 import {
   zipSingleTex,
+  zipSourceFiles,
   zipStoredFiles,
 } from "../../apps/admin-web/src/assets/render-script.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
@@ -1275,6 +1284,66 @@ describe("App render in the selected browser", () => {
       expect(errors).toEqual([]);
     },
   );
+  it("saves the selected page as a PNG in another size and explains refusals", async () => {
+    const { page, state, errors } = await fixture();
+    const id = "job_00000000000000000000000000000001";
+    const width = previewPng.readUInt32BE(16),
+      height = previewPng.readUInt32BE(20);
+    const requested: string[] = [];
+    const reply: { failure?: object } = {};
+    await page.route("**/app/api/v1/jobs/*/previews/*", async (route) => {
+      const url = new URL(route.request().url());
+      requested.push(`${url.pathname.split("/").at(-1)}${url.search}`);
+      if (requested.length === 1)
+        await route.fulfill({ status: 503, json: { error: { code: "PREVIEW_PENDING" } } });
+      else if (reply.failure)
+        await route.fulfill({ status: 409, json: { error: reply.failure } });
+      else
+        await route.fulfill({
+          contentType: "image/png",
+          body: previewPng,
+          headers: { "X-Artifact-SHA256": previewSha },
+        });
+    });
+    state.staged = true;
+    state.lazyPages = 3;
+    await page.goto(new URL(`/app/jobs/${id}/`, page.url()).href);
+    const settings = page.locator("#app-job-detail .png-size");
+    await settings.locator("summary").click();
+    const status = settings.getByRole("status");
+    const save = settings.getByRole("button", { name: "PNGを保存" });
+    expect(await settings.getByRole("spinbutton").inputValue()).toBe("150");
+    expect(state.previewCalls).toEqual([]);
+
+    await page.getByLabel("プレビューのページ").selectOption("2");
+    await settings.getByRole("combobox").selectOption("widthPx");
+    const pixels = settings.getByRole("spinbutton");
+    await pixels.fill("8193");
+    await save.click();
+    expect(await status.textContent()).toBe("1～8192 の整数を入力してください。");
+    expect(requested).toEqual([]);
+
+    await pixels.fill(String(width));
+    const download = page.waitForEvent("download");
+    await save.click();
+    expect((await download).suggestedFilename()).toBe(`page-2-width-${width}.png`);
+    await expect
+      .poll(() => status.textContent())
+      .toBe(`2 ページを保存しました：${width} × ${height} px`);
+    expect(requested).toEqual(Array(2).fill(`page-2.png?widthPx=${width}`));
+
+    // A reply in another size is not saved as the requested one.
+    await pixels.fill(String(width + 1));
+    await save.click();
+    await expect.poll(() => status.textContent()).toBe("PNGを取得できませんでした（HTTP 200）。");
+    reply.failure = { code: "PREVIEW_FAILED", previewErrorCode: "PREVIEW_PIXEL_LIMIT" };
+    await save.click();
+    await expect
+      .poll(() => status.textContent())
+      .toBe("このページには大きすぎるサイズです。小さいサイズを指定してください。");
+    await expect.poll(() => save.isEnabled()).toBe(true);
+    expect(errors).toEqual([]);
+  });
   it.each([
     ["missing", 1, true, "1ページ目のプレビューがありません。"],
     ["failed", 3, true, "1ページ目のプレビューを生成できませんでした。"],
@@ -1761,6 +1830,245 @@ describe("App render in the selected browser", () => {
       expect(errors).toEqual([]);
     },
   );
+
+  it("sends a folder as one Source and reports the files left out", async () => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    const folder = await mkdtemp(join(tmpdir(), "app-web-folder-"));
+    try {
+      for (const { path, bytes } of [
+        ...sourceArchiveBenchmarkFiles,
+        { path: ".git/config", bytes: Buffer.from("config") },
+        { path: ".git/objects/notes.tex", bytes: Buffer.from("object") },
+        { path: "report/main.aux", bytes: Buffer.from("aux") },
+      ]) {
+        const file = join(folder, path);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, bytes);
+      }
+      await page.locator("#app-directory").setInputFiles(folder);
+      const choices = page.getByRole("group", {
+        name: "Which document do you want to convert to PDF?",
+      });
+      await expect
+        .poll(() => choices.getByRole("checkbox").count())
+        .toBe(4);
+      expect(await start(page).isDisabled()).toBe(true);
+      expect(await page.locator("#app-selection-status").textContent()).toBe(
+        "Files to send: 6 · Documents ready to select (4)",
+      );
+      const root = basename(folder);
+      await page.getByText("Not sent, unsupported or hidden: 2").click();
+      expect(
+        await page
+          .locator("#app-selection-files details")
+          .nth(1)
+          .locator("li")
+          .allTextContents(),
+      ).toEqual([".git/", "report/main.aux"]);
+      await choices
+        .getByRole("checkbox", { name: sourceArchiveEntrypoint })
+        .check();
+      await start(page).click();
+      await finish(page);
+      expect(state.sources).toHaveLength(1);
+      // The Source is identical to the ZIP which the other clients create.
+      expect(state.sources[0]?.sha256).toBe(sourceArchiveBenchmarkSha256);
+      expect(state.requests.map((request) => request.body)).toMatchObject([
+        { entrypoint: sourceArchiveEntrypoint, originalFilename: "main.tex" },
+      ]);
+      expect(state.projects).toEqual([{ displayName: root }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("converts loose files together and prefers main.tex", async () => {
+    const { page, state, errors } = await fixture();
+    await page
+      .locator("#app-files")
+      .setInputFiles([
+        tex("refs.bib"),
+        tex("main.tex"),
+        tex("chapter.tex"),
+        tex("figure.png"),
+      ]);
+    await ready(page);
+    expect(await page.locator("#app-entrypoints").isHidden()).toBe(true);
+    expect(await page.locator("#app-file-mode").isHidden()).toBe(true);
+    await start(page).click();
+    await finish(page);
+    expect(state.uploads).toEqual([
+      Buffer.from(
+        zipSourceFiles(
+          ["chapter.tex", "figure.png", "main.tex", "refs.bib"].map((name) => ({
+            name,
+            bytes: Buffer.from(name),
+          })),
+        ),
+      ),
+    ]);
+    expect(state.requests.map((request) => request.body.entrypoint)).toEqual([
+      "main.tex",
+    ]);
+    expect(state.projects).toEqual([{ displayName: "main" }]);
+    expect(errors).toEqual([]);
+  });
+
+  it("offers separate and combined conversion for several TeX files", async () => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    const separate = page.getByRole("radio", {
+      name: "Each file as a separate document",
+    });
+    const together = page.getByRole("radio", {
+      name: "Together as one document",
+    });
+    const files = page.locator("#app-files");
+    await files.setInputFiles([tex("one.tex"), tex("two.tex")]);
+    await ready(page);
+    expect(await separate.isChecked()).toBe(true);
+    await separate.press("ArrowDown");
+    expect(await together.isChecked()).toBe(true);
+    expect(
+      await together.evaluate((node) => node === document.activeElement),
+    ).toBe(true);
+    await expect
+      .poll(() => page.locator("#app-selection-status").textContent())
+      .toContain("Files to send: 2");
+    expect(await start(page).isDisabled()).toBe(true);
+
+    await files.setInputFiles([tex("main.tex"), tex("part.tex")]);
+    await ready(page);
+    expect(await together.isChecked()).toBe(true);
+    await start(page).click();
+    await finish(page);
+    expect(state.requests.map((request) => request.body.entrypoint)).toEqual([
+      "main.tex",
+    ]);
+    await separate.check();
+    await ready(page);
+    await start(page).click();
+    await finish(page);
+    expect(state.sources).toHaveLength(3);
+    expect(
+      state.requests
+        .slice(1)
+        .map((request) => request.body.originalFilename)
+        .sort(),
+    ).toEqual(["main.tex", "part.tex"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("explains why a set of files cannot be converted", async () => {
+    const { page, state, errors } = await fixture(
+      undefined,
+      "en",
+      effectiveResourceLimits({ maxFileCount: 2, maxUploadBytes: 1024 }),
+    );
+    const files = page.locator("#app-files");
+    const error = page.locator("#app-error");
+    for (const [selected, message] of [
+      [["main.tex", "figure.eps"], "figure.eps cannot be used."],
+      [["main.tex", "source.zip"], "Select one ZIP file on its own."],
+      [["refs.bib", "figure.png"], "The selected files contain no TeX document."],
+      [["main.tex", "a.bib", "b.bib"], "The input can contain up to 2 files."],
+    ] as const) {
+      await files.setInputFiles(selected.map((name) => tex(name)));
+      await expect.poll(() => error.textContent()).toContain(message);
+      expect(await start(page).isDisabled()).toBe(true);
+      expect(await page.locator("#app-selection-status").textContent()).toBe("");
+    }
+    await files.setInputFiles([tex("main.tex"), tex("a.bib", "a".repeat(1025))]);
+    await expect
+      .poll(() => error.textContent())
+      .toContain("Each file in the ZIP must be 1,024 B or smaller.");
+    await files.setInputFiles([tex("main.tex"), tex("a.bib")]);
+    await ready(page);
+    expect(await error.textContent()).toBe("");
+    expect(state.sources).toHaveLength(0);
+    expect(errors).toEqual([]);
+  });
+
+  it("reads a dropped folder and ignores it after a newer selection", async () => {
+    const { page, state, errors } = await fixture();
+    const drop = () =>
+      page.locator("#app-drop-zone").evaluate((zone) => {
+        type Entry = {
+          name: string;
+          isFile: boolean;
+          isDirectory: boolean;
+          file?: (resolve: (file: File) => void) => void;
+          createReader?: () => {
+            readEntries: (resolve: (entries: Entry[]) => void) => void;
+          };
+        };
+        const file = (name: string): Entry => ({
+          name,
+          isFile: true,
+          isDirectory: false,
+          file: (resolve) => resolve(new File([name], name)),
+        });
+        const folder = (name: string, children: Entry[]): Entry => ({
+          name,
+          isFile: false,
+          isDirectory: true,
+          createReader: () => {
+            const rest = [...children];
+            return {
+              // Browsers return the entries in several parts.
+              readEntries: (resolve) => {
+                const deliver = () => resolve(rest.splice(0, 1));
+                const held = window as unknown as {
+                  holdDrop?: boolean;
+                  releaseDrop?: () => void;
+                };
+                if (held.holdDrop) held.releaseDrop = deliver;
+                else deliver();
+              },
+            };
+          },
+        });
+        const thesis = folder("thesis", [
+          file("main.tex"),
+          folder(".git", [file("config.txt")]),
+          folder("images", [file("figure.png"), file("source.svg")]),
+          file("refs.bib"),
+        ]);
+        const event = new Event("drop", { bubbles: true, cancelable: true });
+        Object.assign(event, {
+          dataTransfer: { items: [{ webkitGetAsEntry: () => thesis }] },
+        });
+        zone.dispatchEvent(event);
+      });
+    await drop();
+    await ready(page);
+    await start(page).click();
+    await finish(page);
+    expect(state.uploads).toEqual([
+      Buffer.from(
+        zipSourceFiles(
+          ["images/figure.png", "main.tex", "refs.bib"].map((name) => ({
+            name,
+            bytes: Buffer.from(name.split("/").at(-1) ?? ""),
+          })),
+        ),
+      ),
+    ]);
+    expect(state.projects).toEqual([{ displayName: "thesis" }]);
+
+    await page.evaluate(() => Object.assign(window, { holdDrop: true }));
+    await drop();
+    expect(await start(page).isDisabled()).toBe(true);
+    await page.locator("#app-files").setInputFiles(tex("newer.tex"));
+    await ready(page);
+    await page.evaluate(() =>
+      (window as unknown as { releaseDrop: () => void }).releaseDrop(),
+    );
+    await start(page).click();
+    await finish(page);
+    expect(state.requests[1]?.body.originalFilename).toBe("newer.tex");
+    expect(errors).toEqual([]);
+  });
 });
 
 async function zip(names: string[]): Promise<Buffer> {

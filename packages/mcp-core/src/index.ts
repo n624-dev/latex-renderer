@@ -41,12 +41,14 @@ import {
   renderRecoverySchema,
   jobStagesSchema,
   previewRecoverySchema,
+  previewResolutionFields,
   storageQuotaDiagnosticSchema,
   sourceDownloadTargetSchema,
   projectDisplayNameSchema,
   hasNulCharacter,
   type JobArtifact,
   type JobResponse,
+  type PreviewResolutionInput,
   type RenderOutput,
   type RenderEngine,
 } from "@latex-renderer/contracts";
@@ -117,6 +119,7 @@ export const downloadArtifactsInputSchema = z
     jobId: mcpJobIdSchema,
     outputDirectory: z.string().min(1).default(".render"),
     previewPages: z.array(z.number().int().min(1).max(100)).max(maxLocalPreviewDownloadPages).optional(),
+    ...previewResolutionFields,
   })
   .strict();
 export const downloadRevisionSourceInputSchema = z.strictObject({
@@ -458,6 +461,7 @@ export interface McpOperations {
     outputDirectory: string,
     previewPages?: number[],
     signal?: AbortSignal,
+    previewResolution?: PreviewResolutionInput,
   ): Promise<DownloadArtifactsOutput>;
   downloadSource(
     input: z.infer<typeof downloadSourceInputSchema>,
@@ -633,7 +637,7 @@ export function createMcpOperations(
       operation: "get_render_status",
       result: { job: summarizeJob(await getJob(await client(), jobId, signal)) },
     }), { signal: requestSignal }),
-    downloadRenderArtifacts: (jobId, outputDirectory, previewPages, requestSignal) =>
+    downloadRenderArtifacts: (jobId, outputDirectory, previewPages, requestSignal, previewResolution) =>
       withClientOperationDeadline(async (signal, remainingMs) => {
       const localOutput = await resolveAllowedMcpPath(
         outputDirectory,
@@ -646,6 +650,7 @@ export function createMcpOperations(
         localOutput,
         {
           ...(previewPages === undefined ? {} : { previewPages }),
+          ...(previewResolution && { previewResolution }),
           signal,
           remainingMs,
         },

@@ -292,6 +292,7 @@
   "Unnamed MCP client": "Klient MCP bez nazwy",
   "Unsupported Draft file content type": "Nieobsługiwane: typ treści pliku szkicu.",
   "Update Manager token is too short": "Token Update Manager: zbyt krótka długość.",
+  "Upload did not finish in time. Retry the upload.": "Przesyłanie nie zakończyło się na czas. Spróbuj ponownie.",
   "Upload exceeds configured limit": "przesyłanie: przekroczono limit (skonfigurowany limit przesyłania).",
   "Upload exceeds ticket size": "przesyłanie: przekroczono limit (rozmiar podany w bilecie).",
   "Upload ownership was lost and the upload must be retried": "Utracono własność przesyłania. Ponów przesyłanie",
