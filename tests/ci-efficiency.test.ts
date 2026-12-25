@@ -282,9 +282,9 @@ describe("cache-free CI validation", () => {
     const commands = [
       "pnpm typecheck",
       "pnpm build:workspaces",
+      "pnpm lint",
       "pnpm check:docs",
       "pnpm test",
-      "pnpm lint",
       "pnpm test:browser:built",
       "pnpm verify:mcpb",
     ];
