@@ -727,5 +727,12 @@
   "selectTheExternalIdentityToUnlink": "Bağlantısını kaldırmak istediğiniz dış kimliği seçin.",
   "identityProvider": "Sağlayıcı",
   "identityIssuer": "Yayımlayan (issuer)",
-  "identitySubject": "Özne (subject)"
+  "identitySubject": "Özne (subject)",
+  "auditAdminKey": "Yönetim anahtarı",
+  "auditLocal": "Yerel işlem",
+  "auditOauthClient": "OAuth istemcisi",
+  "auditProject": "Proje",
+  "auditProjectRevision": "Proje sürümü",
+  "auditMcpTool": "MCP aracı",
+  "auditSigningKey": "İmzalama anahtarı"
 }

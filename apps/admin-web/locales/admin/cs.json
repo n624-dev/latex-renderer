@@ -727,5 +727,12 @@
   "selectTheExternalIdentityToUnlink": "Vyberte externí identitu, kterou chcete odpojit.",
   "identityProvider": "Poskytovatel",
   "identityIssuer": "Vydavatel (issuer)",
-  "identitySubject": "Subjekt (subject)"
+  "identitySubject": "Subjekt (subject)",
+  "auditAdminKey": "Správcovský klíč",
+  "auditLocal": "Místní operace",
+  "auditOauthClient": "Klient OAuth",
+  "auditProject": "Projekt",
+  "auditProjectRevision": "Verze projektu",
+  "auditMcpTool": "Nástroj MCP",
+  "auditSigningKey": "Podpisový klíč"
 }

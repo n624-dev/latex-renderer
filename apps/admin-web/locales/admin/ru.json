@@ -727,5 +727,12 @@
   "selectTheExternalIdentityToUnlink": "Выберите внешнюю учётную запись для отвязки.",
   "identityProvider": "Поставщик",
   "identityIssuer": "Издатель (issuer)",
-  "identitySubject": "Субъект (subject)"
+  "identitySubject": "Субъект (subject)",
+  "auditAdminKey": "Административный ключ",
+  "auditLocal": "Локальная операция",
+  "auditOauthClient": "Клиент OAuth",
+  "auditProject": "Проект",
+  "auditProjectRevision": "Версия проекта",
+  "auditMcpTool": "Инструмент MCP",
+  "auditSigningKey": "Ключ подписи"
 }

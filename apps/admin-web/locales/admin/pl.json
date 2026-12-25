@@ -727,5 +727,12 @@
   "selectTheExternalIdentityToUnlink": "Wybierz tożsamość zewnętrzną do odłączenia.",
   "identityProvider": "Dostawca",
   "identityIssuer": "Wystawca (issuer)",
-  "identitySubject": "Podmiot (subject)"
+  "identitySubject": "Podmiot (subject)",
+  "auditAdminKey": "Klucz administracyjny",
+  "auditLocal": "Operacja lokalna",
+  "auditOauthClient": "Klient OAuth",
+  "auditProject": "Projekt",
+  "auditProjectRevision": "Wersja projektu",
+  "auditMcpTool": "Narzędzie MCP",
+  "auditSigningKey": "Klucz podpisu"
 }

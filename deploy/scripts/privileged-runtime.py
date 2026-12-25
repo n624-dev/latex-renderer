@@ -2816,14 +2816,14 @@ def launch_installer(pins, source, rollback):
               settings=settings)
 
 
-def launch_backup(pins, action):
+def launch_backup(pins, action, checked=None):
     if action == "--create-only":
         return launch_account_command(pins, "backup")
     with open_sealed(APP + "/current", stat.S_ISDIR, links=release_links(APP)) as (release, _):
         pins.pin(release)
         tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
         node, digest = (tools + "/node", None) if tools and tools in pins.locks else active_node(pins)
-        tree = check_code_tree(release, release=True)
+        tree = check_code_tree(release, release=True, checked=checked)
         settings = {key: os.environ[key] for key in ("BACKUP_DIRECTORY", "DATABASE_PATH", "CREDENTIALS_DIRECTORY")
                     if key in os.environ}
         entry = "backup.mjs" if action == "--retention-only" else "backup-control.mjs"
@@ -3127,8 +3127,9 @@ def dispatch(args, pins):
     checked = None
     tools = os.environ.get("LATEX_RENDERER_TOOL_GENERATION")
     if tools and args and args[0] in ("legacy-unit", "backup", "host-boot", "updater-recover"):
-        # Boot, recovery and backup always read every file.
-        if args[0] == "legacy-unit" and args[1:] != ["run-update-refresh"]:
+        # Boot, recovery, scheduled backup and verification always read every
+        # file. A backup request answers a waiting user and only reads the record.
+        if args == ["backup", "request"] or args[0] == "legacy-unit" and args[1:] != ["run-update-refresh"]:
             checked = CheckedFiles()
         check_tool_generation(tools, pins, checked=checked)
     match args:
@@ -3195,7 +3196,7 @@ def dispatch(args, pins):
         case ["rollback-updater"]:
             launch_installer(pins, None, True)
         case ["backup", action] if action in ("request", "verify-latest", "--retention-only", "--create-only"):
-            launch_backup(pins, action)
+            launch_backup(pins, action, checked)
         case ["server-help"]:
             server = check_code_tree(SERVER)
             node = os.path.dirname(SERVER) + "/runtime/bin/node"

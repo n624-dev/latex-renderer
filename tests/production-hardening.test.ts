@@ -67,6 +67,28 @@ describe("production hardening", () => {
       expect(unit).not.toMatch(/^ReadWritePaths=(?:.* )?-?\/var\/lib\/latex-renderer(?:\s|$)/m);
     }
   });
+  it("lets backup controls finish a complete check before their callers give up", () => {
+    const seconds = (path: string, pattern: RegExp) => {
+      const value = pattern.exec(read(path))?.[1];
+      expect(value, path).toBeDefined();
+      return Number(value?.replaceAll("_", "")) / (path.endsWith(".ts") ? 1000 : 1);
+    };
+    const unit = "deploy/systemd/latex-renderer-backup-control@.service";
+    const limit = seconds(unit, /^RuntimeMaxSec=(\d+)s$/m);
+    const api = seconds("apps/admin-api/src/routes/backups.ts", /controlTimeoutMs = ([\d_]+);/);
+    const cli = seconds("apps/admin-cli/src/index.ts", /BACKUP_TIMEOUT_MS = ([\d_]+);/);
+    const caddy = seconds(
+      "deploy/reverse-proxy/Caddyfile.example",
+      /reverse_proxy @admin [^}]*response_header_timeout (\d+)s/,
+    );
+    expect(limit).toBeGreaterThanOrEqual(60);
+    expect(api).toBeGreaterThan(limit);
+    // Confirming retention limits calls the controls twice.
+    expect(cli).toBeGreaterThan(2 * api);
+    expect(caddy).toBeGreaterThan(2 * api);
+    expect(read(unit).split("[Service]")[0]).toMatch(/^CollectMode=inactive-or-failed$/m);
+    expect(read(unit)).toMatch(/^StandardError=journal$/m);
+  });
   it("keeps manager roots scoped below a root-owned group-writable state parent", () => {
     const install = read("deploy/scripts/install-host.sh"),
       prepare = read("deploy/scripts/prepare-host.sh");

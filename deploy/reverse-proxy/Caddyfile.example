@@ -39,7 +39,7 @@ latex.example.com {
   reverse_proxy @admin 127.0.0.1:3102 {
     transport http {
       dial_timeout 5s
-      response_header_timeout 60s
+      response_header_timeout 360s
       max_response_header 64KiB
       max_conns_per_host 100
     }

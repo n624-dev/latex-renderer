@@ -897,6 +897,81 @@ it.each([
   },
 );
 
+it("loads backup controls one at a time and recovers with Refresh", async () => {
+  const { page, errors } = await fixture("system");
+  const calls: string[] = [];
+  let release: (() => void) | undefined;
+  await page.route("**/admin/api/v1/backups/**", async (route) => {
+    calls.push(new URL(route.request().url()).pathname.split("/").at(-1) ?? "");
+    await new Promise<void>((resolve) => (release = resolve));
+    await route.fulfill({
+      status: 503,
+      json: { error: { code: "BACKUP_CONTROL_UNAVAILABLE", message: "x" } },
+    });
+  });
+  const refresh = page.locator("#refresh");
+  const backups = page.locator("#backups-content");
+  await refresh.click();
+  await expect.poll(() => calls).toEqual(["status"]);
+  expect(await backups.textContent()).toBe("読み込み中…");
+  // Other settings do not wait for the backup status.
+  await page.locator("[data-config]").first().click();
+  expect(await page.locator("dialog").count()).toBe(1);
+  await page.locator("dialog [data-dialog-cancel]").click();
+  release?.();
+  await expect.poll(() => calls).toEqual(["status", "retention"]);
+  release?.();
+  await expect.poll(() => backups.locator(".warning").count()).toBe(2);
+
+  await page.unroute("**/admin/api/v1/backups/**");
+  await refresh.click();
+  await page.getByRole("button", { name: "バックアップを作成" }).waitFor();
+  await page.locator("#retention-form").waitFor();
+  expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
+});
+
+it("translates audit types and escapes unknown ones", async () => {
+  const { page, errors } = await fixture("audit");
+  const types = [
+    ["admin_key", "application_update"],
+    ["local", "ticket_key"],
+    ["<b>new</b>", "future_type"],
+  ];
+  await page.route("**/admin/api/v1/audit-logs?*", (route) =>
+    route.fulfill({
+      json: {
+        items: types.map(([actor_type, target_type], index) => ({
+          id: `audit_${index}`,
+          created_at: "2026-11-28T09:00:00.000Z",
+          actor_type,
+          action: "system.changed",
+          target_type,
+          target_id: "fixture",
+          result: "success",
+        })),
+        total: 3,
+        page: 1,
+        pageSize: 50,
+        totalPages: 1,
+      },
+    }),
+  );
+  await page.locator("#refresh").click();
+  const rows = page.locator("#audit-table tbody tr");
+  await expect.poll(() => rows.count()).toBe(3);
+  const cells = await rows.evaluateAll((items) =>
+    items.map((row) =>
+      [...row.querySelectorAll("td")].slice(1, 4).map((cell) => cell.textContent),
+    ),
+  );
+  expect(cells).toEqual([
+    ["管理キー", "system.changed", "アプリケーション更新"],
+    ["ローカル操作", "system.changed", "署名鍵"],
+    ["<b>new</b>", "system.changed", "future_type"],
+  ]);
+  expect(errors).toEqual([]);
+});
+
 it("shows effective system limits and resets an override after confirmation", async () => {
   const { page, errors, mutations } = await fixture("system");
   await page.getByText(messages("outputConfigured"), { exact: true }).waitFor();

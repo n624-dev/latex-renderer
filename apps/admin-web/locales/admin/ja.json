@@ -727,5 +727,12 @@
   "selectTheExternalIdentityToUnlink": "紐付けを解除する外部認証を選択してください。",
   "identityProvider": "プロバイダー",
   "identityIssuer": "発行者（issuer）",
-  "identitySubject": "サブジェクト（subject）"
+  "identitySubject": "サブジェクト（subject）",
+  "auditAdminKey": "管理キー",
+  "auditLocal": "ローカル操作",
+  "auditOauthClient": "OAuthクライアント",
+  "auditProject": "プロジェクト",
+  "auditProjectRevision": "プロジェクトの版",
+  "auditMcpTool": "MCPツール",
+  "auditSigningKey": "署名鍵"
 }

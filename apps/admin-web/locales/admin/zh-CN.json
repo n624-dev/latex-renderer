@@ -727,5 +727,12 @@
   "selectTheExternalIdentityToUnlink": "请选择要解除关联的外部身份。",
   "identityProvider": "提供方",
   "identityIssuer": "颁发者（issuer）",
-  "identitySubject": "主体（subject）"
+  "identitySubject": "主体（subject）",
+  "auditAdminKey": "管理密钥",
+  "auditLocal": "本地操作",
+  "auditOauthClient": "OAuth 客户端",
+  "auditProject": "项目",
+  "auditProjectRevision": "项目版本",
+  "auditMcpTool": "MCP 工具",
+  "auditSigningKey": "签名密钥"
 }
