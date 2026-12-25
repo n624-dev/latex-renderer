@@ -141,11 +141,19 @@ export async function readPassiveWorkerHealth() {
   return health;
 }
 
+const healthComponentNames = [
+  "api", "authentication", "worker", "docker", "jobIntake", "renderStart", "metrics",
+];
+
 /** The separate service states, or null while the passive responder cannot
  * answer. It only accepts root and the account of the application. */
 export async function readHealthComponents() {
   const value = await requestPassiveStatus("/health/components", [200]);
-  return typeof value?.checkedAt === "string" ? value : null;
+  // The responder of another release can answer while an update runs.
+  return typeof value?.checkedAt === "string" &&
+    healthComponentNames.every((name) => typeof value[name] === "object" && value[name] !== null)
+    ? value
+    : null;
 }
 
 // One bounded request to the passive responder. Resolves with undefined for

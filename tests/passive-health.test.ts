@@ -182,7 +182,25 @@ Id=latex-renderer-worker.socket`
 );
 
 it.skipIf(process.platform === "win32").each([
-  { status: 200, body: { checkedAt: "2026-11-27T00:00:00.000Z", worker: { state: "idle" } } },
+  {
+    status: 200,
+    body: {
+      checkedAt: "2026-11-27T00:00:00.000Z",
+      api: { state: "running" },
+      authentication: { state: "running" },
+      worker: { state: "idle" },
+      docker: { state: "idle" },
+      jobIntake: { state: "accepting" },
+      renderStart: { state: "ready" },
+      metrics: { enabled: false },
+    },
+  },
+  // Another release may leave out a part that this one shows.
+  {
+    status: 200,
+    body: { checkedAt: "2026-11-27T00:00:00.000Z", worker: { state: "idle" } },
+    missing: true,
+  },
   { status: 200, body: {}, missing: true },
   // A responder from an earlier release does not know the path.
   { status: 404, body: { error: "NOT_FOUND" }, missing: true },
