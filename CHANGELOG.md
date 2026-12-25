@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On a host with slow storage, a delayed check of the output limits no longer stops a render and starts it again. A changed limit still stops the render at once.
+
 ## 1.8.2 - 2026-12-25
 
 **Before updating a server**
