@@ -727,5 +727,12 @@
   "selectTheExternalIdentityToUnlink": "Selecteer de externe identiteit die u wilt ontkoppelen.",
   "identityProvider": "Provider",
   "identityIssuer": "Uitgever (issuer)",
-  "identitySubject": "Onderwerp (subject)"
+  "identitySubject": "Onderwerp (subject)",
+  "auditAdminKey": "Beheersleutel",
+  "auditLocal": "Lokale bewerking",
+  "auditOauthClient": "OAuth-client",
+  "auditProject": "Project",
+  "auditProjectRevision": "Projectversie",
+  "auditMcpTool": "MCP-tool",
+  "auditSigningKey": "Ondertekeningssleutel"
 }

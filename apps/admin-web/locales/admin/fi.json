@@ -727,5 +727,12 @@
   "selectTheExternalIdentityToUnlink": "Valitse irrotettava ulkoinen tunnistetieto.",
   "identityProvider": "Palveluntarjoaja",
   "identityIssuer": "Myöntäjä (issuer)",
-  "identitySubject": "Subjekti (subject)"
+  "identitySubject": "Subjekti (subject)",
+  "auditAdminKey": "Hallinta-avain",
+  "auditLocal": "Paikallinen toiminto",
+  "auditOauthClient": "OAuth-asiakas",
+  "auditProject": "Projekti",
+  "auditProjectRevision": "Projektin versio",
+  "auditMcpTool": "MCP-työkalu",
+  "auditSigningKey": "Allekirjoitusavain"
 }

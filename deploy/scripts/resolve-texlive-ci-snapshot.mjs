@@ -9,6 +9,11 @@ import { setTimeout } from "node:timers/promises";
 // happens to answer a network probe. Only tiny metadata is read here. Payload
 // signatures/checksums remain mandatory in the ordinary Base installation.
 const supportedYear = 2026;
+// The archive serves a release until the next one appears in the following
+// spring, so dates of that year are accepted. The release itself is checked
+// separately: the mirror verifies it before it publishes a snapshot ID, and an
+// explicit date is checked against the package database.
+const supportedDate = new RegExp(`^(?:${supportedYear}|${supportedYear + 1})-`);
 const hashPattern = /^[a-f0-9]{128}$/;
 const snapshotPattern =
   /^tl(20\d{2})-([a-f0-9]{16})-([a-f0-9]{16})-[a-f0-9]{16}-v[1-9][0-9]*$/;
@@ -22,12 +27,12 @@ function calendarDate(value) {
     new Date(time).toISOString().slice(0, 10) !== value
   )
     throw new Error("Snapshot must be a valid YYYY-MM-DD date");
-  if (!value.startsWith(`${supportedYear}-`))
+  if (!supportedDate.test(value))
     throw new Error("Explicit TeX Live annual migration is required");
   return value;
 }
 
-async function readSmall(url, label) {
+async function readSmall(url, label, range) {
   // One immutable URL, fresh response per attempt. curl's internal retry hides
   // connection phases and can concatenate partial bodies on a piped output.
   const budgetMs = 180_000;
@@ -63,6 +68,7 @@ async function readSmall(url, label) {
           String(maxTime),
           "--max-filesize",
           "65536",
+          ...(range ? ["--range", range] : []),
           "--write-out",
           `${marker}%{json}`,
           url,
@@ -130,7 +136,7 @@ async function readSmall(url, label) {
     // URL, response, stderr or child_process exception (which contain URLs).
     console.error(JSON.stringify(record));
     if (code === 0) {
-      if (boundary < 0 || http !== 200)
+      if (boundary < 0 || http !== (range ? 206 : 200))
         throw new Error(`${label} returned invalid transport metadata`);
       return output.slice(0, boundary);
     }
@@ -182,7 +188,7 @@ async function main() {
     expectedInstaller,
     expectedDatabase;
   if (requested === "latest") {
-    if (new Date().getUTCFullYear() !== supportedYear)
+    if (!supportedDate.test(new Date().toISOString()))
       throw new Error("Explicit TeX Live annual migration is required");
     let pointer;
     const pointerText = await readSmall(
@@ -271,6 +277,16 @@ async function main() {
     throw new Error(
       "Published mirror identity differs from the canonical archive",
     );
+  if (requested !== "latest") {
+    // The first package of the database, 00texlive.config, names the release.
+    const head = await readSmall(
+      `${repository}/tlpkg/texlive.tlpdb`,
+      "Canonical database release",
+      "0-16383",
+    );
+    if (!head.split("\n").includes(`depend release/${supportedYear}`))
+      throw new Error("Explicit TeX Live annual migration is required");
+  }
   const output = `date=${date}\nrepository=${repository}\ninstaller_sha512=${installer}\ndatabase_sha512=${database}\nsnapshot_id=${snapshotId}\n`;
   if (process.env.GITHUB_OUTPUT)
     appendFileSync(process.env.GITHUB_OUTPUT, output);

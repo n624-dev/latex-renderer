@@ -97,6 +97,23 @@ class MirrorTest(unittest.TestCase):
         self.assertIn("2026/09/09", run.call_args_list[0].args[0][-1])
         self.assertIn("2026/09/08", run.call_args_list[1].args[0][-1])
 
+    def test_latest_continues_into_the_next_year_only(self):
+        with mock.patch.object(
+            mirror.subprocess, "run", return_value=self.probe_result()
+        ) as run:
+            self.assertEqual(
+                mirror.resolve_latest_date(
+                    self.config, dt.datetime(2027, 1, 1, tzinfo=dt.timezone.utc)
+                ),
+                "2027-01-01",
+            )
+            for year in (2025, 2028):
+                with self.subTest(year=year), self.assertRaises(mirror.ConfigError):
+                    mirror.resolve_latest_date(
+                        self.config, dt.datetime(year, 1, 1, tzinfo=dt.timezone.utc)
+                    )
+        self.assertEqual(run.call_count, 1)
+
     def test_probe_auth_certificate_and_malformed_metrics_fail_closed(self):
         for result in [
             self.probe_result(22, 403),
@@ -1345,6 +1362,21 @@ class MirrorTest(unittest.TestCase):
         with self.assertRaises(mirror.StateError):
             mirror.gc(self.config, dt.datetime(2026, 9, 7, tzinfo=dt.timezone.utc))
         self.assertTrue((self.root / "snapshots" / latest).is_dir())
+
+    def test_snapshot_dates_may_reach_into_the_next_year(self):
+        latest, _ = self.publish(1)
+        state_path = self.root / "state/state.json"
+        state = json.loads(state_path.read_text())
+        dates = state["snapshots"][latest]["canonicalDates"]
+        for value, valid in (("2027-01-05", True), ("2028-01-05", False), ("2025-12-31", False)):
+            with self.subTest(value=value):
+                state["snapshots"][latest]["canonicalDates"] = [*dates, value]
+                state_path.write_text(json.dumps(state))
+                if valid:
+                    mirror.load_state(self.config)
+                else:
+                    with self.assertRaises(mirror.StateError):
+                        mirror.load_state(self.config)
 
     def test_manifest_path_traversal_is_rejected(self):
         snapshot_id, _ = self.publish(1)

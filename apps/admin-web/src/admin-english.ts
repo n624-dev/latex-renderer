@@ -834,4 +834,11 @@ export const english = {
   identityProvider: "Provider",
   identityIssuer: "Issuer",
   identitySubject: "Subject",
+  auditAdminKey: "Admin key",
+  auditLocal: "Local operation",
+  auditOauthClient: "OAuth client",
+  auditProject: "Project",
+  auditProjectRevision: "Project revision",
+  auditMcpTool: "MCP tool",
+  auditSigningKey: "Signing key",
 } as const;

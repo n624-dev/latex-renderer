@@ -727,5 +727,12 @@
   "selectTheExternalIdentityToUnlink": "Velg den eksterne identiteten som skal kobles fra.",
   "identityProvider": "Leverandør",
   "identityIssuer": "Utsteder (issuer)",
-  "identitySubject": "Subjekt (subject)"
+  "identitySubject": "Subjekt (subject)",
+  "auditAdminKey": "Administrasjonsnøkkel",
+  "auditLocal": "Lokal handling",
+  "auditOauthClient": "OAuth-klient",
+  "auditProject": "Prosjekt",
+  "auditProjectRevision": "Prosjektversjon",
+  "auditMcpTool": "MCP-verktøy",
+  "auditSigningKey": "Signeringsnøkkel"
 }

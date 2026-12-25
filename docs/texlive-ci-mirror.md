@@ -454,6 +454,12 @@ Review `journalctl -u 'texlive-ci-*'`, `status`, filesystem free space and state
 before recovery. Never reconstruct state by treating unreadable reservations as
 absent. Restore state from backup or reconcile every snapshot manifest offline.
 
+The archive keeps serving a release until the next one appears in spring of the
+following year. Dates of `active_year` and of the year after it are therefore
+accepted, and the release is read from the signed package database. When the
+archive moves to the next release, sync and image publication stop until the
+annual transition is done; the existing snapshots and images stay usable.
+
 For an annual transition, update `active_year`, the profile paths and CI in one
 reviewed change. The previous year's latest then loses permanent protection but
 keeps any live reservation until expiry. Both years share the same 15 GiB cap;

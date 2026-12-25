@@ -792,7 +792,21 @@ root-owned with mode `0700` and the file with mode `0600`. If the record is
 missing, belongs to another guard version or cannot be used, the start reads
 every file. It is safe to delete it. Node.js still compares each module with
 its digest when it loads the verified release. Boot, recovery, setup,
-deployment, Updater and backup commands never use the record.
+deployment, Updater, scheduled backup and backup verification commands never
+use the record.
+
+The backup controls of Admin Web and the CLI (`backup request`) read the
+record but cannot write it, because the application account can start them.
+Creating or verifying a backup through them only starts the systemd unit,
+which reads every file itself. Pruning runs in the control process, whose
+modules Node.js compares with their digests. Without a record, for example
+after a reboot or an update, a request reads every file. The unit therefore
+has 60 seconds. The database reader that starts before it can wait 30 seconds
+for a busy database, so Admin API waits 100 seconds. A change first waits up to
+15 seconds for another change to finish. The CLI waits 235 seconds, since
+confirming retention limits uses two requests. Cloudflare ends a request
+that exceeds its own limit with error 524, but the change can still finish.
+Reload the retention status before you try again.
 
 Steps without work in the selected runtime mode return before the release
 check. These are the two `ExecStartPre=` commands of the Image Manager in

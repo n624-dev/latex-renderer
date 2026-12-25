@@ -39,9 +39,13 @@ export const releasedAdvisoryIndex = JSON.stringify({
 export const releasedAdvisoryDigest = hash(releasedAdvisoryIndex);
 const architectures = ["amd64", "arm64"];
 
+// TeX Live 2026 stays in the archive until the next release appears in spring
+// 2027. The snapshot resolver checks the release itself.
+const dateTagPattern = /^202[67]-\d{2}-\d{2}$/;
+
 function dateTag(value) {
   if (
-    !/^2026-\d{2}-\d{2}$/.test(value ?? "") ||
+    !dateTagPattern.test(value ?? "") ||
     new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value
   )
     throw new Error("A supported canonical date is required");
@@ -189,7 +193,7 @@ export function registryClient({
     async manifest(reference) {
       if (
         !digestPattern.test(reference) &&
-        !/^2026-\d{2}-\d{2}$/.test(reference) &&
+        !dateTagPattern.test(reference) &&
         !advisoryKeepTagPattern.test(reference) &&
         !periodTagExpiry(reference) &&
         reference !== "latest"
@@ -504,7 +508,7 @@ export async function nativeBaseDigest(
   const canonical = labels?.["jp.n624.latex-renderer.texlive.repository"];
   const installer = labels?.["jp.n624.latex-renderer.texlive.installer-sha512"];
   const date =
-    /^https:\/\/texlive\.info\/tlnet-archive\/(2026)\/(\d{2})\/(\d{2})\/tlnet$/.exec(
+    /^https:\/\/texlive\.info\/tlnet-archive\/(202[67])\/(\d{2})\/(\d{2})\/tlnet$/.exec(
       canonical ?? "",
     );
   if (!date || !/^[a-f0-9]{128}$/.test(installer ?? ""))

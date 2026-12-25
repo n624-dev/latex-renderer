@@ -727,5 +727,12 @@
   "selectTheExternalIdentityToUnlink": "Vælg den eksterne identitet, der skal frakobles.",
   "identityProvider": "Udbyder",
   "identityIssuer": "Udsteder (issuer)",
-  "identitySubject": "Subjekt (subject)"
+  "identitySubject": "Subjekt (subject)",
+  "auditAdminKey": "Administrationsnøgle",
+  "auditLocal": "Lokal handling",
+  "auditOauthClient": "OAuth-klient",
+  "auditProject": "Projekt",
+  "auditProjectRevision": "Projektversion",
+  "auditMcpTool": "MCP-værktøj",
+  "auditSigningKey": "Signeringsnøgle"
 }

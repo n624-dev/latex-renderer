@@ -68,6 +68,9 @@ function adminCredentialPath(): string {
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const TRANSFER_TIMEOUT_MS = 30 * 60_000;
+// Admin API gives each of at most two backup controls 100 seconds, after up to
+// 15 seconds of waiting for another change.
+const BACKUP_TIMEOUT_MS = 235_000;
 
 export const program = new Command()
   .name("latex-render-admin")
@@ -808,14 +811,18 @@ systemConfig
     ),
   );
 
+function requestBackup(method: string, path: string, body?: unknown) {
+  return request(method, path, body, {}, AbortSignal.timeout(BACKUP_TIMEOUT_MS));
+}
+
 const backup = program.command("backup");
 backup
   .command("status")
-  .action(async () => print(await request("GET", "/backups/status")));
+  .action(async () => print(await requestBackup("GET", "/backups/status")));
 for (const action of ["create", "verify"] as const)
   backup
     .command(action)
-    .action(async () => print(await request("POST", `/backups/${action}`)));
+    .action(async () => print(await requestBackup("POST", `/backups/${action}`)));
 
 const retention = backup
   .command("retention")
@@ -831,7 +838,7 @@ const retention = backup
     const preview = Object.keys(options).length > 0;
     if (preview) parseBackupRetentionLimits(options);
     print(
-      await request("GET", preview ? withQuery(path, { ...options }) : path),
+      await requestBackup("GET", preview ? withQuery(path, { ...options }) : path),
     );
   });
 retention
@@ -845,7 +852,7 @@ retention
     const options = command.optsWithGlobals<
       BackupRetentionOptions & { reason: string; previewToken?: string }
     >();
-    const result = await request(
+    const result = await requestBackup(
       "POST",
       "/backups/retention",
       {
