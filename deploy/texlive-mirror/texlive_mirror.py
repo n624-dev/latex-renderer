@@ -435,6 +435,12 @@ def validate_snapshot_payload(snapshot: Path, manifest: dict[str, Any]) -> None:
     validate_snapshot_aliases(snapshot, manifest, file_paths)
 
 
+def release_dates_in(year: int, date: dt.date) -> bool:
+    """The archive serves a release until the next one appears in spring of the
+    following year. The release itself is read from the signed tlpdb."""
+    return date.year in (year, year + 1)
+
+
 def validate_snapshot_record(snapshot_id: str, record: Any) -> None:
     match = ID_RE.fullmatch(validate_id(snapshot_id))
     if not isinstance(record, dict) or match is None:
@@ -486,7 +492,7 @@ def validate_snapshot_record(snapshot_id: str, record: Any) -> None:
             raise StateError(
                 f"snapshot canonical date is invalid: {snapshot_id}"
             ) from error
-        if date.year != year:
+        if not release_dates_in(year, date):
             raise StateError(f"snapshot canonical year is inconsistent: {snapshot_id}")
     for name in ("databaseSha512", "installerSha512"):
         if not isinstance(record[name], str) or not re.fullmatch(
@@ -1169,8 +1175,8 @@ def verified_metadata(
         date = dt.date.fromisoformat(canonical_date)
     except ValueError as error:
         raise ConfigError("canonical date is not a real calendar date") from error
-    if date.year != config.active_year:
-        raise ConfigError("canonical date must belong to active_year")
+    if not release_dates_in(config.active_year, date):
+        raise ConfigError("canonical date must belong to active_year or the next year")
     upstream = f"{config.upstream_base_url}/{date.year:04d}/{date.month:02d}/{date.day:02d}/tlnet"
     names = [
         "install-tl-unx.tar.gz",
@@ -1757,8 +1763,10 @@ def probe_archive(config: Config, candidate: dt.date) -> bool:
 
 
 def resolve_latest_date(config: Config, now: dt.datetime) -> str:
-    if now.year != config.active_year:
-        raise ConfigError("latest resolution is disabled outside active_year")
+    if not release_dates_in(config.active_year, now.date()):
+        raise ConfigError(
+            "latest resolution is disabled outside active_year and the next year"
+        )
     for offset in range(config.latest_lookback_days):
         candidate = now.date() - dt.timedelta(days=offset)
         if probe_archive(config, candidate):

@@ -6,7 +6,7 @@ description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og las
 navOrder: 70
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "b65862fb4044"
+revision: "3252a087b126"
 translatedFrom: "c79f509c08fe"
 ---
 
@@ -83,7 +83,7 @@ Nøkler som er utstedt hver for seg, får `404` for disse handlingene, også nå
 | `GET` | `/api/v1/environment/fonts/search` | Søke etter skriftnavn |
 | `POST` | `/api/v1/environment/requirements/check` | Sammenligne dokumentets krav med Runtime |
 | `POST` | `/api/v1/environment/requirements/probe` | Legge et lite prøvedokument i kø eller lese resultatet |
-| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Legge en ny jobb i kø med bevarte inndata og innstillinger fra en fullført jobb |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Legge en ny jobb i kø med bevarte inndata og innstillinger fra en avsluttet jobb |
 | `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Lese et utdrag av diagnostikken |
 | `GET` | `/api/v1/job-tickets/{jobId}/log` | Lese loggen etter byteposisjon eller linjenummer |
 | `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Lese identifikatorene for jobbens inndata, Runtime og utdata |

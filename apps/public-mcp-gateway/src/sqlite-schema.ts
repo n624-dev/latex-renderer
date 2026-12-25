@@ -183,6 +183,15 @@ export const connectionSchema = `
   ) STRICT;
 `;
 
+// Optional on v5. Assertions without a host belong to clients the operator listed.
+export const assertionHostSchema = `
+  CREATE TABLE IF NOT EXISTS client_assertion_hosts (
+    hash TEXT PRIMARY KEY REFERENCES client_assertions (hash) ON DELETE CASCADE,
+    host TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS client_assertion_hosts_host_idx ON client_assertion_hosts (host);
+`;
+
 // Optional on v5. Neither table is consulted to authorize a request.
 export const switchSchema = `
   CREATE TABLE IF NOT EXISTS switch_pairings (

@@ -4,9 +4,9 @@ category: インストール
 title: CLI のインストール
 description: Windows、macOS、LinuxにCLIを導入し、ターミナルから最初のPDFを作ります。
 navOrder: 15
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "6111a259a22d"
+revision: "9aa702b4b152"
 ---
 
 ## 対応環境
@@ -142,6 +142,8 @@ brew upgrade n624-dev/tap/n624-latex
 n624-latex setup
 ```
 
+`latex-render setup` は、設定画面を開かずに更新します。
+
 > [!DETAILS] 履歴資料　v1.6.9 以前のクライアントを更新する
 >
 > インストール手順をもう一度実行して、`n624-latex` を追加します。[Windows では保存済みの API キーを再入力せずに更新できます](/docs/windows/#更新)。
@@ -181,5 +183,7 @@ n624-latex setup remove --yes
 ```
 
 手動で登録した `n624-latex mcp` の設定は削除されません。不要な場合は AI ツールで削除してください。
+
+Linux または macOS で v1.8.1 以前に戻した場合は、残ったリンク `~/.local/bin/latex-render-admin` を削除してください。
 
 配布インストーラー版で資格情報や Skill を残す場合は、`--keep-credential` または `--keep-skills` を指定します。Windows 用スクリプトで削除する場合は[Windows の手順](/docs/windows/#アンインストール)を参照してください。

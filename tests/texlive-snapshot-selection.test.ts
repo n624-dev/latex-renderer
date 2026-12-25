@@ -24,6 +24,8 @@ const pointer = {
   databaseSha512: "c".repeat(128),
 };
 const repository = `${archive}/2026/09/08/tlnet`;
+const databaseHead = (release: number) =>
+  `name 00texlive.config\ncategory TLCore\nlongdesc release/2026 in prose\ndepend minrelease/2016\ndepend release/${release}\n\nname 00texlive.image\n`;
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "texlive-selection-"));
   roots.push(root);
@@ -38,6 +40,7 @@ async function fixture() {
     `#!${process.execPath}
 const fs=require('node:fs');
 const args=process.argv.slice(2),url=args.at(-1);
+const ranged=args.includes('--range');
 fs.appendFileSync(process.env.FIXTURE_TRACE,JSON.stringify({args,url})+'\\n');
 let value=JSON.parse(fs.readFileSync(process.env.FIXTURE_RESPONSES,'utf8'))[url];
 if(value===undefined)process.exit(99);
@@ -48,20 +51,21 @@ if(Array.isArray(value)) {
 const response=value && typeof value==='object' && 'curlExit' in value ? value : null;
 const code=typeof value==='number'?value:response?.curlExit??0;
 const body=response?.body??(typeof value==='number'?'':typeof value==='string'?value:JSON.stringify(value));
-process.stdout.write(body+'\\n__TEXLIVE_CURL_METRICS__'+JSON.stringify({http_code:response?.httpStatus??(code?0:200),time_namelookup:0.01,time_connect:2.3,time_appconnect:23.8,time_starttransfer:24,time_total:24,url_effective:url,errormsg:'private-sentinel'}));
+process.stdout.write(body+'\\n__TEXLIVE_CURL_METRICS__'+JSON.stringify({http_code:response?.httpStatus??(code?0:ranged?206:200),time_namelookup:0.01,time_connect:2.3,time_appconnect:23.8,time_starttransfer:24,time_total:24,url_effective:url,errormsg:'private-sentinel'}));
 process.exit(code);
 `,
     { mode: 0o700 },
   );
   await writeFile(
     preload,
-    `const ActualDate=Date;globalThis.Date=class extends ActualDate {constructor(...args){if(args.length===0)super('2026-09-09T00:00:00.000Z');else super(...args);}static now(){return ActualDate.parse('2026-09-09T00:00:00.000Z');}};\nif(process.env.FIXTURE_CLOCK){const steps=JSON.parse(process.env.FIXTURE_CLOCK);let i=0;Object.defineProperty(performance,'now',{value:()=>steps[Math.min(i++,steps.length-1)]});}\n`,
+    `const ActualDate=Date,today=process.env.FIXTURE_NOW??'2026-09-09T00:00:00.000Z';globalThis.Date=class extends ActualDate {constructor(...args){if(args.length===0)super(today);else super(...args);}static now(){return ActualDate.parse(today);}};\nif(process.env.FIXTURE_CLOCK){const steps=JSON.parse(process.env.FIXTURE_CLOCK);let i=0;Object.defineProperty(performance,'now',{value:()=>steps[Math.min(i++,steps.length-1)]});}\n`,
   );
   await writeFile(output, "unrelated=preserve\n");
   const defaults: Record<string, unknown> = {
     [`${origin}/latest.json`]: pointer,
     [`${repository}/install-tl-unx.tar.gz.sha512`]: `${pointer.installerSha512}  install-tl-unx.tar.gz\n`,
     [`${repository}/tlpkg/texlive.tlpdb.sha512`]: `${pointer.databaseSha512}  texlive.tlpdb\n`,
+    [`${repository}/tlpkg/texlive.tlpdb`]: databaseHead(2026),
   };
   const run = async (
     overrides: Record<string, unknown> = {},
@@ -90,9 +94,10 @@ process.exit(code);
         },
       },
     );
-    const calls = (await readFile(trace, "utf8"))
+    const calls = (await readFile(trace, { encoding: "utf8", flag: "a+" }))
       .trim()
       .split("\n")
+      .filter(Boolean)
       .map((line) => JSON.parse(line) as { url: string; args: string[] });
     return { result, calls, output: await readFile(output, "utf8") };
   };
@@ -166,7 +171,11 @@ describe.skipIf(process.platform === "win32")(
                       ? { ...pointer, canonicalDate: "2026-08-01" }
                       : kind === "future"
                         ? { ...pointer, canonicalDate: "2026-09-10" }
-                        : { ...pointer, canonicalDate: "2027-01-01" };
+                        : {
+                            ...pointer,
+                            snapshotId: snapshotId.replace("tl2026", "tl2027"),
+                            url: pointer.url.replace("tl2026", "tl2027"),
+                          };
           overrides = { [`${origin}/latest.json`]: value };
         }
         const { result, calls, output } = await f.run(overrides);
@@ -278,11 +287,122 @@ describe.skipIf(process.platform === "win32")(
       const f = await fixture(),
         { result, calls, output } = await f.run({}, "2026-09-08");
       expect(result.status, result.stderr).toBe(0);
-      expect(calls).toHaveLength(2);
-      expect(calls.some((call) => call.url.endsWith("latest.json"))).toBe(
-        false,
-      );
+      expect(calls.map((call) => call.url)).toEqual([
+        `${repository}/install-tl-unx.tar.gz.sha512`,
+        `${repository}/tlpkg/texlive.tlpdb.sha512`,
+        `${repository}/tlpkg/texlive.tlpdb`,
+      ]);
+      expect(calls[2]?.args).toContain("--range");
       expect(output).toContain("snapshot_id=\n");
     });
+    it("keeps selecting TeX Live 2026 after the turn of the year", async () => {
+      const f = await fixture();
+      const january = `${archive}/2027/01/05/tlnet`;
+      const { result, output } = await f.run(
+        {
+          [`${origin}/latest.json`]: {
+            ...pointer,
+            canonicalDate: "2027-01-05",
+            publishedAt: "2027-01-05T01:00:00.000Z",
+          },
+          [`${january}/install-tl-unx.tar.gz.sha512`]: `${pointer.installerSha512}  install-tl-unx.tar.gz\n`,
+          [`${january}/tlpkg/texlive.tlpdb.sha512`]: `${pointer.databaseSha512}  texlive.tlpdb\n`,
+        },
+        "latest",
+        { FIXTURE_NOW: "2027-01-06T00:00:00.000Z" },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      expect(output).toContain("date=2027-01-05\n");
+    });
+    it("stops selecting the latest snapshot after the following year", async () => {
+      const f = await fixture();
+      const { result, output } = await f.run(
+        {
+          [`${origin}/latest.json`]: { ...pointer, canonicalDate: "2027-12-31" },
+        },
+        "latest",
+        { FIXTURE_NOW: "2028-01-01T00:00:00.000Z" },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("annual migration");
+      expect(output).toBe("unrelated=preserve\n");
+    });
+    it.each([2025, 2027])(
+      "refuses an explicit date that contains TeX Live %s",
+      async (release) => {
+        const f = await fixture();
+        const { result, output } = await f.run(
+          { [`${repository}/tlpkg/texlive.tlpdb`]: databaseHead(release) },
+          "2026-09-08",
+        );
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("annual migration");
+        expect(output).toBe("unrelated=preserve\n");
+      },
+    );
+  },
+);
+
+describe.skipIf(process.platform === "win32")(
+  "snapshot selection from the archive",
+  () => {
+    const select = async (requested: string, today: string, release: number) => {
+      const root = await mkdtemp(join(tmpdir(), "texlive-archive-"));
+      roots.push(root);
+      await writeFile(
+        join(root, "curl"),
+        `#!/bin/sh
+for url; do :; done
+case "$url" in
+  *texlive.tlpdb) printf 'name 00texlive.config\\ndepend release/${release}\\n\\nname 00texlive.image\\n' ;;
+  *) printf '%0128d  install-tl-unx.tar.gz\\n' 0 ;;
+esac
+`,
+        { mode: 0o700 },
+      );
+      // "-N day" is relative to the fixture's today; other dates are kept.
+      await writeFile(
+        join(root, "date"),
+        `#!/bin/sh
+if [ "$3" = "-0 day" ]; then echo ${today}; else echo "$3"; fi
+`,
+        { mode: 0o700 },
+      );
+      return spawnSync(
+        "sh",
+        ["deploy/scripts/resolve-texlive-snapshot.sh", requested],
+        {
+          encoding: "utf8",
+          timeout: 20000,
+          env: {
+            PATH: `${root}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+            TEXLIVE_ARCHIVE_ROOT: archive,
+          },
+        },
+      );
+    };
+    it.each([
+      ["latest", "2027-01-05"],
+      ["2027-01-05", "2027-01-06"],
+    ])("accepts TeX Live 2026 in 2027 for %s", async (requested, today) => {
+      const result = await select(requested, today, 2026);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain("date=2027-01-05\n");
+      expect(result.stdout).toContain(
+        `repository=${archive}/2027/01/05/tlnet\n`,
+      );
+    });
+    it.each([
+      ["latest", "2027-04-01", 2027],
+      ["2026-01-05", "2026-09-09", 2025],
+      ["latest", "2028-01-05", 2026],
+    ])(
+      "refuses %s on %s with TeX Live %s",
+      async (requested, today, release) => {
+        const result = await select(requested, today, release);
+        expect(result.status).toBe(78);
+        expect(result.stdout).not.toContain("repository=");
+      },
+    );
   },
 );

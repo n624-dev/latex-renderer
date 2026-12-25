@@ -905,7 +905,7 @@ describe("immutable dual-native Base publication", () => {
       ] = "wrong";
     expect(() => verifyBaseConfig(value, "arm64", pin)).toThrow();
   });
-  it.each(["../outside", "2027-01-01", "2026-02-30", "2026-13-01"])(
+  it.each(["../outside", "2028-01-01", "2027-02-29", "2026-02-30", "2026-13-01"])(
     "rejects invalid date %s before network access",
     async (date) => {
       const { registry, manifest } = fixture();
@@ -913,6 +913,12 @@ describe("immutable dual-native Base publication", () => {
       expect(manifest).not.toHaveBeenCalled();
     },
   );
+  it("plans a TeX Live 2026 snapshot dated in 2027", async () => {
+    const { registry, manifest } = fixture();
+    manifest.mockResolvedValue(null);
+    await expect(planBase("2027-01-05", registry)).resolves.toBeDefined();
+    expect(manifest).toHaveBeenCalled();
+  });
   it("rejects extra, duplicate, nested and malformed platforms", () => {
     const index = JSON.parse(publicationIndex(receipts(), pin)) as Manifest;
     for (const manifests of [

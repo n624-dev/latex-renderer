@@ -20,6 +20,7 @@ import {
 } from "./connections.js";
 import {
   agentRevocationSchema,
+  assertionHostSchema,
   callbackSchema,
   switchSchema,
   connectionApplicationId,
@@ -80,6 +81,10 @@ interface AuthorizationRow {
   revoked_at: number | null;
 }
 
+/** Live assertions kept for listed clients, and separately for all other clients. */
+const maxClientAssertions = 4096;
+export const maxClientAssertionsPerHost = 256;
+
 export class SqliteConnectionStore
   implements ConnectionStore, DcrClientStore, AgentEnrollmentStore
 {
@@ -125,6 +130,7 @@ export class SqliteConnectionStore
           `PRAGMA application_id=${connectionApplicationId}; PRAGMA user_version=${connectionSchemaVersion}`,
         );
       });
+      this.#database.exec(assertionHostSchema);
       this.#database.exec(callbackSchema);
       this.#database.exec(switchSchema);
       this.#database.exec(
@@ -964,7 +970,12 @@ export class SqliteConnectionStore
     return Number(changes) + Number(unused.changes);
   }
 
-  claimClientAssertion(hash: string, expiresAt: number, now: number): boolean {
+  claimClientAssertion(
+    hash: string,
+    expiresAt: number,
+    now: number,
+    host?: string,
+  ): boolean {
     if (
       !/^[a-f0-9]{64}$/.test(hash) ||
       !Number.isSafeInteger(expiresAt) ||
@@ -975,13 +986,21 @@ export class SqliteConnectionStore
       this.#database
         .prepare("DELETE FROM client_assertions WHERE expires_at <= ?")
         .run(now);
+      const used = this.#database
+        .prepare(
+          `SELECT (SELECT COUNT(*) FROM client_assertions) AS total,
+            (SELECT COUNT(*) FROM client_assertion_hosts) AS unlisted,
+            (SELECT COUNT(*) FROM client_assertion_hosts WHERE host = ?) AS same_host`,
+        )
+        .get(host ?? null) as { total: number; unlisted: number; same_host: number };
       if (
-        this.#database
-          .prepare("SELECT (SELECT COUNT(*) FROM client_assertions) >= 4096 AS full")
-          .get()?.full
+        host === undefined
+          ? used.total - used.unlisted >= maxClientAssertions
+          : used.unlisted >= maxClientAssertions ||
+            used.same_host >= maxClientAssertionsPerHost
       )
         throw new ClientAssertionCapacityReached("Client assertion capacity reached");
-      return (
+      const claimed =
         this.#database
           .prepare(
             `
@@ -989,8 +1008,12 @@ export class SqliteConnectionStore
         ON CONFLICT DO NOTHING
       `,
           )
-          .run(hash, expiresAt).changes === 1
-      );
+          .run(hash, expiresAt).changes === 1;
+      if (claimed && host !== undefined)
+        this.#database
+          .prepare("INSERT INTO client_assertion_hosts (hash, host) VALUES (?, ?)")
+          .run(hash, host);
+      return claimed;
     });
   }
 

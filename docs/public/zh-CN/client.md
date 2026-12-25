@@ -4,10 +4,10 @@ category: 安装
 title: 安装 CLI
 description: 在 Windows、macOS 或 Linux 上安装 CLI，并在终端中生成第一份 PDF。
 navOrder: 15
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "37189514455b"
-translatedFrom: "6111a259a22d"
+revision: "5491327ef77d"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## 支持的平台 {#対応環境}
@@ -143,6 +143,8 @@ brew upgrade n624-dev/tap/n624-latex
 n624-latex setup
 ```
 
+`latex-render setup` 会直接更新客户端，不打开设置页面。
+
 > [!DETAILS] 履歴資料　更新 v1.6.9 及更早版本的客户端
 >
 > 重新运行安装程序以添加 `n624-latex`。[Windows 更新无需重新输入已保存的密钥](/zh-CN/docs/windows/#更新)。
@@ -182,5 +184,7 @@ n624-latex setup remove --yes
 ```
 
 在 AI 工具中手动注册的 `n624-latex mcp` 配置会保留。如果不再需要，请在该工具中删除。
+
+在 Linux 或 macOS 上退回 v1.8.1 或更早版本后，请删除残留的链接 `~/.local/bin/latex-render-admin`。
 
 若需保留凭据或技能，请分别指定 `--keep-credential` 或 `--keep-skills`。使用 Windows 脚本卸载时，请参见 [Windows 安装指南](/zh-CN/docs/windows/#アンインストール)。

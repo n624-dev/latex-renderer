@@ -70,6 +70,12 @@ export function parseGatewayClientConfig(
       `${entry} uses legacy rules. With an explicit mode, ${requirement}`,
     );
   }
+  /** Legacy rules match HTTPS callbacks only. An explicit mode also accepts loopback. */
+  function unusedLoopback(entry: string) {
+    warnings.push(
+      `${entry} lists a loopback callback, which legacy rules do not accept. Set "mode" to use it.`,
+    );
+  }
   const callbackRequirement =
     "remove reserved OAuth response parameters from callback URLs.";
   for (const [index, uri] of parsed.dcr.entries()) {
@@ -79,6 +85,8 @@ export function parseGatewayClientConfig(
         "use a valid HTTPS callback outside the gateway or a loopback callback.",
       );
     if (hasResponseParameter(uri)) issue(`dcr[${index}]`, callbackRequirement);
+    if (legacyPins && isLoopbackRedirect(uri) && !safeHttpsUrl(uri, true))
+      unusedLoopback(`dcr[${index}]`);
     dcrRedirectUris.add(uri);
   }
   const cimdClients = new Map<string, CimdClientTrust>();
@@ -106,6 +114,15 @@ export function parseGatewayClientConfig(
       );
     if (client.redirectUris.some(hasResponseParameter))
       issue(entry, callbackRequirement);
+    // Without a pinned key URL the current callback rules already apply.
+    if (
+      legacyPins &&
+      client.jwksUri !== undefined &&
+      client.redirectUris.some(
+        (uri) => isLoopbackRedirect(uri) && !safeHttpsUrl(uri, true),
+      )
+    )
+      unusedLoopback(entry);
     if (cimdClients.has(client.id))
       issue(
         entry,

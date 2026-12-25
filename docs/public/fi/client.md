@@ -4,10 +4,10 @@ category: Asennus
 title: Komentorivityökalun asentaminen
 description: Asenna komentorivityökalu Windowsiin, macOS:ään tai Linuxiin ja luo ensimmäinen PDF päätteessä.
 navOrder: 15
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "7b363942fd6e"
-translatedFrom: "6111a259a22d"
+revision: "94c7448a5f86"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## Tuetut alustat {#対応環境}
@@ -143,6 +143,8 @@ Aja seuraava komento tai toista alkuperäinen asennuskomento.
 n624-latex setup
 ```
 
+`latex-render setup` päivittää asiakasohjelman avaamatta asetussivua.
+
 > [!DETAILS] 履歴資料　Version v1.6.9 tai sitä vanhemman asiakkaan päivittäminen
 >
 > Lisää `n624-latex` suorittamalla asennusohjelma uudelleen. [Windowsissa voit päivittää syöttämättä tallennettua avainta uudelleen](/fi/docs/windows/#更新).
@@ -182,5 +184,7 @@ n624-latex setup remove --yes
 ```
 
 Käsin lisätyt `n624-latex mcp` -rekisteröinnit säilyvät tekoälytyökalussa. Jos et enää tarvitse niitä, poista ne työkalusta.
+
+Jos palaat Linuxissa tai macOS:ssä versioon v1.8.1 tai vanhempaan, poista jäljelle jäänyt linkki `~/.local/bin/latex-render-admin`.
 
 Säilytä tunnistetiedot lisäämällä `--keep-credential` tai taidot lisäämällä `--keep-skills`. Katso Windows-komentosarjalla poistaminen [Windows-ohjeesta](/fi/docs/windows/#アンインストール).

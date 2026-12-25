@@ -53,6 +53,10 @@ export async function pinPublicHttps(
   trustedOrigin: string,
   signal: AbortSignal,
   onPendingLookup?: (pending: Promise<LookupAddress[]>) => void,
+  resolve: (
+    hostname: string,
+    signal: AbortSignal,
+  ) => Promise<LookupAddress[]> = (name) => lookup(name, { all: true }),
 ): Promise<PinnedDestination | null> {
   if (
     url.origin !== trustedOrigin ||
@@ -65,17 +69,17 @@ export async function pinPublicHttps(
     return null;
 
   const { hostname, port, pathname, search } = url;
-  const addresses = await new Promise<LookupAddress[]>((resolve, reject) => {
+  const addresses = await new Promise<LookupAddress[]>((done, reject) => {
     signal.throwIfAborted();
-    const pending = lookup(hostname, { all: true });
+    const pending = resolve(hostname, signal);
     const stop = () => {
-      // Aborting the caller does not cancel the resolver's work.
+      // The operating system's resolver continues after the caller stops.
       onPendingLookup?.(pending);
       reject(new Error("HTTPS DNS lookup aborted", { cause: signal.reason }));
     };
     signal.addEventListener("abort", stop, { once: true });
     void pending
-      .then(resolve, reject)
+      .then(done, reject)
       .finally(() => signal.removeEventListener("abort", stop));
   });
   signal.throwIfAborted();

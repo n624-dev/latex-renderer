@@ -212,6 +212,10 @@ function systemctl(action, operation, args) {
   )
     return;
 
+  if (quiesce && matches(
+    ["daemon-reload"],
+    ["show", "--property=ActiveState,UnitFileState", "latex-renderer-public-mcp-agent.service"],
+  )) return;
   if (quiesce || restore) {
     if (http.test(target) && matches(details)) return;
     if (http.test(target) || writer.test(target) || timer.test(target) || target === status) {

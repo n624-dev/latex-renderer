@@ -6,7 +6,7 @@ description: Forbind Remote MCP via OAuth, eller arbejd direkte med lokale filer
 navOrder: 45
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "ed72a312b6e3"
+revision: "2d35deb240a9"
 translatedFrom: "fcd9bd6df4fd"
 ---
 
@@ -51,7 +51,7 @@ Kvitteringen er tilgængelig i 24 timer fra accept. Hvis opslaget returnerer `un
 
 ### Kontrollér en PDF i ChatGPT {#chatgptに添付したpdfを検査する}
 
-Hvis import er aktiveret, kan du vedhæfte en PDF og bede om kontrol af sidestørrelse, skrifttyper, tekst, bogmærker og struktur. Angiv side og område til forstørrelse. Tjek SHA-256, dækning og afkortninger. Original og rapport er tilgængelige en time efter godkendt import og slettes automatisk.
+Hvis import er aktiveret, kan du vedhæfte en PDF og bede om kontrol af sidestørrelse, skrifttyper, tekst, bogmærker og struktur. Angiv side og område til forstørrelse. Tjek SHA-256, dækning og afkortninger. Original og rapport er tilgængelige en time efter godkendt import og slettes automatisk. Der oprettes ikke et gemt projekt ud fra en vedhæftet PDF.
 
 ## Kontroller forbindelsen fra ChatGPT eller en anden klient {#chatgptなどの接続を確認する}
 
@@ -98,10 +98,10 @@ Send dokumentteksten til assistenten for at generere PDF og SVG, diagnosticere f
 > - **Tidlig PDF og nye SVG-forsøg.** Hent PDF-filen, så snart den er endelig. `stages.pdf` og `stages.svg` beskriver hver fase, mens jobstatus viser det samlede resultat. Hvis kun SVG fejler, gentager `retry_svg_render` udtrækket og bevarer PDF, job-ID og input. Brug samme `idempotencyKey`, når du sender den samme forespørgsel igen, og en anden værdi ved et nyt forsøg. Der er højst 8 forsøg inklusive det første, uden forlængelse af PDF-filens opbevaringstid. Brug `retry_render` til ældre job uden kontrolpunkt. I `get_render_diagnostics` skal du angive `stage` som `pdf` eller `svg` for at læse loggen for hver fase. Udelades værdien, prioriteres SVG-fejlen.
 > - For `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` kan du hente resultatet med samme input og `idempotencyKey` inden for 24 timer. Derefter får du `IDEMPOTENCY_EXPIRED` indtil dag syv. Brug en ny nøgle til nye handlinger. `retry_render` virker for udløbne job med tilgængelig kilde. Frigør plads ved `STORAGE_PRESSURE` (`503`).
 > - **Forhåndsvisninger og ressourcer.** Først genereres kun den første side. Bed om flere med `get_render_preview` eller forhåndsvisningsressourcen. Hvis en side klargøres, så gentag anmodningen for samme job og side. Ældre job med alle sider genereret understøttes også. `previewPages` og PDF-filens `pageCount` viser det samlede sideantal. Fillisten viser kun faktiske størrelser og SHA-256 for eksisterende filer. Klienter med understøttelse kan hente hele PDF-filer, logfiler og SVG-filer via ressourcer. Se [MCP-resultater og ressourcer](/da/docs/reference/#mcpの結果とresource).
-> - **Arbejdsgang og miljøsøgning.** Uden at åbne webappen kan du følge `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → ret input → `retry_render` eller ny konvertering → læs ressourcen. Weblinket er til brugerens gennemsyn. Motoren i dette forløb er `lualatex` med kommandokørsel og eksternt netværk deaktiveret. Søgning efter pakker og skrifttyper giver højst 50 resultater og en markør, hvis der er flere.
+> - **Arbejdsgang og miljøsøgning.** Uden at åbne webappen kan du følge `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → ret input → `retry_render` eller ny konvertering → læs ressourcen. Weblinket er til brugerens gennemsyn. Se de tilgængelige motorer og outputformater med `get_renderer_capabilities`. Standardmotoren er `lualatex`. Søgning efter pakker og skrifttyper giver højst 50 resultater og en markør, hvis der er flere.
 > - `check_document_requirements` med `inspectEntrypoint` viser statiske kandidater og `unknown` med linjenummer. Gentag `probe_document_requirements` uændret. Resultater (`incompatible_engine`, `missing_import`, `not_checked`) afhænger af miljø, motor, input og `checkerVersion`. Prøv senere ved `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`. Kombinerede tegnfølger kontrolleres ikke. Local MCP bruger `Prefer: document-requirements-evidence` og accepterer ældre svar.
 > - `externalProcessing` viser ud fra pakkens dokumentation, om normal brug kræver shell escape eller et andet program, som tjenesten ikke kører (`depends_on_use`). Det afhænger af de valgte indstillinger og kommandoer, ikke af installationen. Pakker, der ikke er undersøgt, har `not_checked`. Når kvalitetsrapporten er færdig, sammenligner `renderedPdf` (`jobId`, `pdfSha256`) de krævede skrifttyper med navnene i den færdige PDF i `renderedPdfFonts`. Med `postScriptName` kan en manglende skrifttype angives som `not_listed`. Kontrollér den endelige kvalitet på siderne. I Local MCP kræver sammenligningen også rettigheden `render:pdf:inspect`.
-> - `get_render_preview_sheet` viser op til fire sider. `locate_render_source` måler i punkter fra øverste venstre hjørne før rotation og beskæring. `compare_render_quality` sammenligner op til tolv sider. LuaLaTeX bruger via `reproducibility` starttiden for hver kørsel (`latest`) eller fast UTC-tid (`fixed`). Se `workerObservations[].appliedReproducibility` i manifestet.
+> - `get_render_preview_sheet` viser op til fire sider. `locate_render_source` måler i punkter fra øverste venstre hjørne før rotation og beskæring. `compare_render_quality` sammenligner op til tolv sider. LuaLaTeX bruger via `reproducibility` starttiden for hver kørsel (`latest`) eller fast UTC-tid (`fixed`). Job, der er oprettet før denne indstilling, bruger tidspunktet, hvor de blev accepteret, også når kun SVG gentages. Se `workerObservations[].appliedReproducibility` i manifestet.
 > - **Grænser og fejl.** Overskrides værktøjets minutgrænse, returneres `REMOTE_MCP_RATE_LIMIT` (status `429`) med ventetiden i sekunder i både `structuredContent` og almindeligt `content`. Andre brugeres job og input behandles, som om de ikke findes.
 
 ### Tilladelser pr. forbindelse {#接続方式ごとの操作と権限}

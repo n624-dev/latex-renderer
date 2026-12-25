@@ -33,11 +33,16 @@ import {
   readBackupApplicationIdentity,
   validateBackupArchive,
 } from "./backup-boundary.mjs";
-import { runPostBackupRetention } from "./backup-retention.mjs";
+import {
+  backupRequestPath,
+  runPostBackupRetention,
+  verificationReceiptPath,
+} from "./backup-retention.mjs";
 import { protectBackupFiles } from "./backup-source-protection.mjs";
 import {
   backupRecords,
   backupTimerTrigger,
+  backupWasRequested,
   createStartCheck,
   decideStart,
   imageOperationIsRunning,
@@ -90,7 +95,9 @@ async function coordinateBackup(create) {
   try {
     await create();
   } finally {
-    saveWorkRecord(path, "backup", { ...record, state: "finished" });
+    // A trigger during this backup joined it and is not a start of its own.
+    const trigger = backupTimerTrigger(record) ?? record.trigger;
+    saveWorkRecord(path, "backup", { ...record, trigger, state: "finished" });
   }
 }
 
@@ -117,9 +124,12 @@ async function waitForScheduledBackup(path, record, previous) {
         if (!waited)
           console.log(JSON.stringify({ event: "backup.waiting", reasons: result.reasons, until }));
         waited = true;
-        return saveWorkRecord(path, "backup", {
+        const saved = saveWorkRecord(path, "backup", {
           ...record, ...result, state: "waiting", since, until, checkedAt: new Date().toISOString(),
         });
+        // A request before this record sent no signal.
+        if (backupWasRequested(backupRequestPath(verificationReceiptPath), record.trigger)) request();
+        return saved;
       },
       requested: requested.signal,
     });

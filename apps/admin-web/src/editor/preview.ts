@@ -273,7 +273,11 @@ export class EditorPreview {
     try {
       await task.promise;
       if (!current()) return false;
-      if (assetStatus.missing) {
+      // The worker loads image decoders itself and reports a failure as null.
+      const undecoded = [...page.objs, ...page.commonObjs].some(
+        ([, data]) => data === null,
+      );
+      if (assetStatus.missing || undecoded) {
         if (await this.assetsMissing(AbortSignal.timeout(5000)))
           throw new RetiredAssetsError(this.message("pdfUnavailable"));
         if (!current()) return false;

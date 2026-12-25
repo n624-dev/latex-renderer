@@ -41,6 +41,7 @@ import { createTransportSwitch, type PendingSwitch } from "./transport-switch.js
 
 export interface PendingFlow {
   session: ConsentSession;
+  peer: string | undefined;
   expiresAt: number;
   view:
     | { kind: "choose" }
@@ -60,7 +61,6 @@ type Pending = PendingFlow & {
   purpose: "connect";
   authorization: OAuthAuthorizationRequest;
   client: ConsentClient;
-  peer: string | undefined;
 };
 type PendingReauthentication = PendingFlow & {
   purpose: "reauthenticate";
@@ -92,13 +92,24 @@ export function createBrowserConsent(options: BrowserOptions) {
   const callback = `${tokens.issuer}/oauth/renderer/callback`;
 
   const switches = createTransportSwitch(options, {
-    browserView, escape, cookie, redirect, pending, get, prune, startHttps,
+    browserView, escape, cookie, redirect, pending, get, atCapacity, prune, startHttps,
   });
 
   function prune(): void {
     const now = tokens.clock();
     for (const [id, entry] of pending)
       if (entry.expiresAt <= now) pending.delete(id);
+  }
+
+  /** Every kind of unfinished flow counts toward the caller's share. */
+  function atCapacity(peer: string | undefined): boolean {
+    return (
+      pending.size >= options.capacity ||
+      (options.capacityPerPeer !== undefined &&
+        peer !== undefined &&
+        [...pending.values()].filter((entry) => entry.peer === peer).length >=
+          options.capacityPerPeer)
+    );
   }
 
   function get(request: Request, id: string | null) {
@@ -187,15 +198,7 @@ export function createBrowserConsent(options: BrowserOptions) {
     const { page } = browserView(request);
     prune();
     const peer = peerKey(request);
-    if (
-      pending.size >= options.capacity ||
-      (options.capacityPerPeer !== undefined &&
-        peer !== undefined &&
-        [...pending.values()].filter(
-          (entry) => entry.purpose === "connect" && entry.peer === peer,
-        ).length >= options.capacityPerPeer)
-    )
-      return Promise.resolve(page("busy", "", 503));
+    if (atCapacity(peer)) return Promise.resolve(page("busy", "", 503));
     const session = tokens.beginConsent(authorization, {
       lifetimeMs: options.pairing.lifetimeMs,
       capacity: options.capacity,
@@ -430,7 +433,8 @@ export function createBrowserConsent(options: BrowserOptions) {
     const endpoint = reauthenticationAvailable(authorization);
     if (!endpoint) return page("cannotRenew", "", 409);
     prune();
-    if (pending.size >= options.capacity) return page("busy", "", 503);
+    const peer = peerKey(request);
+    if (atCapacity(peer)) return page("busy", "", 503);
     const session = {
       id: randomBytes(consentIdBytes).toString("base64url"),
       browserSecret: randomBytes(cookieSecretBytes).toString("base64url"),
@@ -443,6 +447,7 @@ export function createBrowserConsent(options: BrowserOptions) {
       purpose: "reauthenticate",
       authorizationId: authorization.id,
       session,
+      peer,
       expiresAt: tokens.clock() + lifetimeMs,
       view: { kind: "choose" },
     };
@@ -790,6 +795,7 @@ export interface SwitchRouting {
   redirect: typeof redirect;
   pending: Map<string, Pending | PendingReauthentication | PendingSwitch>;
   get(request: Request, id: string | null): Pending | PendingReauthentication | PendingSwitch | undefined;
+  atCapacity(peer: string | undefined): boolean;
   prune(): void;
   startHttps(request: Request, entry: PendingSwitch, renderer: string, scopes: readonly RendererMcpScope[]): Promise<Response>;
 }

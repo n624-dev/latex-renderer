@@ -4,10 +4,10 @@ category: IA et MCP
 title: Connexions aux services d’IA
 description: Relier ChatGPT ou Claude à votre propre serveur Renderer et gérer les accès.
 navOrder: 46
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.9.0"
-revision: "65aca9d5699b"
-translatedFrom: "b9a1a3ef61a5"
+revision: "3d5425a2d1f5"
+translatedFrom: "893d60f9aa8c"
 ---
 
 La passerelle hébergée transmet les demandes. Pour traiter les documents, il vous faut un compte sur une instance auto-hébergée de LaTeX Renderer où les connexions aux services d’IA sont activées. Votre instance de Renderer conserve les documents, les tâches et les résultats.
@@ -76,4 +76,4 @@ La passerelle conserve les données de connexion, les identifiants de compte, le
 
 `server ai` accepte encore l’ancien nom `server chatgpt`. `--skip` permet de différer la configuration. Enregistrez l’agent avec `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, puis configurez et démarrez le service séparément. Vérifiez son état avec `sudo n624-latex server ai --status`.
 
-`--stop` arrête et désactive le service. `--retire-key` révoque d’abord la clé. Pour la remplacer, ajoutez `--rotate-agent-key` à la commande d’enregistrement. Une fois la clé remplacée, redémarrez le service de l’agent.
+`--stop` arrête et désactive le service. `--retire-key` révoque d’abord la clé, puis arrête et désactive le service. Pour remplacer la clé, ajoutez `--rotate-agent-key` à la commande d’enregistrement. Une fois la clé remplacée, redémarrez le service de l’agent. Si vous l’enregistrez de nouveau après `--retire-key`, exécutez plutôt `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

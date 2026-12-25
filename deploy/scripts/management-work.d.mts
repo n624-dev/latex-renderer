@@ -73,6 +73,7 @@ export function requestWaitingBackup(
     signal?: (pid: number, signal: "SIGCONT") => boolean;
   },
 ): boolean;
+export function backupWasRequested(path: string, trigger: number): boolean;
 export function backupTimerTrigger(
   previous: WorkRecord | undefined,
   options?: { path?: string; now?: number },

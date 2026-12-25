@@ -14,6 +14,7 @@ import {
   ClientMetadataUnavailable,
   clientMetadataLimits,
   createClientMetadataFetcher,
+  lookupPublicDns,
   type ClientMetadataFetcher,
   type FetchedClientMetadata,
 } from "../apps/public-mcp-gateway/src/client-metadata.js";
@@ -322,10 +323,76 @@ describe("client metadata reads", () => {
   });
 });
 
+describe("client metadata name lookups", () => {
+  it("ends a lookup that never answers and frees its slot", async () => {
+    const waiting: ((error: Error) => void)[] = [];
+    const silent = () =>
+      new Promise<string[]>((_resolve, reject) => waiting.push(reject));
+    const cancel = vi.fn(() => {
+      for (const reject of waiting.splice(0)) reject(new Error("cancelled"));
+    });
+    const resolver = { resolve4: silent, resolve6: silent, cancel };
+    const cache = new ClientMetadataCache({
+      clock: Date.now,
+      maxBytes: 512,
+      maxEntries: 1,
+      timeoutMs: 50,
+      budget: new ClientMetadataFetchBudget(Date.now, {
+        ...clientMetadataLimits,
+        concurrentFetches: 1,
+      }),
+      fetch: createClientMetadataFetcher({
+        lookup: (name, signal) =>
+          lookupPublicDns(name, signal, resolver as never),
+      }),
+    });
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await expect(cache.get(document, (json) => json)).rejects.toBeInstanceOf(
+        ClientMetadataUnavailable,
+      );
+      expect(cancel).toHaveBeenCalledTimes(attempt);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  });
+
+  it("applies the public-address check to its answers", async () => {
+    const request = vi.fn();
+    const read = createClientMetadataFetcher({
+      request: request as never,
+      lookup: (name, signal) =>
+        lookupPublicDns(name, signal, {
+          resolve4: () => Promise.resolve(["10.0.0.1", "127.0.0.1"]),
+          resolve6: () => Promise.resolve(["fd00::1", "::ffff:10.0.0.1"]),
+          cancel: () => undefined,
+        } as never),
+    });
+    await expect(read(new URL(document), limits())).rejects.toBeInstanceOf(
+      ClientMetadataRejected,
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("uses the family that has an answer", async () => {
+    const resolver = {
+      resolve4: () => Promise.reject(new Error("ENODATA")),
+      resolve6: () => Promise.resolve(["2606:4700::1"]),
+      cancel: () => undefined,
+    };
+    await expect(
+      lookupPublicDns(
+        "client.example.com",
+        new AbortController().signal,
+        resolver as never,
+      ),
+    ).resolves.toEqual([{ address: "2606:4700::1", family: 6 }]);
+  });
+});
+
 describe("client metadata cache", () => {
   function fixture(
     options: {
       maxEntries?: number;
+      maxEntriesPerHost?: number;
       budget?: ConstructorParameters<typeof ClientMetadataFetchBudget>[1];
     } = {},
   ) {
@@ -340,6 +407,7 @@ describe("client metadata cache", () => {
       clock,
       maxBytes: 5120,
       maxEntries: options.maxEntries ?? 8,
+      maxEntriesPerHost: options.maxEntriesPerHost,
     });
     const parse = (json: unknown) => {
       const version = (json as { version?: unknown }).version;
@@ -485,6 +553,32 @@ describe("client metadata cache", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
     await get(url("b"));
     expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("replaces a host's own documents once that host reaches its limit", async () => {
+    const { fetch, get } = fixture({ maxEntries: 3, maxEntriesPerHost: 2 });
+    const other = "https://other.example.com/client.json";
+    await get(other);
+    for (const name of ["a", "b", "c", "d"])
+      await get(`https://client.example.com/${name}`);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    await get(other);
+    await get("https://client.example.com/d");
+    expect(fetch).toHaveBeenCalledTimes(5);
+    await get("https://client.example.com/b");
+    expect(fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it("limits simultaneous reads per host", () => {
+    const budget = new ClientMetadataFetchBudget(() => 1_800_000_000_000, {
+      ...clientMetadataLimits,
+      concurrentFetchesPerHost: 1,
+    });
+    const release = budget.acquire("a.example.com", "1");
+    expect(budget.acquire("a.example.com", "2")).toBeUndefined();
+    expect(budget.acquire("b.example.com", "3")).toBeDefined();
+    release?.();
+    expect(budget.acquire("a.example.com", "2")).toBeDefined();
   });
 
   it("limits reads per target host and in total", async () => {

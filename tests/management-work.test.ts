@@ -8,6 +8,7 @@ import {
   backupIsRunning,
   backupRecords,
   backupTimerTrigger,
+  backupWasRequested,
   cleanupRecords,
   createStartCheck,
   decideStart,
@@ -229,6 +230,16 @@ describe.skipIf(process.platform !== "linux")("work records", () => {
     expect(requestWaitingBackup(root, { signal, readCgroup })).toBe(false);
   });
 
+  it("applies a backup request only to an earlier timer trigger", () => {
+    const path = join(root, "requested.json");
+    expect(backupWasRequested(path, start)).toBe(false);
+    writeFileSync(path, JSON.stringify({ requestedAt: new Date(start).toISOString() }));
+    expect(backupWasRequested(path, start - 0.5)).toBe(true);
+    expect(backupWasRequested(path, start + 1)).toBe(false);
+    writeFileSync(path, "{");
+    expect(backupWasRequested(path, start)).toBe(false);
+  });
+
   it("recognizes one start for each timer trigger", () => {
     const path = join(root, "stamp");
     expect(backupTimerTrigger(undefined, { path, now: start })).toBeNull();
@@ -236,7 +247,9 @@ describe.skipIf(process.platform !== "linux")("work records", () => {
     utimesSync(path, start / 1000, start / 1000);
     expect(backupTimerTrigger(undefined, { path, now: start + 1000 })).toBe(start);
     expect(backupTimerTrigger({ state: "waiting", trigger: start }, { path, now: start + 1000 })).toBeNull();
-    expect(backupTimerTrigger(undefined, { path, now: start + minute })).toBeNull();
+    // The checks before the process can take minutes on a loaded host.
+    expect(backupTimerTrigger(undefined, { path, now: start + 4 * minute })).toBe(start);
+    expect(backupTimerTrigger(undefined, { path, now: start + 5 * minute })).toBeNull();
     expect(backupTimerTrigger(undefined, { path, now: start - 1 })).toBeNull();
   });
 

@@ -295,7 +295,7 @@ describe("server config status diagnostics", () => {
         ownerReady: () => true,
         run: show(),
       });
-      const services = result?.services?.map(({ service }) => service);
+      const services = result?.services.map(({ service }) => service);
       expect(services).toContain("latex-renderer-api.service");
       expect(services).not.toContain("latex-renderer-ingress.service");
       expect(

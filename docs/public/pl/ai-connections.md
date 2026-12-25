@@ -4,10 +4,10 @@ category: AI i MCP
 title: Połączenia z usługami AI
 description: Połącz ChatGPT lub Claude z własnym serwerem Renderer i zarządzaj dostępem.
 navOrder: 46
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.9.0"
-revision: "da6296f6a730"
-translatedFrom: "b9a1a3ef61a5"
+revision: "b7c7ddcf931a"
+translatedFrom: "893d60f9aa8c"
 ---
 
 Hostowana brama przekazuje żądania. Do przetwarzania dokumentów potrzebne jest konto na własnym serwerze LaTeX Renderer z włączonymi połączeniami z AI. Dokumenty, zadania i wyniki są przechowywane na podłączonym serwerze Renderer.
@@ -76,4 +76,4 @@ Brama przechowuje dane połączeń, identyfikatory kont, zgody i zaszyfrowane da
 
 `server ai` działa też pod dawną nazwą `server chatgpt`. Użyj `--skip`, aby odłożyć konfigurację. Zarejestruj agenta poleceniem `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Osobno skonfiguruj i uruchom usługę. Sprawdź stan poleceniem `sudo n624-latex server ai --status`.
 
-`--stop` zatrzymuje i wyłącza usługę. `--retire-key` najpierw unieważnia klucz. Aby go wymienić, dodaj `--rotate-agent-key` do polecenia rejestracji. Po pomyślnej wymianie klucza uruchom ponownie usługę agenta.
+`--stop` zatrzymuje i wyłącza usługę. `--retire-key` najpierw unieważnia klucz, a potem zatrzymuje i wyłącza usługę. Aby wymienić klucz, dodaj `--rotate-agent-key` do polecenia rejestracji. Po pomyślnej wymianie klucza uruchom ponownie usługę agenta. Jeśli rejestrujesz ponownie po `--retire-key`, uruchom zamiast tego `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

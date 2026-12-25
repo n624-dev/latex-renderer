@@ -35,6 +35,17 @@ latex.example.com {
     }
   }
 
+  # A backup request can run two backup controls of up to 100 seconds each.
+  @backups path /admin/api/v1/backups/* /admin/v1/backups/*
+  reverse_proxy @backups 127.0.0.1:3102 {
+    transport http {
+      dial_timeout 5s
+      response_header_timeout 240s
+      max_response_header 64KiB
+      max_conns_per_host 100
+    }
+  }
+
   @admin path /auth/* /admin/api/* /admin/v1/* /app/api/*
   reverse_proxy @admin 127.0.0.1:3102 {
     transport http {

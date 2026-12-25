@@ -421,7 +421,7 @@ it("imports ZIP, loose files and PDF through the authenticated file socket witho
     expect(JSON.stringify(output.mock.calls)).not.toMatch(privateValues);
 });
 
-it.each(["lost", "pending", "received", "unsupported", "busy", "relay busy", "duplicate", "cancelled"])("checks the local grant during pairing (%s)", async (ack) => {
+it.each(["lost", "pending", "received", "unsupported", "busy", "relay busy", "interrupted", "duplicate", "cancelled"])("checks the local grant during pairing (%s)", async (ack) => {
   const events = new EventEmitter();
   const f = await fixture((_req, res) => res.end(zip), {
     concurrency: 1,
@@ -485,7 +485,8 @@ it.each(["lost", "pending", "received", "unsupported", "busy", "relay busy", "du
     expect(await (await manage("switch-status", flow)).text()).toContain("switch-confirm");
     const confirm = () => manage("switch-confirm", flow);
     if (ack === "unsupported") f.localFetch.mockResolvedValueOnce(new Response(null, { status: 400 }));
-    if (ack === "busy" || ack === "relay busy") {
+    if (ack === "busy" || ack === "relay busy" || ack === "interrupted") {
+      if (ack === "interrupted") f.localFetch.mockRejectedValueOnce(new Error("Renderer unavailable"));
       if (ack === "busy") f.localFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
       const busy = await confirm();
       events.emit("release");
@@ -514,7 +515,7 @@ it.each(["lost", "pending", "received", "unsupported", "busy", "relay busy", "du
       expect.soft(duplicate.status).toBe(503);
     }
     const result = await confirmation;
-    if (ack === "received" || ack === "busy" || ack === "relay busy" || ack === "duplicate" || ack === "cancelled") {
+    if (ack === "received" || ack === "busy" || ack === "relay busy" || ack === "interrupted" || ack === "duplicate" || ack === "cancelled") {
       expect(f.gateway.tokens.authenticate(f.bearer)?.transportId).toBe(f.auth.transportId);
     } else {
       expect(result.status).toBe(409);

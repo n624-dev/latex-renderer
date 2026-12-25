@@ -383,3 +383,39 @@ it.skipIf(process.platform !== "linux").each(["activate", "recover"])(
     await expect(lstat(unused)).rejects.toMatchObject({ code: "ENOENT" });
   },
 );
+
+it("lets only recovery that stops services hold the MCP agent", () => {
+  const program = `
+    import cp from "node:child_process";
+    cp.execFileSync = () => "";
+    const { installDispatch } = await import("./deploy/scripts/updater-slot-entry.mjs");
+    const [, action] = process.argv;
+    // The dispatcher is in place before it rejects this fixture's identity.
+    await installDispatch(action, "/nonexistent", "/nonexistent", new Map()).catch(() => {});
+    const agent = "latex-renderer-public-mcp-agent.service";
+    const allowed = [
+      ["show", "--property=ActiveState,UnitFileState", agent],
+      ["daemon-reload"],
+      ["start", agent],
+      ["stop", agent],
+    ].map((args) => {
+      try {
+        cp.execFileSync("/usr/bin/systemctl", args);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    console.log(JSON.stringify(allowed));
+  `;
+  const allowed = (...args: string[]) =>
+    JSON.parse(
+      execFileSync(process.execPath, ["--input-type=module", "-e", program, ...args], {
+        encoding: "utf8",
+      }),
+    ) as unknown;
+  expect(allowed("helper")).toEqual([true, true, false, false]);
+  // The program has no path in argv, so the operation is the third entry.
+  expect(allowed("points", "-", "create")).toEqual([true, true, false, false]);
+  expect(allowed("points", "-", "acknowledge")).toEqual([false, false, false, false]);
+});

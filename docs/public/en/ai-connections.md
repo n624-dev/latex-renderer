@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections
 description: Connect ChatGPT or Claude to your own Renderer and manage access.
 navOrder: 46
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.9.0"
-revision: "82844643a8e9"
-translatedFrom: "b9a1a3ef61a5"
+revision: "ebab800f7b43"
+translatedFrom: "893d60f9aa8c"
 ---
 
 The hosted gateway relays requests from your AI app. You need an account on a self-hosted LaTeX Renderer with AI connections enabled. That server processes your documents. Your Renderer stores the documents, jobs and output files.
@@ -76,4 +76,4 @@ The gateway stores connection details, account identifiers, authorizations and e
 
 `server ai` also accepts its earlier name `server chatgpt`. Use `--skip` to defer setup. Register with `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, then configure and start the service separately. Check it with `sudo n624-latex server ai --status`.
 
-`--stop` stops and disables the service. `--retire-key` revokes the key first, then stops and disables the service. To replace the key, add `--rotate-agent-key` to the registration command. After rotation succeeds, restart the agent service.
+`--stop` stops and disables the service. `--retire-key` revokes the key first, then stops and disables the service. To replace the key, add `--rotate-agent-key` to the registration command. After rotation succeeds, restart the agent service. If you register again after `--retire-key`, run `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` instead.

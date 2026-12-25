@@ -492,7 +492,7 @@ export function initialServerSetupDefaults(
 ): Readonly<ServerSetupReview>;
 export type ServerSetupScope = "initial" | "existing" | "ingress";
 export interface ServerSetupSettingSchema {
-  readonly type: "string" | "integer" | "boolean" | "string[]";
+  readonly type: "string" | "integer" | "boolean" | "string[]" | "percent";
   readonly scopes: readonly ServerSetupScope[];
   readonly environment?: string;
   readonly default?: string | number | boolean | readonly string[] | null;

@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları
 description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve erişimi yönetin.
 navOrder: 46
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.9.0"
-revision: "ef1ab92f825a"
-translatedFrom: "b9a1a3ef61a5"
+revision: "3bbd9945784c"
+translatedFrom: "893d60f9aa8c"
 ---
 
 Ortak ağ geçidi istekleri iletir. Belgeleri işlemek için kendi barındırdığınız LaTeX Renderer sunucusunda bir hesabınız olmalı ve yapay zekâ bağlantıları etkinleştirilmelidir. Belgeler, işler ve çıktı dosyaları bağlı Renderer sunucusunda saklanır.
@@ -76,4 +76,4 @@ Ağ geçidi bağlantı bilgilerini, hesap kimliklerini, yetkileri ve şifreli HT
 
 `server ai` için eski `server chatgpt` adı da geçerlidir. `--skip` ile kurulumu erteleyin. Aracıyı `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` ile kaydedin. Hizmeti ayrıca yapılandırıp başlatın ve `sudo n624-latex server ai --status` ile kontrol edin.
 
-`--stop` hizmeti durdurur ve devre dışı bırakır. `--retire-key` önce anahtarı iptal eder. Anahtarı değiştirmek için kayıt komutuna `--rotate-agent-key` ekleyin. Anahtar başarıyla değiştirildikten sonra aracı hizmetini yeniden başlatın.
+`--stop` hizmeti durdurur ve devre dışı bırakır. `--retire-key` önce anahtarı iptal eder, ardından hizmeti durdurur ve devre dışı bırakır. Anahtarı değiştirmek için kayıt komutuna `--rotate-agent-key` ekleyin. Anahtar başarıyla değiştirildikten sonra aracı hizmetini yeniden başlatın. `--retire-key` sonrasında yeniden kaydolursanız bunun yerine `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` komutunu çalıştırın.

@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동
 description: ChatGPT 또는 Claude를 자체 Renderer에 연결하고 접근 권한을 관리합니다.
 navOrder: 46
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.9.0"
-revision: "1b60c5d8f980"
-translatedFrom: "b9a1a3ef61a5"
+revision: "50d152cda04d"
+translatedFrom: "893d60f9aa8c"
 ---
 
 호스팅 게이트웨이는 요청을 전달합니다. 문서를 처리하려면 AI 연동이 활성화된 자체 호스팅 LaTeX Renderer에 계정이 있어야 합니다. 문서, 작업 및 결과 파일은 연결한 Renderer에 저장됩니다.
@@ -76,4 +76,4 @@ Claude 자체 파일 전송에는 디렉터리 등록, 호스트 승인 및 지�
 
 `server ai` 의 이전 이름인 `server chatgpt` 도 사용할 수 있습니다. `--skip` 옵션으로 설정을 미룰 수 있습니다. `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` 명령으로 등록한 후 서비스를 별도로 설정하고 시작합니다. `sudo n624-latex server ai --status` 명령으로 상태를 확인합니다.
 
-`--stop` 옵션은 서비스를 중지하고 비활성화합니다. `--retire-key` 옵션은 먼저 키를 폐기합니다. 키를 교체하려면 등록 명령에 `--rotate-agent-key` 옵션을 추가합니다. 키 교체에 성공하면 에이전트 서비스를 다시 시작합니다.
+`--stop` 옵션은 서비스를 중지하고 비활성화합니다. `--retire-key` 옵션은 먼저 키를 폐기한 다음 서비스를 중지하고 비활성화합니다. 키를 교체하려면 등록 명령에 `--rotate-agent-key` 옵션을 추가합니다. 키 교체에 성공하면 에이전트 서비스를 다시 시작합니다. `--retire-key` 실행 후 다시 등록한 경우에는 대신 `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` 명령을 실행합니다.

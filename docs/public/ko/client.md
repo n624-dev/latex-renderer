@@ -4,10 +4,10 @@ category: 설치
 title: CLI 설치하기
 description: Windows, macOS, Linux에 CLI를 설치하고 터미널에서 첫 PDF를 만듭니다.
 navOrder: 15
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "fbf3d03ef175"
-translatedFrom: "6111a259a22d"
+revision: "5f1b86fba535"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## 지원 환경 {#対応環境}
@@ -143,6 +143,8 @@ brew upgrade n624-dev/tap/n624-latex
 n624-latex setup
 ```
 
+`latex-render setup`은 설정 페이지를 열지 않고 클라이언트를 업데이트합니다.
+
 > [!DETAILS] 履歴資料　v1.6.9 이전 버전 및 v1.6.9 클라이언트 업데이트
 >
 > `n624-latex`를 추가하려면 설치 프로그램을 다시 실행하세요. [Windows에서는 저장한 키를 다시 입력할 필요가 없습니다](/ko/docs/windows/#更新).
@@ -182,5 +184,7 @@ n624-latex setup remove --yes
 ```
 
 AI 도구에 직접 등록한 `n624-latex mcp` 설정은 유지됩니다. 더 이상 필요하지 않으면 해당 도구에서 삭제하세요.
+
+Linux 또는 macOS에서 v1.8.1 이하 버전으로 되돌린 경우 남아 있는 링크 `~/.local/bin/latex-render-admin`을 삭제하세요.
 
 자격 증명이나 스킬을 보존하려면 각각 `--keep-credential` 또는 `--keep-skills`를 지정합니다. Windows 스크립트로 제거하려면 [Windows 설치 안내](/ko/docs/windows/#アンインストール)를 참고하세요.

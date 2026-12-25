@@ -13,6 +13,14 @@ const limits = z.strictObject({
   maxGenerations: z.int().positive(),
   maxTotalBytes: z.int().nonnegative(),
 });
+// Longer than RuntimeMaxSec in latex-renderer-backup-control@.service and the
+// wait of latex-renderer-sqlite-wal-reader.service, which starts before it.
+const controlTimeoutMs = 100_000;
+// A change waits this long for its turn and then has controlTimeoutMs, so it is
+// never reported as failed while its service is still working.
+const changeWaitMs = 15_000;
+// More waiting requests than this are refused at once.
+const maxWaitingControls = 16;
 const token = z.string().regex(/^[a-f0-9]{64}$/);
 export const backupRetentionRequestSchema = limits.extend({
   reason: adminMutationReasonSchema,
@@ -30,61 +38,174 @@ const proposal = z.strictObject({
   maxTotalBytes: queryInteger.pipe(limits.shape.maxTotalBytes),
 });
 
+const unavailable = () =>
+  new AppError(
+    "BACKUP_CONTROL_UNAVAILABLE",
+    "Backup operation is unavailable",
+    503,
+  );
+
+interface Control {
+  response: Promise<object>;
+  /** Settles when the control service has ended and closed the connection. */
+  closed: Promise<void>;
+}
+
+// Runs at most `size` controls at a time. A control keeps its turn until its
+// connection is closed, because systemd counts it until then. A control waits at
+// most `waitMs` for its turn, and `totalMs` limits the wait and the run together.
+function controlQueue(size: number, waitMs: number, totalMs: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  // The next control takes over a turn that ends.
+  const release = () => {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  };
+  return async (
+    run: (timeoutMs: number) => Control,
+  ): Promise<object> => {
+    const deadline = Date.now() + totalMs;
+    if (running < size) running++;
+    else if (waiting.length >= maxWaitingControls) throw unavailable();
+    else
+      await new Promise<void>((resolve, reject) => {
+        const start = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          waiting.splice(waiting.indexOf(start), 1);
+          reject(unavailable());
+        }, waitMs);
+        waiting.push(start);
+      });
+    const timeoutMs = Math.min(controlTimeoutMs, deadline - Date.now());
+    if (timeoutMs <= 0) {
+      release();
+      throw unavailable();
+    }
+    const { response, closed } = run(timeoutMs);
+    void closed.then(release);
+    return await response;
+  };
+}
+
 function requestRetention(
+  timeoutMs: number,
   minFreeStorageBytes: number,
   proposedPolicy?: z.infer<typeof limits>,
 ) {
   const options = { minFreeStorageBytes, proposedPolicy };
-  return requestBackup(`retention ${JSON.stringify(options)}`, true);
+  return requestBackup(
+    timeoutMs,
+    `retention ${JSON.stringify(options)}`,
+    true,
+  );
 }
 
-function requestBackup(action: string, retention = false): Promise<object> {
-  return new Promise((resolve, reject) => {
-    const socket = createConnection("/run/latex-renderer-backup-control.sock");
-    const failure = () => {
-      reject(
-        new AppError(
-          "BACKUP_CONTROL_UNAVAILABLE",
-          "Backup operation is unavailable",
-          503,
-        ),
-      );
-      socket.destroy();
+function requestBackup(
+  timeoutMs: number,
+  action: string,
+  retention = false,
+): Control {
+  const socket = createConnection("/run/latex-renderer-backup-control.sock");
+  const closed = new Promise<void>((resolve) => {
+    // The service cannot run longer than this, even if the caller gave up.
+    const limit = setTimeout(() => socket.destroy(), controlTimeoutMs);
+    socket.once("close", () => {
+      clearTimeout(limit);
+      resolve();
+    });
+  });
+  const response = new Promise<object>((resolve, reject) => {
+    let settled = false;
+    // Only the sending side is closed here. The service closes the other side
+    // when it ends.
+    const finish = (result?: object) => {
+      if (settled) return;
+      settled = true;
+      if (result) resolve(result);
+      else reject(unavailable());
+      socket.end();
     };
-    let response = "";
+    const failure = () => finish();
+    let text = "";
     socket.setEncoding("utf8");
-    socket.setTimeout(retention ? 16000 : 8000, failure);
+    socket.setTimeout(timeoutMs, failure);
     socket.once("error", failure);
     socket.once("connect", () => socket.write(`${action}\n`));
     socket.on("data", (chunk: string) => {
-      response += chunk;
-      if (response.length > (retention ? 4 * 1024 * 1024 : 4096))
-        return failure();
-      if (!response.endsWith("\n")) return;
+      if (settled) return;
+      text += chunk;
+      if (text.length > (retention ? 4 * 1024 * 1024 : 4096)) return failure();
+      if (!text.endsWith("\n")) return;
       try {
-        const result: unknown = JSON.parse(response);
+        const result: unknown = JSON.parse(text);
         if (typeof result !== "object" || result === null || "error" in result)
           return failure();
-        resolve(result);
-        socket.destroy();
+        finish(result);
       } catch {
         failure();
       }
     });
     socket.once("end", failure);
+    socket.once("close", failure);
   });
+  return { response, closed };
 }
 
 export function createBackupsRouter(deps: AdminDependencies): Hono {
   const router = new Hono();
+  // latex-renderer-backup-control.socket refuses a fifth connection. At most
+  // three are used here. Reads have their own queue, so slow reads never delay
+  // a change.
+  const readQueue = controlQueue(2, controlTimeoutMs, controlTimeoutMs);
+  const changeQueue = controlQueue(
+    1,
+    changeWaitMs,
+    changeWaitMs + controlTimeoutMs,
+  );
+  const reads = new Map<string, Promise<object>>();
+  const read = (
+    key: string,
+    request: (timeoutMs: number) => Control,
+  ) => {
+    const running = reads.get(key);
+    if (running) return running;
+    const result = readQueue(request).finally(() => {
+      if (reads.get(key) === result) reads.delete(key);
+    });
+    reads.set(key, result);
+    return result;
+  };
+  // Requests that arrive during or after a change must not share a read that
+  // started before it. The change may wait for its turn first, and a new
+  // retention policy is saved just before its prune is requested.
+  const change = async (request: (timeoutMs: number) => Control) => {
+    reads.clear();
+    try {
+      return await changeQueue((timeoutMs) => {
+        reads.clear();
+        return request(timeoutMs);
+      });
+    } finally {
+      reads.clear();
+    }
+  };
   router.get("/status", async (c) => {
     await requireOwnerActor(deps, c, "admin:system:read");
-    return c.json(await requestBackup("status"));
+    return c.json(
+      await read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
+    );
   });
   for (const action of ["create", "verify"] as const) {
     router.post(`/${action}`, async (c) => {
       const actor = await requireOwnerActor(deps, c, "admin:system:write");
-      const status = await requestBackup(action);
+      const status = await change((timeoutMs) =>
+        requestBackup(timeoutMs, action),
+      );
       deps.database.audit({
         actorType: actor.type,
         actorId: actor.id,
@@ -107,7 +228,9 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
         ? undefined
         : parse(proposal, Object.fromEntries(query));
     return c.json(
-      await requestRetention(deps.minFreeStorageBytes, proposedPolicy),
+      await read(`retention ${JSON.stringify(proposedPolicy)}`, (timeoutMs) =>
+        requestRetention(timeoutMs, deps.minFreeStorageBytes, proposedPolicy),
+      ),
     );
   });
   router.post("/retention", async (c) => {
@@ -117,7 +240,9 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
       await readJson(c),
     );
     const preview = retentionPreview.safeParse(
-      await requestRetention(deps.minFreeStorageBytes, confirmedLimits),
+      await changeQueue((timeoutMs) =>
+        requestRetention(timeoutMs, deps.minFreeStorageBytes, confirmedLimits),
+      ),
     );
     if (!preview.success)
       throw new AppError(
@@ -164,14 +289,18 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
       });
     });
 
-    const prune = await requestBackup("prune", true).catch((error: unknown) => {
-      if (
-        !(error instanceof AppError) ||
-        error.code !== "BACKUP_CONTROL_UNAVAILABLE"
-      )
-        throw error;
-      return { status: "failed", warnings: [error.code] };
-    });
+    const prune = await change((timeoutMs) =>
+      requestBackup(timeoutMs, "prune", true),
+    ).catch(
+      (error: unknown) => {
+        if (
+          !(error instanceof AppError) ||
+          error.code !== "BACKUP_CONTROL_UNAVAILABLE"
+        )
+          throw error;
+        return { status: "failed", warnings: [error.code] };
+      },
+    );
     return c.json({ policy, prune });
   });
   return router;

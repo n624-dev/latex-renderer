@@ -4,10 +4,10 @@ category: IA e MCP
 title: Ligações a serviços de IA
 description: Ligue o ChatGPT ou o Claude ao seu Renderer e faça a gestão dos acessos.
 navOrder: 46
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.9.0"
-revision: "cecd97d6f40e"
-translatedFrom: "b9a1a3ef61a5"
+revision: "5f234b9391ae"
+translatedFrom: "893d60f9aa8c"
 ---
 
 O gateway alojado encaminha os pedidos. Para processar documentos, precisa de uma conta numa instalação própria do LaTeX Renderer com ligações a serviços de IA ativadas. O seu Renderer guarda os documentos, as tarefas e os resultados.
@@ -76,4 +76,4 @@ O gateway guarda dados de ligação, identificadores de conta, autorizações e 
 
 `server ai` também aceita o nome anterior `server chatgpt`. Use `--skip` para adiar a configuração. Registe o agente com `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, configure e inicie o serviço separadamente. Verifique o estado com `sudo n624-latex server ai --status`.
 
-`--stop` para e desativa o serviço. `--retire-key` revoga primeiro a chave. Para a substituir, acrescente `--rotate-agent-key` ao comando de registo. Após a substituição bem-sucedida da chave, reinicie o serviço do agente.
+`--stop` para e desativa o serviço. `--retire-key` revoga primeiro a chave e depois para e desativa o serviço. Para substituir a chave, acrescente `--rotate-agent-key` ao comando de registo. Após a substituição bem-sucedida da chave, reinicie o serviço do agente. Se voltar a registar após `--retire-key`, execute em vez disso `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

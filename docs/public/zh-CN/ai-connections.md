@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接
 description: 将 ChatGPT 或 Claude 连接到自己的 Renderer 并管理访问权限。
 navOrder: 46
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.9.0"
-revision: "592b7437905e"
-translatedFrom: "b9a1a3ef61a5"
+revision: "f6e5883934fb"
+translatedFrom: "893d60f9aa8c"
 ---
 
 托管网关负责转发请求。要处理文档，你需要在自托管的 LaTeX Renderer 上拥有账号，且服务器已启用 AI 连接。文档、任务和输出文件保存在所连接的 Renderer 上。
@@ -76,4 +76,4 @@ Claude 原生文件传输需要目录收录、文件主机获批和符合条件�
 
 `server ai` 仍支持旧名称 `server chatgpt`。用 `--skip` 跳过设置。用 `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` 注册代理，然后另行配置并启动服务。用 `sudo n624-latex server ai --status` 查看状态。
 
-`--stop` 停止并禁用服务。`--retire-key` 会先撤销密钥再停止并禁用服务。如需更换密钥，请在注册命令后加上 `--rotate-agent-key`。成功更换密钥后，请重启代理服务。
+`--stop` 停止并禁用服务。`--retire-key` 会先撤销密钥再停止并禁用服务。如需更换密钥，请在注册命令后加上 `--rotate-agent-key`。成功更换密钥后，请重启代理服务。如果在 `--retire-key` 之后重新注册，请改为运行 `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`。

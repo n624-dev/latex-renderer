@@ -2949,6 +2949,32 @@ class CheckedFiles(RuntimeFixture):
         self.assertEqual(self.record.stat().st_ino, record.st_ino)
         self.assert_started()
 
+    def test_backup_request_reads_but_never_writes_the_record(self):
+        self.write(self.release / "deploy/scripts/backup-control.mjs", "console.log('started');")
+        self.write(self.release / "deploy/scripts/backup.mjs")
+        # The installed host module is outside the release and never recorded.
+        module = "libexec/latex-renderer-updater-slot-entry.mjs"
+        complete = sorted([*self.all_files(), module])
+        request = ("backup", "request")
+        # Nothing is recorded yet after a reboot.
+        for _ in range(2):
+            self.assertEqual(self.start(request), complete)
+            self.assertFalse(self.record.exists())
+        self.start()
+        record = self.record.read_bytes()
+        self.assertEqual(self.start(request), [module])
+        self.assert_started()
+        self.dependency.write_text(self.dependency.read_text() + "\n")
+        self.assertEqual(self.start(request), sorted([module, str(self.dependency.relative_to(self.root))]))
+        self.assertEqual(self.record.read_bytes(), record)
+        for action in ("verify-latest", "--retention-only"):
+            with self.subTest(action=action):
+                self.assertEqual(self.start(("backup", action)), complete)
+        with patch.object(runtime, "launch_account_command") as account:
+            self.assertEqual(self.start(("backup", "--create-only")),
+                             [name for name in complete if name.startswith("legacy-tools/")])
+            account.assert_called_once()
+
     def test_changes_are_detected_on_the_next_start(self):
         path = self.dependency
         name = str(path.relative_to(self.root))
@@ -3132,7 +3158,7 @@ class CheckedFiles(RuntimeFixture):
             self.start(("legacy-unit", "wait-image-manager-http"))
         shell.assert_not_called()
 
-    def test_boot_recovery_and_backup_never_use_the_record(self):
+    def test_boot_recovery_and_scheduled_backup_never_use_the_record(self):
         self.start()
         contents = self.record.read_bytes()
         release = [path for path in self.all_files() if path.startswith("releases/")]
@@ -3147,7 +3173,9 @@ class CheckedFiles(RuntimeFixture):
                 with self.subTest(args=args):
                     self.assertLessEqual(set(release), set(self.start(args)))
             launch.assert_called()
-            self.assertLessEqual(set(tools), set(self.start(("backup", "request"))))
+            for action in ("--create-only", "--retention-only", "verify-latest"):
+                with self.subTest(action=action):
+                    self.assertLessEqual(set(tools), set(self.start(("backup", action))))
             checked.assert_not_called()
         self.assertEqual(self.record.read_bytes(), contents)
 
@@ -3965,7 +3993,10 @@ set -- --cold --defer-rebuild --reconcile-legacy
         proxy = self.root / "observed"
         self.write("curl", f"""#!/bin/sh
 printf '%s' "$HTTPS_PROXY" > '{proxy}'
-printf '%0128d' 0
+case "$*" in
+  *texlive.tlpdb) printf 'name 00texlive.config\\ndepend release/2026\\n' ;;
+  *) printf '%0128d' 0 ;;
+esac
 """, 0o755)
         self.write("deploy/scripts/image-manager.mjs", f"""
 import {{execFileSync}} from 'node:child_process';

@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { displayLocales } from "@latex-renderer/shared/locale";
 import {
   rendererRelayIdentityMessage,
@@ -206,6 +206,7 @@ function fixture(renew = true) {
     references,
     request,
     capacity: 5,
+    capacityPerPeer: 2,
     timeoutMs: 1000,
     maxMetadataBytes: 8192,
     pairing, revokeHttps,
@@ -535,6 +536,22 @@ describe("changing the connection method", () => {
     expect(f.store.pendingAgentRevocations(f.agent.transportId, f.clock())).toEqual([]);
   });
 
+  it("counts every unfinished flow toward the caller's share", async () => {
+    using f = switchFixture();
+    const open = async (peer: string, action = "switch") =>
+      (await f.browser.handle(new Request(manage, {
+        method: "POST",
+        headers: { Cookie: f.manageCookie, Origin: gateway, "X-Real-IP": peer },
+        body: new URLSearchParams({ id: f.authorization.id, action }),
+      })))?.status;
+    expect(await open("192.0.2.1")).toBe(200);
+    expect(await open("192.0.2.1")).toBe(200);
+    expect(await open("192.0.2.1")).toBe(503);
+    f.store.requireReauthentication(f.authorization.id);
+    expect(await open("192.0.2.1", "reauthenticate")).toBe(503);
+    expect(await open("192.0.2.2", "reauthenticate")).toBe(303);
+  });
+
   it("replays an explicit scope refresh with the remaining permissions", async () => {
     using f = switchFixture();
     const refresh = (scope: string, token = f.pair.refresh_token) =>
@@ -714,6 +731,24 @@ describe("changing the connection method", () => {
       expect(f.store.dueHttpsRevocations(f.clock())).toEqual([]);
     },
   );
+
+  it("retires the credentials of an abandoned HTTPS switch when it expires", async () => {
+    using f = switchFixture();
+    await f.toAgent();
+    const s = await f.toHttps();
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    expect((await f.readCallback(s.url, s.cookie))?.status).toBe(200);
+    f.advance(120_000);
+    vi.advanceTimersByTime(119_999);
+    expect(f.revokeHttps).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1);
+    expect(f.revokeHttps).toHaveBeenCalledTimes(2);
+    await f.revokeHttps.mock.results[1]?.value;
+    expect(f.request.mock.calls.at(-1)?.[0]).toMatchObject({
+      url: new URL(rendererRelayRevokePath, renderer), bearer: "new-access",
+    });
+  });
 
   it("requires same-origin management and consent sessions and accepts just one concurrent switch", async () => {
     using f = switchFixture();
