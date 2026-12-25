@@ -199,6 +199,12 @@ export function pngSizeControl({
         await new Promise((resolve) => setTimeout(resolve, 2000));
         continue;
       }
+      if (response.status === 401) {
+        location.replace(
+          `/login/?return_to=${encodeURIComponent(location.pathname + location.search)}`,
+        );
+        return "";
+      }
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as {
           error?: { code?: string; previewErrorCode?: string };

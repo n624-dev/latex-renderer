@@ -462,6 +462,17 @@ it("splits a long Source file list into bounded replies", async () => {
   expect(reply.status).toBe(200);
   expect(await reply.json()).toMatchObject({ nextOffset: expect.any(Number) as number });
   expect((await f.client.getSource(id)).paths).toEqual(paths);
+
+  // The Source expires after the first page.
+  const send = globalThis.fetch;
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (...input) => {
+    const first = await send(...input);
+    const body = await first.arrayBuffer();
+    orphan(f, id);
+    return new Response(body, first);
+  });
+  onTestFinished(() => spy.mockRestore());
+  expect(await f.client.getSource(id)).toMatchObject({ availability: "expired", paths: [] });
 });
 
 it("applies owner and scope checks before exposing Source state or contents", async () => {

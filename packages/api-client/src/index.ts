@@ -567,6 +567,8 @@ export class RendererClient {
       const { nextOffset, ...source } = sourceDownloadDetailSchema.parse(
         await this.#readSources(id, new URLSearchParams({ offset: String(offset) }), options.signal),
       );
+      // The Source can expire between pages. A partial list is not returned.
+      if (source.availability !== "ready") return { ...source, paths: [] };
       paths.push(...source.paths);
       if (nextOffset === null) return { ...source, paths };
       if (nextOffset <= offset)
