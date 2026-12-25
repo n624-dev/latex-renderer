@@ -570,7 +570,7 @@
   "started": "Beginn",
   "starting": "Wird gestartet",
   "status": "Status",
-  "stopAllUse": "Jegliche Nutzung stoppen.",
+  "stopAllUse": "Wirkt derzeit wie der schreibgeschützte Modus: Neue Vorgänge werden gestoppt, Lesezugriffe bleiben möglich.",
   "stopNewWorkAndAllowReads": "Neue Vorgänge stoppen und Lesezugriffe zulassen.",
   "storageQuotaPerUser": "Speicherlimit pro Benutzer",
   "succeeded": "Erfolgreich",

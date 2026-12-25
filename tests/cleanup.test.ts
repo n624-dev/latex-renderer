@@ -1606,6 +1606,7 @@ describe("scheduled cleanup", () => {
       const path = cleanupRecords(f.coordination);
       expect((await f.runProcess({ args: scheduledCleanupArgs, environment })).code).toBe(0);
       const waiting = readWorkRecords(path).cleanup_follow_up;
+      if (!waiting) throw new Error("The wait was not recorded");
       // The timer's random delay can shorten the hour between two passes.
       const since = new Date(Date.now() - 55 * 60_000).toISOString();
       saveWorkRecord(path, "cleanup_follow_up", { ...waiting, since });

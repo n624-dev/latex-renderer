@@ -570,7 +570,7 @@
   "started": "Starttid",
   "starting": "Startar",
   "status": "Status",
-  "stopAllUse": "Stoppa all användning.",
+  "stopAllUse": "Fungerar för närvarande som skrivskyddat läge: nya jobb stoppas och läsning är fortfarande möjlig.",
   "stopNewWorkAndAllowReads": "Stoppa nya jobb och tillåt läsning.",
   "storageQuotaPerUser": "Lagringskvot per användare",
   "succeeded": "Slutförda",

@@ -570,7 +570,7 @@
   "started": "Starttid",
   "starting": "Starter",
   "status": "Status",
-  "stopAllUse": "Stop al brug.",
+  "stopAllUse": "Virker i øjeblikket som skrivebeskyttet tilstand: nye opgaver stoppes, og læsning er fortsat mulig.",
   "stopNewWorkAndAllowReads": "Stop nye opgaver og tillad læsning.",
   "storageQuotaPerUser": "Lagerkvote pr. bruger",
   "succeeded": "Gennemført",

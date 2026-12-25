@@ -570,7 +570,7 @@
   "started": "Początek",
   "starting": "Uruchamianie",
   "status": "Stan",
-  "stopAllUse": "Wstrzymaj całe użytkowanie.",
+  "stopAllUse": "Obecnie działa tak samo jak tryb tylko do odczytu: nowe prace są zatrzymywane, a odczyt pozostaje dostępny.",
   "stopNewWorkAndAllowReads": "Zatrzymaj nowe prace i zezwól na odczyt.",
   "storageQuotaPerUser": "Limit miejsca na użytkownika",
   "succeeded": "Zakończone",

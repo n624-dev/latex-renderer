@@ -410,13 +410,14 @@ describe("immutable shared Sources", () => {
         },
         body: new Uint8Array(bytes),
       });
-      expect(response.status).toBe(500);
+      // The client learns the limit even though the files are still there.
+      expect(response.status).toBe(422);
       expect(sync).toHaveBeenCalledOnce();
-      // The claim expires, then scheduled cleanup removes the files again.
-      expect(database.sources.get(value.sourceId)?.status).toBe("uploading");
+      // The reservation expires, then scheduled cleanup removes the files again.
+      expect(database.sources.get(value.sourceId)?.status).toBe("reserved");
       expect(
         database.raw.prepare("SELECT state FROM source_upload_nonces").get(),
-      ).toMatchObject({ state: "claimed" });
+      ).toMatchObject({ state: "released" });
     } finally {
       sync.mockRestore();
     }
