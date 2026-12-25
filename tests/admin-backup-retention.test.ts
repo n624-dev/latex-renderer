@@ -238,36 +238,62 @@ describe("admin backup retention routes", () => {
     // The change is requested while the first status read is still running.
     const create = send("POST", "create");
     await opened(4);
+    const during = send("GET", "status");
+    await opened(5);
     connected[3]?.();
     expect((await create).status).toBe(202);
     const later = send("GET", "status");
-    await opened(5);
+    await opened(6);
 
-    for (const connect of [0, 1, 2]) connected[connect]?.();
+    for (const connect of [0, 1, 2, 4]) connected[connect]?.();
     for (const response of await Promise.all([
       ...reloads,
       ...retention,
       preview,
+      during,
     ]))
       expect(response.status).toBe(200);
     // Finishing the old read keeps the newer one shared.
     const shared = send("GET", "status");
-    await authenticated(12);
-    connected[4]?.();
+    await authenticated(13);
+    connected[5]?.();
     expect((await later).status).toBe(200);
     expect((await shared).status).toBe(200);
-    expect(connected).toHaveLength(5);
+    expect(connected).toHaveLength(6);
 
     // A completed or failed read is not reused.
     respond.mockReturnValueOnce(new Error("Control socket unavailable"));
     const failed = send("GET", "status");
-    await opened(6);
-    connected[5]?.();
-    expect((await failed).status).toBe(503);
-    const retry = send("GET", "status");
     await opened(7);
     connected[6]?.();
+    expect((await failed).status).toBe(503);
+    const retry = send("GET", "status");
+    await opened(8);
+    connected[7]?.();
     expect((await retry).status).toBe(200);
+  });
+
+  it("reads the confirmed limits again while old backups are pruned", async () => {
+    const connected: (() => void)[] = [];
+    connect.mockImplementation(() => {
+      const socket = new FakeSocket(respond);
+      connected.push(() => socket.emit("connect"));
+      return socket;
+    });
+    const opened = (count: number) =>
+      vi.waitFor(() => expect(connected).toHaveLength(count));
+    const before = get();
+    await opened(1);
+    const confirm = post({ ...limits, reason: "test", previewToken });
+    await opened(2);
+    connected[1]?.();
+    await opened(3);
+    expect(database.settings.get(policyKey)).toBeDefined();
+    const during = get();
+    await opened(4);
+    for (const connect of [0, 2, 3]) connected[connect]?.();
+    for (const response of await Promise.all([before, confirm, during]))
+      expect(response.status).toBe(200);
   });
 
   it("forwards the configured reserve and the proposed policy and returns the socket plan", async () => {

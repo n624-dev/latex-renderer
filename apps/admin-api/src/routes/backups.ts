@@ -91,8 +91,10 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
     reads.set(key, result);
     return result;
   };
-  // A read that started before a change must not answer a later request.
+  // Requests that arrive during or after a change must not share a read that
+  // started before it.
   const change = async <T>(request: () => Promise<T>) => {
+    reads.clear();
     try {
       return await request();
     } finally {
