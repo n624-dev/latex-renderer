@@ -217,7 +217,8 @@ export function pngSizeControl({
               ? message("pngSizeUnsupported")
               : code === "PREVIEW_VARIANT_LIMIT"
                 ? message("pngSizeTooMany")
-                : code.startsWith("USER_STORAGE_QUOTA")
+                : code === "INSUFFICIENT_STORAGE" ||
+                    code.startsWith("USER_STORAGE_QUOTA")
                   ? message("pngSizeStorage")
                   : message("pngSizeFailed", { status: response.status }),
         );

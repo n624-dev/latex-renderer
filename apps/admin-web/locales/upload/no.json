@@ -13,6 +13,7 @@
   "fileCount": "Inndata kan inneholde maksimalt {limit} filer.",
   "zipMemberSize": "Hver fil i ZIP-arkivet kan være på maksimalt {limit} B.",
   "zipExpandedSize": "Innholdet i ZIP-arkivet kan være på maksimalt {limit} B etter utpakking.",
+  "totalSize": "Filene kan til sammen være på maksimalt {limit} B.",
   "noTex": "De valgte filene inneholder ingen TeX-dokumenter.",
   "zipPackCount": "Velg fra 1 til {limit} filer for å opprette et ZIP-arkiv.",
   "zipPackFile": "Kunne ikke legge til én eller flere filer i ZIP-arkivet.",

@@ -21,6 +21,7 @@ export async function withAdminJobTicket<T>(
   csrfToken: string,
   access: RenewableAdminJobTicket,
   operation: (ticket: string) => Promise<T>,
+  onCsrfToken?: (csrfToken: string) => void,
 ): Promise<T> {
   const renew = async () => {
     access.renewal ??= (async () => {
@@ -60,6 +61,7 @@ export async function withAdminJobTicket<T>(
             "SESSION_UNCONFIRMED",
             "Session could not be confirmed after signing in again",
           );
+        onCsrfToken?.(session.csrfToken);
         response = await request(session.csrfToken);
       }
       const value = (await responseJson(

@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "Kunne ikke laste inn kjøremål",
   "downloadedFileDoesNotMatch": "Den nedlastede filen samsvarer ikke med størrelsen eller SHA-256 som serveren oppga.",
   "filePathUnavailable": "Banen til {name} kan ikke brukes.",
+  "fileTypeNotSupported": "{name} kan ikke brukes. Velg TeX-, ZIP-, bibliografi-, stil-, bilde- (PNG, JPEG), PDF- eller datafiler.",
+  "filesNotSent": "Sendes ikke, støttes ikke eller er skjult: {count}",
   "filesToSend": "Filer som skal sendes: {count}",
   "jobFinalStateConfirmed": "Jobbens endelige status er bekreftet.",
   "missingJobTicket": "Jobbilletten mangler.",

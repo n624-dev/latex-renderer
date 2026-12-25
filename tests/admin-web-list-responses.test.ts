@@ -17,6 +17,13 @@ const user = {
   credential: null,
 };
 
+const identity = {
+  id: "identity_1",
+  provider: "oidc",
+  issuer: "https://idp.example.test",
+  subject: "subject",
+};
+
 describe("Admin list responses", () => {
   it("accepts complete pages with and without a cursor", () => {
     expect(readPage({ items: [user] }, isUserRow, "invalid")).toEqual({
@@ -26,6 +33,8 @@ describe("Admin list responses", () => {
     expect(
       readPage({ items: [], nextCursor: "next" }, isUserRow, "invalid"),
     ).toEqual({ items: [], nextCursor: "next" });
+    for (const identities of [null, [], [identity]])
+      expect(isUserRow({ ...user, identities })).toBe(true);
   });
 
   it.each([
@@ -38,6 +47,9 @@ describe("Admin list responses", () => {
     { items: [{ ...user, id: 1 }] },
     { items: [{ id: "user_1" }] },
     { items: [user], nextCursor: 2 },
+    { items: [{ ...user, identities: {} }] },
+    { items: [{ ...user, identities: [null] }] },
+    { items: [{ ...user, identities: [{ ...identity, issuer: undefined }] }] },
   ])("rejects a malformed page: %j", (value) => {
     expect(() => readPage(value, isUserRow, "invalid")).toThrow("invalid");
   });

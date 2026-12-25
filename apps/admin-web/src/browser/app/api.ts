@@ -102,25 +102,66 @@ export async function establishSession(fetcher: Fetcher) {
   return me;
 }
 
+const requestKeys = new WeakMap<object, Map<string, string>>();
+// The earlier request was accepted, but its result can no longer be used.
+const goneCodes = [
+  "IDEMPOTENT_RESOURCE_GONE",
+  "SOURCE_NOT_FOUND",
+  "JOB_NOT_FOUND",
+];
+
+/**
+ * Sends a request with an idempotency key that stays the same for the same
+ * owner and body, so that a repeat after a lost response does not run twice.
+ * Call `forget` once a repeat must be a new request.
+ */
+export async function withRequestKey<T>(
+  owner: object,
+  prefix: string,
+  body: string,
+  send: (key: string, forget: () => void) => Promise<T>,
+): Promise<T> {
+  const keys = requestKeys.get(owner) ?? new Map<string, string>();
+  requestKeys.set(owner, keys);
+  const forget = () => {
+    keys.delete(body);
+  };
+  for (;;) {
+    const known = keys.get(body),
+      key = known ?? `${prefix}-${crypto.randomUUID()}`;
+    keys.set(body, key);
+    try {
+      return await send(key, forget);
+    } catch (error) {
+      const { code } = error as { code?: string };
+      if (code === undefined || !goneCodes.includes(code)) throw error;
+      forget();
+      if (known === undefined) throw error;
+    }
+  }
+}
+
 export async function createSource(
   fetcher: Fetcher,
   bytes: Uint8Array<ArrayBuffer>,
-  key: string,
 ) {
   const sha256 = await sha256Hex(bytes),
-    value = await json(fetcher, "/app/api/v1/source-tickets", {
-      method: "POST",
-      headers: { "Idempotency-Key": key },
-      body: JSON.stringify({ size: bytes.length, sha256 }),
-    }),
-    ticket = parseSourceTicket(value, location.origin);
-  if (ticket.uploadRequired)
-    await uploadSourceZip(
-      fetcher,
-      ticket,
-      new Blob([bytes], { type: "application/zip" }),
-    );
-  return ticket.sourceId;
+    body = JSON.stringify({ size: bytes.length, sha256 });
+  return withRequestKey(bytes, "app-source", body, async (key) => {
+    const value = await json(fetcher, "/app/api/v1/source-tickets", {
+        method: "POST",
+        headers: { "Idempotency-Key": key },
+        body,
+      }),
+      ticket = parseSourceTicket(value, location.origin);
+    if (ticket.uploadRequired)
+      await uploadSourceZip(
+        fetcher,
+        ticket,
+        new Blob([bytes], { type: "application/zip" }),
+      );
+    return ticket.sourceId;
+  });
 }
 
 export function parseRender(value: unknown) {

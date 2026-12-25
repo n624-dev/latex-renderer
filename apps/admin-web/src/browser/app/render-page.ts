@@ -5,6 +5,7 @@ import {
   json,
   parseRender,
   retryRenderCapacity,
+  withRequestKey,
 } from "./api.js";
 import { errorNodes, showError } from "./errors.js";
 import { loadJobs } from "./job-list.js";
@@ -16,6 +17,7 @@ import { formatBytes } from "../render/bytes.js";
 import { populateRenderEngines } from "../render/capabilities.js";
 import {
   commonSourceFolder,
+  omittedFileList,
   packSourceFiles,
   sourceFileList,
 } from "../render/source-files.js";
@@ -94,6 +96,8 @@ export function installRender(
     entrypoint: string;
     bytes: Uint8Array<ArrayBuffer>;
     selected: boolean;
+    /** Created for this document, whose conversion has not started yet. */
+    project?: { id: string; displayName: string };
   };
   let fileNotices: ChildNode[] = [];
   let tasks: Task[] = [],
@@ -168,10 +172,17 @@ export function installRender(
         files.every(({ path }) => isLooseTex(path)) &&
         (files.length === 1 || !modes.some(isTogether))
       ) {
+        for (const { file } of files) assertUploadSize(file.size);
+        if (
+          files.reduce((total, { file }) => total + file.size, 0) >
+          limits.maxExtractedBytes
+        )
+          throw UploadDiagnostic.create("totalSize", {
+            limit: limits.maxExtractedBytes,
+          });
         inspectedTasks = new Array<Task>(files.length);
         await runBoundedBatch(files, 3, async ({ file }, index) => {
           if (current !== generation) return;
-          assertUploadSize(file.size);
           const bytes = zipSingleTex(new Uint8Array(await file.arrayBuffer()), {
             maxBytes: limits.maxUploadBytes,
             error: uploadSizeError,
@@ -212,19 +223,14 @@ export function installRender(
         }));
         summary = appMessage("filesToSend", { count: names.length });
         lists.push(sourceFileList(appMessage("showFileList"), names.sort()));
-        if (omitted.size > 0) {
-          const prefix = `${commonSourceFolder(files) ?? ""}/`;
+        if (omitted.size > 0)
           lists.push(
-            sourceFileList(
+            omittedFileList(
               appMessage("filesNotSent", { count: omitted.size }),
-              [...omitted]
-                .map((path) =>
-                  path.startsWith(prefix) ? path.slice(prefix.length) : path,
-                )
-                .sort(),
+              files,
+              omitted,
             ),
           );
-        }
       }
       if (current !== generation) return;
       tasks = inspectedTasks;
@@ -411,9 +417,7 @@ export function installRender(
   form.onsubmit = (event) => {
     event.preventDefault();
     if (busy) return;
-    const selected = tasks
-      .filter((task) => task.selected)
-      .map((task) => ({ ...task }));
+    const selected = tasks.filter((task) => task.selected);
     if (selected.length === 0) return;
     const projectId = projectSelect.value,
       name = projectName.value.trim(),
@@ -450,11 +454,7 @@ export function installRender(
       try {
         let sourcePromise = sources.get(task.bytes);
         if (!sourcePromise) {
-          sourcePromise = createSource(
-            fetcher,
-            task.bytes,
-            `app-source-${crypto.randomUUID()}`,
-          );
+          sourcePromise = createSource(fetcher, task.bytes);
           sources.set(task.bytes, sourcePromise);
         }
         const source = await sourcePromise;
@@ -466,43 +466,52 @@ export function installRender(
           source,
           true,
         );
-        const project = projectId
-          ? { id: projectId }
-          : ((await json(fetcher, "/app/api/v1/projects", {
-              method: "POST",
-              body: JSON.stringify({
-                displayName:
-                  selected.length === 1
-                    ? name || task.label
-                    : `${name || appMessage("document")} - ${task.label}`,
-              }),
-            })) as { id: string });
-        const request = {
-          method: "POST",
-          headers: {
-            "Idempotency-Key": `app-job-${crypto.randomUUID()}`,
+        const displayName =
+          selected.length === 1
+            ? name || task.label
+            : `${name || appMessage("document")} - ${task.label}`;
+        if (!projectId && task.project?.displayName !== displayName) {
+          const { id } = (await json(fetcher, "/app/api/v1/projects", {
+            method: "POST",
+            body: JSON.stringify({ displayName }),
+          })) as { id: string };
+          task.project = { id, displayName };
+        }
+        const body = JSON.stringify({
+          sourceId: source,
+          entrypoint: task.entrypoint,
+          projectId: projectId || task.project?.id,
+          displayName: task.label,
+          originalFilename: task.original,
+          ...(engine !== "lualatex" ? { engine } : {}),
+          outputs,
+        });
+        const ticket = await withRequestKey(
+          task,
+          "app-job",
+          body,
+          async (key, forget) => {
+            const admitted = parseRender(
+              await retryRenderCapacity(
+                () =>
+                  json(fetcher, "/app/api/v1/render-tickets", {
+                    method: "POST",
+                    headers: { "Idempotency-Key": key },
+                    body,
+                  }),
+                () => {
+                  container.textContent = appMessage(
+                    "taskServerBusyWaitingToRetry",
+                    { task: task.label },
+                  );
+                },
+              ),
+            );
+            forget();
+            return admitted;
           },
-          body: JSON.stringify({
-            sourceId: source,
-            entrypoint: task.entrypoint,
-            projectId: project.id,
-            displayName: task.label,
-            originalFilename: task.original,
-            ...(engine !== "lualatex" ? { engine } : {}),
-            outputs,
-          }),
-        };
-        const ticket = parseRender(
-          await retryRenderCapacity(
-            () => json(fetcher, "/app/api/v1/render-tickets", request),
-            () => {
-              container.textContent = appMessage(
-                "taskServerBusyWaitingToRetry",
-                { task: task.label },
-              );
-            },
-          ),
         );
+        if (!projectId) delete task.project;
         const detailPath = `/app/jobs/${encodeURIComponent(ticket.jobId)}/`;
         const actions = document.createElement("div");
         actions.className = "actions";
@@ -513,7 +522,8 @@ export function installRender(
         actions.append(detail);
         container.after(actions);
         void refreshDownloads?.();
-        history.replaceState(null, "", detailPath);
+        // A reload must not lose the other documents of a batch.
+        if (selected.length === 1) history.replaceState(null, "", detailPath);
         if (
           !(await followJob(
             fetcher,
@@ -526,6 +536,8 @@ export function installRender(
           trackingLost = true;
         }
       } catch (error) {
+        if ((error as { code?: string } | null)?.code === "PROJECT_NOT_FOUND")
+          delete task.project;
         container.textContent = appMessage("taskCouldNotStartConversion", {
           task: task.label,
         });

@@ -53,6 +53,10 @@ export function pickedSourceFiles(
   return selection;
 }
 
+// Unsupported files also take time to read. This leaves room for the build
+// output next to a document, but not for a whole home folder.
+const maxScannedEntries = 10_000;
+
 /** Reads dropped files and folders. Stops when the selection has changed. */
 export async function droppedSourceFiles(
   entries: readonly FileSystemEntry[],
@@ -61,6 +65,8 @@ export async function droppedSourceFiles(
 ): Promise<SourceSelection | undefined> {
   const selection = new FolderSelection();
   const pending = entries.map((entry) => ({ entry, path: entry.name }));
+  const scanLimit = Math.max(maxScannedEntries, limits.maxFileCount);
+  let scanned = pending.length;
   for (let next = pending.pop(); next; next = pending.pop()) {
     const { entry, path } = next;
     if (entry.isFile) {
@@ -87,6 +93,9 @@ export async function droppedSourceFiles(
       );
       if (!isCurrent()) return;
       if (children.length === 0) break;
+      scanned += children.length;
+      if (scanned > scanLimit)
+        throw UploadDiagnostic.create("fileCount", { limit: scanLimit });
       for (const child of children)
         pending.push({ entry: child, path: `${path}/${child.name}` });
     }

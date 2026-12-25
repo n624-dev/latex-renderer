@@ -33,6 +33,8 @@ export const adminRenderMessageKeys = [
   "downloadedFileDoesNotMatch",
   "errorsAndWarnings",
   "filePathUnavailable",
+  "fileTypeNotSupported",
+  "filesNotSent",
   "filesToSend",
   "jobFinalStateConfirmed",
   "jobId2",

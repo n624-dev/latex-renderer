@@ -37,7 +37,8 @@ export class SourceTransfers {
     }
     if (transfer.busy) throw interrupted();
     transfer.busy = true;
-    transfer.idle.refresh();
+    // Only a read that asks for bytes keeps the transfer open.
+    if (limit > 0) transfer.idle.refresh();
     try {
       const { size, sha256, chunks } = await transfer.opened;
       if (offset > size)

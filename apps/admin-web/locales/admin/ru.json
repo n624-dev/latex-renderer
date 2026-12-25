@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "Не удалось загрузить среды выполнения",
   "downloadedFileDoesNotMatch": "Загруженный файл не совпадает с размером или SHA-256, указанными сервером.",
   "filePathUnavailable": "Путь файла {name} нельзя использовать.",
+  "fileTypeNotSupported": "Файл {name} нельзя использовать. Выберите файлы TeX, ZIP, библиографии, стилей, изображений (PNG, JPEG), PDF или данных.",
+  "filesNotSent": "Не отправляются, не поддерживаются или скрыты: {count}",
   "filesToSend": "Файлов к отправке: {count}",
   "jobFinalStateConfirmed": "Итоговое состояние задания подтверждено.",
   "missingJobTicket": "Отсутствует билет задания.",

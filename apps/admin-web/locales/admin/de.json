@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "Ausführungsziele konnten nicht geladen werden",
   "downloadedFileDoesNotMatch": "Die heruntergeladene Datei stimmt nicht mit der vom Server gemeldeten Größe oder SHA-256 überein.",
   "filePathUnavailable": "Der Pfad von {name} kann nicht verwendet werden.",
+  "fileTypeNotSupported": "{name} kann nicht verwendet werden. Wählen Sie TeX-, ZIP-, Literatur-, Stil-, Bild- (PNG, JPEG), PDF- oder Datendateien aus.",
+  "filesNotSent": "Wird nicht gesendet, nicht unterstützt oder ausgeblendet: {count}",
   "filesToSend": "Zu sendende Dateien: {count}",
   "jobFinalStateConfirmed": "Der endgültige Job-Status wurde bestätigt.",
   "missingJobTicket": "Das Job-Ticket fehlt.",

@@ -173,10 +173,26 @@ it("offers every input of the Admin API operations that a command uses", () => {
               spec,
             ) as T,
         );
+  // Inputs with another name in the CLI, or that a command derives itself.
+  const renamed: Record<string, string> = {
+    ownerUserId: "user",
+    scopes: "scope",
+    outputs: "svg",
+    selector: "image",
+    languages: "language",
+    normalAutoUpdateMode: "normal",
+    securityAutoUpdateEnabled: "security",
+    q: "query",
+  };
+  // An object field stands for the fields inside it, unless the CLI reads the
+  // whole object from one renamed input.
   const fields = (input: Schema): string[] => {
     const schema = resolve(input);
     return [
-      ...Object.keys(schema.properties ?? {}),
+      ...Object.entries(schema.properties ?? {}).flatMap(([name, value]) => {
+        const nested = Object.hasOwn(renamed, name) ? [] : fields(value);
+        return nested.length > 0 ? nested : [name];
+      }),
       ...[schema.oneOf, schema.anyOf, schema.allOf]
         .flatMap((variants) => variants ?? [])
         .flatMap(fields),
@@ -199,21 +215,12 @@ it("offers every input of the Admin API operations that a command uses", () => {
         ];
       }),
     );
-  // Inputs with another name in the CLI, or that a command derives itself.
-  const renamed: Record<string, string> = {
-    ownerUserId: "user",
-    scopes: "scope",
-    outputs: "svg",
-    selector: "image",
-    languages: "language",
-    normalAutoUpdateMode: "normal",
-    securityAutoUpdateEnabled: "security",
-    q: "query",
-  };
   const derived = new Set([
     "GET /jobs/{id}/artifacts/{path} disposition", // Browser display only.
     "POST /jobs/source-tickets size",
     "POST /jobs/source-tickets sha256",
+    "POST /users password", // Read from stdin.
+    "POST /users type", // The value of --authentication.
     "POST /users/{id}/password password", // Read from stdin.
     "POST /updates/policy channel", // Only the stable channel exists.
     "POST /tex-environment/country country",

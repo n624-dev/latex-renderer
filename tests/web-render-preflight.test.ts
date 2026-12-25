@@ -23,6 +23,8 @@ import {
   RenderDiagnostic,
 } from "../apps/admin-web/src/browser/render/diagnostics.js";
 import {
+  type BrowserJobStatus,
+  finishedPdf,
   parseJobArtifact,
   parseJobStatus,
 } from "../apps/admin-web/src/browser/render/job-status.js";
@@ -38,6 +40,7 @@ import {
   zipSourceFiles,
 } from "../apps/admin-web/src/browser/render/zip-writer.js";
 import { adminRenderPage } from "../apps/admin-web/src/templates-admin.js";
+import { SOURCE_FILE_EXTENSIONS } from "../packages/shared/src/resource-limits.js";
 import {
   appBrowserConfig,
   localizedAppScript,
@@ -63,6 +66,7 @@ describe("admin batch bearer renewal", () => {
       expiresAt: "2000-01-01T00:00:00Z",
     };
     const used: string[] = [];
+    const renewed = vi.fn();
     const fetcher: RenderFetch = (url, init) => {
       const address =
         typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
@@ -93,8 +97,10 @@ describe("admin batch bearer renewal", () => {
         expect(ticket).toBe("new");
         return Promise.resolve();
       },
+      renewed,
     );
     expect(used).toEqual(["old-csrf", "new-csrf"]);
+    expect(renewed).toHaveBeenCalledExactlyOnceWith("new-csrf");
   });
   it.each([1799, 1800, 1801])(
     "renews at the server expiry boundary (%s seconds)",
@@ -216,6 +222,21 @@ describe("admin batch bearer renewal", () => {
       expect(access.jobTicket).toBe("old");
     },
   );
+});
+
+it.each([
+  ["succeeded", undefined, true],
+  ["failed", "succeeded", true],
+  ["failed", "failed", false],
+  ["running", "succeeded", false],
+] as const)("offers the PDF of a %s Job with PDF stage %s: %s", (status, pdf, offered) => {
+  const artifact = { relativePath: "result.pdf" };
+  const job = {
+    status,
+    artifacts: [artifact],
+    ...(pdf && { stages: { pdf: { status: pdf }, svg: { status: "failed" } } }),
+  } as unknown as BrowserJobStatus;
+  expect(finishedPdf(job)).toBe(offered ? artifact : undefined);
 });
 
 describe("Web render ZIP preflight", () => {
@@ -660,7 +681,9 @@ describe("Web render ZIP preflight", () => {
     const page = adminRenderPage();
 
     expect(page).toContain('type="file"');
-    expect(page).toContain('accept=".zip,.tex,.bib,.sty,.cls,.png');
+    expect(page).toContain(
+      `accept=".zip,${SOURCE_FILE_EXTENSIONS.join(",")},application/zip"`,
+    );
     expect(page).toContain("webkitdirectory");
     expect(page).toContain("multiple");
     expect(page).toContain('role="status"');

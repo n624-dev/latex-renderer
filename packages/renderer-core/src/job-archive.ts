@@ -273,6 +273,8 @@ export function archiveHeaders(filename: string): Record<string, string> {
     Pragma: "no-cache",
     Expires: "0",
     "X-Content-Type-Options": "nosniff",
+    // Without this, a reverse proxy may store the whole ZIP before sending it.
+    "X-Accel-Buffering": "no",
   };
 }
 

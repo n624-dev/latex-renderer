@@ -27,7 +27,7 @@ export function zipSourceFiles(
 export function zipStoredFiles(
   files: readonly BrowserZipFile[],
   maxFiles = 100,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   return zipBrowserFiles(files, maxFiles, false);
 }
 

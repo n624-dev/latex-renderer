@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "Impossibile caricare le destinazioni di esecuzione",
   "downloadedFileDoesNotMatch": "Il file scaricato non corrisponde alla dimensione o allo SHA-256 indicati dal server.",
   "filePathUnavailable": "Il percorso di {name} non può essere usato.",
+  "fileTypeNotSupported": "{name} non può essere usato. Seleziona file TeX, ZIP, di bibliografia, di stile, immagine (PNG, JPEG), PDF o dati.",
+  "filesNotSent": "Non inviati, non supportati o nascosti: {count}",
   "filesToSend": "File da inviare: {count}",
   "jobFinalStateConfirmed": "Stato finale del job confermato.",
   "missingJobTicket": "Il ticket del job è mancante.",

@@ -12,6 +12,7 @@ function friendly(error: unknown): { message: string; detail: string } {
       ACCOUNT_QUEUE_LIMIT: appMessage(
         "concurrentConversionLimitReachedWaitFor",
       ),
+      USER_QUEUE_LIMIT: appMessage("concurrentConversionLimitReachedWaitFor"),
       USER_STORAGE_QUOTA: appMessage("storageQuotaReachedDeleteUnneededJobs"),
       STORAGE_PRESSURE: appMessage("theServerIsLowOnDisk"),
       RESOURCE_SHORTAGE: appMessage("newConversionsPausedByShortage"),

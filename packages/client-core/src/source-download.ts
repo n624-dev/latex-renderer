@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { realpath, rename, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -9,8 +9,8 @@ import type {
   SourceDownloadTarget,
 } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
-import { optionalOutputStat } from "./output-safety.js";
-import { withSourceDownloadDestination } from "./source-download-destination.js";
+import { ensureSecureDirectory, optionalOutputStat } from "./output-safety.js";
+import { outputConflict, withSourceDownloadDestination } from "./source-download-destination.js";
 
 interface SourceDownloadTransport {
   downloadSource(
@@ -77,6 +77,39 @@ export async function saveJobSource(
     if (error instanceof AppError && error.code === "SOURCE_NOT_FOUND")
       throw new AppError(error.code, noJobSource, error.status);
     throw error;
+  }
+}
+
+/** Save the ZIP of a saved revision. A different file of that name is kept. */
+export async function saveRevisionSource(
+  client: {
+    downloadProjectRevisionSource(
+      projectId: string,
+      revisionId: string,
+      destination: string,
+      options: { signal: AbortSignal },
+    ): Promise<{ size: number; sha256: string }>;
+  },
+  projectId: string,
+  revisionId: string,
+  outputDirectory: string,
+  signal: AbortSignal,
+) {
+  const output = resolve(outputDirectory);
+  const path = join(output, `${revisionId}.zip`);
+  const staged = join(output, `.${revisionId}-${randomUUID()}.zip`);
+  await ensureSecureDirectory(output);
+  try {
+    const saved = await client.downloadProjectRevisionSource(
+      projectId, revisionId, staged, { signal },
+    );
+    const existing = await optionalOutputStat(path);
+    if (!existing) await rename(staged, path);
+    else if (!existing.isFile() || (await hashFile(path, signal)) !== saved.sha256)
+      throw outputConflict();
+    return { path, ...saved };
+  } finally {
+    await rm(staged, { force: true });
   }
 }
 

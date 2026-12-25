@@ -37,14 +37,26 @@ import {
   type BrowserJobStatus,
   JOB_ID_PATTERN,
   TERMINAL_JOB_STATUSES,
+  finishedPdf,
   resourceWaitLabel,
 } from "../render/job-status.js";
 import { type RenderFetch, responseJson } from "../render/responses.js";
-import { packSourceFiles, sourceFileList } from "../render/source-files.js";
+import {
+  omittedFileList,
+  packSourceFiles,
+  sourceFileList,
+} from "../render/source-files.js";
+import {
+  isSupportedSourceFile,
+  pickedSourceFiles,
+} from "../render/source-selection.js";
 import { uploadSourceZip } from "../render/source-ticket.js";
 import { inspectZipCandidates } from "../render/zip-inspection.js";
 import { zipSingleTex, zipStoredFiles } from "../render/zip-writer.js";
 import { UploadDiagnostic, type UploadMessages } from "../upload-messages.js";
+
+// The browser holds every PDF and the finished ZIP in memory.
+const maxBulkDownloadBytes = 512 * 1024 * 1024;
 
 export type AdminRenderText = (
   key: AdminRenderMessage,
@@ -237,6 +249,9 @@ export function installRenderWorkflow(
       csrfToken,
       task as Task & RenewableAdminJobTicket,
       (ticket) => operation(ticket, jobId),
+      (renewed) => {
+        csrfToken = renewed;
+      },
     );
   };
   const clearTickets = () => {
@@ -284,13 +299,17 @@ export function installRenderWorkflow(
   };
   const inspectSelected = async () => {
     if (running) return;
-    const files = [...(input.files ?? []), ...(directory.files ?? [])],
+    const { files, omitted } = pickedSourceFiles([
+        ...(input.files ?? []),
+        ...(directory.files ?? []),
+      ]),
       current = ++generation;
     prepared = [];
     sharedBlob = undefined;
     selection.replaceChildren();
     summary.hidden = true;
     error.textContent = "";
+    sourceRefOutput.textContent = "";
     status.textContent = message("loading");
     inspect.disabled = true;
     updateStart();
@@ -306,15 +325,22 @@ export function installRenderWorkflow(
         sharedBlob: Blob | undefined,
         sharedSize = 0;
       const details = document.createElement("div");
-      if (files.length === 0) throw new Error(message("selectFilesToConvert"));
-      const zips = files.filter((file) =>
-          file.name.toLowerCase().endsWith(".zip"),
-        ),
-        tex = files.filter((file) => file.name.toLowerCase().endsWith(".tex"));
+      if (files.length === 0 && omitted.size === 0)
+        throw new Error(message("selectFilesToConvert"));
+      const zips = files.filter(({ path }) =>
+        path.toLowerCase().endsWith(".zip"),
+      );
       if (zips.length > 0 && files.length > 1)
         throw UploadDiagnostic.create("mixedZipSelection");
-      if (zips.length === 1) {
-        const file = zips[0] as File;
+      const unsupported = zips[0]
+        ? undefined
+        : files.find(({ path }) => !isSupportedSourceFile(path));
+      if (unsupported)
+        throw new Error(
+          message("fileTypeNotSupported", { name: unsupported.path }),
+        );
+      if (zips[0]) {
+        const { file } = zips[0];
         if (file.size === 0) throw UploadDiagnostic.create("zipInvalid");
         if (file.size > sourceLimits.maxUploadBytes)
           throw UploadDiagnostic.create("zipSize", {
@@ -338,12 +364,16 @@ export function installRenderWorkflow(
             (!found.hasMainTex && found.texFiles.length <= 20),
         }));
       } else if (
-        tex.length === files.length &&
-        files.every((file) => !file.webkitRelativePath)
+        files.length > 0 &&
+        files.every(
+          ({ path }) =>
+            !path.includes("/") && path.toLowerCase().endsWith(".tex"),
+        )
       ) {
         if (files.length > 200)
           throw new Error(message("renderDocumentLimit", { limit: 200 }));
-        for (const file of tex) {
+        let totalBytes = 0;
+        for (const { file } of files) {
           if (file.size <= 0)
             throw new Error(
               message("selectedFileIsEmpty", { name: file.name }),
@@ -356,6 +386,11 @@ export function installRenderWorkflow(
               }),
             );
           if (file.size > sourceLimits.maxUploadBytes) throw archiveTooLarge();
+          totalBytes += file.size;
+          if (totalBytes > sourceLimits.maxExtractedBytes)
+            throw UploadDiagnostic.create("totalSize", {
+              limit: sourceLimits.maxExtractedBytes,
+            });
           const archive = zipSingleTex(
             new Uint8Array(await file.arrayBuffer()),
             {
@@ -377,10 +412,7 @@ export function installRenderWorkflow(
         }
       } else {
         const packed = await packSourceFiles(
-          files.map((file) => ({
-            path: file.webkitRelativePath || file.name,
-            file,
-          })),
+          files,
           sourceLimits,
           (name) => new Error(message("filePathUnavailable", { name })),
           () => current === generation,
@@ -398,6 +430,14 @@ export function installRenderWorkflow(
             names,
           ),
         );
+        if (omitted.size > 0)
+          details.append(
+            omittedFileList(
+              message("filesNotSent", { count: omitted.size }),
+              files,
+              omitted,
+            ),
+          );
         prepared = entrypoints.map((entrypoint) => ({
           label: entrypoint,
           entrypoint,
@@ -437,6 +477,7 @@ export function installRenderWorkflow(
     return (
       value.code === "QUEUE_FULL" ||
       value.code === "ACCOUNT_QUEUE_LIMIT" ||
+      value.code === "USER_QUEUE_LIMIT" ||
       (typeof value.status === "number" && value.status >= 500)
     );
   };
@@ -615,10 +656,7 @@ export function installRenderWorkflow(
       batchSummary.append(item);
     }
     downloadSuccessful.disabled = !tasks.some(
-      (task) =>
-        task.state === "succeeded" &&
-        task.jobTicket &&
-        task.job?.artifacts.some((item) => item.relativePath === "result.pdf"),
+      (task) => task.jobTicket && finishedPdf(task.job),
     );
     retryFailed.disabled =
       running ||
@@ -647,10 +685,21 @@ export function installRenderWorkflow(
         if (!TERMINAL_JOB_STATUSES.has(task.state)) task.state = "canceling";
         checkJobStatusNow(task.jobId);
       } catch (caught) {
-        task.state = "failed-local";
-        task.message = message("couldNotConfirmCancellation", {
-          error: errorText(caught),
-        });
+        if (
+          TERMINAL_JOB_STATUSES.has(task.state) ||
+          (task.state !== "failed-local" &&
+            (caught as { code?: unknown } | null)?.code ===
+              "JOB_NOT_CANCELABLE")
+        ) {
+          // The Job ended before the request. Its monitoring shows the result.
+          delete task.message;
+          checkJobStatusNow(task.jobId);
+        } else {
+          task.state = "failed-local";
+          task.message = message("couldNotConfirmCancellation", {
+            error: errorText(caught),
+          });
+        }
       }
     } else {
       task.state = "canceled-local";
@@ -877,8 +926,8 @@ export function installRenderWorkflow(
   createRef.addEventListener("click", () => {
     const apiKeyId = target.value;
     if (createRef.disabled || apiKeyId === "") return;
-    const chosen = prepared.filter((item) => item.selected),
-      source = chosen[0];
+    const issued = prepared,
+      source = issued.find((item) => item.selected);
     if (source === undefined) return;
     issuingReference = true;
     updateStart();
@@ -897,6 +946,8 @@ export function installRenderWorkflow(
         );
         if (ticket.uploadRequired)
           await uploadSourceZip(fetcher, ticket, source.blob);
+        // Another selection has replaced this one.
+        if (prepared !== issued) return;
         const reference = await createAdminSourceRef(
           fetcher,
           origin,
@@ -904,6 +955,7 @@ export function installRenderWorkflow(
           ticket.sourceId,
           csrfToken,
         );
+        if (prepared !== issued) return;
         sourceRefOutput.textContent = message("sourceReferenceExpires", {
           reference: reference.sourceRef,
           expiresAt: new Date(reference.expiresAt).toLocaleString(
@@ -911,6 +963,7 @@ export function installRenderWorkflow(
           ),
         });
       } catch (caught) {
+        if (prepared !== issued) return;
         sourceRefOutput.textContent = "";
         error.textContent = errorText(caught);
       } finally {
@@ -967,12 +1020,18 @@ export function installRenderWorkflow(
     void (async () => {
       try {
         const files: { name: string; bytes: Uint8Array }[] = [];
-        for (const [index, task] of tasks.entries()) {
-          const artifact = task.job?.artifacts.find(
-            (item) => item.relativePath === "result.pdf",
-          );
-          if (task.state !== "succeeded" || !task.jobTicket || !artifact)
-            continue;
+        const finished = tasks.flatMap((task, index) => {
+          const artifact = task.jobTicket ? finishedPdf(task.job) : undefined;
+          return artifact ? [{ task, index, artifact }] : [];
+        });
+        if (
+          finished.reduce((total, { artifact }) => total + artifact.size, 0) >
+          maxBulkDownloadBytes
+        )
+          throw UploadDiagnostic.create("totalSize", {
+            limit: maxBulkDownloadBytes,
+          });
+        for (const { task, index, artifact } of finished) {
           const blob = await withTicket(task, (ticket) =>
             fetchRenderArtifact(fetcher, origin, ticket, artifact),
           );
@@ -983,7 +1042,7 @@ export function installRenderWorkflow(
         }
         const archive = zipStoredFiles(files, files.length),
           url = URL.createObjectURL(
-            new Blob([archive.slice().buffer], { type: "application/zip" }),
+            new Blob([archive], { type: "application/zip" }),
           ),
           anchor = document.createElement("a");
         anchor.href = url;

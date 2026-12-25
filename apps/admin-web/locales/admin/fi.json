@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "Suorituskohteita ei voitu ladata",
   "downloadedFileDoesNotMatch": "Ladattu tiedosto ei vastaa palvelimen ilmoittamaa kokoa tai SHA-256-tiivistettä.",
   "filePathUnavailable": "Tiedoston {name} polkua ei voi käyttää.",
+  "fileTypeNotSupported": "Tiedostoa {name} ei voi käyttää. Valitse TeX-, ZIP-, lähdeluettelo-, tyyli-, kuva- (PNG, JPEG), PDF- tai datatiedostoja.",
+  "filesNotSent": "Ei lähetetä, ei tuettu tai piilotettu: {count}",
   "filesToSend": "Lähetettävät tiedostot: {count}",
   "jobFinalStateConfirmed": "Työn lopullinen tila vahvistettiin.",
   "missingJobTicket": "Työn lippu puuttuu.",

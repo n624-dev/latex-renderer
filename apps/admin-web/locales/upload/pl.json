@@ -13,6 +13,7 @@
   "fileCount": "Maksymalna liczba plików w danych wejściowych: {limit}.",
   "zipMemberSize": "Każdy plik w archiwum ZIP może mieć najwyżej {limit} B.",
   "zipExpandedSize": "Zawartość archiwum ZIP po rozpakowaniu może mieć najwyżej {limit} B.",
+  "totalSize": "Pliki mogą mieć łącznie najwyżej {limit} B.",
   "noTex": "Wśród wybranych plików nie ma dokumentu TeX.",
   "zipPackCount": "Aby utworzyć ZIP, wybierz od 1 do {limit} plików.",
   "zipPackFile": "Nie udało się dodać co najmniej jednego pliku do archiwum ZIP.",

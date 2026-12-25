@@ -13,6 +13,7 @@
   "fileCount": "Indata får innehålla högst {limit} filer.",
   "zipMemberSize": "Varje fil i ZIP-arkivet får vara högst {limit} B.",
   "zipExpandedSize": "Det uppackade innehållet får vara högst {limit} B.",
+  "totalSize": "Filerna får tillsammans vara högst {limit} B.",
   "noTex": "De valda filerna innehåller inget TeX-dokument.",
   "zipPackCount": "Välj mellan 1 och {limit} filer för att skapa ett ZIP-arkiv.",
   "zipPackFile": "Det gick inte att lägga till en eller flera filer i ZIP-arkivet.",

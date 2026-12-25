@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "실행 대상을 불러올 수 없습니다",
   "downloadedFileDoesNotMatch": "다운로드한 파일이 서버가 보고한 크기 또는 SHA-256과 일치하지 않습니다.",
   "filePathUnavailable": "{name}의 경로는 사용할 수 없습니다.",
+  "fileTypeNotSupported": "{name}은(는) 사용할 수 없습니다. TeX, ZIP, 참고 문헌, 스타일, 이미지(PNG, JPEG), PDF 또는 데이터 파일을 선택하세요.",
+  "filesNotSent": "보내지 않는 파일(지원되지 않거나 숨김) {count}개",
   "filesToSend": "보낼 파일 {count}개",
   "jobFinalStateConfirmed": "작업의 최종 상태를 확인했습니다.",
   "missingJobTicket": "작업 티켓이 없습니다.",

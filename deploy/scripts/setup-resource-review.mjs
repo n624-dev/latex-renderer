@@ -16,7 +16,9 @@ export function setupReviewWarnings(shadowed, review, overrides, read) {
 
 /** Work that setup cannot do because it happens in a Cloudflare account. */
 export function setupExternalSteps({ deployment }) {
-  if (deployment.ingress?.mode !== "cloudflare") return [];
+  // Hosts set up before managed ingress have no ingress review.
+  const { mode } = deployment.ingress ?? deployment.authentication.deployment;
+  if (mode !== "cloudflare") return [];
   return [
     "configure-public-dns-and-https",
     "configure-and-run-tunnel-connector",

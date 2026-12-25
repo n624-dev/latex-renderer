@@ -908,6 +908,7 @@ it("sends the retry key and the requested PNG size", async () => {
     for (const extra of [
       ["--dpi", "300"],
       ["--artifact", "result.pdf", "--dpi", "300"],
+      ["--artifact", "previews/custom/subdir.png", "--dpi", "300"],
       ["--artifact", "previews/page-1.png", "--dpi", "300", "--width-px", "10"],
       ["--artifact", "previews/page-1.png", "--dpi", "0"],
     ]) {

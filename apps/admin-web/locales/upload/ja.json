@@ -13,6 +13,7 @@
   "fileCount": "入力に含められるファイルは{limit}件までです。",
   "zipMemberSize": "ZIP内の各ファイルは{limit} B以下にしてください。",
   "zipExpandedSize": "ZIPの展開後サイズは{limit} B以下にしてください。",
+  "totalSize": "ファイルの合計サイズは{limit} B以下にしてください。",
   "noTex": "選択したファイルにTeX文書がありません。",
   "zipPackCount": "ZIPを作成するには1〜{limit}件のファイルを選択してください。",
   "zipPackFile": "一部のファイルをZIPに格納できませんでした。",

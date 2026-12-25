@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "Çalıştırma hedefleri yüklenemedi",
   "downloadedFileDoesNotMatch": "İndirilen dosya, sunucunun bildirdiği boyut veya SHA-256 ile eşleşmiyor.",
   "filePathUnavailable": "{name} dosyasının yolu kullanılamaz.",
+  "fileTypeNotSupported": "{name} kullanılamaz. TeX, ZIP, kaynakça, stil, görüntü (PNG, JPEG), PDF veya veri dosyaları seçin.",
+  "filesNotSent": "Gönderilmeyecek, desteklenmeyen veya gizli: {count}",
   "filesToSend": "Gönderilecek dosyalar: {count}",
   "jobFinalStateConfirmed": "İşin son durumu doğrulandı.",
   "missingJobTicket": "İş bileti eksik.",

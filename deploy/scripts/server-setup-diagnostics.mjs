@@ -20,6 +20,8 @@ import {
   setupReviewWarnings,
 } from "./setup-resource-review.mjs";
 
+const lanRenewService = "latex-renderer-lan-renew.service";
+
 async function attempt(read) {
   try {
     return await read();
@@ -34,6 +36,13 @@ function unitState(unit, run) {
     return { service, state };
   }
   const { LoadState, ActiveState } = httpUnitProperties(unit, run);
+  // Its timer starts it for each check, so it is normally inactive.
+  if (
+    unit === lanRenewService &&
+    LoadState === "loaded" &&
+    ActiveState === "inactive"
+  )
+    return { service: unit, state: "idle" };
   return {
     service: unit,
     state:
@@ -68,7 +77,11 @@ export async function readSetupDiagnostics({
     ...installationSetupUnits("existing", current),
     ...setupManagerUnits,
     ...(current.deployment.ingress?.tlsProvider === "automatic"
-      ? ["latex-renderer-lan-https.service", "latex-renderer-lan-renew.timer"]
+      ? [
+          "latex-renderer-lan-https.service",
+          "latex-renderer-lan-renew.timer",
+          lanRenewService,
+        ]
       : []),
   ]);
   return {

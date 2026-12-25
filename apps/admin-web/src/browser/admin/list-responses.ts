@@ -54,8 +54,17 @@ export function hasText<Key extends string>(
   );
 }
 
-export const isUserRow = (value: unknown): value is UserRow =>
-  hasText(value, "id", "display_name", "role", "status");
+export const isUserRow = (value: unknown): value is UserRow => {
+  if (!hasText(value, "id", "display_name", "role", "status")) return false;
+  const { identities } = value as { identities?: unknown };
+  return (
+    identities == null ||
+    (Array.isArray(identities) &&
+      identities.every((identity) =>
+        hasText(identity, "id", "provider", "issuer", "subject"),
+      ))
+  );
+};
 export const isServiceAccountRow = (
   value: unknown,
 ): value is ServiceAccountRow =>

@@ -50,13 +50,19 @@ export function installProjects(fetcher: Fetcher) {
     await loadPage();
   };
   if (create) {
+    let creating = false;
     create.onsubmit = (event) => {
       event.preventDefault();
+      if (creating) return;
+      creating = true;
       const data = new FormData(create);
       void json(fetcher, "/app/api/v1/projects", {
         method: "POST",
         body: JSON.stringify({ displayName: data.get("displayName") }),
       })
+        .finally(() => {
+          creating = false;
+        })
         .then(() => {
           create.reset();
           return load();

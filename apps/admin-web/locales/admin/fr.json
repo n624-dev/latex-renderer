@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "Impossible de charger les cibles d’exécution",
   "downloadedFileDoesNotMatch": "Le fichier téléchargé ne correspond pas à la taille ou au SHA-256 indiqués par le serveur.",
   "filePathUnavailable": "Le chemin de {name} ne peut pas être utilisé.",
+  "fileTypeNotSupported": "{name} ne peut pas être utilisé. Sélectionnez des fichiers TeX, ZIP, de bibliographie, de style, d'image (PNG, JPEG), PDF ou de données.",
+  "filesNotSent": "Non envoyés, non pris en charge ou masqués : {count}",
   "filesToSend": "Fichiers à envoyer : {count}",
   "jobFinalStateConfirmed": "L’état final de la tâche a été confirmé.",
   "missingJobTicket": "Le ticket de la tâche est manquant.",

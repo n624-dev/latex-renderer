@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "Uitvoerlocaties konden niet worden geladen",
   "downloadedFileDoesNotMatch": "Het gedownloade bestand komt niet overeen met de grootte of SHA-256 die de server heeft opgegeven.",
   "filePathUnavailable": "Het pad van {name} kan niet worden gebruikt.",
+  "fileTypeNotSupported": "{name} kan niet worden gebruikt. Selecteer TeX-, ZIP-, bibliografie-, stijl-, afbeeldings- (PNG, JPEG), PDF- of gegevensbestanden.",
+  "filesNotSent": "Niet verzonden, niet ondersteund of verborgen: {count}",
   "filesToSend": "Te verzenden bestanden: {count}",
   "jobFinalStateConfirmed": "De eindstatus van de taak is bevestigd.",
   "missingJobTicket": "Het taakticket ontbreekt.",

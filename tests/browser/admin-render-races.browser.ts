@@ -5,7 +5,11 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Browser, Route } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  browserSettings,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import { holdLongTimers } from "../helpers/held-timers.js";
 import {
@@ -1264,5 +1268,181 @@ it("downloads more than 100 successful PDFs together", async () => {
   const archive = await readFile(path);
   // Total entry count in the end of central directory record.
   expect(archive.readUInt16LE(archive.length - 12)).toBe(names.length);
+  expect(errors).toEqual([]);
+});
+
+it("bundles a PDF whose SVG output failed", async () => {
+  const pdf = Buffer.from("%PDF-1.7 partial");
+  const { page, errors } = await fixture(async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const downloadUrl = `/api/v1/jobs/${jobId(1)}/artifacts/result.pdf`;
+    if (path === downloadUrl) {
+      await route.fulfill({ contentType: "application/pdf", body: pdf });
+      return true;
+    }
+    if (path !== `/api/v1/jobs/${jobId(1)}`) return false;
+    const sha256 = createHash("sha256").update(pdf).digest("hex"),
+      completedAt = "2026-01-01T00:00:00Z";
+    await route.fulfill({
+      json: {
+        ...job(jobId(1), "failed"),
+        artifacts: [
+          {
+            type: "pdf",
+            relativePath: "result.pdf",
+            size: pdf.length,
+            sha256,
+            createdAt: completedAt,
+            downloadUrl,
+          },
+        ],
+        stages: {
+          pdf: {
+            status: "succeeded",
+            sha256,
+            completedAt,
+            errorCode: null,
+            errorMessage: null,
+          },
+          svg: {
+            status: "failed",
+            attempt: 1,
+            completedAt,
+            errorCode: "SVG_GENERATION_FAILED",
+            errorMessage: null,
+          },
+        },
+      },
+    });
+    return true;
+  });
+  await prepare(page);
+  await page.locator("#start-render").click();
+  const bulk = page.locator("#download-successful-render");
+  await expect.poll(() => bulk.isEnabled()).toBe(true);
+  const downloading = page.waitForEvent("download");
+  await bulk.click();
+  const archive = await readFile(await (await downloading).path());
+  expect(archive.includes(pdf)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+it("shows the result of a Job that ended before its cancellation", async () => {
+  let ended = false;
+  const { page, errors } = await fixture(async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/cancel")) {
+      ended = true;
+      await route.fulfill({
+        status: 409,
+        json: { error: { code: "JOB_NOT_CANCELABLE", message: "Fixture" } },
+      });
+      return true;
+    }
+    if (path !== `/api/v1/jobs/${jobId(1)}`) return false;
+    await route.fulfill({
+      json: job(jobId(1), ended ? "succeeded" : "running"),
+    });
+    return true;
+  });
+  await prepare(page);
+  await page.locator("#start-render").click();
+  const state = page.locator("#render-items tr td").nth(1);
+  await expect
+    .poll(() => state.innerText())
+    .toBe(adminLabels("ja")("processing"));
+  await page.locator("#cancel-all-render").click();
+  await expect
+    .poll(() => page.locator("#render-status").textContent())
+    .toBe("すべての処理が終了しました。");
+  expect(await state.innerText()).toBe(adminLabels("ja")("succeeded"));
+  expect(errors).toEqual([]);
+});
+
+it("drops a Source reference that was requested for an earlier selection", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let references = 0;
+  const { page, errors } = await fixture(async (route) => {
+    if (!route.request().url().endsWith("/source-refs")) return false;
+    references++;
+    await held;
+    await route.fulfill({
+      json: {
+        sourceRef: `source_ref_${"c".repeat(32)}`,
+        expiresAt: "2099-01-01T00:00:00Z",
+      },
+    });
+    return true;
+  });
+  try {
+    await prepare(page);
+    const createRef = page.locator("#create-source-ref");
+    await createRef.click();
+    await expect.poll(() => references).toBe(1);
+    await prepare(page, ["main.tex", "other.tex"]);
+    expect(await createRef.isDisabled()).toBe(true);
+    release();
+    await expect.poll(() => createRef.isEnabled()).toBe(true);
+    expect(await page.locator("#source-ref-output").textContent()).toBe("");
+    expect(errors).toEqual([]);
+  } finally {
+    release();
+  }
+});
+
+it("leaves hidden and unsupported folder files out and limits the total size", async () => {
+  const { page, errors } = await fixture(async (route) => {
+    if (!route.request().url().endsWith("/render-targets")) return false;
+    await route.fulfill({
+      json: {
+        items: [],
+        sourceLimits: {
+          maxUploadBytes: 1_000,
+          maxExtractedBytes: 1_500,
+          maxFileCount: 5,
+          maxZipEntries: 5,
+        },
+      },
+    });
+    return true;
+  }, { locale: "en" });
+  const folder = await mkdtemp(join(tmpdir(), "admin-web-omitted-"));
+  try {
+    for (const name of ["main.tex", ".env", "figure.eps"])
+      await writeFile(join(folder, name), "Fixture");
+    await page.locator("#project-directory").setInputFiles(folder);
+    await page.locator("#inspect-files").click();
+    const lists = page.locator("#render-selection details");
+    await expect.poll(() => lists.count()).toBe(2);
+    expect(await lists.nth(0).locator("li").allTextContents()).toEqual([
+      "main.tex",
+    ]);
+    // WebKit does not pass hidden files of a chosen folder to the page.
+    expect(await lists.nth(1).locator("li").allTextContents()).toEqual(
+      browserSettings().engine === "webkit"
+        ? ["figure.eps"]
+        : [".env", "figure.eps"],
+    );
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+  const error = page.locator("#render-error");
+  for (const [names, message] of [
+    [["main.tex", "figure.eps"], "figure.eps cannot be used."],
+    [["a.tex", "b.tex"], "The files must be 1,500 B or smaller in total."],
+  ] as const) {
+    await page.locator("#project-files").setInputFiles(
+      names.map((name) => ({
+        name,
+        mimeType: "text/plain",
+        buffer: Buffer.alloc(800, "%"),
+      })),
+    );
+    await page.locator("#inspect-files").click();
+    await expect.poll(() => error.textContent()).toContain(message);
+  }
   expect(errors).toEqual([]);
 });

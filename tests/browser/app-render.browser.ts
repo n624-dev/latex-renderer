@@ -1637,6 +1637,8 @@ describe("App render in the selected browser", () => {
     const cards = page.locator("#app-render-items .render-result-card");
     const links = cards.getByRole("link", { name: "ジョブ詳細" });
     await expect.poll(() => links.count()).toBe(2);
+    // A reload must not replace the batch with one of its Jobs.
+    expect(new URL(page.url()).pathname).toBe("/app/");
     state.complete = true;
     await finish(page);
 
@@ -1761,6 +1763,43 @@ describe("App render in the selected browser", () => {
     expect(state.requests[0]).toEqual(state.requests[1]);
     expect(state.projects).toHaveLength(1);
     expect(state.sources).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  it("repeats a request with a lost response instead of starting a second one", async () => {
+    const { page, state, errors } = await fixture();
+    const sourceId = `source_${"a".repeat(32)}`;
+    const sourceKeys: (string | undefined)[] = [];
+    await page.route("**/app/api/v1/source-tickets", (route) => {
+      sourceKeys.push(route.request().headers()["idempotency-key"]);
+      return route.fulfill({
+        json: { sourceId, uploadRequired: false, expiresAt },
+      });
+    });
+    const attempts: { key: string | undefined; body: unknown }[] = [];
+    await page.route("**/app/api/v1/render-tickets", (route) => {
+      const request = route.request();
+      attempts.push({
+        key: request.headers()["idempotency-key"],
+        body: request.postDataJSON(),
+      });
+      return attempts.length === 1 ? route.abort("failed") : route.fallback();
+    });
+    await page.locator("#app-files").setInputFiles(tex("one.tex"));
+    await ready(page);
+    await start(page).click();
+    await expect.poll(() => attempts.length).toBe(1);
+    await ready(page);
+    await start(page).click();
+    await expect.poll(() => attempts.length).toBe(2);
+    await ready(page);
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(new Set(sourceKeys).size).toBe(1);
+    expect(state.projects).toHaveLength(1);
+    await start(page).click();
+    await expect.poll(() => attempts.length).toBe(3);
+    await ready(page);
+    expect(attempts[2]?.key).not.toBe(attempts[0]?.key);
     expect(errors).toEqual([]);
   });
 

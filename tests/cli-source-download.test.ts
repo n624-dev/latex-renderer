@@ -156,7 +156,14 @@ it("saves the Source ZIP of a saved revision", async () => {
   const output = join(f.root, "revision");
   const saved = await cli(f, ["projects", "source", project.id, revision.id, "--output", output]);
   expect(saved.code, JSON.stringify(saved.reply)).toBe(0);
-  expect(await readFile(join(output, `${revision.id}.zip`))).toEqual(zip);
+  const path = join(output, `${revision.id}.zip`);
+  expect(await readFile(path)).toEqual(zip);
+  const command = ["projects", "source", project.id, revision.id, "--output", output];
+  expect((await cli(f, command)).code).toBe(0);
+  await writeFile(path, "mine");
+  expect((await cli(f, command)).reply).toMatchObject({ error: { code: "OUTPUT_CONFLICT" } });
+  expect(await readFile(path, "utf8")).toBe("mine");
+  expect(await readdir(output)).toEqual([`${revision.id}.zip`]);
   expect(
     (await cli(f, ["projects", "source", project.id, "../outside", "--output", output])).reply,
   ).toMatchObject({ error: { code: "CLI_USAGE_ERROR" } });

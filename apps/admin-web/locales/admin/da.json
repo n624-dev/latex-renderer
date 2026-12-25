@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "Kørselsmål kunne ikke indlæses",
   "downloadedFileDoesNotMatch": "Den downloadede fil svarer ikke til den størrelse eller SHA-256, som serveren har oplyst.",
   "filePathUnavailable": "Stien til {name} kan ikke bruges.",
+  "fileTypeNotSupported": "{name} kan ikke bruges. Vælg TeX-, ZIP-, litteratur-, stil-, billed- (PNG, JPEG), PDF- eller datafiler.",
+  "filesNotSent": "Sendes ikke, ikke understøttet eller skjult: {count}",
   "filesToSend": "Filer, der skal sendes: {count}",
   "jobFinalStateConfirmed": "Jobbets endelige status er bekræftet.",
   "missingJobTicket": "Jobbillet mangler.",

@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "Nie można wczytać miejsc wykonania",
   "downloadedFileDoesNotMatch": "Pobrany plik nie odpowiada rozmiarowi lub sumie SHA-256 podanym przez serwer.",
   "filePathUnavailable": "Nie można użyć ścieżki pliku {name}.",
+  "fileTypeNotSupported": "Nie można użyć pliku {name}. Wybierz pliki TeX, ZIP, bibliografii, stylów, obrazów (PNG, JPEG), PDF lub danych.",
+  "filesNotSent": "Niewysyłane, nieobsługiwane lub ukryte: {count}",
   "filesToSend": "Pliki do wysłania: {count}",
   "jobFinalStateConfirmed": "Potwierdzono końcowy stan zadania.",
   "missingJobTicket": "Brak biletu zadania.",

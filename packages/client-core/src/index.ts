@@ -94,8 +94,8 @@ import {
   assertSafeOutputFile,
 } from "./output-safety.js";
 export { ensureSecureDirectory } from "./output-safety.js";
-export { saveJobSource, saveSourceDownload } from "./source-download.js";
 export { planProjectRevisionCleanup } from "./project-storage.js";
+export { saveJobSource, saveRevisionSource, saveSourceDownload } from "./source-download.js";
 export { withSourceDownloadDestination } from "./source-download-destination.js";
 
 export { shouldExcludeProjectPath } from "./project-files.js";

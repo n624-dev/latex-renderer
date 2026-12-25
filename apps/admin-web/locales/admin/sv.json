@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "Det gick inte att läsa in körmål",
   "downloadedFileDoesNotMatch": "Den nedladdade filen stämmer inte med storleken eller SHA-256 som servern angav.",
   "filePathUnavailable": "Sökvägen för {name} kan inte användas.",
+  "fileTypeNotSupported": "{name} kan inte användas. Välj TeX-, ZIP-, bibliografi-, stil-, bild- (PNG, JPEG), PDF- eller datafiler.",
+  "filesNotSent": "Skickas inte, stöds inte eller är dolda: {count}",
   "filesToSend": "Filer att skicka: {count}",
   "jobFinalStateConfirmed": "Jobbets slutliga status har bekräftats.",
   "missingJobTicket": "Jobbiljetten saknas.",

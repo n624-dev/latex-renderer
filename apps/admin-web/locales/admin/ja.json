@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "実行先を読み込めませんでした",
   "downloadedFileDoesNotMatch": "成果物のサイズまたはSHA-256がサーバー情報と一致しません。",
   "filePathUnavailable": "{name} のパスは利用できません。",
+  "fileTypeNotSupported": "{name} は使用できません。TeX、ZIP、参考文献、スタイル、画像（PNG・JPEG）、PDF、データのファイルを選択してください。",
+  "filesNotSent": "送信しないファイル（未対応・非表示） {count}件",
   "filesToSend": "送信ファイル {count}件",
   "jobFinalStateConfirmed": "Jobの終了状態を確認しました。",
   "missingJobTicket": "Jobチケットがありません。",

@@ -700,6 +700,8 @@
   "couldNotLoadRenderTargets": "无法加载执行目标",
   "downloadedFileDoesNotMatch": "下载的文件与服务器报告的大小或 SHA-256 不一致。",
   "filePathUnavailable": "无法使用 {name} 的路径。",
+  "fileTypeNotSupported": "无法使用 {name}。请选择 TeX、ZIP、参考文献、样式、图片（PNG、JPEG）、PDF 或数据文件。",
+  "filesNotSent": "不发送（不支持或隐藏）：{count} 个",
   "filesToSend": "要发送的文件：{count} 个",
   "jobFinalStateConfirmed": "已确认任务的最终状态。",
   "missingJobTicket": "缺少任务票据。",

@@ -383,7 +383,7 @@ jobs
       });
       if (
         size.length > 1 ||
-        (size.length > 0 && !name?.startsWith("previews/")) ||
+        (size.length > 0 && !/^previews\/[^/]+$/.test(name ?? "")) ||
         size.some(([, value]) => !/^[1-9][0-9]*$/.test(value))
       )
         throw new AppError(

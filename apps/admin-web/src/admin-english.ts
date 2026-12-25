@@ -829,6 +829,8 @@ export const english = {
   couldNotLoadRenderTargets: "Could not load render targets",
   downloadedFileDoesNotMatch: "The downloaded file does not match the size or SHA-256 reported by the server.",
   filePathUnavailable: "The path of {name} cannot be used.",
+  fileTypeNotSupported: "{name} cannot be used. Select TeX, ZIP, bibliography, style, image (PNG, JPEG), PDF or data files.",
+  filesNotSent: "Not sent, unsupported or hidden: {count}",
   filesToSend: "Files to send: {count}",
   jobFinalStateConfirmed: "Confirmed the final job status.",
   missingJobTicket: "The job ticket is missing.",

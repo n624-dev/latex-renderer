@@ -60,6 +60,19 @@ export interface BrowserJobStatus {
   stages?: import("@latex-renderer/contracts").JobStages;
 }
 
+/** The PDF of an ended Job, also when only its SVG output failed. */
+export function finishedPdf(
+  job: BrowserJobStatus | undefined,
+): BrowserJobArtifact | undefined {
+  if (
+    job === undefined ||
+    !TERMINAL_JOB_STATUSES.has(job.status) ||
+    (job.status !== "succeeded" && job.stages?.pdf.status !== "succeeded")
+  )
+    return undefined;
+  return job.artifacts.find((item) => item.relativePath === "result.pdf");
+}
+
 export function resourceWaitLabel(
   job: Pick<BrowserJobStatus, "status" | "errorCode" | "errorMessage">,
   template: (key: HostResourceWaitMessage) => string,
