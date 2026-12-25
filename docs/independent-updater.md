@@ -774,6 +774,30 @@ systemd override has not yet loaded. The previous shell launcher can call the
 new boot module during installation. The module sends that call back through
 the already installed Python guard for release selection.
 
+### Repeated unit starts
+
+The image, watchdog, engine and output units start through the guard's
+`legacy-unit` command. Every start walks the whole release and the selected
+tools and checks ownership, modes, links and directory contents. It reads a
+file again only if the file changed since an earlier start. The digests are in
+`/run/latex-renderer-checked/files.json`, so the first start after a reboot
+reads every file. An entry matches only the same path, device, inode, size,
+modification and change times, mode, owner, group and link count. Files
+changed within the last ten seconds are not recorded.
+
+Only `latex-renderer-engine-idle.service` and
+`latex-renderer-image-operation-watchdog.service` can write the record, through
+their `RuntimeDirectory=`. The other units read it. The directory must be
+root-owned with mode `0700` and the file with mode `0600`. If the record is
+missing, belongs to another guard version or cannot be used, the start reads
+every file. It is safe to delete it. Node.js still compares each module with
+its digest when it loads the verified release. Boot, recovery, setup,
+deployment, Updater and backup commands never use the record.
+
+Steps without work in the selected runtime mode return before the release
+check. These are the two `ExecStartPre=` commands of the Image Manager in
+compact mode and the engine check in classic mode.
+
 ### Installed v1.7.4 update preflight
 
 The same preflight transaction prepares published v1.7.5 through v1.7.8
