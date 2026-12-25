@@ -40,13 +40,27 @@ const unavailable = () =>
     503,
   );
 
-// Runs at most `size` controls at a time. The time spent waiting for a turn
-// counts toward controlTimeoutMs, so callers never wait longer than that.
+interface Control {
+  response: Promise<object>;
+  /** Settles when the control service has ended and closed the connection. */
+  closed: Promise<void>;
+}
+
+// Runs at most `size` controls at a time. A control keeps its turn until its
+// connection is closed, because systemd counts it until then. The time spent
+// waiting for a turn counts toward controlTimeoutMs, so callers never wait
+// longer than that.
 function controlQueue(size: number) {
   let running = 0;
   const waiting: (() => void)[] = [];
+  // The next control takes over a turn that ends.
+  const release = () => {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  };
   return async (
-    run: (timeoutMs: number) => Promise<object>,
+    run: (timeoutMs: number) => Control,
   ): Promise<object> => {
     const deadline = Date.now() + controlTimeoutMs;
     if (running < size) running++;
@@ -62,14 +76,14 @@ function controlQueue(size: number) {
         }, controlTimeoutMs);
         waiting.push(start);
       });
-    try {
-      return await run(Math.max(1, deadline - Date.now()));
-    } finally {
-      // The next control takes over this turn.
-      const next = waiting.shift();
-      if (next) next();
-      else running--;
+    const timeoutMs = deadline - Date.now();
+    if (timeoutMs <= 0) {
+      release();
+      throw unavailable();
     }
+    const { response, closed } = run(timeoutMs);
+    void closed.then(release);
+    return await response;
   };
 }
 
@@ -90,48 +104,64 @@ function requestBackup(
   timeoutMs: number,
   action: string,
   retention = false,
-): Promise<object> {
-  return new Promise((resolve, reject) => {
-    const socket = createConnection("/run/latex-renderer-backup-control.sock");
-    const failure = () => {
-      reject(unavailable());
-      socket.destroy();
+): Control {
+  const socket = createConnection("/run/latex-renderer-backup-control.sock");
+  const closed = new Promise<void>((resolve) => {
+    // The service cannot run longer than this, even if the caller gave up.
+    const limit = setTimeout(() => socket.destroy(), controlTimeoutMs);
+    socket.once("close", () => {
+      clearTimeout(limit);
+      resolve();
+    });
+  });
+  const response = new Promise<object>((resolve, reject) => {
+    let settled = false;
+    // Only the sending side is closed here. The service closes the other side
+    // when it ends.
+    const finish = (result?: object) => {
+      if (settled) return;
+      settled = true;
+      if (result) resolve(result);
+      else reject(unavailable());
+      socket.end();
     };
-    let response = "";
+    const failure = () => finish();
+    let text = "";
     socket.setEncoding("utf8");
     socket.setTimeout(timeoutMs, failure);
     socket.once("error", failure);
     socket.once("connect", () => socket.write(`${action}\n`));
     socket.on("data", (chunk: string) => {
-      response += chunk;
-      if (response.length > (retention ? 4 * 1024 * 1024 : 4096))
-        return failure();
-      if (!response.endsWith("\n")) return;
+      if (settled) return;
+      text += chunk;
+      if (text.length > (retention ? 4 * 1024 * 1024 : 4096)) return failure();
+      if (!text.endsWith("\n")) return;
       try {
-        const result: unknown = JSON.parse(response);
+        const result: unknown = JSON.parse(text);
         if (typeof result !== "object" || result === null || "error" in result)
           return failure();
-        resolve(result);
-        socket.destroy();
+        finish(result);
       } catch {
         failure();
       }
     });
     socket.once("end", failure);
+    socket.once("close", failure);
   });
+  return { response, closed };
 }
 
 export function createBackupsRouter(deps: AdminDependencies): Hono {
   const router = new Hono();
   // latex-renderer-backup-control.socket refuses a fifth connection. At most
-  // three are used here, because a finished control closes a moment later.
-  // Reads have their own queue, so slow reads never delay a change.
+  // three are used here. Reads have their own queue, so slow reads never delay
+  // a change.
   const readQueue = controlQueue(2);
   const changeQueue = controlQueue(1);
   const reads = new Map<string, Promise<object>>();
   const read = (
     key: string,
-    request: (timeoutMs: number) => Promise<object>,
+    request: (timeoutMs: number) => Control,
   ) => {
     const running = reads.get(key);
     if (running) return running;
@@ -143,7 +173,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
   };
   // Requests that arrive during or after a change must not share a read that
   // started before it.
-  const change = async (request: (timeoutMs: number) => Promise<object>) => {
+  const change = async (request: (timeoutMs: number) => Control) => {
     reads.clear();
     try {
       return await changeQueue(request);

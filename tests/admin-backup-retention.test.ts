@@ -57,8 +57,13 @@ const prune = {
 
 class FakeSocket extends EventEmitter {
   setEncoding = vi.fn();
-  setTimeout = vi.fn();
-  destroy = vi.fn();
+  setTimeout = vi.fn((timeoutMs: number, onTimeout: () => void) => {
+    const timer = setTimeout(onTimeout, timeoutMs);
+    this.once("close", () => clearTimeout(timer));
+  });
+  // The service ends and closes the connection right after its answer.
+  end = vi.fn(() => queueMicrotask(() => this.emit("close")));
+  destroy = vi.fn(() => queueMicrotask(() => this.emit("close")));
 
   constructor(private readonly respond: (line: string) => object | Error) {
     super();
@@ -310,10 +315,8 @@ describe("admin backup retention routes", () => {
       await settle();
       expect(sockets).toHaveLength(2);
       await vi.advanceTimersByTimeAsync(40_000);
-      expect((await expired).status).toBe(503);
-      for (const socket of sockets.slice()) socket.emit("connect");
-      for (const response of running)
-        expect((await response).status).toBe(200);
+      for (const response of [...running, expired])
+        expect((await response).status).toBe(503);
       await vi.waitFor(() => expect(sockets).toHaveLength(3));
       // The expired request is skipped, and waiting used part of the limit.
       expect(respond.mock.calls.flat().join()).not.toContain('"maxAgeDays":3');
@@ -322,6 +325,56 @@ describe("admin backup retention routes", () => {
       expect(timeout).toBeLessThanOrEqual(60_000);
       sockets[2]?.emit("connect");
       expect((await next).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts a control until its connection is closed, for both API prefixes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const sockets: FakeSocket[] = [];
+      connect.mockImplementation(() => {
+        const socket = new FakeSocket(respond);
+        socket.end.mockImplementation(() => undefined);
+        sockets.push(socket);
+        return socket;
+      });
+      const query = (days: number, prefix = "/admin/api/v1") =>
+        app.request(
+          `${prefix}/backups/retention?maxAgeDays=${String(days)}&maxGenerations=2&maxTotalBytes=0`,
+          { headers: { Authorization: "Bearer fixture" } },
+        );
+      const settle = () => vi.advanceTimersByTimeAsync(0);
+      const first = query(1);
+      const second = query(2, "/admin/v1");
+      const third = query(3, "/admin/v1");
+      const fourth = query(4);
+      await vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(4));
+      await settle();
+      expect(sockets).toHaveLength(2);
+      // The answer is returned at once, but the service is still ending.
+      sockets[0]?.emit("connect");
+      expect((await first).status).toBe(200);
+      await settle();
+      expect(sockets).toHaveLength(2);
+      sockets[0]?.emit("close");
+      await settle();
+      expect(sockets).toHaveLength(3);
+      // A service that never closes the connection cannot keep its turn.
+      sockets[1]?.emit("connect");
+      expect((await second).status).toBe(200);
+      await vi.advanceTimersByTimeAsync(99_000);
+      expect(sockets).toHaveLength(3);
+      const fifth = query(5);
+      sockets[2]?.emit("connect");
+      expect((await third).status).toBe(200);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(sockets[1]?.destroy).toHaveBeenCalledOnce();
+      expect((await fourth).status).toBe(503);
+      expect(sockets).toHaveLength(4);
+      sockets[3]?.emit("connect");
+      expect((await fifth).status).toBe(200);
     } finally {
       vi.useRealTimers();
     }
