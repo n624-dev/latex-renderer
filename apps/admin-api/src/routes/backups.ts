@@ -181,8 +181,10 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
     return result;
   };
   // Requests that arrive during or after a change must not share a read that
-  // started before it. The change may wait for its turn first.
+  // started before it. The change may wait for its turn first, and a new
+  // retention policy is saved just before its prune is requested.
   const change = async (request: (timeoutMs: number) => Control) => {
+    reads.clear();
     try {
       return await changeQueue((timeoutMs) => {
         reads.clear();
