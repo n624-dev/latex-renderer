@@ -948,7 +948,9 @@ controller readiness checks in either mode. A retry honors any policy change
 the owner made during the interruption. The mutation lock and persistent
 service fences protect publication. The controller also checks `intent.json`
 and `completing` before starting an automatic update, so a timer that wakes
-during an interrupted refresh cannot start one. The normal schedule resumes
+during an interrupted refresh cannot start one. Controllers through v1.8.2 lack
+this check. The privileged helper then refuses the update before it changes the
+application, and the failed attempt does not block a retry. The normal schedule resumes
 without a separate application update.
 
 Backup creation and update refresh validate and pin that directory before
