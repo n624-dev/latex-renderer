@@ -257,6 +257,9 @@ export interface RenderOptions extends RenderSubmissionOptions {
   pollTimeoutMs?: number;
   /** Time left before the caller aborts `signal` at its own deadline. */
   remainingMs?: (() => number) | undefined;
+  /** Adds files to a downloaded output set. The directory replaces the output
+   * directory only when this and every other file succeed. */
+  prepareOutput?: ((directory: string) => Promise<void>) | undefined;
   /** Source of the interval jitter; defaults to Math.random. */
   random?: (() => number) | undefined;
 }
@@ -1425,7 +1428,7 @@ async function downloadArtifacts(
   job: JobResponse,
   access: JobTicketAccess,
   outputDirectory: string,
-  options: ClientCoreOptions,
+  options: ClientCoreOptions & Pick<RenderOptions, "prepareOutput">,
   variants: readonly PreviewVariant[] = [],
 ): Promise<ArtifactPaths> {
   checkDownloadAvailability(job);
@@ -1447,6 +1450,7 @@ async function downloadArtifacts(
     );
   const events: ClientCoreEvent[] = [];
   const result = await publishArtifactSet(outputDirectory, async (stage) => {
+    await options.prepareOutput?.(stage);
     const paths = await stageArtifacts(client, job, access, stage, {
       ...options,
       onEvent: (event) =>

@@ -37,7 +37,7 @@
 - A Project's final version can be viewed, set, replaced and cleared on the web project page and through MCP. Replacing or clearing it asks for confirmation first, because the earlier files return to their original expiry. Remote and public MCP connections need `mcp:delete` to change it (#527).
 - TeX syntax colors in the editor are readable in the dark theme too. Long logs and JSON details in the administration and the comparison of conflicting edits can be scrolled with the keyboard (#612).
 - The HTTP API lists your one-off Sources and shows the state, expiry and file list of each one (#525).
-- In the CLI, `source list`, `source get` and `source download` show and save your one-off Sources, `projects source` saves the ZIP of a saved revision, and `jobs download --include-source` saves the original Source with the outputs (#525).
+- In the CLI, `source list`, `source get` and `source download` show and save your one-off Sources, `projects source` saves the ZIP of a saved revision, and `jobs download --include-source` saves the original Source and the outputs together, or nothing if one of them fails (#525).
 - In the web app, download a one-off Source and its results as one ZIP from the result page, and the Source ZIP of a saved revision from the project page (#525).
 - One HTTP API request returns the outputs of a finished Job as a ZIP, with its original one-off Source on request: `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`. The render API key that owns the Job is enough (#525).
 - Save a PDF page as a PNG in the size you need: set the density, long edge, width or height in the web pages, the CLI, the HTTP API or the MCP tools. Pages stay at 150 DPI unless you choose a size, and the PDF is not recompiled (#544).

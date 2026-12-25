@@ -115,6 +115,16 @@ it("saves a Job's Source with its outputs, also after a failed or repeated downl
   });
   expect(await readFile(join(output, `${id}.zip`), "utf8")).toBe("mine");
 
+  // A refused option or page leaves no Source behind.
+  for (const [index, option] of [
+    ["--preview-page", "1", "--dpi", "1"],
+    ["--preview-page", "99"],
+  ].entries()) {
+    const refused = join(f.root, `refused-${String(index)}`);
+    expect(await cli(f, [...args.slice(0, -1), refused, ...option])).toMatchObject({ code: 1 });
+    expect(existsSync(refused) ? await readdir(refused) : []).toEqual([]);
+  }
+
   f.failNextPdf(1);
   const failing = await f.client.createSourceJob(id, "main.tex", "cli-source-download-failed-job", ["pdf"], "xelatex");
   await f.runNext();

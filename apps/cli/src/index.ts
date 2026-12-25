@@ -920,10 +920,7 @@ jobs
       );
       const result = await runLocalRenderOperation(async (signal, remainingMs) => {
         const client = await configuredClient();
-        // Get the Source first, so that a missing one never looks like a complete set.
-        const source = options.includeSource === true
-          ? await saveJobSource(client, await getJob(client, id, signal), options.output, signal)
-          : undefined;
+        let source: Awaited<ReturnType<typeof saveJobSource>> | undefined;
         const downloaded = await downloadJobArtifacts(client, id, options.output, {
           signal,
           remainingMs,
@@ -933,8 +930,29 @@ jobs
             ? {}
             : { previewPages: options.previewPage.map(Number) }),
           previewResolution,
+          // The Source and the outputs are saved together or not at all.
+          ...(options.includeSource === true
+            ? {
+                prepareOutput: async (directory: string) => {
+                  source = await saveJobSource(
+                    client,
+                    await getJob(client, id, signal),
+                    directory,
+                    signal,
+                  );
+                },
+              }
+            : {}),
         });
-        return source === undefined ? downloaded : { ...downloaded, source };
+        return source === undefined
+          ? downloaded
+          : {
+              ...downloaded,
+              source: {
+                ...source,
+                path: join(downloaded.outputDirectory, basename(source.path)),
+              },
+            };
       });
       emitSuccess("jobs.download", result, () => {
         process.stdout.write(

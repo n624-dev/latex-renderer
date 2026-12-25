@@ -38,6 +38,7 @@ export function installJob(
       entrypoint: string;
       status: string;
       canRetry?: boolean;
+      hasOutputs?: boolean;
       retryOfJobId?: string | null;
       sourceId?: string | null;
     };
@@ -48,9 +49,12 @@ export function installJob(
   container.after(panel);
   let pending = false;
   let lastStatus = "";
-  const updateActions = (status: string, canRetry: boolean) => {
+  const updateActions = (
+    status: string,
+    { canRetry = false, hasOutputs = false } = {},
+  ) => {
     lastStatus = status;
-    jobSet.hidden = status !== "succeeded" && status !== "failed";
+    jobSet.hidden = !hasOutputs || !terminal.has(status);
     controls.replaceChildren();
     const add = (
       label: string,
@@ -128,7 +132,7 @@ export function installJob(
         provenance.append(`${jobActionLabels.retriedFrom} `, original);
         panel.prepend(provenance);
       }
-      updateActions(meta.status, meta.canRetry === true);
+      updateActions(meta.status, meta);
       if (["expired", "deleting", "deleted"].includes(meta.status)) {
         container.textContent = statusLabel(meta.status);
         return;
@@ -141,12 +145,11 @@ export function installJob(
         undefined,
         async (status) => {
           if (status === lastStatus) return;
-          updateActions(status, false);
+          updateActions(status);
           if (terminal.has(status)) {
             try {
               const current = await readMeta();
-              if (current.status === status && current.canRetry === true)
-                updateActions(status, true);
+              if (current.status === status) updateActions(status, current);
             } catch (error) {
               showError(error);
             }

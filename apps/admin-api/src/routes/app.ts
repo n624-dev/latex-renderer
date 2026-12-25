@@ -230,6 +230,11 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       ...jobSummary(deps, job),
       ...(previewVariants.length > 0 && { previewVariants }),
       sourceId: source?.id ?? null,
+      hasOutputs:
+        previewVariants.length > 0 ||
+        deps.database.artifacts.listDownloadable(id, {
+          retentionHours: deps.artifactRetentionHours ?? 24,
+        }).length > 0,
       canRetry: jobs.canRetryOwnedJob(job),
       retryOfJobId: original?.user_id === actor.userId ? original.id : null,
       pdfPageCount:
