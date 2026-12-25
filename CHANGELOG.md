@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.8.2-rc.1 - 2026-12-25
+
 **Changes**
 
 - The backup status and retention limits in Admin Web and the `n624-latex admin backup` commands work on servers with a slow disk. Application files that have not changed since the last periodic check are no longer read again for each request, and the time limits allow for the first request after a restart.
