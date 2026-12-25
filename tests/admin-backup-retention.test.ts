@@ -227,25 +227,42 @@ describe("admin backup retention routes", () => {
     const authenticated = (count: number) =>
       vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(count));
 
-    // More reloads than the four connections accepted by the socket.
     const reloads = Array.from({ length: 6 }, () => send("GET", "status"));
     await authenticated(6);
     await opened(1);
     const retention = [get(), get()];
+    await opened(2);
+    // Two reads are running, so the next one waits.
     const preview = get("?maxAgeDays=7&maxGenerations=2&maxTotalBytes=0");
-    await opened(3);
+    await authenticated(9);
 
-    // The change is requested while the first status read is still running.
+    // The change starts at once and is still running when the status is read.
     const create = send("POST", "create");
-    await opened(4);
+    await opened(3);
     const during = send("GET", "status");
-    await opened(5);
-    connected[3]?.();
+    // Another change waits, so the socket never has more than three controls.
+    const verify = send("POST", "verify");
+    await authenticated(12);
+    expect(connected).toHaveLength(3);
+    connected[2]?.();
     expect((await create).status).toBe(202);
+    await opened(4);
+    connected[3]?.();
+    expect((await verify).status).toBe(202);
     const later = send("GET", "status");
-    await opened(6);
+    await authenticated(13);
+    expect(connected).toHaveLength(4);
 
-    for (const connect of [0, 1, 2, 4]) connected[connect]?.();
+    // Each finished read lets the next one start.
+    for (const [finished, count] of [
+      [0, 5],
+      [1, 6],
+      [4, 7],
+    ] as const) {
+      connected[finished]?.();
+      await opened(count);
+    }
+    connected[5]?.();
     for (const response of await Promise.all([
       ...reloads,
       ...retention,
@@ -255,22 +272,59 @@ describe("admin backup retention routes", () => {
       expect(response.status).toBe(200);
     // Finishing the old read keeps the newer one shared.
     const shared = send("GET", "status");
-    await authenticated(13);
-    connected[5]?.();
+    await authenticated(14);
+    connected[6]?.();
     expect((await later).status).toBe(200);
     expect((await shared).status).toBe(200);
-    expect(connected).toHaveLength(6);
+    expect(connected).toHaveLength(7);
 
     // A completed or failed read is not reused.
     respond.mockReturnValueOnce(new Error("Control socket unavailable"));
     const failed = send("GET", "status");
-    await opened(7);
-    connected[6]?.();
-    expect((await failed).status).toBe(503);
-    const retry = send("GET", "status");
     await opened(8);
     connected[7]?.();
+    expect((await failed).status).toBe(503);
+    const retry = send("GET", "status");
+    await opened(9);
+    connected[8]?.();
     expect((await retry).status).toBe(200);
+  });
+
+  it("stops waiting for a turn after the control time limit", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const sockets: FakeSocket[] = [];
+      connect.mockImplementation(() => {
+        const socket = new FakeSocket(respond);
+        sockets.push(socket);
+        return socket;
+      });
+      const query = (days: number) =>
+        get(`?maxAgeDays=${String(days)}&maxGenerations=2&maxTotalBytes=0`);
+      const settle = () => vi.advanceTimersByTimeAsync(0);
+      const running = [query(1), query(2)];
+      const expired = query(3);
+      await vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(3));
+      await vi.advanceTimersByTimeAsync(60_000);
+      const next = query(4);
+      await settle();
+      expect(sockets).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect((await expired).status).toBe(503);
+      for (const socket of sockets.slice()) socket.emit("connect");
+      for (const response of running)
+        expect((await response).status).toBe(200);
+      await vi.waitFor(() => expect(sockets).toHaveLength(3));
+      // The expired request is skipped, and waiting used part of the limit.
+      expect(respond.mock.calls.flat().join()).not.toContain('"maxAgeDays":3');
+      const timeout = sockets[2]?.setTimeout.mock.calls[0]?.[0] as number;
+      expect(timeout).toBeGreaterThan(50_000);
+      expect(timeout).toBeLessThanOrEqual(60_000);
+      sockets[2]?.emit("connect");
+      expect((await next).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads the confirmed limits again while old backups are pruned", async () => {

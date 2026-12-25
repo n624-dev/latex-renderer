@@ -7,6 +7,7 @@
 - The backup status and retention limits in Admin Web and the `n624-latex admin backup` commands work on servers with a slow disk. Application files that have not changed since the last periodic check are no longer read again for each request, and the time limits allow for the first request after a restart.
 - The rest of the System page can be used while the backup status loads.
 - Reloading the page while the backup status loads no longer starts another check on the server.
+- Backup requests from the admin page wait for their turn when several arrive at once, so a slow server no longer refuses them.
 - A backup status request that fails or is interrupted no longer leaves a failed systemd unit behind. The journal keeps the reason.
 - The Caddy example has a separate `@backups` route that allows 240 seconds for a response. If you manage Caddy yourself, add this route before `@admin`. Other Admin API routes keep their 60-second limit.
 - The audit log shows translated names for all actor and target types, such as admin keys, projects and application updates.

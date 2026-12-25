@@ -33,30 +33,73 @@ const proposal = z.strictObject({
   maxTotalBytes: queryInteger.pipe(limits.shape.maxTotalBytes),
 });
 
+const unavailable = () =>
+  new AppError(
+    "BACKUP_CONTROL_UNAVAILABLE",
+    "Backup operation is unavailable",
+    503,
+  );
+
+// Runs at most `size` controls at a time. The time spent waiting for a turn
+// counts toward controlTimeoutMs, so callers never wait longer than that.
+function controlQueue(size: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async (
+    run: (timeoutMs: number) => Promise<object>,
+  ): Promise<object> => {
+    const deadline = Date.now() + controlTimeoutMs;
+    if (running < size) running++;
+    else
+      await new Promise<void>((resolve, reject) => {
+        const start = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          waiting.splice(waiting.indexOf(start), 1);
+          reject(unavailable());
+        }, controlTimeoutMs);
+        waiting.push(start);
+      });
+    try {
+      return await run(Math.max(1, deadline - Date.now()));
+    } finally {
+      // The next control takes over this turn.
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+}
+
 function requestRetention(
+  timeoutMs: number,
   minFreeStorageBytes: number,
   proposedPolicy?: z.infer<typeof limits>,
 ) {
   const options = { minFreeStorageBytes, proposedPolicy };
-  return requestBackup(`retention ${JSON.stringify(options)}`, true);
+  return requestBackup(
+    timeoutMs,
+    `retention ${JSON.stringify(options)}`,
+    true,
+  );
 }
 
-function requestBackup(action: string, retention = false): Promise<object> {
+function requestBackup(
+  timeoutMs: number,
+  action: string,
+  retention = false,
+): Promise<object> {
   return new Promise((resolve, reject) => {
     const socket = createConnection("/run/latex-renderer-backup-control.sock");
     const failure = () => {
-      reject(
-        new AppError(
-          "BACKUP_CONTROL_UNAVAILABLE",
-          "Backup operation is unavailable",
-          503,
-        ),
-      );
+      reject(unavailable());
       socket.destroy();
     };
     let response = "";
     socket.setEncoding("utf8");
-    socket.setTimeout(controlTimeoutMs, failure);
+    socket.setTimeout(timeoutMs, failure);
     socket.once("error", failure);
     socket.once("connect", () => socket.write(`${action}\n`));
     socket.on("data", (chunk: string) => {
@@ -80,13 +123,19 @@ function requestBackup(action: string, retention = false): Promise<object> {
 
 export function createBackupsRouter(deps: AdminDependencies): Hono {
   const router = new Hono();
-  // The socket accepts four controls at a time. Page reloads share a running
-  // read, so they cannot use all of them on a slow host.
+  // latex-renderer-backup-control.socket refuses a fifth connection. At most
+  // three are used here, because a finished control closes a moment later.
+  // Reads have their own queue, so slow reads never delay a change.
+  const readQueue = controlQueue(2);
+  const changeQueue = controlQueue(1);
   const reads = new Map<string, Promise<object>>();
-  const read = (key: string, request: () => Promise<object>) => {
+  const read = (
+    key: string,
+    request: (timeoutMs: number) => Promise<object>,
+  ) => {
     const running = reads.get(key);
     if (running) return running;
-    const result = request().finally(() => {
+    const result = readQueue(request).finally(() => {
       if (reads.get(key) === result) reads.delete(key);
     });
     reads.set(key, result);
@@ -94,22 +143,26 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
   };
   // Requests that arrive during or after a change must not share a read that
   // started before it.
-  const change = async <T>(request: () => Promise<T>) => {
+  const change = async (request: (timeoutMs: number) => Promise<object>) => {
     reads.clear();
     try {
-      return await request();
+      return await changeQueue(request);
     } finally {
       reads.clear();
     }
   };
   router.get("/status", async (c) => {
     await requireOwnerActor(deps, c, "admin:system:read");
-    return c.json(await read("status", () => requestBackup("status")));
+    return c.json(
+      await read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
+    );
   });
   for (const action of ["create", "verify"] as const) {
     router.post(`/${action}`, async (c) => {
       const actor = await requireOwnerActor(deps, c, "admin:system:write");
-      const status = await change(() => requestBackup(action));
+      const status = await change((timeoutMs) =>
+        requestBackup(timeoutMs, action),
+      );
       deps.database.audit({
         actorType: actor.type,
         actorId: actor.id,
@@ -132,8 +185,8 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
         ? undefined
         : parse(proposal, Object.fromEntries(query));
     return c.json(
-      await read(`retention ${JSON.stringify(proposedPolicy)}`, () =>
-        requestRetention(deps.minFreeStorageBytes, proposedPolicy),
+      await read(`retention ${JSON.stringify(proposedPolicy)}`, (timeoutMs) =>
+        requestRetention(timeoutMs, deps.minFreeStorageBytes, proposedPolicy),
       ),
     );
   });
@@ -144,7 +197,9 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
       await readJson(c),
     );
     const preview = retentionPreview.safeParse(
-      await requestRetention(deps.minFreeStorageBytes, confirmedLimits),
+      await changeQueue((timeoutMs) =>
+        requestRetention(timeoutMs, deps.minFreeStorageBytes, confirmedLimits),
+      ),
     );
     if (!preview.success)
       throw new AppError(
@@ -191,7 +246,9 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
       });
     });
 
-    const prune = await change(() => requestBackup("prune", true)).catch(
+    const prune = await change((timeoutMs) =>
+      requestBackup(timeoutMs, "prune", true),
+    ).catch(
       (error: unknown) => {
         if (
           !(error instanceof AppError) ||
