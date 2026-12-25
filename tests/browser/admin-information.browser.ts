@@ -667,6 +667,12 @@ async function fixture(
       undefined,
       { timeout: 15_000 },
     );
+    // The System page is ready before its backup status has loaded.
+    await page.waitForFunction(
+      () =>
+        !document.querySelector("#backups-content") ||
+        document.querySelector("#retention-result"),
+    );
     expect(await page.locator("#error").textContent()).toBe(initialError);
     expect(errors).toEqual([]);
   }
@@ -928,6 +934,29 @@ it("loads backup controls one at a time and recovers with Refresh", async () => 
   await page.getByRole("button", { name: "バックアップを作成" }).waitFor();
   await page.locator("#retention-form").waitFor();
   expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
+});
+
+it("confirms a change while the backup status is still loading", async () => {
+  const { page, errors } = await fixture("system");
+  let release: (() => void) | undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let reads = 0;
+  await page.route("**/admin/api/v1/backups/**", async (route) => {
+    reads++;
+    await held;
+    await route.fallback();
+  });
+  await page.locator('[data-worker="pause"]').click();
+  await page.locator('dialog button[type="submit"]').click();
+  await expect
+    .poll(() => page.locator("#success").textContent())
+    .toBe("ワーカー状態を変更しました。");
+  expect(reads).toBe(1);
+  expect(await page.locator("#backups-content").textContent()).toBe("読み込み中…");
+  release?.();
+  await page.getByRole("button", { name: "バックアップを作成" }).waitFor();
+  await page.locator("#retention-form").waitFor();
+  expect(errors).toEqual([]);
 });
 
 it("translates audit types and escapes unknown ones", async () => {

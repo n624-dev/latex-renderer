@@ -803,7 +803,9 @@ modules Node.js compares with their digests. Without a record, for example
 after a reboot or an update, a request reads every file. The unit therefore
 has 60 seconds. The database reader that starts before it can wait 30 seconds
 for a busy database, so Admin API waits 100 seconds and the CLI 210 seconds,
-since confirming retention limits uses two requests.
+since confirming retention limits uses two requests. Cloudflare ends a request
+that exceeds its own limit with error 524, but the change can still finish.
+Reload the retention status before you try again.
 
 Steps without work in the selected runtime mode return before the release
 check. These are the two `ExecStartPre=` commands of the Image Manager in

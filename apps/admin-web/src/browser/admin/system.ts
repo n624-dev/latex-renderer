@@ -435,8 +435,12 @@ export function createSystem(view: AdminView) {
           },
         });
       };
-    // Backup status can take long. Keep the other controls usable meanwhile.
-    if (me.role === "owner") await backups();
+    // Backup status can take long. The page is complete without it, so other
+    // changes are confirmed and the refresh time is shown meanwhile.
+    if (me.role === "owner")
+      void backups().catch((error: unknown) => {
+        view.err.textContent = error instanceof Error ? error.message : String(error);
+      });
   }
 
   async function audit() {
