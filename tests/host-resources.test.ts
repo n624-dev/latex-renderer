@@ -117,7 +117,7 @@ describe("host resource readings", () => {
       "cgroup.controllers": "cpu io memory\n",
       "guest/memory.max": `${4 * GIB}\n`,
       "guest/memory.current": `${3 * GIB}\n`,
-      "guest/memory.stat": `anon 1\ninactive_file ${GIB}\n`,
+      "guest/memory.stat": `anon 1\nshmem 7\ninactive_file ${GIB / 2}\nactive_file ${GIB / 4}\nslab_reclaimable ${GIB / 4}\n`,
       "guest/memory.high": "max\n",
       "guest/engine/memory.max": "max\n",
       "guest/engine/memory.high": `${GIB}\n`,

@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 const execFileAsync = promisify(execFile);
 const script = resolve("deploy/scripts/run-image-refresh.mjs");
 
-async function runRefresh(status: number, code: string) {
+async function runRefresh(status: number, code: string, nodeFlags: string[] = []) {
   const root = await mkdtemp(join(tmpdir(), "image-refresh-defer-"));
   const tokenFile = join(root, "token");
   await writeFile(tokenFile, "x".repeat(32));
@@ -46,7 +46,7 @@ async function runRefresh(status: number, code: string) {
     await once(server, "listening");
     const address = server.address() as AddressInfo;
     try {
-      const { stdout, stderr } = await execFileAsync(process.execPath, [script], {
+      const { stdout, stderr } = await execFileAsync(process.execPath, [...nodeFlags, script], {
         env: {
           ...process.env,
           IMAGE_MANAGER_URL: `http://127.0.0.1:${address.port}`,
@@ -105,6 +105,28 @@ describe("scheduled Image Manager refresh", () => {
     expect(result.mutations).toEqual(["/v1/refresh"]);
     expect(result.stdout).not.toContain("image_refresh.deferred");
     expect(result.stderr).toContain("busy fixture");
+  });
+
+  it.each([
+    [240, true],
+    [360, false],
+  ])("sends one refresh while the manager needs %i seconds to start", async (seconds, accepted) => {
+    // Model the start time without waiting: a shorter limit expires at once.
+    const clock = `const timeout = AbortSignal.timeout.bind(AbortSignal);
+      let starting = true;
+      AbortSignal.timeout = (ms) => {
+        console.log("limit=" + ms);
+        const expired = starting && ms < ${seconds} * 1000;
+        starting = false;
+        return expired ? AbortSignal.abort(new DOMException("start", "TimeoutError")) : timeout(ms);
+      };`;
+    const result = await runRefresh(200, "", ["--import", "data:text/javascript," + encodeURIComponent(clock)]);
+    expect(result.exitCode === 0).toBe(accepted);
+    // A request that timed out may have been accepted. It is never repeated.
+    expect(result.mutations).toEqual(accepted ? ["/v1/refresh"] : []);
+    expect(result.stdout.match(/^limit=\d+$/gm)).toEqual(
+      accepted ? ["limit=300000", "limit=30000"] : ["limit=300000"],
+    );
   });
 
   it("still waits for and verifies an accepted operation", async () => {

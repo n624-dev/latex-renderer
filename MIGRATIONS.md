@@ -419,8 +419,9 @@ Adds `job_preview_variants` for PNG pages requested with another DPI, long
 edge, width or height. The table starts empty. Default 150 DPI pages stay in
 `job_preview_requests`, and existing rows and files are unchanged. The Worker
 takes the oldest request from both tables. The files are stored as ordinary
-preview artifacts under `previews/<size>/`, so storage quotas, retention and
-backups cover them.
+preview artifacts under `previews/<size>/`, so storage quotas and retention
+cover them. Backups omit them like other PNG previews. They can be requested
+again after a restore while the PDF is available.
 
 Deploy the application, Worker and scheduled cleanup together. Verify schema 50
 after startup. Keep `rollbackCompatible` set to `false`. Restore the
