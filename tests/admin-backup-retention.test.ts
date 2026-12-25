@@ -355,6 +355,52 @@ describe("admin backup retention routes", () => {
     }
   });
 
+  it("gives a waiting change its full time and drops reads from before it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const sockets: FakeSocket[] = [];
+      connect.mockImplementation(() => {
+        const socket = new FakeSocket(respond);
+        sockets.push(socket);
+        return socket;
+      });
+      const send = (method: string, action: string) =>
+        app.request(`/admin/api/v1/backups/${action}`, {
+          method,
+          headers: { Authorization: "Bearer fixture" },
+        });
+      const opened = (count: number) =>
+        vi.waitFor(() => expect(sockets).toHaveLength(count));
+      const create = send("POST", "create");
+      await opened(1);
+      const verify = send("POST", "verify");
+      await vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(2));
+      // This read starts while the second change waits.
+      const before = send("GET", "status");
+      await opened(2);
+      await vi.advanceTimersByTimeAsync(10_000);
+      sockets[0]?.emit("connect");
+      expect((await create).status).toBe(202);
+      await opened(3);
+      expect(sockets[2]?.setTimeout.mock.calls[0]?.[0]).toBe(100_000);
+      const during = send("GET", "status");
+      await opened(4);
+
+      // A change that cannot start soon is refused without being sent.
+      const late = send("POST", "create");
+      await vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(5));
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await late).status).toBe(503);
+      expect(sockets).toHaveLength(4);
+      for (const socket of sockets.slice(1)) socket.emit("connect");
+      expect((await verify).status).toBe(202);
+      expect((await before).status).toBe(200);
+      expect((await during).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("counts a control until its connection is closed, for both API prefixes", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {

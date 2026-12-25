@@ -80,6 +80,7 @@ describe("production hardening", () => {
       /uri=True, timeout=(\d+)\)/,
     );
     const api = seconds("apps/admin-api/src/routes/backups.ts", /controlTimeoutMs = ([\d_]+);/);
+    const wait = seconds("apps/admin-api/src/routes/backups.ts", /changeWaitMs = ([\d_]+);/);
     const cli = seconds("apps/admin-cli/src/index.ts", /BACKUP_TIMEOUT_MS = ([\d_]+);/);
     const caddy = seconds(
       "deploy/reverse-proxy/Caddyfile.example",
@@ -89,8 +90,8 @@ describe("production hardening", () => {
     // The reader starts before the limit of the control applies.
     expect(api).toBeGreaterThan(reader + limit);
     // Confirming retention limits calls the controls twice.
-    expect(cli).toBeGreaterThan(2 * api);
-    expect(caddy).toBeGreaterThan(2 * api);
+    expect(cli).toBeGreaterThan(2 * (wait + api));
+    expect(caddy).toBeGreaterThan(2 * (wait + api));
     expect(read(unit).split("[Service]")[0]).toMatch(/^CollectMode=inactive-or-failed$/m);
     expect(read(unit)).toMatch(/^StandardError=journal$/m);
   });

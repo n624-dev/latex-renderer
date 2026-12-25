@@ -802,8 +802,9 @@ which reads every file itself. Pruning runs in the control process, whose
 modules Node.js compares with their digests. Without a record, for example
 after a reboot or an update, a request reads every file. The unit therefore
 has 60 seconds. The database reader that starts before it can wait 30 seconds
-for a busy database, so Admin API waits 100 seconds and the CLI 210 seconds,
-since confirming retention limits uses two requests. Cloudflare ends a request
+for a busy database, so Admin API waits 100 seconds. A change first waits up to
+15 seconds for another change to finish. The CLI waits 235 seconds, since
+confirming retention limits uses two requests. Cloudflare ends a request
 that exceeds its own limit with error 524, but the change can still finish.
 Reload the retention status before you try again.
 

@@ -16,6 +16,9 @@ const limits = z.strictObject({
 // Longer than RuntimeMaxSec in latex-renderer-backup-control@.service and the
 // wait of latex-renderer-sqlite-wal-reader.service, which starts before it.
 const controlTimeoutMs = 100_000;
+// A change waits this long for its turn and then has controlTimeoutMs, so it is
+// never reported as failed while its service is still working.
+const changeWaitMs = 15_000;
 // More waiting requests than this are refused at once.
 const maxWaitingControls = 16;
 const token = z.string().regex(/^[a-f0-9]{64}$/);
@@ -49,10 +52,9 @@ interface Control {
 }
 
 // Runs at most `size` controls at a time. A control keeps its turn until its
-// connection is closed, because systemd counts it until then. The time spent
-// waiting for a turn counts toward controlTimeoutMs, so callers never wait
-// longer than that.
-function controlQueue(size: number) {
+// connection is closed, because systemd counts it until then. A control waits at
+// most `waitMs` for its turn, and `totalMs` limits the wait and the run together.
+function controlQueue(size: number, waitMs: number, totalMs: number) {
   let running = 0;
   const waiting: (() => void)[] = [];
   // The next control takes over a turn that ends.
@@ -64,7 +66,7 @@ function controlQueue(size: number) {
   return async (
     run: (timeoutMs: number) => Control,
   ): Promise<object> => {
-    const deadline = Date.now() + controlTimeoutMs;
+    const deadline = Date.now() + totalMs;
     if (running < size) running++;
     else if (waiting.length >= maxWaitingControls) throw unavailable();
     else
@@ -76,10 +78,10 @@ function controlQueue(size: number) {
         const timer = setTimeout(() => {
           waiting.splice(waiting.indexOf(start), 1);
           reject(unavailable());
-        }, controlTimeoutMs);
+        }, waitMs);
         waiting.push(start);
       });
-    const timeoutMs = deadline - Date.now();
+    const timeoutMs = Math.min(controlTimeoutMs, deadline - Date.now());
     if (timeoutMs <= 0) {
       release();
       throw unavailable();
@@ -159,8 +161,12 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
   // latex-renderer-backup-control.socket refuses a fifth connection. At most
   // three are used here. Reads have their own queue, so slow reads never delay
   // a change.
-  const readQueue = controlQueue(2);
-  const changeQueue = controlQueue(1);
+  const readQueue = controlQueue(2, controlTimeoutMs, controlTimeoutMs);
+  const changeQueue = controlQueue(
+    1,
+    changeWaitMs,
+    changeWaitMs + controlTimeoutMs,
+  );
   const reads = new Map<string, Promise<object>>();
   const read = (
     key: string,
@@ -175,11 +181,13 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
     return result;
   };
   // Requests that arrive during or after a change must not share a read that
-  // started before it.
+  // started before it. The change may wait for its turn first.
   const change = async (request: (timeoutMs: number) => Control) => {
-    reads.clear();
     try {
-      return await changeQueue(request);
+      return await changeQueue((timeoutMs) => {
+        reads.clear();
+        return request(timeoutMs);
+      });
     } finally {
       reads.clear();
     }

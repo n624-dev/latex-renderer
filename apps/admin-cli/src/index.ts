@@ -68,8 +68,9 @@ function adminCredentialPath(): string {
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const TRANSFER_TIMEOUT_MS = 30 * 60_000;
-// Admin API waits up to 100 seconds for each of at most two backup controls.
-const BACKUP_TIMEOUT_MS = 210_000;
+// Admin API gives each of at most two backup controls 100 seconds, after up to
+// 15 seconds of waiting for another change.
+const BACKUP_TIMEOUT_MS = 235_000;
 
 export const program = new Command()
   .name("latex-render-admin")
