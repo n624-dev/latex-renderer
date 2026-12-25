@@ -570,7 +570,7 @@
   "started": "開始",
   "starting": "起動中",
   "status": "状態",
-  "stopAllUse": "すべての利用を止めます。",
+  "stopAllUse": "現在は「読み取り専用」と同じ動作です。新規処理を止め、参照は引き続きできます。",
   "stopNewWorkAndAllowReads": "新規処理を止め、参照を許可します。",
   "storageQuotaPerUser": "利用者ごとの保存容量",
   "succeeded": "成功",

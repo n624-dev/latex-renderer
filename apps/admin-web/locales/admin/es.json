@@ -570,7 +570,7 @@
   "started": "Inicio",
   "starting": "Iniciando",
   "status": "Estado",
-  "stopAllUse": "Detener todo uso.",
+  "stopAllUse": "Por ahora funciona igual que el modo de solo lectura: se detiene el trabajo nuevo y las consultas siguen disponibles.",
   "stopNewWorkAndAllowReads": "Detener el trabajo nuevo y permitir las consultas.",
   "storageQuotaPerUser": "Cuota de almacenamiento por usuario",
   "succeeded": "Correctos",

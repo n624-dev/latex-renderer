@@ -569,7 +569,7 @@
   "started": "Aloitusaika",
   "starting": "Käynnistyy",
   "status": "Tila",
-  "stopAllUse": "Pysäytä kaikki käyttö.",
+  "stopAllUse": "Toimii toistaiseksi samoin kuin vain luku -tila: uudet työt pysäytetään, mutta lukeminen on edelleen sallittu.",
   "stopNewWorkAndAllowReads": "Pysäytä uudet työt ja salli lukeminen.",
   "storageQuotaPerUser": "Käyttäjäkohtainen tallennuskiintiö",
   "succeeded": "Onnistui",

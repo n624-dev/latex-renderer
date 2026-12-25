@@ -570,7 +570,7 @@
   "started": "시작 시각",
   "starting": "시작 중",
   "status": "상태",
-  "stopAllUse": "모든 사용을 중지합니다.",
+  "stopAllUse": "현재는 읽기 전용과 똑같이 동작합니다. 새 작업을 중지하고 조회는 계속 허용합니다.",
   "stopNewWorkAndAllowReads": "새 작업을 중지하고 조회는 허용합니다.",
   "storageQuotaPerUser": "사용자별 저장 용량",
   "succeeded": "성공",

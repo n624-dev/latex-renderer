@@ -207,15 +207,15 @@
   "deploy/scripts/update-recovery-host.mjs": [
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
     ["execFileSync", "\"start\"", "unit"],
+    ["execFileSync", "\"show\"", "\"--property=ActiveState,UnitFileState\""],
+    ["execFileSync", "\"daemon-reload\""],
+    ["execFileSync", "\"daemon-reload\""],
     ["execFileSync", "\"stop\"", "unit"],
     ["execFileSync", "\"stop\"", "unit"],
     ["execFileSync", "\"/usr/sbin/runuser\"", "[\"-u\", \"latex-renderer\", \"--\", process.execPath, script]"]
   ],
   "deploy/scripts/update-recovery.mjs": [
     ["spawn", "command", "args"]
-  ],
-  "deploy/scripts/upgrade-updater.mjs": [
-    ["execFileSync", "\"/usr/bin/systemctl\"", "args"]
   ],
   "deploy/scripts/updater-activation.mjs": [
     ["run", "\"stop\"", "\"latex-renderer-update-manager.socket\""],
@@ -242,6 +242,9 @@
   "deploy/scripts/updater-transport.mjs": [
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"],
     ["execFileSync", "\"/usr/bin/systemctl\"", "[ \"show\", \"latex-renderer-update-manager.service\", \"--property=MainPID\", \"--value\", ]"]
+  ],
+  "deploy/scripts/upgrade-updater.mjs": [
+    ["execFileSync", "\"/usr/bin/systemctl\"", "args"]
   ],
   "deploy/scripts/validate-production-profile.mjs": [
     ["execFileSync", "\"getent\"", "[\"group\", name]"]

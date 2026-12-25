@@ -570,7 +570,7 @@
   "started": "Gestart",
   "starting": "Wordt gestart",
   "status": "Status",
-  "stopAllUse": "Alle gebruik stoppen.",
+  "stopAllUse": "Werkt nu hetzelfde als alleen-lezen: nieuwe verwerking stopt en lezen blijft mogelijk.",
   "stopNewWorkAndAllowReads": "Nieuwe verwerking stoppen en lezen toestaan.",
   "storageQuotaPerUser": "Opslagquotum per gebruiker",
   "succeeded": "Geslaagd",

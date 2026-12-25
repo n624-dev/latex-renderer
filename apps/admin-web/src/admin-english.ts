@@ -665,7 +665,8 @@ export const english = {
   started: "Started",
   starting: "Starting",
   status: "Status",
-  stopAllUse: "Stop all use.",
+  stopAllUse:
+    "Currently works the same as read-only: new work stops, and reads stay available.",
   stopNewWorkAndAllowReads: "Stop new work and allow reads.",
   storageQuotaPerUser: "Storage quota per user",
   succeeded: "Succeeded",
