@@ -85,7 +85,8 @@ remain unavailable. A link with only `pdfSha256` includes any available report.
 Changed, expired, or newly available evidence returns HTTP 409 with
 `EXPORT_DESCRIPTOR_STALE`. Request the descriptor again to refresh the link.
 
-Job detail includes `canRetry` and `retryOfJobId`. `canRetry` reflects the Job
+Job detail includes `canRetry`, `hasOutputs` and `retryOfJobId`. `hasOutputs` tells
+whether the archive route can return outputs of the Job. `canRetry` reflects the Job
 state, Source availability and render permission at the time of the read.
 `retryOfJobId` identifies the original owned Job and is `null` when there is no
 visible original. `POST /app/api/v1/jobs/:id/retry` rechecks eligibility and

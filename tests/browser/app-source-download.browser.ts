@@ -401,6 +401,19 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
   expect(files.get("compile.log")).toEqual(logBytes);
   await download.delete();
 
+  // Every finished Job with outputs offers them; one without outputs does not.
+  const id = /job_[a-f0-9]{32}/.exec(jobPath)?.[0] ?? "";
+  database.raw.prepare("UPDATE jobs SET status='timeout' WHERE id=?").run(id);
+  await page.reload();
+  await both.waitFor();
+  expect((await page.request.head(origin + String(await both.getAttribute("href")))).status()).toBe(200);
+  const empty = failedJob(input);
+  await page.goto(origin + empty);
+  await page.getByRole("link", { name: zipLabel }).waitFor();
+  expect(await both.isVisible()).toBe(false);
+  await page.goto(origin + jobPath);
+  await both.waitFor();
+
   // Edited in a Project, so only the revision offers this Source.
   database.raw.prepare("UPDATE sources SET one_off_download=0 WHERE id=?").run(input.id);
   await page.reload();
