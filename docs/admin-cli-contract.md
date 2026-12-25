@@ -17,6 +17,12 @@ overrides apply when new jobs are admitted. Use `set` or `reset` with
 `--reason` and `--yes` to make an audited change without restarting services.
 Without the flag those two commands retain their human-readable output.
 
+`--format json` is the same as `--json`. `--format text` prints lists as
+aligned tables and other results as indented `key: value` lines, with control
+characters removed. The text layout is for people and can change between
+releases. Errors on stderr then stay in the text form. `--json` and `--format`
+cannot be used together.
+
 With `--json`, stderr emits JSON lines. An error line contains
 `error.code`, `error.message`, and, when available, `error.status` and
 `error.operationId`. Waits can emit `progress.operation`,
@@ -45,18 +51,27 @@ if pruning failed. Always check the exit code before using stdout.
   has hidden secret prompts. API key issuance and rotation return the
   one-time key on stdout. Keep those results out of shared logs. If receipt
   is uncertain, follow the audit, lookup and revocation steps in the diagnostic.
+- `auth logout` deletes the key that `auth login` stored on this computer. It
+  sends no request and succeeds when no key is stored. With `--json` it returns
+  `removed` and `environmentKey`. A key in `LATEX_RENDER_ADMIN_API_KEY` stays in
+  use until you unset it. Use `api-keys revoke` to make a key invalid.
 - `users`, `service-accounts`, `api-keys`, `jobs` and `sources` lists
   accept `--page-size` and an opaque `--cursor` from the previous response’s
   `nextCursor`. Keep filters the same when paging. `audit list` uses `--page`
   and `--page-size`. Each invocation returns one page.
+  `sources get` pages through the related Jobs with the same two options.
+- Pass `--expires-at` with an ISO 8601 time to `api-keys create` to limit how
+  long the key is valid.
 - Use `jobs get` to find artifact names and `jobs download <id> --output <path>`
   to download an archive. Add `--artifact <name>` to select one entry. The
   destination must be new. stdout carries the JSON receipt and the file
-  carries the bytes.
+  carries the bytes. For a PNG preview entry, one of `--dpi`,
+  `--long-edge-px`, `--width-px` or `--height-px` selects the size.
 - Ordinary Admin API requests have a 30-second deadline. Downloads and Source
   preparation/upload have a 30-minute deadline. For `sources create` or
   `sources render`, pass and retain an explicit `--idempotency-key` to
-  reconcile the same request after a lost response.
+  reconcile the same request after a lost response. `jobs retry` and
+  `jobs retry-svg` accept the same option.
 - Use `jobs render-capabilities --json` with `admin:jobs:write` to discover
   the current Runtime's `engines` and per-engine PDF and SVG support in
   `engineOutputs`. `engineVerification: "unknown"` reports the LuaLaTeX

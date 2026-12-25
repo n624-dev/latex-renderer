@@ -8,27 +8,41 @@ import {
   createAdminSourceRef,
   fetchAdminRenderTargets,
   fetchRenderJob,
-  inspectZip,
-  inspectZipCandidates,
+  parseRenderTicket,
+  uploadRenderZip,
+} from "../apps/admin-web/src/browser/admin-render/api.js";
+import {
+  withAdminJobTicket,
+} from "../apps/admin-web/src/browser/admin-render/job-ticket.js";
+import { runBoundedBatch } from "../apps/admin-web/src/browser/render/batch.js";
+import { sha256Hex } from "../apps/admin-web/src/browser/render/bytes.js";
+import {
+  readSourceLimits,
+} from "../apps/admin-web/src/browser/render/capabilities.js";
+import {
+  RenderDiagnostic,
+} from "../apps/admin-web/src/browser/render/diagnostics.js";
+import {
   parseJobArtifact,
   parseJobStatus,
-  parseRenderTicket,
-  RenderDiagnostic,
-  readSourceLimits,
-  runBoundedBatch,
-  sha256Hex,
-  uploadRenderZip,
+} from "../apps/admin-web/src/browser/render/job-status.js";
+import type {
+  RenderFetch,
+} from "../apps/admin-web/src/browser/render/responses.js";
+import {
+  inspectZip,
+  inspectZipCandidates,
+} from "../apps/admin-web/src/browser/render/zip-inspection.js";
+import {
   zipSingleTex,
   zipSourceFiles,
-  withAdminJobTicket,
-  type RenderFetch,
-} from "../apps/admin-web/src/assets/render-script.js";
+} from "../apps/admin-web/src/browser/render/zip-writer.js";
 import { adminRenderPage } from "../apps/admin-web/src/templates-admin.js";
 import {
   appBrowserConfig,
   localizedAppScript,
 } from "../apps/admin-web/src/assets/localized-app-script.js";
-import { installApp } from "../apps/admin-web/src/assets/app-script.js";
+import { installApp } from "../apps/admin-web/src/browser/app.js";
 import {
   loweredSourceLimits,
   raisedSourceLimits,

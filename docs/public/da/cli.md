@@ -6,8 +6,8 @@ description: Kompilér TeX i terminalen, og hent PDF-filer, logfiler og forhånd
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "bfe29044e2da"
-translatedFrom: "763be9a8b6f3"
+revision: "6d52ff105482"
+translatedFrom: "3c611634d427"
 ---
 
 I mappen med `main.tex` skal du køre `n624-latex main.tex` for at gemme PDF-filen i samme mappe. Er det første gang, så [installér CLI](/da/docs/client/), og konfigurer forbindelsen.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Slutversion af et projekt](/da/docs/projects/#project-final-version)
+
+### Kontrollér lagerplads, og ryd op i revisioner {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** viser størrelsen af kilder, output og reservationer, de revisioner, kladder og job, der bruger hver kilde, og din kontos grænse. Den faktiske diskplads måles ikke.
+- **`plan-cleanup`** kontrollerer kun de valgte revisioner og fjerner intet. En revision med tomme `reasons` kan fjernes. `estimatedSourceBytes` er den plads, der kan frigives senere. `sharedSourceBytes` bliver stående, fordi andre revisioner, kladder eller job bruger de samme kilder.
+- **Revisioner, der bevares.** Den nyeste og den godkendte revision, revisioner beskyttet med `protect`, revisioner med en registreret PDF-kontrol, en kladdes startrevision og revisioner, som jobhistorikken stadig henviser til, kan ikke fjernes.
+- **`cleanup`** kræver de samme revisioner som planen og dens `planHash`. Hvis referencer eller beskyttelse er ændret siden, fjernes intet, og årsagerne vises. Pladsen frigives, når opbevaringsperioden og backupbeskyttelsen er slut. `cleanup-status` viser resultatet i 24 timer.
+- **Tilladelser.** Kontrol og planlægning kræver `render:project:read`, `cleanup` kræver `render:project:delete`, og ændring af beskyttelse kræver `render:create`.
 
 ## Arbejd med job {#ジョブ操作}
 

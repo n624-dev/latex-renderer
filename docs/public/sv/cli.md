@@ -6,8 +6,8 @@ description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhan
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "a72a7d0207ac"
-translatedFrom: "763be9a8b6f3"
+revision: "742fb99a589f"
+translatedFrom: "3c611634d427"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Slutversion av ett projekt](/sv/docs/projects/#project-final-version)
+
+### Kontrollera lagring och rensa revisioner {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** visar storleken på källor, utdata och reservationer, de revisioner, utkast och jobb som använder varje källa samt gränsen för ditt konto. Den faktiska diskanvändningen mäts inte.
+- **`plan-cleanup`** kontrollerar bara de valda revisionerna och tar inte bort något. En revision med tomt `reasons` kan tas bort. `estimatedSourceBytes` är det utrymme som kan frigöras senare. `sharedSourceBytes` finns kvar eftersom andra revisioner, utkast eller jobb använder samma källor.
+- **Revisioner som behålls.** Den senaste och den antagna revisionen, revisioner som skyddats med `protect`, revisioner med en registrerad PDF-granskning, ett utkasts startrevision och revisioner som fortfarande hör till jobbhistoriken kan inte tas bort.
+- **`cleanup`** kräver samma revisioner som planen och dess `planHash`. Om referenser eller skydd har ändrats sedan dess tas inget bort och orsakerna visas. Utrymmet frigörs när lagringstiden och säkerhetskopieringens skydd har upphört. `cleanup-status` visar resultatet i 24 timmar.
+- **Behörigheter.** Kontroll och planering kräver `render:project:read`, `cleanup` kräver `render:project:delete` och ändrat skydd kräver `render:create`.
 
 ## Hantera jobb {#ジョブ操作}
 

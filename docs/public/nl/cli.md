@@ -6,8 +6,8 @@ description: Compileer TeX vanuit de terminal en download PDF's, logboeken en vo
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "4b1fd9578721"
-translatedFrom: "763be9a8b6f3"
+revision: "736139c11538"
+translatedFrom: "3c611634d427"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Definitieve projectversie](/nl/docs/projects/#project-final-version)
+
+### Opslag controleren en revisies opschonen {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** toont de grootte van bronnen, uitvoer en reserveringen, de revisies, concepten en taken die elke bron gebruiken en de limiet van je account. Het werkelijke schijfgebruik wordt niet gemeten.
+- **`plan-cleanup`** controleert de gekozen revisies alleen en verwijdert niets. Een revisie met lege `reasons` kan worden verwijderd. `estimatedSourceBytes` is de ruimte die later kan vrijkomen. `sharedSourceBytes` blijft in gebruik omdat andere revisies, concepten of taken dezelfde bronnen gebruiken.
+- **Revisies die blijven.** De nieuwste en de overgenomen revisie, revisies die met `protect` zijn beschermd, revisies met een vastgelegde PDF-controle, de beginrevisie van een concept en revisies die nog aan de taakgeschiedenis zijn gekoppeld, kunnen niet worden verwijderd.
+- **`cleanup`** heeft dezelfde revisies als het plan en de bijbehorende `planHash` nodig. Zijn verwijzingen of bescherming intussen gewijzigd, dan wordt niets verwijderd en verschijnen de redenen. De ruimte komt vrij na de bewaartermijn en de back-upbescherming. `cleanup-status` toont het resultaat 24 uur lang.
+- **Rechten.** Controleren en plannen vereisen `render:project:read`, `cleanup` vereist `render:project:delete` en bescherming wijzigen vereist `render:create`.
 
 ## Taken beheren {#ジョブ操作}
 

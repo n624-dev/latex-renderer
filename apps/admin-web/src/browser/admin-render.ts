@@ -1,9 +1,8 @@
-import {
-  installRenderWorkflow,
-  responseError,
-} from "../assets/render-script.js";
 import type { AdminRenderMessage } from "../assets/admin-render-messages.js";
-import { uploadMessages, type UploadCatalog } from "../assets/upload-messages.js";
+import { installRenderWorkflow } from "./admin-render/workflow.js";
+import { fillMessage } from "./message-template.js";
+import { responseError } from "./render/responses.js";
+import { uploadMessages, type UploadCatalog } from "./upload-messages.js";
 
 interface RenderConfig {
   messages: Readonly<Record<AdminRenderMessage, string>>;
@@ -32,12 +31,7 @@ async function startRenderPage(config: RenderConfig): Promise<void> {
     throw new Error(config.messages.couldNotSignIn);
   installRenderWorkflow(
     session.csrfToken,
-    (key, values = {}) =>
-      config.messages[key].replaceAll(
-        /\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
-        (match, name: string) =>
-          Object.hasOwn(values, name) ? String(values[name]) : match,
-      ),
+    (key, values = {}) => fillMessage(config.messages[key], values),
     uploadMessages(config.upload, document.documentElement.lang || "en"),
   );
 }

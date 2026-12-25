@@ -21,10 +21,12 @@ import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import {
+  inspectZipCandidates,
+} from "../../apps/admin-web/src/browser/render/zip-inspection.js";
+import {
   zipSingleTex,
   zipStoredFiles,
-  inspectZipCandidates,
-} from "../../apps/admin-web/src/assets/render-script.js";
+} from "../../apps/admin-web/src/browser/render/zip-writer.js";
 import {
   readSourceZipEntries,
   sourceArchiveBenchmarkFiles,

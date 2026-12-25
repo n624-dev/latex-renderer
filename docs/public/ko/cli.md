@@ -6,8 +6,8 @@ description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보�
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "8a15f74acc00"
-translatedFrom: "763be9a8b6f3"
+revision: "268e426fabf4"
+translatedFrom: "3c611634d427"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [프로젝트 최종 버전](/ko/docs/projects/#project-final-version)
+
+### 저장 용량 확인 및 버전 정리 {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** 는 소스, 결과물, 예약 용량과 각 소스를 사용하는 버전, 초안, 작업 및 계정 한도를 표시합니다. 실제 디스크 사용량은 측정하지 않습니다.
+- **`plan-cleanup`** 은 선택한 버전을 확인만 하고 아무것도 삭제하지 않습니다. `reasons` 가 비어 있으면 삭제할 수 있습니다. `estimatedSourceBytes` 는 나중에 확보할 수 있는 용량입니다. `sharedSourceBytes` 는 다른 버전, 초안 또는 작업이 같은 소스를 사용하므로 남는 용량입니다.
+- **유지되는 버전.** 최신 버전, 채택한 버전, `protect` 로 보호한 버전, PDF 확인 기록이 있는 버전, 초안의 시작 버전, 작업 기록에 아직 연결된 버전은 삭제할 수 없습니다.
+- **`cleanup`** 에는 계획과 같은 버전과 `planHash` 가 필요합니다. 그 사이 참조나 보호 상태가 바뀌었으면 아무것도 삭제하지 않고 이유를 표시합니다. 파일 용량은 보관 기간과 백업 보호가 끝난 뒤 확보됩니다. `cleanup-status` 로 24시간 동안 결과를 확인할 수 있습니다.
+- **권한.** 확인과 계획에는 `render:project:read`, `cleanup` 에는 `render:project:delete`, 보호 변경에는 `render:create` 가 필요합니다.
 
 ## 작업 관리 {#ジョブ操作}
 

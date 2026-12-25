@@ -6,8 +6,8 @@ description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esi
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "156f9d084710"
-translatedFrom: "763be9a8b6f3"
+revision: "21bd2d1e235f"
+translatedFrom: "3c611634d427"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Projektin lopullinen versio](/fi/docs/projects/#project-final-version)
+
+### Tarkista tallennustila ja siivoa versioita {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** näyttää lähteiden, tulosten ja varausten koon, kutakin lähdettä käyttävät versiot, luonnokset ja työt sekä tilisi rajan. Todellista levynkäyttöä ei mitata.
+- **`plan-cleanup`** vain tarkistaa valitut versiot eikä poista mitään. Version voi poistaa, jos sen `reasons` on tyhjä. `estimatedSourceBytes` on tila, joka voidaan vapauttaa myöhemmin. `sharedSourceBytes` jää käyttöön, koska muut versiot, luonnokset tai työt käyttävät samoja lähteitä.
+- **Säilytettävät versiot.** Uusinta ja käyttöön otettua versiota, `protect`-komennolla suojattuja versioita, versioita, joilla on kirjattu PDF-tarkistus, luonnoksen lähtöversiota ja työhistoriaan yhä liittyviä versioita ei voi poistaa.
+- **`cleanup`** tarvitsee samat versiot kuin suunnitelma ja sen `planHash`-arvon. Jos viittaukset tai suojaus ovat muuttuneet, mitään ei poisteta ja syyt näytetään. Tila vapautuu, kun säilytysaika ja varmuuskopioinnin suojaus päättyvät. `cleanup-status` näyttää tuloksen 24 tunnin ajan.
+- **Oikeudet.** Tarkistus ja suunnittelu vaativat oikeuden `render:project:read`, `cleanup` oikeuden `render:project:delete` ja suojauksen muutos oikeuden `render:create`.
 
 ## Töiden käsitteleminen {#ジョブ操作}
 

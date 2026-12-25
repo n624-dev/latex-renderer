@@ -680,7 +680,7 @@ async function main() {
   if (args[0] === "config" || args[0] === "auth") {
     process.exitCode = await runServerConfigCommand(args, configContext, {
       input: process.stdin,
-      output: (value) => process.stdout.write(JSON.stringify(value) + "\n"),
+      output: (value, text) => process.stdout.write(text ?? JSON.stringify(value) + "\n"),
     });
     return;
   }

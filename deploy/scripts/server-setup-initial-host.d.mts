@@ -78,7 +78,12 @@ export function createInitialServerSetupHost(
       candidate: ServerSetupReview,
       credentials: unknown,
       confirm: (review: unknown) => void | Promise<void>,
-    ): Promise<{ installed: boolean; unchanged?: boolean }>;
+      options?: { reason?: string },
+    ): Promise<{
+      installed: boolean;
+      unchanged?: boolean;
+      audit?: "recorded" | "failed";
+    }>;
     recover(
       beforeStart?: boolean,
       activationOnly?: boolean,
@@ -87,6 +92,7 @@ export function createInitialServerSetupHost(
       committed?: boolean;
       awaitingCredentials?: boolean;
       pendingHealth?: boolean;
+      audit?: "recorded" | "failed";
     }>;
   }
 >;

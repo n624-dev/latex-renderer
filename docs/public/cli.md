@@ -6,7 +6,7 @@ description: ターミナルでTeXを変換し、PDF、ログ、プレビュー�
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "763be9a8b6f3"
+revision: "3c611634d427"
 ---
 
 `main.tex` のあるフォルダで `n624-latex main.tex` を実行すると、同じフォルダに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
@@ -203,6 +203,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Project の最終版](/docs/projects/#project-final-version)
+
+### 保存量の確認と改訂の整理 {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`**：Source・成果物・予約の容量、各 Source を使っている改訂・下書き・ジョブ、アカウントの上限を表示します。ディスク上の実容量は計測しません。
+- **`plan-cleanup`**：選択した改訂を確認するだけで、何も削除しません。`reasons` が空の改訂を整理できます。`estimatedSourceBytes` は後で解放できる見込みの容量、`sharedSourceBytes` は他の改訂・下書き・ジョブも使っているため残る容量です。
+- **整理できない改訂**：最新、採用版、`protect` で保護した版、PDF 確認記録のある版、下書きの起点、ジョブ履歴が残っている版です。
+- **`cleanup`**：計画したときと同じ改訂を `planHash` とともに指定します。計画後に参照や保護が変わった場合は、1件も削除せずに理由を表示します。ファイルの容量は、保存期限とバックアップの保護が終わった後に解放されます。結果は24時間以内なら `cleanup-status` で確認できます。
+- **権限**：確認と計画には `render:project:read`、`cleanup` には `render:project:delete`、保護の変更には `render:create` が必要です。
 
 ## ジョブ操作
 

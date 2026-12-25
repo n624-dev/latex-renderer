@@ -4,10 +4,10 @@ category: Feilsøking og sikkerhet
 title: Feilsøking
 description: Finn årsaken til problemer med innlogging, installasjon, konvertering og nedlasting.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "175a86dd4aa7"
-translatedFrom: "e5ae8bbeddd2"
+revision: "ec55c90fa149"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Begynn her {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Målet er i bruk eller `OUTPUT_BUSY` vises.**
   Lukk visningsprogrammet som har PDF-filen åpen, eller vent til prosessen som skriver til mappen er ferdig, og prøv nedlastingen på nytt.
 - **Resultatet er utløpt eller lagringsplassen er full.**
-  Hvis resultatet er utløpt, konverter den lagrede revisjonen eller de lokale filene på nytt. Har du nådd kvoten, slett ferdige jobber du ikke lenger trenger. Kontakt administratoren hvis disken på serveren er full.
+  Hvis resultatet er utløpt, konverter den lagrede revisjonen eller de lokale filene på nytt. Har du nådd kvoten, slett ferdige jobber du ikke lenger trenger. Kontakt administratoren hvis disken på serveren er full. Du kan også [planlegge og fjerne lagrede revisjoner](/no/docs/cli/#revision-cleanup) du ikke lenger trenger.
 
 ## Lagring av renderingsutdata på egen server {#output-storage}
 

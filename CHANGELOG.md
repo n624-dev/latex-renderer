@@ -42,6 +42,11 @@
 - One HTTP API request returns the outputs of a finished Job as a ZIP, with its original one-off Source on request: `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`. The render API key that owns the Job is enough (#525).
 - Save a PDF page as a PNG in the size you need: set the density, long edge, width or height in the web pages, the CLI, the HTTP API or the MCP tools. Pages stay at 150 DPI unless you choose a size, and the PDF is not recompiled (#544).
 - Apps connected through the hosted gateway can download your one-off Sources too, as the original ZIP or a single file. This needs an updated gateway, Renderer and agent (#525).
+- In the admin CLI, `auth logout` deletes the key stored on this computer and `--format text` prints readable tables. API keys can be issued with an expiry, the Jobs of a Source can be paged, PNG previews can be downloaded in a chosen size, and a retry can be sent again safely with `--idempotency-key` (#381).
+- `n624-latex server config` and `server auth` describe the options of each command with `--help` and print readable tables with `--format text`. `server config status` also shows service states, missing credentials, Owner readiness and overridden settings (#381).
+- The audit log records server settings that are changed or recovered with Setup Web, the terminal wizard or `server config apply`. Add a reason with `--reason` (#381).
+- In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
+- A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
 
 ## 1.8.1-rc.1 - 2026-12-24
 

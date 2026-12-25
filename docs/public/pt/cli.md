@@ -6,8 +6,8 @@ description: Compile TeX no terminal e baixe o PDF, o registro e as prévias.
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "44dd562db407"
-translatedFrom: "763be9a8b6f3"
+revision: "2c5988b4c6bd"
+translatedFrom: "3c611634d427"
 ---
 
 No diretório que contém `main.tex`, execute `n624-latex main.tex` para salvar o PDF nesse mesmo diretório. No primeiro uso, [instale a CLI](/pt/docs/client/) e configure a conexão.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Versão final de um projeto](/pt/docs/projects/#project-final-version)
+
+### Consultar o armazenamento e limpar revisões {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** mostra os bytes de fontes, resultados e reservas, as revisões, rascunhos e trabalhos que usam cada fonte e o limite da sua conta. O uso real do disco não é medido.
+- **`plan-cleanup`** apenas verifica as revisões selecionadas e não remove nada. Uma revisão com `reasons` vazio pode ser removida. `estimatedSourceBytes` é o espaço que poderá ser liberado depois. `sharedSourceBytes` permanece ocupado porque outras revisões, rascunhos ou trabalhos usam as mesmas fontes.
+- **Revisões mantidas.** Não é possível remover a revisão mais recente, a adotada, as protegidas com `protect`, as que têm uma verificação de PDF registrada, a revisão inicial de um rascunho nem as ainda ligadas ao histórico de trabalhos.
+- **`cleanup`** exige as mesmas revisões do plano e o respectivo `planHash`. Se as referências ou a proteção mudaram desde então, nada é removido e os motivos são exibidos. O espaço é liberado após o prazo de retenção e a proteção dos backups. `cleanup-status` mostra o resultado por 24 horas.
+- **Permissões.** Consultar e planejar exigem `render:project:read`, `cleanup` exige `render:project:delete` e alterar a proteção exige `render:create`.
 
 ## Operações com trabalhos {#ジョブ操作}
 

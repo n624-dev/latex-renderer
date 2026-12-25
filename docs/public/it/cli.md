@@ -6,8 +6,8 @@ description: Compila TeX nel terminale e scarica PDF, log e anteprime.
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "834a9ce3d6dd"
-translatedFrom: "763be9a8b6f3"
+revision: "1a01a7abb42c"
+translatedFrom: "3c611634d427"
 ---
 
 Nella cartella che contiene `main.tex`, esegui `n624-latex main.tex` per salvare il PDF nella stessa cartella. Al primo utilizzo, [installa la CLI](/it/docs/client/) e configura la connessione.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Versione finale di un progetto](/it/docs/projects/#project-final-version)
+
+### Controllare lo spazio e ripulire le revisioni {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** mostra i byte di sorgenti, risultati e prenotazioni, le revisioni, le bozze e i processi che usano ogni sorgente e il limite del tuo account. Non misura l’uso effettivo del disco.
+- **`plan-cleanup`** controlla soltanto le revisioni selezionate e non rimuove nulla. Una revisione con `reasons` vuoto si può rimuovere. `estimatedSourceBytes` è lo spazio liberabile in seguito. `sharedSourceBytes` resta occupato perché altre revisioni, bozze o processi usano gli stessi sorgenti.
+- **Revisioni conservate.** Non si possono rimuovere l’ultima revisione, quella adottata, quelle protette con `protect`, quelle con una verifica del PDF registrata, la revisione iniziale di una bozza e quelle ancora collegate alla cronologia dei processi.
+- **`cleanup`** richiede le stesse revisioni del piano e il relativo `planHash`. Se nel frattempo i riferimenti o la protezione sono cambiati, non rimuove nulla e mostra i motivi. Lo spazio si libera al termine del periodo di conservazione e della protezione dei backup. `cleanup-status` mostra il risultato per 24 ore.
+- **Autorizzazioni.** Controllo e piano richiedono `render:project:read`, `cleanup` richiede `render:project:delete` e la modifica della protezione richiede `render:create`.
 
 ## Operazioni sui processi {#ジョブ操作}
 

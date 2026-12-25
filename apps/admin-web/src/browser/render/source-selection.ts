@@ -2,8 +2,8 @@ import {
   SOURCE_FILE_EXTENSIONS,
   type ResourceLimits,
 } from "@latex-renderer/shared/resource-limits";
-import type { SelectedSourceFile } from "./render-script.js";
-import { UploadDiagnostic } from "./upload-messages.js";
+import type { SelectedSourceFile } from "./source-files.js";
+import { UploadDiagnostic } from "../upload-messages.js";
 
 export interface SourceSelection {
   files: SelectedSourceFile[];

@@ -1,5 +1,5 @@
 import { safeLoginReturnTo } from "@latex-renderer/shared/login-redirect";
-import { normalizeBrowserLoginConfiguration } from "../assets/auth-configuration.js";
+import { normalizeBrowserLoginConfiguration } from "./auth-configuration.js";
 import { siteCopy } from "./site-copy.js";
 
 async function installLogin(): Promise<void> {

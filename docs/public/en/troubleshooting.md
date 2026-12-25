@@ -4,10 +4,10 @@ category: Troubleshooting and security
 title: Troubleshooting
 description: Diagnose problems with sign-in, installation, conversion, and downloads.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "6fad61265861"
-translatedFrom: "e5ae8bbeddd2"
+revision: "5939be78c1b4"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Where to start {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **The destination is in use or the CLI reports `OUTPUT_BUSY`.**
   Close any viewer that has the output PDF open, or wait for another process writing to the same folder to finish. Then download again.
 - **The result has expired or storage is full.**
-  Recompile expired results from a saved revision or local files. If you have reached your personal quota, delete finished jobs you no longer need. Contact your administrator if the server reports that its disk is full.
+  Recompile expired results from a saved revision or local files. If you have reached your personal quota, delete finished jobs you no longer need. Contact your administrator if the server reports that its disk is full. You can also [plan and remove saved revisions](/en/docs/cli/#revision-cleanup) that you no longer need.
 
 ## Render output storage on a self-hosted server {#output-storage}
 

@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
-import { japaneseAdminMessage } from "./helpers/admin-message.js";
-import { describe, expect, it } from "vitest";
-import { runInNewContext } from "node:vm";
-import { texViewSource as part6 } from "./helpers/admin-ui-source.js";
-import { jobViewSource as part5 } from "./helpers/admin-ui-source.js";
-import { escapeHtml } from "../apps/admin-web/src/templates-shared.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createJobs } from "../apps/admin-web/src/browser/admin/jobs.js";
+import { createTex } from "../apps/admin-web/src/browser/admin/tex.js";
+import { adminView, documentWith } from "./helpers/admin-view.js";
 import {
   homePage,
   downloadsPage,
@@ -13,62 +11,58 @@ import {
 import { formatStatusTime, localizeStatusTimes } from "../apps/admin-web/src/status-time.js";
 import { setupStyle } from "../deploy/scripts/server-setup-assets.mjs";
 
+afterEach(() => vi.unstubAllGlobals());
+
+/** Renders the TeX page as an owner and returns its HTML. */
+async function texPage(current: object | null): Promise<string> {
+  const savePolicy = { disabled: true };
+  const policyForm = {
+    querySelector: (selector: string) =>
+      selector === "button" ? savePolicy : null,
+  };
+  vi.stubGlobal(
+    "document",
+    documentWith((selector) =>
+      selector === "#tex-update-policy-form"
+        ? policyForm
+        : selector === "#tex-operation"
+          ? null
+          : { value: "latest", disabled: false, checked: false },
+    ),
+  );
+  const view = adminView((path) =>
+    Promise.resolve(
+      path.endsWith("/state")
+        ? { desired: {}, current, previous: null }
+        : path.endsWith("/images")
+          ? {
+              repository: "registry.example/texlive",
+              daily: ["2026-10-17"],
+              weekly: [],
+            }
+          : {
+              items: [
+                {
+                  id: "collection-langjapanese",
+                  description: "日本語",
+                  recommended: true,
+                },
+              ],
+              effectiveCountry: "JP",
+            },
+    ),
+  );
+  await createTex(view).texEnvironment();
+  return view.out.innerHTML;
+}
+
 describe("concise public UI", () => {
   it("keeps TeX controls and one construction warning while folding maintenance details", async () => {
-    const out = { innerHTML: "" };
-    const savePolicy = { disabled: true };
-    const policyForm = {
-      querySelector: (selector: string) =>
-        selector === "button" ? savePolicy : null,
-    };
-    await new Promise<void>((resolve, reject) => {
-      runInNewContext(`${part6}\ntexEnvironment().then(done, fail)`, {
-        adminAction: (handler: unknown) => handler,
-        beginManagerWatch: () => new AbortController().signal,
-        me: { role: "owner" },
-        adminMessage: japaneseAdminMessage,
-        bytes: String,
-        err: {},
-        request: (path: string) =>
-          Promise.resolve(
-            path.endsWith("/state")
-              ? { desired: {}, current: null, previous: null }
-              : path.endsWith("/images")
-                ? {
-                    repository: "registry.example/texlive",
-                    daily: ["2026-10-17"],
-                    weekly: [],
-                  }
-                : {
-                    items: [
-                      {
-                        id: "collection-langjapanese",
-                        description: "日本語",
-                        recommended: true,
-                      },
-                    ],
-                    effectiveCountry: "JP",
-                  },
-          ),
-        out,
-        esc: escapeHtml,
-        section: (title: string, body: string) =>
-          `<section><h2>${title}</h2>${body}</section>`,
-        document: {
-          documentElement: { lang: "ja" },
-          querySelector: (selector: string) =>
-            selector === "#tex-update-policy-form"
-              ? policyForm
-              : { value: "latest", disabled: false, checked: false },
-        },
-        done: resolve,
-        fail: reject,
-      });
-    });
-    expect(out.innerHTML).not.toContain('class="eyebrow"');
-    expect(out.innerHTML).not.toContain("Image Manager");
-    expect(out.innerHTML).toMatch(/<option value="weekly"\s*>週次版<\/option>/);
-    const maintenance = out.innerHTML.match(
+    const html = await texPage(null);
+    expect(html).not.toContain('class="eyebrow"');
+    expect(html).not.toContain("Image Manager");
+    expect(html).toMatch(/<option value="weekly"\s*>週次版<\/option>/);
+    const maintenance = html.match(
       /<details>\s*<summary>保守操作<\/summary>[\s\S]*?<\/details>/,
     )?.[0];
     expect(maintenance).toBeDefined();
@@ -80,70 +74,56 @@ describe("concise public UI", () => {
     ]) {
       expect(maintenance).toContain(`id="${id}"`);
     }
-    expect(out.innerHTML).toContain(
+    expect(html).toContain(
       "<details><summary>言語の表示設定</summary>",
     );
-    expect(out.innerHTML).toContain("<summary>言語の識別子</summary>");
-    expect(out.innerHTML).toContain(
+    expect(html).toContain("<summary>言語の識別子</summary>");
+    expect(html).toContain(
       'name="tex-language" value="collection-langjapanese"',
     );
-    expect(out.innerHTML).toContain(
+    expect(html).toContain(
       'id="tex-rebuild-missing" type="checkbox" checked',
     );
-    expect(out.innerHTML.match(/CPU・ディスク容量/g)).toHaveLength(1);
+    expect(html.match(/CPU・ディスク容量/g)).toHaveLength(1);
   });
 
   it("does not enable non-functional selection controls in the current job list", async () => {
     const selectionFlags: boolean[] = [];
-    await new Promise<void>((resolve, reject) => {
-      runInNewContext(`${part5}\njobs().then(done, fail)`, {
-        adminMessage: japaneseAdminMessage,
-        location: { search: "" },
-        URLSearchParams,
-        request: () => Promise.resolve({ items: [] }),
-        out: { innerHTML: "" },
-        section: (_title: string, body: string) => body,
+    vi.stubGlobal("location", { search: "" });
+    vi.stubGlobal(
+      "document",
+      documentWith(() => ({ onsubmit: null })),
+    );
+    await createJobs(
+      adminView(() => Promise.resolve({ items: [] }), {
         table: (
           _items: unknown,
           _columns: unknown,
           _actions: unknown,
-          select = false,
+          select?: boolean,
         ) => {
-          selectionFlags.push(select);
+          selectionFlags.push(select ?? false);
           return "";
         },
-        nextPage: () => "",
-        esc: escapeHtml,
-        document: { documentElement: { lang: "ja" }, querySelector: () => ({ onsubmit: null }) },
-        bindAction: () => {},
-        done: resolve,
-        fail: reject,
-      });
-    });
+      }),
+    ).jobs();
     expect(selectionFlags).toEqual([false]);
   });
 
-  it("retains Runtime fingerprints and dependent languages inside optional details", () => {
-    const html: unknown = runInNewContext(
-      `${part6}\ntexRuntimeCard(runtime, '現在の環境')`,
-      {
-        adminMessage: japaneseAdminMessage,
-        bytes: String,
-        err: {},
-        runtime: {
-          languages: ["collection-langjapanese"],
-          effectiveLanguageCollections: [
-            "collection-langjapanese",
-            "collection-langcjk",
-          ],
-          snapshotDate: "2026-10-17",
-          baseDigest: "sha256:example",
-        },
-        esc: escapeHtml,
-      },
-    );
-    expect(typeof html).toBe("string");
-    if (typeof html !== "string") throw new Error("Expected Runtime card");
+  it("retains Runtime fingerprints and dependent languages inside optional details", async () => {
+    const page = await texPage({
+      languages: ["collection-langjapanese"],
+      effectiveLanguageCollections: [
+        "collection-langjapanese",
+        "collection-langcjk",
+      ],
+      snapshotDate: "2026-10-17",
+      baseDigest: "sha256:example",
+    });
+    const html = /<article class="card"><h3>現在の環境<\/h3>[\s\S]*?<\/article>/.exec(
+      page,
+    )?.[0];
+    if (html === undefined) throw new Error("Expected Runtime card");
     expect(html).toContain("2026-10-17");
     expect(html).toContain("collection-langjapanese");
     expect(html.indexOf("sha256:example")).toBeGreaterThan(

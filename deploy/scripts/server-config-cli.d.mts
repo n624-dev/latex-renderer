@@ -26,7 +26,8 @@ export function runServerConfigCommand(
   },
   io: {
     input: Readable & { isTTY?: boolean };
-    output: (result: Record<string, unknown>) => void;
+    /** `text` is the readable form, present when the caller asked for it. */
+    output: (result: Record<string, unknown>, text?: string) => void;
   },
 ): Promise<number>;
 export function runPublishedInitial(

@@ -1,4 +1,4 @@
-import type { Page, UserRow } from "./list-responses.js";
+import { readPage, type UserRow } from "./list-responses.js";
 import type { AdminInput } from "./view.js";
 import { requireElement } from "./view.js";
 
@@ -8,6 +8,7 @@ interface ControlsInput extends Pick<AdminInput, "adminMessage" | "err" | "ok" |
 
 interface PagedChoices<Item> {
   endpoint: string;
+  isItem: (item: unknown) => item is Item;
   initialCursor: string | null | undefined;
   prefix: string;
   select: HTMLSelectElement;
@@ -78,7 +79,7 @@ function adminAction<Args extends [] | [Event]>(fn: (...args: Args) => unknown) 
   };
 }
 function bindAction(selector: string,fn: (button: HTMLElement) => unknown){document.querySelectorAll<HTMLElement>(selector).forEach(button=>{const action=adminAction<[Event]>(()=>fn(button));button.addEventListener('click',event=>{void action(event)})})}
-function bindPagedChoices<Item extends { id: string; status: string }>(dialog: HTMLDialogElement,{endpoint,initialCursor,prefix,select,label,emptyLabel}: PagedChoices<Item>) {
+function bindPagedChoices<Item extends { id: string; status: string }>(dialog: HTMLDialogElement,{endpoint,isItem,initialCursor,prefix,select,label,emptyLabel}: PagedChoices<Item>) {
   const search=requireElement<HTMLButtonElement>(dialog,'[data-'+prefix+'-search]');
   const next=requireElement<HTMLButtonElement>(dialog,'[data-'+prefix+'-next]');
   const query=requireElement<HTMLInputElement>(dialog,'[data-'+prefix+'-query]');
@@ -101,7 +102,7 @@ function bindPagedChoices<Item extends { id: string; status: string }>(dialog: H
     if(requestedQuery)parameters.set('query',requestedQuery);
     if(!reset&&cursor)parameters.set('cursor',cursor);
     try {
-      const page=await request(endpoint+'?'+parameters.toString(),{signal:controller.signal}) as Page<Item>;
+      const page=readPage(await request(endpoint+'?'+parameters.toString(),{signal:controller.signal}),isItem,adminMessage("theServerReturnedAnInvalidResponse"));
       if(!isOpen())return;
       const accounts=page.items.filter(item=>item.status==='active');
       const selectedItem=page.items.find(item=>item.id===value);

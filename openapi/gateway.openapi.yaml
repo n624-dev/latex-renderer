@@ -511,7 +511,11 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     post:
       summary: Plan cleanup for selected saved revisions
-      description: Requires the render:project:read scope and ownership of the Project.
+      description: >-
+        Requires the render:project:read scope and ownership of the Project.
+        Removes nothing. A revision with empty reasons can be removed. When a
+        Source has more references than removable revisions in the selection,
+        other references keep its sourceBytes.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true

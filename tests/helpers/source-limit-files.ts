@@ -1,5 +1,7 @@
 import type { ResourceLimits } from "@latex-renderer/shared";
-import { zipStoredFiles } from "../../apps/admin-web/src/assets/render-script.js";
+import {
+  zipStoredFiles,
+} from "../../apps/admin-web/src/browser/render/zip-writer.js";
 
 export const loweredSourceLimits = {
   maxUploadBytes: 1024,

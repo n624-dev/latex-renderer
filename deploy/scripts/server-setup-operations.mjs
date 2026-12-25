@@ -52,6 +52,8 @@ import { ServerSetupSecrets } from "./server-setup-secrets.mjs";
 import { applicationDatabaseIdentity } from "./application-database-file.mjs";
 import { backupTimer } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
+import { auditSetupChange, auditSetupRecovery } from "./server-setup-audit.mjs";
+import { readSetupDiagnostics } from "./server-setup-diagnostics.mjs";
 import { setupInitialBackupRetention } from "./server-setup-backup.mjs";
 import { setupOutputStatus } from "./server-setup-wizard.mjs";
 
@@ -129,7 +131,13 @@ export async function recoverSetupOperation() {
       const { store, host } = createAuthenticationChangeHost(
         authentication.format === 2,
       );
-      return { recovered: await recoverAuthenticationChange(store, host) };
+      return auditSetupRecovery(
+        authentication.format === 3 ? "owner" : "existing",
+        async () => ({
+          recovered: await recoverAuthenticationChange(store, host),
+        }),
+        { committed: authentication.phase === "committed" },
+      );
     });
   return { recovered: false };
 }
@@ -200,6 +208,10 @@ function ownerReady(review) {
   }
 }
 
+export function setupDiagnostics() {
+  return readSetupDiagnostics({ readHost: readSetupHost, ownerReady });
+}
+
 function oidcProvider(review) {
   return review.deployment.authentication.authentication.oidc;
 }
@@ -253,6 +265,7 @@ export async function applySetupOperation(
   credentials,
   confirm,
   release,
+  { reason } = {},
 ) {
   if (scope === "existing")
     return withLock(async () => {
@@ -264,8 +277,10 @@ export async function applySetupOperation(
       const { host, store } = createAuthenticationChangeHost();
       const reviewed = await reviewExisting(candidate, store);
       await confirm(reviewed);
-      await applyServerSetupChange(store, host, reviewed.binding.envelope);
-      return { unchanged: reviewed.unchanged };
+      return auditSetupChange({ scope, candidate, reviewed, reason }, async () => {
+        await applyServerSetupChange(store, host, reviewed.binding.envelope);
+        return { unchanged: reviewed.unchanged };
+      });
     });
   if (scope === "initial") await prepareServerSetupMutationLock();
   const host = await createInitialServerSetupHost(scope, { readOnly: true });
@@ -276,7 +291,7 @@ export async function applySetupOperation(
         code: "STALE_APPROVAL",
       });
     await confirm(installationReview(reviewed));
-  });
+  }, { reason });
 }
 
 // The existing-host UI composes the same two reviewed operations as the CLI.

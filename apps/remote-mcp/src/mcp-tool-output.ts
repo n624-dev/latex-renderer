@@ -5,6 +5,8 @@ import {
   renderDiagnosticsSchema,
   renderLogSchema,
   renderLogText,
+  revisionCleanupPlanSchema,
+  sharedSourceBytes,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { mcpText } from "./mcp-messages.js";
@@ -124,15 +126,16 @@ export function modelReadableContent(
       return textContent([
         `Revision ${stringField(result, "revisionId")}, explicit protection: ${String(result.protected === true)}.`,
       ]);
-    case "plan_project_revision_cleanup":
+    case "plan_project_revision_cleanup": {
+      const { entries, estimatedSourceBytes, planHash } = revisionCleanupPlanSchema.parse(result);
       return textContent([
-        `Plan hash: ${stringField(result, "planHash")}. Estimated Source bytes eligible for later cleanup: ${numberField(result, "estimatedSourceBytes")}.`,
+        `Plan hash: ${planHash}. Estimated Source bytes eligible for later cleanup: ${estimatedSourceBytes}. Source bytes that other references keep: ${sharedSourceBytes(entries)}.`,
         "The latest, adopted, explicitly protected, reviewed and Draft-origin revisions are kept. linked_job means a Job history record still references the revision, even if its artifacts are gone. Shared Source archives can remain after a revision is removed.",
-        ...recordArray(result.entries).map(
-          (item) =>
-            `${stringField(item, "revisionId")}: ${stringArray(item.reasons).join(", ") || "eligible"}.`,
+        ...entries.map(
+          ({ revisionId, reasons }) => `${revisionId}: ${reasons.join(", ") || "eligible"}.`,
         ),
       ]);
+    }
     case "get_project_revision_cleanup_status":
     case "apply_project_revision_cleanup": {
       if (result.cleanup === null)

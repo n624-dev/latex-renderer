@@ -255,9 +255,14 @@ requirements. `server recovery status` is for application update recovery.
 | `config get NAME [--scope SCOPE]`                      | One setting by dotted name or EnvironmentFile name                                                                 |
 | `config preview [--scope SCOPE] [CHANGES]`             | Local validation, diff, impact, warnings and an approval ID                                                        |
 | `config apply --approval ID [--scope SCOPE] [CHANGES]` | Applies the approved candidate, or reports `unchanged`                                                             |
-| `config status`                                        | Setup journal type and phase plus the installed output mode, limits, and verification                             |
+| `config status`                                        | Pending setup work, service states, credential and Owner readiness, warnings, and the installed output mode       |
 | `config recover`                                       | Recovers the pending setup transaction. An initial transaction waiting on credentials requires the original inputs |
 | `auth prepare-owner [OPTIONS]`                         | Previews separate Owner preparation. Repeat with `--approval ID` to confirm it                                     |
+
+Add `--help` to a command for its options, required values and an example. Add
+`--format text` to any command, or to its help, for tables and `key: value`
+lines. The text layout is for reading and can change between releases. Use the
+default JSON output in scripts.
 
 The default scope is `existing` when a host environment is installed and
 `initial` otherwise. Use `--scope ingress` for existing managed Standalone HTTPS.
@@ -284,7 +289,13 @@ local state without writing files, connecting to OIDC providers, waking
 services or starting Docker. Apply verifies the approval against the reviewed
 host and candidate, runs live checks, and uses the shared mutation lock and
 recovery journal. Typed settings that already match return `unchanged` without
-restarts. An unchanged result certifies settings equivalence. For queue and user-storage limits, `default` is built in, `host` is
+restarts.
+
+Pass `--reason TEXT` to `config apply` to state why an `existing` or `ingress`
+change was made. It is not part of the approval and must not contain secrets.
+See [Audit records](#audit-records).
+
+An unchanged result certifies settings equivalence. For queue and user-storage limits, `default` is built in, `host` is
 the host fallback, `hostConfigured` shows whether the host sets it explicitly,
 `override` is the Admin DB value or null, and `effective` gives the DB override
 priority. Preview reports `HOST_VALUE_SHADOWED` when a host change is overridden.
@@ -433,13 +444,44 @@ transaction result. Failure returns `ok: false` and `error.code` and
 | Exit | Class                        | Error codes                                                                                                             |
 | ---: | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 |    0 | Success                      | Apply, unchanged, status, or completed recovery                                                                         |
-|    2 | Invalid input or approval    | `INVALID_INPUT`, `STALE_APPROVAL`, `UNSUPPORTED_DEPLOYMENT_MIGRATION`, `OWNER_ALREADY_PREPARED`, `ACTIVE_OIDC_PROVIDER` |
-|    3 | Authorization or permissions | `PERMISSION_DENIED`, `OWNER_NOT_READY`, `AUTH_CREDENTIALS_NOT_READY`, `OIDC_SECRET_REQUIRED`                            |
-|    4 | Operation failed             | `OPERATION_FAILED`, `MUTATION_LOCK_BUSY`, `HOST_INVENTORY_UNAVAILABLE`                                                                                |
+|    2 | Invalid input or approval    | `INVALID_INPUT`, `STALE_APPROVAL`, `UNSUPPORTED_DEPLOYMENT_MIGRATION`, `OWNER_ALREADY_PREPARED`, `ACTIVE_OIDC_PROVIDER`, `RETENTION_ALREADY_CONFIGURED`, `RETENTION_CONFIRMATION_REQUIRED` |
+|    3 | Authorization or permissions | `PERMISSION_DENIED`, `OWNER_NOT_READY`, `AUTH_CREDENTIALS_NOT_READY`, `OIDC_SECRET_REQUIRED`, `OIDC_SECRET_PATH_MIGRATION_REQUIRED` |
+|    4 | Operation failed             | `OPERATION_FAILED`, `MUTATION_LOCK_BUSY`, `HOST_INVENTORY_UNAVAILABLE`, `OWNER_PREPARATION_COMMITTED`, `OWNER_PREPARATION_INDETERMINATE` |
 |    5 | Recovery required            | `RECOVERY_REQUIRED`                                                                                                     |
+
+`config status` adds `diagnostics` when the installed release supports it:
+
+| Field | Meaning |
+| --- | --- |
+| `services` | One `state` per service: `running`, `idle` (starts on demand), `starting`, `unavailable`, or `unknown` |
+| `ownerReady` | Whether an active Owner can sign in with an enabled method |
+| `credentials` | Whether each required credential file exists. Paths and values are left out |
+| `warnings` | The same codes as in a preview, including `HOST_VALUE_SHADOWED` |
+| `cloudflareExternalSteps` | Steps to complete in the Cloudflare account |
+
+A value is `null` when it could not be read. The query starts no service.
 
 After an interrupted apply, inspect `config status` before retrying. Pending
 journal files may contain private data. Share only the error code and status.
+
+### Audit records
+
+Setup records changes to an installed host in the audit log of Admin Web and
+`n624-latex admin audit list`. This applies to `existing` and `ingress` changes
+from Web, CUI and the CLI.
+
+| Action | Recorded |
+| --- | --- |
+| `server.settings.applied` | Result, scope, reason, UID that ran sudo, setting names with the values before and after, and names of replaced credential files. A failure has an error code |
+| `server.settings.recovered` | Scope, UID that ran sudo, and whether the change was applied or the previous settings were restored |
+
+The actor is `local` / `server-setup`. Unchanged settings and rejected reviews
+write no record. First-time setup records the Owner as `user.created` and Owner
+preparation as `user.auth_provisioned`. Recovery at boot writes no record.
+
+`config apply` and `config recover` return `audit: "recorded"` or `"failed"`. A
+failed audit write never undoes a completed change. With `--reason`,
+`"unavailable"` means that the installed release cannot record it yet.
 
 ## Dedicated HTTPS and application activation
 

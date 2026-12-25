@@ -6,8 +6,8 @@ description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "455a4d1c0e89"
-translatedFrom: "763be9a8b6f3"
+revision: "3123e1620d47"
+translatedFrom: "3c611634d427"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [项目最终版本](/zh-CN/docs/projects/#project-final-version)
+
+### 查看存储用量并清理版本 {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** 显示源文件、产物和预留空间的大小，使用各源文件的版本、草稿和作业，以及账户上限。它不测量实际磁盘用量。
+- **`plan-cleanup`** 只检查所选版本，不删除任何内容。`reasons` 为空的版本可以删除。`estimatedSourceBytes` 是以后可以释放的空间。`sharedSourceBytes` 会保留，因为其他版本、草稿或作业仍在使用相同的源文件。
+- **会保留的版本。** 最新版本、已采用的版本、用 `protect` 保护的版本、有 PDF 检查记录的版本、草稿的起始版本，以及作业历史仍在引用的版本，都不能删除。
+- **`cleanup`** 需要与计划相同的版本及其 `planHash`。如果此后引用或保护发生变化，则不删除任何版本并显示原因。文件空间在保存期限和备份保护结束后释放。24 小时内可用 `cleanup-status` 查看结果。
+- **权限。** 查看和计划需要 `render:project:read`，`cleanup` 需要 `render:project:delete`，更改保护需要 `render:create`。
 
 ## 作业操作 {#ジョブ操作}
 

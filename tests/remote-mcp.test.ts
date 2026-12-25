@@ -2727,8 +2727,10 @@ describe("Remote MCP HTTP server", () => {
     });
 
     const selection = { revisionIds: [first.id] };
-    const original = structuredResult(
-      await call(4, "plan_project_revision_cleanup", selection),
+    const originalReply = await call(4, "plan_project_revision_cleanup", selection);
+    const original = structuredResult(originalReply);
+    expect(JSON.stringify(originalReply.result.content)).toContain(
+      "Source bytes that other references keep: 0.",
     );
     expect(original.estimatedSourceBytes).toBeGreaterThan(0);
     await call(5, "adopt_project_revision", {

@@ -6,7 +6,6 @@ export interface BrowserLoginConfiguration {
   readonly methods: readonly BrowserLoginMethod[];
 }
 
-// Self-contained so the same parser can be embedded in both shipped scripts.
 // The server remains authoritative for authentication and provisioning.
 export function normalizeBrowserLoginConfiguration(
   value: unknown,

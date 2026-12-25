@@ -6,8 +6,8 @@ description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "7823448c8b8e"
-translatedFrom: "763be9a8b6f3"
+revision: "78ff4a9df704"
+translatedFrom: "3c611634d427"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Wersja końcowa projektu](/pl/docs/projects/#project-final-version)
+
+### Sprawdzanie miejsca i czyszczenie rewizji {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** pokazuje rozmiar źródeł, wyników i rezerwacji, rewizje, szkice i zadania używające każdego źródła oraz limit konta. Rzeczywiste użycie dysku nie jest mierzone.
+- **`plan-cleanup`** tylko sprawdza wybrane rewizje i niczego nie usuwa. Można usunąć rewizję z pustym polem `reasons`. `estimatedSourceBytes` to miejsce, które można później odzyskać. `sharedSourceBytes` pozostaje zajęte, ponieważ tych samych źródeł używają inne rewizje, szkice lub zadania.
+- **Zachowywane rewizje.** Nie można usunąć najnowszej i przyjętej rewizji, rewizji chronionych poleceniem `protect`, rewizji z zapisaną kontrolą PDF, rewizji początkowej szkicu ani rewizji nadal powiązanych z historią zadań.
+- **`cleanup`** wymaga tych samych rewizji co plan oraz jego `planHash`. Jeśli odwołania lub ochrona zmieniły się od tego czasu, nic nie zostanie usunięte, a polecenie pokaże powody. Miejsce zwalnia się po upływie okresu przechowywania i ochrony kopii zapasowych. `cleanup-status` pokazuje wynik przez 24 godziny.
+- **Uprawnienia.** Sprawdzanie i planowanie wymagają `render:project:read`, `cleanup` wymaga `render:project:delete`, a zmiana ochrony `render:create`.
 
 ## Operacje na zadaniach {#ジョブ操作}
 

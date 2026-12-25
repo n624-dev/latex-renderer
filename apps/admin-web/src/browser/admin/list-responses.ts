@@ -39,3 +39,41 @@ export interface ApiKeyRow {
   last_used_at: string | null;
   revoked_at: string | null;
 }
+
+/** Checks the text every row of a list must have before it is shown. */
+export function hasText<Key extends string>(
+  value: unknown,
+  ...keys: Key[]
+): value is Record<Key, string> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    keys.every(
+      (key) => typeof (value as Record<string, unknown>)[key] === "string",
+    )
+  );
+}
+
+export const isUserRow = (value: unknown): value is UserRow =>
+  hasText(value, "id", "display_name", "role", "status");
+export const isServiceAccountRow = (
+  value: unknown,
+): value is ServiceAccountRow =>
+  hasText(value, "id", "name", "status", "client_type", "owner_user_id");
+export const isApiKeyRow = (value: unknown): value is ApiKeyRow =>
+  hasText(value, "id", "name", "prefix", "service_account_id");
+
+export function readPage<Item>(
+  value: unknown,
+  isItem: (item: unknown) => item is Item,
+  invalidMessage: string,
+): Page<Item> {
+  const { items, nextCursor } = (value ?? {}) as Record<string, unknown>;
+  if (
+    !Array.isArray(items) ||
+    !items.every(isItem) ||
+    !(nextCursor == null || typeof nextCursor === "string")
+  )
+    throw new Error(invalidMessage);
+  return { items, nextCursor: nextCursor ?? null };
+}

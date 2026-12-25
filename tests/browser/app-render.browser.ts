@@ -39,7 +39,7 @@ import {
   zipSingleTex,
   zipSourceFiles,
   zipStoredFiles,
-} from "../../apps/admin-web/src/assets/render-script.js";
+} from "../../apps/admin-web/src/browser/render/zip-writer.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 
 // The tests use the shipped UI in a real browser with a simulated renderer.

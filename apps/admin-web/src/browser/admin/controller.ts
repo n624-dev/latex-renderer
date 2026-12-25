@@ -4,7 +4,8 @@ import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
 import { synchronizeDisplayLocale } from "../../browser-locale.js";
 import type { AdminBrowserPage } from "../../browser-pages.js";
-import { storageDiagnosticMessage } from "../../assets/render-script.js";
+import { fillMessage } from "../message-template.js";
+import { storageDiagnosticMessage } from "../render/responses.js";
 import { createControls } from "./controls.js";
 import { createDashboard } from "./dashboard.js";
 import { adminJobLabel, createJobs } from "./jobs.js";
@@ -43,11 +44,7 @@ export function installAdmin(
   ) => {
     const template = catalog[key];
     if (template === undefined) throw new Error(`Missing Admin message ${key}`);
-    return template.replaceAll(
-      /\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
-      (match, name: string) =>
-        Object.hasOwn(values, name) ? String(values[name]) : match,
-    );
+    return fillMessage(template, values);
   };
   const out = document.querySelector<HTMLElement>("#content");
   const err = document.querySelector<HTMLElement>("#error");

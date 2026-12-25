@@ -135,6 +135,7 @@ try {
   for (const name of [
     "n624-latex-server.mjs",
     "server-config-cli.mjs",
+    "server-config-help.mjs",
     "server-settings-inventory.mjs",
     "image-update-policy.mjs",
     "durable-storage.mjs",

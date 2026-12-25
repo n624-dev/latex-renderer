@@ -1,8 +1,47 @@
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { expect, it } from "vitest";
 import { measureZipIntakeScratch } from "../deploy/ci/project-storage-benchmark.mjs";
+
+const execFileAsync = promisify(execFile);
+
+// The script checks every intermediate state itself. Running it here keeps the
+// measurement usable when the services it drives change.
+it("measures repeated edits, Draft previews and revision cleanup", async () => {
+  const scratch = await mkdtemp(join(tmpdir(), "project-storage-"));
+  try {
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      ["deploy/ci/project-storage-benchmark.mjs"],
+      { env: { ...process.env, TMPDIR: scratch } },
+    );
+    const { scenarios } = JSON.parse(stdout) as {
+      scenarios: {
+        kind: string;
+        workflow: string;
+        stages: Record<string, { revisions: number; sourceZips: { files: number } }>;
+      }[];
+    };
+    expect(
+      scenarios.map(({ kind, workflow, stages }) => [
+        kind,
+        workflow,
+        stages.beforeRevisionCleanup?.revisions,
+        stages.afterPreviewExpiry?.sourceZips.files,
+      ]),
+    ).toEqual([
+      ["text", "save-each-edit", 7, 2],
+      ["text", "draft-preview-and-save", 2, 3],
+      ["image", "save-each-edit", 7, 2],
+      ["image", "draft-preview-and-save", 2, 3],
+    ]);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}, 120_000);
 
 it("counts only files in ZIP intake workspaces as Project scratch storage", async () => {
   const storage = await mkdtemp(join(tmpdir(), "project-scratch-"));

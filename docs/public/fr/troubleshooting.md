@@ -4,10 +4,10 @@ category: Dépannage et sécurité
 title: Dépannage
 description: Diagnostiquez les problèmes de connexion, d’installation, de conversion et de téléchargement.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "82b0513b00ab"
-translatedFrom: "e5ae8bbeddd2"
+revision: "699538406f0d"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Premières vérifications {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **La destination est occupée ou `OUTPUT_BUSY` apparaît.**
   Fermez la visionneuse qui utilise le PDF de sortie ou attendez que le processus en train d’écrire dans ce dossier se termine, puis relancez le téléchargement.
 - **Le résultat a expiré ou l’espace de stockage est insuffisant.**
-  Pour un résultat expiré, reconvertissez la révision enregistrée ou vos fichiers locaux. Si votre quota est atteint, supprimez les tâches terminées devenues inutiles. Si le disque du serveur est plein, prévenez l’administrateur.
+  Pour un résultat expiré, reconvertissez la révision enregistrée ou vos fichiers locaux. Si votre quota est atteint, supprimez les tâches terminées devenues inutiles. Si le disque du serveur est plein, prévenez l’administrateur. Vous pouvez aussi [planifier puis supprimer les révisions enregistrées](/fr/docs/cli/#revision-cleanup) devenues inutiles.
 
 ## Stockage des sorties de rendu sur un serveur auto-hébergé {#output-storage}
 

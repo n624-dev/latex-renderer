@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import process from "node:process";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished } from "vitest";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
+import { cli } from "./helpers/cli.js";
 import {
   pipelineDocument,
   sourcePipelineFixture,
@@ -16,39 +15,6 @@ type Fixture = Awaited<ReturnType<typeof sourcePipelineFixture>>;
 const main = Buffer.from(pipelineDocument());
 const notes = Buffer.from("日本語\r\n\u0000 bytes stay as they are");
 const notesPath = "資料/メモ.txt";
-
-function cli(f: Fixture, args: string[]) {
-  return new Promise<{ code: number; reply: Record<string, unknown> }>(
-    (done, reject) => {
-      execFile(
-        process.execPath,
-        ["--import", "tsx", "apps/cli/src/index.ts", ...args, "--json"],
-        {
-          cwd: new URL("..", import.meta.url),
-          timeout: 60_000,
-          env: {
-            ...process.env,
-            LC_ALL: "C",
-            LANGUAGE: "",
-            LATEX_RENDER_PROFILE: undefined,
-            LATEX_RENDER_BASE_URL: f.origin,
-            LATEX_RENDER_API_KEY: f.token,
-          },
-        },
-        (error, stdout, stderr) => {
-          try {
-            done({
-              code: typeof error?.code === "number" ? error.code : error ? -1 : 0,
-              reply: JSON.parse(stdout) as Record<string, unknown>,
-            });
-          } catch {
-            reject(new Error(`CLI did not print JSON: ${stdout}${stderr}`));
-          }
-        },
-      );
-    },
-  );
-}
 
 async function fixture(authoringScopes: ("render:project:read" | "render:draft:write")[] = []) {
   const f = await sourcePipelineFixture({}, { authoringScopes, sameOriginUploads: true });

@@ -25,7 +25,7 @@ import { createWebApp } from "../../apps/admin-web/src/app.js";
 import {
   zipSingleTex,
   zipStoredFiles,
-} from "../../apps/admin-web/src/assets/render-script.js";
+} from "../../apps/admin-web/src/browser/render/zip-writer.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createRendererApp } from "../../apps/renderer-api/src/app.js";
 import { readZipBytes } from "../fixtures/zip-text-files.mjs";

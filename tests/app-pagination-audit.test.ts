@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { installApp } from "../apps/admin-web/src/browser/app.js";
+import { jobTracker } from "../apps/admin-web/src/browser/app/job-access.js";
 import {
-  installApp,
-  jobTracker,
   renderJobResult,
-} from "../apps/admin-web/src/assets/app-script.js";
+} from "../apps/admin-web/src/browser/app/job-result.js";
 import { appBrowserConfig } from "../apps/admin-web/src/assets/localized-app-script.js";
 
 const config = appBrowserConfig("ja");

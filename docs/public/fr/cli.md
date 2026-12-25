@@ -6,8 +6,8 @@ description: Compilez du TeX dans un terminal et téléchargez le PDF, les journ
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "d51fbc78eb1d"
-translatedFrom: "763be9a8b6f3"
+revision: "02cb068a805b"
+translatedFrom: "3c611634d427"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Version finale d’un projet](/fr/docs/projects/#project-final-version)
+
+### Vérifier le stockage et nettoyer les révisions {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** affiche la taille des sources, des résultats et des réservations, les révisions, brouillons et tâches qui utilisent chaque source, ainsi que la limite de votre compte. L’occupation réelle du disque n’est pas mesurée.
+- **`plan-cleanup`** vérifie seulement les révisions choisies et ne supprime rien. Une révision dont `reasons` est vide peut être supprimée. `estimatedSourceBytes` indique l’espace libérable plus tard. `sharedSourceBytes` reste occupé, car d’autres révisions, brouillons ou tâches utilisent les mêmes sources.
+- **Révisions conservées.** Il est impossible de supprimer la dernière révision, la révision adoptée, celles protégées par `protect`, celles dont une vérification du PDF est enregistrée, la révision de départ d’un brouillon et celles encore liées à l’historique des tâches.
+- **`cleanup`** exige les mêmes révisions que le plan et son `planHash`. Si les références ou la protection ont changé depuis, rien n’est supprimé et les motifs s’affichent. L’espace est libéré à la fin de la durée de conservation et de la protection des sauvegardes. `cleanup-status` affiche le résultat pendant 24 heures.
+- **Autorisations.** La consultation et le plan exigent `render:project:read`, `cleanup` exige `render:project:delete` et la modification de la protection exige `render:create`.
 
 ## Opérations sur les tâches {#ジョブ操作}
 

@@ -1,5 +1,6 @@
-import { normalizeBrowserLoginConfiguration } from "../../assets/auth-configuration.js";
-import type { ApiKeyRow, LinkedIdentity, Page, ServiceAccountRow, UserRow } from "./list-responses.js";
+import { normalizeBrowserLoginConfiguration } from "../auth-configuration.js";
+import type { ApiKeyRow, LinkedIdentity, UserRow } from "./list-responses.js";
+import { isApiKeyRow, isServiceAccountRow, isUserRow, readPage } from "./list-responses.js";
 import type { AdminView } from "./view.js";
 import { formText, requireElement, required } from "./view.js";
 
@@ -9,7 +10,7 @@ export function createUsers({
 async function users(){
   out.replaceChildren();
   const response=await fetch('/auth/config',{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw new Error(adminMessage("couldNotRetrieveSignInSettings"));const configInput: unknown=await response.json();const config=normalizeBrowserLoginConfiguration(configInput),passwordEnabled=config.methods.some(method=>method.id==='password'),oidc=config.methods.find(method=>method.id==='oidc'),authenticationOptions=[...(passwordEnabled?[{type:'password',label:adminMessage("password")}]:[]),...(config.backend==='cloudflare-access'||oidc?[{type:'external',label:oidc?.displayName||'Cloudflare Access'}]:[])];
-  const params=new URLSearchParams(location.search),api=new URLSearchParams(),query=params.get('query')||'';if(query)api.set('query',query);const cursor=params.get('cursor');if(cursor)api.set('cursor',cursor);const d=await request('/users'+(api.size?'?'+api.toString():'')) as Page<UserRow>;
+  const params=new URLSearchParams(location.search),api=new URLSearchParams(),query=params.get('query')||'';if(query)api.set('query',query);const cursor=params.get('cursor');if(cursor)api.set('cursor',cursor);const d=readPage(await request('/users'+(api.size?'?'+api.toString():'')),isUserRow,adminMessage("theServerReturnedAnInvalidResponse"));
   out.innerHTML=section(adminMessage("users"),("<div class=\"actions\"><button id=\"user-create\">"+esc(adminMessage("createUser"))+"</button></div>")+table(d.items,[[adminMessage("email"),x=>x.email??'—'],[adminMessage("displayName"),'display_name'],[adminMessage("role"),x=>displayLabel(x.role)],[adminMessage("status"),x=>displayLabel(x.status)],[adminMessage("authentication"),x=>linkageLabel(x)],[adminMessage("lastSignIn"),x=>fmt(x.last_login_at)]],x=>'<button class="secondary" data-u-detail="'+esc(x.id)+(("\">"+esc(adminMessage("details"))+"</button><details class=\"row-options\"><summary>")+esc(adminMessage("moreActions"))+"</summary><div class=\"actions\"><button class=\"secondary\" data-u-edit=\"")+esc(x.id)+("\">"+esc(adminMessage("edit"))+"</button>")+((x.role!=='owner'||me.role==='owner')?'<button class="'+(x.status==='active'?'danger':'secondary')+'" data-u-status="'+esc(x.id)+'" data-active="' +String(x.status==='active')+'">'+(x.status==='active'?adminMessage("disable"):adminMessage("enable"))+'</button>':'')+(me.role==='owner'&&x.identities?.length?'<button class="danger" data-u-unlink="'+esc(x.id)+("\">"+esc(adminMessage("unlinkExternalSignIn"))+"</button>"):'')+(me.role==='owner'&&passwordEnabled?'<button class="secondary" data-u-password="'+esc(x.id)+("\">"+esc(adminMessage("changePassword"))+"</button>"):'')+'</div></details>')+nextPage(d.nextCursor));
   requireElement<HTMLButtonElement>(document,'#user-create').onclick=()=>{
     const authFields=(type: string)=>type==='password'?("<label>"+esc(adminMessage("loginName"))+"<input name=\"loginName\" required pattern=\"[a-z0-9][a-z0-9._-]{2,63}\" autocomplete=\"off\"></label><label>"+esc(adminMessage("initialPassword"))+"<input name=\"password\" type=\"password\" required minlength=\"12\" maxlength=\"1024\" autocomplete=\"new-password\"></label>"):("<label class=\"wide\">"+esc(adminMessage("externalUserIdentifierSubject"))+"<input name=\"subject\" required maxlength=\"500\" autocomplete=\"off\"></label><label>"+esc(adminMessage("usernameAtTheIdentityProviderOptional"))+"<input name=\"preferredUsername\" maxlength=\"500\"></label>");
@@ -35,7 +36,7 @@ async function accountKeys(serviceAccountId: string){
   const keys: ApiKeyRow[]=[],seen=new Set<string>();let cursor: string | null | undefined=null;
   do{
     const query=new URLSearchParams({serviceAccountId,pageSize:'100'});if(cursor)query.set('cursor',cursor);
-    const page=await request('/api-keys?'+query.toString()) as Page<ApiKeyRow>;
+    const page=readPage(await request('/api-keys?'+query.toString()),isApiKeyRow,adminMessage("theServerReturnedAnInvalidResponse"));
     if(page.items.some(key=>key.service_account_id!==serviceAccountId))throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
     keys.push(...page.items);cursor=page.nextCursor;
     if(cursor){if(seen.has(cursor))throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));seen.add(cursor)}
@@ -44,7 +45,8 @@ async function accountKeys(serviceAccountId: string){
 }
 
 async function accounts(){
-  const params=new URLSearchParams(location.search),accountApi=new URLSearchParams();const cursor=params.get('cursor');if(cursor)accountApi.set('cursor',cursor);const[a,u]=await Promise.all([request('/service-accounts'+(accountApi.size?'?'+accountApi.toString():'')) as Promise<Page<ServiceAccountRow>>,request('/users') as Promise<Page<UserRow>>]);
+  const params=new URLSearchParams(location.search),accountApi=new URLSearchParams();const cursor=params.get('cursor');if(cursor)accountApi.set('cursor',cursor);const[accountPage,userPage]=await Promise.all([request('/service-accounts'+(accountApi.size?'?'+accountApi.toString():'')),request('/users')]);
+  const a=readPage(accountPage,isServiceAccountRow,adminMessage("theServerReturnedAnInvalidResponse")),u=readPage(userPage,isUserRow,adminMessage("theServerReturnedAnInvalidResponse"));
   const owners=new Map(u.items.map(x=>[x.id,x]));
   // Owners outside the first user page are read individually; a missing owner keeps the details fallback.
   const missingOwners=[...new Set(a.items.map(x=>x.owner_user_id))].filter(id=>!owners.has(id));
@@ -59,8 +61,8 @@ async function accounts(){
       if(owner.status!=='active')throw new Error(adminMessage("selectAnActiveOwner"));
       return request('/service-accounts',{method:'POST',...jsonBody({ownerUserId:owner.id,name:formText(f,'name'),clientType:formText(f,'clientType')})});
     }});
-    const isLoading=bindPagedChoices<UserRow>(dialog,{
-      endpoint:'/users',initialCursor:u.nextCursor,prefix:'owner',
+    const isLoading=bindPagedChoices(dialog,{
+      endpoint:'/users',isItem:isUserRow,initialCursor:u.nextCursor,prefix:'owner',
       select:requireElement<HTMLSelectElement>(dialog,'[name="ownerUserId"]'),
       label:owner=>owner.display_name+(owner.email?' ('+owner.email+')':''),
       emptyLabel:adminMessage("noActiveUsersOnThisPage")

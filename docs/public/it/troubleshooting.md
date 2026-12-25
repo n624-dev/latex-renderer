@@ -4,10 +4,10 @@ category: Risoluzione dei problemi e sicurezza
 title: Risoluzione dei problemi
 description: Individua le cause dei problemi di accesso, installazione, conversione e download.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "a7621c7e767d"
-translatedFrom: "e5ae8bbeddd2"
+revision: "801ac8967a8b"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Da dove iniziare {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **La destinazione è occupata o compare `OUTPUT_BUSY`.**
   Chiudi il visualizzatore che tiene aperto il PDF di output o attendi la fine del processo che scrive nella cartella, quindi ripeti il download.
 - **Risultato scaduto o spazio insufficiente.**
-  Per un risultato scaduto, converti nuovamente la revisione salvata o i file locali. Se hai raggiunto la quota, elimina i processi completati che non servono più. Se il disco del server è pieno, informa l’amministratore.
+  Per un risultato scaduto, converti nuovamente la revisione salvata o i file locali. Se hai raggiunto la quota, elimina i processi completati che non servono più. Se il disco del server è pieno, informa l’amministratore. Puoi anche [pianificare e rimuovere le revisioni salvate](/it/docs/cli/#revision-cleanup) che non servono più.
 
 ## Archiviazione dell’output di rendering su un server self-hosted {#output-storage}
 

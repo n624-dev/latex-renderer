@@ -6,8 +6,8 @@ description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "23cd22128a18"
-translatedFrom: "763be9a8b6f3"
+revision: "9d335d35596a"
+translatedFrom: "3c611634d427"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Project final version](/en/docs/projects/#project-final-version)
+
+### Check storage and clean up revisions {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** shows the bytes used by sources, outputs and reservations, the revisions, drafts and jobs that use each source, and your account limit. It does not measure actual disk usage.
+- **`plan-cleanup`** only checks the selected revisions and removes nothing. A revision with empty `reasons` can be removed. `estimatedSourceBytes` is the storage that can be reclaimed later. `sharedSourceBytes` stays because other revisions, drafts or jobs use the same sources.
+- **Revisions that are kept.** The latest and adopted revisions, revisions protected with `protect`, revisions with a recorded PDF review, the starting revision of a draft, and revisions still linked to job history cannot be removed.
+- **`cleanup`** needs the same revisions as the plan and its `planHash`. If references or protection have changed since then, it removes nothing and shows the reasons. Files are reclaimed after their retention period and backup protection end. `cleanup-status` shows the result for 24 hours.
+- **Permissions.** Checking and planning need `render:project:read`, `cleanup` needs `render:project:delete`, and changing protection needs `render:create`.
 
 ## Work with jobs {#ジョブ操作}
 

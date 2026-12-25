@@ -13,6 +13,10 @@
 
 拡張応答の `user.totalBytes` に `user.quotaOnly` の保持中のジョブ入力メタデータとその他の内部使用量を足すと、判定に使われる `user.quotaUsedBytes` になります。下書き応答の保存上限に達した場合は、`draftReplyQuota.reason` が `account`（アカウントの上限）または `server`（サーバー全体の上限）を示します。バイト数は自分のアカウントの使用量と上限です。
 
+## 保存版の整理計画の容量
+
+`plan_project_revision_cleanup` の `estimatedSourceBytes` は、選択した保存版を外すと参照がなくなるSourceの容量です。他の保存版・Draft・Jobが参照しているために残る容量は、直接Remote MCPと公開MCPではテキスト応答の `Source bytes that other references keep`、CLIの `projects plan-cleanup` では `sharedSourceBytes` に示します。構造化応答とHTTP APIでは、`reasons` が空の項目をSourceごとにまとめ、`references` が選択件数より多いSourceの `sourceBytes` を合計すると同じ値になります。
+
 ## 接続失敗と状態確認の再試行
 
 Local MCPとCLIは、Rendererへの接続が失敗した場合（接続拒否、接続のリセット、名前解決の失敗、接続や応答待ちのタイムアウト、ダウンロード中の切断など）に、エラーコード `RENDERER_CONNECTION_FAILED`（HTTP状態503相当）を返します。原因コード（例: `ECONNREFUSED`）は、CLIのJSON出力では `details.cause`、CLIの通常出力では翻訳済みメッセージの後ろの括弧内、Local MCPではメッセージ末尾の `Cause:` に示します。これまでは、Local MCPでは `INTERNAL_ERROR`、CLIでは `INTERNAL_ERROR` と `fetch failed (原因コード)` が返っていました。利用者による中止、時間切れ、その他の想定外の例外は従来どおりです。

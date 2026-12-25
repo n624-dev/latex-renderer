@@ -39,6 +39,7 @@ const english = {
   applicationUpdateFailed: "Application update failed",
   adminCredentialStored: "Admin credential stored.",
   adminCredentialMissing: "Admin credential missing",
+  adminCredentialRemoved: "Admin credential removed.",
   dpapiStorageFailed: "DPAPI storage failed",
   adminCredentialMustBeARegular:
     "Admin credential must be a regular file owned by the current user with mode 0600",
@@ -116,6 +117,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "アプリケーション更新：処理に失敗しました。",
     adminCredentialStored: "管理者の認証情報：保存しました。",
     adminCredentialMissing: "管理者の認証情報：見つかりません。",
+    adminCredentialRemoved: "管理者の認証情報：削除しました。",
     dpapiStorageFailed: "DPAPIによる保存：処理に失敗しました。",
     adminCredentialMustBeARegular:
       "管理者の認証情報 は現在のユーザーが所有し、モード0600の通常ファイルでなければなりません。",
@@ -186,6 +188,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "应用程序更新：操作失败。",
     adminCredentialStored: "管理员凭据：已保存。",
     adminCredentialMissing: "管理员凭据：未找到。",
+    adminCredentialRemoved: "管理员凭据：已移除。",
     dpapiStorageFailed: "DPAPI 保存：操作失败。",
     adminCredentialMustBeARegular:
       "管理员凭据 必须是当前用户拥有且权限为 0600 的普通文件。",
@@ -252,6 +255,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "애플리케이션 업데이트: 작업이 실패했습니다.",
     adminCredentialStored: "관리자 자격 증명: 저장했습니다.",
     adminCredentialMissing: "관리자 자격 증명: 찾을 수 없습니다.",
+    adminCredentialRemoved: "관리자 자격 증명: 삭제했습니다.",
     dpapiStorageFailed: "DPAPI 저장: 작업이 실패했습니다.",
     adminCredentialMustBeARegular:
       "관리자 자격 증명: 현재 사용자 소유의 권한 0600인 일반 파일이어야 합니다.",
@@ -330,6 +334,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Actualización de la aplicación: la operación ha fallado.",
     adminCredentialStored: "Credencial de administración: se ha guardado.",
     adminCredentialMissing: "Credencial de administración: no se encuentra.",
+    adminCredentialRemoved: "Credencial de administración: se ha eliminado.",
     dpapiStorageFailed: "Almacenamiento DPAPI: la operación ha fallado.",
     adminCredentialMustBeARegular:
       "Credencial de administración: se requiere un archivo normal del usuario actual con permisos 0600.",
@@ -409,6 +414,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "Atualização da aplicação: a operação falhou.",
     adminCredentialStored: "Credencial de administração: guardado com êxito.",
     adminCredentialMissing: "Credencial de administração: não encontrado.",
+    adminCredentialRemoved: "Credencial de administração: remoção concluída.",
     dpapiStorageFailed: "Armazenamento DPAPI: a operação falhou.",
     adminCredentialMustBeARegular:
       "Credencial de administração: é necessário um ficheiro normal do utilizador atual com permissões 0600.",
@@ -492,6 +498,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     adminCredentialStored:
       "Identifiant d’administration : enregistrement effectué.",
     adminCredentialMissing: "Identifiant d’administration : introuvable.",
+    adminCredentialRemoved: "Identifiant d’administration : suppression effectuée.",
     dpapiStorageFailed: "Stockage DPAPI : échec de l’opération.",
     adminCredentialMustBeARegular:
       "Identifiant d’administration : fichier ordinaire appartenant à l’utilisateur actuel, avec les permissions 0600 requises.",
@@ -570,6 +577,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "Anwendungsupdate: Vorgang fehlgeschlagen.",
     adminCredentialStored: "Administrator-Zugangsdaten: gespeichert.",
     adminCredentialMissing: "Administrator-Zugangsdaten: fehlt.",
+    adminCredentialRemoved: "Administrator-Zugangsdaten: entfernt.",
     dpapiStorageFailed: "DPAPI-Speicherung: Vorgang fehlgeschlagen.",
     adminCredentialMustBeARegular:
       "Administrator-Zugangsdaten: reguläre Datei im Besitz des aktuellen Benutzers mit Modus 0600 erforderlich.",
@@ -650,6 +658,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     adminCredentialStored:
       "Credenziale di amministrazione: salvataggio completato.",
     adminCredentialMissing: "Credenziale di amministrazione: non trovato.",
+    adminCredentialRemoved: "Credenziale di amministrazione: rimozione completata.",
     dpapiStorageFailed: "Archiviazione DPAPI: operazione non riuscita.",
     adminCredentialMustBeARegular:
       "Credenziale di amministrazione: è richiesto un file normale di proprietà dell’utente corrente con permessi 0600.",
@@ -730,6 +739,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "Обновление приложения: операция не выполнена.",
     adminCredentialStored: "Учётные данные администратора: сохранено.",
     adminCredentialMissing: "Учётные данные администратора: не найдено.",
+    adminCredentialRemoved: "Учётные данные администратора: удалено.",
     dpapiStorageFailed: "Сохранение через DPAPI: операция не выполнена.",
     adminCredentialMustBeARegular:
       "Учётные данные администратора: требуется обычный файл текущего пользователя с правами 0600.",
@@ -807,6 +817,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "Uygulama güncellemesi: işlem başarısız oldu.",
     adminCredentialStored: "Yönetici kimlik bilgisi: kaydedildi.",
     adminCredentialMissing: "Yönetici kimlik bilgisi: bulunamadı.",
+    adminCredentialRemoved: "Yönetici kimlik bilgisi: kaldırıldı.",
     dpapiStorageFailed: "DPAPI ile saklama: işlem başarısız oldu.",
     adminCredentialMustBeARegular:
       "Yönetici kimlik bilgisi: geçerli kullanıcının sahip olduğu, 0600 izinli normal dosya gerekli.",
@@ -887,6 +898,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     adminCredentialStored: "Dane uwierzytelniające administratora: zapisano.",
     adminCredentialMissing:
       "Dane uwierzytelniające administratora: nie znaleziono.",
+    adminCredentialRemoved: "Dane uwierzytelniające administratora: usunięto.",
     dpapiStorageFailed: "Zapis przez DPAPI: operacja nie powiodła się.",
     adminCredentialMustBeARegular:
       "Dane uwierzytelniające administratora: wymagany zwykły plik bieżącego użytkownika z uprawnieniami 0600.",
@@ -965,6 +977,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "Aktualizace aplikace: operace se nezdařila.",
     adminCredentialStored: "Přihlašovací údaj správce: uloženo.",
     adminCredentialMissing: "Přihlašovací údaj správce: nenalezeno.",
+    adminCredentialRemoved: "Přihlašovací údaj správce: odstraněno.",
     dpapiStorageFailed: "Uložení přes DPAPI: operace se nezdařila.",
     adminCredentialMustBeARegular:
       "Přihlašovací údaj správce: musí jít o běžný soubor aktuálního uživatele s oprávněními 0600.",
@@ -1044,6 +1057,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "Applicatie-update: bewerking mislukt.",
     adminCredentialStored: "Beheerdersreferenties: opgeslagen.",
     adminCredentialMissing: "Beheerdersreferenties: ontbreekt.",
+    adminCredentialRemoved: "Beheerdersreferenties: verwijderd.",
     dpapiStorageFailed: "DPAPI-opslag: bewerking mislukt.",
     adminCredentialMustBeARegular:
       "Beheerdersreferenties: regulier bestand van de huidige gebruiker met modus 0600 vereist.",
@@ -1124,6 +1138,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "Programuppdatering: åtgärden misslyckades.",
     adminCredentialStored: "Administratörens inloggningsuppgift: sparat.",
     adminCredentialMissing: "Administratörens inloggningsuppgift: saknas.",
+    adminCredentialRemoved: "Administratörens inloggningsuppgift: borttaget.",
     dpapiStorageFailed: "DPAPI-lagring: åtgärden misslyckades.",
     adminCredentialMustBeARegular:
       "Administratörens inloggningsuppgift: måste vara en vanlig fil som ägs av aktuell användare med läget 0600.",
@@ -1203,6 +1218,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "Programoppdatering: operasjonen mislyktes.",
     adminCredentialStored: "Administratorens påloggingsinformasjon: lagret.",
     adminCredentialMissing: "Administratorens påloggingsinformasjon: mangler.",
+    adminCredentialRemoved: "Administratorens påloggingsinformasjon: fjernet.",
     dpapiStorageFailed: "DPAPI-lagring: operasjonen mislyktes.",
     adminCredentialMustBeARegular:
       "Administratorens påloggingsinformasjon: må være en vanlig fil eid av gjeldende bruker med modus 0600.",
@@ -1283,6 +1299,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "Programopdatering: handlingen mislykkedes.",
     adminCredentialStored: "Administratorens legitimationsoplysning: gemt.",
     adminCredentialMissing: "Administratorens legitimationsoplysning: mangler.",
+    adminCredentialRemoved: "Administratorens legitimationsoplysning: fjernet.",
     dpapiStorageFailed: "DPAPI-lagring: handlingen mislykkedes.",
     adminCredentialMustBeARegular:
       "Administratorens legitimationsoplysning: skal være en almindelig fil ejet af den aktuelle bruger med tilstanden 0600.",
@@ -1360,6 +1377,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     applicationUpdateFailed: "Sovelluksen päivitys: toiminto epäonnistui.",
     adminCredentialStored: "Ylläpitäjän tunnistetieto: tallennettu.",
     adminCredentialMissing: "Ylläpitäjän tunnistetieto: puuttuu.",
+    adminCredentialRemoved: "Ylläpitäjän tunnistetieto: poistettu.",
     dpapiStorageFailed: "DPAPI-tallennus: toiminto epäonnistui.",
     adminCredentialMustBeARegular:
       "Ylläpitäjän tunnistetieto: vaaditaan nykyisen käyttäjän omistama tavallinen tiedosto, jonka oikeudet ovat 0600.",

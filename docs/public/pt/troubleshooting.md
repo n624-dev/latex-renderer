@@ -4,10 +4,10 @@ category: Solução de problemas e segurança
 title: Solução de problemas
 description: Diagnostique falhas de login, instalação, conversão e download.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "1984f03e0c6f"
-translatedFrom: "e5ae8bbeddd2"
+revision: "d7d0376068f0"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Por onde começar {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **O destino está em uso ou aparece `OUTPUT_BUSY`.**
   Feche o visualizador que está com o PDF de saída aberto ou aguarde a conclusão do processo que grava nesse diretório. Depois, tente baixar novamente.
 - **Resultado expirado ou armazenamento insuficiente.**
-  Para um resultado expirado, converta outra vez a revisão salva ou os arquivos locais. Se atingir sua cota, exclua trabalhos concluídos que já não sejam necessários. Se o disco do servidor estiver cheio, avise o administrador.
+  Para um resultado expirado, converta outra vez a revisão salva ou os arquivos locais. Se atingir sua cota, exclua trabalhos concluídos que já não sejam necessários. Se o disco do servidor estiver cheio, avise o administrador. Você também pode [planejar e remover revisões salvas](/pt/docs/cli/#revision-cleanup) que não são mais necessárias.
 
 ## Armazenamento da saída de renderização em um servidor próprio {#output-storage}
 

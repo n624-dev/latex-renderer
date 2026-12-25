@@ -32,7 +32,9 @@ import {
 } from "../packages/contracts/src/renderer-relay.js";
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
-import { zipStoredFiles } from "../apps/admin-web/src/assets/render-script.js";
+import {
+  zipStoredFiles,
+} from "../apps/admin-web/src/browser/render/zip-writer.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 import { RelayReferences } from "../apps/public-mcp-gateway/src/relay-references.js";

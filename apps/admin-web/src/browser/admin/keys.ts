@@ -1,5 +1,6 @@
 import { ApiKeyReceiptUncertainError } from "@latex-renderer/shared/api-key-receipt";
-import type { ApiKeyRow, Page, ServiceAccountRow } from "./list-responses.js";
+import type { ServiceAccountRow } from "./list-responses.js";
+import { isApiKeyRow, isServiceAccountRow, readPage } from "./list-responses.js";
 import type { AdminView } from "./view.js";
 import { formText, requireElement } from "./view.js";
 
@@ -60,11 +61,13 @@ async function renderKeys(generation: number) {
   const keyApi = new URLSearchParams();
   const cursor = params.get("cursor");
   if (cursor) keyApi.set("cursor", cursor);
-  const [k, a] = await Promise.all([
-    request("/api-keys" + (keyApi.size ? "?" + keyApi.toString() : "")) as Promise<Page<ApiKeyRow>>,
-    request("/service-accounts") as Promise<Page<ServiceAccountRow>>,
+  const [keyPage, accountPage] = await Promise.all([
+    request("/api-keys" + (keyApi.size ? "?" + keyApi.toString() : "")),
+    request("/service-accounts"),
   ]);
   if (generation !== keysGeneration) return;
+  const k = readPage(keyPage, isApiKeyRow, adminMessage("theServerReturnedAnInvalidResponse"));
+  const a = readPage(accountPage, isServiceAccountRow, adminMessage("theServerReturnedAnInvalidResponse"));
   const renderScopes: Scope[] = [
     ['render:create', adminMessage("createJob"), true],
     ['render:read:own', adminMessage("renewAShortLivedTokenFor"), true],
@@ -119,8 +122,8 @@ async function renderKeys(generation: number) {
         );
       }
     });
-    const isLoading=bindPagedChoices<ServiceAccountRow>(dialog,{
-      endpoint:'/service-accounts',initialCursor:a.nextCursor,prefix:'account',
+    const isLoading=bindPagedChoices(dialog,{
+      endpoint:'/service-accounts',isItem:isServiceAccountRow,initialCursor:a.nextCursor,prefix:'account',
       select:requireElement<HTMLSelectElement>(dialog,'[name="account"]'),
       label:account=>account.name,emptyLabel:adminMessage("noData")
     });

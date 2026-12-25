@@ -6,8 +6,8 @@ description: Compila TeX en una terminal y descarga PDF, registros y vistas prev
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "3b7532d9e187"
-translatedFrom: "763be9a8b6f3"
+revision: "289707cb7622"
+translatedFrom: "3c611634d427"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Versión final de un proyecto](/es/docs/projects/#project-final-version)
+
+### Consultar el almacenamiento y limpiar revisiones {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** muestra los bytes de fuentes, resultados y reservas, las revisiones, borradores y trabajos que usan cada fuente y el límite de tu cuenta. No mide el uso real del disco.
+- **`plan-cleanup`** solo comprueba las revisiones seleccionadas y no elimina nada. Se puede eliminar una revisión con `reasons` vacío. `estimatedSourceBytes` es el espacio que se podrá liberar más tarde. `sharedSourceBytes` se conserva porque otras revisiones, borradores o trabajos usan las mismas fuentes.
+- **Revisiones que se conservan.** No se pueden eliminar la última revisión ni la adoptada, las protegidas con `protect`, las que tienen una revisión de PDF registrada, la revisión inicial de un borrador ni las vinculadas al historial de trabajos.
+- **`cleanup`** necesita las mismas revisiones que el plan y su `planHash`. Si las referencias o la protección cambiaron desde entonces, no elimina nada y muestra los motivos. El espacio se libera cuando terminan el plazo de conservación y la protección de las copias de seguridad. `cleanup-status` muestra el resultado durante 24 horas.
+- **Permisos.** Consultar y planificar requieren `render:project:read`, `cleanup` requiere `render:project:delete` y cambiar la protección requiere `render:create`.
 
 ## Operaciones con trabajos {#ジョブ操作}
 

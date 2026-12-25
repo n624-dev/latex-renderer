@@ -4,10 +4,10 @@ category: Fejlfinding og sikkerhed
 title: Fejlfinding
 description: Find årsagen til problemer med login, installation, konvertering og download.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "31017e6da1b1"
-translatedFrom: "e5ae8bbeddd2"
+revision: "e88c7bd0695f"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Begynd her {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Destinationen er i brug, eller `OUTPUT_BUSY` vises.**
   Luk det program, der viser outputfilen, eller vent på at den proces, der skriver til mappen, bliver færdig. Prøv derefter at hente igen.
 - **Resultatet er udløbet, eller der mangler lagerplads.**
-  Hvis resultatet er udløbet, skal du konvertere den gemte revision eller de lokale filer igen. Har du opbrugt din kvote, skal du slette afsluttede job, som du ikke længere har brug for. Kontakt administratoren, hvis serverens disk er fuld.
+  Hvis resultatet er udløbet, skal du konvertere den gemte revision eller de lokale filer igen. Har du opbrugt din kvote, skal du slette afsluttede job, som du ikke længere har brug for. Kontakt administratoren, hvis serverens disk er fuld. Du kan også [planlægge og fjerne gemte revisioner](/da/docs/cli/#revision-cleanup), som du ikke længere har brug for.
 
 ## Lager til renderingsoutput på din egen server {#output-storage}
 

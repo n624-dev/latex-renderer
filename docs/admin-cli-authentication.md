@@ -3,6 +3,8 @@
 端末で `n624-latex admin` を実行すると、管理操作のメニューが開きます。
 認証情報の登録は `auth` から `login` を選びます。入力したキーは画面に表示されません。
 自動化では既存のサブコマンドを利用できます。
+この端末に保存したキーは `n624-latex admin auth logout` で削除できます。キー自体は
+失効しないため、不要になったキーは `api-keys revoke` で失効させてください。
 [管理操作の対応表](admin-operation-compatibility.md)と
 [Admin CLIの出力・終了コード・操作追跡](admin-cli-contract.md)を参照してください。
 

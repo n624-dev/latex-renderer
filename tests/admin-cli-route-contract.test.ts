@@ -3,7 +3,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { parse } from "yaml";
+import { program } from "../apps/admin-cli/src/index.js";
 import {
   openApiOperations,
   openApiPathItems,
@@ -147,6 +150,114 @@ async function matrixCommands(
   return commands;
 }
 
+type Schema = {
+  $ref?: string;
+  properties?: Record<string, Schema>;
+  oneOf?: Schema[];
+  anyOf?: Schema[];
+  allOf?: Schema[];
+};
+type Parameter = { $ref?: string; name?: string; in?: string };
+
+it("offers every input of the Admin API operations that a command uses", () => {
+  const spec = parse(readFileSync(adminSpec, "utf8")) as Schema;
+  const resolve = <T extends { $ref?: string }>(value: T): T =>
+    value.$ref === undefined
+      ? value
+      : resolve(
+          value.$ref
+            .slice(2)
+            .split("/")
+            .reduce<unknown>(
+              (node, part) => (node as Record<string, unknown>)[part],
+              spec,
+            ) as T,
+        );
+  const fields = (input: Schema): string[] => {
+    const schema = resolve(input);
+    return [
+      ...Object.keys(schema.properties ?? {}),
+      ...[schema.oneOf, schema.anyOf, schema.allOf]
+        .flatMap((variants) => variants ?? [])
+        .flatMap(fields),
+    ];
+  };
+  const inputs = (paths: string[]) =>
+    new Set(
+      paths.flatMap((path) => {
+        const names: string[] = [];
+        let command: (typeof program.commands)[number] = program;
+        for (const part of path.split(" ")) {
+          const child = command.commands.find((item) => item.name() === part);
+          if (child === undefined) throw new Error(`Unknown command ${path}`);
+          command = child;
+          names.push(...command.options.map((option) => option.attributeName()));
+        }
+        return [
+          ...names,
+          ...command.registeredArguments.map((argument) => argument.name()),
+        ];
+      }),
+    );
+  // Inputs with another name in the CLI, or that a command derives itself.
+  const renamed: Record<string, string> = {
+    ownerUserId: "user",
+    scopes: "scope",
+    outputs: "svg",
+    selector: "image",
+    languages: "language",
+    normalAutoUpdateMode: "normal",
+    securityAutoUpdateEnabled: "security",
+    q: "query",
+  };
+  const derived = new Set([
+    "GET /jobs/{id}/artifacts/{path} disposition", // Browser display only.
+    "POST /jobs/source-tickets size",
+    "POST /jobs/source-tickets sha256",
+    "POST /users/{id}/password password", // Read from stdin.
+    "POST /updates/policy channel", // Only the stable channel exists.
+    "POST /tex-environment/country country",
+  ]);
+  const missing: string[] = [];
+  for (const [path, item] of openApiPathItems(adminSpec)) {
+    for (const method of ["get", "post", "patch", "put", "delete"]) {
+      const operation = item[method] as
+        | {
+            "x-admin-cli"?: string[] | object;
+            parameters?: Parameter[];
+            requestBody?: { content: Record<string, { schema: Schema }> };
+          }
+        | undefined;
+      const commands = operation?.["x-admin-cli"];
+      if (operation === undefined || !Array.isArray(commands)) continue;
+      const available = inputs(commands as string[]);
+      const names = [
+        ...[
+          ...((item.parameters ?? []) as Parameter[]),
+          ...(operation.parameters ?? []),
+        ]
+          .map(resolve)
+          .flatMap((parameter) =>
+            parameter.in === "query" && parameter.name ? [parameter.name] : [],
+          ),
+        ...Object.values(operation.requestBody?.content ?? {}).flatMap(
+          ({ schema }) => fields(schema),
+        ),
+      ];
+      for (const name of new Set(names)) {
+        const key = `${method.toUpperCase()} ${path} ${name}`;
+        if (derived.has(key)) continue;
+        if (
+          !available.has(renamed[name] ?? name) &&
+          !(name === "apiKeyId" && available.has("key"))
+        )
+          missing.push(key);
+      }
+    }
+  }
+  expect(missing).toEqual([]);
+});
+
 it("matches the Admin CLI help, operation matrix, and actual HTTP requests in both directions", async () => {
   const directory = await mkdtemp(join(tmpdir(), "admin-cli-route-contract-"));
   const calls: { method: string; path: string }[] = [];
@@ -233,7 +344,7 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
     expect(
       [...new Set(operations.flatMap(({ commands }) => commands))].sort(),
     ).toEqual(
-      [...examples.keys()].filter((name) => name !== "auth login").sort(),
+      [...examples.keys()].filter((name) => !name.startsWith("auth ")).sort(),
     );
 
     for (const [name, example] of examples) {

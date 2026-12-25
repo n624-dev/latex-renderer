@@ -1,0 +1,543 @@
+import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
+import {
+  type Fetcher,
+  createSource,
+  json,
+  parseRender,
+  retryRenderCapacity,
+} from "./api.js";
+import { errorNodes, showError } from "./errors.js";
+import { loadJobs } from "./job-list.js";
+import { followJob } from "./job-result.js";
+import { appMessage } from "./messages.js";
+import { loadSourceDownloads } from "./source-downloads.js";
+import { runBoundedBatch } from "../render/batch.js";
+import { formatBytes } from "../render/bytes.js";
+import { populateRenderEngines } from "../render/capabilities.js";
+import {
+  commonSourceFolder,
+  packSourceFiles,
+  sourceFileList,
+} from "../render/source-files.js";
+import {
+  type SourceSelection,
+  droppedSourceFiles,
+  isSupportedSourceFile,
+  pickedSourceFiles,
+} from "../render/source-selection.js";
+import { inspectZipCandidates } from "../render/zip-inspection.js";
+import { zipSingleTex } from "../render/zip-writer.js";
+import { UploadDiagnostic, type UploadMessages } from "../upload-messages.js";
+
+const isZip = (path: string) => path.toLowerCase().endsWith(".zip");
+
+const isLooseTex = (path: string) =>
+  !path.includes("/") && path.toLowerCase().endsWith(".tex");
+
+const isTogether = (mode: HTMLInputElement) =>
+  mode.checked && mode.value === "together";
+
+export function installRender(
+  fetcher: Fetcher,
+  limits: Readonly<ResourceLimits>,
+  jobDetails: string,
+  upload: UploadMessages,
+) {
+  const form = document.querySelector<HTMLFormElement>("#app-render-form"),
+    input = document.querySelector<HTMLInputElement>("#app-files"),
+    svgOutput = document.querySelector<HTMLInputElement>("#app-render-svg"),
+    options = document.querySelector<HTMLDetailsElement>("#app-render-options"),
+    engineSelect =
+      document.querySelector<HTMLSelectElement>("#app-render-engine"),
+    engineNotice = document.querySelector<HTMLElement>(
+      "#app-render-engine-notice",
+    ),
+    start = document.querySelector<HTMLButtonElement>("#app-render-start"),
+    projectName = document.querySelector<HTMLInputElement>("#app-project-name"),
+    projectSelect = document.querySelector<HTMLSelectElement>(
+      "#app-project-select",
+    ),
+    projectNameField = document.querySelector<HTMLElement>(
+      "#app-project-name-field",
+    ),
+    choices = document.querySelector<HTMLElement>("#app-entrypoints"),
+    results = document.querySelector<HTMLElement>("#app-render-results"),
+    items = document.querySelector<HTMLElement>("#app-render-items"),
+    recent = document.querySelector<HTMLElement>("#app-recent-jobs"),
+    drop = document.querySelector<HTMLElement>("#app-drop-zone"),
+    directory = document.querySelector<HTMLInputElement>("#app-directory"),
+    directoryField = directory?.closest("label"),
+    fileMode = document.querySelector<HTMLFieldSetElement>("#app-file-mode"),
+    selectionStatus = document.querySelector<HTMLElement>(
+      "#app-selection-status",
+    ),
+    selectionFiles = document.querySelector<HTMLElement>(
+      "#app-selection-files",
+    );
+  if (
+    !form ||
+    !input ||
+    !svgOutput ||
+    !start ||
+    !projectName ||
+    !projectSelect ||
+    !projectNameField ||
+    !choices ||
+    !results ||
+    !items ||
+    !recent
+  )
+    return;
+  type Task = {
+    label: string;
+    original: string;
+    entrypoint: string;
+    bytes: Uint8Array<ArrayBuffer>;
+    selected: boolean;
+  };
+  let fileNotices: ChildNode[] = [];
+  let tasks: Task[] = [],
+    generation = 0,
+    busy = false;
+  let selection: SourceSelection = { files: [], omitted: new Set() };
+  // Several TeX files on their own can be separate documents or one document.
+  const modes = [
+    ...(fileMode?.querySelectorAll<HTMLInputElement>("input") ?? []),
+  ];
+  const updateStart = () => {
+    start.disabled = busy || !tasks.some((task) => task.selected);
+  };
+  const beginSelection = () => {
+    for (const notice of fileNotices) notice.remove();
+    fileNotices = [];
+    tasks = [];
+    choices.replaceChildren();
+    choices.hidden = true;
+    selectionFiles?.replaceChildren();
+    if (selectionStatus) selectionStatus.textContent = "";
+    updateStart();
+    return ++generation;
+  };
+  const showSelectionError = (error: unknown) => {
+    tasks = [];
+    start.disabled = true;
+    if (selectionStatus) selectionStatus.textContent = "";
+    const output = document.querySelector("#app-error");
+    if (!output) return;
+    fileNotices =
+      error instanceof UploadDiagnostic
+        ? [document.createTextNode(upload.error(error))]
+        : errorNodes(error);
+    output.replaceChildren(...fileNotices);
+  };
+  const inspect = async () => {
+    const current = beginSelection();
+    try {
+      const { files, omitted } = selection;
+      if (files.length === 0 && omitted.size === 0) return;
+      const uploadSizeError = () =>
+        new Error(
+          appMessage("zipArchiveSizeLimit", {
+            limit: formatBytes(limits.maxUploadBytes),
+          }),
+        );
+      const assertUploadSize = (bytes: number) => {
+        if (bytes > limits.maxUploadBytes) throw uploadSizeError();
+      };
+      let inspectedTasks: Task[];
+      let summary = "";
+      const lists: HTMLElement[] = [];
+      const [first] = files;
+      if (files.length === 1 && first && isZip(first.path)) {
+        const { file } = first;
+        assertUploadSize(file.size);
+        const bytes = new Uint8Array(await file.arrayBuffer()),
+          inspected = inspectZipCandidates(bytes, limits),
+          entrypoints = inspected.hasMainTex
+            ? ["main.tex"]
+            : inspected.texFiles;
+        inspectedTasks = entrypoints.map((entrypoint) => ({
+          label: entrypoint,
+          original: file.name,
+          entrypoint,
+          bytes,
+          selected: inspected.hasMainTex || entrypoints.length === 1,
+        }));
+      } else if (
+        files.length > 0 &&
+        files.every(({ path }) => isLooseTex(path)) &&
+        (files.length === 1 || !modes.some(isTogether))
+      ) {
+        inspectedTasks = new Array<Task>(files.length);
+        await runBoundedBatch(files, 3, async ({ file }, index) => {
+          if (current !== generation) return;
+          assertUploadSize(file.size);
+          const bytes = zipSingleTex(new Uint8Array(await file.arrayBuffer()), {
+            maxBytes: limits.maxUploadBytes,
+            error: uploadSizeError,
+          });
+          inspectedTasks[index] = {
+            label: file.name,
+            original: file.name,
+            entrypoint: "main.tex",
+            bytes,
+            selected: true,
+          };
+        });
+      } else {
+        for (const { path } of files) {
+          if (isZip(path)) throw UploadDiagnostic.create("mixedZipSelection");
+          if (!isSupportedSourceFile(path))
+            throw new Error(appMessage("fileTypeNotSupported", { name: path }));
+        }
+        if (selectionStatus)
+          selectionStatus.textContent = appMessage("loading");
+        const packed = await packSourceFiles(
+          files,
+          limits,
+          (name) => new Error(appMessage("filePathUnavailable", { name })),
+          () => current === generation,
+        );
+        if (packed === undefined) return;
+        const { archive, names } = packed,
+          entrypoints = names.includes("main.tex")
+            ? ["main.tex"]
+            : packed.entrypoints.sort();
+        inspectedTasks = entrypoints.map((entrypoint) => ({
+          label: entrypoint,
+          original: entrypoint.split("/").at(-1) ?? entrypoint,
+          entrypoint,
+          bytes: archive,
+          selected: entrypoints.length === 1,
+        }));
+        summary = appMessage("filesToSend", { count: names.length });
+        lists.push(sourceFileList(appMessage("showFileList"), names.sort()));
+        if (omitted.size > 0) {
+          const prefix = `${commonSourceFolder(files) ?? ""}/`;
+          lists.push(
+            sourceFileList(
+              appMessage("filesNotSent", { count: omitted.size }),
+              [...omitted]
+                .map((path) =>
+                  path.startsWith(prefix) ? path.slice(prefix.length) : path,
+                )
+                .sort(),
+            ),
+          );
+        }
+      }
+      if (current !== generation) return;
+      tasks = inspectedTasks;
+      projectName.value ||=
+        commonSourceFolder(files) ??
+        (tasks[0]?.original ?? appMessage("document")).replace(
+          /\.(?:zip|tex)$/i,
+          "",
+        );
+      if (tasks.length > 1) {
+        const shared = tasks[0]?.bytes === tasks[1]?.bytes;
+        choices.hidden = false;
+        const heading = document.createElement("strong");
+        heading.id = "app-entrypoints-title";
+        heading.textContent = shared
+          ? appMessage("whichDocumentDoYouWantTo")
+          : appMessage("documentToConvert");
+        choices.append(heading);
+        tasks.forEach((task) => {
+          const label = document.createElement("label"),
+            checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.checked = task.selected;
+          checkbox.onchange = () => {
+            task.selected = checkbox.checked;
+            updateStart();
+          };
+          label.append(checkbox, document.createTextNode(` ${task.label}`));
+          choices.append(label);
+        });
+        if (summary)
+          summary += ` · ${upload.text("candidatesReady", { count: tasks.length })}`;
+      }
+      selectionFiles?.replaceChildren(...lists);
+      if (selectionStatus) selectionStatus.textContent = summary;
+      updateStart();
+    } catch (error) {
+      if (current === generation) showSelectionError(error);
+    }
+  };
+  const select = (selected: SourceSelection) => {
+    selection = selected;
+    const { files } = selected;
+    const choice =
+      files.length > 1 && files.every(({ path }) => isLooseTex(path));
+    if (fileMode) fileMode.hidden = !choice;
+    // A main.tex among the files suggests one document.
+    const together = choice && files.some(({ path }) => path === "main.tex");
+    for (const mode of modes)
+      mode.checked = mode.value === (together ? "together" : "separate");
+    void inspect();
+  };
+  for (const mode of modes) mode.onchange = () => void inspect();
+  if (directory && directoryField && !Reflect.has(directory, "webkitdirectory"))
+    directoryField.hidden = true;
+  // The two pickers offer alternatives. The latest selection counts.
+  input.onchange = () => {
+    if (directory) directory.value = "";
+    select(pickedSourceFiles(input.files));
+  };
+  if (directory)
+    directory.onchange = () => {
+      input.value = "";
+      select(pickedSourceFiles(directory.files));
+    };
+  select(
+    pickedSourceFiles(input.files?.length ? input.files : directory?.files),
+  );
+  if (options && engineSelect) {
+    let loaded = false;
+    let svgSupport: ReadonlyMap<string, boolean> = new Map();
+    engineSelect.onchange = () => {
+      svgOutput.disabled = svgSupport.get(engineSelect.value) === false;
+      if (engineNotice) engineNotice.hidden = !svgOutput.disabled;
+    };
+    options.ontoggle = () => {
+      if (!options.open || loaded) return;
+      loaded = true;
+      void json(fetcher, "/app/api/v1/environment")
+        .then((raw) => {
+          svgSupport = populateRenderEngines(engineSelect, raw);
+          engineSelect.dispatchEvent(new Event("change"));
+        })
+        .catch(() => {
+          loaded = false;
+        });
+    };
+  }
+  // Earlier render pages have only the selector and the name field.
+  const more =
+    document.querySelector<HTMLButtonElement>("#app-project-more") ??
+    document.createElement("button");
+  if (!more.id) {
+    more.type = "button";
+    more.id = "app-project-more";
+    more.className = "secondary";
+    more.setAttribute("aria-controls", projectSelect.id);
+    more.textContent = appMessage("loadMoreProjects");
+    more.hidden = true;
+    projectNameField.before(more);
+  }
+  const count =
+    document.querySelector<HTMLElement>("#app-project-count") ??
+    document.createElement("span");
+  if (!count.id) {
+    count.id = "app-project-count";
+    count.setAttribute("role", "status");
+    more.after(count);
+  }
+  projectSelect.onchange = () => {
+    projectNameField.hidden = projectSelect.value !== "";
+  };
+  type Project = { id: string; displayName: string };
+  const projects = new Set<string>();
+  const appendProject = (project: Project) => {
+    if (projects.has(project.id)) return;
+    projects.add(project.id);
+    projectSelect.add(new Option(project.displayName, project.id));
+  };
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  const loadProjects = async () => {
+    if (more.ariaDisabled === "true") return;
+    more.ariaDisabled = "true";
+    count.textContent = appMessage("loading");
+    try {
+      const query = new URLSearchParams({ pageSize: "50" });
+      if (cursor) query.set("cursor", cursor);
+      const value = (await json(fetcher, `/app/api/v1/projects?${query}`)) as {
+        items: Project[];
+        hasMore: boolean;
+        nextCursor: string | null;
+      };
+      if (value.hasMore && (!value.nextCursor || seen.has(value.nextCursor)))
+        throw new Error("Project pagination did not advance");
+      value.items.forEach(appendProject);
+      cursor = value.hasMore ? value.nextCursor : null;
+      if (cursor) seen.add(cursor);
+      if (!cursor && document.activeElement === more) projectSelect.focus();
+      more.hidden = !cursor;
+      count.textContent = appMessage("projectsLoaded", {
+        count: projects.size,
+      });
+    } catch (error) {
+      more.hidden = false;
+      count.replaceChildren(...errorNodes(error));
+    } finally {
+      more.ariaDisabled = "false";
+    }
+  };
+  more.onclick = () => void loadProjects();
+  void loadProjects();
+  for (const target of [drop, directoryField]) {
+    if (!target) continue;
+    target.ondragover = (event) => event.preventDefault();
+    target.ondrop = (event) => {
+      event.preventDefault();
+      const { dataTransfer } = event;
+      if (!dataTransfer) return;
+      // The entries are only available during the event.
+      const entries = [...dataTransfer.items].flatMap((item) => {
+        const entry = item.webkitGetAsEntry();
+        return entry ? [entry] : [];
+      });
+      if (directory) directory.value = "";
+      if (!entries.some((entry) => entry.isDirectory)) {
+        input.files = dataTransfer.files;
+        select(pickedSourceFiles(input.files));
+        return;
+      }
+      input.value = "";
+      if (fileMode) fileMode.hidden = true;
+      const current = beginSelection();
+      if (selectionStatus) selectionStatus.textContent = appMessage("loading");
+      void droppedSourceFiles(entries, limits, () => current === generation)
+        .then((selected) => {
+          if (selected && current === generation) select(selected);
+        })
+        .catch((error: unknown) => {
+          if (current === generation) showSelectionError(error);
+        });
+    };
+  }
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const selected = tasks
+      .filter((task) => task.selected)
+      .map((task) => ({ ...task }));
+    if (selected.length === 0) return;
+    const projectId = projectSelect.value,
+      name = projectName.value.trim(),
+      engine = engineSelect?.value ?? "lualatex",
+      outputs =
+        svgOutput.checked && !svgOutput.disabled ? ["pdf", "svg"] : ["pdf"];
+    busy = true;
+    updateStart();
+    results.hidden = false;
+    items.replaceChildren();
+    const cards = selected.map((task) => {
+      const card = document.createElement("div");
+      card.className = "render-result-card";
+      const container = document.createElement("div");
+      container.textContent = appMessage("taskWaitingToStart", {
+        task: task.label,
+      });
+      card.append(container);
+      items.append(card);
+      return { task, container };
+    });
+    // Every entrypoint from a ZIP retains the same immutable byte array.
+    // Share even a rejected promise, so a failed upload cannot cause a storm.
+    const sources = new Map<Uint8Array<ArrayBuffer>, Promise<string>>();
+    let trackingLost = false;
+    void runBoundedBatch(cards, 3, async ({ task, container }) => {
+      if (trackingLost) {
+        container.textContent = appMessage("taskTheStatusCheckWasInterrupted", {
+          task: task.label,
+        });
+        return;
+      }
+      container.textContent = appMessage("preparingTask", { task: task.label });
+      try {
+        let sourcePromise = sources.get(task.bytes);
+        if (!sourcePromise) {
+          sourcePromise = createSource(
+            fetcher,
+            task.bytes,
+            `app-source-${crypto.randomUUID()}`,
+          );
+          sources.set(task.bytes, sourcePromise);
+        }
+        const source = await sourcePromise;
+        const downloads = document.createElement("section");
+        container.after(downloads);
+        const refreshDownloads = loadSourceDownloads(
+          fetcher,
+          downloads,
+          source,
+          true,
+        );
+        const project = projectId
+          ? { id: projectId }
+          : ((await json(fetcher, "/app/api/v1/projects", {
+              method: "POST",
+              body: JSON.stringify({
+                displayName:
+                  selected.length === 1
+                    ? name || task.label
+                    : `${name || appMessage("document")} - ${task.label}`,
+              }),
+            })) as { id: string });
+        const request = {
+          method: "POST",
+          headers: {
+            "Idempotency-Key": `app-job-${crypto.randomUUID()}`,
+          },
+          body: JSON.stringify({
+            sourceId: source,
+            entrypoint: task.entrypoint,
+            projectId: project.id,
+            displayName: task.label,
+            originalFilename: task.original,
+            ...(engine !== "lualatex" ? { engine } : {}),
+            outputs,
+          }),
+        };
+        const ticket = parseRender(
+          await retryRenderCapacity(
+            () => json(fetcher, "/app/api/v1/render-tickets", request),
+            () => {
+              container.textContent = appMessage(
+                "taskServerBusyWaitingToRetry",
+                { task: task.label },
+              );
+            },
+          ),
+        );
+        const detailPath = `/app/jobs/${encodeURIComponent(ticket.jobId)}/`;
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        const detail = document.createElement("a");
+        detail.className = "button secondary";
+        detail.href = detailPath;
+        detail.textContent = jobDetails;
+        actions.append(detail);
+        container.after(actions);
+        void refreshDownloads?.();
+        history.replaceState(null, "", detailPath);
+        if (
+          !(await followJob(
+            fetcher,
+            ticket.jobId,
+            container,
+            task.label,
+            ticket,
+          ))
+        ) {
+          trackingLost = true;
+        }
+      } catch (error) {
+        container.textContent = appMessage("taskCouldNotStartConversion", {
+          task: task.label,
+        });
+        showError(error);
+      }
+    })
+      .catch(showError)
+      .finally(() => {
+        busy = false;
+        updateStart();
+        void loadJobs(fetcher, recent, 5).catch(showError);
+      });
+  };
+  void loadJobs(fetcher, recent, 5).catch(showError);
+}

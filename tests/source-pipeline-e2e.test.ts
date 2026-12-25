@@ -29,8 +29,10 @@ import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 import { dirname, join } from "node:path";
 import {
   inspectZipCandidates,
+} from "../apps/admin-web/src/browser/render/zip-inspection.js";
+import {
   zipStoredFiles,
-} from "../apps/admin-web/src/assets/render-script.js";
+} from "../apps/admin-web/src/browser/render/zip-writer.js";
 import {
   collectDocumentRequirementsInventory,
   documentRequirementsInventoryMaxBytes,

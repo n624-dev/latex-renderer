@@ -6,8 +6,8 @@ description: Kompiler TeX i terminalen og hent PDF-filer, logger og forhåndsvis
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "53068cafd380"
-translatedFrom: "763be9a8b6f3"
+revision: "2c1abfa54669"
+translatedFrom: "3c611634d427"
 ---
 
 I mappen med `main.tex` kjører du `n624-latex main.tex` for å lagre PDF-filen i samme mappe. Ved første gangs bruk, [installer CLI](/no/docs/client/) og sett opp tilkoblingen.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Sluttversjon av et prosjekt](/no/docs/projects/#project-final-version)
+
+### Kontroller lagringsplass og rydd i revisjoner {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** viser størrelsen på kilder, resultater og reservasjoner, revisjonene, utkastene og jobbene som bruker hver kilde, og grensen for kontoen din. Faktisk diskbruk måles ikke.
+- **`plan-cleanup`** kontrollerer bare de valgte revisjonene og fjerner ingenting. En revisjon med tom `reasons` kan fjernes. `estimatedSourceBytes` er plassen som kan frigjøres senere. `sharedSourceBytes` blir værende fordi andre revisjoner, utkast eller jobber bruker de samme kildene.
+- **Revisjoner som beholdes.** Den nyeste og den godkjente revisjonen, revisjoner beskyttet med `protect`, revisjoner med registrert PDF-kontroll, startrevisjonen til et utkast og revisjoner som jobbhistorikken fortsatt viser til, kan ikke fjernes.
+- **`cleanup`** krever de samme revisjonene som planen og tilhørende `planHash`. Hvis referanser eller beskyttelse er endret siden da, fjernes ingenting, og årsakene vises. Plassen frigjøres når lagringstiden og sikkerhetskopibeskyttelsen er over. `cleanup-status` viser resultatet i 24 timer.
+- **Tillatelser.** Kontroll og planlegging krever `render:project:read`, `cleanup` krever `render:project:delete`, og endring av beskyttelse krever `render:create`.
 
 ## Behandle jobber {#ジョブ操作}
 

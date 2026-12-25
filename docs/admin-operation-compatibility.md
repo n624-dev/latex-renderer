@@ -9,6 +9,7 @@
 | 操作                                               | 対話 | サブコマンド | 管理Web | 補足                                                                                                                                                                                        |
 | -------------------------------------------------- | :--: | :----------: | :-----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 管理者のログイン・資格情報登録                     |  ○   |      ○       |    ○    | `auth login --api-key-stdin`。Webは設定済みのログイン方式。                                                                                                                                 |
+| 管理者のログアウト・保存した資格情報の削除         |  ○   |      ○       |    ○    | `auth logout`。端末に保存した管理APIキーを削除。Webは操作中のセッションを終了。                                                                                                             |
 | ダッシュボード・稼働状態                           |  ○   |      ○       |    ○    | `system status`。CLIは基礎データを表示。                                                                                                                                                    |
 | ユーザー一覧・検索・ページ送り                     |  ○   |      ○       |    ○    | `users list`。                                                                                                                                                                              |
 | ユーザーの詳細・登録情報                           |  ○   |      ○       |    ○    | `users get`。Webは一覧に登録情報と操作を表示。                                                                                                                                              |
@@ -77,11 +78,11 @@
 
 管理 CLI の各 HTTP 操作は [Admin OpenAPI](../openapi/admin.openapi.yaml) と
 [Renderer OpenAPI](../openapi/renderer.openapi.yaml) の `x-admin-cli` に対応します。CLI から使わない Admin API 操作には、その理由を記載しています。
-`auth login` はローカルに資格情報を保存するコマンドです。
+`auth login` と `auth logout` はローカルの資格情報だけを保存・削除するコマンドです。
 
 ### ブラウザーのセッションと表示設定
 
-- ログアウトは、操作中のブラウザーのセッションを失効させて Cookie を消去します。CLI の管理 API キーは別の資格情報で、キーの失効は表の `api-keys revoke` を使います。
+- 管理 Web のログアウトは、操作中のブラウザーのセッションを失効させて Cookie を消去します。CLI の `auth logout` は、この端末に保存した管理 API キーを削除します。キー自体は有効なままなので、失効させるには表の `api-keys revoke` を使います。
 - 管理 Web の言語選択は、ブラウザーでログイン中のユーザーの Web 表示設定を保存します。管理 CLI の表示言語は端末のロケール設定に従います。
 
 ### 管理Webと管理CLIで変更できる実効設定
@@ -155,6 +156,8 @@ CUIは `sudo n624-latex server setup --cui`、Webウィザードは `sudo n624-l
 | ChatGPT連携の状態を確認・停止・鍵を廃止                |        ×        |   ○    |       ×       | `server chatgpt --status`、`--stop`、`--retire-key`。                                |
 | 適用前に確認・明示的に適用・取消                       |        ○        |   ○    |       ○       | CUIの確認は `APPLY`。                                                                |
 | セットアップの状態を確認・中断を復旧                   |        ○        |   ○    |       ○       | 非対話は `config status` と `config recover`。CUIの復旧は初回・Ingressの `RECOVER`。 |
+| サービス・資格情報・Ownerの準備状態をまとめて確認      |        ×        |   ○    |       ×       | `config status` の `diagnostics`。サービスは起動しない。                             |
+| 設定の適用・復旧を監査ログに記録                       |        ○        |   ○    |       ○       | 既存・Ingressが対象。非対話は `config apply --reason` で理由を追加。                 |
 | アプリ更新による復旧状態を確認                         |        ×        |   ○    |       ×       | 別コマンドの `server recovery status`。                                              |
 
 ### 既存サーバーのRuntime制限
@@ -216,6 +219,8 @@ CUIは `sudo n624-latex server setup --cui`、Webウィザードは `sudo n624-l
 | Projectの一覧・詳細・作成・改名・削除                 |     ×      |         ○          |    ○    | `projects list`、`get`、`create`、`rename`、`delete`。                                                                           |
 | 保存版を作成・再描画・関連Jobを確認                   |     ×      |         ○          |    ○    | `projects save`、`render`、`jobs`。                                                                                              |
 | 保存版のSource ZIPを取得                              |     ×      |         ○          |    ○    | `projects source`。                                                                                                              |
+| Projectの保存量とSourceの保持元を確認                 |     ×      |         ○          |    ×    | `projects storage`。App APIは `GET /app/api/v1/projects/:id/storage-usage` に対応するが、Web画面には表示しない。                 |
+| 保存版の明示的な保護と、選択した保存版の計画・整理    |     ×      |         ○          |    ×    | `projects protect`、`unprotect`、`plan-cleanup`、`cleanup`、`cleanup-status`。整理には計画の `planHash` と `--yes` が必要。      |
 | 一時的なSourceの一覧・詳細・期限・ファイル一覧        |     ×      |         ○          |    ×    | `source list`、`source get`。Webでは所有するJobの詳細から該当Sourceだけを確認できる。                                            |
 | 一時的なSourceの元のZIP・単独ファイルを取得           |     ×      |         ○          |    ○    | `source download`、`--file`。                                                                                                    |
 | JobのSourceと成果物をまとめて取得                     |     ×      |         ○          |    ○    | `jobs download --include-source`。Webでは単発Jobの結果ページから1つのZIPで取得。HTTP APIは `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`。 |
@@ -235,4 +240,4 @@ CUIは `sudo n624-latex server setup --cui`、Webウィザードは `sudo n624-l
 - [管理CLI](../apps/admin-cli/src/index.ts) · [管理Webの操作](../apps/admin-web/src/browser/admin/) · [Admin API](../apps/admin-api/src/routes/)
 - [既存設定CUI](../deploy/scripts/server-setup-cui.mjs) · [初回・Ingress CUI](../deploy/scripts/server-setup-initial-cui.mjs) · [Webウィザード](../deploy/scripts/server-setup-browser.ts)
 - [管理APIの設定キー](../packages/database/src/runtime-settings.ts) · [サーバー構成の制限](../packages/server-setup-core/src/runtime-review.mjs)
-- [利用者CLI](../apps/cli/src/index.ts) · [接続メニュー](../apps/cli/src/connection-menu.ts) · [公開Web](../apps/admin-web/src/assets/app-script.ts)
+- [利用者CLI](../apps/cli/src/index.ts) · [接続メニュー](../apps/cli/src/connection-menu.ts) · [公開Web](../apps/admin-web/src/browser/app.ts)

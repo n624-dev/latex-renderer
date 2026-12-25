@@ -12,6 +12,7 @@ import {
   readFile,
   rename,
   rm,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -20,10 +21,12 @@ import { addAbortSignal, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { Command, Option } from "commander";
+import { textView } from "../../../packages/server-setup-core/src/text-view.mjs";
 import { RendererClient } from "@latex-renderer/api-client";
 import { uploadProjectSource } from "@latex-renderer/client-core";
 import {
   defaultRenderEngine,
+  previewResolutionModes,
   renderEngineSchema,
   sourceRenderResponseSchema,
   sourceTicketResponseSchema,
@@ -73,6 +76,14 @@ export const program = new Command()
   .name("n624-latex admin")
   .version(CLIENT_VERSION)
   .option("--json", "write results as JSON and diagnostics as JSON lines")
+  .addOption(
+    new Option(
+      "--format <format>",
+      "text shows tables and key: value lines. json is the same as --json.",
+    )
+      .choices(["json", "text"])
+      .conflicts("json"),
+  )
   .exitOverride()
   .configureOutput({
     outputError: () => {}, // Report parser errors without echoing argv.
@@ -80,8 +91,8 @@ export const program = new Command()
       if (!jsonOutput()) process.stderr.write(text);
     },
   });
-program
-  .command("auth")
+const auth = program.command("auth");
+auth
   .command("login")
   .requiredOption("--api-key-stdin")
   .action(async () => {
@@ -92,6 +103,22 @@ program
     if (jsonOutput()) print({ stored: true });
     else process.stdout.write(humanText("adminCredentialStored") + "\n");
   });
+auth.command("logout").action(async () => {
+  const removed = await removeKey();
+  const environmentKey = Boolean(process.env.LATEX_RENDER_ADMIN_API_KEY);
+  if (jsonOutput()) {
+    print({ removed, environmentKey });
+    return;
+  }
+  process.stdout.write(
+    humanText(removed ? "adminCredentialRemoved" : "adminCredentialMissing") +
+      "\n",
+  );
+  if (environmentKey)
+    process.stderr.write(
+      "LATEX_RENDER_ADMIN_API_KEY is still set and will be used.\n",
+    );
+});
 
 const users = program.command("users");
 addReadCommands(users, "/users");
@@ -321,6 +348,7 @@ accounts
     print({ id, disabled: true });
   });
 
+const retryKeyHelp = "reuse the same key to reconcile a lost retry response";
 const jobs = program.command("jobs");
 addReadCommands(jobs, "/jobs", ["--status <status>", "--source-id <id>"]);
 jobs
@@ -331,12 +359,35 @@ jobs
   .argument("<id>")
   .requiredOption("--output <path>")
   .option("--artifact <name>", "relative artifact path, for example result.pdf")
+  .option("--dpi <number>")
+  .option("--long-edge-px <number>")
+  .option("--width-px <number>")
+  .option("--height-px <number>")
   .action(
-    async (id: string, options: { output: string; artifact?: string }) => {
+    async (
+      id: string,
+      options: { output: string; artifact?: string } & Partial<
+        Record<(typeof previewResolutionModes)[number], string>
+      >,
+    ) => {
       if (!/^job_[a-f0-9]{32}$/.test(id))
         throw new AppError("INVALID_JOB_ID", "A valid Job ID is required", 400);
       const name = options.artifact;
       const base = `/jobs/${encodeURIComponent(id)}`;
+      const size = previewResolutionModes.flatMap((mode) => {
+        const value = options[mode];
+        return value === undefined ? [] : [[mode, value] as const];
+      });
+      if (
+        size.length > 1 ||
+        (size.length > 0 && !name?.startsWith("previews/")) ||
+        size.some(([, value]) => !/^[1-9][0-9]*$/.test(value))
+      )
+        throw new AppError(
+          "INVALID_OPTION",
+          "Set one PNG size as a positive integer, together with --artifact previews/page-N.png",
+          400,
+        );
       let path = `${base}/archive`;
       if (name !== undefined) {
         const parts = name.split("/");
@@ -348,7 +399,10 @@ jobs
           );
         const collection =
           parts.length === 2 && parts[0] === "previews" ? "" : "artifacts/";
-        path = `${base}/${collection}${parts.map(encodeURIComponent).join("/")}`;
+        path = withQuery(
+          `${base}/${collection}${parts.map(encodeURIComponent).join("/")}`,
+          Object.fromEntries(size),
+        );
       }
       await download(path, options.output);
       print({ id, output: options.output, artifact: name ?? null });
@@ -387,15 +441,16 @@ jobs
 jobs
   .command("retry-svg")
   .argument("<id>")
+  .option("--idempotency-key <key>", retryKeyHelp)
   .requiredOption("--yes")
-  .action(async (id: string) =>
+  .action(async (id: string, options: { idempotencyKey?: string }) =>
     print(
       await request(
         "POST",
         `/jobs/${encodeURIComponent(id)}/retry-svg`,
         undefined,
         {
-          "Idempotency-Key": randomUUID(),
+          "Idempotency-Key": options.idempotencyKey ?? randomUUID(),
         },
       ),
     ),
@@ -403,14 +458,15 @@ jobs
 jobs
   .command("retry")
   .argument("<id>")
+  .option("--idempotency-key <key>", retryKeyHelp)
   .requiredOption("--yes")
-  .action(async (id: string) =>
+  .action(async (id: string, options: { idempotencyKey?: string }) =>
     print(
       await request(
         "POST",
         `/jobs/${id}/retry`,
         {},
-        { "Idempotency-Key": randomUUID() },
+        { "Idempotency-Key": options.idempotencyKey ?? randomUUID() },
       ),
     ),
   );
@@ -421,12 +477,18 @@ keys
   .requiredOption("--service-account <id>")
   .requiredOption("--name <name>")
   .requiredOption("--scope <scope...>")
+  .option("--expires-at <date>")
   .action(
-    async (o: { serviceAccount: string; name: string; scope: string[] }) =>
+    async (o: {
+      serviceAccount: string;
+      name: string;
+      scope: string[];
+      expiresAt?: string;
+    }) =>
       print(
         await issueApiKey(
           `/service-accounts/${encodeURIComponent(o.serviceAccount)}/api-keys`,
-          { name: o.name, scopes: o.scope },
+          { name: o.name, scopes: o.scope, expiresAt: o.expiresAt },
           "created",
           "Match the key name, service account, and creation time.",
         ),
@@ -538,7 +600,12 @@ export async function loadRenderEngines(
 }
 
 const sources = program.command("sources");
-addReadCommands(sources, "/sources", ["--status <status>"]);
+addReadCommands(
+  sources,
+  "/sources",
+  ["--status <status>"],
+  ["--page-size <size>", "--cursor <cursor>"],
+);
 sources
   .command("create")
   .description(humanText("registerAndOptionallyRenderSource"))
@@ -1201,7 +1268,8 @@ if (isMainModule()) {
 }
 
 function jsonOutput(): boolean {
-  return program.opts<{ json?: boolean }>().json === true;
+  const { json, format } = program.opts<{ json?: boolean; format?: string }>();
+  return json === true || format === "json";
 }
 
 async function run(argv: string[], stdin: AdminStdin): Promise<void> {
@@ -1228,6 +1296,7 @@ function addReadCommands(
   group: Command,
   path: string,
   extraFlags: readonly string[] = [],
+  getFlags: readonly string[] = [],
 ): void {
   const list = group
     .command("list")
@@ -1238,12 +1307,16 @@ function addReadCommands(
   list.action(async (filters: Record<string, string>) =>
     print(await request("GET", withQuery(path, filters))),
   );
-  group
-    .command("get")
-    .argument("<id>")
-    .action(async (id: string) =>
-      print(await request("GET", `${path}/${encodeURIComponent(id)}`)),
-    );
+  const get = group.command("get").argument("<id>");
+  for (const flag of getFlags) get.option(flag);
+  get.action(async (id: string, filters: Record<string, string>) =>
+    print(
+      await request(
+        "GET",
+        withQuery(`${path}/${encodeURIComponent(id)}`, filters),
+      ),
+    ),
+  );
 }
 
 function withQuery(
@@ -1682,6 +1755,20 @@ async function saveKey(key: string): Promise<void> {
   )
     throw new AppError("CREDENTIAL_FAILED", "DPAPI storage failed");
 }
+// Forgets the key on this computer only. api-keys revoke ends its validity.
+async function removeKey(): Promise<boolean> {
+  try {
+    await unlink(adminCredentialPath());
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw new AppError(
+      "CREDENTIAL_REMOVAL_FAILED",
+      "The stored Admin API credential could not be removed.",
+      500,
+    );
+  }
+}
 async function loadKey(): Promise<string> {
   if (process.env.LATEX_RENDER_ADMIN_API_KEY)
     return process.env.LATEX_RENDER_ADMIN_API_KEY;
@@ -1761,6 +1848,10 @@ function boundedCredential(value: string): string {
   return value;
 }
 function print(value: unknown): void {
+  if (program.opts<{ format?: string }>().format === "text") {
+    process.stdout.write(textView(value));
+    return;
+  }
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
 function parseOnOff(value: string, name: string): boolean {

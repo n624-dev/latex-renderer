@@ -19,6 +19,7 @@ import {
   compileProjectPdf,
   downloadJobArtifacts,
   openLocalTarget,
+  planProjectRevisionCleanup,
   getJob,
   renderProject,
   renderEngineSchema,
@@ -653,6 +654,36 @@ projects.command("mark-final").description("Keep an exact saved revision Job's o
 projects.command("unmark-final").description("Restore the marked Job's original expiry, which may already have passed")
   .argument("<project-id>").argument("<selection-revision>")
   .action((id: string, expectedSelectionRevision: string) => projectFinalVersion("unmark-final", id, { expectedSelectionRevision, target: null }));
+async function projectOperation(command: string, run: (client: RendererClient) => Promise<unknown>) {
+  const result = await run(await configuredClient());
+  emitSuccess(`projects.${command}`, result, () => process.stdout.write(`${JSON.stringify(result, null, 2)}\n`));
+}
+projects.command("storage").description(humanText("showProjectStorage"))
+  .argument("<project-id>")
+  .action((projectId: string) => projectOperation("storage", (client) =>
+    client.runAuthoringOperation("get_project_storage_usage", { projectId, storageDiagnostics: "v2" })));
+for (const [name, description, isProtected] of [
+  ["protect", "protectRevision", true],
+  ["unprotect", "unprotectRevision", false],
+] as const)
+  projects.command(name).description(humanText(description))
+    .argument("<project-id>").argument("<revision-id>")
+    .action((projectId: string, revisionId: string) => projectOperation(name, (client) =>
+      client.runAuthoringOperation("protect_project_revision", { projectId, revisionId, protected: isProtected })));
+projects.command("plan-cleanup").description(humanText("planRevisionCleanup"))
+  .argument("<project-id>").argument("<revision-ids...>")
+  .action((projectId: string, revisionIds: string[]) => projectOperation("plan-cleanup", (client) =>
+    planProjectRevisionCleanup(client, projectId, revisionIds)));
+projects.command("cleanup").description(humanText("removePlannedRevisions"))
+  .argument("<project-id>").argument("<revision-ids...>")
+  .requiredOption("--plan-hash <hash>", humanText("cleanupPlanHash"))
+  .requiredOption("--yes", humanText("confirmRemoval"))
+  .action((projectId: string, revisionIds: string[], options: { planHash: string }) => projectOperation("cleanup", (client) =>
+    client.runAuthoringOperation("apply_project_revision_cleanup", { projectId, revisionIds, planHash: options.planHash })));
+projects.command("cleanup-status").description(humanText("showCleanupResult"))
+  .argument("<project-id>").argument("<plan-hash>")
+  .action((projectId: string, planHash: string) => projectOperation("cleanup-status", (client) =>
+    client.runAuthoringOperation("get_project_revision_cleanup_status", { projectId, planHash })));
 projects
   .command("list")
   .option("--cursor <cursor>")
@@ -1010,6 +1041,8 @@ if (publicCommand && userArgs[0] === "admin") {
         );
         for (const text of [quota?.storageUsage, quota?.storageGuidance])
           if (text) process.stderr.write(`${stripVTControlCharacters(text)}\n`);
+        for (const { id, reasons } of cleanupRetention(error))
+          process.stderr.write(`${id}: ${reasons.join(", ")}\n`);
         if (recovery) process.stderr.write(`${recovery}\n`);
       }
       process.exitCode =
@@ -1104,6 +1137,18 @@ function emitRenderFailure(result: RenderProjectResult): void {
     );
 }
 
+// The API client accepts only known reason codes in this field.
+function cleanupRetention(error: unknown) {
+  const retention = (error instanceof AppError ? error.details?.cleanupRetention : undefined) as {
+    retainedRevisions: { revisionId: string; reasons: string[] }[];
+    retainedSources: { sourceId: string; reasons: string[] }[];
+  } | undefined;
+  return [
+    ...(retention?.retainedRevisions ?? []).map(({ revisionId, reasons }) => ({ id: revisionId, reasons })),
+    ...(retention?.retainedSources ?? []).map(({ sourceId, reasons }) => ({ id: sourceId, reasons })),
+  ];
+}
+
 function normalizeError(error: unknown) {
   if (error instanceof AppError)
     return {
@@ -1112,6 +1157,9 @@ function normalizeError(error: unknown) {
       status: error.status,
       ...renderFailureRecovery(error),
       ...publicPreviewErrorDetails(error),
+      ...(error.details?.cleanupRetention === undefined
+        ? {}
+        : { cleanupRetention: error.details.cleanupRetention }),
       details:
         quotaDiagnostic(error) ??
         (reportedConnectionCause(error) === undefined

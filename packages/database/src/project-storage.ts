@@ -5,6 +5,7 @@ import {
   assertSourceWritable,
   jobRetainsDraftInputSql,
   jobRetainsSourceSql,
+  noSourceDownloadLeaseSql,
   sourceExpirySql,
   sourceReferenceKindsSql,
   sourceReferenceSetsSql,
@@ -434,7 +435,8 @@ export class ProjectStorage {
        SELECT ${sourceExpirySql("s")} AS expires_at, s.deletion_status, ${sourceReferenceKindsSql("s")} AS referenceKinds,
         EXISTS(SELECT 1 FROM retaining_jobs j WHERE j.lease_owner IS NOT NULL) AS worker,
         EXISTS(SELECT 1 FROM retaining_jobs j JOIN artifact_download_leases l ON l.job_id=j.id
-          WHERE l.expires_at>:now) AS download
+          WHERE l.expires_at>:now)
+          OR NOT ${noSourceDownloadLeaseSql("s", ":now")} AS download
        FROM sources s WHERE s.id=:id AND s.owner_user_id=:userId AND s.status!='deleted'`,
     );
     return ids.flatMap((sourceId) => {

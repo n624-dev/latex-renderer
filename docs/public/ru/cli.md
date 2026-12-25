@@ -6,8 +6,8 @@ description: Компилируйте TeX в терминале и скачив�
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "e474b6f7da2b"
-translatedFrom: "763be9a8b6f3"
+revision: "6e21f94e1850"
+translatedFrom: "3c611634d427"
 ---
 
 В папке с файлом `main.tex` выполните `n624-latex main.tex`, чтобы сохранить там же PDF. При первом использовании [установите CLI](/ru/docs/client/) и настройте подключение.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Окончательная версия проекта](/ru/docs/projects/#project-final-version)
+
+### Проверка хранилища и очистка ревизий {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** показывает объём исходных файлов, результатов и резерва, ревизии, черновики и задания, использующие каждый набор исходных файлов, и лимит вашей учётной записи. Фактическое использование диска не измеряется.
+- **`plan-cleanup`** только проверяет выбранные ревизии и ничего не удаляет. Ревизию можно удалить, если поле `reasons` пустое. `estimatedSourceBytes` — объём, который можно освободить позже. `sharedSourceBytes` останется занятым, потому что те же исходные файлы используют другие ревизии, черновики или задания.
+- **Сохраняемые ревизии.** Нельзя удалить последнюю и принятую ревизии, ревизии, защищённые командой `protect`, ревизии с записанной проверкой PDF, начальную ревизию черновика и ревизии, на которые ещё ссылается история заданий.
+- **`cleanup`** требует те же ревизии, что и план, и его `planHash`. Если ссылки или защита с тех пор изменились, команда ничего не удалит и покажет причины. Место освобождается после окончания срока хранения и защиты резервных копий. `cleanup-status` показывает результат в течение 24 часов.
+- **Права.** Для проверки и плана нужно `render:project:read`, для `cleanup` — `render:project:delete`, для изменения защиты — `render:create`.
 
 ## Операции с заданиями {#ジョブ操作}
 

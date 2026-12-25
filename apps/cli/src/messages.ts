@@ -114,6 +114,15 @@ const english = {
     "save only this file, using a path shown by source get",
   includeJobSource: "also save the original Source ZIP of the Job",
   downloadRevisionSource: "save the Source ZIP of a saved revision",
+  showProjectStorage: "show the storage used by a Project and your account",
+  protectRevision: "keep a saved revision out of cleanup",
+  unprotectRevision: "remove the explicit protection of a saved revision",
+  planRevisionCleanup:
+    "show which selected saved revisions can be removed, without removing them",
+  removePlannedRevisions:
+    "remove the selected saved revisions exactly as planned",
+  cleanupPlanHash: "planHash returned by projects plan-cleanup",
+  showCleanupResult: "show the result of a cleanup from the last 24 hours",
   usePdfAndSvgAsInitial: "use PDF and SVG as initial output defaults",
   queueAJobForAnExact: "queue a Job for an exact saved revision",
   usePdfAndSvgInsteadOf: "use PDF and SVG instead of the revision defaults",
@@ -246,6 +255,15 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     downloadOneSourceFile: "source getで表示されたパスのファイルだけを保存します",
     includeJobSource: "ジョブの原本Source ZIPも保存します",
     downloadRevisionSource: "保存済みリビジョンのSource ZIPを保存します",
+    showProjectStorage: "プロジェクトとアカウントの保存量を表示します",
+    protectRevision: "保存済みリビジョンを整理の対象から外して保護します",
+    unprotectRevision: "保存済みリビジョンの明示的な保護を解除します",
+    planRevisionCleanup:
+      "選択した保存済みリビジョンを削除できるか確認します（削除はしません）",
+    removePlannedRevisions:
+      "選択した保存済みリビジョンを計画どおりに削除します",
+    cleanupPlanHash: "projects plan-cleanupが返したplanHash",
+    showCleanupResult: "24時間以内に行った整理の結果を表示します",
     usePdfAndSvgAsInitial: "初期の出力設定をPDFとSVGにします",
     queueAJobForAnExact:
       "指定した保存済みリビジョンのジョブを待ち行列に追加します",
@@ -368,6 +386,13 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     downloadOneSourceFile: "仅保存此文件，路径以 source get 显示的为准",
     includeJobSource: "同时保存任务的原始源文件 ZIP",
     downloadRevisionSource: "保存已保存修订的源文件 ZIP",
+    showProjectStorage: "显示项目和账户的存储用量",
+    protectRevision: "保护已保存修订，使其不被清理",
+    unprotectRevision: "取消对已保存修订的显式保护",
+    planRevisionCleanup: "显示所选的已保存修订能否删除（不执行删除）",
+    removePlannedRevisions: "按计划删除所选的已保存修订",
+    cleanupPlanHash: "projects plan-cleanup 返回的 planHash",
+    showCleanupResult: "显示最近 24 小时内的清理结果",
     usePdfAndSvgAsInitial: "将 PDF 和 SVG 设为初始默认输出",
     queueAJobForAnExact: "将指定已保存修订的任务加入队列",
     usePdfAndSvgInsteadOf: "使用 PDF 和 SVG 替代修订的默认输出",
@@ -495,6 +520,14 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     downloadOneSourceFile: "source get에 표시된 경로의 파일만 저장",
     includeJobSource: "작업의 원본 소스 ZIP도 저장",
     downloadRevisionSource: "저장된 리비전의 소스 ZIP 저장",
+    showProjectStorage: "프로젝트와 계정의 저장 용량 표시",
+    protectRevision: "저장된 리비전을 정리 대상에서 제외하여 보호",
+    unprotectRevision: "저장된 리비전의 명시적 보호 해제",
+    planRevisionCleanup:
+      "선택한 저장된 리비전의 삭제 가능 여부 표시(삭제하지 않음)",
+    removePlannedRevisions: "선택한 저장된 리비전을 계획대로 삭제",
+    cleanupPlanHash: "projects plan-cleanup이 반환한 planHash",
+    showCleanupResult: "최근 24시간 이내의 정리 결과 표시",
     usePdfAndSvgAsInitial: "초기 기본 출력을 PDF와 SVG로 설정",
     queueAJobForAnExact: "지정한 저장 리비전의 작업을 대기열에 추가",
     usePdfAndSvgInsteadOf: "리비전 기본값 대신 PDF와 SVG 사용",
@@ -640,6 +673,18 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Guardar también el ZIP original de la fuente del trabajo",
     downloadRevisionSource:
       "Guardar el ZIP de la fuente de una revisión guardada",
+    showProjectStorage:
+      "Mostrar el almacenamiento usado por un proyecto y tu cuenta",
+    protectRevision: "Proteger una revisión guardada frente a la limpieza",
+    unprotectRevision:
+      "Quitar la protección explícita de una revisión guardada",
+    planRevisionCleanup:
+      "Mostrar qué revisiones guardadas seleccionadas se pueden eliminar, sin eliminarlas",
+    removePlannedRevisions:
+      "Eliminar las revisiones guardadas seleccionadas según el plan",
+    cleanupPlanHash: "planHash devuelto por projects plan-cleanup",
+    showCleanupResult:
+      "Mostrar el resultado de una limpieza de las últimas 24 horas",
     usePdfAndSvgAsInitial:
       "Usar PDF y SVG como salidas predeterminadas iniciales",
     queueAJobForAnExact:
@@ -787,6 +832,17 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Salvar apenas este arquivo, com um caminho mostrado por source get",
     includeJobSource: "Salvar também o ZIP original da fonte do trabalho",
     downloadRevisionSource: "Salvar o ZIP da fonte de uma revisão salva",
+    showProjectStorage:
+      "Mostrar o armazenamento usado por um projeto e pela sua conta",
+    protectRevision: "Proteger uma revisão salva contra a limpeza",
+    unprotectRevision: "Remover a proteção explícita de uma revisão salva",
+    planRevisionCleanup:
+      "Mostrar quais revisões salvas selecionadas podem ser removidas, sem removê-las",
+    removePlannedRevisions:
+      "Remover as revisões salvas selecionadas conforme o plano",
+    cleanupPlanHash: "planHash retornado por projects plan-cleanup",
+    showCleanupResult:
+      "Mostrar o resultado de uma limpeza das últimas 24 horas",
     usePdfAndSvgAsInitial: "Usar PDF e SVG como saídas iniciais predefinidas",
     queueAJobForAnExact:
       "Colocar na fila uma tarefa para uma revisão guardada específica",
@@ -936,6 +992,18 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Enregistrer aussi le ZIP d’origine de la source de la tâche",
     downloadRevisionSource:
       "Enregistrer le ZIP source d’une révision enregistrée",
+    showProjectStorage:
+      "Afficher le stockage utilisé par un projet et votre compte",
+    protectRevision: "Protéger une révision enregistrée du nettoyage",
+    unprotectRevision:
+      "Retirer la protection explicite d’une révision enregistrée",
+    planRevisionCleanup:
+      "Indiquer quelles révisions sélectionnées peuvent être supprimées, sans les supprimer",
+    removePlannedRevisions:
+      "Supprimer les révisions sélectionnées conformément au plan",
+    cleanupPlanHash: "planHash renvoyé par projects plan-cleanup",
+    showCleanupResult:
+      "Afficher le résultat d’un nettoyage des dernières 24 heures",
     usePdfAndSvgAsInitial:
       "Utiliser PDF et SVG comme sorties initiales par défaut",
     queueAJobForAnExact:
@@ -1083,6 +1151,18 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Nur diese Datei speichern, mit einem Pfad aus source get",
     includeJobSource: "Auch das Original-ZIP der Quelle des Auftrags speichern",
     downloadRevisionSource: "Quell-ZIP einer gespeicherten Revision speichern",
+    showProjectStorage:
+      "Speicherverbrauch eines Projekts und des eigenen Kontos anzeigen",
+    protectRevision: "Gespeicherte Revision vor der Bereinigung schützen",
+    unprotectRevision:
+      "Expliziten Schutz einer gespeicherten Revision aufheben",
+    planRevisionCleanup:
+      "Anzeigen, welche ausgewählten Revisionen entfernt werden können, ohne sie zu entfernen",
+    removePlannedRevisions:
+      "Ausgewählte gespeicherte Revisionen wie geplant entfernen",
+    cleanupPlanHash: "Von projects plan-cleanup zurückgegebener planHash",
+    showCleanupResult:
+      "Ergebnis einer Bereinigung der letzten 24 Stunden anzeigen",
     usePdfAndSvgAsInitial:
       "PDF und SVG als anfängliche Standardausgaben verwenden",
     queueAJobForAnExact:
@@ -1230,6 +1310,17 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     includeJobSource:
       "Salvare anche lo ZIP originale della sorgente del processo",
     downloadRevisionSource: "Salvare lo ZIP sorgente di una revisione salvata",
+    showProjectStorage:
+      "Mostra lo spazio usato da un progetto e dal tuo account",
+    protectRevision: "Proteggi una revisione salvata dalla pulizia",
+    unprotectRevision:
+      "Rimuovi la protezione esplicita di una revisione salvata",
+    planRevisionCleanup:
+      "Mostra quali revisioni salvate selezionate si possono rimuovere, senza rimuoverle",
+    removePlannedRevisions:
+      "Rimuovi le revisioni salvate selezionate secondo il piano",
+    cleanupPlanHash: "planHash restituito da projects plan-cleanup",
+    showCleanupResult: "Mostra il risultato di una pulizia delle ultime 24 ore",
     usePdfAndSvgAsInitial: "Usa PDF e SVG come output iniziali predefiniti",
     queueAJobForAnExact:
       "Accoda un processo per una specifica revisione salvata",
@@ -1377,6 +1468,15 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Сохранить только этот файл, указав путь из source get",
     includeJobSource: "Также сохранить исходный ZIP-архив задания",
     downloadRevisionSource: "Сохранить ZIP исходных файлов сохранённой ревизии",
+    showProjectStorage:
+      "Показать объём хранилища, занятый проектом и вашей учётной записью",
+    protectRevision: "Защитить сохранённую ревизию от очистки",
+    unprotectRevision: "Снять явную защиту сохранённой ревизии",
+    planRevisionCleanup:
+      "Показать, какие из выбранных ревизий можно удалить, ничего не удаляя",
+    removePlannedRevisions: "Удалить выбранные сохранённые ревизии по плану",
+    cleanupPlanHash: "planHash, полученный от projects plan-cleanup",
+    showCleanupResult: "Показать результат очистки за последние 24 часа",
     usePdfAndSvgAsInitial:
       "Использовать PDF и SVG как исходные форматы вывода по умолчанию",
     queueAJobForAnExact:
@@ -1521,6 +1621,15 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Yalnızca source get ile gösterilen yoldaki bu dosyayı kaydet",
     includeJobSource: "İşin özgün kaynak ZIP arşivini de kaydet",
     downloadRevisionSource: "Kayıtlı bir revizyonun kaynak ZIP arşivini kaydet",
+    showProjectStorage:
+      "Bir projenin ve hesabınızın kullandığı depolama alanını göster",
+    protectRevision: "Kayıtlı bir revizyonu temizliğe karşı koru",
+    unprotectRevision: "Kayıtlı bir revizyonun açık korumasını kaldır",
+    planRevisionCleanup:
+      "Seçilen kayıtlı revizyonlardan hangilerinin silinebileceğini silmeden göster",
+    removePlannedRevisions: "Seçilen kayıtlı revizyonları plana göre sil",
+    cleanupPlanHash: "projects plan-cleanup komutunun döndürdüğü planHash",
+    showCleanupResult: "Son 24 saatteki bir temizliğin sonucunu göster",
     usePdfAndSvgAsInitial: "İlk varsayılan çıktılar olarak PDF ve SVG kullan",
     queueAJobForAnExact: "Belirli bir kayıtlı revizyon için işi kuyruğa ekle",
     usePdfAndSvgInsteadOf:
@@ -1666,6 +1775,14 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Zapisz tylko ten plik, podając ścieżkę z source get",
     includeJobSource: "Zapisz także oryginalny ZIP wejścia zadania",
     downloadRevisionSource: "Zapisz ZIP źródeł zapisanej rewizji",
+    showProjectStorage: "Pokaż miejsce zajmowane przez projekt i Twoje konto",
+    protectRevision: "Chroń zapisaną rewizję przed czyszczeniem",
+    unprotectRevision: "Usuń jawną ochronę zapisanej rewizji",
+    planRevisionCleanup:
+      "Pokaż, które z wybranych rewizji można usunąć, bez ich usuwania",
+    removePlannedRevisions: "Usuń wybrane zapisane rewizje zgodnie z planem",
+    cleanupPlanHash: "planHash zwrócony przez projects plan-cleanup",
+    showCleanupResult: "Pokaż wynik czyszczenia z ostatnich 24 godzin",
     usePdfAndSvgAsInitial:
       "Użyj PDF i SVG jako początkowych domyślnych formatów wyjścia",
     queueAJobForAnExact:
@@ -1811,6 +1928,14 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Uložit jen tento soubor s cestou zobrazenou příkazem source get",
     includeJobSource: "Uložit také původní ZIP vstupu úlohy",
     downloadRevisionSource: "Uložit zdrojový ZIP uložené revize",
+    showProjectStorage: "Zobrazit úložiště využité projektem a vaším účtem",
+    protectRevision: "Chránit uloženou revizi před vyčištěním",
+    unprotectRevision: "Zrušit výslovnou ochranu uložené revize",
+    planRevisionCleanup:
+      "Zobrazit, které vybrané revize lze odstranit, bez jejich odstranění",
+    removePlannedRevisions: "Odstranit vybrané uložené revize podle plánu",
+    cleanupPlanHash: "planHash vrácený příkazem projects plan-cleanup",
+    showCleanupResult: "Zobrazit výsledek vyčištění za posledních 24 hodin",
     usePdfAndSvgAsInitial: "Použít PDF a SVG jako počáteční výchozí výstupy",
     queueAJobForAnExact: "Zařadit do fronty úlohu pro přesnou uloženou revizi",
     usePdfAndSvgInsteadOf: "Použít PDF a SVG místo výchozích výstupů revize",
@@ -1954,6 +2079,17 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Alleen dit bestand opslaan, met een pad uit source get",
     includeJobSource: "Ook de originele bron-ZIP van de taak opslaan",
     downloadRevisionSource: "Bron-ZIP van een opgeslagen revisie opslaan",
+    showProjectStorage: "Opslaggebruik van een project en je account tonen",
+    protectRevision: "Een opgeslagen revisie tegen opschonen beschermen",
+    unprotectRevision:
+      "Expliciete bescherming van een opgeslagen revisie opheffen",
+    planRevisionCleanup:
+      "Tonen welke geselecteerde revisies verwijderd kunnen worden, zonder ze te verwijderen",
+    removePlannedRevisions:
+      "Geselecteerde opgeslagen revisies volgens plan verwijderen",
+    cleanupPlanHash: "planHash uit projects plan-cleanup",
+    showCleanupResult:
+      "Resultaat van een opschoning van de laatste 24 uur tonen",
     usePdfAndSvgAsInitial: "PDF en SVG als eerste standaarduitvoer gebruiken",
     queueAJobForAnExact:
       "Een taak voor de opgegeven opgeslagen revisie in de wachtrij zetten",
@@ -2100,6 +2236,17 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Spara bara den här filen, med en sökväg som visas av source get",
     includeJobSource: "Spara även jobbets ursprungliga ZIP-arkiv",
     downloadRevisionSource: "Spara käll-ZIP för en sparad revision",
+    showProjectStorage:
+      "Visa lagringen som ett projekt och ditt konto använder",
+    protectRevision: "Skydda en sparad revision från rensning",
+    unprotectRevision: "Ta bort det uttryckliga skyddet för en sparad revision",
+    planRevisionCleanup:
+      "Visa vilka valda revisioner som kan tas bort, utan att ta bort dem",
+    removePlannedRevisions:
+      "Ta bort de valda sparade revisionerna enligt planen",
+    cleanupPlanHash: "planHash från projects plan-cleanup",
+    showCleanupResult:
+      "Visa resultatet av en rensning från de senaste 24 timmarna",
     usePdfAndSvgAsInitial: "Använd PDF och SVG som inledande standardutdata",
     queueAJobForAnExact: "Köa ett jobb för en bestämd sparad revision",
     usePdfAndSvgInsteadOf:
@@ -2247,6 +2394,17 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Lagre bare denne filen, med en bane vist av source get",
     includeJobSource: "Lagre også jobbens opprinnelige ZIP-fil",
     downloadRevisionSource: "Lagre kilde-ZIP for en lagret revisjon",
+    showProjectStorage:
+      "Vis lagringsplassen som et prosjekt og kontoen din bruker",
+    protectRevision: "Beskytt en lagret revisjon mot opprydding",
+    unprotectRevision:
+      "Fjern den uttrykkelige beskyttelsen av en lagret revisjon",
+    planRevisionCleanup:
+      "Vis hvilke valgte revisjoner som kan fjernes, uten å fjerne dem",
+    removePlannedRevisions:
+      "Fjern de valgte lagrede revisjonene i samsvar med planen",
+    cleanupPlanHash: "planHash fra projects plan-cleanup",
+    showCleanupResult: "Vis resultatet av en opprydding fra de siste 24 timene",
     usePdfAndSvgAsInitial: "Bruk PDF og SVG som opprinnelige standardutdata",
     queueAJobForAnExact: "Legg en jobb for en bestemt lagret revisjon i kø",
     usePdfAndSvgInsteadOf:
@@ -2391,6 +2549,14 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     downloadOneSourceFile: "Gem kun denne fil med en sti vist af source get",
     includeJobSource: "Gem også jobbets oprindelige ZIP-fil",
     downloadRevisionSource: "Gem kilde-ZIP for en gemt revision",
+    showProjectStorage: "Vis lagerpladsen, som et projekt og din konto bruger",
+    protectRevision: "Beskyt en gemt revision mod oprydning",
+    unprotectRevision: "Fjern den udtrykkelige beskyttelse af en gemt revision",
+    planRevisionCleanup:
+      "Vis, hvilke valgte revisioner der kan fjernes, uden at fjerne dem",
+    removePlannedRevisions: "Fjern de valgte gemte revisioner efter planen",
+    cleanupPlanHash: "planHash fra projects plan-cleanup",
+    showCleanupResult: "Vis resultatet af en oprydning fra de seneste 24 timer",
     usePdfAndSvgAsInitial: "Brug PDF og SVG som oprindeligt standardoutput",
     queueAJobForAnExact: "Sæt et job for en bestemt gemt revision i kø",
     usePdfAndSvgInsteadOf:
@@ -2535,6 +2701,16 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Tallenna vain tämä tiedosto; käytä source get -komennon näyttämää polkua",
     includeJobSource: "Tallenna myös työn alkuperäinen ZIP-paketti",
     downloadRevisionSource: "Tallenna tallennetun version lähde-ZIP",
+    showProjectStorage: "Näytä projektin ja tilisi käyttämä tallennustila",
+    protectRevision: "Suojaa tallennettu versio siivoukselta",
+    unprotectRevision: "Poista tallennetun version erillinen suojaus",
+    planRevisionCleanup:
+      "Näytä, mitkä valitut versiot voidaan poistaa, poistamatta niitä",
+    removePlannedRevisions:
+      "Poista valitut tallennetut versiot suunnitelman mukaisesti",
+    cleanupPlanHash: "projects plan-cleanup -komennon palauttama planHash",
+    showCleanupResult:
+      "Näytä viimeisten 24 tunnin aikana tehdyn siivouksen tulos",
     usePdfAndSvgAsInitial:
       "Käytä PDF:ää ja SVG:tä alkuperäisinä oletustulosteina",
     queueAJobForAnExact:

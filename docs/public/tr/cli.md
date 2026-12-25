@@ -6,8 +6,8 @@ description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "f7b11cbac0bd"
-translatedFrom: "763be9a8b6f3"
+revision: "7a827f3d3944"
+translatedFrom: "3c611634d427"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Projenin son sürümü](/tr/docs/projects/#project-final-version)
+
+### Depolamayı denetleme ve revizyonları temizleme {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** kaynakların, çıktıların ve ayrılmış alanın boyutunu, her kaynağı kullanan revizyonları, taslakları ve işleri ve hesap sınırınızı gösterir. Gerçek disk kullanımını ölçmez.
+- **`plan-cleanup`** seçilen revizyonları yalnızca denetler, hiçbir şeyi silmez. `reasons` alanı boş olan revizyon silinebilir. `estimatedSourceBytes` daha sonra boşaltılabilecek alandır. `sharedSourceBytes` ise aynı kaynakları başka revizyonlar, taslaklar veya işler kullandığı için kalır.
+- **Korunan revizyonlar.** En son ve benimsenen revizyon, `protect` ile korunan revizyonlar, kayıtlı PDF incelemesi olanlar, bir taslağın başlangıç revizyonu ve iş geçmişine hâlâ bağlı olanlar silinemez.
+- **`cleanup`** plandaki revizyonların aynısını ve planın `planHash` değerini ister. O zamandan beri başvurular veya koruma değiştiyse hiçbir şeyi silmez ve nedenleri gösterir. Alan, saklama süresi ve yedek koruması bittikten sonra boşalır. `cleanup-status` sonucu 24 saat boyunca gösterir.
+- **İzinler.** Denetleme ve planlama için `render:project:read`, `cleanup` için `render:project:delete`, korumayı değiştirmek için `render:create` gerekir.
 
 ## İş işlemleri {#ジョブ操作}
 

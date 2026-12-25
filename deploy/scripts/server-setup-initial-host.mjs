@@ -39,6 +39,7 @@ import {
 } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { auditSetupChange, auditSetupRecovery } from "./server-setup-audit.mjs";
 import { runServerSetupChild } from "./server-setup-child.mjs";
 import {
   validateServerSetupReview,
@@ -1695,13 +1696,13 @@ export async function createInitialServerSetupHost(
       generatedConfigChanges: installationGeneratedConfigChanges(before, after),
     };
   }
-  const applyConfirmed = (candidate, credentials, confirm) =>
+  const applyConfirmed = (candidate, credentials, confirm, { reason } = {}) =>
     locked(async () => {
       const reviewed = await inspect(candidate, credentials);
       await confirm(reviewed);
       if (!reviewed.unchanged)
         await prepareServerSetupDirectory(journalRoot, 0, 0o700);
-      return applyInstallation(
+      const operation = () => applyInstallation(
         store,
         adapter,
         reviewed.envelope,
@@ -1722,6 +1723,10 @@ export async function createInitialServerSetupHost(
             }
           : undefined,
       );
+      // First-time setup records the Owner it creates.
+      return kind === "ingress"
+        ? auditSetupChange({ scope: kind, candidate, reviewed, reason }, operation)
+        : operation();
     });
   return Object.freeze({
     scope:
@@ -1784,8 +1789,13 @@ export async function createInitialServerSetupHost(
     applyConfirmed,
     recover: async (beforeStart = false, activationOnly = false) => {
       try {
+        const operation = () =>
+          recoverInstallation(store, adapter, beforeStart, activationOnly);
+        // Boot recovery runs before the application and does not write to it.
         return await locked(() =>
-          recoverInstallation(store, adapter, beforeStart, activationOnly),
+          kind === "ingress" && !beforeStart && !activationOnly
+            ? auditSetupRecovery(kind, operation)
+            : operation(),
         );
       } catch (error) {
         // Reactivating a failed boot guard during initial apply must not acquire

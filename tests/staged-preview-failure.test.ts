@@ -2,7 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { parseJobStatus } from "../apps/admin-web/src/assets/render-script.js";
+import {
+  parseJobStatus,
+} from "../apps/admin-web/src/browser/render/job-status.js";
 import * as stage from "../apps/renderer-worker/src/renderer-stage.js";
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { createLatexRendererMcpServer } from "../apps/mcp-server/src/server.js";

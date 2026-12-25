@@ -486,6 +486,42 @@ const draftEditQuotaErrorSchema = errorSchema.extend({
 const storageDiagnostics = z.literal("v2").optional();
 
 const bytes = z.number().int().nonnegative();
+const cleanupHash = z.string().regex(/^[a-f0-9]{64}$/);
+export const revisionCleanupPlanSchema = z.strictObject({
+  projectId: projectIdSchema,
+  planHash: cleanupHash,
+  estimatedSourceBytes: bytes.describe(
+    "Bytes losing their last reference. Source expiry and backup protection still apply.",
+  ),
+  entries: z.array(
+    z.strictObject({
+      revisionId: projectRevisionIdSchema,
+      sourceId,
+      reasons: z.array(z.string()).describe(
+        "Empty means eligible. Reasons include latest, adopted, explicit protection, PDF review, Draft base or Job history.",
+      ),
+      sourceBytes: bytes,
+      references: bytes.describe(
+        "Archive references, including this revision.",
+      ),
+    }),
+  ),
+});
+
+/** Bytes of the selected, removable revisions' archives that other references
+ * keep. Each archive counts once. */
+export function sharedSourceBytes(
+  entries: readonly { sourceId: string; reasons: readonly string[]; sourceBytes: number; references: number }[],
+): number {
+  const removable = entries.filter(({ reasons }) => reasons.length === 0);
+  const sources = new Map(removable.map((entry) => [entry.sourceId, entry]));
+  let total = 0;
+  for (const [id, { sourceBytes, references }] of sources)
+    if (references > removable.filter((entry) => entry.sourceId === id).length)
+      total += sourceBytes;
+  return total;
+}
+
 const sourceAttributionSchema = z.strictObject({
   sourceId,
   archiveBytes: bytes,
@@ -2373,7 +2409,6 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
   const cleanupSelection = z
     .object({ projectId, revisionIds: z.array(revisionId).min(1).max(50) })
     .strict();
-  const cleanupHash = z.string().regex(/^[a-f0-9]{64}$/);
   const cleanupResult = z.strictObject({
     projectId,
     removed: z.array(revisionId),
@@ -2603,30 +2638,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       inputSchema: cleanupSelection,
       outputSchema: operationOutput(
         "plan_project_revision_cleanup",
-        z
-          .object({
-            projectId,
-            planHash: cleanupHash,
-            estimatedSourceBytes: bytes.describe(
-              "Bytes losing their last reference. Source expiry and backup protection still apply.",
-            ),
-            entries: z.array(
-              z
-                .object({
-                  revisionId,
-                  sourceId,
-                  reasons: z.array(z.string()).describe(
-                    "Empty means eligible. Reasons include latest, adopted, explicit protection, PDF review, Draft base or Job history.",
-                  ),
-                  sourceBytes: bytes,
-                  references: bytes.describe(
-                    "Archive references, including this revision.",
-                  ),
-                })
-                .strict(),
-            ),
-          })
-          .strict(),
+        revisionCleanupPlanSchema,
       ),
       annotations: readOnly,
     },

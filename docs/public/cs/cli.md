@@ -6,8 +6,8 @@ description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "0db93938b6bf"
-translatedFrom: "763be9a8b6f3"
+revision: "e8d3550f976b"
+translatedFrom: "3c611634d427"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Finální verze projektu](/cs/docs/projects/#project-final-version)
+
+### Kontrola úložiště a vyčištění revizí {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** zobrazí velikost zdrojů, výstupů a rezervací, revize, koncepty a úlohy, které každý zdroj používají, a limit vašeho účtu. Skutečné využití disku neměří.
+- **`plan-cleanup`** vybrané revize jen zkontroluje a nic neodstraní. Odstranit lze revizi s prázdným polem `reasons`. `estimatedSourceBytes` je místo, které lze později uvolnit. `sharedSourceBytes` zůstane obsazeno, protože stejné zdroje používají jiné revize, koncepty nebo úlohy.
+- **Zachované revize.** Nelze odstranit nejnovější a přijatou revizi, revize chráněné příkazem `protect`, revize se zaznamenanou kontrolou PDF, výchozí revizi konceptu ani revize, na které stále odkazuje historie úloh.
+- **`cleanup`** vyžaduje stejné revize jako plán a jeho `planHash`. Pokud se mezitím změnily odkazy nebo ochrana, nic neodstraní a zobrazí důvody. Místo se uvolní až po skončení doby uchování a ochrany zálohou. Výsledek zobrazí `cleanup-status` po dobu 24 hodin.
+- **Oprávnění.** Kontrola a plán vyžadují `render:project:read`, `cleanup` vyžaduje `render:project:delete` a změna ochrany `render:create`.
 
 ## Práce s úlohami {#ジョブ操作}
 

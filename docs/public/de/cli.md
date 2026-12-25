@@ -6,8 +6,8 @@ description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und V
 navOrder: 30
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "2342e8ca16c2"
-translatedFrom: "763be9a8b6f3"
+revision: "57f50af53388"
+translatedFrom: "3c611634d427"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
@@ -204,6 +204,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```
 
 [Endfassung eines Projekts](/de/docs/projects/#project-final-version)
+
+### Speicher prüfen und Revisionen bereinigen {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** zeigt die Größe von Quellen, Ausgaben und Reservierungen, die Revisionen, Entwürfe und Aufträge, die eine Quelle verwenden, sowie das Limit Ihres Kontos. Der tatsächliche Plattenverbrauch wird nicht gemessen.
+- **`plan-cleanup`** prüft die ausgewählten Revisionen nur und entfernt nichts. Eine Revision mit leeren `reasons` lässt sich entfernen. `estimatedSourceBytes` ist der Speicher, der später frei werden kann. `sharedSourceBytes` bleibt belegt, weil andere Revisionen, Entwürfe oder Aufträge dieselben Quellen verwenden.
+- **Behaltene Revisionen.** Nicht entfernen lassen sich die neueste und die übernommene Revision, mit `protect` geschützte Revisionen, Revisionen mit aufgezeichneter PDF-Prüfung, die Ausgangsrevision eines Entwurfs und Revisionen, auf die der Auftragsverlauf noch verweist.
+- **`cleanup`** benötigt dieselben Revisionen wie der Plan und dessen `planHash`. Haben sich Verweise oder Schutz seitdem geändert, wird nichts entfernt und der Grund angezeigt. Der Speicher wird frei, sobald Aufbewahrungsfrist und Sicherungsschutz enden. `cleanup-status` zeigt das Ergebnis 24 Stunden lang.
+- **Berechtigungen.** Prüfen und Planen erfordern `render:project:read`, `cleanup` erfordert `render:project:delete`, das Ändern des Schutzes `render:create`.
 
 ## Aufträge verwalten {#ジョブ操作}
 

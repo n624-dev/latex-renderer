@@ -1,10 +1,10 @@
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { adminCatalog } from "../admin-messages.js";
 import { appCatalog } from "../app-messages.js";
-import { browserMessages, readBrowserAsset } from "../browser-assets.js";
+import { browserMessages, startBrowserAsset } from "../browser-assets.js";
 import type { AppBrowserPage } from "../browser-pages.js";
 import { uploadCatalog } from "../upload-catalog.js";
-import type { AppBrowserConfig } from "./app-script.js";
+import type { AppBrowserConfig } from "../browser/app/messages.js";
 
 function jobActions(labels: ReturnType<typeof adminCatalog>) {
   return {
@@ -33,9 +33,8 @@ export function localizedAppScript(
   page?: AppBrowserPage,
 ): string {
   const name = page === undefined ? "app" : (`app-${page}` as const);
-  const appController = readBrowserAsset(name);
   const labels = adminCatalog(locale);
-  const config = JSON.stringify({
+  return startBrowserAsset(name, "rendererAppController.installApp", {
     messages: browserMessages(name, appCatalog(locale)),
     ...(page === undefined || page === "history"
       ? { jobActions: jobActions(labels) }
@@ -44,8 +43,4 @@ export function localizedAppScript(
       ? { jobDetails: labels.jobDetails, upload: uploadCatalog(locale) }
       : {}),
   });
-  return `(() => {
-${appController}
-void rendererAppController.installApp(${config});
-})();\n`;
 }
