@@ -168,12 +168,7 @@ export function outputVerifier(
   directory: string,
   workspace: ReturnType<typeof createOutputWorkspace>,
 ) {
-  const { protection } = workspace;
-  // The filesystem reports a project's limits as its totals. Unlike the quota
-  // reader this needs no other process, so it still shows a removed or raised
-  // limit while that reader is delayed.
-  const totals = () => statfsSync(disk.pool ?? rendererOutputPool, { bigint: true });
-  const prepared = totals();
+  const { protection, totals: prepared } = workspace;
   let limitsVerifiedAt = performance.now();
   return () => {
     try {
@@ -189,7 +184,7 @@ export function outputVerifier(
         limitsVerifiedAt = performance.now();
         return;
       }
-      const { blocks, files } = totals();
+      const { blocks, files } = outputTotals(disk);
       if (
         (protection.byteLimitEffective && blocks !== prepared.blocks) ||
         (protection.fileCountLimitEffective && files !== prepared.files)
@@ -201,6 +196,14 @@ export function outputVerifier(
       throw outputUnavailable(config, error);
     }
   };
+}
+
+// The filesystem reports a project's limits as its totals. Unlike the quota
+// reader this needs no other process, so it still shows a removed or raised
+// limit while that reader is delayed.
+function outputTotals(disk: NonNullable<WorkerConfig["outputDisk"]>) {
+  const { blocks, files } = statfsSync(disk.pool ?? rendererOutputPool, { bigint: true });
+  return { blocks, files };
 }
 
 function outputUnavailable(config: WorkerConfig, cause: unknown) {
@@ -237,7 +240,12 @@ export function createOutputWorkspace(config: WorkerConfig, directory: string) {
     const protection = readOutputLimits(disk, config) ?? readOutputLimits(disk, config) ??
       assertRendererOutputDisk(disk, config);
     mkdirSync(directory, { mode: 0o770 });
-    return { protection, identity: verifyOutputWorkspace(disk, directory, protection) };
+    // Everything that can fail is read here, before the container starts.
+    return {
+      protection,
+      identity: verifyOutputWorkspace(disk, directory, protection),
+      totals: outputTotals(disk),
+    };
   } catch (error) {
     throw outputUnavailable(config, new Error(
       `Could not prepare renderer output workspace: ${error instanceof Error ? error.message : "verification failed"}`,

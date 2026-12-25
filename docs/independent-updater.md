@@ -925,6 +925,8 @@ system policy changes in its existing state. Only a managed Apply started
 with that receipt can restore automatic updates. The application and expected
 Updater must both be confirmed, with no pending activation or recovery
 review. An owner saving either mode or a manual rollback cancels the return.
+Until the new Updater runs, the earlier controller cannot record that choice.
+Save **Check and notify only** again after the Updater switch to keep it.
 The next scheduled check decides whether to update. The Admin API imports
 the events by ID on startup, hourly while running and on update status requests.
 A sleeping API catches up on its next activation.
