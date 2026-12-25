@@ -10,6 +10,12 @@ import {
   patchServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
 
+const { execFileSync } = vi.hoisted(() => ({ execFileSync: vi.fn() }));
+vi.mock("node:child_process", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:child_process")>()),
+  execFileSync,
+}));
+
 const current = patchServerSetupReview(
   initialServerSetupDefaults(),
   { publicOrigin: "https://renderer.example.test" },
@@ -254,6 +260,19 @@ describe("server config status diagnostics", () => {
       cloudflareExternalSteps: [],
     });
     expect(JSON.stringify(result)).not.toContain("/etc/latex-renderer");
+  });
+
+  it("asks systemd for every unit when no runner is given", async () => {
+    const run = show();
+    execFileSync.mockImplementation((_file: string, args: string[]) =>
+      run(...args),
+    );
+    const result = await readSetupDiagnostics(sources);
+    expect(result?.services).toContainEqual({
+      service: "latex-renderer-status.socket",
+      state: "running",
+    });
+    expect(result?.services.map(({ state }) => state)).not.toContain("unknown");
   });
 
   it("marks what it cannot read instead of failing the status", async () => {

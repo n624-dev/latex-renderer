@@ -177,6 +177,7 @@ async function fixture(
     name: "検証キー",
     prefix: "lrk_example",
     service_account_id: accountId,
+    last_used_at: null as string | null,
     revoked_at: null as string | null,
   };
   const keyRows = [fixtureKey];
@@ -1253,6 +1254,8 @@ it("keeps the new administrator's list when a post-issuance refresh arrives late
               name: owner + " key",
               prefix: "lrk_example",
               service_account_id: requestedId,
+              last_used_at: null,
+              revoked_at: null,
             }]
           : [{ ...account, id: requestedId, name: owner + " account" }],
         nextCursor: null,

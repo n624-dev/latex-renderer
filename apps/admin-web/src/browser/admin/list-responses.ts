@@ -61,7 +61,12 @@ export const isServiceAccountRow = (
 ): value is ServiceAccountRow =>
   hasText(value, "id", "name", "status", "client_type", "owner_user_id");
 export const isApiKeyRow = (value: unknown): value is ApiKeyRow =>
-  hasText(value, "id", "name", "prefix", "service_account_id");
+  hasText(value, "id", "name", "prefix", "service_account_id") &&
+  // A missing value must not be shown as a key that is still active.
+  ["last_used_at", "revoked_at"].every((key) => {
+    const time = (value as Record<string, unknown>)[key];
+    return time === null || typeof time === "string";
+  });
 
 export function readPage<Item>(
   value: unknown,

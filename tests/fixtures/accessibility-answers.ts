@@ -182,6 +182,7 @@ const adminApi: Record<string, unknown> = {
       name: "Active",
       prefix: "lrk_active",
       service_account_id: accountId,
+      last_used_at: null,
       revoked_at: null,
     },
     {
@@ -189,6 +190,7 @@ const adminApi: Record<string, unknown> = {
       name: "Revoked",
       prefix: "lrk_revoked",
       service_account_id: accountId,
+      last_used_at: null,
       revoked_at: date,
     },
   ),

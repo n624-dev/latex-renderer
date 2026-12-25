@@ -48,7 +48,7 @@ export function httpSocketUnit(unit) {
     ? unit.replace(/\.service$/, ".socket")
     : undefined;
 }
-function properties(unit, run, extra = "") {
+function properties(unit, run = systemctl, extra = "") {
   const text = run(
     "show",
     "--no-pager",

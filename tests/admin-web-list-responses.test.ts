@@ -55,6 +55,8 @@ describe("Admin list responses", () => {
       name: "Build",
       prefix: "ltx",
       service_account_id: "account_1",
+      last_used_at: null,
+      revoked_at: null,
     };
     expect(isServiceAccountRow(account)).toBe(true);
     expect(isServiceAccountRow({ ...account, owner_user_id: null })).toBe(
@@ -62,6 +64,13 @@ describe("Admin list responses", () => {
     );
     expect(isApiKeyRow(key)).toBe(true);
     expect(isApiKeyRow({ ...key, service_account_id: undefined })).toBe(false);
+    for (const field of ["last_used_at", "revoked_at"]) {
+      expect(isApiKeyRow({ ...key, [field]: undefined })).toBe(false);
+      expect(isApiKeyRow({ ...key, [field]: 0 })).toBe(false);
+      expect(isApiKeyRow({ ...key, [field]: "2026-12-25T00:00:00Z" })).toBe(
+        true,
+      );
+    }
   });
 });
 
