@@ -272,8 +272,15 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       if (head) source.stream.destroy();
       return response;
     } catch (error) {
-      source?.stream.destroy();
-      return sourceDownloadFailure(c, job.source_id, error);
+      if (!source) return sourceDownloadFailure(c, job.source_id, error);
+      source.stream.destroy();
+      // The outputs failed. The Job page shows whether they have expired.
+      if (
+        error instanceof AppError &&
+        c.req.header("Sec-Fetch-Mode") === "navigate"
+      )
+        return c.redirect(`/app/jobs/${id}/`, 303);
+      throw error;
     }
   });
   router.post("/jobs/:id/access-ticket", async (c) => {

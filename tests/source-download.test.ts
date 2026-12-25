@@ -236,6 +236,11 @@ it("puts a Job's outputs and its original Source in one ZIP, or fails as a whole
   f.database.raw.prepare("UPDATE sources SET one_off_download=1 WHERE id=?").run(id);
   f.database.raw.prepare("DELETE FROM artifacts WHERE job_id=?").run(jobId);
   await expectFailure(404, "ARTIFACT_NOT_FOUND");
+  // The Source is fine here, so the Job page explains the missing outputs.
+  const outputPage = await job(set, { "Sec-Fetch-Mode": "navigate" });
+  expect(outputPage.status).toBe(303);
+  expect(outputPage.headers.get("Location")).toBe(`/app/jobs/${jobId}/`);
+  await idle();
 });
 
 it("reports an indexed Source unavailable when its archive changes without changing size", async () => {

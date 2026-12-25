@@ -21,6 +21,8 @@ it
     "PreflightJournal",
     "PreflightRestore",
     "HostTools",
+    "LegacyUnit",
+    "CheckedFiles",
     "Runtime",
     "Isolation",
     "SlotProcess",

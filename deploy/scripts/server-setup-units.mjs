@@ -31,10 +31,12 @@ export const setupManagerUnits = Object.freeze([
 export function installationSetupUnits(kind, review, idleChanged = false) {
   const first = kind === "initial";
   const idle = review.idle ?? SERVER_IDLE_DEFAULTS;
+  // Hosts set up before managed ingress have no ingress review.
+  const { authentication, ingress } = review.deployment;
   return [
     ...(first || idleChanged ? setupManagerUnits : []),
-    ...(review.deployment.ingress.mode === "standalone"
-      ? [...setupRuntimeUnits, setupIngressUnit]
+    ...((ingress ?? authentication.deployment).mode === "standalone"
+      ? [...setupRuntimeUnits, ...(ingress ? [setupIngressUnit] : [])]
       : setupRuntimeUnits.filter(
           (unit) => !unit.includes("standalone-gateway"),
         )),

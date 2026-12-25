@@ -69,6 +69,7 @@ px は表示される向きの辺の長さで、縦横比は保ちます。
 画素数は `pdftoppm` を始める前にページ寸法から計算し、超える場合は `PREVIEW_PIXEL_LIMIT` にします。
 メモリ不足は `PREVIEW_MEMORY_LIMIT`、時間切れは `PREVIEW_CONVERSION_TIMEOUT`、ファイルサイズは
 `OUTPUT_LIMIT`、保存数は `PREVIEW_VARIANT_LIMIT`、容量不足は従来のユーザー容量のエラーです。
+保存数には、直近1時間に失敗した要求も含みます。
 Jobの出力予算のうち10 MiB（予算が100 MiB未満なら1/10）は、150 DPIのページのために残します。
 保存したPNGは通常のプレビューと同じ容量・保存期限・GCの対象です。
 

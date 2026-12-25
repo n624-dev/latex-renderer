@@ -105,6 +105,8 @@ export async function createPreparedServerSetupHost() {
             ...(process.env.NODE_USE_SYSTEM_CA === "1"
               ? { NODE_USE_SYSTEM_CA: "1" }
               : {}),
+            // Only for the audit log.
+            ...(process.env.SUDO_UID ? { SUDO_UID: process.env.SUDO_UID } : {}),
           },
         },
       );

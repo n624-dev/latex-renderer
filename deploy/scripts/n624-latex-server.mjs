@@ -875,6 +875,8 @@ async function main() {
   const env = {
     ...environment,
     UPDATE_DEPLOY_USER: process.env.SUDO_USER ?? "",
+    // Only for the audit log.
+    SUDO_UID: process.env.SUDO_UID ?? "",
   };
   if (scope === "--initial" && !pending)
     env.N624_INITIAL_RUNTIME = await prepareInitialApplication(release, {

@@ -479,7 +479,8 @@ The actor is `local` / `server-setup`. Unchanged settings and rejected reviews
 write no record. First-time setup records the Owner as `user.created` and Owner
 preparation as `user.auth_provisioned`. Recovery at boot writes no record.
 
-`config apply` and `config recover` return `audit: "recorded"` or `"failed"`. A
+`config apply` and `config recover` return `audit: "recorded"` or `"failed"`. Web
+and CUI do not show a failed write, so check the audit log after a change. A
 failed audit write never undoes a completed change. With `--reason`,
 `"unavailable"` means that the installed release cannot record it yet.
 

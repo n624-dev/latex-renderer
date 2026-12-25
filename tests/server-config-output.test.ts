@@ -6,6 +6,7 @@ import {
 } from "../deploy/scripts/server-config-cli.mjs";
 import { readSetupDiagnostics } from "../deploy/scripts/server-setup-diagnostics.mjs";
 import {
+  importServerSetupReview,
   initialServerSetupDefaults,
   patchServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
@@ -261,6 +262,47 @@ describe("server config status diagnostics", () => {
     });
     expect(JSON.stringify(result)).not.toContain("/etc/latex-renderer");
   });
+
+  it.each(["standalone", "cloudflare"])(
+    "reports the services of a %s host from before managed ingress",
+    async (mode) => {
+      const legacy = importServerSetupReview(
+        [
+          `DEPLOYMENT_MODE=${mode}`,
+          `AUTH_MODE=${mode === "standalone" ? "password" : "cloudflare-access"}`,
+          "PUBLIC_ORIGIN=https://renderer.example.test",
+          "RENDERER_PUBLIC_URL=https://renderer.example.test",
+          "DATABASE_PATH=/fixture/db",
+          "STORAGE_ROOT=/fixture/storage",
+          `RENDERER_IMAGE=sha256:${"a".repeat(64)}`,
+          ...(mode === "cloudflare"
+            ? [
+                "CLOUDFLARE_ACCESS_ISSUER=https://team.cloudflareaccess.com",
+                `CLOUDFLARE_ADMIN_AUDIENCE=${"b".repeat(64)}`,
+                `CLOUDFLARE_REMOTE_MCP_AUDIENCE=${"c".repeat(64)}`,
+              ]
+            : []),
+        ].join("\n"),
+      );
+      expect(legacy.deployment.ingress).toBeNull();
+      const result = await readSetupDiagnostics({
+        readHost: () =>
+          Promise.resolve({
+            current: legacy,
+            overrides: {},
+            configuredEnvironment: [],
+          }),
+        ownerReady: () => true,
+        run: show(),
+      });
+      const services = result?.services?.map(({ service }) => service);
+      expect(services).toContain("latex-renderer-api.service");
+      expect(services).not.toContain("latex-renderer-ingress.service");
+      expect(
+        services?.includes("latex-renderer-standalone-gateway.service"),
+      ).toBe(mode === "standalone");
+    },
+  );
 
   it("asks systemd for every unit when no runner is given", async () => {
     const run = show();

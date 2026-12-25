@@ -435,7 +435,7 @@ export class PreviewsRepository {
     if (full())
       throw new AppError(
         "PREVIEW_VARIANT_LIMIT",
-        "This render already has the maximum number of PNG sizes. Use an existing size.",
+        "This render has reached the maximum number of PNG sizes, including attempts that failed in the last hour. Use an existing size or try again later.",
         409,
       );
   }

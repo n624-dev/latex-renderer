@@ -115,7 +115,13 @@ export function readContainerCgroup(parent, { root = "/sys/fs/cgroup", readFile 
     if (maximum !== null) {
       smaller("limitBytes", maximum);
       const current = wholeNumber(read("memory.current"));
-      const reclaimable = wholeNumber(/^inactive_file (\d+)$/m.exec(read("memory.stat") ?? "")?.[1]) ?? 0;
+      // The kernel frees file cache and reclaimable slab on demand, so a cache
+      // filled by earlier renders does not take room from the next one.
+      const stat = read("memory.stat") ?? "";
+      const reclaimable = ["inactive_file", "active_file", "slab_reclaimable"].reduce(
+        (total, name) => total + (wholeNumber(new RegExp(`^${name} (\\d+)$`, "m").exec(stat)?.[1]) ?? 0),
+        0,
+      );
       if (current === null) result.status = "failed";
       else smaller("availableBytes", Math.max(0, maximum - Math.max(0, current - reclaimable)));
     }

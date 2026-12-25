@@ -64,24 +64,26 @@ export async function readSetupDiagnostics({
   const host = await attempt(readHost);
   if (!host) return null;
   const { current, overrides, configuredEnvironment } = host;
-  const units = [
+  const units = await attempt(() => [
     ...installationSetupUnits("existing", current),
     ...setupManagerUnits,
     ...(current.deployment.ingress?.tlsProvider === "automatic"
       ? ["latex-renderer-lan-https.service", "latex-renderer-lan-renew.timer"]
       : []),
-  ];
+  ]);
   return {
     // "idle" is the normal state of a service that starts on demand.
-    services: await Promise.all(
-      units.map(
-        async (service) =>
-          (await attempt(() => unitState(service, run))) ?? {
-            service,
-            state: "unknown",
-          },
-      ),
-    ),
+    services:
+      units &&
+      (await Promise.all(
+        units.map(
+          async (service) =>
+            (await attempt(() => unitState(service, run))) ?? {
+              service,
+              state: "unknown",
+            },
+        ),
+      )),
     ownerReady: await attempt(() => ownerReady(current)),
     credentials: await attempt(() =>
       Promise.all(

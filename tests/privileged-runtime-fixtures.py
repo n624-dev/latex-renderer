@@ -1,6 +1,7 @@
 """Filesystem and process fixtures for the privileged runtime and installer."""
 import errno
 import fcntl
+import functools
 import hashlib
 import grp
 import importlib.util
@@ -71,7 +72,7 @@ class HostFixture:
         fields[5] = 0
         if path == "/" or any(anchor.startswith(path + "/") for anchor in self.anchors):
             fields[0] &= ~0o022
-        return os.stat_result(fields, {"st_ctime_ns": info.st_ctime_ns})
+        return os.stat_result(fields, {"st_ctime_ns": info.st_ctime_ns, "st_mtime_ns": info.st_mtime_ns})
 
 
 class FilesystemTest(unittest.TestCase):
@@ -676,6 +677,8 @@ assert.equal(locks.length, 2);
 for (const fd of locks)
   assert.throws(() => execFileSync('/usr/bin/flock', ['-n', readlinkSync('/proc/self/fd/' + fd), '/usr/bin/true']),
     {{status: 1}});
+// Setup records who ran sudo. Other commands do not receive the variable.
+assert.equal(process.env.SUDO_UID, /server(-setup)?\\.mjs$/.test(process.argv[1]) ? '1000' : undefined);
 console.log(JSON.stringify(process.argv.slice(1)));
 """
         for name in ("n624-latex-server", "server-setup-prepare", "image-manager", "server-setup", "prepare-renderer-output"):
@@ -703,7 +706,7 @@ console.log(JSON.stringify(process.argv.slice(1)));
             with self.subTest(operation=operation):
                 request = ["setup-server"] if operation == "server" else ["setup", operation, str(release)]
                 result = subprocess.run(["/usr/bin/python3", "-I", "-B", "-S", __file__, "exec-setup",
-                                         str(self.root), *request, *args], env={"NODE_OPTIONS": "--invalid"},
+                                         str(self.root), *request, *args], env={"NODE_OPTIONS": "--invalid", "SUDO_UID": "1000"},
                                         cwd=caller, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr[-1000:])
                 self.assertEqual(json.loads(result.stdout), [str(scripts / (script + ".mjs")), *flags])
@@ -2828,6 +2831,325 @@ console.log('restored');
         script.write_text(script.read_text() + "\n# modified\n")
         boot.write_text(restore + "assert.throws(restore, error => error.status === 64);")
         runtime.main(["host-boot", "auth"])
+
+
+class LegacyUnit(RuntimeFixture):
+    def setUp(self):
+        super().setUp()
+        _, self.release, self.dependency = self.boot_fixture()
+        self.enterContext(patch.dict(os.environ, LATEX_RENDERER_TOOL_GENERATION=str(self.selected.parent)))
+
+    def test_commands_without_work_do_not_read_the_release(self):
+        (self.root / "current").unlink()
+        with (patch.object(runtime, "check_code_tree") as check, patch.object(runtime, "_run_node") as launch,
+              patch.object(runtime, "exec_shell") as shell, runtime.GenerationPins() as pins):
+            for command, mode in (("wait-rootless-docker", "compact"), ("restore-managed-runtime", "compact"),
+                                  ("idle-container-engine", "classic"), ("idle-container-engine", None)):
+                with self.subTest(command=command, mode=mode), patch.dict(os.environ):
+                    os.environ.pop("RENDERER_RUNTIME_MODE", None)
+                    if mode:
+                        os.environ["RENDERER_RUNTIME_MODE"] = mode
+                    runtime.legacy_unit(pins, command)
+                    # The installed policy is still required.
+                    del os.environ["LATEX_RENDERER_TOOL_GENERATION"]
+                    with self.assertRaisesRegex(ValueError, "installed legacy unit policy"):
+                        runtime.legacy_unit(pins, command)
+            check.assert_not_called()
+            launch.assert_not_called()
+            shell.assert_not_called()
+            self.assertEqual(pins.locks, {})
+
+    def test_commands_with_work_still_check_the_release(self):
+        for name in ("wait-rootless-docker", "restore-managed-runtime", "wait-image-manager-http"):
+            self.write(self.release / f"deploy/scripts/{name}.sh", (SCRIPTS / f"{name}.sh").read_text())
+        self.write(self.release / "deploy/scripts/security-advisories.mjs")
+        with (patch.object(runtime, "check_recovery_release", wraps=runtime.check_recovery_release) as check,
+              patch.object(runtime, "_run_node") as launch, patch.object(runtime, "exec_shell") as shell,
+              runtime.GenerationPins() as pins):
+            for command, mode, start in (
+                ("wait-rootless-docker", "classic", shell), ("restore-managed-runtime", "classic", shell),
+                ("wait-image-manager-http", "compact", shell), ("idle-container-engine", "compact", launch),
+                ("idle-container-engine", "other", launch), ("start-image-manager", "compact", launch),
+            ):
+                with self.subTest(command=command, mode=mode), patch.dict(os.environ, RENDERER_RUNTIME_MODE=mode):
+                    check.reset_mock()
+                    start.reset_mock()
+                    runtime.legacy_unit(pins, command)
+                    check.assert_called_once()
+                    start.assert_called_once()
+            with self.assertRaisesRegex(ValueError, "supported legacy unit command"):
+                runtime.legacy_unit(pins, "other")
+
+
+class CheckedFiles(RuntimeFixture):
+    """Digests which a later start of a periodic unit can reuse."""
+
+    def setUp(self):
+        super().setUp()
+        _, self.release, self.dependency = self.boot_fixture()
+        self.write(self.release / "deploy/scripts/idle-container-engine.mjs", "console.log('started');")
+        files = {name: self.write("stage/" + name, name, 0o755).read_bytes() for name in ("gh", "corepack")}
+        files["node"] = self.selected.read_bytes()
+        digests = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+        identity = hashlib.sha256((json.dumps(digests, sort_keys=True, separators=(",", ":")) + "\n").encode()).hexdigest()
+        self.tools = self.root / "legacy-tools" / identity
+        self.tools.mkdir(parents=True)
+        for name, data in files.items():
+            (self.tools / name).write_bytes(data)
+            (self.tools / name).chmod(0o755)
+        self.write("libexec/privileged-runtime.py", "guard")
+        self.directory = self.root / "checked"
+        self.directory.mkdir(mode=0o700)
+        self.record = self.directory / "files.json"
+        self.enterContext(patch.object(runtime, "CHECKED_FILES", str(self.directory)))
+        self.enterContext(patch.dict(os.environ, LATEX_RENDERER_TOOL_GENERATION=str(self.tools),
+                                     RENDERER_RUNTIME_MODE="compact"))
+        # The private mount of the tools needs a service manager.
+        self.enterContext(patch.object(runtime, "check_tool_generation",
+                                       functools.partial(runtime.check_tool_generation, mounted=False)))
+        self.launch = self.capture_launch()
+        self.clock(3600)
+
+    def clock(self, seconds):
+        """Move the guard's clock relative to the fixture timestamps."""
+        self.enterContext(patch.object(runtime, "time", SimpleNamespace(
+            time_ns=lambda: time.time_ns() + seconds * 1_000_000_000, monotonic=time.monotonic, sleep=time.sleep)))
+
+    def start(self, args=("legacy-unit", "idle-container-engine")):
+        """Return the files which one start reads completely."""
+        digest, files = runtime.sha256, []
+
+        def sha256(fd):
+            files.append(os.path.relpath(os.readlink(f"/proc/self/fd/{fd}"), self.root))
+            return digest(fd)
+
+        self.launch.reset_mock()
+        with patch.object(runtime, "sha256", side_effect=sha256), runtime.GenerationPins() as pins:
+            runtime.dispatch(list(args), pins)
+        return sorted(path for path in files if path != "libexec/privileged-runtime.py")
+
+    def all_files(self):
+        return sorted(str(path.relative_to(self.root)) for root in (self.release, self.tools)
+                      for path in root.rglob("*") if path.is_file() and not path.is_symlink())
+
+    def assert_started(self):
+        _, argv, env = self.launch.call_args.args
+        result = self.run_snapshot(argv, env)
+        self.assertEqual((result.returncode, result.stdout), (0, "started\n"), result.stderr)
+
+    def test_next_start_reads_no_unchanged_file(self):
+        self.assertEqual(self.start(), self.all_files())
+        self.assertEqual(stat.S_IMODE(self.record.stat().st_mode), 0o600)
+        self.assertEqual(list(self.directory.iterdir()), [self.record])
+        manifest = {key: value for key, value in self.launch.call_args.args[2].items() if "MANIFEST" in key}
+        record = self.record.stat()
+        self.assertEqual(self.start(), [])
+        # The Node preload receives the same complete manifest.
+        self.assertEqual({key: value for key, value in self.launch.call_args.args[2].items() if "MANIFEST" in key}, manifest)
+        self.assertEqual(self.record.stat().st_ino, record.st_ino)
+        self.assert_started()
+
+    def test_changes_are_detected_on_the_next_start(self):
+        path = self.dependency
+        name = str(path.relative_to(self.root))
+        added = self.release / "node_modules/.pnpm/added.js"
+
+        def content():
+            path.write_text(path.read_text().replace("verified", "modified"))
+
+        def restored_time():
+            info = path.stat()
+            path.write_text(path.read_text().replace("modified", "restored"))
+            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+            self.assertEqual((path.stat().st_size, path.stat().st_mtime_ns), (info.st_size, info.st_mtime_ns))
+
+        def replaced():
+            copy = path.with_name("copy")
+            shutil.copy2(path, copy)
+            copy.replace(path)
+
+        self.start()
+        for change in (content, restored_time, replaced, lambda: path.chmod(0o600)):
+            change()
+            self.assertEqual(self.start(), [name])
+            self.assertEqual(json.loads(self.record.read_text())["files"][str(path)][1],
+                             hashlib.sha256(path.read_bytes()).hexdigest())
+            self.assertEqual(self.start(), [])
+        self.write(added, "export {};")
+        self.assertEqual(self.start(), [str(added.relative_to(self.root))])
+        added.unlink()
+        self.assertEqual(self.start(), [])
+        self.assertNotIn(str(added), self.record.read_text())
+        # Ownership and mode checks do not depend on the record.
+        path.chmod(0o664)
+        with self.assertRaisesRegex(ValueError, "sealed root-owned"):
+            self.start()
+        path.chmod(0o600)
+        self.host.owners[str(path)] = 1000
+        with self.assertRaisesRegex(ValueError, "sealed root-owned"):
+            self.start()
+
+    def test_every_recorded_property_must_match(self):
+        self.start()
+        contents = json.loads(self.record.read_text())
+        version, _ = contents["files"][str(self.dependency)]
+        self.assertEqual(len(version), 9)
+        for index in range(len(version)):
+            with self.subTest(index=index):
+                changed = json.loads(json.dumps(contents))
+                changed["files"][str(self.dependency)][0][index] += 1
+                self.record.write_text(json.dumps(changed))
+                self.assertEqual(self.start(), [str(self.dependency.relative_to(self.root))])
+
+    def test_changed_tools_are_rejected(self):
+        self.start()
+        (self.tools / "gh").write_text("no")
+        with self.assertRaisesRegex(ValueError, "Verify the selected tools"):
+            self.start()
+
+    def test_recent_and_changing_files_are_not_recorded(self):
+        # Every fixture file is newer than this clock minus the settling time.
+        self.clock(-3600)
+        self.assertEqual(self.start(), self.all_files())
+        # Reuse within one start does not make a recent file reusable later.
+        self.assertFalse(self.record.exists())
+        self.assertEqual(self.start(), self.all_files())
+
+        changed = self.dependency.stat().st_ctime_ns
+        for seconds, recorded in ((9, False), (11, True)):
+            with (patch.object(runtime, "time", SimpleNamespace(time_ns=lambda: changed + seconds * 1_000_000_000)),
+                  open(self.dependency, "rb") as source):
+                checked = runtime.CheckedFiles()
+                checked.digest(str(self.dependency), source.fileno(), runtime.os.fstat(source.fileno()))
+                self.assertEqual(str(self.dependency) in checked.current, recorded)
+
+        self.clock(3600)
+        digest = runtime.sha256
+
+        def touch(fd):
+            value = digest(fd)
+            if os.readlink(f"/proc/self/fd/{fd}") == str(self.dependency):
+                self.dependency.chmod(0o600)
+            return value
+
+        with (patch.object(runtime, "sha256", side_effect=touch), open(self.dependency, "rb") as source):
+            checked = runtime.CheckedFiles()
+            checked.digest(str(self.dependency), source.fileno(), runtime.os.fstat(source.fileno()))
+        self.assertEqual((checked.hashed, checked.current), ({}, {}))
+
+    def test_unusable_record_means_a_complete_check(self):
+        self.start()
+        contents = self.record.read_text()
+        record = json.loads(contents)
+        complete = self.all_files()
+
+        def use(text):
+            return lambda: self.record.write_text(text)
+
+        def symlink():
+            self.record.rename(self.root / "elsewhere.json")
+            self.record.symlink_to(self.root / "elsewhere.json")
+
+        def directory():
+            self.record.unlink()
+            self.record.mkdir()
+
+        cases = {
+            "missing": self.record.unlink, "empty": use(""), "cut": use(contents[:-9]), "binary": lambda: self.record.write_bytes(b"\xff"),
+            "nested": use("[" * 100_000), "list": use("[]"), "format": use(json.dumps(record | {"format": 2})),
+            "guard": use(json.dumps(record | {"guard": "0" * 64})), "files": use(json.dumps(record | {"files": []})),
+            "entry": use(json.dumps(record | {"files": record["files"] | {"/other": [[], None]}})),
+            "digest": use(json.dumps(record | {"files": record["files"] | {"/other": [[], "x"]}})),
+            "oversized": use(contents + " " * runtime.CheckedFiles.LIMIT),
+            "mode": lambda: self.record.chmod(0o640), "writable": lambda: self.record.chmod(0o660),
+            "link": lambda: os.link(self.record, self.root / "second.json"),
+            "owner": lambda: self.host.owners.update({str(self.record): 1000}),
+            "directory mode": lambda: self.directory.chmod(0o750),
+            "directory owner": lambda: self.host.owners.update({str(self.directory): 1000}),
+            "symlink": symlink, "directory": directory,
+        }
+        for name, prepare in cases.items():
+            with self.subTest(name=name):
+                for path in (self.record, self.root / "second.json"):
+                    shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+                self.host.owners.clear()
+                self.directory.chmod(0o700)
+                self.record.write_text(contents)
+                self.record.chmod(0o600)
+                self.assertEqual(self.start(), [])
+                prepare()
+                self.assertEqual(self.start(), complete)
+                self.launch.assert_called_once()
+
+        # A different guard does not use the digests either.
+        shutil.rmtree(self.record)
+        self.start()
+        self.assertEqual(self.start(), [])
+        self.write("libexec/privileged-runtime.py", "other guard")
+        self.assertEqual(self.start(), complete)
+
+    def test_missing_or_read_only_directory_does_not_fail_the_unit(self):
+        for name in ("open", "rename"):
+            with self.subTest(name=name):
+                call = getattr(os, name)
+
+                def deny(path, *args, **options):
+                    if str(path).startswith("files.") and (name == "rename" or args[0] & os.O_CREAT):
+                        raise OSError(errno.EROFS, "Read-only file system")
+                    return call(path, *args, **options)
+
+                with patch.object(self.host, name, side_effect=deny, create=True):
+                    self.assertEqual(self.start(), self.all_files())
+                self.launch.assert_called_once()
+                self.assertEqual(list(self.directory.iterdir()), [])
+        self.start()
+        # A unit that cannot write still uses an existing record.
+        self.dependency.chmod(0o600)
+        with patch.object(self.host, "rename", side_effect=OSError(errno.EROFS, "Read-only file system"), create=True):
+            self.assertEqual(self.start(), [str(self.dependency.relative_to(self.root))])
+        shutil.rmtree(self.directory)
+        self.assertEqual(self.start(), self.all_files())
+        self.assertFalse(self.directory.exists())
+
+    def test_node_still_checks_the_contents_it_loads(self):
+        self.start()
+        record = json.loads(self.record.read_text())
+        record["files"][str(self.dependency)][1] = "0" * 64
+        self.record.write_text(json.dumps(record))
+        self.assertEqual(self.start(), [])
+        _, argv, env = self.launch.call_args.args
+        result = self.run_snapshot(argv, env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Verified module changed before startup", result.stderr)
+
+        script = self.write(self.release / "deploy/scripts/wait-image-manager-http.sh", "exit 0")
+        self.start()
+        record = json.loads(self.record.read_text())
+        record["files"][str(script)][1] = "0" * 64
+        self.record.write_text(json.dumps(record))
+        with (patch.object(runtime, "exec_shell") as shell,
+              self.assertRaisesRegex(ValueError, "Selected service script changed")):
+            self.start(("legacy-unit", "wait-image-manager-http"))
+        shell.assert_not_called()
+
+    def test_boot_recovery_and_backup_never_use_the_record(self):
+        self.start()
+        contents = self.record.read_bytes()
+        release = [path for path in self.all_files() if path.startswith("releases/")]
+        tools = [path for path in self.all_files() if path.startswith("legacy-tools/")]
+        account = SimpleNamespace(pw_uid=1000)
+        with (patch.object(runtime, "CheckedFiles") as checked,
+              patch.object(runtime.pwd, "getpwnam", return_value=account),
+              patch.object(runtime.grp, "getgrnam", return_value=SimpleNamespace(gr_gid=1000)),
+              patch.object(runtime, "_run_node") as launch, patch.object(runtime, "launch_backup")):
+            for args in (("host-boot", "auth"), ("host-boot", "finish"), ("check-release", "first"),
+                         ("legacy-unit", "run-update-refresh")):
+                with self.subTest(args=args):
+                    self.assertLessEqual(set(release), set(self.start(args)))
+            launch.assert_called()
+            self.assertLessEqual(set(tools), set(self.start(("backup", "request"))))
+            checked.assert_not_called()
+        self.assertEqual(self.record.read_bytes(), contents)
 
 
 class Runtime(RuntimeFixture):
