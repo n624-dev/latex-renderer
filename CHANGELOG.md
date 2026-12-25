@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New TeX images include the Debian 12 security and stability updates published up to 2026-12-24.
+
 ## 1.8.2 - 2026-12-25
 
 **Before updating a server**
