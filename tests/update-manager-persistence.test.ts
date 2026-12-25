@@ -12,6 +12,7 @@ import { helperProgressPath, type OperationProgress } from "../deploy/scripts/up
 import { defined } from "./helpers/assert-defined.js";
 import { responseContract } from "./helpers/openapi-response.js";
 
+const receipt = { at: "2026-12-24T10:00:00.000Z", id: "f".repeat(32), mode: "automatic", version: 1 };
 const hostState = "/var/lib/latex-renderer/update-manager";
 const hostReleases = "/opt/latex-renderer/releases";
 const token = "fixture-update-manager-token-00000000";
@@ -31,7 +32,8 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function managerFixture() {
+async function managerFixture(installed = version) {
+  const expectedUpdater = { version: installed, slotId: "c".repeat(64), commit: "a".repeat(40) };
   const root = await fs.mkdtemp(join(tmpdir(), "update-manager-persistence-"));
   const statePath = join(root, "state.json");
   const tokenPath = join(root, "token");
@@ -40,14 +42,17 @@ async function managerFixture() {
   await fs.mkdir(releasePath, { recursive: true });
   await fs.writeFile(
     join(releasePath, "package.json"),
-    JSON.stringify({ version }),
+    JSON.stringify({ version: installed }),
   );
   await fs.symlink(`${hostReleases}/fixture`, current);
   await fs.writeFile(tokenPath, token, { mode: 0o600 });
 
   // Redirect only the fixed host paths. The controller still opens, writes,
   // renames and reloads real files, including its operation journal.
+  const recordPath = join(root, "preflight-policy.json");
+  const owner = { uid: 0 };
   function local(path: string) {
+    if (path === "/opt/latex-renderer/updater/preflight-policy.json") return recordPath;
     if (path.startsWith(`${hostState}/`) || path === hostState)
       return root + path.slice(hostState.length);
     if (path.startsWith(`${hostReleases}/`) || path === hostReleases)
@@ -92,6 +97,10 @@ async function managerFixture() {
     open: async (path: string, flags: string | number, mode?: number) => {
       const mapped = local(path);
       const handle = await fs.open(mapped, flags, mode);
+      if (mapped === recordPath) {
+        const info = await handle.stat();
+        vi.spyOn(handle, "stat").mockResolvedValue(Object.assign(info, owner));
+      }
       const perform = handle.sync.bind(handle);
       vi.spyOn(handle, "sync").mockImplementation(() => sync(mapped, perform));
       return handle;
@@ -143,6 +152,17 @@ async function managerFixture() {
   vi.doMock("../deploy/scripts/server-toolchain-status.mjs", () => ({
     serverToolchainStatus: () => ({}),
   }));
+  const recovery = { pending: false };
+  const childProcess = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+  vi.doMock("node:child_process", async (original) => ({
+    ...(await original<typeof import("node:child_process")>()),
+    spawn: (command: string, args: string[], options: object) => {
+      if (command !== "/usr/bin/sudo")
+        return childProcess.spawn(command, args, options);
+      return childProcess.spawn(process.execPath, ["-e",
+        `process.stdin.on("data", data => process.exit(JSON.parse(data).verb === "check-policy-recovery" && ${!recovery.pending} ? 0 : 1))`]);
+    },
+  }));
   const hasPendingActivation = vi.fn(() => Promise.resolve(false));
   vi.doMock("../deploy/scripts/updater-status.mjs", async (original) => ({
     ...(await original<
@@ -150,7 +170,7 @@ async function managerFixture() {
     >()),
     hasPendingSlot: hasPendingActivation,
     hasPendingUpdaterActivation: hasPendingActivation,
-    updaterStatus: () => ({ status: "ready" }),
+    updaterStatus: () => ({ status: "ready", running: expectedUpdater }),
   }));
   const intervals: ReturnType<typeof setInterval>[] = [];
   vi.doMock("node:timers", async (original) => {
@@ -205,6 +225,30 @@ async function managerFixture() {
   };
   return {
     root,
+    owner,
+    expectedUpdater,
+    recovery,
+    releasePath,
+    recordPath,
+    async preflight() {
+      const releaseId = `v${installed}-${expectedUpdater.commit.slice(0, 12)}`;
+      await fs.symlink(releasePath, join(root, "releases", releaseId));
+      await fs.unlink(current);
+      await fs.symlink(`${hostReleases}/${releaseId}`, current);
+      await fs.writeFile(recordPath, JSON.stringify(receipt) + "\n", { mode: 0o644 });
+      await fs.writeFile(statePath, JSON.stringify({ version: 1, policy: notify }));
+      await start();
+    },
+    async completedOperation(overrides = {}) {
+      const id = "updop_fixture";
+      await fs.writeFile(join(root, "operations", id + ".json"), JSON.stringify({
+        id, status: "succeeded", type: "apply", expectedUpdater, ...overrides,
+      }));
+      const saved = await this.disk();
+      await fs.writeFile(statePath, JSON.stringify({
+        ...saved, lastOperationId: id, policyRestoreOperationId: id,
+      }));
+    },
     acquire,
     start,
     rename,
@@ -249,6 +293,7 @@ async function managerFixture() {
       } finally {
         vi.doUnmock("node:fs/promises");
         vi.doUnmock("node:timers");
+        vi.doUnmock("node:child_process");
         for (const name of [
           "github-json",
           "host-mutation-boot",
@@ -875,6 +920,131 @@ it("keeps Apply and automatic refresh closed through manual activation recovery"
     expect(resumed.status, resumed.stderr).toBe(0);
     expect((await status()).status).toBe("ready");
     expect((await f.request("policy", notify)).status).toBe(200);
+  } finally {
+    await f.close();
+  }
+});
+
+it("restores after confirmed Apply exactly once, including a restart before the save", async () => {
+  const f = await managerFixture();
+  try {
+    await f.preflight();
+    expect(await f.request("state")).toMatchObject({ body: {
+      policy: notify, policyReason: "preflight",
+      policyEvents: [{ cause: "preflight", oldMode: "automatic", newMode: "notify", id: receipt.id }],
+    } });
+    await f.request("policy", { ...notify, preflight: true });
+    await f.completedOperation();
+    f.hasPendingActivation.mockResolvedValue(true);
+    await f.start();
+    expect(await f.disk()).toMatchObject({ policy: notify });
+    f.hasPendingActivation.mockResolvedValue(false);
+    f.recovery.pending = true;
+    await f.start();
+    expect(await f.disk()).toMatchObject({ policy: notify });
+    f.recovery.pending = false;
+    f.rename.mockRejectedValueOnce(new Error("interrupted before rename"));
+    await f.start();
+    expect(await f.disk()).toMatchObject({ policy: notify });
+    await f.start();
+    const saved = await f.disk();
+    expect(saved).toMatchObject({
+      policy: automatic, policyReason: null,
+      policyEvents: [{ cause: "preflight" }, { cause: "restore", oldMode: "notify", newMode: "automatic" }],
+    });
+    await f.start();
+    expect(await f.disk()).toEqual(saved);
+  } finally {
+    await f.close();
+  }
+});
+
+it.each([notify, automatic])("keeps an owner's explicit $mode choice across restarts", async (policy) => {
+  const f = await managerFixture();
+  try {
+    await f.preflight();
+    expect(await f.request("policy", policy)).toMatchObject({ status: 200 });
+    await f.completedOperation();
+    await f.start();
+    expect(await f.request("state")).toMatchObject({ body: {
+      policy, policyReason: null, policyEvents: [{ cause: "preflight" }],
+    } });
+  } finally {
+    await f.close();
+  }
+});
+
+it("does not restore for a failure, interruption, rollback, wrong slot or unmanaged app", async () => {
+  const f = await managerFixture();
+  try {
+    await f.preflight();
+    await f.request("policy", { ...notify, preflight: true });
+    for (const operation of [
+      { status: "failed" }, { status: "failed", interrupted: true }, { type: "rollback" },
+      { expectedUpdater: { ...f.expectedUpdater, slotId: "b".repeat(64) } },
+    ]) {
+      await f.completedOperation(operation);
+      await f.start();
+      expect(await f.disk()).toMatchObject({ policy: notify });
+    }
+    await fs.writeFile(join(f.releasePath, "package.json"), '{"version":"1.7.8"}');
+    await f.completedOperation();
+    await f.start();
+    expect(await f.disk()).toMatchObject({ policy: notify });
+  } finally {
+    await f.close();
+  }
+});
+
+it("defers automatic admission until a later refresh", async () => {
+  const f = await managerFixture(version.replace(/\d+$/, "0"));
+  try {
+    await f.preflight();
+    await f.request("policy", { ...notify, preflight: true });
+    await f.completedOperation();
+    f.hasPendingActivation.mockResolvedValue(true);
+    await f.start();
+    f.hasPendingActivation.mockResolvedValue(false);
+    f.latest.resolve();
+    expect(await f.request("refresh", {})).toMatchObject({ body: { status: "available" } });
+    expect(await f.disk()).toMatchObject({ policy: automatic, lastOperationId: "updop_fixture" });
+  } finally {
+    await f.close();
+  }
+});
+
+it("leaves a previous upgrade without a receipt in notify mode", async () => {
+  const f = await managerFixture();
+  try {
+    await f.start();
+    await f.completedOperation();
+    await f.start();
+    expect(await f.disk()).toMatchObject({ policy: notify });
+    expect((await f.request("state")).body).not.toHaveProperty("policyEvents");
+  } finally {
+    await f.close();
+  }
+});
+
+it("ignores malformed, unknown, oversized, linked and wrongly owned receipts", async () => {
+  const f = await managerFixture();
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await f.preflight();
+    for (const raw of ["{", JSON.stringify({ ...receipt, version: 2 }) + "\n", "x".repeat(513),
+      JSON.stringify(receipt) + "\n", null]) {
+      if (raw === null) {
+        await fs.unlink(f.recordPath);
+        await fs.symlink(f.statePath, f.recordPath);
+      } else {
+        await fs.writeFile(f.recordPath, raw);
+        if (raw.includes('"version":1')) f.owner.uid = 123;
+      }
+      warning.mockClear();
+      await f.start();
+      expect(warning).toHaveBeenCalledWith("Ignoring invalid preflight policy record");
+      expect((await f.request("state")).body).not.toHaveProperty("policyReason", "preflight");
+    }
   } finally {
     await f.close();
   }

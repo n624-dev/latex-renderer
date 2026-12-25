@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Mettre à jour le serveur ou revenir à la version précédente
 description: Appliquez une version stable, vérifiez le résultat et choisissez une procédure de récupération en cas d’échec.
 navOrder: 68
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.3.6"
-revision: "42d8123c4f55"
-translatedFrom: "96aad69bb91c"
+revision: "cd6e2d4c9299"
+translatedFrom: "4fcaff18fd29"
 ---
 
 ## Avant la mise à jour {#更新する前に}
@@ -27,7 +27,7 @@ translatedFrom: "96aad69bb91c"
 
 1. Installez [`n624-latex`](/fr/docs/client/#debian-ubuntu-の-apt-パッケージ) depuis le dépôt APT signé. L’installation du paquet seule ne modifie pas le serveur. [Préparer le serveur](/fr/docs/self-hosting/#準備するもの)
 2. Exécutez `sudo /usr/bin/n624-latex server update-preflight` puis `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` en remplaçant `VERSION` par la version publiée souhaitée.
-3. Une fois l’Updater actif, appliquez la même [`VERSION`](#正式版を適用する) à l’application. Le mode **Vérifier et notifier uniquement** reste sélectionné jusqu’à ce que vous réactiviez l’application automatique.
+3. Une fois l’Updater actif, appliquez la même [`VERSION`](#正式版を適用する) à l’application. Si les mises à jour automatiques étaient activées, la vérification préalable les suspend jusqu’à la mise à jour réussie de l’application et de l’Updater. Enregistrer la politique ou revenir manuellement en arrière annule la reprise.
 
 Le contrôle préalable enregistre automatiquement les outils installés séparément si l’exécutable de Node.js et l’intégralité du paquet Corepack correspondent aux archives officielles indiquées. Pour les autres versions prises en charge ou si le serveur est hors ligne, [enregistrez manuellement les outils vérifiés](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools), puis relancez le contrôle. Si le contrôle préalable ne peut pas réutiliser la version requise de GitHub CLI, le serveur doit avoir accès à GitHub Releases pour la télécharger.
 

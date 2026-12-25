@@ -1168,7 +1168,15 @@ const update = program
   .description(humanText("updateTheSelfHostedLatexRenderer"));
 update
   .command("status")
-  .action(async () => print(await request("GET", "/updates/state")));
+  .action(async () => {
+    const state = await request("GET", "/updates/state");
+    if (!jsonOutput() && asRecord(asRecord(state).policy).mode === "notify") {
+      const reason = asRecord(state).policyReason;
+      if (reason === "preflight" || reason === "rollback")
+        process.stderr.write(humanText(reason === "preflight" ? "policyPreflight" : "policyRollback") + "\n");
+    }
+    print(state);
+  });
 update
   .command("check")
   .argument("[version]")

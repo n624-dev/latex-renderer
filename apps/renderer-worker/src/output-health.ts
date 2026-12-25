@@ -3,7 +3,7 @@ import {
   rendererOutputFilesystem,
   type RendererOutputState,
 } from "../../../deploy/scripts/renderer-output-settings.mjs";
-import { assertRendererOutputDisk } from "./renderer-output.js";
+import { assertRendererOutputDisk, outputLimitDelayMs, readOutputLimits } from "./renderer-output.js";
 
 export function workerOutputHealth(
   config: Pick<WorkerConfig, "image" | "storageRoot" | "outputState" | "outputDisk" |
@@ -14,6 +14,7 @@ export function workerOutputHealth(
   const disk = config.outputDisk;
   let probe: { image: string; backend: string | undefined; error?: string; at: string } | undefined;
   let lastFailure: string | undefined;
+  let lastLimits: { flags: ReturnType<typeof assertRendererOutputDisk>; at: number } | undefined;
   let rejectedMount: { image: string; reason: string; retryAt: number; at: string } | undefined;
 
   const selection = (): RendererOutputState | undefined => {
@@ -23,14 +24,20 @@ export function workerOutputHealth(
     let reason = rejectedMount?.reason;
     if (reason === undefined) {
       try {
-        const flags = assertRendererOutputDisk(disk, {
+        const limits = {
           maxOutputBytes: config.maxOutputBytes ?? 0,
           maxOutputFileCount: config.maxOutputFileCount ?? 0,
           seccompProfile: config.seccompProfile ?? "",
-        });
+        };
+        let flags = readOutputLimits(disk, limits);
+        if (flags) lastLimits = { flags, at: performance.now() };
+        else if (lastLimits && performance.now() - lastLimits.at < outputLimitDelayMs)
+          flags = lastLimits.flags;
+        else flags = assertRendererOutputDisk(disk, limits);
         lastFailure = undefined;
         return { ...prepared, ...flags };
       } catch (error) {
+        lastLimits = undefined;
         reason = error instanceof Error ? error.message : "Output storage could not be verified";
         if (probe?.backend === prepared.backend) probe = undefined;
         if (reason !== lastFailure)

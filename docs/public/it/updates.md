@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Aggiornare il server o tornare alla versione precedente
 description: Applica una versione stabile, verifica il risultato e scegli una procedura di recupero in caso di errore.
 navOrder: 68
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.3.6"
-revision: "6eb69afbe5db"
-translatedFrom: "96aad69bb91c"
+revision: "0174cc18fa13"
+translatedFrom: "4fcaff18fd29"
 ---
 
 ## Prima dell’aggiornamento {#更新する前に}
@@ -27,7 +27,7 @@ translatedFrom: "96aad69bb91c"
 
 1. Installa [`n624-latex`](/it/docs/client/#debian-ubuntu-の-apt-パッケージ) dal repository APT firmato. La sola installazione del pacchetto lascia invariato il server. [Preparare il server](/it/docs/self-hosting/#準備するもの)
 2. Esegui `sudo /usr/bin/n624-latex server update-preflight` e poi `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` sostituendo `VERSION` con la versione pubblicata desiderata.
-3. Quando l’Updater è attivo, applica la stessa [`VERSION`](#正式版を適用する) all’applicazione. Rimane selezionata la modalità **Solo verifica e notifica** finché non riattivi l’applicazione automatica.
+3. Quando l’Updater è attivo, applica la stessa [`VERSION`](#正式版を適用する) all’applicazione. Se gli aggiornamenti automatici erano attivi, il controllo preliminare li sospende finché l’applicazione e l’Updater non si aggiornano correttamente. Salvare i criteri o eseguire un ripristino manuale annulla la ripresa automatica.
 
 Il controllo preliminare registra automaticamente gli strumenti installati separatamente se l’eseguibile di Node.js e l’intero pacchetto Corepack corrispondono agli archivi ufficiali indicati. Se usi altre versioni supportate o il server è offline, [registra manualmente gli strumenti verificati](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) e ripeti il controllo. Se il controllo preliminare non può riutilizzare la versione richiesta di GitHub CLI, il server deve poter accedere a GitHub Releases per scaricarla.
 

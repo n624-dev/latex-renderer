@@ -4,6 +4,8 @@ import {
 } from "@latex-renderer/shared/locale";
 
 const english = {
+  policyPreflight: "Preflight switched updates to notify only. Automatic updates resume after the application and Updater both succeed.",
+  policyRollback: "Rollback switched updates to notify only. Enable automatic updates again when ready.",
   retentionImpact: "Existing items changed: {count}. Applies to newly admitted jobs.",
   retentionConfigured: "Configured",
   retentionOneOffEffective: "Effective for one-off Jobs",
@@ -81,6 +83,8 @@ type Catalog = Readonly<Record<Message, string>>;
 const locale = terminalDisplayLocale(process.env);
 const select: Partial<Record<DisplayLocale, () => Catalog>> = {
   ja: () => ({
+    policyPreflight: "事前確認で更新を通知のみに変更しました。アプリと Updater の更新が両方成功すると自動適用に戻ります。",
+    policyRollback: "ロールバックで更新を通知のみに変更しました。必要に応じて自動適用を再設定してください。",
     retentionConfigured: "設定値",
     retentionOneOffEffective: "単発ジョブの実効保持期間",
     retentionProjectEffective: "プロジェクトジョブの実効保持期間",
@@ -155,6 +159,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Accessのサービストークンは両方の項目を設定してください。Standaloneでは両方とも未設定にします",
   }),
   "zh-CN": () => ({
+    policyPreflight: "预检已将更新改为仅通知。应用和 Updater 均更新成功后将恢复自动更新。",
+    policyRollback: "回滚已将更新改为仅通知。准备好后可重新启用自动更新。",
     retentionConfigured: "配置值",
     retentionOneOffEffective: "单次任务的实际保留时长",
     retentionProjectEffective: "项目任务的实际保留时长",
@@ -220,6 +226,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Access 的服务令牌字段必须两个都填写；Standalone 模式下应都不填",
   }),
   ko: () => ({
+    policyPreflight: "사전 점검으로 업데이트가 알림 전용으로 바뀌었습니다. 앱과 Updater 업데이트가 모두 성공하면 자동 업데이트가 재개됩니다.",
+    policyRollback: "롤백으로 업데이트가 알림 전용으로 바뀌었습니다. 준비되면 자동 업데이트를 다시 켜세요.",
     retentionConfigured: "설정값",
     retentionOneOffEffective: "일회성 작업의 실제 보존 기간",
     retentionProjectEffective: "프로젝트 작업의 실제 보존 기간",
@@ -293,6 +301,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Access 서비스 토큰 필드는 둘 다 설정하고 Standalone에서는 둘 다 비워 두세요",
   }),
   es: () => ({
+    policyPreflight: "La comprobación previa activó solo los avisos. Las actualizaciones automáticas se reanudarán cuando la aplicación y el Updater se actualicen correctamente.",
+    policyRollback: "La reversión activó solo los avisos. Vuelve a activar las actualizaciones automáticas cuando quieras.",
     retentionConfigured: "Configurado",
     retentionOneOffEffective: "Efectivo para tareas puntuales",
     retentionProjectEffective: "Efectivo para tareas de proyecto",
@@ -375,6 +385,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Configure los dos campos del token de servicio Cloudflare Access, o ninguno en Standalone",
   }),
   pt: () => ({
+    policyPreflight: "A verificação prévia ativou apenas notificações. As atualizações automáticas serão retomadas quando a aplicação e o Updater forem atualizados com sucesso.",
+    policyRollback: "A reversão ativou apenas notificações. Reative as atualizações automáticas quando quiser.",
     retentionConfigured: "Configurado",
     retentionOneOffEffective: "Efetivo para tarefas avulsas",
     retentionProjectEffective: "Efetivo para tarefas de projeto",
@@ -454,6 +466,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Configure ambos os campos do token de serviço Cloudflare Access, ou nenhum no modo Standalone",
   }),
   fr: () => ({
+    policyPreflight: "La vérification préalable a activé les notifications seules. Les mises à jour automatiques reprendront après la mise à jour réussie de l’application et de l’Updater.",
+    policyRollback: "Le retour en arrière a activé les notifications seules. Réactivez les mises à jour automatiques quand vous le souhaitez.",
     retentionConfigured: "Configuré",
     retentionOneOffEffective: "Durée effective des tâches ponctuelles",
     retentionProjectEffective: "Durée effective des tâches de projet",
@@ -538,6 +552,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Renseignez les deux champs du jeton de service Cloudflare Access, ou aucun en mode Standalone",
   }),
   de: () => ({
+    policyPreflight: "Die Vorprüfung hat auf reine Benachrichtigungen umgestellt. Automatische Updates starten wieder, sobald Anwendung und Updater erfolgreich aktualisiert sind.",
+    policyRollback: "Nach dem Rollback sind nur Benachrichtigungen aktiv. Aktivieren Sie automatische Updates bei Bedarf erneut.",
     retentionConfigured: "Konfiguriert",
     retentionOneOffEffective: "Gültig für Einzelaufträge",
     retentionProjectEffective: "Gültig für Projektaufträge",
@@ -617,6 +633,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Beide Felder des Cloudflare-Access-Diensttokens ausfüllen, bei Standalone beide leer lassen",
   }),
   it: () => ({
+    policyPreflight: "Il controllo preliminare ha attivato solo le notifiche. Gli aggiornamenti automatici riprenderanno dopo l’aggiornamento riuscito dell’applicazione e dell’Updater.",
+    policyRollback: "Il ripristino ha attivato solo le notifiche. Riattiva gli aggiornamenti automatici quando vuoi.",
     retentionConfigured: "Configurato",
     retentionOneOffEffective: "Effettivo per i processi singoli",
     retentionProjectEffective: "Effettivo per i processi di progetto",
@@ -697,6 +715,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Configurare entrambi i campi del token di servizio Cloudflare Access, o nessuno per Standalone",
   }),
   ru: () => ({
+    policyPreflight: "Предварительная проверка включила только уведомления. Автообновления возобновятся после успешного обновления приложения и Updater.",
+    policyRollback: "После отката включены только уведомления. При необходимости снова включите автообновления.",
     retentionConfigured: "Настроено",
     retentionOneOffEffective: "Действует для разовых заданий",
     retentionProjectEffective: "Действует для заданий проекта",
@@ -778,6 +798,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Настройте оба поля служебного токена Cloudflare Access или оставьте оба пустыми для Standalone",
   }),
   tr: () => ({
+    policyPreflight: "Ön kontrol yalnızca bildirimleri etkinleştirdi. Uygulama ve Updater başarıyla güncellenince otomatik güncellemeler devam eder.",
+    policyRollback: "Geri alma işlemi yalnızca bildirimleri etkinleştirdi. Hazır olduğunuzda otomatik güncellemeleri yeniden açın.",
     retentionConfigured: "Yapılandırılan",
     retentionOneOffEffective: "Tek seferlik işler için geçerli",
     retentionProjectEffective: "Proje işleri için geçerli",
@@ -856,6 +878,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Access hizmet belirteci alanlarının ikisini de yapılandırın; Standalone için ikisini de boş bırakın",
   }),
   pl: () => ({
+    policyPreflight: "Kontrola wstępna włączyła tylko powiadomienia. Aktualizacje automatyczne zostaną wznowione po udanej aktualizacji aplikacji i programu Updater.",
+    policyRollback: "Po wycofaniu wersji aktywne są tylko powiadomienia. W razie potrzeby włącz ponownie aktualizacje automatyczne.",
     retentionConfigured: "Ustawiono",
     retentionOneOffEffective: "Obowiązuje dla zadań jednorazowych",
     retentionProjectEffective: "Obowiązuje dla zadań projektu",
@@ -938,6 +962,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Ustaw oba pola tokenu usługi Cloudflare Access lub pozostaw oba puste dla Standalone",
   }),
   cs: () => ({
+    policyPreflight: "Předběžná kontrola zapnula pouze upozornění. Automatické aktualizace se obnoví po úspěšné aktualizaci aplikace i nástroje Updater.",
+    policyRollback: "Návrat k předchozí verzi zapnul pouze upozornění. Až budete připraveni, znovu zapněte automatické aktualizace.",
     retentionConfigured: "Nastavená hodnota",
     retentionOneOffEffective: "Platí pro jednorázové úlohy",
     retentionProjectEffective: "Platí pro úlohy projektu",
@@ -1017,6 +1043,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Vyplňte obě pole servisního tokenu Cloudflare Access, pro Standalone nechte obě prázdná",
   }),
   nl: () => ({
+    policyPreflight: "De voorafgaande controle heeft alleen meldingen ingeschakeld. Automatische updates worden hervat zodra de toepassing en de Updater zijn bijgewerkt.",
+    policyRollback: "Na het terugzetten zijn alleen meldingen actief. Schakel automatische updates weer in wanneer je wilt.",
     retentionConfigured: "Ingesteld",
     retentionOneOffEffective: "Geldt voor eenmalige taken",
     retentionProjectEffective: "Geldt voor projecttaken",
@@ -1097,6 +1125,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Stel beide velden van het Cloudflare Access-servicetoken in, of geen van beide voor Standalone",
   }),
   sv: () => ({
+    policyPreflight: "Förkontrollen aktiverade endast aviseringar. Automatiska uppdateringar återupptas när både programmet och Updater har uppdaterats.",
+    policyRollback: "Återställningen aktiverade endast aviseringar. Slå på automatiska uppdateringar igen när du är redo.",
     retentionConfigured: "Konfigurerat",
     retentionOneOffEffective: "Gäller för fristående jobb",
     retentionProjectEffective: "Gäller för projektjobb",
@@ -1177,6 +1207,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Ange båda fälten för Cloudflare Access-tjänsttoken eller inget av dem för Standalone",
   }),
   no: () => ({
+    policyPreflight: "Forhåndskontrollen slo på bare varsler. Automatiske oppdateringer fortsetter når både programmet og Updater er oppdatert.",
+    policyRollback: "Tilbakerullingen slo på bare varsler. Slå på automatiske oppdateringer igjen når du er klar.",
     retentionConfigured: "Konfigurert",
     retentionOneOffEffective: "Gjelder for enkeltstående jobber",
     retentionProjectEffective: "Gjelder for prosjektjobber",
@@ -1258,6 +1290,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Angi begge feltene for Cloudflare Access-tjenestokenet, eller ingen for Standalone",
   }),
   da: () => ({
+    policyPreflight: "Forhåndskontrollen aktiverede kun beskeder. Automatiske opdateringer genoptages, når både programmet og Updater er opdateret.",
+    policyRollback: "Tilbagerulningen aktiverede kun beskeder. Slå automatiske opdateringer til igen, når du er klar.",
     retentionConfigured: "Konfigureret",
     retentionOneOffEffective: "Gældende for enkeltstående job",
     retentionProjectEffective: "Gældende for projektjob",
@@ -1338,6 +1372,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Angiv begge felter til Cloudflare Access-tjenestokenet, eller ingen for Standalone",
   }),
   fi: () => ({
+    policyPreflight: "Esitarkistus otti käyttöön pelkät ilmoitukset. Automaattiset päivitykset jatkuvat, kun sekä sovellus että Updater on päivitetty onnistuneesti.",
+    policyRollback: "Palautus otti käyttöön pelkät ilmoitukset. Ota automaattiset päivitykset uudelleen käyttöön, kun olet valmis.",
     retentionConfigured: "Määritetty",
     retentionOneOffEffective: "Voimassa kertatöille",
     retentionProjectEffective: "Voimassa projektitöille",

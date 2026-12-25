@@ -4,6 +4,7 @@ import { adminMutationReasonRequestSchema, adminMutationReasonSchema } from "@la
 import { AppError } from "@latex-renderer/shared";
 import { requireActor, requireOwnerActor } from "../auth/actor.js";
 import type { AdminActor, AdminDependencies } from "../types.js";
+import { recordPolicyEvents } from "../services/update-manager.js";
 import { parse, readJson } from "./helpers.js";
 
 const versionSchema = z
@@ -37,7 +38,14 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
   };
   router.get("/state", async (context) => {
     await requireActor(deps, context, "admin:update:read");
-    return context.json(await manager().state());
+    const state = await manager().state();
+    try {
+      recordPolicyEvents(deps.database, state);
+    } catch {
+      // The status stays readable. The next sync records the same events.
+      console.warn("Could not record update policy audit events. Will retry.");
+    }
+    return context.json(state);
   });
   router.get("/operations/:id", async (context) => {
     await requireActor(deps, context, "admin:update:read");

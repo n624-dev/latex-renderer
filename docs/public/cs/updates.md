@@ -4,10 +4,10 @@ category: Vlastní server
 title: Aktualizace serveru a návrat k předchozí verzi
 description: Použijte stabilní vydání, ověřte výsledek a zvolte postup obnovy při selhání.
 navOrder: 68
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.3.6"
-revision: "ee7db2407878"
-translatedFrom: "96aad69bb91c"
+revision: "0371e04efb2e"
+translatedFrom: "4fcaff18fd29"
 ---
 
 ## Před aktualizací {#更新する前に}
@@ -27,7 +27,7 @@ translatedFrom: "96aad69bb91c"
 
 1. Nainstalujte [`n624-latex`](/cs/docs/client/#debian-ubuntu-の-apt-パッケージ) z podepsaného repozitáře APT. Samotná instalace balíčku server nezmění. [Příprava serveru](/cs/docs/self-hosting/#準備するもの)
 2. Spusťte `sudo /usr/bin/n624-latex server update-preflight` a poté `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Místo `VERSION` uveďte požadovanou vydanou verzi.
-3. Po aktivaci nástroje Updater nainstalujte stejnou verzi [`VERSION`](#正式版を適用する) aplikace. Volba **Pouze zkontrolovat a upozornit** zůstane aktivní, dokud znovu nezapnete automatickou instalaci.
+3. Po aktivaci nástroje Updater nainstalujte stejnou verzi [`VERSION`](#正式版を適用する) aplikace. Pokud byly automatické aktualizace zapnuté, předběžná kontrola je pozastaví až do úspěšné aktualizace aplikace i nástroje Updater. Uložením zásad nebo ručním návratem k předchozí verzi automatické obnovení zrušíte.
 
 Pokud spustitelný soubor Node.js a celý balíček Corepack odpovídají určeným oficiálním archivům, vstupní kontrola tyto samostatně nainstalované nástroje automaticky zaregistruje. U jiných podporovaných verzí nebo bez připojení k internetu [zaregistrujte ověřené nástroje ručně](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) a kontrolu zopakujte. Pokud vstupní kontrola nemůže použít již nainstalovanou požadovanou verzi GitHub CLI, potřebuje ke stažení přístup ke službě GitHub Releases.
 

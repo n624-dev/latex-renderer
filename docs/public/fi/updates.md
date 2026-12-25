@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen päivittäminen ja edellisen version palauttaminen
 description: Ota vakaa versio käyttöön, tarkista päivityksen tulos ja valitse palautustapa, jos päivitys epäonnistuu.
 navOrder: 68
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.3.6"
-revision: "03c84301da70"
-translatedFrom: "96aad69bb91c"
+revision: "456c98055cb7"
+translatedFrom: "4fcaff18fd29"
 ---
 
 ## Ennen päivitystä {#更新する前に}
@@ -27,7 +27,7 @@ translatedFrom: "96aad69bb91c"
 
 1. Asenna [`n624-latex`](/fi/docs/client/#debian-ubuntu-の-apt-パッケージ) allekirjoitetusta APT-pakettilähteestä. Pelkkä paketin asennus ei muuta palvelinta. [Palvelimen valmistelu](/fi/docs/self-hosting/#準備するもの)
 2. Suorita `sudo /usr/bin/n624-latex server update-preflight` ja sitten `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Korvaa `VERSION` haluamallasi julkaistulla versionumerolla.
-3. Kun Updater on käytössä, asenna sovellukseen sama [`VERSION`](#正式版を適用する). **Vain tarkistus ja ilmoitus** pysyy valittuna, kunnes otat automaattisen asennuksen uudelleen käyttöön.
+3. Kun Updater on käytössä, asenna sovellukseen sama [`VERSION`](#正式版を適用する). Esitarkistus keskeyttää käytössä olevat automaattiset päivitykset, kunnes sekä sovellus että Updater on päivitetty onnistuneesti. Käytännön tallentaminen tai manuaalinen palautus peruuttaa automaattisen jatkamisen.
 
 Ennakkotarkistus rekisteröi erikseen asennetut työkalut automaattisesti, jos Node.js-ohjelmatiedosto ja koko Corepack-paketti vastaavat määritettyjen virallisten arkistojen sisältöä. Jos käytät muita tuettuja versioita tai palvelimella ei ole verkkoyhteyttä, [rekisteröi varmennetut työkalut käsin](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) ja suorita tarkistus uudelleen. Jos ennakkotarkistus ei voi käyttää valmiiksi asennettua GitHub CLI:n versiota, palvelin tarvitsee pääsyn GitHub Releases -palveluun vaaditun version lataamista varten.
 

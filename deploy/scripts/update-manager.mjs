@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { constants } from "node:fs";
 import { createServer } from "node:http";
 import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
@@ -218,6 +219,9 @@ const emptyState = () => ({
   updatedAt: new Date().toISOString(),
 });
 const persistedState = await loadState();
+// Merge only after the legacy switch is visible. During bootstrap the
+// controller can serve probes, but must not write the activation snapshot.
+if (persistedState) await importPreflightPolicy(persistedState);
 const managerState = createUpdateManagerState(persistedState ?? emptyState(), (next) =>
   writeAtomic(statePath, next),
 );
@@ -228,6 +232,7 @@ let unconfirmedOperation = null;
 let logCollection = Promise.resolve();
 let logCollectionFailed = false;
 await recoverInterruptedOperation();
+await restorePolicy();
 await cleanupStagingRoot();
 await cleanupOperationLogs();
 
@@ -282,6 +287,45 @@ async function cleanupStagingRoot() {
   } finally {
     await lock.release();
   }
+}
+
+async function preflightPolicy() {
+  const path = "/opt/latex-renderer/updater/preflight-policy.json";
+  try {
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = await file.stat();
+      if (!info.isFile() || info.uid !== 0 || info.nlink !== 1 ||
+          (info.mode & 0o7777) !== 0o644 || info.size > 512)
+        throw new Error("Unsafe record");
+      const buffer = Buffer.alloc(513);
+      const { bytesRead } = await file.read(buffer);
+      const raw = buffer.toString("utf8", 0, bytesRead);
+      const { at, id, mode, version } = JSON.parse(raw);
+      // Require the canonical encoding written by preflight, including
+      // field order. Reject duplicate keys and unknown versions or fields.
+      if (version !== 1 || mode !== "automatic" || typeof id !== "string" ||
+          !/^[a-f0-9]{32}$/.test(id) || new Date(at).toISOString() !== at ||
+          raw !== JSON.stringify({ at, id, mode, version }) + "\n")
+        throw new Error("Invalid record");
+      return { at, id, mode };
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") console.warn("Ignoring invalid preflight policy record");
+    return null;
+  }
+}
+
+async function importPreflightPolicy(state) {
+  const receipt = await preflightPolicy();
+  if (state.policyReason === "preflight" && (!receipt || receipt.id !== state.policyPreflightId))
+    state.policyReason = null;
+  if (!receipt || state.policyPreflightId === receipt.id || state.policy.mode !== "notify") return;
+  const before = { ...state, policy: { ...state.policy, mode: receipt.mode } };
+  Object.assign(state, policyChange(before, "notify", "preflight", receipt.id, receipt.at),
+    { policyPreflightId: receipt.id });
 }
 
 async function loadState() {
@@ -448,7 +492,10 @@ async function runLogged(operation, command, args, options = {}) {
 async function runPrivileged(operation, request, rollbackUpdater) {
   if (request.verb === "rollback") {
     await requireRollbackVerifier(join(releaseRoot, request.releaseId), stagingRoot);
-    await managerState.update(({ policy }) => ({ policy: { ...policy, mode: "notify" } }));
+    await managerState.update((state) =>
+      !rollbackUpdater && state.policy.mode === "notify"
+        ? null : policyChange(state, "notify", "rollback"),
+    );
     // Automatic rollback retains the original deployment identity.
     if (rollbackUpdater) {
       operation.expectedUpdater = rollbackUpdater;
@@ -549,6 +596,20 @@ function updaterStepStates(operation, progress, outcome, updater) {
     : updater.candidateSlotId === operation.expectedUpdater.slotId ? 0 : 2;
   return updaterSteps.map((_, index) =>
     index < current ? "succeeded" : index === current ? "running" : "planned");
+}
+
+function policyChange(state, mode, cause, id = randomUUID().replaceAll("-", ""), at = new Date().toISOString()) {
+  const oldMode = state.policy.mode;
+  const policy = { ...state.policy, mode };
+  const events = Array.isArray(state.policyEvents) ? state.policyEvents : [];
+  return {
+    policy,
+    policyReason: mode === "notify" ? cause : null,
+    policyRestoreOperationId: null,
+    policyEvents: oldMode === mode ? events : [
+      ...events.slice(-15), { id, at, oldMode, newMode: mode, cause },
+    ],
+  };
 }
 
 async function callPrivilegedHelper(request, onOutput) {
@@ -1261,7 +1322,7 @@ async function setPolicy(input) {
       "INVALID_UPDATE_MODE",
       "Update mode must be notify or automatic",
     );
-  const applied = await managerState.update(async () => {
+  const applied = await managerState.update(async (state) => {
     requireWritableState();
     await requireActivationComplete();
     if (activeOperationId())
@@ -1275,12 +1336,60 @@ async function setPolicy(input) {
       if (installed && !managedRelease(installed.version))
         throw httpError(409, "UPDATE_ACTIVATION_REQUIRED", "Finish the managed application update before enabling automatic updates");
     }
-    return { policy: { channel, mode } };
+    if (input?.preflight === true && mode === "notify") {
+      const next = { ...state, policy: { channel, mode } };
+      await importPreflightPolicy(next);
+      return next;
+    }
+    // An explicit save, even of notify again, consumes the same receipt.
+    return { policy: { channel, mode }, policyReason: null, policyRestoreOperationId: null };
   });
   return applied.policy;
 }
 
+// Only an Apply admitted with this receipt can release the hold. The
+// operation journal is durable before we change mode. Retry the same commit
+// on restart or after activation, never as part of automatic admission.
+async function restorePolicy(finishing = null) {
+  const busy = () => activeOperation !== finishing || recoveringOperation || persistenceError();
+  const observed = managerState.current;
+  if (observed.policyReason !== "preflight" || observed.policy.mode !== "notify" ||
+      !observed.policyRestoreOperationId || observed.policyRestoreOperationId !== observed.lastOperationId ||
+      observed.lastError || busy()) return;
+  let lock;
+  try {
+    const operation = await readOperation(observed.lastOperationId);
+    if (operation?.id !== observed.lastOperationId || operation.type !== "apply" ||
+        operation.status !== "succeeded" || operation.interrupted || operation.error ||
+        !operation.expectedUpdater || await hasPendingUpdaterActivation()) return;
+    // The recovery store is root-private. Its reader takes its own host
+    // locks, so run it before acquiring the controller's mutation lock.
+    await callPrivilegedHelper({ verb: "check-policy-recovery" }, () => {});
+    lock = await acquireMutationLock();
+    if (busy() || await hasPendingUpdaterActivation()) return;
+    const installed = await installedRelease();
+    if (!installed || !managedRelease(installed.version) ||
+        installed.version !== operation.expectedUpdater.version ||
+        installed.releaseId !== `v${installed.version}-${operation.expectedUpdater.commit.slice(0, 12)}` ||
+        !updateOutcome(operation, await updaterStatus()).complete ||
+        (await preflightPolicy())?.id !== observed.policyPreflightId) return;
+    await managerState.update((state) => {
+      if (state.policyReason !== "preflight" || state.policy.mode !== "notify" ||
+          state.policyPreflightId !== observed.policyPreflightId ||
+          state.lastOperationId !== operation.id || state.lastError || busy())
+        return null;
+      return policyChange(state, "automatic", "restore");
+    });
+  } catch (error) {
+    if (error.code !== "MUTATION_LOCK_BUSY") console.warn("Update policy restore deferred", error);
+  } finally {
+    await lock?.release().catch(() => {});
+  }
+}
+
 async function refreshPolicy() {
+  const automatic = managerState.current.policy.mode === "automatic";
+  if (!automatic) await restorePolicy();
   const release = await checkRelease();
   const installed = await installedRelease();
   if (!installed || compareVersions(release.version, installed.version) > 0) {
@@ -1291,7 +1400,7 @@ async function refreshPolicy() {
         reason: release.unavailableReason,
       };
     }
-    if (managerState.current.policy.mode === "automatic") {
+    if (automatic && managerState.current.policy.mode === "automatic") {
       try {
         const operation = await startOperation(
           "automatic-apply",
@@ -1312,7 +1421,7 @@ async function startOperation(type, requestedVersion, task) {
   let mutationLock;
   let operation;
   try {
-    await managerState.update(async ({ policy }) => {
+    await managerState.update(async ({ policy, policyReason }) => {
       requireWritableState();
       if (activeOperationId())
         throw httpError(
@@ -1362,7 +1471,11 @@ async function startOperation(type, requestedVersion, task) {
       // committing the operation ID or starting work.
       await saveOperation(operation);
       await cleanupOperationLogs();
-      return { lastOperationId: operation.id, lastError: null };
+      return {
+        lastOperationId: operation.id, lastError: null,
+        ...(policyReason === "preflight" && type === "apply"
+          ? { policyRestoreOperationId: operation.id } : {}),
+      };
     });
     // The admitted operation now owns the lock through task cleanup.
     mutationLock = undefined;
@@ -1404,6 +1517,9 @@ async function startOperation(type, requestedVersion, task) {
           operation.status === "succeeded" &&
           ["apply", "automatic-apply", "rollback"].includes(operation.type);
         if (restartForNewCode) {
+          // The locked helper has released admission. Keep the operation
+          // active through reconciliation so an idle result includes policy.
+          if (managerState.current.policyReason === "preflight") await restorePolicy(operation);
           try {
             await runPrivileged(operation, {
               verb: "schedule-manager-restart",
@@ -1626,6 +1742,7 @@ setInterval(() => {
   if (!activeOperationId() && !persistenceError())
     void cleanupStagingRoot().catch(() => {});
   void cleanupOperationLogs().catch(() => {});
+  void restorePolicy();
 }, logPolicy.intervalMs).unref();
 console.log(
   JSON.stringify({

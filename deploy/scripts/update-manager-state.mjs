@@ -31,6 +31,7 @@ export function createUpdateManagerState(initial, write, now = () => new Date())
         if (recoveryError) throw recoveryError;
         const patch =
           typeof change === "function" ? await change(current) : change;
+        if (patch === null) return current;
         const next = { ...current, ...patch, updatedAt: now().toISOString() };
         try {
           await write(next);

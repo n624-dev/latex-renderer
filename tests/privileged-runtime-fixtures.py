@@ -5137,7 +5137,9 @@ class PreflightFixture(RuntimeFixture):
                         raise TimeoutError()
                 return self.state()
 
-            def state(self, action="read"):
+            def state(self, action="read", observed=None):
+                if action == "pending":
+                    return test.mode == "notify"
                 if action == "notify":
                     test.mode = "notify"
                     test.hit("state")
@@ -5191,7 +5193,7 @@ class PreflightFixture(RuntimeFixture):
         self.mode = "automatic"
         self.crash = self.problem = None
         pf.RECORD.unlink(missing_ok=True)
-        for name in ("host-policy-pending.json", "host-policy-verified.json"):
+        for name in ("host-policy-pending.json", "host-policy-verified.json", "preflight-policy.json"):
             (pf.POLICY.parent / name).unlink(missing_ok=True)
 
     def hit(self, point):
@@ -5884,6 +5886,7 @@ class Preflight(PreflightFixture):
                 override = self.units / "test.service.d/policy.conf"
                 override.unlink(missing_ok=True)
                 self.interrupt(self.host_class, point)
+                receipt = (pf.POLICY.parent / "preflight-policy.json").read_bytes()
                 if point in ("publish", "installed"):
                     override.write_text("incomplete")
                 with patch.object(self.host_class, "host_tools_current", return_value=True):
@@ -5896,6 +5899,8 @@ class Preflight(PreflightFixture):
                 self.assertEqual(self.mode, "notify")
                 self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
                 self.assertEqual(override.read_text(), str(self.root / "local"))
+                self.assertEqual(receipt, pf.encode(record["policySwitch"]))
+                self.assertEqual(receipt, (pf.POLICY.parent / "preflight-policy.json").read_bytes())
 
     def test_waits_briefly_for_queued_jobs_with_released_locks(self):
         pf = self.pf
@@ -6004,9 +6009,31 @@ class Preflight(PreflightFixture):
             with self.assertRaises(self.pf.Busy):
                 self.host_class().lock(stack, path)
 
+    def test_policy_receipt_precedes_first_switch_and_is_not_inferred(self):
+        pf = self.pf
+        receipt = pf.POLICY.parent / "preflight-policy.json"
+        host = self.host_class()
+        with patch.object(host, "close_admission", side_effect=SystemExit), self.assertRaises(SystemExit):
+            host.execute()
+        self.assertEqual(self.mode, "automatic")
+        value = json.loads(receipt.read_bytes())
+        self.assertEqual(value["mode"], "automatic")
+        self.assertRegex(value["id"], "^[a-f0-9]{32}$")
+        self.assertRegex(value["at"], "Z$")
+        self.assertEqual(receipt.stat().st_mode & 0o777, 0o644)
+        self.host_class().execute()
+        self.assertEqual(json.loads(receipt.read_bytes()), value)
+        self.reset()
+        self.mode = "notify"
+        self.host_class().execute()
+        self.assertFalse(receipt.exists())
+        self.assertIn("Automatic updates resume", pf.completion_message({}, True))
+        self.assertNotIn("resume", pf.completion_message({}, False))
+
     def test_new_package_republishes_completed_guard(self):
         pf = self.pf
         self.host_class().execute()
+        receipt = (pf.POLICY.parent / "preflight-policy.json").read_bytes()
         host = self.host_class()
         host.package["version"] = MANAGED
         guard = pf.LIB / "privileged-runtime.py"
@@ -6016,6 +6043,7 @@ class Preflight(PreflightFixture):
                 patch.object(host, "read", side_effect=lambda path: updated if path == pf.SOURCE / guard.name else read(path)):
             host.execute()
         self.assertEqual(guard.read_bytes(), updated)
+        self.assertEqual(receipt, (pf.POLICY.parent / "preflight-policy.json").read_bytes())
         self.assertEqual(json.loads(pf.RECORD.read_text())["package"], MANAGED)
 
     def test_output_is_fenced_and_drained_before_publication(self):
