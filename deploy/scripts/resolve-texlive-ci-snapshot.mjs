@@ -188,6 +188,8 @@ async function main() {
     expectedInstaller,
     expectedDatabase;
   if (requested === "latest") {
+    if (!supportedDate.test(new Date().toISOString()))
+      throw new Error("Explicit TeX Live annual migration is required");
     let pointer;
     const pointerText = await readSmall(
       new URL("/latest.json", origin).href,

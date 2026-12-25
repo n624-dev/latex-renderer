@@ -94,9 +94,10 @@ process.exit(code);
         },
       },
     );
-    const calls = (await readFile(trace, "utf8"))
+    const calls = (await readFile(trace, { encoding: "utf8", flag: "a+" }))
       .trim()
       .split("\n")
+      .filter(Boolean)
       .map((line) => JSON.parse(line) as { url: string; args: string[] });
     return { result, calls, output: await readFile(output, "utf8") };
   };
@@ -312,6 +313,19 @@ describe.skipIf(process.platform === "win32")(
       );
       expect(result.status, result.stderr).toBe(0);
       expect(output).toContain("date=2027-01-05\n");
+    });
+    it("stops selecting the latest snapshot after the following year", async () => {
+      const f = await fixture();
+      const { result, output } = await f.run(
+        {
+          [`${origin}/latest.json`]: { ...pointer, canonicalDate: "2027-12-31" },
+        },
+        "latest",
+        { FIXTURE_NOW: "2028-01-01T00:00:00.000Z" },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("annual migration");
+      expect(output).toBe("unrelated=preserve\n");
     });
     it.each([2025, 2027])(
       "refuses an explicit date that contains TeX Live %s",
