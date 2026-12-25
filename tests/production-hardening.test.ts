@@ -79,7 +79,7 @@ describe("production hardening", () => {
     const cli = seconds("apps/admin-cli/src/index.ts", /BACKUP_TIMEOUT_MS = ([\d_]+);/);
     const caddy = seconds(
       "deploy/reverse-proxy/Caddyfile.example",
-      /reverse_proxy @admin [^}]*response_header_timeout (\d+)s/,
+      /reverse_proxy @backups [^}]*response_header_timeout (\d+)s/,
     );
     expect(limit).toBeGreaterThanOrEqual(60);
     expect(api).toBeGreaterThan(limit);
