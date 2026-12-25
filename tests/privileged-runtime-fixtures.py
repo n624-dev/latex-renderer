@@ -6121,7 +6121,8 @@ class Preflight(PreflightFixture):
             with self.subTest(point=point):
                 self.interrupt(refresh, point)
                 self.assertEqual(self.mode, "automatic")
-                self.assertTrue((pf.POLICY / "intent.json").exists() or (pf.POLICY / "completing").exists())
+                self.assertTrue((pf.POLICY / "completing").exists()
+                                or json.loads(pf.RECORD.read_text())["phase"] != "complete")
                 for unit in self.live.values():
                     unit["active"] = False
                 self.check_managed_refresh(refresh(), "automatic")
@@ -6460,8 +6461,12 @@ class PreflightRestore(PreflightFixture):
             self.assertEqual(read("notify").returncode, 0)
             self.assertEqual(json.loads(state.read_text())["lastOperationId"], op)
             self.assertEqual(json.loads(journal.read_text()), entry)
-        journal.write_text(json.dumps({**entry, "type": "automatic-apply", "error": "Release bundle download failed"}))
-        self.assertEqual(read().returncode, 0)
+        # An earlier controller can start an Apply during an interrupted refresh. The helper refuses it.
+        paused = ("Privileged Update Manager helper exited with code 75: Update preflight paused. "
+                  "Retry sudo /usr/bin/n624-latex server update-preflight.")
+        for error in ("Release bundle download failed", paused):
+            journal.write_text(json.dumps({**entry, "type": "automatic-apply", "error": error}))
+            self.assertEqual(read().returncode, 0)
         verifier = "Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable."
         rollback = dict(entry, type="rollback", expectedUpdater={"slotId": "candidate"}, error=verifier)
         journal.write_text(json.dumps(rollback))

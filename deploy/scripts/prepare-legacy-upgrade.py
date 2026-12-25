@@ -1084,6 +1084,10 @@ class Preflight:
                             "version": 1, "mode": self.record["policy"]["mode"], "id": os.urandom(16).hex(),
                             "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                         }
+                    if self.managed:
+                        # Every released helper refuses an Apply from here on. Earlier
+                        # controllers do not check the markers themselves.
+                        self.save("started")
                     atomic(intent, encode(self.record), 0o600)
                 # Managed refreshes rely on the mutation lock, durable fences and admission markers.
                 if not self.managed:
