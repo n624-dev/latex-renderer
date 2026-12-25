@@ -180,7 +180,7 @@ Check the connections, polarity and values against the original circuit.
 
 ## A font setting that has no effect
 
-Evidence: the Job succeeds, but the diagnostics contain a `fontspec` warning that a feature is not available.
+Evidence: the Job succeeds, but the text looks the same with and without the setting. Current `fontspec` versions do not warn when a font lacks a requested feature.
 
 **Before.**
 
@@ -190,7 +190,7 @@ Evidence: the Job succeeds, but the diagnostics contain a `fontspec` warning tha
 Sample text
 ```
 
-**After.** Remove the setting, or choose an available font that has the feature.
+**After.** Remove the setting, as here, or choose an available font that has the feature.
 
 ```latex
 \usepackage{fontspec}
@@ -198,4 +198,4 @@ Sample text
 Sample text
 ```
 
-Check that the warning is gone and that the text and mathematics use the intended fonts.
+Compare the rendered text with the version without the setting. Check that the text and mathematics use the intended fonts. A clean log does not prove that a font setting works.

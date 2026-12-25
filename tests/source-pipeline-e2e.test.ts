@@ -2584,8 +2584,6 @@ describe("authoring guide examples", () => {
     "Display equation wider than the text area": overfull,
     "Large blank area before a block": ({ pages }) =>
       pages[0]?.includes("Clean the container") === false,
-    "A font setting that has no effect": ({ messages }) =>
-      messages.some((message) => message.includes("fontspec Warning")),
   };
   const examples = ["latex-rules.md", "layout-troubleshooting.md"].flatMap(
     authoringExamples,
@@ -2609,6 +2607,9 @@ describe("authoring guide examples", () => {
         expect(fails(before), JSON.stringify(before)).toBe(true);
         expect(fails(after), JSON.stringify(after)).toBe(false);
       }
+      // fontspec does not report a feature that the font lacks.
+      if (example.name === "A font setting that has no effect")
+        expect(before).toEqual(after);
       expect(after.warnings).not.toContain("missing-character");
       expect(after.messages.join("\n")).not.toMatch(/undefined/);
     } finally {
