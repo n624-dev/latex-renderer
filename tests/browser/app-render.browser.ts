@@ -1294,12 +1294,14 @@ describe("App render in the selected browser", () => {
     const width = previewPng.readUInt32BE(16),
       height = previewPng.readUInt32BE(20);
     const requested: string[] = [];
-    const reply: { failure?: object } = {};
+    const reply: { failure?: object; signedOut?: boolean } = {};
     await page.route("**/app/api/v1/jobs/*/previews/*", async (route) => {
       const url = new URL(route.request().url());
       requested.push(`${url.pathname.split("/").at(-1)}${url.search}`);
       if (requested.length === 1)
         await route.fulfill({ status: 503, json: { error: { code: "PREVIEW_PENDING" } } });
+      else if (reply.signedOut)
+        await route.fulfill({ status: 401, json: { error: { code: "UNAUTHENTICATED" } } });
       else if (reply.failure)
         await route.fulfill({ status: 409, json: { error: reply.failure } });
       else
@@ -1347,6 +1349,14 @@ describe("App render in the selected browser", () => {
       .toBe("このページには大きすぎるサイズです。小さいサイズを指定してください。");
     await expect.poll(() => save.isEnabled()).toBe(true);
     expect(errors).toEqual([]);
+
+    // An ended session leads to sign-in and back to this page.
+    await page.route("**/login/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "" }),
+    );
+    reply.signedOut = true;
+    await save.click();
+    await page.waitForURL(`**/login/?return_to=${encodeURIComponent(`/app/jobs/${id}/`)}`);
   });
   it.each([
     ["missing", 1, true, "1ページ目のプレビューがありません。"],
