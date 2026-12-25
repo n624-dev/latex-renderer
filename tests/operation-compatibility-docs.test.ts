@@ -7,7 +7,10 @@ import {
   savedRevisionFileTools,
 } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { rendererMcpToolPolicies } from "../packages/contracts/src/renderer-mcp.js";
-import { runtimeSettingKeys } from "../packages/database/src/runtime-settings.js";
+import {
+  runtimeSettingDefinitions,
+  runtimeSettingKeys,
+} from "../packages/database/src/runtime-settings.js";
 import { SERVER_RUNTIME_LIMITS } from "../packages/server-setup-core/src/index.mjs";
 
 function read(path: string): string {
@@ -157,18 +160,34 @@ it("documents each MCP tool and its connection support", () => {
   }
 });
 
-it("documents all system setting keys and server wizard resource limits", () => {
+it("documents every setting with its host configuration key", () => {
   const docs = read("docs/admin-operation-compatibility.md");
-  const keys = Array.from(
-    docs.matchAll(/^\| +`([a-z_]+)` +\| +[○×] +\| +[○×] +\| +[○×] +\|$/gm),
-    ([, key]) => key,
-  );
-  const limits = Array.from(
+  const rows = Array.from(
     docs.matchAll(
-      /^\| +`([a-zA-Z]+)` +[^|]+ \| +[○×] +\| +[○×] +\| +[○×] +\|$/gm,
+      /^\| +`([a-zA-Z_]+)`([^|]*)\| +[○×] +\| +[○×] +\| +[○×] +\| (×|○ `([A-Z_]+)`) +\|$/gm,
     ),
-    ([, limit]) => limit,
   );
-  expect(keys.sort()).toEqual([...runtimeSettingKeys].sort());
-  expect(limits.sort()).toEqual(Object.keys(SERVER_RUNTIME_LIMITS).sort());
+  const documented = (limits: boolean) =>
+    Object.fromEntries(
+      rows
+        .filter(([, , label = ""]) => (label.trim() !== "") === limits)
+        .map(([, key = "", , , environment = null]) => [key, environment] as const),
+    );
+  const definitions = runtimeSettingDefinitions(
+    { maxQueueLength: 100, maxUserStorageBytes: 1024 ** 3 },
+    {},
+  );
+  expect(documented(false)).toEqual(
+    Object.fromEntries(
+      runtimeSettingKeys.map((key) => [key, definitions[key].environment]),
+    ),
+  );
+  expect(documented(true)).toEqual(
+    Object.fromEntries(
+      Object.entries(SERVER_RUNTIME_LIMITS).map(([key, [environment]]) => [
+        key,
+        environment,
+      ]),
+    ),
+  );
 });

@@ -35,6 +35,8 @@
 - If a backup blocks an update, the error now names a waiting scheduled backup and how to start it at once.
 - Updates start a public MCP agent again that had failed or was restarting, and keep an agent that you stopped by hand stopped (#614).
 - Optionally stop accepting new Jobs when the server has been too short of resources to start any Job for a set time. Accepted Jobs keep waiting. The limit is off by default and separate from maintenance modes (#541).
+- On a host with slow storage, a delayed check of the output limits no longer stops a render and starts it again. A changed limit still stops the render at once.
+- The operations matrix explains the three web screens and how to open them, uses the same column names in every table, and lists the configuration file key and the order of precedence for each setting.
 
 ## 1.8.2 - 2026-12-25
 

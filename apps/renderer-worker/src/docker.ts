@@ -13,7 +13,7 @@ import { readLocalBaseMetadata } from "../../../deploy/scripts/base-native-ident
 import { withContainerEngine } from "../../../deploy/scripts/on-demand-engine.mjs";
 import type { WorkerJobRow } from "@latex-renderer/database";
 import { rendererOutputPool, type OutputEffectiveness } from "../../../deploy/scripts/renderer-output-settings.mjs";
-import { projectIdentity, rendererScopedProfile } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
+import { PROJECT_LIMITS_DELAYED, projectIdentity, rendererScopedProfile } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
 import {
   assertRendererOutputDisk,
   receiveRendererOutput,
@@ -148,21 +148,8 @@ export function spawnRenderer(
     ? {} : { output, telemetry: process.stderr };
   return {
     process, containerName, ...metrics, ...transfer,
-    ...(directory && workspace && {
-      verifyOutput: () => {
-        try {
-          const current = assertRendererOutputDisk(disk, config);
-          const identity = verifyOutputWorkspace(disk, directory, workspace.protection);
-          if (
-            identity.dev !== workspace.identity.dev || identity.ino !== workspace.identity.ino ||
-            (workspace.protection.byteLimitEffective && !current.byteLimitEffective) ||
-            (workspace.protection.fileCountLimitEffective && !current.fileCountLimitEffective)
-          )
-            throw new Error("Renderer stage output identity or enforcement changed");
-        } catch (error) {
-          throw outputUnavailable(config, error);
-        }
-      },
+    ...(disk && directory && workspace && {
+      verifyOutput: outputVerifier(config, disk, directory, workspace),
       releaseOutput: async () => {
         if (!removeEmptyOutputDirectory(directory))
           await clearRendererOutputAttempt(config, containerName, directory, disk.scoped?.filesystem === "btrfs");
@@ -170,6 +157,53 @@ export function spawnRenderer(
     }),
     ...(config.outputDisk?.scoped && directory && { monitoredDirectory: directory }),
   };
+}
+
+// The kernel keeps enforcing the limits verified before the stage started. A
+// slow read on a busy host must not stop the render, but it cannot go on
+// unverified for longer than this.
+const outputLimitDelayMs = 30_000;
+
+/** Checks a running stage's output storage. The caller stops the stage when it throws. */
+export function outputVerifier(
+  config: WorkerConfig,
+  disk: NonNullable<WorkerConfig["outputDisk"]>,
+  directory: string,
+  workspace: ReturnType<typeof createOutputWorkspace>,
+) {
+  let limitsVerifiedAt = performance.now();
+  return () => {
+    try {
+      const current = readCurrentLimits(disk, config);
+      const { protection } = workspace;
+      const identity = verifyOutputWorkspace(disk, directory, protection);
+      if (
+        identity.dev !== workspace.identity.dev || identity.ino !== workspace.identity.ino ||
+        (current && protection.byteLimitEffective && !current.byteLimitEffective) ||
+        (current && protection.fileCountLimitEffective && !current.fileCountLimitEffective)
+      )
+        throw new Error("Renderer stage output identity or enforcement changed");
+      if (current) limitsVerifiedAt = performance.now();
+      else if (performance.now() - limitsVerifiedAt >= outputLimitDelayMs)
+        throw new Error("The renderer output project hard limits could not be read");
+    } catch (error) {
+      throw outputUnavailable(config, error);
+    }
+  };
+}
+
+/** Returns undefined when a busy host delayed the read of the limits. */
+function readCurrentLimits(
+  disk: NonNullable<WorkerConfig["outputDisk"]>,
+  config: WorkerConfig,
+) {
+  try {
+    const current = assertRendererOutputDisk(disk, config);
+    return current.limitsDelayed ? undefined : current;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === PROJECT_LIMITS_DELAYED) return undefined;
+    throw error;
+  }
 }
 
 function outputUnavailable(config: WorkerConfig, cause: unknown) {

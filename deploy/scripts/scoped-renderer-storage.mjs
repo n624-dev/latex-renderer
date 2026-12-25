@@ -235,6 +235,8 @@ export function projectIdentity(path) {
 
 const quotaReader = fileURLToPath(new URL("./renderer-project-quota.py", import.meta.url));
 
+export const PROJECT_LIMITS_DELAYED = "ERR_PROJECT_LIMITS_DELAYED";
+
 export function readProjectHardLimits(pool, project) {
   const path = realpathSync(pool);
   const info = lstatSync(path, { bigint: true });
@@ -251,7 +253,13 @@ export function readProjectHardLimits(pool, project) {
       ...reader, ...(process.getuid() === 0 ? ["read", path] : ["client"]),
     ]));
   } catch (error) {
-    throw new Error("The renderer output project hard limits could not be read", { cause: error });
+    // A busy host can delay the reader. That says nothing about the limits, so
+    // let callers tell it apart from a refused or changed quota.
+    const delayed = error?.code === "ETIMEDOUT" || /^timed out\s*$/m.test(String(error?.stderr ?? ""));
+    throw Object.assign(
+      new Error("The renderer output project hard limits could not be read", { cause: error }),
+      delayed ? { code: PROJECT_LIMITS_DELAYED } : {},
+    );
   }
   if (
     quota?.enforced !== true ||
@@ -485,6 +493,7 @@ export function verifyScopedRendererStorage(storage, maximumBytes, maximumFiles,
         error instanceof Error
           ? error.message
           : "The shared storage limits could not be verified.",
+      ...(error?.code === PROJECT_LIMITS_DELAYED ? { limitsDelayed: true } : {}),
     };
   }
 }
