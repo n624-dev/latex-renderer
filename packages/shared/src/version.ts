@@ -1,4 +1,4 @@
-export const PLATFORM_VERSION = "1.8.1-rc.2";
+export const PLATFORM_VERSION = "1.8.1";
 export const CLIENT_VERSION = PLATFORM_VERSION;
 export const PROTOCOL_VERSION = "v1";
 export const RENDERER_VERSION = "2026";
