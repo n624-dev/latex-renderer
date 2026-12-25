@@ -917,13 +917,16 @@ export class RendererClient {
     const target = this.credentialTarget(
         this.previewUrl(jobId, `page-${page}.png`, options.resolution),
       ),
-      deadline = Date.now() + 60_000;
+      // The Worker can use 75 seconds for a chosen size. The server answers a
+      // pending request after 12 seconds.
+      [waitMs, attempts] = options.resolution ? [100_000, 7] : [60_000, 6],
+      deadline = Date.now() + waitMs;
     let waiting = new AppError(
       "PREVIEW_PENDING",
       "Preview is not ready; retry shortly",
       503,
     );
-    for (let attempt = 0; attempt < 6 && Date.now() < deadline; attempt++) {
+    for (let attempt = 0; attempt < attempts && Date.now() < deadline; attempt++) {
       options.signal?.throwIfAborted();
       const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now())),
         signal = options.signal
@@ -970,7 +973,7 @@ export class RendererClient {
         ),
         retryAfter,
       );
-      if (attempt < 5 && Date.now() + 2000 < deadline)
+      if (attempt < attempts - 1 && Date.now() + 2000 < deadline)
         await delay(
           2000,
           undefined,

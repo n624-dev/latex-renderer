@@ -20,7 +20,11 @@ import {
   sourceArchiveEntrypoint,
 } from "../fixtures/source-archive.mjs";
 import { previewPng } from "../fixtures/preview-png.js";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  browserSettings,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import {
   assertion,
@@ -1857,14 +1861,21 @@ describe("App render in the selected browser", () => {
         "Files to send: 6 · Documents ready to select (4)",
       );
       const root = basename(folder);
-      await page.getByText("Not sent, unsupported or hidden: 2").click();
+      // WebKit does not pass hidden files of a chosen folder to the page.
+      const omitted =
+        browserSettings().engine === "webkit"
+          ? ["report/main.aux"]
+          : [".git/", "report/main.aux"];
+      await page
+        .getByText(`Not sent, unsupported or hidden: ${omitted.length}`)
+        .click();
       expect(
         await page
           .locator("#app-selection-files details")
           .nth(1)
           .locator("li")
           .allTextContents(),
-      ).toEqual([".git/", "report/main.aux"]);
+      ).toEqual(omitted);
       await choices
         .getByRole("checkbox", { name: sourceArchiveEntrypoint })
         .check();

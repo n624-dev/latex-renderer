@@ -87,8 +87,9 @@ db.prepare(`SELECT jobs.artifact_retention_hours,jobs.source_retention_hours,
   jobs.auxiliary_retention_hours,jobs.log_retention_hours,
   jobs.job_history_retention_days,jobs.draft_preview_keep_generations,
   jobs.draft_preview_max_retained_bytes_per_project,jobs.draft_retention_policy_revision,
-  jobs.was_project_final,sources.render_retained_until,sources.deletion_origin,project_final_versions.job_id
-  FROM jobs,sources,project_final_versions LIMIT 0`);
+  jobs.was_project_final,sources.render_retained_until,sources.deletion_origin,project_final_versions.job_id,
+  job_preview_variants.status
+  FROM jobs,sources,project_final_versions,job_preview_variants LIMIT 0`);
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
 );

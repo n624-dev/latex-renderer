@@ -60,6 +60,9 @@
       "@latex-renderer/contracts/host-resource-wait": [
         "./packages/contracts/src/host-resource-wait.ts"
       ],
+      "@latex-renderer/contracts/preview-resolution-limits": [
+        "./packages/contracts/src/preview-resolution-limits.ts"
+      ],
       "@latex-renderer/contracts/renderer-mcp-definitions": [
         "./packages/contracts/src/renderer-mcp-definitions.ts"
       ],

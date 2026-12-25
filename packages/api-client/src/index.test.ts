@@ -58,6 +58,35 @@ describe("RendererClient preview requests", () => {
       }
     },
   );
+
+  it("waits longer than a minute for a PNG in a chosen size", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const fetcher = vi.fn(() => {
+        now += 61_000;
+        return Promise.resolve(
+          fetcher.mock.calls.length > 1
+            ? new Response("png")
+            : Response.json(
+                { error: { code: "PREVIEW_PENDING", message: "Pending" } },
+                { status: 503 },
+              ),
+        );
+      });
+      vi.stubGlobal("fetch", fetcher);
+      const client = new RendererClient("https://renderer.example.test", "fixture");
+      const prepare = (options = {}) =>
+        client.preparePreview("job_fixture", 1, "ticket-fixture", options);
+      await prepare({ resolution: { mode: "dpi", value: 300 } });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      fetcher.mockClear();
+      await expect(prepare()).rejects.toMatchObject({ code: "PREVIEW_PENDING" });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });
 
 describe("RendererClient Source cancellation", () => {

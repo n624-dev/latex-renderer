@@ -339,7 +339,10 @@ describe.skipIf(process.platform !== "linux")("conversion program", () => {
         "/bin/sh",
         [
           "-ec",
-          previewVariantProgram.replaceAll("/work/", `${root}/`).replaceAll("/tmp/", `${root}/tmp/`),
+          // One pass, because the root can itself be under /tmp.
+          previewVariantProgram.replace(/\/(work|tmp)\//g, (_, name) =>
+            name === "work" ? `${root}/` : `${root}/tmp/`,
+          ),
           "convert",
           ...previewVariantArguments(1, resolution, 10 * 1024 * 1024),
         ],
