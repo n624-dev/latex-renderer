@@ -302,8 +302,8 @@ describe("admin backup retention routes", () => {
       connected.push(() => socket.emit("connect"));
       return socket;
     });
-    const preview = (days: number) =>
-      get(`?maxAgeDays=${days}&maxGenerations=2&maxTotalBytes=0`);
+    const preview = async (days: number) =>
+      await get(`?maxAgeDays=${days}&maxGenerations=2&maxTotalBytes=0`);
     // Two run and sixteen wait.
     const accepted = Array.from({ length: 18 }, (_, day) => preview(day + 1));
     await vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(18));
