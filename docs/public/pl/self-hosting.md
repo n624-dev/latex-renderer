@@ -182,13 +182,13 @@ Ustawienia i sekrety hosta są przechowywane poza aplikacją i drzewem roboczym 
 
 ## Ręczna instalacja z archiwum tar i starsze wersje {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Przy użyciu APT i `sudo /usr/bin/n624-latex server setup` kreator wykonuje lub opisuje kroki rozpakowania, przygotowania hosta i rejestracji właściciela. Rozwiń poniższe instrukcje, jeśli wdrażasz ręcznie `v1.8.1` albo chcesz sprawdzić granice dostępu lub zmianę uwierzytelniania.
+Przy użyciu APT i `sudo /usr/bin/n624-latex server setup` kreator wykonuje lub opisuje kroki rozpakowania, przygotowania hosta i rejestracji właściciela. Rozwiń poniższe instrukcje, jeśli wdrażasz ręcznie `v1.8.2` albo chcesz sprawdzić granice dostępu lub zmianę uwierzytelniania.
 
-> [!DETAILS] Pobranie, weryfikacja, wdrożenie i rejestracja właściciela w v1.8.1
+> [!DETAILS] Pobranie, weryfikacja, wdrożenie i rejestracja właściciela w v1.8.2
 >
-> Do nowej instalacji ręcznej użyj stabilnego wydania [v1.8.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.8.1), archiwum `latex-renderer-server-1.8.1-managed.tar.gz`. Po publikacji znacznik i archiwa są niezmienne. Bezpośrednie wdrożenie z gałęzi deweloperskiej `main` i lokalny `docker build` dla TeX nie należą do obsługiwanych sposobów pracy.
+> Do nowej instalacji ręcznej użyj stabilnego wydania [v1.8.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.8.2), archiwum `latex-renderer-server-1.8.2-managed.tar.gz`. Po publikacji znacznik i archiwa są niezmienne. Bezpośrednie wdrożenie z gałęzi deweloperskiej `main` i lokalny `docker build` dla TeX nie należą do obsługiwanych sposobów pracy.
 >
-> ### Pobranie i weryfikacja v1.8.1 {#v1-6-9をダウンロードして検証}
+> ### Pobranie i weryfikacja v1.8.2 {#v1-6-9をダウンロードして検証}
 >
 > Dostosuj `asset=` do wartości `version=`. Od wersji v1.8 użyj `latex-renderer-server-$version-managed.tar.gz`. W starszych wersjach pomiń `-managed`.
 >
@@ -197,7 +197,7 @@ Przy użyciu APT i `sudo /usr/bin/n624-latex server setup` kreator wykonuje lub 
 > Jako zwykły użytkownik wykonaj poniższe polecenia w tej samej sesji Bash. Sprawdzają SHA-256 z GitHub Releases i podpis pochodzenia z GitHub Actions. Dane pochodzenia z publicznego API trafiają do `gh` bez konta i tokenu GitHub. Jeśli krok zawiedzie, `bundle_root` pozostanie niezdefiniowane. Usuń przyczynę i spróbuj ponownie.
 >
 > ```bash
-> version=1.8.1
+> version=1.8.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root
