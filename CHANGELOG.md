@@ -65,6 +65,7 @@
 - The Japanese tagged PDF example no longer has extra spaces around inline formulas. If you installed `authoring-profiles.json`, run the `tagged-ja` check again. Until then the profile is shown as not checked (#363).
 - On a host with slow storage, a delayed check of the output limits no longer stops a render and starts it again. A changed limit still stops the render at once.
 - The operations matrix explains the three web screens and how to open them, uses the same column names in every table, and lists the configuration file key and the order of precedence for each setting.
+- New TeX images include the Debian 12 security and stability updates published up to 2026-12-24.
 
 ## 1.8.2 - 2026-12-25
 
