@@ -22,7 +22,7 @@ import {
 } from "@latex-renderer/shared";
 import { createAdminApp } from "./app.js";
 import { ImageManagerClient } from "./services/image-manager.js";
-import { UpdateManagerClient } from "./services/update-manager.js";
+import { recordPolicyEvents, UpdateManagerClient } from "./services/update-manager.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -137,6 +137,20 @@ const app = createAdminApp({
   },
 });
 const activity = createHttpActivity();
+// Catch up on each start and occasionally while running. In compact mode both
+// services sleep, and each read wakes the controller, so keep the interval long.
+let policyTimer: ReturnType<typeof setTimeout> | undefined;
+let closing = false;
+async function syncPolicyAudit() {
+  if (!updateManager) return;
+  try {
+    const state = await updateManager.state();
+    if (!closing) recordPolicyEvents(database, state);
+  } catch {
+    console.warn("Could not sync update policy audit events. Will retry.");
+  }
+  if (!closing) policyTimer = setTimeout(() => void syncPolicyAudit(), 60 * 60_000).unref();
+}
 startHttpService(
   createAdaptorServer({
     fetch: activity.track(app.fetch),
@@ -147,8 +161,13 @@ startHttpService(
     port: validPortEnvironment(process.env, "PORT", 3102),
     name: "admin_api",
     busyUntil: () => authentication.browserAuth.idleBlockedUntil(),
-    onIdle: () => database.close(),
+    onIdle: () => {
+      closing = true;
+      clearTimeout(policyTimer);
+      database.close();
+    },
     onListening: (info) => {
+      void syncPolicyAudit();
       console.log(
         JSON.stringify({
           event: "admin_api.started",

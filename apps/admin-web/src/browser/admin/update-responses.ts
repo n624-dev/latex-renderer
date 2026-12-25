@@ -20,6 +20,7 @@ export interface UpdateState {
   installed?: { version?: string; releaseId?: string } | null;
   available?: { version?: string; unavailableReason?: string | null } | null;
   policy?: UpdatePolicy | null;
+  policyReason?: string | null;
   updater?: { status?: string; running?: { version?: string } | null } | null;
   toolchain?: UpdateToolchain | null;
   previousReleaseId?: string | null;
@@ -114,6 +115,7 @@ export function isUpdateState(value: unknown): value is UpdateState {
         nullable(available.unavailableReason, isString),
     ) &&
     nullable(value.policy, isUpdatePolicy) &&
+    nullable(value.policyReason, isString) &&
     nullable(
       value.updater,
       (updater) =>

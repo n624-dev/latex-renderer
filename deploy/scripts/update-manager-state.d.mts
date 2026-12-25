@@ -15,7 +15,7 @@ export function createUpdateManagerState<T extends object>(
   update(
     change:
       | Partial<T>
-      | ((current: Readonly<T>) => Partial<T> | Promise<Partial<T>>),
+      | ((current: Readonly<T>) => Partial<T> | null | Promise<Partial<T> | null>),
   ): Promise<T & { updatedAt: string }>;
 };
 

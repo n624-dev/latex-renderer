@@ -726,6 +726,10 @@ export const english = {
   updateChannel: "Update channel:",
   updateOperationReceiptUnconfirmed:
     "The request may have started an operation. Check the current release and operation log before retrying.",
+  policyPreflight: "Preflight switched updates to notify only. Automatic updates resume after the application and Updater both succeed.",
+  policyRollback: "Rollback switched updates to notify only. Enable automatic updates again when ready.",
+  systemPolicySwitch: "System changed the update policy",
+  preflightNotifyOnly: "Preflight complete. Updates remain set to notify only.",
   updatePolicy: "Update policy",
   updaterDetails: "Updater details",
   updates: "Updates",

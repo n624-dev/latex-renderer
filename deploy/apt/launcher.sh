@@ -35,6 +35,7 @@ case "${0##*/}" in
         guard=$root/server/deploy/scripts/privileged-runtime.py
         [ -f "$guard" ] && [ -f "$root/server/deploy/scripts/prepare-legacy-upgrade.py" ] || exit 69
         exec /usr/bin/env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin \
+          PREFLIGHT_LOCALE="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" PREFLIGHT_LANGUAGES="${LANGUAGE:-}" \
           /usr/bin/python3 -I -B -S "$guard" update-preflight
       fi
       if [ "${1-}" = recovery ]; then

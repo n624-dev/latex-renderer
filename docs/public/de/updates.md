@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Server aktualisieren oder zur vorherigen Version zurückkehren
 description: Installieren Sie eine stabile Version, prüfen Sie das Ergebnis und wählen Sie bei Fehlern einen Wiederherstellungsweg.
 navOrder: 68
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.3.6"
-revision: "374a81fb7b6f"
-translatedFrom: "96aad69bb91c"
+revision: "03a5dee511ac"
+translatedFrom: "4fcaff18fd29"
 ---
 
 ## Vor der Aktualisierung {#更新する前に}
@@ -27,7 +27,7 @@ translatedFrom: "96aad69bb91c"
 
 1. Installieren Sie [`n624-latex`](/de/docs/client/#debian-ubuntu-の-apt-パッケージ) aus dem signierten APT-Repository. Die Paketinstallation allein ändert nichts am Server. [Server vorbereiten](/de/docs/self-hosting/#準備するもの)
 2. Führen Sie erst `sudo /usr/bin/n624-latex server update-preflight` und danach `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` aus. Ersetzen Sie `VERSION` durch die veröffentlichte Zielversion.
-3. Sobald der Updater aktiv ist, installieren Sie dieselbe [`VERSION`](#正式版を適用する) der Anwendung. Bis Sie die automatische Installation wieder einschalten, bleibt **Nur prüfen und benachrichtigen** ausgewählt.
+3. Sobald der Updater aktiv ist, installieren Sie dieselbe [`VERSION`](#正式版を適用する) der Anwendung. Die Vorprüfung pausiert zuvor aktivierte automatische Updates, bis Anwendung und Updater erfolgreich aktualisiert sind. Wenn Sie die Richtlinie speichern oder ein manuelles Rollback durchführen, entfällt die automatische Wiederaufnahme.
 
 Die Vorabprüfung registriert separat installierte Werkzeuge automatisch, wenn die ausführbare Node.js-Datei und das gesamte Corepack-Paket mit den vorgesehenen offiziellen Archiven übereinstimmen. Bei anderen unterstützten Versionen oder ohne Internetzugang [registrieren Sie die geprüften Werkzeuge manuell](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) und wiederholen Sie die Vorabprüfung. Kann die Vorabprüfung die benötigte Version von GitHub CLI nicht wiederverwenden, braucht der Server zum Herunterladen Zugriff auf GitHub Releases.
 

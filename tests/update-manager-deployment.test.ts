@@ -1,5 +1,5 @@
 import { managedStable } from "./fixtures/managed-version.js";
-import { readExpectedUpdater, requireTargetUpdater, type UpdaterStatus } from "../deploy/scripts/updater-status.mjs";
+import { readExpectedUpdater, requireTargetUpdater, updateOutcome, type UpdaterStatus } from "../deploy/scripts/updater-status.mjs";
 import { managedRelease } from "../deploy/scripts/release-build-policy.mjs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -55,6 +55,10 @@ const privilegedController = controller.slice(
 );
 const operationController = [
   controller.slice(
+    controller.indexOf("async function restorePolicy("),
+    controller.indexOf("async function refreshPolicy("),
+  ),
+  controller.slice(
     controller.indexOf("function operationView"),
     controller.indexOf("function persistenceError"),
   ),
@@ -100,6 +104,7 @@ function fixture({
   previousHasReceipt = true,
   rollbackCompatible = true,
   recording = true,
+  reviewPending = false,
 } = {}) {
   // The helper's step file, shared by both processes on a real host.
   let stepFile: string | undefined;
@@ -154,7 +159,7 @@ function fixture({
       Object.assign(
         managerState.current,
         typeof change === "function"
-          ? await change({ policy: { mode: "notify" } })
+          ? await change({ policy: { mode: "notify" }, ...managerState.current })
           : change,
       );
     }),
@@ -241,6 +246,11 @@ function fixture({
           applyPreparationExitCode,
           process,
           readRequest,
+          lstat: (path: string) => {
+            expect(path).toBe("/var/lib/latex-renderer-update-recovery/operation.json");
+            if (reviewPending) return {};
+            throw Object.assign(new Error("No journal"), { code: "ENOENT" });
+          },
           rollbackPublishedRelease: rollback,
           withHostRecovery,
           withInheritedMutationLock: (_lock: unknown, action: () => void) => action(),
@@ -344,6 +354,7 @@ ${privilegedController}\n${applyController}\n${operationController}
 ({ deployPrepared, rollbackRelease, startOperation })`,
     {
       ...progressState,
+      randomUUID: () => "a".repeat(32),
       progressFile: { save: () => Promise.resolve() },
       readFile: () => stepFile === undefined
         ? Promise.reject(new Error("Missing step file")) : Promise.resolve(stepFile),
@@ -352,6 +363,11 @@ ${privilegedController}\n${applyController}\n${operationController}
       releaseRoot,
       requireRollbackVerifier: verifier,
       updaterStatus: () => guarded?.status,
+      hasPendingUpdaterActivation: () => guarded?.status.pending,
+      persistenceError: () => null,
+      preflightPolicy: () => ({ id: "fixture" }),
+      readOperation: (id: string) => JSON.parse(journal.get(`/operations/${id}.json`) ?? "null") as unknown,
+      updateOutcome,
       managerState,
       operationsRoot: "/operations",
       requireWritableState: () => {},
@@ -897,8 +913,28 @@ it("rechecks first Apply under the helper lock and keeps the guarded Updater acr
     expect(paused.deployFromAssembly).not.toHaveBeenCalled();
     expect(paused.installed()).toEqual(paused.before);
 
+    const review = fixture({ guarded: { source, status, pendingAtHelper: false }, reviewPending: true });
+    Object.assign(review.managerState.current, {
+      policy: { mode: "notify" }, policyReason: "preflight", policyPreflightId: "fixture",
+    });
+    const success = await review.operate();
+    expect(review.managerState.current).toMatchObject({
+      policy: { mode: "notify" }, policyReason: "preflight", policyRestoreOperationId: success.id,
+    });
+    await review.rollbackRelease();
+    expect(review.managerState.current).toMatchObject({
+      policy: { mode: "notify" }, policyReason: "rollback", policyRestoreOperationId: null,
+    });
+
     const f = fixture({ guarded: { source, status, pendingAtHelper: false } });
+    Object.assign(f.managerState.current, {
+      policy: { mode: "notify" }, policyReason: "preflight", policyPreflightId: "fixture",
+    });
     await expect(f.operate()).resolves.toMatchObject({ status: "succeeded", expectedUpdater: running });
+    expect(f.managerState.current).toMatchObject({
+      policy: { mode: "automatic" }, policyReason: null, policyRestoreOperationId: null,
+      policyEvents: [{ cause: "restore", oldMode: "notify", newMode: "automatic" }],
+    });
     expect(f.installed().version).toBe(managedStable);
     f.verifier.mockRejectedValueOnce(new Error("Restore the legacy verifier"));
     await expect(f.operate("rollback")).resolves.toMatchObject({
@@ -910,6 +946,10 @@ it("rechecks first Apply under the helper lock and keeps the guarded Updater acr
     expect(f.rollback).not.toHaveBeenCalled();
     expect(f.installed().version).toBe(managedStable);
     await f.rollbackRelease();
+    expect(f.managerState.current).toMatchObject({
+      policyReason: "rollback", policyRestoreOperationId: null,
+      policyEvents: [{ cause: "restore" }, { oldMode: "automatic", newMode: "notify", cause: "rollback" }],
+    });
     expect(f.installed()).toEqual(f.before);
     expect(f.managerState.current.policy).toMatchObject({ mode: "notify" });
     expect(f.readRequest).toHaveLastReturnedWith(expect.objectContaining({ verb: "rollback-locked", lockProtocol: 2 }));

@@ -658,6 +658,10 @@ components:
       description: Preview pending or generation temporarily unavailable
       headers:
         Retry-After: { schema: { type: integer, minimum: 1 } }
+        X-Request-Id:
+          description: Request identifier returned on success and failure. Matches error.requestId in standard JSON errors.
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   schemas:
     Sha256: { type: string, pattern: "^[a-f0-9]{64}$" }

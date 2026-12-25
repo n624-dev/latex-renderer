@@ -1,6 +1,7 @@
 """Durable installed-host preflight, loaded by the signed package guard."""
 from contextlib import ExitStack
 import base64
+from datetime import datetime, timezone
 import fcntl
 import fnmatch
 import grp
@@ -255,7 +256,11 @@ if sys.argv[1] in ('notify', 'confirm'):
             os.fsync(fd)
         finally:
             os.close(fd)
-print(json.dumps(s['policy']))
+if sys.argv[1] == 'pending':
+    print(json.dumps(s['policy']['mode'] == 'notify' and
+                     (s.get('policyPreflightId') != json.load(sys.stdin) or s.get('policyReason') == 'preflight')))
+else:
+    print(json.dumps(s['policy']))
 """
 
 
@@ -515,7 +520,7 @@ class Preflight:
                     raise Unsettled("Expected a supervised listener.")
             else:
                 require((peer, uid) == (pid, self.user.pw_uid), "Expected the supervised controller peer.")
-            body = b'{"channel":"stable","mode":"notify"}' if notify else b""
+            body = b'{"channel":"stable","mode":"notify","preflight":true}' if notify else b""
             method = "POST /v1/policy" if notify else "GET /v1/state"
             client.sendall((f"{method} HTTP/1.0\r\nAuthorization: Bearer {token}\r\n"
                             f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body)
@@ -548,6 +553,28 @@ class Preflight:
             require(os.readlink(process / "cwd") == str(APP / "updater/slots" / slot),
                     "Expected the selected controller process.")
         return state["policy"]
+
+    def pending_restore(self):
+        path = POLICY.parent / "preflight-policy.json"
+        try:
+            with self.rt.open_sealed(str(path)) as (_, fd):
+                info = os.fstat(fd)
+                if info.st_size > 512 or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o644:
+                    raise ValueError()
+                raw = os.read(fd, 513)
+                entry = json.loads(raw)
+                if (not isinstance(entry, dict) or set(entry) != {"version", "mode", "id", "at"}
+                        or type(entry["version"]) is not int or entry["version"] != 1 or entry["mode"] != "automatic"
+                        or not re.fullmatch("[a-f0-9]{32}", entry["id"]) or encode(entry) != raw
+                        or not re.fullmatch(r"[0-9-]{10}T[0-9:]{8}\.[0-9]{3}Z", entry["at"])):
+                    raise ValueError()
+                datetime.strptime(entry["at"], "%Y-%m-%dT%H:%M:%S.%fZ")
+        except FileNotFoundError:
+            return False
+        except (OSError, ValueError, TypeError):
+            print("Ignoring invalid preflight policy record.", flush=True)
+            return False
+        return self.state("pending", entry["id"])
 
     def close_admission(self):
         # Released controllers serialize /v1/policy with startOperation. Commit
@@ -1041,7 +1068,17 @@ class Preflight:
                             self.record["release"] == self.pending["release"], "Check preflight intent.")
                 else:
                     self.record = dict(self.pending, helper=helper, phase="started")
+                    if self.record["policy"]["mode"] == "automatic":
+                        self.record["policySwitch"] = {
+                            "version": 1, "mode": self.record["policy"]["mode"], "id": os.urandom(16).hex(),
+                            "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                        }
                     atomic(intent, encode(self.record), 0o600)
+                # The old controller rewrites state.json from memory. Keep this
+                # receipt outside its directory and the replaceable host tools.
+                # A later package seeing notify must leave the receipt alone.
+                if self.record.get("policySwitch") and self.record["policy"]["mode"] == "automatic":
+                    atomic(POLICY.parent / "preflight-policy.json", encode(self.record["policySwitch"]), 0o644)
                 self.close_admission()
                 self.save("started")
             else:
@@ -1106,6 +1143,27 @@ class Preflight:
             remove(POLICY / "completing")
 
 
+def completion_message(package, pending):
+    key = "policyPreflight" if pending else "preflightNotifyOnly"
+    configured = os.environ.get("PREFLIGHT_LOCALE", "")
+    languages = os.environ.get("PREFLIGHT_LANGUAGES", "").split(":")
+    if not re.match(r"^(C|POSIX)([.@]|$)", configured, re.I):
+        for tag in [*languages, configured]:
+            tag = re.split("[.@]", tag.lower().replace("_", "-"))[0]
+            lang = tag.split("-")[0]
+            if lang == "en":
+                break
+            if lang == "zh" and not re.search("-(hant|hk|mo|tw)", tag):
+                lang = "zh-CN"
+            message = package.get("messages", {}).get("no" if lang == "nb" else lang, {}).get(key)
+            if message:
+                return message
+    if pending:
+        return ("Preflight switched updates to notify only. Automatic updates resume "
+                "after the application and Updater both succeed.")
+    return "Preflight complete. Updates remain set to notify only."
+
+
 def main(runtime):
     def message(status, error):
         if host and host.paused_services:
@@ -1122,6 +1180,7 @@ def main(runtime):
     try:
         host = Preflight(runtime)
         host.execute()
+        pending = host.pending_restore()
     except (Busy, TimeoutError, subprocess.TimeoutExpired, runtime.GenerationBusy) as error:
         paused = ((POLICY / "intent.json").exists() or (POLICY / "completing").exists()
                   or (RECORD.exists() and (not host or not host.record or host.record["phase"] != "complete")))
@@ -1130,4 +1189,4 @@ def main(runtime):
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError,
             subprocess.SubprocessError, http.client.HTTPException) as error:
         raise ValueError(message("Update preflight paused.", error)) from None
-    print("Update preflight complete. Keep updates in Check and notify only until cutover.")
+    print(completion_message(host.package, pending))

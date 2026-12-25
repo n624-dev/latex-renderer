@@ -1374,6 +1374,14 @@ if (
         await preparePendingHostMutation(slots, helperRoot);
         break;
       }
+      case "check-policy-recovery":
+        try {
+          await lstat("/var/lib/latex-renderer-update-recovery/operation.json");
+          throw new Error("Complete application recovery first");
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+        break;
       case "schedule-manager-restart":
         await scheduleManagerRestart();
         break;

@@ -4,10 +4,10 @@ category: Egen server
 title: Oppdater serveren eller rull tilbake til forrige versjon
 description: Installer en stabil versjon, kontroller resultatet og velg en gjenopprettingsmetode ved feil.
 navOrder: 68
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.3.6"
-revision: "e4f32f58856c"
-translatedFrom: "96aad69bb91c"
+revision: "aad3113d072c"
+translatedFrom: "4fcaff18fd29"
 ---
 
 ## Før oppdatering {#更新する前に}
@@ -27,7 +27,7 @@ translatedFrom: "96aad69bb91c"
 
 1. Installer [`n624-latex`](/no/docs/client/#debian-ubuntu-の-apt-パッケージ) fra det signerte APT-arkivet. Selve pakkeinstallasjonen endrer ingenting på serveren. [Klargjør serveren](/no/docs/self-hosting/#準備するもの)
 2. Kjør `sudo /usr/bin/n624-latex server update-preflight` og deretter `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Bytt ut `VERSION` med den publiserte versjonen du vil installere.
-3. Når Updater er aktiv, installerer du samme [`VERSION`](#正式版を適用する) av programmet. **Bare sjekk og varsle** forblir valgt til du slår på automatisk oppdatering igjen.
+3. Når Updater er aktiv, installerer du samme [`VERSION`](#正式版を適用する) av programmet. Forhåndskontrollen setter aktive automatiske oppdateringer på pause til både programmet og Updater er oppdatert. Hvis du lagrer reglene eller ruller tilbake manuelt, avbrytes den automatiske gjenopptakelsen.
 
 Forhåndskontrollen registrerer automatisk separat installerte verktøy hvis den kjørbare Node.js-filen og hele Corepack-pakken samsvarer med de angitte offisielle arkivene. Hvis du bruker andre støttede versjoner eller serveren er frakoblet, må du [registrere de verifiserte verktøyene manuelt](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) og kjøre kontrollen på nytt. Hvis forhåndskontrollen ikke kan bruke den nødvendige versjonen av GitHub CLI på nytt, må serveren ha tilgang til GitHub Releases for å laste den ned.
 
