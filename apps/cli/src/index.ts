@@ -23,8 +23,8 @@ import {
   renderProject,
   renderEngineSchema,
   renderSource,
-  ensureSecureDirectory,
   saveJobSource,
+  saveRevisionSource,
   saveSourceDownload,
   requestJobAction,
   retryJob,
@@ -699,17 +699,13 @@ projects
   .option("--output <directory>", humanText("outputDirectory"), ".render")
   .action(async (projectId: string, revisionId: string, options: { output: string }) => {
     const result = await runLocalRenderOperation(async (signal) => {
-      const client = await configuredClient(),
-        output = resolve(options.output),
-        path = join(output, `${revisionId}.zip`);
+      const client = await configuredClient();
       if (!/^revision_[a-f0-9]{32}$/.test(revisionId))
         throw new AppError("CLI_USAGE_ERROR", "Revision id is invalid", 400);
-      await ensureSecureDirectory(output);
       return {
         projectId,
         revisionId,
-        path,
-        ...(await client.downloadProjectRevisionSource(projectId, revisionId, path, { signal })),
+        ...(await saveRevisionSource(client, projectId, revisionId, options.output, signal)),
       };
     });
     emitSuccess("projects.source", result, () =>

@@ -385,7 +385,7 @@ function errorCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | null)?.code;
 }
 
-function outputConflict(): AppError {
+export function outputConflict(): AppError {
   return new AppError(
     "OUTPUT_CONFLICT",
     "The Source destination already exists",

@@ -223,16 +223,16 @@ describe("immutable shared Sources", () => {
   });
 
   it.each([
-    ["ends an upload that stops making progress", 0, 408],
-    ["accepts a slow upload that keeps making progress", 9, 204],
-    ["ends a slow upload after its total time", 10, 408],
-  ] as const)("%s and frees its intake slot", async (_name, steps, status) => {
+    ["ends an upload that stops making progress", 0, 408, 64 * 1024],
+    ["accepts a slow upload that keeps making progress", 9, 204, 64 * 1024],
+    ["accepts a small file over a slow connection", 8, 204, 1024],
+    ["ends a slow upload after its total time", 10, 408, 64 * 1024],
+  ] as const)("%s and frees its intake slot", async (_name, steps, status, step) => {
     const { database, actor, tickets, sourceService, storageRoot } =
       await fixture();
-    const step = 64 * 1024;
     const bytes = await zip([
       ["main.tex", "Fixture"],
-      ["data.txt", randomBytes(11 * step)],
+      ["data.txt", randomBytes((step === 1024 ? 9 : 11) * step)],
     ]);
     const { value } = await sourceService.create(
       actor,

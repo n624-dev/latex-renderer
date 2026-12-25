@@ -56,6 +56,7 @@ it("does not repeat earlier bytes, and ends an idle or closed transfer", async (
   await transfers.close("closed");
   expect(closed.stream.destroyed).toBe(true);
   await vi.advanceTimersByTimeAsync(999);
+  await transfers.read("idle", 0, 0, idle.open);
   expect(idle.stream.destroyed).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
   expect(idle.stream.destroyed).toBe(true);

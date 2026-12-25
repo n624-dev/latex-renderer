@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import fs from "node:fs";
 import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { artifactStoragePath } from "@latex-renderer/database";
@@ -316,13 +317,18 @@ it("does not present an interrupted transfer as a complete ZIP", async () => {
   const { id } = await upload(f);
   const jobId = await queue(f, id, "job-archive-interrupted");
   await f.runNext();
-  const reply = await get(f, url(jobId));
-  // An output that is lost after the check ends the transfer with an error.
   const row = f.database.artifacts.listDownloadable(jobId, { retentionHours: 24 })[0];
   assert.ok(row);
-  await rename(artifactStoragePath(f.storage, row), join(f.root, "moved"));
-  await writeFile(artifactStoragePath(f.storage, row), "");
+  const lost = artifactStoragePath(f.storage, row);
+  // An output that is lost after the check ends the transfer with an error.
+  // The ZIP writer may open it at any time, so lose it at that very moment.
+  const { createReadStream } = fs;
+  const open = vi.spyOn(fs, "createReadStream").mockImplementation((path, options) =>
+    createReadStream(path === lost ? join(f.root, "missing") : path, options));
+  onTestFinished(() => { open.mockRestore(); });
+  const reply = await get(f, url(jobId));
   await expect(reply.arrayBuffer()).rejects.toThrow();
+  expect(open).toHaveBeenCalledWith(lost);
   await idle(f);
 
   const destination = join(f.root, "partial.zip");

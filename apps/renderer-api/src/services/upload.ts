@@ -575,12 +575,17 @@ async function writeVerifiedBody(
         }
       },
     });
+  // A small file need not reach the usual rate, only finish in the total time.
+  const minProgress = Math.min(
+    minBodyProgressBytes,
+    Math.ceil(claimedSize / maxBodyIntervals),
+  );
   let checked = 0,
     intervals = 0;
   const progress = setInterval(() => {
     intervals += 1;
     if (
-      received - checked < minBodyProgressBytes ||
+      received - checked < minProgress ||
       intervals >= maxBodyIntervals
     )
       meter.destroy(
