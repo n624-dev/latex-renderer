@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessByStdio } from "node:child_process";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, statfsSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import type { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,9 +13,11 @@ import { readLocalBaseMetadata } from "../../../deploy/scripts/base-native-ident
 import { withContainerEngine } from "../../../deploy/scripts/on-demand-engine.mjs";
 import type { WorkerJobRow } from "@latex-renderer/database";
 import { rendererOutputPool, type OutputEffectiveness } from "../../../deploy/scripts/renderer-output-settings.mjs";
-import { PROJECT_LIMITS_DELAYED, projectIdentity, rendererScopedProfile } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
+import { projectIdentity, rendererScopedProfile } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
 import {
   assertRendererOutputDisk,
+  outputLimitDelayMs,
+  readOutputLimits,
   receiveRendererOutput,
   RendererOutputMountError,
   rendererOutputCommand,
@@ -162,11 +164,6 @@ export function spawnRenderer(
   };
 }
 
-// The kernel keeps enforcing the limits verified before the stage started. A
-// slow read on a busy host must not stop the render, but it cannot go on
-// unverified for longer than this.
-const outputLimitDelayMs = 30_000;
-
 /** Checks a running stage's output storage. The caller stops the stage when it throws. */
 export function outputVerifier(
   config: WorkerConfig,
@@ -174,11 +171,16 @@ export function outputVerifier(
   directory: string,
   workspace: ReturnType<typeof createOutputWorkspace>,
 ) {
+  const { protection } = workspace;
+  // The filesystem reports a project's limits as its totals. Unlike the quota
+  // reader this needs no other process, so it still shows a removed or raised
+  // limit while that reader is delayed.
+  const totals = () => statfsSync(disk.pool ?? rendererOutputPool, { bigint: true });
+  const prepared = totals();
   let limitsVerifiedAt = performance.now();
   return () => {
     try {
-      const current = readCurrentLimits(disk, config);
-      const { protection } = workspace;
+      const current = readOutputLimits(disk, config);
       const identity = verifyOutputWorkspace(disk, directory, protection);
       if (
         identity.dev !== workspace.identity.dev || identity.ino !== workspace.identity.ino ||
@@ -186,27 +188,22 @@ export function outputVerifier(
         (current && protection.fileCountLimitEffective && !current.fileCountLimitEffective)
       )
         throw new Error("Renderer stage output identity or enforcement changed");
-      if (current) limitsVerifiedAt = performance.now();
-      else if (performance.now() - limitsVerifiedAt >= outputLimitDelayMs)
+      if (current) {
+        limitsVerifiedAt = performance.now();
+        return;
+      }
+      const { blocks, files } = totals();
+      if (
+        (protection.byteLimitEffective && blocks !== prepared.blocks) ||
+        (protection.fileCountLimitEffective && files !== prepared.files)
+      )
+        throw new Error("Renderer stage output identity or enforcement changed");
+      if (performance.now() - limitsVerifiedAt >= outputLimitDelayMs)
         throw new Error("The renderer output project hard limits could not be read");
     } catch (error) {
       throw outputUnavailable(config, error);
     }
   };
-}
-
-/** Returns undefined when a busy host delayed the read of the limits. */
-function readCurrentLimits(
-  disk: NonNullable<WorkerConfig["outputDisk"]>,
-  config: WorkerConfig,
-) {
-  try {
-    const current = assertRendererOutputDisk(disk, config);
-    return current.limitsDelayed ? undefined : current;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === PROJECT_LIMITS_DELAYED) return undefined;
-    throw error;
-  }
 }
 
 function outputUnavailable(config: WorkerConfig, cause: unknown) {
@@ -235,11 +232,13 @@ function verifyOutputWorkspace(
   return identity;
 }
 
-function createOutputWorkspace(config: WorkerConfig, directory: string) {
+export function createOutputWorkspace(config: WorkerConfig, directory: string) {
   const disk = config.outputDisk;
   if (!disk) throw new Error("Missing renderer output allocation");
   try {
-    const protection = assertRendererOutputDisk(disk, config);
+    // A busy host can delay the read. Try again before giving up the Job's attempt.
+    const protection = readOutputLimits(disk, config) ?? readOutputLimits(disk, config) ??
+      assertRendererOutputDisk(disk, config);
     mkdirSync(directory, { mode: 0o770 });
     return { protection, identity: verifyOutputWorkspace(disk, directory, protection) };
   } catch (error) {

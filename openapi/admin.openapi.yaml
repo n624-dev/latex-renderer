@@ -980,6 +980,9 @@ paths:
       summary: Read installed, available, previous, and active application update state
       description: >-
         Requires admin:update:read (or emergency compatibility scope admin:*).
+        Optional policyReason explains notify mode. "preflight" means automatic updates
+        resume after a successful managed update. "rollback" leaves notify selected.
+        Optional policyEvents lists recent system changes with id, at, cause, oldMode and newMode.
         The additive updater field reports status (ready, activating, unavailable),
         verified running identity (version, commit, slotId), selectedSlotId,
         candidateSlotId and pending. Application and Updater versions are independent.
@@ -2237,6 +2240,12 @@ components:
         if:
           properties:
             key: { enum: [renderer_memory_psi_limit_percent, renderer_io_psi_limit_percent] }
+        then:
+          properties:
+            value:
+              oneOf:
+                - { type: number, minimum: 0.01, maximum: 100 }
+                - { type: string, const: "off" }
         else:
           properties:
             value: { type: integer }

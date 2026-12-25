@@ -534,7 +534,8 @@ export function createSystem(view: AdminView) {
           [
             [t("date"), (item) => view.fmt(item.created_at)],
             [t("actor"), (item) => typeLabel("actor", item.actor_type)],
-            [t("actions"), "action"],
+            [t("actions"), (item) => item.action === "application_update.policy_switched"
+              ? t("systemPolicySwitch") : item.action],
             [t("target"), (item) => typeLabel("target", item.target_type)],
             [t("result"), (item) => displayLabel(item.result)],
           ],

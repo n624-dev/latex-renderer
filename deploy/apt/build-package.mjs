@@ -179,8 +179,16 @@ try {
   }
   const units = {};
   await stageLegacyUnitPolicy((name, contents) => { units[name] = contents; });
+  // Keep the isolated guard independent of the installed application's catalogs.
+  const messages = {};
+  const catalogs = join(repository, "apps/admin-web/locales/admin");
+  for (const file of await readdir(catalogs)) {
+    if (!file.endsWith(".json")) continue;
+    const { policyPreflight, preflightNotifyOnly } = JSON.parse(await readFile(join(catalogs, file), "utf8"));
+    messages[file.slice(0, -5)] = { policyPreflight, preflightNotifyOnly };
+  }
   await writeFile(join(server, "deploy/scripts/preflight.json"), JSON.stringify({
-    version, units, verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
+    version, units, messages, verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
   }));
   const setupCore = "packages/server-setup-core/src";
   await mkdir(join(server, setupCore), { recursive: true });

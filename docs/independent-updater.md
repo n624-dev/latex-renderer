@@ -912,6 +912,27 @@ inactive even if enabled. Preflight leaves the application and slot selected.
 Upgrade the independent Updater before the first application apply and keep
 automatic apply off until cutover.
 
+When the saved mode is automatic, preflight records the time and a unique
+ID in the intent and publishes a root-owned receipt at
+`/opt/latex-renderer/updater/preflight-policy.json` before the switch.
+The controller can read this file. A later preflight seeing notify leaves it
+intact. Keep it with the controller state across reboot and recovery.
+It sits alongside the slot journal, outside the installed tool inventory
+and the application database and storage backups.
+
+The controller records the receipt ID, the reason for notify and up to 16
+system policy changes in its existing state. Only a managed Apply started
+with that receipt can restore automatic updates. The application and expected
+Updater must both be confirmed, with no pending activation or recovery
+review. An owner saving either mode or a manual rollback cancels the return.
+The next scheduled check decides whether to update. The Admin API imports
+the events by ID on startup, hourly while running and on update status requests.
+A sleeping API catches up on its next activation.
+
+Check `n624-latex admin update status` or **Administration → Updates** for
+the reason. Hosts upgraded using v1.8.x have no receipt. Check the policy
+once and choose the desired mode explicitly.
+
 The versioned host policy includes the private read-only `/usr/local/bin`
 view for retained services. The unit names a specific checked directory under
 `/opt/latex-renderer/legacy-tools` for all its commands. After changing host

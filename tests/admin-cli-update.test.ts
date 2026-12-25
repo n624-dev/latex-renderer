@@ -15,6 +15,7 @@ async function run(
   command: string,
   replies: unknown[],
   failure?: { status: number; code: string; message: string },
+  json = false,
 ) {
   const requests: Array<{ method: string; path: string; body: string }> = [];
   let read = 0;
@@ -71,6 +72,7 @@ async function run(
       fileURLToPath(new URL("../apps/admin-cli/src/index.ts", import.meta.url)),
       "update",
       command,
+      ...(json ? ["--json"] : []),
       ...(command === "apply" ? ["7.8.9-rc.4"] : []),
       ...(command === "operation" ? [id] : []),
       ...(command === "policy" ? ["--mode", "notify"] : []),
@@ -81,6 +83,7 @@ async function run(
     {
       env: {
         ...process.env,
+        LC_ALL: "C.UTF-8",
         LATEX_RENDER_BASE_URL: origin,
         LATEX_RENDER_TRUSTED_ADMIN_ORIGINS: origin,
         LATEX_RENDER_ADMIN_API_KEY: "fixture",
@@ -249,3 +252,15 @@ it.each([
     ]);
   },
 );
+
+it("explains notify mode and preserves machine-readable status", async () => {
+  const state = { policy: { mode: "notify", channel: "stable" }, policyReason: "preflight" };
+  const human = await run("status", [state]);
+  expect(human.stderr).toContain("Preflight switched updates to notify only");
+  expect(human.stderr).toContain("Automatic updates resume");
+  const json = await run("status", [state], undefined, true);
+  expect(json.stderr).toBe("");
+  expect(JSON.parse(json.stdout)).toEqual(state);
+  const rollback = await run("status", [{ ...state, policyReason: "rollback" }]);
+  expect(rollback.stderr).toContain("Rollback switched updates to notify only");
+});

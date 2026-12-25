@@ -225,15 +225,15 @@ export class RendererDatabase {
     ipAddress?: string | undefined;
     userAgent?: string | undefined;
     metadata?: Readonly<Record<string, unknown>> | undefined;
-  }): void {
+  }, event?: { id: string; at: string }): void {
     this.raw
       .prepare(
         `INSERT INTO audit_logs
       (id,actor_type,actor_id,action,target_type,target_id,result,ip_address,user_agent,metadata_json,created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)${event ? " ON CONFLICT(id) DO NOTHING" : ""}`,
       )
       .run(
-        newId("audit"),
+        event ? `audit_${event.id}` : newId("audit"),
         input.actorType,
         input.actorId,
         input.action,
@@ -243,7 +243,7 @@ export class RendererDatabase {
         input.ipAddress ?? null,
         input.userAgent ?? null,
         JSON.stringify(input.metadata ?? {}),
-        nowIso(),
+        event?.at ?? nowIso(),
       );
   }
 

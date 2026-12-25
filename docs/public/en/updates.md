@@ -4,10 +4,10 @@ category: Self-hosting
 title: Update or roll back the server
 description: Apply a stable release, verify the update, and choose a recovery or rollback procedure if it fails.
 navOrder: 68
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.3.6"
-revision: "c2a801be0c8c"
-translatedFrom: "96aad69bb91c"
+revision: "b502908b4996"
+translatedFrom: "4fcaff18fd29"
 ---
 
 ## Before updating {#更新する前に}
@@ -27,7 +27,7 @@ translatedFrom: "96aad69bb91c"
 
 1. Install the [`n624-latex`](/en/docs/client/#debian-ubuntu-の-apt-パッケージ) package from the signed APT repository. Installing the package alone leaves your server unchanged. [Prepare the server](/en/docs/self-hosting/#準備するもの)
 2. Run `sudo /usr/bin/n624-latex server update-preflight`. Then run `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` with the published target version in place of `VERSION`.
-3. Once the Updater is active, [update the application](#正式版を適用する) to the same `VERSION`. Updates stay in **Check and notify only** until you choose to restore automatic apply.
+3. Once the Updater is active, [update the application](#正式版を適用する) to the same `VERSION`. If automatic updates were on, preflight pauses them until the application and Updater both succeed. Saving a policy or rolling back manually cancels the automatic return.
 
 Preflight automatically registers separately installed tools when the Node.js executable and the entire Corepack package match the specified official archives. For other supported versions or offline hosts, [register verified tools manually](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) and rerun preflight. If preflight cannot reuse the required GitHub CLI, it needs access to GitHub Releases to download it.
 

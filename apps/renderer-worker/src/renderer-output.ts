@@ -11,7 +11,7 @@ import {
   verifyRendererOutputQuota,
   type OutputEffectiveness,
 } from "../../../deploy/scripts/renderer-output-settings.mjs";
-import { verifyBtrfsOutputProfile, verifyScopedRendererStorage, type ScopedEffectiveness } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
+import { PROJECT_LIMITS_DELAYED, verifyBtrfsOutputProfile, verifyScopedRendererStorage, type ScopedEffectiveness } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
 
 const outputPath = "/work/output";
 const exporter = readFileSync(
@@ -162,6 +162,22 @@ export function assertRendererOutputDisk(
       "Renderer output volume is not mounted with the configured hard quotas",
     );
   return { filesystem: outputDisk.filesystem ?? "ext4", byteLimitEffective, fileCountLimitEffective };
+}
+
+/** The kernel keeps enforcing limits that were verified before. A slow read on
+ * a busy host does not mean that they are lost, but the last successful read
+ * may not be older than this. */
+export const outputLimitDelayMs = 30_000;
+
+/** Like assertRendererOutputDisk, but undefined when a busy host delayed the read. */
+export function readOutputLimits(...args: Parameters<typeof assertRendererOutputDisk>) {
+  try {
+    const current = assertRendererOutputDisk(...args);
+    return current.limitsDelayed ? undefined : current;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === PROJECT_LIMITS_DELAYED) return undefined;
+    throw error;
+  }
 }
 
 /** The entries a PDF stage always leaves beneath its output root besides the

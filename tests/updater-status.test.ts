@@ -283,7 +283,10 @@ async function exerciseUpdateReconnect(
                     : "succeeded",
                   lastError: interrupted ? interruption : null,
                 }
-              : { activeOperationId: operation.id },
+              : {
+                  activeOperationId: operation.id, policy: { channel: "stable", mode: "notify" },
+                  policyReason: interrupted ? "rollback" : "preflight",
+                },
           ),
         );
       if (
@@ -307,6 +310,9 @@ async function exerciseUpdateReconnect(
 
     const first = startPage();
     await vi.advanceTimersByTimeAsync(1500);
+    expect(elements.get("#content")?.innerHTML).toContain(
+      interrupted ? catalog.policyRollback : catalog.policyPreflight,
+    );
     expect(polls).toHaveLength(2);
     expect(polls[0]).toBe(polls[1]);
     first.dispatchEvent(new Event("pagehide"));

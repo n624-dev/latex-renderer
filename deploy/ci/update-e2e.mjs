@@ -1205,7 +1205,10 @@ async function runUpdate() {
   const verifyCandidateController = async () => {
     const state = await waitForInstalledController(await installedController());
     verifyControllerIdentity(state, candidateRelease, active.current);
-    if (firstManaged) assert.equal(state.policy.mode, "notify");
+    if (firstManaged) {
+      const switched = state.policyEvents?.some((event) => event.cause === "preflight");
+      assert.equal(state.policy.mode, switched ? "automatic" : "notify");
+    }
   };
   await checkRecovery(previousRelease, databaseBefore);
   await verifyCandidateController();
@@ -1859,6 +1862,8 @@ async function runUpdate() {
       throw new Error("Missing first recovery point identity");
     const restoredNode = await switchRuntime("24.15.0");
     const { recovered } = await verifyUpdateRecoveryPoint(firstRecovery);
+    if (firstManaged)
+      await (await installedController())("/v1/policy", { channel: "stable", mode: "notify" });
     await restorePredecessor({
       maintenance,
       run,
