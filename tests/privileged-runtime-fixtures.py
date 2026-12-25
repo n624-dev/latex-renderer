@@ -3991,7 +3991,10 @@ set -- --cold --defer-rebuild --reconcile-legacy
         proxy = self.root / "observed"
         self.write("curl", f"""#!/bin/sh
 printf '%s' "$HTTPS_PROXY" > '{proxy}'
-printf '%0128d' 0
+case "$*" in
+  *texlive.tlpdb) printf 'name 00texlive.config\\ndepend release/2026\\n' ;;
+  *) printf '%0128d' 0 ;;
+esac
 """, 0o755)
         self.write("deploy/scripts/image-manager.mjs", f"""
 import {{execFileSync}} from 'node:child_process';
