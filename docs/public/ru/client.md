@@ -4,10 +4,10 @@ category: Установка
 title: Установка CLI
 description: Установите CLI в Windows, macOS или Linux и создайте свой первый PDF из терминала.
 navOrder: 15
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "fcb3d96dfb8e"
-translatedFrom: "6111a259a22d"
+revision: "6e26c9a53ee1"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## Поддерживаемые платформы {#対応環境}
@@ -143,6 +143,8 @@ brew upgrade n624-dev/tap/n624-latex
 n624-latex setup
 ```
 
+`latex-render setup` обновляет клиент, не открывая страницу настроек.
+
 > [!DETAILS] 履歴資料　Обновление клиентов версии 1.6.9 и более ранних
 >
 > Чтобы добавить команду `n624-latex`, снова запустите установщик. [В Windows повторно вводить сохранённый ключ не потребуется](/ru/docs/windows/#更新).
@@ -182,5 +184,7 @@ n624-latex setup remove --yes
 ```
 
 Добавленные вручную записи `n624-latex mcp` останутся в инструменте ИИ. Если они больше не нужны, удалите их в этом инструменте.
+
+Если вы вернулись к версии v1.8.1 или более ранней в Linux или macOS, удалите оставшуюся ссылку `~/.local/bin/latex-render-admin`.
 
 Чтобы сохранить учётные данные или навыки, добавьте соответственно `--keep-credential` или `--keep-skills`. Об удалении с помощью скрипта Windows см. [Инструкции для Windows](/ru/docs/windows/#アンインストール).

@@ -6,7 +6,7 @@ description: Anslut Remote MCP via OAuth eller arbeta direkt med lokala filer vi
 navOrder: 45
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "39d0a32c5a77"
+revision: "69f27a5a1463"
 translatedFrom: "fcd9bd6df4fd"
 ---
 
@@ -51,7 +51,7 @@ Kvittensen är tillgänglig i 24 timmar efter att begäran togs emot. Om uppslag
 
 ### Granska en PDF i ChatGPT {#chatgptに添付したpdfを検査する}
 
-Om import är aktiverad kan du bifoga en PDF och be om kontroll av sidstorlek, teckensnitt, text, bokmärken och struktur. Ange sida och område för förstoring. Kontrollera SHA-256, täckning och avkortningar. Original och rapport är tillgängliga en timme efter godkänd import och tas bort automatiskt.
+Om import är aktiverad kan du bifoga en PDF och be om kontroll av sidstorlek, teckensnitt, text, bokmärken och struktur. Ange sida och område för förstoring. Kontrollera SHA-256, täckning och avkortningar. Original och rapport är tillgängliga en timme efter godkänd import och tas bort automatiskt. Inget sparat projekt skapas från en bifogad PDF.
 
 ## Kontrollera anslutningen från ChatGPT eller en annan klient {#chatgptなどの接続を確認する}
 
@@ -98,10 +98,10 @@ Skicka dokumentets text till assistenten för att generera PDF och SVG, diagnost
 > - **Tidig PDF och nya SVG-försök.** Hämta PDF-filen så snart den är färdig. `stages.pdf` och `stages.svg` visar respektive fas medan jobbstatus visar helhetsresultatet. Om bara SVG misslyckas upprepar `retry_svg_render` extraktionen och behåller PDF, jobb-ID och underlag. Använd samma `idempotencyKey` vid omsändning av samma begäran och ett nytt för ett annat försök. Högst 8 försök inklusive det första tillåts utan att PDF-filens lagringstid förlängs. För äldre jobb utan kontrollpunkt, använd `retry_render`. I `get_render_diagnostics` sätter du `stage` till `pdf` eller `svg` för att läsa fasens logg. Utan angivet värde prioriteras SVG-felet.
 > - För `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` kan du återfå resultatet med samma indata och `idempotencyKey` inom 24 timmar. Därefter ges `IDEMPOTENCY_EXPIRED` till dag sju. Använd ny nyckel för nya åtgärder. `retry_render` fungerar för utgångna jobb med tillgänglig källa. Frigör utrymme vid `STORAGE_PRESSURE` (`503`).
 > - **Förhandsvisningar och resurser.** Första sidan genereras från början. Begär fler sidor med `get_render_preview` eller förhandsvisningsresursen. Om en sida förbereds, begär samma jobb och sida igen. Äldre jobb med alla sidor färdiga stöds också. `previewPages` och PDF-filens `pageCount` visar det totala antalet. Fillistan returnerar faktiska storlekar och SHA-256 enbart för filer som finns. Klienter med stöd för resurser kan hämta fullständiga PDF-filer, loggar och SVG-filer. Se [MCP-resultat och resurser](/sv/docs/reference/#mcpの結果とresource).
-> - **Arbetsgång och sökning i miljön.** Utan att öppna webbappen kan du följa `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → korrigera underlaget → `retry_render` eller ny konvertering → läs resursen. Webblänken är avsedd för användarens granskning. Flödet använder `lualatex` med kommandokörning och externt nätverk avstängda. Sökningar efter paket och typsnitt ger högst 50 träffar och en markör bara om fler träffar finns.
+> - **Arbetsgång och sökning i miljön.** Utan att öppna webbappen kan du följa `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → korrigera underlaget → `retry_render` eller ny konvertering → läs resursen. Webblänken är avsedd för användarens granskning. Se tillgängliga motorer och utdataformat med `get_renderer_capabilities`. Standardmotorn är `lualatex`. Sökningar efter paket och typsnitt ger högst 50 träffar och en markör bara om fler träffar finns.
 > - `check_document_requirements` med `inspectEntrypoint` visar statiska kandidater och `unknown` med radnummer. Upprepa `probe_document_requirements` oförändrat. Resultaten (`incompatible_engine`, `missing_import`, `not_checked`) beror på miljö, motor, indata och `checkerVersion`. Försök senare vid `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`. Kombinerade teckenföljder kontrolleras inte. Local MCP använder `Prefer: document-requirements-evidence` och godtar äldre svar.
 > - `externalProcessing` visar utifrån paketets dokumentation om normal användning kräver shell escape eller ett annat program som tjänsten inte kör (`depends_on_use`). Det beror på vilka alternativ och kommandon som används, inte på installationen. Paket som inte har undersökts har `not_checked`. När kvalitetsrapporten är klar jämför `renderedPdf` (`jobId`, `pdfSha256`) de typsnitt som krävs med namnen i den färdiga PDF-filen i `renderedPdfFonts`. Med `postScriptName` kan ett typsnitt som saknas anges som `not_listed`. Kontrollera den slutliga kvaliteten på sidorna. I Local MCP kräver jämförelsen även behörigheten `render:pdf:inspect`.
-> - `get_render_preview_sheet` visar upp till fyra sidor. `locate_render_source` mäter i punkter från övre vänstra hörnet före rotation och beskärning. `compare_render_quality` jämför upp till tolv sidor. LuaLaTeX använder via `reproducibility` starttiden för varje körning (`latest`) eller fast UTC-tid (`fixed`). Se `workerObservations[].appliedReproducibility` i manifestet.
+> - `get_render_preview_sheet` visar upp till fyra sidor. `locate_render_source` mäter i punkter från övre vänstra hörnet före rotation och beskärning. `compare_render_quality` jämför upp till tolv sidor. LuaLaTeX använder via `reproducibility` starttiden för varje körning (`latest`) eller fast UTC-tid (`fixed`). Jobb som skapades före det här alternativet använder tidpunkten då de togs emot, även när bara SVG körs om. Se `workerObservations[].appliedReproducibility` i manifestet.
 > - **Gränser och fel.** När verktygets minutgräns överskrids returneras `REMOTE_MCP_RATE_LIMIT` (status `429`) med sekunder till nästa försök i både `structuredContent` och vanligt `content`. Andra användares jobb och underlag behandlas som om de inte finns.
 
 ### Behörigheter per anslutning {#接続方式ごとの操作と権限}

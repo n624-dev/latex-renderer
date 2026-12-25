@@ -4,10 +4,10 @@ category: Kurulum
 title: CLI kurulumu
 description: CLI’yi Windows, macOS veya Linux’a kurun ve terminalden ilk PDF’nizi oluşturun.
 navOrder: 15
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "223112fe0e95"
-translatedFrom: "6111a259a22d"
+revision: "016b3cc6d675"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## Desteklenen platformlar {#対応環境}
@@ -143,6 +143,8 @@ brew upgrade n624-dev/tap/n624-latex
 n624-latex setup
 ```
 
+`latex-render setup`, ayarlar sayfasını açmadan istemciyi günceller.
+
 > [!DETAILS] 履歴資料　v1.6.9 veya daha eski istemcileri güncelleme
 >
 > `n624-latex` komutunu eklemek için yükleyiciyi yeniden çalıştırın. [Windows’ta kayıtlı anahtarı yeniden girmeden güncelleyebilirsiniz](/tr/docs/windows/#更新).
@@ -182,5 +184,7 @@ n624-latex setup remove --yes
 ```
 
 Elle eklediğiniz `n624-latex mcp` kayıtları yapay zekâ aracında kalır. Artık ihtiyacınız yoksa bu kayıtları aracın içinden silin.
+
+Linux veya macOS’ta v1.8.1 ya da daha eski bir sürüme dönerseniz geride kalan `~/.local/bin/latex-render-admin` bağlantısını silin.
 
 Kimlik bilgilerini veya becerileri korumak için sırasıyla `--keep-credential` veya `--keep-skills` ekleyin. Windows betiğiyle kaldırma için [Windows yönergelerine](/tr/docs/windows/#アンインストール) bakın.

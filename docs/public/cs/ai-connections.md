@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI
 description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a spravujte přístup.
 navOrder: 46
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.9.0"
-revision: "a08fe027ddc9"
-translatedFrom: "b9a1a3ef61a5"
+revision: "3d57b0d544ca"
+translatedFrom: "893d60f9aa8c"
 ---
 
 Hostovaná brána předává požadavky. Ke zpracování dokumentů potřebujete účet na vlastním serveru LaTeX Renderer s povoleným připojením k AI. Dokumenty, úlohy a výstupy ukládá připojený Renderer.
@@ -76,4 +76,4 @@ Brána ukládá údaje o připojení, identifikátory účtů, oprávnění a š
 
 `server ai` funguje i pod starším názvem `server chatgpt`. Volba `--skip` odloží nastavení. Zaregistrujte agenta příkazem `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Službu nastavte a spusťte zvlášť. Stav ověříte příkazem `sudo n624-latex server ai --status`.
 
-`--stop` zastaví a zakáže službu. `--retire-key` nejprve zneplatní klíč. Pro výměnu klíče přidejte k registraci `--rotate-agent-key`. Po úspěšné výměně restartujte službu agenta.
+`--stop` zastaví a zakáže službu. `--retire-key` nejprve zneplatní klíč a potom službu zastaví a zakáže. Pro výměnu klíče přidejte k registraci `--rotate-agent-key`. Po úspěšné výměně restartujte službu agenta. Pokud ji znovu registrujete po `--retire-key`, spusťte místo toho `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

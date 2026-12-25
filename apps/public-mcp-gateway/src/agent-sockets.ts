@@ -434,7 +434,7 @@ export function createGatewayAgentSockets(options: {
     dispatch,
     async verifyGrant(approved: ApprovedPairing, signal: AbortSignal) {
       const channel = fileChannel(approved.transportId);
-      if (!channel) return false;
+      if (!channel) throw new DispatchFailure("connection_offline");
       const result = await channel.rpc.call(
         "renderer.call",
         {
@@ -449,18 +449,16 @@ export function createGatewayAgentSockets(options: {
           },
         },
         AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]),
-      ).catch((error: unknown) => {
-        if (error instanceof RelayRpcError && error.code === "busy")
-          throw new DispatchFailure("gateway_busy");
-        return false;
-      });
+      );
       if (typeof result === "object" && result !== null && "relayStatus" in result) {
         if (result.relayStatus === 400)
           throw new DispatchFailure("renderer_upgrade_required");
         if (result.relayStatus === 503)
           throw new DispatchFailure("gateway_busy");
       }
-      return result === true && channel === fileChannel(approved.transportId);
+      if (channel !== fileChannel(approved.transportId))
+        throw new DispatchFailure("connection_offline");
+      return result === true;
     },
     online(transportId: string): boolean {
       return Boolean(fileChannel(transportId));

@@ -5,6 +5,8 @@
 - The hosted gateway now accepts more MCP apps, including Claude’s public OAuth client, when open registration for client metadata is enabled. Check the app and return destination before approving access. Switch between HTTPS and the outbound agent without changing accounts. ChatGPT attachments can now travel through the agent too.
 - Follow the new AI connections guide and updated MCP instructions in all 18 languages. Operators can use `n624-latex server ai` or its earlier name `server chatgpt`.
 - Start Local MCP with `n624-latex mcp`. Existing client installations can add the new launcher after an update.
+- The `latex-render` command accepts the same commands as `n624-latex`, including `latex-render main.tex`, `admin` and `mcp`.
+- An interrupted client update can be repeated. Running setup again finishes it and refreshes the unmodified Skills.
 - Use the request ID shown on API errors to help your operator trace a failed request.
 - Changing your display name or language keeps you signed in and leaves running jobs valid.
 - Sign-in picks up updated OpenID Connect settings and signing keys without a restart. HTTP services, the gateway and the agent now have individual memory and task limits.
@@ -12,6 +14,7 @@
 - The guides show the date of their last change. A translation which is behind the original says so and links to the current version (#600, #610).
 - All guides are up to date in all 18 languages, including storage modes, memory limits, connection management and whole-job retries (#600).
 - Search engines find the guides in the reader's language through descriptions, language links, `robots.txt` and `sitemap.xml`. Sign-in, app and administration pages ask not to be listed (#611).
+- The hosted gateway keeps separate limits for the AI clients an operator lists and for all other clients, so sign-in for listed clients does not depend on how busy other clients are. The limit of unfinished requests per caller address now also covers sign-in renewal and connection changes.
 - The hosted gateway renews an HTTPS connection before a write when its sign-in is about to expire, so the write no longer ends with an unknown outcome.
 - The hosted gateway shows the accepted Job or the received upload bytes in its text reply too, so a lost reply can be recovered in apps that do not show structured results.
 - Render diagnostics include BibTeX, pBibTeX and upBibTeX errors, name the bibliography file and line where the tool reports them, and cover the PDF conversion step of XeLaTeX and pLaTeX documents.
@@ -29,6 +32,8 @@
 - The System page and `n624-latex admin system status --json` show the services, the Worker, Docker, the intake of new Jobs and the start of renders separately. A normal standby, a wait for host resources, a fault and an unknown state are no longer mixed up. Existing health routes answer as before (#540).
 - Administrators of the host can turn on Prometheus metrics on the local status socket. They are off by default and not available on public routes (#540).
 - Scheduled backups, TeX updates, image cleanup and extra file cleanup wait for a limited time while the host is under load, and avoid starting together. The System page shows the reason and the end of the wait. Security updates, recovery and work that you start manually do not wait (#542).
+- If a backup blocks an update, the error now names a waiting scheduled backup and how to start it at once.
+- Updates start a public MCP agent again that had failed or was restarting, and keep an agent that you stopped by hand stopped (#614).
 - Optionally stop accepting new Jobs when the server has been too short of resources to start any Job for a set time. Accepted Jobs keep waiting. The limit is off by default and separate from maintenance modes (#541).
 - Concurrent uploads and Source edits wait for each other more reliably. An upload that stops making progress ends with `UPLOAD_TIMEOUT` after at most about a minute and can be retried, while slow uploads continue for up to five minutes (#588).
 - The document requirement check tells you when normal use of an installed package needs a program that the Renderer does not run. After a render, it can compare the required fonts with the font names in the finished PDF (#370).
@@ -42,6 +47,19 @@
 - One HTTP API request returns the outputs of a finished Job as a ZIP, with its original one-off Source on request: `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`. The render API key that owns the Job is enough (#525).
 - Save a PDF page as a PNG in the size you need: set the density, long edge, width or height in the web pages, the CLI, the HTTP API or the MCP tools. Pages stay at 150 DPI unless you choose a size, and the PDF is not recompiled (#544).
 - Apps connected through the hosted gateway can download your one-off Sources too, as the original ZIP or a single file. This needs an updated gateway, Renderer and agent (#525).
+
+## 1.8.2-rc.1 - 2026-12-25
+
+**Changes**
+
+- The backup status and retention limits in Admin Web and the `n624-latex admin backup` commands work on servers with a slow disk. Application files that have not changed since the last periodic check are no longer read again for each request, and the time limits allow for the first request after a restart.
+- The rest of the System page can be used while the backup status loads.
+- Reloading the page while the backup status loads no longer starts another check on the server.
+- Backup requests from the admin page wait for their turn when several arrive at once, so a slow server no longer refuses them.
+- A backup status request that fails or is interrupted no longer leaves a failed systemd unit behind. The journal keeps the reason.
+- The Caddy example has a separate `@backups` route that allows 240 seconds for a response. If you manage Caddy yourself, add this route before `@admin`. Other Admin API routes keep their 60-second limit.
+- The audit log shows translated names for all actor and target types, such as admin keys, projects and application updates.
+- TeX image publication continues in 2027 for as long as the archive provides TeX Live 2026. The release is read from the archive instead of being derived from the date, and a snapshot of another release is refused. Servers on earlier versions cannot list TeX language packages or build a TeX environment from a 2027 snapshot, so update them before January 1, 2027 (UTC).
 
 ## 1.8.1 - 2026-12-25
 

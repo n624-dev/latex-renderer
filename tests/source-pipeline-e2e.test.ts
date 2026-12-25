@@ -24,7 +24,7 @@ import type { AdminDependencies } from "../apps/admin-api/src/types.js";
 import { defined } from "./helpers/assert-defined.js";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, stat, writeFile, type FileHandle } from "node:fs/promises";
 import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 import { dirname, join } from "node:path";
 import {
@@ -2475,6 +2475,39 @@ Measured sandbox. $x^2+y^2=z^2$
       }
     },
   );
+
+  it("reports the limit and keeps the reservation when removing a rejected upload is not durable", async () => {
+    const f = await sourcePipelineFixture(
+      { maxUploadBytes: 1024, maxExtractedBytes: 1024, maxFileCount: 1, maxZipEntries: 1 },
+      { inProcess: true },
+    );
+    try {
+      const archive = zipStoredFiles(
+        ["main.tex", "other.tex"].map((name) => ({ name, bytes: Buffer.from("x") })), 2,
+      );
+      const path = join(f.root, "rejected.zip");
+      await writeFile(path, archive);
+      const source = await f.client.createSource(
+        archive.length, createHash("sha256").update(archive).digest("hex"), randomUUID(),
+      );
+      const probe = await open(path);
+      const prototype = Object.getPrototypeOf(probe) as Pick<FileHandle, "sync">;
+      await probe.close();
+      using sync = vi.spyOn(prototype, "sync").mockRejectedValue(
+        Object.assign(new Error("Injected EIO"), { code: "EIO" }),
+      );
+      await expect(
+        f.client.uploadSource(source, path, archive.length),
+      ).rejects.toMatchObject({ code: "ZIP_TOO_MANY_ENTRIES" });
+      expect(sync).toHaveBeenCalled();
+      expect(f.database.sources.get(source.sourceId)?.status).toBe("reserved");
+      expect(
+        f.database.raw.prepare("SELECT state, claim_owner FROM source_upload_nonces").all(),
+      ).toEqual([{ state: "released", claim_owner: null }]);
+    } finally {
+      await f.close();
+    }
+  });
 
   it("keeps direct-operation caps with larger instance limits and renders an accepted Source", async () => {
     const f = await sourcePipelineFixture();

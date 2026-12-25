@@ -4,10 +4,10 @@ category: Installation
 title: Installera CLI
 description: Installera kommandoradsverktyget i Windows, macOS eller Linux och skapa din första PDF från terminalen.
 navOrder: 15
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "709c609ed8a6"
-translatedFrom: "6111a259a22d"
+revision: "e8503e91303d"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## Plattformar som stöds {#対応環境}
@@ -143,6 +143,8 @@ Kör följande kommando eller upprepa installationskommandot.
 n624-latex setup
 ```
 
+`latex-render setup` uppdaterar klienten utan att öppna inställningssidan.
+
 > [!DETAILS] 履歴資料　Uppdatera klienter från v1.6.9 eller tidigare
 >
 > Kör installationsprogrammet igen för att lägga till `n624-latex`. [I Windows kan du uppdatera utan att ange den sparade nyckeln igen](/sv/docs/windows/#更新).
@@ -182,5 +184,7 @@ n624-latex setup remove --yes
 ```
 
 Manuella registreringar av `n624-latex mcp` finns kvar i AI-verktyget. Ta bort dem där om du inte längre behöver dem.
+
+Om du går tillbaka till v1.8.1 eller äldre på Linux eller macOS tar du bort den kvarvarande länken `~/.local/bin/latex-render-admin`.
 
 Lägg till `--keep-credential` för att behålla inloggningsuppgifterna eller `--keep-skills` för att behålla dina skills. För avinstallation med Windows-skriptet, se [anvisningarna för Windows](/sv/docs/windows/#アンインストール).

@@ -239,6 +239,7 @@ echo checked >> "$HOME/probes"
   assert(before.equals(await readFile(credential)));
   await checkMcp(existingMcp);
   await checkMcp(publicLauncher, ["mcp"]);
+  await checkMcp(launcherPath("latex-render"), ["mcp"]);
   if (previous.manifest.version === "1.7.8") {
     await uninstall();
     await checkRollback(installer, baseUri);

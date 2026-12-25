@@ -660,6 +660,25 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         expect(readdirSync(fixture.backupDirectory)).toHaveLength(1);
       }, 30_000);
 
+      it("starts a manual backup at once after a trigger joined a running one", async () => {
+        const { fixture, environment, record } = loadedBackup(false);
+        const readings = environment.HOST_READINGS_DIRECTORY;
+        const child = spawn(process.execPath, ["deploy/scripts/backup.mjs"], {
+          env: backupEnvironment(fixture, environment), stdio: "ignore",
+          timeout: 20_000, killSignal: "SIGKILL",
+        });
+        const closed = once(child, "close");
+        await vi.waitFor(() => {
+          expect(record()?.state).toBe("running");
+        }, { timeout: 10_000, interval: 5 });
+        writeFileSync(join(readings, "timer-stamp"), "");
+        expect((await closed)[0]).toBe(0);
+        expect(record()?.state).toBe("finished");
+        const manual = runBackup(fixture, environment);
+        expect(manual.status, manual.stderr).toBe(0);
+        expect(manual.stdout).not.toContain("backup.waiting");
+      }, 30_000);
+
       it("starts a manual backup at once", () => {
         const { fixture, environment } = loadedBackup(false);
         const created = runBackup(fixture, environment);

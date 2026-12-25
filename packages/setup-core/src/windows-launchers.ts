@@ -3,13 +3,13 @@ import {
   link,
   lstat,
   mkdir,
+  readdir,
   readFile,
   rename,
   rm,
-  unlink,
   writeFile,
 } from "node:fs/promises";
-import { join, win32 } from "node:path";
+import { basename, dirname, join, win32 } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 type Launcher =
@@ -136,7 +136,8 @@ export async function manageWindowsLaunchers(
 /** Reads a launcher. `contents` is undefined if the file cannot be one of ours.
  * Another start publishes its launcher in short steps: the file briefly has a
  * second name, or only a first part of its contents on volumes without hard
- * links. Such a file is read again until it is complete or a second has passed. */
+ * links. Such a file is read again until it is complete or a second has passed.
+ * A second name that remains is from a start that ended early and is removed. */
 async function readLauncher(destination: string, expected: string) {
   for (let attempt = 0; ; attempt++) {
     const info = await lstat(destination);
@@ -149,8 +150,21 @@ async function readLauncher(destination: string, expected: string) {
       (contents !== undefined &&
         contents !== expected &&
         expected.startsWith(contents));
-    if (!incomplete || attempt === 50) return { contents };
-    await delay(20);
+    if (attempt === 50 && info.isFile() && info.nlink === 2)
+      await removeSecondName(destination);
+    else if (!incomplete || attempt >= 50) return { contents };
+    else await delay(20);
+  }
+}
+
+async function removeSecondName(destination: string) {
+  const { ino } = await lstat(destination, { bigint: true });
+  const directory = dirname(destination);
+  for (const name of await readdir(directory)) {
+    if (!name.startsWith(`${basename(destination)}.part-`)) continue;
+    const path = join(directory, name);
+    const info = await lstat(path, { bigint: true }).catch(() => undefined);
+    if (info?.ino === ino) await rm(path, { force: true });
   }
 }
 
@@ -176,7 +190,7 @@ async function publishLauncher(
         if (!code || !unsupported.includes(code)) throw error;
         await writeFile(destination, contents, { flag: "wx", mode: 0o600 });
       }
-      await unlink(temporary);
+      await rm(temporary, { force: true });
     } else await rename(temporary, destination);
   } catch (error) {
     await rm(temporary, { force: true });

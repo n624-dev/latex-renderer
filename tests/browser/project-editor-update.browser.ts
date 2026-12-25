@@ -218,9 +218,13 @@ it.each(["pdf.mjs", "pdf.worker.mjs"])(
   },
 );
 
-it.each(["a rebuilt document", "a later page"])(
-  "shows PNG when %s first needs a retired PDF character map",
-  async (first) => {
+it.each([
+  ["a rebuilt document", "cmap", "cmaps/UniJIS-UTF16-H.bcmap"],
+  ["a later page", "cmap", "cmaps/UniJIS-UTF16-H.bcmap"],
+  ["a later page", "image", "wasm/jbig2_nowasm_fallback.js"],
+] as const)(
+  "shows PNG when %s first needs the retired PDF %s data",
+  async (first, kind, asset) => {
     if (!browser) throw new Error("Test browser did not start");
     const later = first === "a later page";
     const requests: EditorBrowserRequest[] = [];
@@ -230,7 +234,7 @@ it.each(["a rebuilt document", "a later page"])(
         requests.push(request);
       },
     });
-    fixture.state.pages = later ? ["plain", "cmap"] : ["plain"];
+    fixture.state.pages = later ? ["plain", kind] : ["plain"];
     try {
       const page = await newTestPage(browser, {
         locale: "en-US",
@@ -250,9 +254,9 @@ it.each(["a rebuilt document", "a later page"])(
         await expect
           .poll(() => canvas.getAttribute("aria-label"))
           .toBe(later ? "PDF 1 / 2" : "PDF 1 / 1");
-        const cmapRequests = () =>
-          requests.filter(({ path }) => path.includes("/pdf/cmaps/"));
-        expect(cmapRequests()).toEqual([]);
+        const assetRequests = () =>
+          requests.filter(({ path }) => path.endsWith("/pdf/" + asset));
+        expect(assetRequests()).toEqual([]);
 
         fixture.activateUpdate();
         const notice = page.locator("#editor-preview-notice");
@@ -261,12 +265,12 @@ it.each(["a rebuilt document", "a later page"])(
           await page.keyboard.insertText("% Unsaved during update\n");
           await page.locator("#editor-next").click();
         } else {
-          fixture.state.pages = ["cmap"];
+          fixture.state.pages = [kind];
           await page.locator("#editor-build").click();
         }
-        await expect.poll(cmapRequests).toContainEqual(
+        await expect.poll(assetRequests).toContainEqual(
           expect.objectContaining({
-            path: oldAssetRoot + "pdf/cmaps/UniJIS-UTF16-H.bcmap",
+            path: oldAssetRoot + "pdf/" + asset,
             status: 404,
           }),
         );
@@ -282,9 +286,9 @@ it.each(["a rebuilt document", "a later page"])(
           await expect
             .poll(() => canvas.getAttribute("aria-label"))
             .toBe("PDF 1 / 1");
-          expect(cmapRequests()).toContainEqual(
+          expect(assetRequests()).toContainEqual(
             expect.objectContaining({
-              path: newAssetRoot + "pdf/cmaps/UniJIS-UTF16-H.bcmap",
+              path: newAssetRoot + "pdf/" + asset,
               status: 200,
             }),
           );

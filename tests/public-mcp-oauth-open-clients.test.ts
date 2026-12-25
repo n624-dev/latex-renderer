@@ -29,7 +29,10 @@ import {
   authorizationLifetimeMs,
   GatewayOAuthTokens,
 } from "../apps/public-mcp-gateway/src/oauth-tokens.js";
-import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
+import {
+  maxClientAssertionsPerHost,
+  SqliteConnectionStore,
+} from "../apps/public-mcp-gateway/src/sqlite-connections.js";
 import { maxTokenPairsPerFamily } from "../apps/public-mcp-gateway/src/sqlite-oauth-tokens.js";
 
 const issuer = "https://gateway.example.com";
@@ -243,8 +246,8 @@ function createFixture(options: {
     ...(options.allowAuthorization
       ? { allowAuthorization: options.allowAuthorization }
       : {}),
-    claimAssertion: (hash, expiresAt, now) =>
-      store.claimClientAssertion(hash, expiresAt, now),
+    claimAssertion: (hash, expiresAt, now, host) =>
+      store.claimClientAssertion(hash, expiresAt, now, host),
     fetchMetadata: metadata.fetch,
     showConsent: (_request, authorization, client) => {
       shown.push(client);
@@ -755,6 +758,7 @@ describe("signed CIMD clients", () => {
     try {
       using fixture = createFixture({
         database,
+        cimd: [chatGptTrust],
         documents: {
           [chatGptClient]: serve(chatGptDocument),
           [chatGptJwks]: serve(jwks.RS256),
@@ -782,6 +786,100 @@ describe("signed CIMD clients", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it("counts assertions of listed clients, each other host and all other clients separately", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gateway-assertions-"));
+    const database = join(dir, "gateway.sqlite");
+    const other = "https://client.example.com/oauth/client.json";
+    try {
+      const expiresAt = startTime + 1000;
+      const hash = (n: number) => n.toString(16).padStart(64, "0");
+      const store = new SqliteConnectionStore(database);
+      for (let n = 0; n < maxClientAssertionsPerHost; n++)
+        store.claimClientAssertion(
+          hash(n),
+          expiresAt,
+          startTime,
+          "client.example.com",
+        );
+      store.close();
+      // The counts survive a restart.
+      using fixture = createFixture({
+        database,
+        cimd: [chatGptTrust],
+        documents: {
+          [chatGptClient]: serve(chatGptDocument),
+          [chatGptJwks]: serve(jwks.RS256),
+          [claudeConfidentialClient]: serve(claudeConfidentialDocument),
+          [claudeJwks]: serve(jwks.ES256),
+          [other]: serve({
+            client_id: other,
+            client_name: "Example",
+            redirect_uris: ["https://client.example.com/callback"],
+            token_endpoint_auth_method: "private_key_jwt",
+            jwks: jwks.ES256,
+          }),
+        },
+      });
+      const status = async (
+        id: string,
+        redirect: string,
+        key: "RS256" | "ES256",
+      ) =>
+        (
+          await fixture.token({
+            ...(await fixture.grant(id, redirect)),
+            ...(await signed(id, key)),
+          })
+        ).status;
+      expect(
+        await status(other, "https://client.example.com/callback", "ES256"),
+      ).toBe(503);
+      expect(
+        await status(claudeConfidentialClient, claudeRedirect, "ES256"),
+      ).toBe(200);
+      const db = new DatabaseSync(database);
+      try {
+        db.exec(`WITH RECURSIVE ids(n) AS (SELECT 1000 UNION ALL SELECT n + 1 FROM ids WHERE n < 5095)
+          INSERT INTO client_assertions SELECT printf('%064x', n), ${expiresAt} FROM ids;
+          INSERT OR IGNORE INTO client_assertion_hosts SELECT hash, hash FROM client_assertions`);
+      } finally {
+        db.close();
+      }
+      expect(
+        await status(claudeConfidentialClient, claudeRedirect, "ES256"),
+      ).toBe(503);
+      expect(await status(chatGptClient, chatGptRedirect, "RS256")).toBe(200);
+      // A recorded assertion stays recorded at the limit.
+      expect(
+        fixture.store.claimClientAssertion(hash(0), expiresAt, startTime),
+      ).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps document reads for listed clients when other clients reach their limit", async () => {
+    using fixture = createFixture({
+      cimd: [chatGptTrust],
+      documents: {
+        [chatGptClient]: serve(chatGptDocument),
+        [claudeClient]: serve(claudeDocument),
+      },
+    });
+    for (let n = 0; n < clientMetadataLimits.fetchesPerMinute; n++)
+      await fixture.token({
+        grant_type: "refresh_token",
+        refresh_token: "unknown",
+        client_id: `https://client-${n}.example.com/client.json`,
+      });
+    expect((await fixture.authorize(claudeClient, claudeRedirect)).status).toBe(
+      503,
+    );
+    expect(
+      (await fixture.authorize(chatGptClient, chatGptRedirect)).status,
+    ).toBe(200);
   });
 
   it("accepts an assertion only once", async () => {

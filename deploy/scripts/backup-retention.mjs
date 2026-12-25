@@ -12,6 +12,8 @@ export const verificationReceiptPath =
   "/var/lib/latex-renderer-backup-verification/latest.json";
 export const retentionStatePath = (receiptPath) =>
   join(dirname(receiptPath), "retention.json");
+export const backupRequestPath = (receiptPath) =>
+  join(dirname(receiptPath), "requested.json");
 
 const dayMs = 86_400_000;
 const retentionLimits = ["maxAgeDays", "maxGenerations", "maxTotalBytes"];

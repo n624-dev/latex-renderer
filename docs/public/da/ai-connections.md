@@ -4,10 +4,10 @@ category: AI og MCP
 title: AI-forbindelser
 description: Slut ChatGPT eller Claude til din egen Renderer, og administrer adgang.
 navOrder: 46
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.9.0"
-revision: "2db659d47667"
-translatedFrom: "b9a1a3ef61a5"
+revision: "ce83b9e5d509"
+translatedFrom: "893d60f9aa8c"
 ---
 
 Den centrale gateway videresender forespørgsler. Dokumenterne behandles på din egen LaTeX Renderer. Du skal have en konto der, og AI-forbindelser skal være aktiveret. Din Renderer gemmer dokumenter, job og resultater.
@@ -76,4 +76,4 @@ Gatewayen gemmer forbindelsesdata, konto-id’er, godkendelser og krypterede HTT
 
 `server ai` accepterer også det gamle navn `server chatgpt`. Udskyd opsætningen med `--skip`. Registrer agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, konfigurer og start tjenesten separat. Tjek status med `sudo n624-latex server ai --status`.
 
-`--stop` stopper og deaktiverer tjenesten. `--retire-key` tilbagekalder først nøglen. Føj `--rotate-agent-key` til registreringskommandoen for at skifte nøgle. Genstart agenttjenesten, når nøglen er udskiftet.
+`--stop` stopper og deaktiverer tjenesten. `--retire-key` tilbagekalder først nøglen og stopper og deaktiverer derefter tjenesten. Føj `--rotate-agent-key` til registreringskommandoen for at skifte nøgle. Genstart agenttjenesten, når nøglen er udskiftet. Hvis du registrerer igen efter `--retire-key`, skal du i stedet køre `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

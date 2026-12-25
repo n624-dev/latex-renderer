@@ -86,6 +86,8 @@ export interface ManagedSetupState {
   readonly managedMcpClients: readonly ("codex" | "claude")[];
   readonly windowsUserPathAdded: boolean;
   readonly windowsLauncherLayout?: 1;
+  /** Skill of the replaced client, until an update has refreshed the Skills. */
+  readonly previousSkillSource?: string;
   readonly installedAt: string;
   readonly updatedAt: string;
 }
@@ -467,22 +469,10 @@ export async function installDistribution({
     await mkdir(dirname(paths.installDirectory), { recursive: true });
     await rm(staging, { recursive: true, force: true });
     await cp(payload, staging, { recursive: true, errorOnExist: true });
-    if (installExists) {
-      backup = `${paths.installDirectory}.backup-${timestamp()}`;
-      await rename(paths.installDirectory, backup);
-    }
-    try {
-      await rename(staging, paths.installDirectory);
-    } catch (error) {
-      await rm(staging, { recursive: true, force: true });
-      if (backup && !(await exists(paths.installDirectory)))
-        await rename(backup, paths.installDirectory);
-      throw error;
-    }
-
     const now = new Date().toISOString();
     const previous =
       existingState.kind === "managed" ? existingState.state : undefined;
+    const backupDirectory = `${paths.installDirectory}.backup-${timestamp()}`;
     const recorded = previous ? launcherPaths(paths, previous) : paths;
     const baseState: ManagedSetupState = {
       format: 2,
@@ -501,16 +491,38 @@ export async function installDistribution({
           normalizePath(paths.binDirectory, paths.platform)
           ? previous.windowsUserPathAdded
           : false,
+      ...(previous
+        ? {
+            previousSkillSource:
+              previous.previousSkillSource ?? join(backupDirectory, "skill"),
+          }
+        : {}),
       installedAt: previous?.installedAt ?? now,
       updatedAt: now,
     };
-    await writeManagedState(paths, baseState);
+    // The state moves with the payload, so an interrupted update can be repeated.
+    await writeManagedState(
+      { ...paths, statePath: join(staging, STATE_FILE) },
+      baseState,
+    );
+    if (installExists) {
+      await rename(paths.installDirectory, backupDirectory);
+      backup = backupDirectory;
+    }
+    try {
+      await rename(staging, paths.installDirectory);
+    } catch (error) {
+      await rm(staging, { recursive: true, force: true });
+      if (backup && !(await exists(paths.installDirectory)))
+        await rename(backup, paths.installDirectory);
+      throw error;
+    }
+
     const repair = await repairSetup({
       ...options,
       skillTarget,
       mcpTarget,
       undoLaunchers,
-      ...(backup ? { previousSkillSource: join(backup, "skill") } : {}),
     });
     output.write(
       `LaTeX Renderer client ${checkedManifest.version} ${
@@ -800,13 +812,11 @@ export async function doctorSetup(
 export async function repairSetup({
   skillTarget,
   mcpTarget,
-  previousSkillSource,
   undoLaunchers,
   ...options
 }: CoreOptions & {
   skillTarget?: SkillTarget;
   mcpTarget?: McpTarget;
-  previousSkillSource?: string;
   undoLaunchers?: (() => Promise<void>)[];
 } = {}): Promise<RepairResult> {
   const paths = resolveSetupPaths(options);
@@ -827,6 +837,7 @@ export async function repairSetup({
     );
   const output = options.output ?? process.stdout;
   const warning = options.warning ?? process.stderr;
+  const { previousSkillSource, ...currentState } = stateResult.state;
   const selectedSkill = skillTarget ?? stateResult.state.skillTarget;
   const selectedMcp = mcpTarget ?? stateResult.state.mcpTarget;
   const recorded = launcherPaths(paths, stateResult.state);
@@ -877,6 +888,7 @@ export async function repairSetup({
       else repaired.push(`skill:${result.destination}`);
     }
   }
+  if (previousSkillSource) await writeManagedState(paths, currentState);
 
   const mcp = repairMcpTargets(
     recorded,
@@ -892,7 +904,7 @@ export async function repairSetup({
       stateResult.state.windowsUserPathAdded) ||
     repaired.includes("path.windows_user");
   const nextState: ManagedSetupState = {
-    ...stateResult.state,
+    ...currentState,
     binDirectory: recorded.binDirectory,
     ...(paths.platform === "win32"
       ? { windowsLauncherLayout: 1 as const }
@@ -1248,6 +1260,8 @@ function normalizeState(
         !/[\r\n\0";]/.test(value.binDirectory))) &&
     (value.windowsLauncherLayout === undefined ||
       value.windowsLauncherLayout === 1) &&
+    (value.previousSkillSource === undefined ||
+      typeof value.previousSkillSource === "string") &&
     isTarget(value.skillTarget) &&
     isTarget(value.mcpTarget) &&
     Array.isArray(value.managedMcpClients) &&

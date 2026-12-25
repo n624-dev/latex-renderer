@@ -1,5 +1,8 @@
+import type { LookupAddress } from "node:dns";
+import { Resolver } from "node:dns/promises";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { request as httpsRequest, type RequestOptions } from "node:https";
+import { networkInterfaces } from "node:os";
 import { pinPublicHttps } from "@latex-renderer/shared/public-https";
 
 /** The document cannot be read right now. Earlier valid metadata stays usable. */
@@ -41,10 +44,49 @@ export const clientMetadataLimits = {
   jwksEntries: 64,
   keyRefreshIntervalMs: 60_000,
   concurrentFetches: 8,
+  concurrentFetchesPerHost: 4,
+  documentsPerHost: 16,
+  jwksPerHost: 8,
   fetchesPerClientMinute: 6,
   fetchesPerHostMinute: 12,
   fetchesPerMinute: 120,
 } as const;
+
+/**
+ * Asks the configured DNS servers directly. Unlike the operating system's
+ * resolver, these queries use no shared worker thread and stop with the signal.
+ * They do not read /etc/hosts.
+ */
+export async function lookupPublicDns(
+  hostname: string,
+  signal: AbortSignal,
+  resolver: Pick<Resolver, "resolve4" | "resolve6" | "cancel"> = new Resolver(),
+): Promise<LookupAddress[]> {
+  signal.throwIfAborted();
+  const cancel = () => resolver.cancel();
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    const [v4, v6] = await Promise.allSettled([
+      resolver.resolve4(hostname),
+      resolver.resolve6(hostname),
+    ]);
+    signal.throwIfAborted();
+    if (v4.status === "rejected" && v6.status === "rejected")
+      throw new Error("DNS lookup failed", { cause: v4.reason });
+    const list = (result: typeof v4, family: 4 | 6) =>
+      result.status === "fulfilled"
+        ? result.value.map((address) => ({ address, family }))
+        : [];
+    const ipv4 = Object.values(networkInterfaces()).some((entries) =>
+      entries?.some((entry) => !entry.internal && entry.family === "IPv4"),
+    );
+    return ipv4
+      ? [...list(v4, 4), ...list(v6, 6)]
+      : [...list(v6, 6), ...list(v4, 4)];
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
 
 /**
  * Reads one JSON document from a public HTTPS server on port 443. The address
@@ -54,6 +96,7 @@ export const clientMetadataLimits = {
 export function createClientMetadataFetcher(
   dependencies: {
     pin?: typeof pinPublicHttps;
+    lookup?: typeof lookupPublicDns;
     request?: (
       options: RequestOptions,
       callback: (response: IncomingMessage) => void,
@@ -72,7 +115,13 @@ export function createClientMetadataFetcher(
       throw new ClientMetadataRejected();
     let endpoint: Awaited<ReturnType<typeof pinPublicHttps>>;
     try {
-      endpoint = await pin(url, url.origin, signal, onPendingLookup);
+      endpoint = await pin(
+        url,
+        url.origin,
+        signal,
+        onPendingLookup,
+        dependencies.lookup,
+      );
       signal.throwIfAborted();
     } catch {
       throw new ClientMetadataUnavailable();
@@ -168,6 +217,7 @@ export class ClientMetadataFetchBudget {
   readonly #clock: () => number;
   readonly #clients = new Map<string, number>();
   readonly #hosts = new Map<string, number>();
+  readonly #activeHosts = new Map<string, number>();
   #window = 0;
   #total = 0;
   #active = 0;
@@ -176,6 +226,7 @@ export class ClientMetadataFetchBudget {
     clock: () => number,
     private readonly limits: {
       concurrentFetches: number;
+      concurrentFetchesPerHost?: number;
       fetchesPerHostMinute: number;
       fetchesPerMinute: number;
       fetchesPerClientMinute: number;
@@ -195,8 +246,10 @@ export class ClientMetadataFetchBudget {
     }
     const used = this.#hosts.get(host) ?? 0;
     const reads = this.#clients.get(clientId) ?? 0;
+    const activeForHost = this.#activeHosts.get(host) ?? 0;
     if (
       this.#active >= this.limits.concurrentFetches ||
+      activeForHost >= (this.limits.concurrentFetchesPerHost ?? Infinity) ||
       this.#total >= this.limits.fetchesPerMinute ||
       used >= this.limits.fetchesPerHostMinute ||
       reads >= this.limits.fetchesPerClientMinute
@@ -206,11 +259,15 @@ export class ClientMetadataFetchBudget {
     this.#clients.set(clientId, reads + 1);
     this.#total += 1;
     this.#active += 1;
+    this.#activeHosts.set(host, activeForHost + 1);
     let released = false;
     return () => {
       if (released) return;
       released = true;
       this.#active -= 1;
+      const remaining = (this.#activeHosts.get(host) ?? 1) - 1;
+      if (remaining) this.#activeHosts.set(host, remaining);
+      else this.#activeHosts.delete(host);
     };
   }
 }
@@ -238,6 +295,7 @@ export class ClientMetadataCache<T> {
       clock: () => number;
       maxBytes: number;
       maxEntries: number;
+      maxEntriesPerHost?: number | undefined;
       timeoutMs?: number;
       minCacheMs?: number;
       maxCacheMs?: number;
@@ -344,6 +402,14 @@ export class ClientMetadataCache<T> {
       freshUntil: fetchedAt + lifetime,
       usableUntil: fetchedAt + maxCacheMs,
     });
+    const { maxEntriesPerHost } = this.options;
+    if (maxEntriesPerHost !== undefined) {
+      const sameHost = [...this.#entries.keys()].filter(
+        (key) => new URL(key).hostname === target.hostname,
+      );
+      for (const oldest of sameHost.slice(0, -maxEntriesPerHost))
+        this.#entries.delete(oldest);
+    }
     for (const oldest of this.#entries.keys()) {
       if (this.#entries.size <= this.options.maxEntries) break;
       this.#entries.delete(oldest);

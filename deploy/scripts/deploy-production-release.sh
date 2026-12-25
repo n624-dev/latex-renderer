@@ -439,8 +439,12 @@ progress_step switch
 deployment_checkpoint quiesce-and-prepare-host
 # The remote MCP socket Wants the enabled agent. Keep a manually stopped
 # agent down even when deployment or failure recovery reopens that socket.
+# An agent that failed, waits for its restart or stopped together with the
+# socket was not stopped by hand and starts again with the socket.
 agent_unit=latex-renderer-public-mcp-agent.service
-if systemctl is-enabled --quiet "$agent_unit" && ! systemctl is-active --quiet "$agent_unit"; then
+if systemctl is-enabled --quiet "$agent_unit" &&
+   [ "$(systemctl show --property=ActiveState --value "$agent_unit")" = inactive ] &&
+   systemctl is-active --quiet latex-renderer-remote-mcp.socket; then
   agent_guard_dir="/run/systemd/system/$agent_unit.d"
   mkdir -p "$agent_guard_dir"
   agent_guard="$agent_guard_dir/90-deploy-$$.conf"

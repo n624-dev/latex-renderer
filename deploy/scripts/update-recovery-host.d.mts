@@ -18,9 +18,14 @@ export function withQuiescedRecovery<T>(
         options: import("node:child_process").ExecFileSyncOptions,
       ) => unknown;
     };
+    holdAgent?: () => Promise<(() => Promise<void>) | undefined>;
   },
   action: (point: RecoveryPoint) => Promise<T>,
 ): Promise<T>;
+export function holdStoppedAgent(
+  run?: (...args: string[]) => string,
+  directory?: string,
+): Promise<(() => Promise<void>) | undefined>;
 export function withHostRecovery<T>(
   action: (point: RecoveryPoint | null) => Promise<T>,
   options?: { requireNormalMaintenance?: boolean },

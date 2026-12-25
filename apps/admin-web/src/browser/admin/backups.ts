@@ -306,14 +306,22 @@ export function createBackups({
   async function backups() {
     out.insertAdjacentHTML(
       "beforeend",
-      section(adminMessage("backups"), '<div id="backups-content"></div>'),
+      section(
+        adminMessage("backups"),
+        `<div id="backups-content"><p class="muted">${label("loading")}</p></div>`,
+      ),
     );
     const root = requireElement<HTMLElement>(out, "#backups-content");
-    const [status, retention] = await Promise.all([
-      (request("/backups/status") as Promise<BackupStatus>).catch(() => null),
-      (request(retentionPath) as Promise<RetentionStatus>).catch(() => null),
-    ]);
-    if (!root.isConnected) return;
+    const replaced = () => !root.isConnected;
+    // Each request starts a host process. Run one at a time on slow hosts.
+    const status = await (
+      request("/backups/status") as Promise<BackupStatus>
+    ).catch(() => null);
+    if (replaced()) return;
+    const retention = await (
+      request(retentionPath) as Promise<RetentionStatus>
+    ).catch(() => null);
+    if (replaced()) return;
     root.innerHTML = `${status ? backupControls(status) : `<p class="notice warning">${label("backupStatusUnavailable")}</p>`}
       <h3>${label("retentionTitle")}</h3>
       <div id="retention-result" aria-live="polite"></div>

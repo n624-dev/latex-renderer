@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen
 description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegang.
 navOrder: 46
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.9.0"
-revision: "a5663be6d9ef"
-translatedFrom: "b9a1a3ef61a5"
+revision: "93ac322fe615"
+translatedFrom: "893d60f9aa8c"
 ---
 
 De beheerde gateway stuurt verzoeken door. Voor de verwerking heb je een account nodig op een zelf gehoste LaTeX Renderer waarop AI-verbindingen zijn ingeschakeld. Je Renderer bewaart de documenten, taken en resultaten.
@@ -76,4 +76,4 @@ De gateway bewaart verbindingsgegevens, account-ID’s, toestemmingen en versleu
 
 `server ai` accepteert ook de oude naam `server chatgpt`. Stel de configuratie uit met `--skip`. Registreer de agent met `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Configureer en start de dienst apart en controleer deze met `sudo n624-latex server ai --status`.
 
-`--stop` stopt de dienst en schakelt deze uit. `--retire-key` trekt eerst de sleutel in. Voeg `--rotate-agent-key` toe aan de registratieopdracht om de sleutel te vervangen. Start de agentservice opnieuw zodra de sleutel is vervangen.
+`--stop` stopt de dienst en schakelt deze uit. `--retire-key` trekt eerst de sleutel in, stopt daarna de dienst en schakelt deze uit. Voeg `--rotate-agent-key` toe aan de registratieopdracht om de sleutel te vervangen. Start de agentservice opnieuw zodra de sleutel is vervangen. Als je na `--retire-key` opnieuw registreert, voer dan in plaats daarvan `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` uit.

@@ -68,6 +68,34 @@ describe("production hardening", () => {
       expect(unit).not.toMatch(/^ReadWritePaths=(?:.* )?-?\/var\/lib\/latex-renderer(?:\s|$)/m);
     }
   });
+  it("lets backup controls finish a complete check before their callers give up", () => {
+    const seconds = (path: string, pattern: RegExp) => {
+      const value = pattern.exec(read(path))?.[1];
+      expect(value, path).toBeDefined();
+      return Number(value?.replaceAll("_", "")) / (path.endsWith(".ts") ? 1000 : 1);
+    };
+    const unit = "deploy/systemd/latex-renderer-backup-control@.service";
+    const limit = seconds(unit, /^RuntimeMaxSec=(\d+)s$/m);
+    const reader = seconds(
+      "deploy/systemd/latex-renderer-sqlite-wal-reader.service",
+      /uri=True, timeout=(\d+)\)/,
+    );
+    const api = seconds("apps/admin-api/src/routes/backups.ts", /controlTimeoutMs = ([\d_]+);/);
+    const wait = seconds("apps/admin-api/src/routes/backups.ts", /changeWaitMs = ([\d_]+);/);
+    const cli = seconds("apps/admin-cli/src/index.ts", /BACKUP_TIMEOUT_MS = ([\d_]+);/);
+    const caddy = seconds(
+      "deploy/reverse-proxy/Caddyfile.example",
+      /reverse_proxy @backups [^}]*response_header_timeout (\d+)s/,
+    );
+    expect(limit).toBeGreaterThanOrEqual(60);
+    // The reader starts before the limit of the control applies.
+    expect(api).toBeGreaterThan(reader + limit);
+    // Confirming retention limits calls the controls twice.
+    expect(cli).toBeGreaterThan(2 * (wait + api));
+    expect(caddy).toBeGreaterThan(2 * (wait + api));
+    expect(read(unit).split("[Service]")[0]).toMatch(/^CollectMode=inactive-or-failed$/m);
+    expect(read(unit)).toMatch(/^StandardError=journal$/m);
+  });
   it("keeps manager roots scoped below a root-owned group-writable state parent", () => {
     const install = read("deploy/scripts/install-host.sh"),
       prepare = read("deploy/scripts/prepare-host.sh");
@@ -571,13 +599,17 @@ describe("production deployment of service limits", () => {
   };
 
   it.skipIf(process.platform === "win32").each([
-    { enabled: true, active: true, web: "web" },
-    { enabled: true, active: false, web: "admin-web" },
-    { enabled: false, active: true, web: "web" },
-    { enabled: false, active: false, web: "web" },
+    { enabled: true, state: "active", socket: true, web: "web" },
+    { enabled: true, state: "inactive", socket: true, web: "admin-web" },
+    { enabled: true, state: "inactive", socket: false, web: "web" },
+    { enabled: true, state: "failed", socket: true, web: "web" },
+    { enabled: true, state: "activating", socket: true, web: "web" },
+    { enabled: false, state: "active", socket: true, web: "web" },
+    { enabled: false, state: "inactive", socket: true, web: "web" },
   ])(
-    "refreshes limits with $web and agent enabled=$enabled active=$active",
-    ({ enabled, active, web }) => {
+    "refreshes limits with $web and agent enabled=$enabled state=$state socket=$socket",
+    ({ enabled, state, socket, web }) => {
+      const stoppedByHand = enabled && state === "inactive" && socket;
       const guard = section(
         "agent_unit=latex-renderer-",
         'sh "$source_root/deploy/scripts/quiesce-image-manager.sh"',
@@ -602,7 +634,12 @@ describe("production deployment of service limits", () => {
       systemctl() {
         case "$1" in
           is-enabled) [ "$3" = latex-renderer-public-mcp-agent.service ] && ${enabled} ;;
-          is-active) ${active} ;;
+          is-active)
+            case "$3" in
+              latex-renderer-public-mcp-agent.service) [ ${state} = active ] ;;
+              latex-renderer-remote-mcp.socket) ${socket} ;;
+            esac ;;
+          show) echo ${state} ;;
           *) echo "$*" ;;
         esac
       }
@@ -630,11 +667,12 @@ describe("production deployment of service limits", () => {
           .split("\n")
           .filter((line) => line.endsWith("public-mcp-agent.service")),
       ).toEqual(
-        enabled && active
+        enabled && !stoppedByHand
           ? ["try-restart latex-renderer-public-mcp-agent.service"]
           : [],
       );
-      if (enabled && !active) {
+      expect(result.includes("ConditionPathExists=")).toBe(stoppedByHand);
+      if (stoppedByHand) {
         expect(result).toMatch(
           /ConditionPathExists=!\/proc\/\d+\ndaemon-reload\n/,
         );

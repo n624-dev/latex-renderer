@@ -4,10 +4,10 @@ category: Installation
 title: Install the CLI
 description: Install the CLI on Windows, macOS, or Linux and compile your first PDF from a terminal.
 navOrder: 15
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "a21476067a42"
-translatedFrom: "6111a259a22d"
+revision: "72507f83255a"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## Supported platforms {#対応環境}
@@ -143,6 +143,8 @@ Run the following command or repeat the original installation command.
 n624-latex setup
 ```
 
+`latex-render setup` updates the client without opening the settings page.
+
 > [!DETAILS] 履歴資料　Update clients running v1.6.9 or earlier
 >
 > Run the installer again to add `n624-latex`. [Windows can update without asking for your saved key again](/en/docs/windows/#更新).
@@ -182,5 +184,7 @@ n624-latex setup remove --yes
 ```
 
 Manual registrations of `n624-latex mcp` remain in your AI tool. Remove them there if you no longer need them.
+
+If you go back to v1.8.1 or earlier on Linux or macOS, delete the leftover link `~/.local/bin/latex-render-admin`.
 
 To keep credentials or skills from a downloadable installation, use `--keep-credential` or `--keep-skills`, respectively. To remove the client with the Windows script, see the [Windows instructions](/en/docs/windows/#アンインストール).

@@ -9,7 +9,8 @@ Latex Renderer keeps no history of these values and sends them nowhere.
 | Purpose | Source | Access |
 | --- | --- | --- |
 | Is a service process alive? | loopback `/health` of each service | This host |
-| Can the service answer and render? | `/health`, `/health/rendering`, `/health/status` | Public |
+| Does the service answer? | `/health` | Public |
+| Can the service render? | `/health/rendering` (`503` if not), `rendering` in the `/health/status` response (always `200`) | Public |
 | Which part is idle, waiting or broken? | `/health/components` on the status socket, `health` in `GET /admin/api/v1/system/status`, the System page | Administrators |
 | Values for a monitoring system | `/metrics` on the status socket | Administrators of this host |
 

@@ -6,7 +6,7 @@ description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte p�
 navOrder: 45
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "7abf6099bce7"
+revision: "0ed014d04535"
 translatedFrom: "fcd9bd6df4fd"
 ---
 
@@ -51,7 +51,7 @@ Záznam je dostupný 24 hodin od přijetí. Pokud u nedávného požadavku dotaz
 
 ### Kontrola PDF přiloženého v ChatGPT {#chatgptに添付したpdfを検査する}
 
-Je-li import povolen, přiložte PDF a požádejte o kontrolu rozměrů stránek, písem, textu, záložek a struktury. Pro zvětšení uveďte stránku a oblast. Ověřte SHA-256, rozsah kontroly a zkrácení výsledků. Originál a zpráva jsou přístupné hodinu od přijetí a automaticky se odstraní.
+Je-li import povolen, přiložte PDF a požádejte o kontrolu rozměrů stránek, písem, textu, záložek a struktury. Pro zvětšení uveďte stránku a oblast. Ověřte SHA-256, rozsah kontroly a zkrácení výsledků. Originál a zpráva jsou přístupné hodinu od přijetí a automaticky se odstraní. Z přiloženého PDF se nevytváří uložený projekt.
 
 ## Kontrola připojení z ChatGPT nebo jiného klienta {#chatgptなどの接続を確認する}
 
@@ -98,10 +98,10 @@ Předejte asistentovi text dokumentu pro vytvoření PDF a SVG, diagnostiku chyb
 > - **Včasné PDF a opakování SVG.** Stáhněte PDF, jakmile je definitivní. `stages.pdf` a `stages.svg` popisují jednotlivé fáze, stav úlohy celkový výsledek. Selže-li jen SVG, `retry_svg_render` zopakuje extrakci se zachováním PDF, ID úlohy a vstupu. Pro opětovné odeslání stejného požadavku použijte stejné `idempotencyKey`, pro další pokus jiné. Nejvýše 8 pokusů včetně prvního neprodlužuje dobu uchování PDF. U starých úloh bez kontrolního bodu použijte `retry_render`. V `get_render_diagnostics` nastavte `stage` na `pdf` nebo `svg` pro načtení protokolu příslušné fáze. Při vynechání má přednost selhání SVG.
 > - Pro `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` zopakujte do 24 hodin stejné vstupy a `idempotencyKey` pro získání výsledku. Poté se do sedmého dne vrací `IDEMPOTENCY_EXPIRED`. Pro novou akci použijte nový klíč. `retry_render` funguje u prošlé úlohy s dostupným zdrojem. Při `STORAGE_PRESSURE` (`503`) uvolněte místo.
 > - **Náhledy a zdroje.** Nejprve vznikne první strana. Další si vyžádejte přes `get_render_preview` nebo zdroj náhledu. Je-li některá v přípravě, zopakujte požadavek na stejnou úlohu a stranu. Podporovány jsou také starší úlohy se všemi již vytvořenými stranami. `previewPages` a `pageCount` PDF uvádějí celkový počet. Seznam souborů vrací skutečné velikosti a SHA-256 pouze existujících souborů. Podporovaní klienti mohou stahovat celá PDF, protokoly a SVG jako zdroje. Viz [Výsledky a zdroje MCP](/cs/docs/reference/#mcpの結果とresource).
-> - **Průběh práce a vyhledávání v prostředí.** Bez otevření webu můžete postupovat `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` nebo `get_render_preview` → oprava vstupu → `retry_render` nebo nový převod → načtení zdroje. Webový odkaz je určen pro uživatele. Tento postup používá engine `lualatex` se zakázaným spouštěním příkazů a externí sítí. Hledání balíčků a písem vrací nejvýše 50 výsledků a kurzor pouze tehdy, pokud zbývají další.
+> - **Průběh práce a vyhledávání v prostředí.** Bez otevření webu můžete postupovat `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` nebo `get_render_preview` → oprava vstupu → `retry_render` nebo nový převod → načtení zdroje. Webový odkaz je určen pro uživatele. Dostupné enginy a výstupní formáty zjistíte pomocí `get_renderer_capabilities`. Výchozí engine je `lualatex`. Hledání balíčků a písem vrací nejvýše 50 výsledků a kurzor pouze tehdy, pokud zbývají další.
 > - `check_document_requirements` s `inspectEntrypoint` vypíše statické kandidáty a případy `unknown` s číslem řádku. Zopakujte `probe_document_requirements` beze změn. Výsledky (`incompatible_engine`, `missing_import`, `not_checked`) závisí na prostředí, enginu, vstupech a `checkerVersion`. Při `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` zkuste později. Kombinované posloupnosti znaků se nekontrolují. Local MCP používá `Prefer: document-requirements-evidence` a přijímá starší odpovědi.
 > - `externalProcessing` uvádí podle dokumentace balíčku, zda běžné použití vyžaduje shell escape nebo jiný program, který tato služba nespouští (`depends_on_use`). Závisí to na použitých volbách a příkazech, nikoli na instalaci. Neprověřené balíčky mají `not_checked`. Po dokončení zprávy o kvalitě porovná `renderedPdf` (`jobId`, `pdfSha256`) požadovaná písma s názvy v hotovém PDF a výsledek vrátí v `renderedPdfFonts`. Se zadaným `postScriptName` lze chybějící písmo označit jako `not_listed`. Výslednou kvalitu ověřte na stránkách. Local MCP k porovnání vyžaduje také oprávnění `render:pdf:inspect`.
-> - `get_render_preview_sheet` zobrazí až čtyři stránky. `locate_render_source` měří v bodech od levého horního rohu před otočením a ořezem. `compare_render_quality` porovná až dvanáct stránek. LuaLaTeX podle `reproducibility` použije začátek každého běhu (`latest`) nebo pevný čas UTC (`fixed`). Viz `workerObservations[].appliedReproducibility` v manifestu.
+> - `get_render_preview_sheet` zobrazí až čtyři stránky. `locate_render_source` měří v bodech od levého horního rohu před otočením a ořezem. `compare_render_quality` porovná až dvanáct stránek. LuaLaTeX podle `reproducibility` použije začátek každého běhu (`latest`) nebo pevný čas UTC (`fixed`). Úlohy vytvořené před zavedením této volby používají čas svého přijetí, a to i při opakování samotného SVG. Viz `workerObservations[].appliedReproducibility` v manifestu.
 > - **Limity a chyby.** Po překročení minutového limitu nástroje se vrátí `REMOTE_MCP_RATE_LIMIT` (stav `429`) s počtem sekund čekání v `structuredContent` i v běžném `content`. Úlohy a vstupy jiných vlastníků se považují za neexistující.
 
 ### Oprávnění podle připojení {#接続方式ごとの操作と権限}

@@ -17,6 +17,8 @@ import { createResourceMonitor, readHostResources } from "./host-resources.mjs";
 
 const minute = 60_000;
 const hour = 60 * minute;
+// The checks before a backup process starts take longest on a loaded host.
+const backupStartMs = 5 * minute;
 export const scheduledWork = Object.freeze({
   // A server restart ends this wait, so it stays short.
   backup: Object.freeze({ waitMs: 30 * minute, memoryBytes: 256 * 1024 ** 2 }),
@@ -25,7 +27,8 @@ export const scheduledWork = Object.freeze({
   // Low storage is what cleanup solves, so it never waits for that.
   image_cleanup: Object.freeze({ waitMs: 24 * hour, memoryBytes: 0, freesStorage: true }),
   // The hourly cleanup always runs. Only its extra passes wait for the next one.
-  cleanup_follow_up: Object.freeze({ waitMs: 65 * minute, memoryBytes: 0, freesStorage: true }),
+  // That pass runs 55 to 65 minutes later, so the wait has to end before it.
+  cleanup_follow_up: Object.freeze({ waitMs: 50 * minute, memoryBytes: 0, freesStorage: true }),
 });
 
 export const backupCoordinationDirectory = "/run/latex-renderer-backup-coordination";
@@ -117,6 +120,7 @@ export function decideStart(work, { reasons }, since, now = Date.now()) {
   const first = recorded <= now ? recorded : now;
   const { waitMs, freesStorage } = scheduledWork[work];
   const until = first + waitMs;
+  // Low storage also outweighs load and failed readings: only cleanup ends it.
   const ready = reasons.length === 0 || (freesStorage && reasons.includes("storage_low"));
   return {
     outcome: ready ? "ready" : now >= until ? "limit" : "wait",
@@ -222,6 +226,12 @@ export function requestWaitingBackup(directory, { readCgroup = readBackupCgroup,
   }
 }
 
+/** Whether an administrator asked for a backup after the timer's `trigger`.
+ * `path` holds the time of the last request. See backup-control.mjs. */
+export function backupWasRequested(path, trigger) {
+  return Date.parse(readWorkRecords(path).requestedAt) >= trigger;
+}
+
 /** Whether the timer started this process. systemd keeps the trigger variables
  * of an earlier timer start for later manual starts, so they cannot tell. The
  * timer's stamp can. A start that replaces one for the same trigger, such as
@@ -234,7 +244,7 @@ export function backupTimerTrigger(previous, { path = backupTimerStamp, now = Da
     return null;
   }
   const age = now - trigger;
-  return age >= 0 && age < minute && previous?.trigger !== trigger ? trigger : null;
+  return age >= 0 && age < backupStartMs && previous?.trigger !== trigger ? trigger : null;
 }
 
 /** Whether the Image Manager is running an operation. The watchdog ends one
