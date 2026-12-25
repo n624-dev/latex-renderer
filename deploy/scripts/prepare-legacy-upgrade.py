@@ -544,7 +544,7 @@ class Preflight:
         require(pid > 0 and state["activeOperationId"] is None and state["persistenceError"] is None
                 and updater["status"] == "ready" and not updater["pending"]
                 and updater["running"]["slotId"] == updater["selectedSlotId"] == slot
-                and (not ready or state["policy"]["mode"] == "notify"), "Wait for a ready, idle controller.")
+                and (not ready or state["policy"]["mode"] == self.ready_mode), "Wait for a ready, idle controller.")
         if state["lastError"] is not None:
             self.state("compare", [state["lastOperationId"], state["lastError"]])
         process = Path("/proc") / str(pid)
@@ -652,6 +652,14 @@ class Preflight:
     def selected(self, names):
         return tuple(name for name in names if name in self.record.get("affected", UNITS) or name in RECOVERY)
 
+    def managed_release(self, root):
+        version = json.loads(self.read(Path(root) / ".latex-renderer-release.json"))["version"]
+        if version in self.rt.PREFLIGHT_VERSIONS:
+            return False
+        match = re.fullmatch(rf"({self.rt.VERSION})(?:-rc\.[1-9][0-9]*)?", version)
+        require(match and tuple(map(int, match[1].split("."))) > (1, 7, 8), "Check the installed application release.")
+        return True
+
     def snapshot(self):
         units = self.units()
         require(units[MANAGER]["loaded"] and not any(units[name]["active"] for name in WORK),
@@ -661,8 +669,8 @@ class Preflight:
         if units[MANAGER]["active"]:
             require(policy == self.query(slot["current"], units[MANAGER]["pid"]), "Controller state changed.")
         with self.rt.open_sealed(str(APP / "current"), stat.S_ISDIR, links=self.rt.release_links(str(APP))) as (root, _):
-            version = json.loads(self.read(Path(root) / ".latex-renderer-release.json"))["version"]
-            require(self.record or version in self.rt.PREFLIGHT_VERSIONS,
+            self.managed = self.managed_release(root)
+            require(self.record or not self.managed,
                     "This preflight requires an installed v1.7.4 through v1.7.8 application.")
             self.rt.check_recovery_release(root)
         self.idle()
@@ -1071,24 +1079,24 @@ class Preflight:
                             self.record["release"] == self.pending["release"], "Check preflight intent.")
                 else:
                     self.record = dict(self.pending, helper=helper, phase="started")
-                    if self.record["policy"]["mode"] == "automatic":
+                    if not self.managed and self.record["policy"]["mode"] == "automatic":
                         self.record["policySwitch"] = {
                             "version": 1, "mode": self.record["policy"]["mode"], "id": os.urandom(16).hex(),
                             "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                         }
                     atomic(intent, encode(self.record), 0o600)
-                # The old controller rewrites state.json from memory. Keep this
-                # receipt outside its directory and the replaceable host tools.
-                # A later package seeing notify must leave the receipt alone.
-                if self.record.get("policySwitch") and self.record["policy"]["mode"] == "automatic":
-                    atomic(POLICY.parent / "preflight-policy.json", encode(self.record["policySwitch"]), 0o644)
-                self.close_admission()
+                # Managed refreshes rely on the mutation lock, durable fences and admission markers.
+                if not self.managed:
+                    # The old controller rewrites state.json from memory. Keep the receipt outside it.
+                    if self.record.get("policySwitch") and self.record["policy"]["mode"] == "automatic":
+                        atomic(POLICY.parent / "preflight-policy.json", encode(self.record["policySwitch"]), 0o644)
+                    self.close_admission()
                 self.save("started")
             else:
                 print("Resuming update preflight at", self.record["phase"], flush=True)
+                self.managed = self.managed_release(self.record["release"])
                 require(set(self.affected(self.units())).issubset(self.record["affected"]),
                         "Check changed host dependencies before retrying.")
-            remove(POLICY / "intent.json")
             phase = PHASES.index(self.record["phase"])
             self.fence(FENCED, True)
             if phase == 0:
@@ -1118,11 +1126,12 @@ class Preflight:
                 verifier.close()
                 if phase < 3:
                     self.save("installed")
-                self.state("notify")
+                self.ready_mode = self.state("read" if self.managed else "notify")["mode"]
                 self.save("notify")
                 self.ready()
                 self.restore()
                 atomic(POLICY / "completing", b"1\n", 0o600)
+                remove(POLICY / "intent.json")
                 self.save("complete")
                 self.policy_batch("commit")
 
@@ -1147,9 +1156,7 @@ class Preflight:
 
 
 def completion_message(package, pending):
-    if pending is None:
-        return "Update preflight complete."
-    key = "policyPreflight" if pending else "preflightNotifyOnly"
+    key = "preflightAutomatic" if pending is None else "policyPreflight" if pending else "preflightNotifyOnly"
     configured = os.environ.get("PREFLIGHT_LOCALE", "")
     languages = os.environ.get("PREFLIGHT_LANGUAGES", "").split(":")
     if not re.match(r"^(C|POSIX)([.@]|$)", configured, re.I):
@@ -1163,6 +1170,8 @@ def completion_message(package, pending):
             message = package.get("messages", {}).get("no" if lang == "nb" else lang, {}).get(key)
             if message:
                 return message
+    if pending is None:
+        return "Preflight complete. Automatic updates are enabled."
     if pending:
         return ("Preflight switched updates to notify only. Automatic updates resume "
                 "after the application and Updater both succeed.")

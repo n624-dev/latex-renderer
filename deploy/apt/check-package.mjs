@@ -63,7 +63,8 @@ try {
   }
   const policy = JSON.parse(await readFile(join(server, "preflight.json"), "utf8"));
   if (Object.keys(policy.messages).length !== 17 ||
-      Object.values(policy.messages).some((entry) => !entry.policyPreflight || !entry.preflightNotifyOnly))
+      Object.values(policy.messages).some((entry) =>
+        !entry.policyPreflight || !entry.preflightNotifyOnly || !entry.preflightAutomatic))
     throw new Error("Expected translated preflight policy messages");
   if (policy.version !== version.value || !policy.units?.["latex-renderer-update-manager.service.d/zz-host-policy.conf"]
       ?.includes("privileged-runtime.py updater-controller") || !/^[a-f0-9]{64}$/.test(

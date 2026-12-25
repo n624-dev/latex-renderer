@@ -25,7 +25,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setInterval } from "node:timers";
 import { acquireMutationLock } from "./mutation-lock.mjs";
-import { ensureHostMutationReady } from "./host-mutation-boot.mjs";
+import { ensureHostMutationReady, optionalStat, policyRoot } from "./host-mutation-boot.mjs";
 import {
   applyPreparationExitCode,
   waitPrivilegedProcess,
@@ -1443,6 +1443,10 @@ async function startOperation(type, requestedVersion, task) {
         throw error;
       }
       await requireActivationComplete();
+      // A stopped preflight releases the lock even if its timer has already restarted.
+      if (type === "automatic-apply" &&
+          (await optionalStat(join(policyRoot, "intent.json")) || await optionalStat(join(policyRoot, "completing"))))
+        throw httpError(409, "UPDATE_POLICY_CHANGED", "Finish update preflight before automatic updates");
       if (type === "apply" || type === "automatic-apply") {
         const installed = await installedRelease();
         if (installed && !managedRelease(installed.version)) {

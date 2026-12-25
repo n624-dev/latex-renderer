@@ -27,6 +27,17 @@ import { loadWorkerConfig } from "../apps/renderer-worker/src/config.js";
 import { runRendererStage } from "../apps/renderer-worker/src/renderer-stage.js";
 import * as rendererOutput from "../apps/renderer-worker/src/renderer-output.js";
 const roots: string[] = [];
+const effective = { byteLimitEffective: true, fileCountLimitEffective: true };
+// Admission calls the strict check, a stage the one that tolerates a delayed
+// read. A module spy does not reach calls inside the module itself.
+function mockOutputLimits(set: (spy: ReturnType<typeof spyOnLimits>) => unknown) {
+  const spies = [spyOnLimits("assertRendererOutputDisk"), spyOnLimits("readOutputLimits")];
+  spies.forEach(set);
+  return () => { spies.forEach((spy) => spy.mockRestore()); };
+}
+function spyOnLimits(name: "assertRendererOutputDisk" | "readOutputLimits") {
+  return vi.spyOn(rendererOutput, name as "assertRendererOutputDisk");
+}
 afterEach(async () => {
   vi.unstubAllEnvs();
   for (const root of roots.splice(0))
@@ -135,7 +146,7 @@ describe.skipIf(process.platform === "win32")(
       await mkdir(staging);
       delete config.outputTmpfs;
       config.outputDisk = { pool, blocks: 5, inodes: 8 };
-      const verified = vi.spyOn(rendererOutput, "assertRendererOutputDisk").mockReturnValue({ byteLimitEffective: true, fileCountLimitEffective: true });
+      const restoreLimits = mockOutputLimits((spy) => spy.mockReturnValue(effective));
       const job = `job_${"a".repeat(32)}`;
       try {
         const result = await runRendererStage(database, config,
@@ -150,7 +161,7 @@ describe.skipIf(process.platform === "win32")(
         expect(calls.slice(0, cleanup).some((args) => args.includes(`name=^${name}$`))).toBe(true);
         await expect(readdir(pool)).resolves.toEqual([]);
       } finally {
-        verified.mockRestore();
+        restoreLimits();
         database.close();
       }
     });
@@ -160,7 +171,7 @@ describe.skipIf(process.platform === "win32")(
       const pool = join(f.root, "pool");
       await mkdir(pool);
       config.outputDisk = { pool, blocks: 5, inodes: 8 };
-      const verified = vi.spyOn(rendererOutput, "assertRendererOutputDisk").mockReturnValue({ byteLimitEffective: true, fileCountLimitEffective: true });
+      const restoreLimits = mockOutputLimits((spy) => spy.mockReturnValue(effective));
       const mkdirSync = filesystemSync.mkdirSync;
       const readOnly = vi.spyOn(filesystemSync, "mkdirSync").mockImplementation((path, options) => {
         if (String(path).startsWith(pool + "/"))
@@ -184,7 +195,7 @@ describe.skipIf(process.platform === "win32")(
         database.close();
         readOnly.mockRestore();
         syncBuiltinESMExports();
-        verified.mockRestore();
+        restoreLimits();
       }
     });
 
@@ -194,8 +205,8 @@ describe.skipIf(process.platform === "win32")(
       const pool = join(f.root, "pool");
       config.outputDisk = { pool, blocks: 5, inodes: 8 };
       await mkdir(pool);
-      const verified = vi.spyOn(rendererOutput, "assertRendererOutputDisk")
-        .mockReturnValueOnce({ byteLimitEffective: true, fileCountLimitEffective: true }).mockImplementation(() => { throw new Error("Project enforcement disabled"); });
+      const restoreLimits = mockOutputLimits((spy) => spy.mockReturnValueOnce(effective)
+        .mockImplementation(() => { throw new Error("Project enforcement disabled"); }));
       const report = vi.fn();
       config.outputVerificationFailed = report;
       const database = new RendererDatabase(config.databasePath);
@@ -210,7 +221,7 @@ describe.skipIf(process.platform === "win32")(
         await expect(readdir(pool)).resolves.toEqual([]);
       } finally {
         database.close();
-        verified.mockRestore();
+        restoreLimits();
       }
     }, 5_000);
 
