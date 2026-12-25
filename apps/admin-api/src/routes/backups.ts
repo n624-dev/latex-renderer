@@ -16,6 +16,8 @@ const limits = z.strictObject({
 // Longer than RuntimeMaxSec in latex-renderer-backup-control@.service and the
 // wait of latex-renderer-sqlite-wal-reader.service, which starts before it.
 const controlTimeoutMs = 100_000;
+// More waiting requests than this are refused at once.
+const maxWaitingControls = 16;
 const token = z.string().regex(/^[a-f0-9]{64}$/);
 export const backupRetentionRequestSchema = limits.extend({
   reason: adminMutationReasonSchema,
@@ -64,6 +66,7 @@ function controlQueue(size: number) {
   ): Promise<object> => {
     const deadline = Date.now() + controlTimeoutMs;
     if (running < size) running++;
+    else if (waiting.length >= maxWaitingControls) throw unavailable();
     else
       await new Promise<void>((resolve, reject) => {
         const start = () => {

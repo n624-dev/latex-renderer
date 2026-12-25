@@ -295,6 +295,29 @@ describe("admin backup retention routes", () => {
     expect((await retry).status).toBe(200);
   });
 
+  it("refuses a read at once when too many are waiting", async () => {
+    const connected: (() => void)[] = [];
+    connect.mockImplementation(() => {
+      const socket = new FakeSocket(respond);
+      connected.push(() => socket.emit("connect"));
+      return socket;
+    });
+    const preview = (days: number) =>
+      get(`?maxAgeDays=${days}&maxGenerations=2&maxTotalBytes=0`);
+    // Two run and sixteen wait.
+    const accepted = Array.from({ length: 18 }, (_, day) => preview(day + 1));
+    await vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(18));
+    await vi.waitFor(() => expect(connected).toHaveLength(2));
+    expect((await preview(19)).status).toBe(503);
+    expect(connected).toHaveLength(2);
+    for (let index = 0; index < 18; index++) {
+      await vi.waitFor(() => expect(connected.length).toBeGreaterThan(index));
+      connected[index]?.();
+    }
+    for (const response of await Promise.all(accepted))
+      expect(response.status).toBe(200);
+  });
+
   it("stops waiting for a turn after the control time limit", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
@@ -312,6 +335,7 @@ describe("admin backup retention routes", () => {
       await vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(3));
       await vi.advanceTimersByTimeAsync(60_000);
       const next = query(4);
+      await vi.waitFor(() => expect(authenticate).toHaveBeenCalledTimes(4));
       await settle();
       expect(sockets).toHaveLength(2);
       await vi.advanceTimersByTimeAsync(40_000);
@@ -321,8 +345,9 @@ describe("admin backup retention routes", () => {
       // The expired request is skipped, and waiting used part of the limit.
       expect(respond.mock.calls.flat().join()).not.toContain('"maxAgeDays":3');
       const timeout = sockets[2]?.setTimeout.mock.calls[0]?.[0] as number;
+      // vi.waitFor moves the fake clock while it polls, so about 60 seconds.
       expect(timeout).toBeGreaterThan(50_000);
-      expect(timeout).toBeLessThanOrEqual(60_000);
+      expect(timeout).toBeLessThan(80_000);
       sockets[2]?.emit("connect");
       expect((await next).status).toBe(200);
     } finally {
