@@ -66,7 +66,7 @@ export async function droppedSourceFiles(
   const selection = new FolderSelection();
   const pending = entries.map((entry) => ({ entry, path: entry.name }));
   const scanLimit = Math.max(maxScannedEntries, limits.maxFileCount);
-  let scanned = pending.length;
+  let scanned = 0;
   for (let next = pending.pop(); next; next = pending.pop()) {
     const { entry, path } = next;
     if (entry.isFile) {

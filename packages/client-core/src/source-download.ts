@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { realpath, rename, rm } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { copyFile, realpath, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -103,10 +103,13 @@ export async function saveRevisionSource(
     const saved = await client.downloadProjectRevisionSource(
       projectId, revisionId, staged, { signal },
     );
-    const existing = await optionalOutputStat(path);
-    if (!existing) await rename(staged, path);
-    else if (!existing.isFile() || (await hashFile(path, signal)) !== saved.sha256)
-      throw outputConflict();
+    // Unlike a rename, this never replaces a file created in the meantime.
+    await copyFile(staged, path, constants.COPYFILE_EXCL).catch(async (error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const existing = await optionalOutputStat(path);
+      if (!existing?.isFile() || (await hashFile(path, signal)) !== saved.sha256)
+        throw outputConflict();
+    });
     return { path, ...saved };
   } finally {
     await rm(staged, { force: true });

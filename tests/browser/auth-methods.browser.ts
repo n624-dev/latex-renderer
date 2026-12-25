@@ -125,7 +125,7 @@ async function fixture(options: FixtureOptions = {}) {
             status: "active",
             email: null,
             credential: { login_name: "member" },
-            identities: [{ id: "identity_member", provider: "oidc" }],
+            identities: [{ id: "identity_member", provider: "oidc", issuer: "https://idp.example", subject: "member" }],
           },
         ],
         nextCursor: null,
