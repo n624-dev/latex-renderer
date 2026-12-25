@@ -6029,6 +6029,7 @@ class Preflight(PreflightFixture):
         self.assertFalse(receipt.exists())
         self.assertIn("Automatic updates resume", pf.completion_message({}, True))
         self.assertNotIn("resume", pf.completion_message({}, False))
+        self.assertNotIn("notify", pf.completion_message({}, None))
 
     def test_new_package_republishes_completed_guard(self):
         pf = self.pf
