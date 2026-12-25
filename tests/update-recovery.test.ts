@@ -1253,17 +1253,18 @@ it.each([true, false])("holds the agent from before the stop until after the res
   const f = await quiescedFixture();
   const remote = "latex-renderer-remote-mcp.service";
   if (listening) f.enabled.add(remote);
-  const holdAgent = vi.fn(async () => {
+  const holdAgent = vi.fn(() => {
     expect(f.calls).toEqual([]);
-    return async () => {
+    return Promise.resolve(() => {
       expect(f.calls.at(-1)?.[0]).toBe("start");
       expect(f.enabled.has(remote)).toBe(true);
       f.calls.push(["released"]);
-    };
+      return Promise.resolve();
+    });
   });
-  await expect(withQuiescedRecovery({ ...f.options, holdAgent }, async () => {
+  await expect(withQuiescedRecovery({ ...f.options, holdAgent }, () => {
     expect(f.calls).not.toContainEqual(["released"]);
-    throw new Error("Deployment fixture failed");
+    return Promise.reject(new Error("Deployment fixture failed"));
   })).rejects.toThrow("Deployment fixture failed");
   expect(holdAgent).toHaveBeenCalledTimes(listening ? 1 : 0);
   expect(f.calls.some(([verb]) => verb === "released")).toBe(listening);
