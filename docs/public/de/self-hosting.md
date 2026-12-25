@@ -253,13 +253,13 @@ Hostspezifische Einstellungen und Geheimnisse werden außerhalb der Anwendung un
 
 ## Manuelle Installation aus einem Tar-Archiv und ältere Versionen {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Bei APT und `sudo /usr/bin/n624-latex server setup` erledigt oder begleitet der Assistent das Entpacken, die Hostvorbereitung und die Eigentümerregistrierung. Öffnen Sie den folgenden Abschnitt bei manueller Bereitstellung von `v1.8.1` oder zur Prüfung von Zugriffsgrenzen und Authentifizierungswechsel.
+Bei APT und `sudo /usr/bin/n624-latex server setup` erledigt oder begleitet der Assistent das Entpacken, die Hostvorbereitung und die Eigentümerregistrierung. Öffnen Sie den folgenden Abschnitt bei manueller Bereitstellung von `v1.8.2` oder zur Prüfung von Zugriffsgrenzen und Authentifizierungswechsel.
 
-> [!DETAILS] Mit v1.8.1 herunterladen, prüfen, bereitstellen und Eigentümer registrieren
+> [!DETAILS] Mit v1.8.2 herunterladen, prüfen, bereitstellen und Eigentümer registrieren
 >
-> Verwenden Sie für eine neue manuelle Installation die stabile Version [v1.8.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.8.1) mit dem Archiv `latex-renderer-server-1.8.1-managed.tar.gz`. Tag und Dateien sind nach Veröffentlichung unveränderlich. Direktbereitstellungen aus dem Entwicklungszweig `main` und lokale `docker build` für TeX sind für den Betrieb nicht unterstützt.
+> Verwenden Sie für eine neue manuelle Installation die stabile Version [v1.8.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.8.2) mit dem Archiv `latex-renderer-server-1.8.2-managed.tar.gz`. Tag und Dateien sind nach Veröffentlichung unveränderlich. Direktbereitstellungen aus dem Entwicklungszweig `main` und lokale `docker build` für TeX sind für den Betrieb nicht unterstützt.
 >
-> ### v1.8.1 herunterladen und prüfen {#v1-6-9をダウンロードして検証}
+> ### v1.8.2 herunterladen und prüfen {#v1-6-9をダウンロードして検証}
 >
 > Passen Sie `asset=` an `version=` an. Verwenden Sie ab v1.8 `latex-renderer-server-$version-managed.tar.gz`. Lassen Sie bei älteren Versionen `-managed` weg.
 >
@@ -268,7 +268,7 @@ Bei APT und `sudo /usr/bin/n624-latex server setup` erledigt oder begleitet der 
 > Führen Sie Folgendes als normaler Benutzer in derselben Bash-Sitzung aus. Geprüft werden der SHA-256-Wert von GitHub Releases und die Herkunftssignatur von GitHub Actions. Die Herkunftsdaten gehen ohne GitHub-Konto oder Token von der öffentlichen API an `gh`. Scheitert ein Schritt, bleibt `bundle_root` ungesetzt. Beheben Sie die Ursache und versuchen Sie es erneut.
 >
 > ```bash
-> version=1.8.1
+> version=1.8.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root
