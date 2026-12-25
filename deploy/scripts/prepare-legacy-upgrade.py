@@ -257,8 +257,9 @@ if sys.argv[1] in ('notify', 'confirm'):
         finally:
             os.close(fd)
 if sys.argv[1] == 'pending':
-    print(json.dumps(s['policy']['mode'] == 'notify' and
-                     (s.get('policyPreflightId') != json.load(sys.stdin) or s.get('policyReason') == 'preflight')))
+    receipt = json.load(sys.stdin)
+    print(json.dumps(None if s['policy']['mode'] == 'automatic' else receipt is not None and
+                     (s.get('policyPreflightId') != receipt or s.get('policyReason') == 'preflight')))
 else:
     print(json.dumps(s['policy']))
 """
@@ -555,6 +556,7 @@ class Preflight:
         return state["policy"]
 
     def pending_restore(self):
+        """Whether the return to automatic is pending. None if updates are automatic already."""
         path = POLICY.parent / "preflight-policy.json"
         try:
             with self.rt.open_sealed(str(path)) as (_, fd):
@@ -569,12 +571,13 @@ class Preflight:
                         or not re.fullmatch(r"[0-9-]{10}T[0-9:]{8}\.[0-9]{3}Z", entry["at"])):
                     raise ValueError()
                 datetime.strptime(entry["at"], "%Y-%m-%dT%H:%M:%S.%fZ")
+            receipt = entry["id"]
         except FileNotFoundError:
-            return False
+            receipt = None
         except (OSError, ValueError, TypeError):
             print("Ignoring invalid preflight policy record.", flush=True)
-            return False
-        return self.state("pending", entry["id"])
+            receipt = None
+        return self.state("pending", receipt)
 
     def close_admission(self):
         # Released controllers serialize /v1/policy with startOperation. Commit
@@ -1144,6 +1147,8 @@ class Preflight:
 
 
 def completion_message(package, pending):
+    if pending is None:
+        return "Update preflight complete."
     key = "policyPreflight" if pending else "preflightNotifyOnly"
     configured = os.environ.get("PREFLIGHT_LOCALE", "")
     languages = os.environ.get("PREFLIGHT_LANGUAGES", "").split(":")

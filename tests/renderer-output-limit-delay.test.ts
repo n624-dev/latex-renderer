@@ -44,6 +44,7 @@ function verifier() {
   return outputVerifier({ outputDisk: disk } as WorkerConfig, disk, directory, {
     protection: effective,
     identity: lstatSync(directory, { bigint: true }),
+    totals: { blocks: 10n, files: 40n },
   });
 }
 
@@ -116,4 +117,11 @@ it("tries a delayed read again before a stage starts, and then gives up", () => 
   read.mockReset().mockImplementation(delayed);
   expect(() => createOutputWorkspace(config, join(pool, "last"))).toThrow("could not be read");
   expect(read).toHaveBeenCalledTimes(3);
+});
+
+it("reads the output totals before a stage starts", () => {
+  const config = { outputDisk: { pool } } as WorkerConfig;
+  expect(createOutputWorkspace(config, join(pool, "next")).totals).toEqual({ blocks: 10n, files: 40n });
+  totals.mockImplementation(() => { throw new Error("pool unavailable"); });
+  expect(() => createOutputWorkspace(config, join(pool, "last"))).toThrow("pool unavailable");
 });
