@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { verifyRendererOutputQuota } from "../deploy/scripts/renderer-output-settings.mjs";
 import {
+  PROJECT_LIMITS_DELAYED,
+  readProjectHardLimits,
   verifyScopedRendererStorage,
   type ScopedStorage,
 } from "../deploy/scripts/scoped-renderer-storage.mjs";
@@ -75,4 +77,18 @@ it.each([
   Object.assign(quota, { hardBytes: "40960", hardInodes: "40", enforced: false });
   expect(managed).toThrow("enforcement changed");
   expect.soft(external()).toMatchObject(unverified);
+});
+
+it.each([
+  { reason: "the reader misses its deadline", failure: { code: "ETIMEDOUT" }, delayed: true },
+  { reason: "the quota socket answers too late", failure: { status: 1, stderr: "timed out\n" }, delayed: true },
+  { reason: "the quota is refused", failure: { status: 1, stderr: "Output project inheritance is inactive\n" }, delayed: false },
+])("reports whether $reason only delays the limits", ({ failure, delayed }) => {
+  fs.lstatSync.mockReturnValue({ dev: 1n, ino: 3n });
+  fs.readFileSync.mockReturnValue("1 0 8:1 / /fixtures rw - ext4 /dev/fixture rw,prjquota\n");
+  fs.execFileSync.mockImplementation(() => { throw Object.assign(new Error("reader failed"), failure); });
+  let error: unknown;
+  try { readProjectHardLimits("/fixtures/output", 1847); } catch (caught) { error = caught; }
+  expect(error).toMatchObject({ message: "The renderer output project hard limits could not be read" });
+  expect((error as NodeJS.ErrnoException).code === PROJECT_LIMITS_DELAYED).toBe(delayed);
 });

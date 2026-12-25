@@ -47,6 +47,8 @@
 - One HTTP API request returns the outputs of a finished Job as a ZIP, with its original one-off Source on request: `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`. The render API key that owns the Job is enough (#525).
 - Save a PDF page as a PNG in the size you need: set the density, long edge, width or height in the web pages, the CLI, the HTTP API or the MCP tools. Pages stay at 150 DPI unless you choose a size, and the PDF is not recompiled (#544).
 - Apps connected through the hosted gateway can download your one-off Sources too, as the original ZIP or a single file. This needs an updated gateway, Renderer and agent (#525).
+- On a host with slow storage, a delayed check of the output limits no longer stops a render and starts it again. A changed limit still stops the render at once.
+- The operations matrix explains the three web screens and how to open them, uses the same column names in every table, and lists the configuration file key and the order of precedence for each setting.
 
 ## 1.8.2 - 2026-12-25
 

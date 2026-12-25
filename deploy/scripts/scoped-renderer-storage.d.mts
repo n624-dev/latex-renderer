@@ -49,6 +49,7 @@ export interface ScopedEffectiveness {
   storageObjectLimit: string | null;
   accounting: StorageAccounting | null;
   limitWarning: string | null;
+  limitsDelayed?: boolean;
 }
 export function filesystemMagic(stat: Pick<BigIntStatsFs, "type">): string;
 export function rendererOutputFilesystem(path?: string): string | null;
@@ -84,5 +85,6 @@ export function zfsOutputLimits(
   projectObjects: bigint | null;
 };
 
+export const PROJECT_LIMITS_DELAYED: "ERR_PROJECT_LIMITS_DELAYED";
 export function readProjectHardLimits(pool: string, project: string | number): { bytes: bigint | null; files: bigint | null };
 export function projectIdentity(path: string): string | null;
