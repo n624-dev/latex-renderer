@@ -185,8 +185,12 @@ try {
   const catalogs = join(repository, "apps/admin-web/locales/admin");
   for (const file of await readdir(catalogs)) {
     if (!file.endsWith(".json")) continue;
-    const { policyPreflight, preflightNotifyOnly } = JSON.parse(await readFile(join(catalogs, file), "utf8"));
-    messages[file.slice(0, -5)] = { policyPreflight, preflightNotifyOnly };
+    const { policyPreflight, preflightNotifyOnly, completedSuccessfully, updatePolicy, applyAutomatically } =
+      JSON.parse(await readFile(join(catalogs, file), "utf8"));
+    if (!completedSuccessfully || !updatePolicy || !applyAutomatically)
+      throw new Error(`Missing automatic update policy labels in ${file}`);
+    const preflightAutomatic = `${completedSuccessfully} · ${updatePolicy} — ${applyAutomatically}`;
+    messages[file.slice(0, -5)] = { policyPreflight, preflightNotifyOnly, preflightAutomatic };
   }
   await writeFile(join(server, "deploy/scripts/preflight.json"), JSON.stringify({
     version, units, messages, verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
