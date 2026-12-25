@@ -570,7 +570,7 @@
   "started": "Début",
   "starting": "Démarrage",
   "status": "État",
-  "stopAllUse": "Suspendre toute utilisation.",
+  "stopAllUse": "Fonctionne actuellement comme la lecture seule : les nouveaux traitements sont arrêtés et la lecture reste possible.",
   "stopNewWorkAndAllowReads": "Arrêter les nouveaux traitements et autoriser la lecture.",
   "storageQuotaPerUser": "Quota de stockage par utilisateur",
   "succeeded": "Réussis",

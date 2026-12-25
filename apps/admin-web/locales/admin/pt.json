@@ -570,7 +570,7 @@
   "started": "Início",
   "starting": "A iniciar",
   "status": "Status",
-  "stopAllUse": "Suspender toda a utilização.",
+  "stopAllUse": "De momento, funciona como o modo só de leitura: as novas tarefas param e as consultas continuam disponíveis.",
   "stopNewWorkAndAllowReads": "Parar novas tarefas e permitir consultas.",
   "storageQuotaPerUser": "Quota de armazenamento por utilizador",
   "succeeded": "Sucesso",

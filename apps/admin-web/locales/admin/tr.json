@@ -570,7 +570,7 @@
   "started": "Başlangıç",
   "starting": "Başlatılıyor",
   "status": "Durum",
-  "stopAllUse": "Tüm kullanımı durdur.",
+  "stopAllUse": "Şu anda salt okunur modla aynı şekilde çalışır: yeni işler durdurulur, okuma kullanılabilir kalır.",
   "stopNewWorkAndAllowReads": "Yeni işleri durdur, okumaya izin ver.",
   "storageQuotaPerUser": "Kullanıcı başına depolama kotası",
   "succeeded": "Başarılı",

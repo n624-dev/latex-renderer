@@ -570,7 +570,7 @@
   "started": "Inizio",
   "starting": "Avvio in corso",
   "status": "Stato",
-  "stopAllUse": "Blocca ogni utilizzo.",
+  "stopAllUse": "Al momento funziona come la sola lettura: i nuovi processi vengono bloccati e la lettura resta consentita.",
   "stopNewWorkAndAllowReads": "Blocca nuovi processi e consenti la lettura.",
   "storageQuotaPerUser": "Quota di archiviazione per utente",
   "succeeded": "Riusciti",

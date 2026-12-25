@@ -570,7 +570,7 @@
   "started": "Zahájení",
   "starting": "Spouštění",
   "status": "Stav",
-  "stopAllUse": "Zastavit veškeré používání.",
+  "stopAllUse": "Nyní funguje stejně jako režim pouze pro čtení: nové zpracování se zastaví, čtení zůstane povolené.",
   "stopNewWorkAndAllowReads": "Zastavit nové zpracování a povolit čtení.",
   "storageQuotaPerUser": "Kvóta úložiště na uživatele",
   "succeeded": "Úspěšné",

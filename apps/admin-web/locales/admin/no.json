@@ -570,7 +570,7 @@
   "started": "Starttid",
   "starting": "Starter",
   "status": "Status",
-  "stopAllUse": "Stopp all bruk.",
+  "stopAllUse": "Virker foreløpig som skrivebeskyttet modus: nye oppgaver stoppes, og lesing er fortsatt mulig.",
   "stopNewWorkAndAllowReads": "Stopp nye oppgaver og tillat lesing.",
   "storageQuotaPerUser": "Lagringskvote per bruker",
   "succeeded": "Fullført",
