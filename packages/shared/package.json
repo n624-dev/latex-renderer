@@ -67,6 +67,10 @@
       "types": "./dist/relay-rpc.d.ts",
       "import": "./dist/relay-rpc.js"
     },
+    "./source-path": {
+      "types": "./dist/source-path.d.ts",
+      "import": "./dist/source-path.js"
+    },
     "./source-zip": {
       "types": "./dist/source-zip.d.ts",
       "import": "./dist/source-zip.js"

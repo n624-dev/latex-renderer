@@ -21,6 +21,10 @@ const selectorSchema = z.discriminatedUnion("mode", [
     value: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
   }),
   z.object({
+    mode: z.literal("revision"),
+    value: z.string().regex(/^\d{4}-\d{2}-\d{2}-r(?:[2-9]|[1-9]\d)$/),
+  }),
+  z.object({
     mode: z.literal("digest"),
     value: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   }),
@@ -269,6 +273,7 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
         repository: null,
         latest: false,
         daily: [],
+        revisions: [],
         weekly: [],
         monthly: [],
         registryUnavailable: true,
@@ -360,6 +365,10 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
     const kind = parse(z.enum(["packages", "fonts"]), c.req.param("kind"));
     const query = c.req.query("q")?.slice(0, 200);
     return c.json(await manager().inventory(kind, query));
+  });
+  r.get("/operations", async (c) => {
+    await requireActor(deps, c, "admin:tex-environment:read");
+    return c.json(await manager().operations());
   });
   r.get("/operations/:id", async (c) => {
     await requireActor(deps, c, "admin:tex-environment:read");

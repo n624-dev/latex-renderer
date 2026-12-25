@@ -816,6 +816,15 @@ it("records the real steps of successful, unchanged, failed and restored TeX ope
     ]);
     const saved = await conform("GET /tex-environment/operations/{id}", await request(`/v1/operations/${restored.id}`), 200) as Operation;
     expect(saved.progress?.steps).toEqual(restored.progress?.steps);
+
+    // An unreadable record must not hide the other operations.
+    await writeFile(join(f.stateRoot, "operations", "imgop_9999999999999_broken.json"), "{");
+    const history = await conform("GET /tex-environment/operations", await request("/v1/operations"), 200) as
+      { items: (Operation & { updateReason?: string })[] };
+    expect(history.items.map(({ id, updateReason }) => [id, updateReason])).toEqual([
+      [restored.id, "manual"], [failed.id, "manual"], [rollback.id, "rollback"], [unchanged.id, undefined],
+    ]);
+    expect(history.items.every((item) => !("log" in item))).toBe(true);
   });
 }, 30_000);
 

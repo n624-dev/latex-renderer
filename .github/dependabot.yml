@@ -34,8 +34,10 @@ updates:
 
   - package-ecosystem: docker
     directory: /renderer
+    # The digest and DEBIAN_SNAPSHOT belong together. renderer-image-scan shows
+    # the matching APT snapshot for the same change.
     schedule:
-      interval: monthly
+      interval: daily
       time: "04:30"
       timezone: Asia/Tokyo
     open-pull-requests-limit: 5

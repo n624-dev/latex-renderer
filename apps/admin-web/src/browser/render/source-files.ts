@@ -1,4 +1,8 @@
 import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
+import {
+  SourcePathIndex,
+  sourcePathIssue,
+} from "@latex-renderer/shared/source-path";
 import { sortZipFiles } from "@latex-renderer/shared/source-zip";
 import {
   type ArchiveLimit,
@@ -6,9 +10,12 @@ import {
   checkZipEntryName,
   finishBrowserZip,
 } from "./zip-writer.js";
+import { isSupportedSourceFile } from "./source-selection.js";
 import { UploadDiagnostic } from "../upload-messages.js";
 
-const sourceFileReadSize = 1024 * 1024;
+// Compression runs on the main thread between two reads. Small reads keep the
+// page responsive. The ZIP bytes do not depend on this size.
+const sourceFileReadSize = 256 * 1024;
 
 async function zipSelectedFiles(
   files: readonly { name: string; size: number; file: File }[],
@@ -72,17 +79,18 @@ export async function packSourceFiles(
   if (files.length > maxFiles)
     throw UploadDiagnostic.create("fileCount", { limit: maxFiles });
   const root = commonSourceFolder(files);
+  // Stop here if the server would refuse the ZIP after the upload.
+  const paths = new SourcePathIndex();
   const entries = files.map(({ path, file }) => {
     const name = root === undefined ? path : path.slice(root.length + 1);
     if (
       !name ||
-      name.startsWith("/") ||
       name.includes("\\") ||
-      name
-        .split("/")
-        .some((segment) => !segment || segment === "." || segment === "..")
+      sourcePathIssue(name) !== undefined ||
+      !isSupportedSourceFile(name.slice(name.lastIndexOf("/") + 1)) ||
+      paths.add(name) !== undefined
     )
-      throw invalidPath(file.name);
+      throw invalidPath(name || file.name);
     return { name, size: file.size, file };
   });
   if (entries.some(({ size }) => size > limits.maxUploadBytes))

@@ -662,6 +662,21 @@ describe("verified GHCR retention", () => {
       deletedVersions: 0,
     });
   });
+  it("keeps a revision for 14 days from its publication", async () => {
+    const f = fixture({
+      list: [
+        version(1, ["latest"]),
+        version(2, ["2026-05-01-r2"], "2026-09-16T12:00:00Z"),
+        version(3, ["2026-05-01-r3"], "2026-09-14T12:00:00Z"),
+        version(4, ["2026-05-01-r4", "monthly-2026-05"]),
+        version(5, ["2026-05-01-r1"]),
+      ],
+    });
+    expect(await runGhcrRetention(f.config)).toMatchObject({
+      deletedVersions: 1,
+    });
+    expect(f.list.map(({ id }) => id)).toEqual([1, 2, 4, 5]);
+  });
   it("deletes expired untagged manifests after checking references", async () => {
     const f = fixture({ list: [version(1, ["latest"]), version(4, [])] });
     expect(await runGhcrRetention(f.config)).toMatchObject({

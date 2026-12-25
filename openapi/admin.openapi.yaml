@@ -792,7 +792,7 @@ paths:
                     allOf:
                       - $ref: "#/components/schemas/TexAffectedImageWarning"
                       - required: [runtimeImageId, retryAt]
-                  current: { type: [object, "null"], properties: { securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" } } }
+                  current: { type: [object, "null"], properties: { securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }, debianSnapshot: { type: string, pattern: "^\\d{8}T\\d{6}Z$" }, debianImageDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" } } }
                   securityDowngradePause: { $ref: "#/components/schemas/TexSecurityDowngradePause" }
                   lastSecurityDowngradeCheck: { $ref: "#/components/schemas/TexSecurityDowngradeCheck" }
         "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
@@ -800,7 +800,7 @@ paths:
   /tex-environment/images:
     get:
       x-admin-cli: [tex images]
-      summary: List available Daily, Weekly, and Monthly GHCR image selectors
+      summary: List available Daily, revision, Weekly, and Monthly GHCR image selectors
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       responses:
         "200":
@@ -812,6 +812,7 @@ paths:
                 required: [daily]
                 properties:
                   daily: { type: array, items: { type: string } }
+                  revisions: { type: array, description: "Later Bases of a TeX Live date, newest first. Older managers omit this list.", items: { type: string } }
                   weekly: { type: array, items: { type: string } }
                   monthly: { type: array, items: { type: string } }
         "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
@@ -895,6 +896,23 @@ paths:
         "409": { $ref: "#/components/responses/Error", description: "Another image operation is active" }
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /tex-environment/operations:
+    get:
+      x-admin-cli: [tex history]
+      summary: List the last 50 retained image operations, newest first
+      description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*). Log output is available from the single operation route.
+      responses:
+        "200":
+          description: Retained operations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ManagerOperation" } }
+        "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/operations/{id}:
     get:
@@ -1624,6 +1642,7 @@ components:
         finishedAt: { type: [string, "null"], format: date-time }
         error: { type: [string, "null"] }
         log: { type: string }
+        updateReason: { type: string, enum: [manual, normal, security, reconcile, rollback], description: "Why the operation selected its Base. Absent when no replacement was attempted." }
         progress: { $ref: "#/components/schemas/ManagerOperationProgress" }
         securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
         activeSecurityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
@@ -1980,6 +1999,11 @@ components:
           properties:
             mode: { type: string, const: monthly }
             value: { type: string, pattern: "^\\d{4}-(0[1-9]|1[0-2])$" }
+        - type: object
+          required: [mode, value]
+          properties:
+            mode: { type: string, const: revision }
+            value: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}-r(?:[2-9]|[1-9][0-9])$" }
         - type: object
           required: [mode, value]
           properties:

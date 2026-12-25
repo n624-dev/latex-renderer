@@ -428,6 +428,7 @@ export const authoringTopics = [
   "local",
   "planning",
   "layout",
+  "troubleshooting",
   "quality",
   "diagnostics",
   "security",

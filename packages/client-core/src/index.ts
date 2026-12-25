@@ -1321,16 +1321,15 @@ export async function createProjectArchive(
       try {
         validateSourceFilePath(name);
       } catch (error) {
-        if (
-          error instanceof AppError &&
+        if (!(error instanceof AppError)) throw error;
+        throw new AppError(
+          error.code,
           error.code === "ZIP_EXTENSION_REJECTED"
-        )
-          throw new AppError(
-            error.code,
-            `Unsupported project file: ${name}`,
-            error.status,
-          );
-        throw error;
+            ? `Unsupported project file: ${name}`
+            : // A refused name can contain control characters. Print them escaped.
+              `${error.message}: ${JSON.stringify(name)}`,
+          error.status,
+        );
       }
       if (name === requiredEntrypoint) entrypointFound = true;
       if (extname(name).toLowerCase() === ".tex") texFound = true;

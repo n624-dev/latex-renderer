@@ -12,6 +12,7 @@ import {
   nowIso,
   sha256Hex,
 } from "@latex-renderer/shared";
+import { SourcePathIndex } from "@latex-renderer/shared/source-path";
 import {
   validateEntrypointPath,
   validateSourceFilePath,
@@ -480,30 +481,16 @@ export class ProjectDraftOperations {
         "Draft file count exceeds the file limit",
         422,
       );
-    const pathsAndFolders = new Map<
-      string,
-      { original: string; folder: boolean }
-    >();
+    const pathsAndFolders = new SourcePathIndex();
     for (const path of paths) {
-      const parts = validateSourceFilePath(path).split("/");
-      for (let i = 0; i < parts.length; i++) {
-        const original = parts.slice(0, i + 1).join("/"),
-          key = original.normalize("NFC").toLowerCase(),
-          folder = i < parts.length - 1,
-          previous = pathsAndFolders.get(key);
-        if (
-          previous !== undefined &&
-          (previous.original !== original || !previous.folder || !folder)
-        )
-          throw new AppError("DRAFT_PATH_CONFLICT", "Draft paths collide", 422);
-        pathsAndFolders.set(key, { original, folder });
-        if (pathsAndFolders.size > this.maxEntries)
-          throw new AppError(
-            "ZIP_TOO_MANY_ENTRIES",
-            "Draft entry count exceeds the ZIP limit",
-            422,
-          );
-      }
+      if (pathsAndFolders.add(validateSourceFilePath(path)) !== undefined)
+        throw new AppError("DRAFT_PATH_CONFLICT", "Draft paths collide", 422);
+      if (pathsAndFolders.size > this.maxEntries)
+        throw new AppError(
+          "ZIP_TOO_MANY_ENTRIES",
+          "Draft entry count exceeds the ZIP limit",
+          422,
+        );
     }
   }
 

@@ -47,7 +47,7 @@ const english = {
     "Admin credential must be a regular file owned by the current user with mode 0600",
   passwordOrExternal: "password or external",
   latestYyyyMmDdWeeklyYyyy:
-    "latest, YYYY-MM-DD, weekly:YYYY-Www, or sha256:...",
+    "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM, or sha256:...",
   inputIsNotAnAdminApi: "Input is not an admin API key",
   credentialInputExceedsTheSizeLimit: "Credential input exceeds the size limit",
   externalProviderSubject: "external provider subject",
@@ -127,7 +127,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "管理者の認証情報 は現在のユーザーが所有し、モード0600の通常ファイルでなければなりません。",
     passwordOrExternal: "password または external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www または sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM または sha256:...",
     inputIsNotAnAdminApi: "入力は管理用APIキーではありません。",
     credentialInputExceedsTheSizeLimit:
       "入力した認証情報 が上限を超えています。",
@@ -200,7 +200,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "管理员凭据 必须是当前用户拥有且权限为 0600 的普通文件。",
     passwordOrExternal: "password 或 external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www 或 sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM 或 sha256:...",
     inputIsNotAnAdminApi: "输入不是管理 API 密钥。",
     credentialInputExceedsTheSizeLimit: "凭据输入 超出上限。",
     externalProviderSubject: "外部提供方主体",
@@ -269,7 +269,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "관리자 자격 증명: 현재 사용자 소유의 권한 0600인 일반 파일이어야 합니다.",
     passwordOrExternal: "password 또는 external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www 또는 sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM 또는 sha256:...",
     inputIsNotAnAdminApi: "입력값이 관리 API 키 형식이 아닙니다.",
     credentialInputExceedsTheSizeLimit:
       "입력한 자격 증명: 한도를 초과했습니다.",
@@ -350,7 +350,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Credencial de administración: se requiere un archivo normal del usuario actual con permisos 0600.",
     passwordOrExternal: "password o external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www o sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM o sha256:...",
     inputIsNotAnAdminApi:
       "La entrada no corresponde a una clave de la API de administración.",
     credentialInputExceedsTheSizeLimit:
@@ -432,7 +432,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Credencial de administração: é necessário um ficheiro normal do utilizador atual com permissões 0600.",
     passwordOrExternal: "password ou external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www ou sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM ou sha256:...",
     inputIsNotAnAdminApi:
       "A entrada não corresponde a uma chave da API de gestão.",
     credentialInputExceedsTheSizeLimit:
@@ -518,7 +518,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Identifiant d’administration : fichier ordinaire appartenant à l’utilisateur actuel, avec les permissions 0600 requises.",
     passwordOrExternal: "password ou external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www ou sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM ou sha256:...",
     inputIsNotAnAdminApi:
       "La valeur saisie ne correspond pas à une clé d’API d’administration.",
     credentialInputExceedsTheSizeLimit:
@@ -599,7 +599,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Administrator-Zugangsdaten: reguläre Datei im Besitz des aktuellen Benutzers mit Modus 0600 erforderlich.",
     passwordOrExternal: "password oder external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www oder sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM oder sha256:...",
     inputIsNotAnAdminApi:
       "Eingabe entspricht nicht dem erwarteten Typ: Admin-API-Schlüssel.",
     credentialInputExceedsTheSizeLimit:
@@ -682,7 +682,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Credenziale di amministrazione: è richiesto un file normale di proprietà dell’utente corrente con permessi 0600.",
     passwordOrExternal: "password o external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www o sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM o sha256:...",
     inputIsNotAnAdminApi:
       "Il valore inserito non corrisponde a una chiave API amministrativa.",
     credentialInputExceedsTheSizeLimit: "Credenziali immesse: limite superato.",
@@ -765,7 +765,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Учётные данные администратора: требуется обычный файл текущего пользователя с правами 0600.",
     passwordOrExternal: "password или external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www или sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM или sha256:...",
     inputIsNotAnAdminApi: "Введено не то значение. Ожидается: ключ Admin API.",
     credentialInputExceedsTheSizeLimit:
       "Введённые учётные данные: превышено ограничение.",
@@ -845,7 +845,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Yönetici kimlik bilgisi: geçerli kullanıcının sahip olduğu, 0600 izinli normal dosya gerekli.",
     passwordOrExternal: "password veya external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www veya sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM veya sha256:...",
     inputIsNotAnAdminApi: "Girdi beklenen türde değil: yönetim API anahtarı.",
     credentialInputExceedsTheSizeLimit:
       "Girilen kimlik bilgileri: sınır aşıldı.",
@@ -928,7 +928,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Dane uwierzytelniające administratora: wymagany zwykły plik bieżącego użytkownika z uprawnieniami 0600.",
     passwordOrExternal: "password lub external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www lub sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM lub sha256:...",
     inputIsNotAnAdminApi:
       "Wartość wejściowa nie odpowiada typowi: klucz administracyjnego API.",
     credentialInputExceedsTheSizeLimit:
@@ -1009,7 +1009,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Přihlašovací údaj správce: musí jít o běžný soubor aktuálního uživatele s oprávněními 0600.",
     passwordOrExternal: "password nebo external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www nebo sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM nebo sha256:...",
     inputIsNotAnAdminApi:
       "Zadaná hodnota neodpovídá typu: klíč rozhraní Admin API.",
     credentialInputExceedsTheSizeLimit:
@@ -1091,7 +1091,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Beheerdersreferenties: regulier bestand van de huidige gebruiker met modus 0600 vereist.",
     passwordOrExternal: "password of external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www of sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM of sha256:...",
     inputIsNotAnAdminApi:
       "De invoer is niet van het verwachte type: beheer-API-sleutel.",
     credentialInputExceedsTheSizeLimit:
@@ -1174,7 +1174,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Administratörens inloggningsuppgift: måste vara en vanlig fil som ägs av aktuell användare med läget 0600.",
     passwordOrExternal: "password eller external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www eller sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM eller sha256:...",
     inputIsNotAnAdminApi:
       "Indata har inte förväntad typ: API-nyckel för administration.",
     credentialInputExceedsTheSizeLimit:
@@ -1256,7 +1256,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Administratorens påloggingsinformasjon: må være en vanlig fil eid av gjeldende bruker med modus 0600.",
     passwordOrExternal: "password eller external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www eller sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM eller sha256:...",
     inputIsNotAnAdminApi:
       "Inndataene har ikke forventet type: API-nøkkel for administrasjon.",
     credentialInputExceedsTheSizeLimit:
@@ -1339,7 +1339,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Administratorens legitimationsoplysning: skal være en almindelig fil ejet af den aktuelle bruger med tilstanden 0600.",
     passwordOrExternal: "password eller external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www eller sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM eller sha256:...",
     inputIsNotAnAdminApi:
       "Input har ikke den forventede type: API-nøgle til administration.",
     credentialInputExceedsTheSizeLimit:
@@ -1419,7 +1419,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Ylläpitäjän tunnistetieto: vaaditaan nykyisen käyttäjän omistama tavallinen tiedosto, jonka oikeudet ovat 0600.",
     passwordOrExternal: "password tai external",
     latestYyyyMmDdWeeklyYyyy:
-      "latest, YYYY-MM-DD, weekly:YYYY-Www tai sha256:...",
+      "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM tai sha256:...",
     inputIsNotAnAdminApi:
       "Syöte ei vastaa odotettua tyyppiä: hallinnan API-avain.",
     credentialInputExceedsTheSizeLimit:
@@ -1477,7 +1477,7 @@ const diagnostics: Readonly<Record<string, Message>> = {
   "Admin credential must be a regular file owned by the current user with mode 0600":
     "adminCredentialMustBeARegular",
   "password or external": "passwordOrExternal",
-  "latest, YYYY-MM-DD, weekly:YYYY-Www, or sha256:...":
+  "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM, or sha256:...":
     "latestYyyyMmDdWeeklyYyyy",
   "Input is not an admin API key": "inputIsNotAnAdminApi",
   "Credential input exceeds the size limit":

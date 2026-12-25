@@ -1,6 +1,6 @@
 # Remote MCP workflow
 
-Start with the tools published by the connected server. When available, use `get_authoring_guide` for `planning`, `templates`, `layout`, or `quality` as needed. Call `get_renderer_capabilities` to check the environment and the operations supported by this connection.
+Start with the tools published by the connected server. When available, use `get_authoring_guide` for `planning`, `templates`, `layout`, `troubleshooting`, `diagnostics`, or `quality` as needed. Call `get_renderer_capabilities` to check the environment and the operations supported by this connection.
 
 ## Prepare and save the source
 

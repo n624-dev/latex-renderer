@@ -1881,6 +1881,52 @@ it.each(["saved selector", "active digest"])(
   },
 );
 
+it("selects a TeX revision in the date field", async () => {
+  const { page, errors } = await fixture("tex");
+  const revision = { mode: "revision", value: "2026-12-03-r2" };
+  await page.route(origin + texApi + "/state", route => route.fulfill({
+    json: {
+      desired: { selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` }, languages: [] },
+      current: {
+        selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` },
+        periodSelector: revision,
+        snapshotDate: "2026-12-03",
+      },
+      previous: { selector: { mode: "date", value: "2026-12-03" }, snapshotDate: "2026-12-03" },
+    },
+  }));
+  await page.route(origin + texApi + "/images", route => route.fulfill({
+    json: { daily: ["2026-12-03"], revisions: ["2026-12-03-r3", revision.value] },
+  }));
+  await page.route(origin + texApplyPath, route => route.fulfill({
+    status: 202,
+    json: { id: "imgop_revision", status: "succeeded" },
+  }));
+  await page.locator("#refresh").click();
+  await expect.poll(() => page.locator("#tex-image-value").inputValue()).toBe(revision.value);
+  const shownVersion = (title: Parameters<typeof messages>[0]) =>
+    page.locator("article.card").filter({
+      has: page.getByRole("heading", { name: messages(title), exact: true }),
+    }).locator("dd").first().textContent();
+  expect(await shownVersion("currentEnvironment")).toBe(revision.value);
+  expect(await shownVersion("previousWorkingEnvironment")).toBe("2026-12-03");
+  expect(await page.locator("#tex-image-mode").inputValue()).toBe("date");
+  expect(await page.locator('#tex-image-values option[value="2026-12-03-r3"]').count()).toBe(1);
+
+  await page.locator("#tex-image-value").fill("2026-12-03-r3");
+  await page.locator("#tex-apply").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("textarea").fill("Newer Debian packages");
+  const [response] = await Promise.all([
+    page.waitForResponse(origin + texApplyPath),
+    dialog.locator('button[type="submit"]').click(),
+  ]);
+  expect(response.request().postDataJSON()).toMatchObject({
+    selector: { mode: "revision", value: "2026-12-03-r3" },
+  });
+  expect(errors).toEqual([]);
+});
+
 it("labels an expired checkpoint's previous security check as history", async () => {
   const { page, errors } = await fixture("tex");
   await page.route(origin + texApi + "/state", route => route.fulfill({

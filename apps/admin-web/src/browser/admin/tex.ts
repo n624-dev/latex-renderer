@@ -73,6 +73,7 @@ interface TexImages {
   registryUnavailable?: boolean;
   repository?: string;
   daily?: string[];
+  revisions?: string[];
   weekly?: string[];
   monthly?: string[];
 }
@@ -111,7 +112,13 @@ function texSelectorDisplay(selector: TexSelector | null | undefined) {
   if (selector.mode === "monthly") return `${adminMessage("texUpdateMonthly")} ${selector.value}`;
   return selector.value || selector.mode;
 }
-function texRuntimeCard(value: TexRuntime | null | undefined,title: string){if(!value)return '<article class="card"><h3>'+esc(title)+("</h3><p class=\"muted\">"+esc(adminMessage("none"))+"</p></article>");const selected=value.languages||[],effective=value.effectiveLanguageCollections||selected,dependencies=effective.filter(x=>!selected.includes(x));return '<article class="card"><h3>'+esc(title)+("</h3><dl class=\"details\"><dt>"+esc(adminMessage("version"))+"</dt><dd>")+esc(value.snapshotDate||texSelectorDisplay(value.selector))+("</dd><dt>"+esc(adminMessage("language"))+"</dt><dd>")+esc(selected.join(', ')||adminMessage("none"))+("</dd><dt>"+esc(adminMessage("appliedAt"))+"</dt><dd>")+esc(value.appliedAt?fmt(value.appliedAt):'—')+("</dd></dl><details><summary>"+esc(adminMessage("environmentDetails"))+"</summary><dl class=\"details\"><dt>Base digest</dt><dd><code>")+esc(value.baseDigest||'—')+("</code></dd><dt>Runtime</dt><dd>"+esc(adminMessage("builtAndVerifiedOnThisServer"))+"</dd><dt>"+esc(adminMessage("requiredLanguageCollections"))+"</dt><dd>")+esc(dependencies.join(', ')||adminMessage("none"))+'</dd></dl></details></article>'}
+function texRuntimeVersion(runtime: TexRuntime) {
+  // Revisions of one date differ only in this selector.
+  const selector = runtime.periodSelector ?? runtime.selector;
+  return (selector?.mode === "revision" && selector.value) ||
+    runtime.snapshotDate || texSelectorDisplay(runtime.selector);
+}
+function texRuntimeCard(value: TexRuntime | null | undefined,title: string){if(!value)return '<article class="card"><h3>'+esc(title)+("</h3><p class=\"muted\">"+esc(adminMessage("none"))+"</p></article>");const selected=value.languages||[],effective=value.effectiveLanguageCollections||selected,dependencies=effective.filter(x=>!selected.includes(x));return '<article class="card"><h3>'+esc(title)+("</h3><dl class=\"details\"><dt>"+esc(adminMessage("version"))+"</dt><dd>")+esc(texRuntimeVersion(value))+("</dd><dt>"+esc(adminMessage("language"))+"</dt><dd>")+esc(selected.join(', ')||adminMessage("none"))+("</dd><dt>"+esc(adminMessage("appliedAt"))+"</dt><dd>")+esc(value.appliedAt?fmt(value.appliedAt):'—')+("</dd></dl><details><summary>"+esc(adminMessage("environmentDetails"))+"</summary><dl class=\"details\"><dt>Base digest</dt><dd><code>")+esc(value.baseDigest||'—')+("</code></dd><dt>Runtime</dt><dd>"+esc(adminMessage("builtAndVerifiedOnThisServer"))+"</dd><dt>"+esc(adminMessage("requiredLanguageCollections"))+"</dt><dd>")+esc(dependencies.join(', ')||adminMessage("none"))+'</dd></dl></details></article>'}
 const operationProgress = createOperationProgress("tex", { adminMessage, bytes, err });
 // `state` is passed only when it was read after the operation ended.
 function renderTexOperation(operation: TexOperation, reconnecting = false, state?: TexState) {
@@ -129,7 +136,7 @@ function renderTexOperation(operation: TexOperation, reconnecting = false, state
     current: state?.current
       ? {
           label: adminMessage("currentEnvironment"),
-          version: state.current.snapshotDate ?? texSelectorDisplay(state.current.selector),
+          version: texRuntimeVersion(state.current),
         }
       : undefined,
     rollback: state?.previous ? adminMessage("rollBackToPrevious") : undefined,
@@ -153,7 +160,7 @@ async function texEnvironment(){
   const [state,images,languages]=responses;
   const desired=state.desired||{};
   const activeSelector = state.current?.periodSelector ?? state.current?.selector;
-  const selector = activeSelector?.mode === "monthly"
+  const selector = activeSelector?.mode === "monthly" || activeSelector?.mode === "revision"
     ? activeSelector
     : desired.selector ?? { mode: "latest", value: null };
   const selected=new Set(desired.languages||[]),recommended=languages.items.filter(x=>x.recommended),others=languages.items.filter(x=>!x.recommended),languageRows=(items: readonly TexLanguage[])=>items.map(item=>'<label class="check" data-language-row data-label="'+esc((texLanguageLabel(item)+' '+item.id).toLowerCase())+'"><input type="checkbox" name="tex-language" value="'+esc(item.id)+'"'+(selected.has(item.id)?' checked':'')+'><span>'+esc(texLanguageLabel(item))+'</span></label>').join('');
@@ -240,7 +247,7 @@ async function texEnvironment(){
               ["weekly", "weeklyBuild"], ["monthly", "texUpdateMonthly"],
               ["digest", "digestAdvanced"],
             ] as const).map(([mode, label]) =>
-              `<option value="${mode}" ${selector.mode === mode ? "selected" : ""}>${esc(adminMessage(label))}</option>`
+              `<option value="${mode}" ${(selector.mode === "revision" ? "date" : selector.mode) === mode ? "selected" : ""}>${esc(adminMessage(label))}</option>`
             ).join("")}
           </select>
         </label>
@@ -248,7 +255,7 @@ async function texEnvironment(){
           <input id="tex-image-value" name="value" value="${esc(selector.value ?? "")}" list="tex-image-values">
         </label>
         <datalist id="tex-image-values">
-          ${[...(images.daily ?? []), ...(images.weekly ?? []), ...(images.monthly ?? [])].map(value =>
+          ${[...(images.revisions ?? []), ...(images.daily ?? []), ...(images.weekly ?? []), ...(images.monthly ?? [])].map(value =>
             `<option value="${esc(value)}"></option>`
           ).join("")}
         </datalist>
@@ -439,7 +446,7 @@ function collectTexApply() {
   const mode = requireElement<HTMLSelectElement>(document, "#tex-image-mode").value;
   const value = requireElement<HTMLInputElement>(document, "#tex-image-value").value.trim();
   const patterns: Record<string, RegExp> = {
-    date: /^\d{4}-\d{2}-\d{2}$/,
+    date: /^\d{4}-\d{2}-\d{2}(-r([2-9]|[1-9]\d))?$/,
     weekly: /^\d{4}-W\d{2}$/,
     monthly: /^\d{4}-(0[1-9]|1[0-2])$/,
     digest: /^sha256:[a-f0-9]{64}$/,
@@ -447,7 +454,10 @@ function collectTexApply() {
   if (mode !== "latest" && !patterns[mode]?.test(value))
     throw new Error(adminMessage("invalidImageSelector"));
   return {
-    selector: { mode, value: mode === "latest" ? null : value },
+    selector: {
+      mode: mode === "date" && value.includes("-r") ? "revision" : mode,
+      value: mode === "latest" ? null : value,
+    },
     languages: [...document.querySelectorAll<HTMLInputElement>('input[name="tex-language"]:checked')].map(input => input.value),
     rebuildIfMissing: requireElement<HTMLInputElement>(document, "#tex-rebuild-missing").checked,
   };

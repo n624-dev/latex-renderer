@@ -155,7 +155,8 @@ sh deploy/scripts/smoke-test-renderer-authoring.sh "$runtime_image_id" tagged-ja
 ```
 
 Install that output as `authoring-profiles.json` in the renderer environment
-directory, with the same read access as `engines.json`. The Remote MCP only
+directory, with the same read access as `engines.json`. Run the command again
+after an update changes the Runtime or the bundled fixture. The Remote MCP only
 advertises the profile when the evidence matches its Runtime and bundled
 fixture. The fixture checks tagged structure and Japanese text extraction.
 Reading order and PDF/UA conformance require separate checks.

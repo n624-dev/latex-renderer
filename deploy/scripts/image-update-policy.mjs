@@ -69,10 +69,13 @@ function legacyNormalUpdateMode(desired) {
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const operationPattern = /^imgop_(\d{13})_[a-z0-9]{1,16}$/;
 
-function pinMonthlyRuntime(runtime) {
-  if (runtime?.selector?.mode !== "monthly") return runtime;
+// Selector modes that some supported older managers reject.
+const digestPinnedModes = ["monthly", "revision"];
+
+function pinRuntimeSelector(runtime) {
+  if (!digestPinnedModes.includes(runtime?.selector?.mode)) return runtime;
   if (!digestPattern.test(runtime.baseDigest ?? ""))
-    throw new Error("Monthly TeX Runtime has no verified Base digest");
+    throw new Error(`The ${runtime.selector.mode} TeX Runtime has no verified Base digest`);
   // Older managers understand digest selectors and preserve period metadata.
   return {
     ...runtime,
@@ -81,20 +84,20 @@ function pinMonthlyRuntime(runtime) {
   };
 }
 
-export function normalizeMonthlyImageSelectors(state) {
-  const current = pinMonthlyRuntime(state.current);
-  const previous = pinMonthlyRuntime(state.previous);
+export function normalizeImageSelectors(state) {
+  const current = pinRuntimeSelector(state.current);
+  const previous = pinRuntimeSelector(state.previous);
   let desired = state.desired;
-  if (desired?.selector?.mode === "monthly") {
+  if (digestPinnedModes.includes(desired?.selector?.mode)) {
     const selected = [current, previous].find(
       (runtime) =>
         runtime?.selector?.mode === "digest" &&
-        runtime.periodSelector?.mode === "monthly" &&
+        runtime.periodSelector?.mode === desired.selector.mode &&
         runtime.periodSelector.value === desired.selector.value,
     );
     if (!selected)
       throw new Error(
-        "Saved Monthly TeX selection has no verified Base digest",
+        `Saved ${desired.selector.mode} TeX selection has no verified Base digest`,
       );
     desired = { ...desired, selector: selected.selector };
   }
@@ -203,7 +206,7 @@ async function prepareImageUpdateState(stateRoot, path, recoveryReleaseId) {
   }
   if (!owner.isFile()) throw new Error("Invalid Image Manager state file");
   const stored = JSON.parse(await readFile(path, "utf8"));
-  const normalized = normalizeMonthlyImageSelectors(stored);
+  const normalized = normalizeImageSelectors(stored);
   const needsCheckpoint =
     !normalized.normalUpdatePolicyCheckpoint &&
     normalUpdateModes.includes(normalized.desired?.normalAutoUpdateMode);

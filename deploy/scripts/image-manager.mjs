@@ -10,7 +10,9 @@ import {
   createProgress, createProgressFile, settleProgress, startStep, storedProgress,
 } from "./update-manager-state.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
-import { baseDigestIdentities, baseRepository, periodPinStore, registryClient } from "./ghcr-base-publication.mjs";
+import {
+  baseDigestIdentities, baseRepository, isBaseRevisionTag, periodPinStore, registryClient, revisionPinStore,
+} from "./ghcr-base-publication.mjs";
 import { readLocalBaseMetadata, resolveBaseIdentity } from "./base-native-identity.mjs";
 import { deploymentScript, shellArgs, stageRenderer } from "./image-manager-recovery.mjs";
 import { runCapture, runGitHubCli } from "./command-output.mjs";
@@ -34,7 +36,7 @@ import {
   freshImageUpdatePolicy,
   imageUpdatePolicyNeedsInitialization,
   installedImageUpdatePolicy,
-  normalizeMonthlyImageSelectors,
+  normalizeImageSelectors,
   normalUpdateModes,
   recordImageUpdatePolicyCheckpoint,
   restoreLegacyImageUpdatePolicy,
@@ -360,7 +362,7 @@ async function recoverAdvisoryAdmissions({ securityCatalog: checkpoint, security
 
 async function restoreImageUpdateState(interruptedOperationId) {
   const next = await restoreLegacyImageUpdatePolicy(
-    normalizeMonthlyImageSelectors(state),
+    normalizeImageSelectors(state),
     operationsRoot,
     interruptedOperationId,
   );
@@ -750,6 +752,7 @@ function operationView(op) {
     startedAt: op.startedAt,
     finishedAt: op.finishedAt ?? null,
     error: op.error ?? null,
+    ...(op.updateReason ? { updateReason: op.updateReason } : {}),
     ...(op.securityUpdate ? { securityUpdate: op.securityUpdate } : {}),
     ...(op.activeSecurityUpdate ? { activeSecurityUpdate: op.activeSecurityUpdate } : {}),
     ...(op.securityUpdateOutcomes ? { securityUpdateOutcomes: op.securityUpdateOutcomes } : {}),
@@ -784,6 +787,23 @@ async function loadOperation(id) {
     if (error?.code === "ENOENT") return null;
     throw error;
   }
+}
+
+// Newest first. The operation ID starts with its creation time.
+async function listOperations(limit = 50) {
+  const ids = (await readdir(operationsRoot))
+    .filter((file) => /^imgop_\d{13}_[a-z0-9]{1,16}\.json$/.test(file))
+    .map((file) => file.slice(0, -5))
+    .sort()
+    .reverse()
+    .slice(0, limit);
+  const items = [];
+  for (const id of ids) {
+    // Retention can remove a record between the listing and this read.
+    const op = operations.get(id) ?? await readManagerRecord(operationMetaPath(id)).catch(() => null);
+    if (op?.id === id) items.push({ ...operationView(op), progress: storedProgress(op.progress) });
+  }
+  return { items };
 }
 
 async function readLogTail(path, maxBytes = 100_000) {
@@ -1144,6 +1164,7 @@ function validateSelector(value) {
   if (mode === "date" && validDate(raw)) return { mode, value: raw };
   if (mode === "weekly" && validIsoWeek(raw)) return { mode, value: raw };
   if (mode === "monthly" && validMonth(raw)) return { mode, value: raw };
+  if (mode === "revision" && isBaseRevisionTag(raw)) return { mode, value: raw };
   if (mode === "digest" && /^sha256:[a-f0-9]{64}$/.test(raw ?? ""))
     return { mode, value: raw };
   throw httpError(400, "INVALID_SELECTOR", "Invalid image selector");
@@ -1152,7 +1173,8 @@ function validateSelector(value) {
 function selectorReference(selector) {
   selector = validateSelector(selector);
   if (selector.mode === "latest") return `${imageRepository}:latest`;
-  if (selector.mode === "date") return `${imageRepository}:${selector.value}`;
+  if (selector.mode === "date" || selector.mode === "revision")
+    return `${imageRepository}:${selector.value}`;
   if (selector.mode === "weekly" || selector.mode === "monthly")
     return `${imageRepository}:${selector.mode}-${selector.value}`;
   return `${imageRepository}@${selector.value}`;
@@ -1183,8 +1205,8 @@ async function resolveSnapshot(requested, op) {
 
 async function pullOrRebuildBase(op, selector, rebuildIfMissing) {
   let ref = selectorReference(selector);
-  if (["weekly", "monthly"].includes(selector.mode)) {
-    const tag = `${selector.mode}-${selector.value}`;
+  if (["weekly", "monthly", "revision"].includes(selector.mode)) {
+    const tag = selector.mode === "revision" ? selector.value : `${selector.mode}-${selector.value}`;
     const pinned = await publishedUpdateCandidate(tag);
     if (!pinned) throw new Error(`No published Base is available for ${tag}`);
     ref = selectorReference({ mode: "digest", value: pinned.digest });
@@ -1338,6 +1360,8 @@ function verifiedBaseFields(base) {
     baseLocalBuild: base.localBuild,
     baseImageId: base.imageId,
     snapshotDate: base.snapshotDate,
+    debianSnapshot: base.debianSnapshot,
+    debianImageDigest: base.debianImageDigest,
   };
 }
 
@@ -2120,6 +2144,7 @@ async function applyRuntime(
   const base =
     resolvedBase ?? (await pullOrRebuildBase(op, selector, rebuildIfMissing));
   if (op.progress) op.progress.toVersion = base.snapshotDate ?? undefined;
+  op.updateReason = updateReason;
   source ??= await prepareReplacementSource(op);
   const mode = replacementMode({ overrideSecurityUpdate, reconcileLegacy, rebuildActiveBase: Boolean(state.current) });
   const decision = await gateReplacement(op, source, base, mode);
@@ -2164,7 +2189,7 @@ async function applyRuntime(
   await activateAndPersistState(
     op,
     previousState,
-    normalizeMonthlyImageSelectors(nextState),
+    normalizeImageSelectors(nextState),
     runtime.imageId,
     inventory,
     "Runtime apply",
@@ -2185,6 +2210,7 @@ async function rollback(op, overrideSecurityUpdate) {
   if (!target?.runtimeImageId)
     throw new Error("No previous known-good runtime is available");
   if (op.progress) op.progress.toVersion = target.snapshotDate ?? undefined;
+  op.updateReason = "rollback";
   const previousState = cloneState();
   const current = previousState.current;
   const seeded = target.legacy === true || !target.baseImageId;
@@ -2274,7 +2300,7 @@ async function rollback(op, overrideSecurityUpdate) {
   await activateAndPersistState(
     op,
     previousState,
-    normalizeMonthlyImageSelectors(nextState),
+    normalizeImageSelectors(nextState),
     imageId,
     inventory,
     "Runtime rollback",
@@ -2912,7 +2938,23 @@ async function resolveManagedBase(imageId, saved, { requestedDigest, env } = {})
   const snapshotDate = local ? snapshotDateFromRepository(repository) : saved?.snapshotDate;
   if (saved?.snapshotDate && snapshotDate !== saved.snapshotDate)
     throw new Error("Local Base snapshot does not match the saved Base");
-  return { ...base, repository, snapshotDate };
+  return { ...base, repository, snapshotDate, ...debianPins(local?.Config?.Labels) };
+}
+
+function debianPins(labels) {
+  const snapshot = labels?.["jp.n624.latex-renderer.debian.snapshot"];
+  const digest = labels?.["jp.n624.latex-renderer.debian.image-digest"];
+  return {
+    ...(/^\d{8}T\d{6}Z$/.test(snapshot ?? "") ? { debianSnapshot: snapshot } : {}),
+    ...(/^sha256:[a-f0-9]{64}$/.test(digest ?? "") ? { debianImageDigest: digest } : {}),
+  };
+}
+
+// Revisions share the TeX Live date, so their Debian snapshots decide.
+function isOlderBase(base, current) {
+  if (!validDate(current?.snapshotDate) || !validDate(base.snapshotDate)) return false;
+  if (base.snapshotDate !== current.snapshotDate) return base.snapshotDate < current.snapshotDate;
+  return Boolean(base.debianSnapshot && current.debianSnapshot && base.debianSnapshot < current.debianSnapshot);
 }
 
 async function verifyFixBase(op, base, env) {
@@ -3191,9 +3233,10 @@ function publicBaseRegistry() {
 async function publishedUpdateCandidate(tag) {
   const candidate = await publicBaseRegistry().manifest(tag);
   if (!candidate || tag === "latest") return candidate;
-  const pinned = await periodPinStore({ fetchImpl: fetchWithTimeout }).read(tag);
+  const pins = isBaseRevisionTag(tag) ? revisionPinStore : periodPinStore;
+  const pinned = await pins({ fetchImpl: fetchWithTimeout }).read(tag);
   if (candidate.digest !== pinned)
-    throw new Error(`${tag} does not match its recorded period pin`);
+    throw new Error(`${tag} does not match its recorded ${isBaseRevisionTag(tag) ? "revision" : "period"} pin`);
   return candidate;
 }
 
@@ -3315,12 +3358,7 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
   const ref = selectorReference({ mode: "digest", value: candidate.digest });
   await dockerPull(op, ref);
   const base = await inspectBase(ref);
-  if (
-    target.selector.mode !== "latest" &&
-    validDate(current?.snapshotDate) &&
-    validDate(base.snapshotDate) &&
-    base.snapshotDate < current.snapshotDate
-  ) {
+  if (target.selector.mode !== "latest" && isOlderBase(base, current)) {
     await appendLog(
       op,
       `Keeping the active Base (${current.snapshotDate}) because ${target.tag} has an older snapshot (${base.snapshotDate}).\n`,
@@ -3375,13 +3413,13 @@ async function startApply(body) {
     const previous = state.desired;
     const current = state.current;
     const activeSelector = current?.periodSelector ?? current?.selector;
-    // Keep the active Monthly Base even after its tag moves or expires.
-    const activeMonthlyRef = selector.mode === "monthly" && sameSelector(selector, activeSelector)
+    // Keep the active Monthly or revision Base even after its tag moves or expires.
+    const activeFixedRef = ["monthly", "revision"].includes(selector.mode) && sameSelector(selector, activeSelector)
       ? current?.baseRef
       : null;
     const signedFixRef = source?.securityUpdate && !overrideSecurityUpdate &&
       sameSelector(selector, previous.selector) ? source.ref : null;
-    const retainedRef = activeMonthlyRef ?? signedFixRef;
+    const retainedRef = activeFixedRef ?? signedFixRef;
     const base = retainedRef ? await resolveManagedBase(current.baseImageId, recordedBase(current)) : null;
     if (base?.localMissing) throw new Error("Active Base is unavailable for a verified Runtime build");
     let normalAutoUpdateMode = previous.normalAutoUpdateMode;
@@ -3612,6 +3650,9 @@ async function listImages() {
   return {
     repository: imageRepository,
     latest: tags.includes("latest"),
+    revisions: tags
+      .filter((tag) => isBaseRevisionTag(tag))
+      .sort((a, b) => b.localeCompare(a, "en", { numeric: true })),
     daily: tags
       .filter((tag) => validDate(tag))
       .sort()
@@ -3984,6 +4025,9 @@ const server = createServer(
         );
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/operations") {
+        return send(res, 200, await listOperations());
+      }
       const operationMatch = /^\/v1\/operations\/([A-Za-z0-9_-]+)$/.exec(
         url.pathname,
       );

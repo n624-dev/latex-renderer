@@ -1035,7 +1035,7 @@ tex
   .command("apply")
   .requiredOption(
     "--image <selector>",
-    "latest, YYYY-MM-DD, weekly:YYYY-Www, or sha256:...",
+    "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM, or sha256:...",
   )
   .option("--language <collection...>")
   .option(
@@ -1106,6 +1106,9 @@ tex
       });
     },
   );
+tex
+  .command("history")
+  .action(async () => print(await request("GET", "/tex-environment/operations")));
 tex
   .command("operation")
   .argument("<id>")
@@ -1875,17 +1878,21 @@ function parseOnOff(value: string, name: string): boolean {
   throw new AppError("INVALID_OPTION", `${name} must be on or off`, 400);
 }
 function parseImageSelector(value: string): {
-  mode: "latest" | "date" | "weekly" | "digest";
+  mode: "latest" | "date" | "revision" | "weekly" | "monthly" | "digest";
   value?: string | null;
 } {
   if (value === "latest") return { mode: "latest", value: null };
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return { mode: "date", value };
+  if (/^\d{4}-\d{2}-\d{2}-r(?:[2-9]|[1-9]\d)$/.test(value))
+    return { mode: "revision", value };
+  if (/^monthly:\d{4}-(?:0[1-9]|1[0-2])$/.test(value))
+    return { mode: "monthly", value: value.slice(8) };
   if (/^weekly:\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/.test(value))
     return { mode: "weekly", value: value.slice(7) };
   if (/^sha256:[a-f0-9]{64}$/.test(value)) return { mode: "digest", value };
   throw new AppError(
     "INVALID_IMAGE_SELECTOR",
-    "Image must be latest, YYYY-MM-DD, weekly:YYYY-Www (01-53), or sha256:<digest>",
+    "Image must be latest, YYYY-MM-DD, YYYY-MM-DD-rN (2-99), weekly:YYYY-Www (01-53), monthly:YYYY-MM, or sha256:<digest>",
     400,
   );
 }

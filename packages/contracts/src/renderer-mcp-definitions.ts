@@ -722,7 +722,7 @@ export const authoringGuideToolDefinition = {
   _meta: oauthToolMeta("get_authoring_guide"),
   title: "Get the LaTeX authoring guide",
   description:
-    "Read one topic of the LaTeX authoring guide before creating or revising a document. Start with overview, then request remote or local for the connected interface. The result contains the full topic, guide version, and topic names for further calls. Use renderer capabilities to check the actual environment.",
+    "Read one LaTeX authoring guide topic before creating or revising a document. Start with overview, then remote or local for this connection. Returns the full topic, guide version and topic names. Check the environment with renderer capabilities.",
   inputSchema: z
     .object({ topic: authoringTopic.default("overview") })
     .strict(),
@@ -733,7 +733,8 @@ export const authoringGuideToolDefinition = {
         version: z.string(),
         topic: authoringTopic,
         body: z.string(),
-        topics: z.array(authoringTopic),
+        // Names only. Listing the enum again would spend catalogue budget.
+        topics: z.array(z.string()),
       })
       .strict(),
   ),

@@ -45,6 +45,9 @@ export class ImageManagerClient {
     const suffix = query ? `?q=${encodeURIComponent(query)}` : "";
     return this.request("GET", `/v1/inventory/${kind}${suffix}`);
   }
+  operations(): Promise<unknown> {
+    return this.request("GET", "/v1/operations");
+  }
   operation(id: string): Promise<unknown> {
     if (!/^[A-Za-z0-9_-]+$/.test(id))
       throw new AppError(

@@ -10,11 +10,13 @@ export interface Manifest {
   mediaType: string;
   manifests?: Descriptor[];
   config?: { digest: string };
+  layers?: Descriptor[];
 }
 export interface ImageConfig {
   os: string;
   architecture: string;
   config: { Labels?: Record<string, string> };
+  history?: { created_by?: string; empty_layer?: boolean }[];
 }
 export interface Identity {
   date: string;
@@ -23,6 +25,8 @@ export interface Identity {
   commit: string;
   runId: string;
   attempt: string;
+  tag?: string;
+  inputs?: string;
 }
 export interface Receipt extends Identity {
   schema: number;
@@ -41,6 +45,10 @@ export interface Registry {
   config(digest: string): Promise<ImageConfig>;
   put(tag: string, bytes: string): Promise<void>;
 }
+export interface RegistryClient extends Registry {
+  layer(digest: string): Promise<ReadableStream<Uint8Array>>;
+  tags(): Promise<string[]>;
+}
 export interface PeriodPins {
   read(tag: string): Promise<string | null>;
   claim(tag: string, digest: string): Promise<string>;
@@ -50,6 +58,16 @@ export function periodPinStore(options: {
   commit?: string;
   fetchImpl?: typeof fetch;
 }): PeriodPins;
+export function revisionPinStore(options: {
+  token?: string;
+  commit?: string;
+  fetchImpl?: typeof fetch;
+}): PeriodPins;
+export function requireCurrentMain(options: {
+  token?: string;
+  commit: string;
+  fetchImpl?: typeof fetch;
+}): Promise<void>;
 export interface BaseBindingArchive {
   read(digest: string): Promise<string[] | null>;
   save(manifestBytes: string, registry: Pick<Registry, "manifest">): Promise<void>;
@@ -61,6 +79,9 @@ export function baseBindingArchive(options?: {
   fetchImpl?: typeof fetch;
 }): BaseBindingArchive;
 export const baseRepository: string;
+export const baseInputsLabel: string;
+export function parseBaseTag(value: unknown): { date: string; revision: number };
+export function isBaseRevisionTag(value: unknown): boolean;
 export const advisoryKeepTagPattern: RegExp;
 export const releasedAdvisoryIndex: string;
 export const releasedAdvisoryDigest: string;
@@ -82,11 +103,21 @@ export function registryClient(options?: {
   repository?: string;
   actor?: string;
   token?: string;
-}): Registry;
+}): RegistryClient;
 export function planBase(
   date: string,
   registry?: Registry,
+  // The revision pins are needed as soon as build inputs are compared.
+  options?:
+    | { inputs?: undefined }
+    | {
+        inputs: string;
+        pins: Pick<PeriodPins, "read">;
+        authorizeRevision?: () => Promise<void>;
+      },
 ): Promise<{
+  tag: string;
+  inputs?: string;
   mode: "create" | "reuse" | "legacy";
   digest: string;
   architectures: Architecture[];
@@ -95,7 +126,7 @@ export function planBase(
 export function verifyBaseConfig(
   config: ImageConfig,
   arch: string,
-  expected: Pick<Identity, "canonical" | "installer">,
+  expected: Pick<Identity, "canonical" | "installer" | "inputs">,
 ): void;
 export function publicationIndex(records: unknown, expected: Identity): string;
 export function publishBase(
@@ -103,10 +134,11 @@ export function publishBase(
   expected: Identity,
   registry?: Registry,
   archive?: BaseBindingArchive,
+  pins?: PeriodPins,
 ): Promise<string>;
 export function promoteBase(
   digest: string,
-  date: string,
+  published: string,
   registry: Registry,
   pins: PeriodPins,
   pause?: (delay: number) => Promise<unknown>,

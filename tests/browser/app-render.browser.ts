@@ -2030,6 +2030,7 @@ describe("App render in the selected browser", () => {
     for (const [selected, message] of [
       [["main.tex", "figure.eps"], "figure.eps cannot be used."],
       [["main.tex", "source.zip"], "Select one ZIP file on its own."],
+      [["main.tex", "aux.bib"], "The path of aux.bib cannot be used."],
       [["refs.bib", "figure.png"], "The selected files contain no TeX document."],
       [["main.tex", "a.bib", "b.bib"], "The input can contain up to 2 files."],
     ] as const) {

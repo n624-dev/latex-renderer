@@ -32,6 +32,40 @@ describe("public documentation CI validation", () => {
     // Starts the CLI once for each documented command.
   }, 240_000);
 
+  it("validates the commands of the authoring guide against the real CLI", () => {
+    const markdown = ["workflow.md", "error-handling.md", "quality-review.md"]
+      .map((name) =>
+        readFileSync(
+          new URL(
+            `../integrations/latex-renderer/skills/latex-renderer/references/${name}`,
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      )
+      .join("\n");
+    const commands = Array.from(
+      markdown.matchAll(/`(n624-latex [^`]+)`/g),
+      (match) => match[1] ?? "",
+    );
+    expect(commands.length).toBeGreaterThan(5);
+    const input = repositoryDocsValidationInput();
+    const doc = input.docs.find(({ slug }) => slug === "cli");
+    if (doc === undefined) throw new Error("CLI guide missing");
+    const check = (lines: readonly string[]) =>
+      validatePublicDocs({
+        ...input,
+        localizedDocs: [],
+        docs: [
+          { ...doc, markdown: ["```sh", ...lines, "```"].join("\n") },
+        ],
+      }).filter((error) => error.includes("unknown CLI"));
+    expect(check(commands)).toEqual([]);
+    expect(check(["n624-latex jobs download <job-id> --no-such-option"])).toEqual([
+      expect.stringContaining("--no-such-option"),
+    ]);
+  }, 120_000);
+
   it("keeps preview downloads in the Job's output directory across the Skill and public MCP guides", () => {
     const local = readFileSync(new URL(
       "../integrations/latex-renderer/skills/latex-renderer/references/workflow.md",

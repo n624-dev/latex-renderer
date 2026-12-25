@@ -4416,6 +4416,63 @@ describe("Remote MCP HTTP server", () => {
     ).toBeUndefined();
   });
 
+  it("reads local styles and Japanese paths and explains unreadable saved files without changing the Project", async () => {
+    const f = await createFixture();
+    const { call, projectId, revisionId } = await draftProject(
+      f,
+      "\\input{章/本文}",
+      [
+        { path: "章/本文.tex", text: "本文" },
+        { path: "local.cls", text: "class" },
+        { path: "legacy.tex", base64: "g/8=" },
+        { path: "figure.png", base64: TEST_PNG.toString("base64") },
+      ],
+    );
+    const counts = () =>
+      ["sources", "project_revisions", "project_drafts", "jobs"].map(
+        (table) =>
+          f.database.raw.prepare(`SELECT count(*) AS n FROM ${table}`).get(),
+      );
+    const before = counts();
+    const read = (path: string) =>
+      call("get_project_revision_file", { revisionId, path });
+    expect(
+      structuredResult(
+        await call("list_project_revision_files", { revisionId }),
+      ),
+    ).toMatchObject({ totalFiles: 5, nextOffset: null });
+    expect(structuredResult(await read("章/本文.tex"))).toMatchObject({
+      revisionId,
+      text: "本文",
+      nextOffset: null,
+    });
+    expect(structuredResult(await read("local.cls"))).toMatchObject({
+      text: "class",
+    });
+    for (const [path, code] of [
+      ["legacy.tex", "SOURCE_FILE_ENCODING"],
+      ["figure.png", "SOURCE_FILE_BINARY"],
+      ["missing.tex", "SOURCE_FILE_NOT_FOUND"],
+    ] as const)
+      expect(await read(path), path).toHaveProperty(
+        "result.structuredContent.error.code",
+        code,
+      );
+    expect(await read("../main.tex")).toHaveProperty(
+      "result.structuredContent.success",
+      false,
+    );
+    await expect(
+      f.renders.getProjectRevisionFile(
+        { userId: "user_other", scopes: ["mcp:read"] },
+        projectId,
+        revisionId,
+        "main.tex",
+      ),
+    ).rejects.toMatchObject({ code: "PROJECT_REVISION_NOT_FOUND" });
+    expect(counts()).toEqual(before);
+  });
+
   it("pages a saved revision file diff and marks binary and missing sides", async () => {
     const f = await createFixture();
     const { call, identity, projectId, revisionId } = await draftProject(
@@ -9826,7 +9883,7 @@ function remoteFixtureServices(
 async function draftProject(
   f: Awaited<ReturnType<typeof createFixture>>,
   text: string | Buffer,
-  additionalFiles: { path: string; text: string }[] = [],
+  additionalFiles: Parameters<Awaited<ReturnType<typeof createFixture>>["renders"]["createSource"]>[1] = [],
 ) {
   const identity = {
     userId: "user_test",

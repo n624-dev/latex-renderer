@@ -134,6 +134,9 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     total: 1,
     truncated: false,
   });
+  vi.spyOn(imageManager, "operations").mockResolvedValue({
+    items: [{ ...operation, updateReason: "manual" }],
+  });
   vi.spyOn(imageManager, "operation").mockResolvedValue({
     ...operation,
     log: "",
@@ -626,6 +629,7 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     undefined,
     "/tex-environment/inventory/fonts",
   );
+  await check("GET", "/tex-environment/operations", 200);
   await check("POST", "/tex-environment/country", 200, { country: "JP" });
   await check("POST", "/tex-environment/update-policy", 200, {
     normalAutoUpdateMode: "weekly", securityAutoUpdateEnabled: true, reason: "test",

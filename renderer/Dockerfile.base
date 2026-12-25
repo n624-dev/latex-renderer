@@ -14,6 +14,10 @@ ARG TEXLIVE_PREFETCH_WORKERS=4
 ARG TEXLIVE_DATABASE_SAVE_BATCH=1
 ARG TEXLIVE_DISPOSABLE_CI=0
 ARG TARGETARCH
+# The publication workflow records what this Base was built from.
+ARG BASE_INPUTS_SHA256=
+ARG DEBIAN_IMAGE_DIGEST=
+ARG SOURCE_REVISION=
 
 LABEL org.opencontainers.image.title="latex-renderer-texlive" \
       org.opencontainers.image.version="2026" \
@@ -22,7 +26,10 @@ LABEL org.opencontainers.image.title="latex-renderer-texlive" \
       jp.n624.latex-renderer.texlive.repository="${TEXLIVE_REPOSITORY}" \
       jp.n624.latex-renderer.texlive.installer-sha512="${TEXLIVE_INSTALLER_SHA512}" \
       jp.n624.latex-renderer.texlive.profile-kind="${TEXLIVE_PROFILE_KIND}" \
+      org.opencontainers.image.revision="${SOURCE_REVISION}" \
       jp.n624.latex-renderer.debian.snapshot="${DEBIAN_SNAPSHOT}" \
+      jp.n624.latex-renderer.debian.image-digest="${DEBIAN_IMAGE_DIGEST}" \
+      jp.n624.latex-renderer.base-inputs-sha256="${BASE_INPUTS_SHA256}" \
       jp.n624.latex-renderer.base-kind="texlive-only-v1"
 
 ARG DEBIAN_FRONTEND=noninteractive

@@ -108,7 +108,9 @@ function assertMainCommit(commit) {
     throw new Error("Advisories must be signed from the current main commit");
 }
 
-export async function verifyFixedBases(catalog, registry = registryClient(), now = Date.now()) {
+/** @typedef {import("../scripts/ghcr-base-publication.mjs").Registry} Registry */
+
+export async function verifyFixedBases(catalog, registry = /** @type {Registry} */ (registryClient()), now = Date.now()) {
   for (const digest of advisoryHoldDigests(catalog, now)) {
     const index = await registry.manifest(digest);
     basePlatforms(index?.manifest);
@@ -135,7 +137,7 @@ function packageKeepTags() {
 
 export async function publishWithAdvisoryKeeps(catalog, {
   registry,
-  publicRegistry = registryClient(),
+  publicRegistry = /** @type {Registry} */ (registryClient()),
   readKeepTags = packageKeepTags,
   publish,
   now = Date.now(),

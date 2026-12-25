@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { baseBindingArchive, baseRepository, periodPinStore, registryClient, releasedAdvisoryDigest, verifyPeriodTag } from "./ghcr-base-publication.mjs";
+import { baseBindingArchive, baseRepository, isBaseRevisionTag, periodPinStore, registryClient, releasedAdvisoryDigest, verifyPeriodTag } from "./ghcr-base-publication.mjs";
 import {
   currentPeriodTags,
   periodTagExpiry,
@@ -489,6 +489,10 @@ export async function runGhcrRetention({
           versionAge === null ||
           versionAge <= onDemandRetentionDays
         );
+      // A revision can be published long after its snapshot date. Keep it for
+      // the Daily window, counted from its publication.
+      if (isBaseRevisionTag(tag))
+        return versionAge === null || versionAge <= 14;
       // Latest and unknown tags protect the version as well.
       const expiry = periodTagExpiry(tag);
       return !expiry || today < expiry;

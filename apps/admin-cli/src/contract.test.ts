@@ -335,6 +335,7 @@ const cases: Record<string, Case | null> = {
   "tex country set": api("POST /tex-environment/country", "JP"),
   "tex country clear": api("POST /tex-environment/country"),
   "tex policy": api("POST /tex-environment/update-policy", `--normal monthly --security off ${reason}`),
+  "tex history": api("GET /tex-environment/operations"),
   "tex operation": api(
     `GET /tex-environment/operations/${tex}`,
     tex,
@@ -601,11 +602,27 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
         expect(texBodies.splice(0)).toEqual([{
           normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: false, reason: "Maintenance",
         }]);
-      if (path === "tex apply")
+      if (path === "tex apply") {
         expect(texBodies.splice(0)).toEqual([{
           selector: { mode: "latest", value: null }, languages: [], autoUpdate: false,
           overrideSecurityUpdate: true, rebuildIfMissing: true, reason: "Maintenance",
         }]);
+        for (const [image, mode, value] of [
+          ["2026-12-03", "date", "2026-12-03"],
+          ["2026-12-03-r2", "revision", "2026-12-03-r2"],
+          ["weekly:2026-W49", "weekly", "2026-W49"],
+          ["monthly:2026-12", "monthly", "2026-12"],
+        ] as const) {
+          const applied = await invoke([...names, "--image", image, ...args.slice(2), "--json"]);
+          expect(applied.code, applied.stderr).toBe(0);
+          expect(texBodies.splice(0)).toMatchObject([{ selector: { mode, value } }]);
+        }
+        for (const image of ["2026-12-03-r1", "monthly:2026-13"]) {
+          const rejected = await invoke([...names, "--image", image, ...args.slice(2), "--json"]);
+          expect(JSON.parse(rejected.stderr)).toMatchObject({ error: { code: "INVALID_IMAGE_SELECTOR" } });
+        }
+        requests.splice(0);
+      }
       if (path === "tex rollback")
         expect(texBodies.splice(0)).toEqual([{ overrideSecurityUpdate: true, reason: "Maintenance" }]);
       expect(invoked.stdout + invoked.stderr, path).not.toContain(password);

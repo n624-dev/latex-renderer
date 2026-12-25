@@ -48,6 +48,7 @@ import {
 } from "../packages/client-core/src/index.js";
 import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
+import { authoringExamples } from "./helpers/authoring-examples.js";
 import { sourceLimitFiles } from "./helpers/source-limit-files.js";
 import {
   pipelineDocument,
@@ -2571,6 +2572,124 @@ Measured sandbox. $x^2+y^2=z^2$
     }
   });
 });
+
+describe("authoring guide examples", () => {
+  // The log or the pages must show the failure in the first version only.
+  type Render = Awaited<ReturnType<typeof renderAuthoringSource>>;
+  const overfull = ({ warnings }: Render) => warnings.includes("overfull");
+  const failures: Readonly<Record<string, (render: Render) => boolean>> = {
+    "Overfull hbox in prose": overfull,
+    "Figure deferred to a float page": ({ pages }) => pages.length > 1,
+    "Table wider than the available line": overfull,
+    "Display equation wider than the text area": overfull,
+    "Large blank area before a block": ({ pages }) =>
+      pages[0]?.includes("Clean the container") === false,
+    "A font setting that has no effect": ({ messages }) =>
+      messages.some((message) => message.includes("fontspec Warning")),
+  };
+  const examples = ["latex-rules.md", "layout-troubleshooting.md"].flatMap(
+    authoringExamples,
+  );
+
+  it("has an example for every expected failure", () => {
+    expect(examples.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(Object.keys(failures)),
+    );
+  });
+
+  it.skipIf(realPipelineImage === undefined).each(examples)("compiles both versions of $name", async (example) => {
+    const f = await sourcePipelineFixture({}, { listenForHttp: false });
+    try {
+      const [before, after] = [
+        await renderAuthoringSource(f, [{ path: "main.tex", text: example.before }]),
+        await renderAuthoringSource(f, [{ path: "main.tex", text: example.after }]),
+      ];
+      const fails = failures[example.name];
+      if (fails) {
+        expect(fails(before), JSON.stringify(before)).toBe(true);
+        expect(fails(after), JSON.stringify(after)).toBe(false);
+      }
+      expect(after.warnings).not.toContain("missing-character");
+      expect(after.messages.join("\n")).not.toMatch(/undefined/);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it.skipIf(realPipelineImage === undefined).each([
+    ["japanese-math", "関数と積分"],
+    ["japanese-report", "測定の目的"],
+    ["tikz-figure", "Three observed points"],
+  ])("compiles the %s template", async (name, content) => {
+    const text = await readFile(
+      new URL(
+        `../integrations/latex-renderer/skills/latex-renderer/assets/${name}.tex`,
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const f = await sourcePipelineFixture({}, { listenForHttp: false });
+    try {
+      const { pages, warnings } = await renderAuthoringSource(f, [
+        { path: "main.tex", text },
+      ]);
+      expect(pages.join("\n")).toContain(content);
+      expect(warnings).not.toContain("missing-character");
+      expect(warnings).not.toContain("overfull");
+    } finally {
+      await f.close();
+    }
+  });
+
+  it.skipIf(realPipelineImage === undefined)("compiles the saved document of the AI authoring trials", async () => {
+    const saved = new URL("./fixtures/ai-authoring/saved/", import.meta.url);
+    const f = await sourcePipelineFixture({}, { listenForHttp: false });
+    try {
+      const files = await Promise.all(
+        ["main.tex", "handout.sty", "chapters/formulas.tex"].map(
+          async (path) => ({
+            path,
+            text: await readFile(new URL(path, saved), "utf8"),
+          }),
+        ),
+      );
+      const { pages, warnings, messages } = await renderAuthoringSource(f, files);
+      expect(pages).toHaveLength(1);
+      expect(pages[0]).toContain("平方完成");
+      expect(warnings).not.toContain("missing-character");
+      expect(messages.join("\n")).not.toMatch(/undefined/);
+    } finally {
+      await f.close();
+    }
+  });
+});
+
+async function renderAuthoringSource(
+  fixture: PipelineFixture,
+  files: Array<{ path: string; text: string }>,
+) {
+  const source = await fixture.renders.createSource(pdfTestIdentity, files);
+  const job = await fixture.renders.createRender(pdfTestIdentity, {
+    sourceId: source.id,
+    entrypoint: "main.tex",
+    outputs: ["pdf"],
+  });
+  await fixture.runNext();
+  const { diagnostics, status, logExcerpt } = await fixture.renders.diagnostics(
+    pdfTestIdentity,
+    job.id,
+  );
+  expect(status, logExcerpt).toBe("succeeded");
+  const final = diagnostics.filter(({ texPass }) => texPass?.isFinal !== false);
+  const pages = extractPdfPages(fixture, job.id);
+  // Every page ends with a form feed.
+  expect(pages.pop()).toBe("");
+  return {
+    pages,
+    warnings: final.map(({ type }) => type),
+    messages: final.map(({ message }) => message),
+  };
+}
 
 const pdfTestIdentity = {
   userId: "pipeline_user",

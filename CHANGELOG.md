@@ -4,6 +4,10 @@
 
 - **Upgraded from v1.7 using v1.8.x?** Check **Administration → Updates → Update policy** once. Earlier preflight versions left updates on notify only. Your current choice is unchanged. New preflights restore automatic updates after both the application and Updater succeed unless you save a policy or roll back manually.
 
+- Choose a later build of the same TeX Live date, such as `2026-12-03-r2`, when Debian packages needed an update. It works in the Admin date field, the admin CLI and the Admin API. The TeX environment page shows which build is active. The CLI also accepts `monthly:YYYY-MM` (#528).
+- `n624-latex admin tex history` lists recent TeX environment operations with their reason and result. The TeX state also shows the Debian snapshot (#528).
+- Published TeX images are checked for known Debian vulnerabilities before publication and every day while they are retained. The reports include findings without a fix (#528).
+- Changing to Weekly or Monthly keeps the active TeX image when the period image has the same TeX Live date but older Debian packages (#528).
 - The hosted gateway now accepts more MCP apps, including Claude’s public OAuth client, when open registration for client metadata is enabled. Check the app and return destination before approving access. Switch between HTTPS and the outbound agent without changing accounts. ChatGPT attachments can now travel through the agent too.
 - Follow the new AI connections guide and updated MCP instructions in all 18 languages. Operators can use `n624-latex server ai` or its earlier name `server chatgpt`.
 - Start Local MCP with `n624-latex mcp`. Existing client installations can add the new launcher after an update.
@@ -41,6 +45,8 @@
 - The document requirement check tells you when normal use of an installed package needs a program that the Renderer does not run. After a render, it can compare the required fonts with the font names in the finished PDF (#370).
 - The search in the guides reacts faster while you type. Screen readers announce only the number of pages found (#608).
 - The web app converts a document made of several files. Select or drop TeX files together with images, bibliographies and styles, or a whole folder. The page lists what is sent and asks for the main document when there is no `main.tex`. Several TeX files on their own can still be converted separately (#603).
+- The web app, the CLI and Local MCP check file names before they send a folder. Names that differ only in letter case or Unicode form, and names that the server does not accept, are reported with the file instead of after the upload (#390).
+- The web app stays more responsive while it prepares a large folder (#390).
 - A Project's final version can be viewed, set, replaced and cleared on the web project page and through MCP. Replacing or clearing it asks for confirmation first, because the earlier files return to their original expiry. Remote and public MCP connections need `mcp:delete` to change it (#527).
 - TeX syntax colors in the editor are readable in the dark theme too. Long logs and JSON details in the administration and the comparison of conflicting edits can be scrolled with the keyboard (#612).
 - The HTTP API lists your one-off Sources and shows the state, expiry and file list of each one (#525).
@@ -54,6 +60,9 @@
 - The audit log records server settings that are changed or recovered with Setup Web, the terminal wizard or `server config apply`. Add a reason with `--reason` (#381).
 - In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
 - A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
+- The authoring guide has a new `troubleshooting` topic with before and after examples for gaps around formulas, blank areas, headings, lost references, figure labels, circuit diagrams and font settings. The `diagnostics` topic covers MCP connections as well as the CLI, and separates source errors from environment problems and pending previews (#363).
+- Render diagnostics keep every line of a multi-line LaTeX warning, and the input line that LaTeX adds at its end (#363).
+- The Japanese tagged PDF example no longer has extra spaces around inline formulas. If you installed `authoring-profiles.json`, run the `tagged-ja` check again. Until then the profile is shown as not checked (#363).
 - On a host with slow storage, a delayed check of the output limits no longer stops a render and starts it again. A changed limit still stops the render at once.
 - The operations matrix explains the three web screens and how to open them, uses the same column names in every table, and lists the configuration file key and the order of precedence for each setting.
 

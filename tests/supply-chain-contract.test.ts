@@ -68,7 +68,8 @@ describe("public supply-chain controls", () => {
     expect(promotion?.if).toBe(
       verifiedIndex +
         " && needs.verify-public.result == 'success' && " +
-        "(github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule')",
+        "(github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule')" +
+        " && github.ref == 'refs/heads/main'",
     );
   });
 
