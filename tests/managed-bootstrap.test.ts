@@ -223,6 +223,8 @@ it("defers inherited automatic Apply but admits explicit application cutover", a
       activeOperationId: () => null,
       acquireMutationLock: () => ({ release }),
       requireActivationComplete: vi.fn(),
+      policyRoot: "/policy",
+      optionalStat: () => null,
       httpError: (status: number, code: string) => ({ status, code }),
       requireTargetUpdater,
       operationsRoot: "/operations",
