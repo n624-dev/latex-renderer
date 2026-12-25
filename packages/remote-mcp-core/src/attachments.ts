@@ -122,8 +122,9 @@ async function receiveAttachment(
   path: string,
   maxBytes: number,
   format: AttachmentFormat,
-  signal?: AbortSignal,
-  readStaged?: ReadStagedAttachment,
+  signal: AbortSignal | undefined,
+  readStaged: ReadStagedAttachment | undefined,
+  onPendingLookup: (pending: Promise<unknown>) => void,
 ) {
   if (readStaged) return readStaged(file.file_id, path, maxBytes);
   try {
@@ -142,6 +143,7 @@ async function receiveAttachment(
       maxBytes,
       format,
       signal,
+      onPendingLookup,
     );
   } catch (error) {
     if (error instanceof AppError) throw error;
@@ -182,6 +184,16 @@ export class RemoteAttachments {
     private readonly sources: RendererSourceStore,
     private readonly resourceLimits: Readonly<ResourceLimits>,
   ) {}
+
+  /** The OS resolver keeps working on a lookup after its import has timed out.
+   * It takes over the place of that import until it ends. */
+  private readonly holdForLookup = (pending: Promise<unknown>) => {
+    this.attachmentImportsInFlight += 1;
+    const release = () => {
+      this.attachmentImportsInFlight -= 1;
+    };
+    void pending.then(release, release);
+  };
 
   hasAttachmentImport(): boolean {
     return attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS).size > 0;
@@ -339,6 +351,9 @@ export class RemoteAttachments {
               archive,
               this.resourceLimits.maxUploadBytes,
               "ZIP",
+              undefined,
+              undefined,
+              this.holdForLookup,
             );
           const sha256 = await sha256File(archive);
           const request = operationRequest(
@@ -557,7 +572,7 @@ export class RemoteAttachments {
     for (const { file, originalName, path } of placements) {
       const absolutePath = join(root, `file-${entries.length}`);
       const maxBytes = Math.min(remaining, limits.maxFileBytes);
-      await receiveAttachment(file, delivery, absolutePath, maxBytes, "loose", signal, readStaged);
+      await receiveAttachment(file, delivery, absolutePath, maxBytes, "loose", signal, readStaged, this.holdForLookup);
       const { size } = await stat(absolutePath);
       remaining -= size;
       const handle = await open(absolutePath, "r");
@@ -640,7 +655,7 @@ export class RemoteAttachments {
         this.resourceLimits.maxUploadBytes,
         20 * 1024 ** 2,
       );
-      await receiveAttachment(attachment, delivery, path, maxBytes, "PDF", undefined, readStaged);
+      await receiveAttachment(attachment, delivery, path, maxBytes, "PDF", undefined, readStaged, this.holdForLookup);
       const pdf = await validateUploadedPdf(path, maxBytes);
       await syncFile(path);
       await syncPublishedAncestors(path, this.storageRoot);

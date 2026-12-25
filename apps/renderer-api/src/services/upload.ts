@@ -228,12 +228,18 @@ async function uploadSharedSource(
         // state; otherwise leave recovery to the scheduled cleanup process.
         if (heartbeat.tryRetain()) {
           await rm(finalPath, { force: true }).catch(() => {});
+          let discardError = limitError;
           if (
             limitError &&
             source.storage_key === `sources/${sourceId}/source.zip`
           ) {
-            await rm(directory, { recursive: true, force: true });
-            await syncRemovedAncestors(directory, deps.storageRoot);
+            try {
+              await rm(directory, { recursive: true, force: true });
+              await syncRemovedAncestors(directory, deps.storageRoot);
+            } catch {
+              // Keep the reservation for scheduled cleanup if removal was not durable.
+              discardError = undefined;
+            }
           }
           deps.database.transaction(() => {
             const timestamp = nowIso(),
@@ -246,7 +252,7 @@ async function uploadSharedSource(
                     )
                   : deps.database.releaseNonce(nonce, claimOwner, timestamp);
             if (released !== 1) return;
-            if (limitError) {
+            if (discardError) {
               if (context.nonceKind === "source") {
                 deps.database.raw
                   .prepare("DELETE FROM source_upload_nonces WHERE source_id=?")
@@ -266,7 +272,7 @@ async function uploadSharedSource(
                 rejectJobUpload(
                   deps,
                   context.jobId,
-                  limitError,
+                  discardError,
                   timestamp,
                   sourceId,
                 );

@@ -11,6 +11,7 @@ import type { HttpsCredentials } from "./https-credential-keys.js";
 import type { verifyHttpsRenderer } from "./https-dispatch.js";
 import { registeredCallbackHosts, registeredClientLabel } from "./oauth-clients.js";
 import { consentProof, type SwitchPairingRequest } from "./oauth-tokens.js";
+import { peerKey } from "./rate-limit.js";
 import { DispatchFailure } from "./renderer-dispatch.js";
 import { RendererScopeMismatch } from "./renderer-https-oauth.js";
 
@@ -89,7 +90,8 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
     const now = tokens.clock();
     if (!isActiveAuthorization(original, now) || transport?.disabledAt !== null || !client)
       return page("connectionUnavailable", "", 409);
-    if (pending.size >= options.capacity) return page("busy", "", 503);
+    const peer = peerKey(request);
+    if (routing.atCapacity(peer)) return page("busy", "", 503);
     const lifetimeMs = Math.min(options.pairing.lifetimeMs, original.expiresAt - now);
     const pairing =
       transport.endpoint.kind === "https"
@@ -111,6 +113,7 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
     const entry: PendingSwitch = {
       purpose: "switch",
       session,
+      peer,
       original,
       expiresAt: now + lifetimeMs,
       view: { kind: "choose" },
@@ -203,6 +206,11 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
         entry.expiresAt,
         tokens.clock(),
       );
+      // An abandoned flow has no further request. The hourly cleanup retries.
+      setTimeout(
+        () => void cleanup(entry.expiresAt),
+        entry.expiresAt - tokens.clock(),
+      ).unref();
     } catch (error) {
       try {
         await options.revokeHttps(authorizationId, mcpUrl, credentials);
@@ -291,9 +299,10 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
       try {
         verified = await options.verifyAgentGrant?.(target, request.signal);
       } catch (error) {
-        if (error instanceof DispatchFailure && error.code === "gateway_busy") return busy();
         if (error instanceof DispatchFailure && error.code === "renderer_upgrade_required")
           return await refuse(request, entry, "updateRequired");
+        // Without an answer the approval still stands, so it can be confirmed again.
+        return busy();
       } finally {
         entry.verifying = false;
       }

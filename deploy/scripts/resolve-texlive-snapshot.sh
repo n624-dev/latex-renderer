@@ -9,6 +9,9 @@ curl_max_time=${TEXLIVE_CURL_MAX_TIME_SECONDS:-60}
 # The image layout, profile paths, and runtime inventory are intentionally tied
 # to TeX Live 2026 in this release. Do not silently consume a future annual
 # archive into /opt/texlive/2026; require an explicit annual migration instead.
+# The archive keeps serving a release until the next one appears in the
+# following spring, so dates of that year are accepted and the release itself is
+# read from the package database.
 supported_year=2026
 
 for pair in "$max_lookback:TEXLIVE_SNAPSHOT_LOOKBACK_DAYS" "$curl_connect_timeout:TEXLIVE_CURL_CONNECT_TIMEOUT_SECONDS" "$curl_max_time:TEXLIVE_CURL_MAX_TIME_SECONDS"; do
@@ -77,10 +80,30 @@ repo_for_date() {
 assert_supported_year() {
   value=$1
   year=${value%%-*}
-  if [ "$year" != "$supported_year" ]; then
-    echo "TeX Live $year is not supported by this renderer image layout; complete the annual TeX Live migration before selecting this snapshot" >&2
+  if [ "$year" != "$supported_year" ] && [ "$year" != "$((supported_year + 1))" ]; then
+    echo "Snapshot dates in $year are not supported by this renderer image layout; complete the annual TeX Live migration before selecting this snapshot" >&2
     exit 78
   fi
+}
+
+# The first package of the database, 00texlive.config, names the release.
+assert_supported_release() {
+  repo=$1
+  if ! database_head=$(curl_bounded --range 0-16383 --max-filesize 65536 "$repo/tlpkg/texlive.tlpdb"); then
+    echo "Cannot read the TeX Live release at $repo" >&2
+    exit 69
+  fi
+  case "
+$database_head
+" in
+    *"
+depend release/$supported_year
+"*) ;;
+    *)
+      echo "The snapshot at $repo is not TeX Live $supported_year; complete the annual TeX Live migration before selecting a newer release" >&2
+      exit 78
+      ;;
+  esac
 }
 
 if [ "$requested" != latest ]; then
@@ -93,14 +116,9 @@ if [ "$requested" != latest ]; then
     echo "TeX Live snapshot is unavailable: $requested" >&2
     exit 69
   fi
+  assert_supported_release "$repo"
   emit "$requested" "$repo"
   exit 0
-fi
-
-current_year=$(date -u +%Y)
-if [ "$current_year" != "$supported_year" ]; then
-  echo "Automatic latest resolution is disabled in $current_year because this release is pinned to TeX Live $supported_year; perform the annual TeX Live migration first" >&2
-  exit 78
 fi
 
 offset=0
@@ -109,6 +127,7 @@ while [ "$offset" -lt "$max_lookback" ]; do
   assert_supported_year "$candidate"
   repo=$(repo_for_date "$candidate")
   if curl_bounded --output /dev/null "$repo/install-tl-unx.tar.gz.sha512"; then
+    assert_supported_release "$repo"
     emit "$candidate" "$repo"
     exit 0
   fi

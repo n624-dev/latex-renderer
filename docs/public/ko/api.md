@@ -4,9 +4,9 @@ category: API
 title: 공개 API
 description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF를 받습니다.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "57e01cbae2bb"
+revision: "365b320522a0"
 translatedFrom: "070c91d5af01"
 ---
 
@@ -80,7 +80,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `GET` | `/api/v1/environment/fonts/search` | 글꼴 이름 검색 |
 | `POST` | `/api/v1/environment/requirements/check` | 문서 요구 사항과 Runtime 비교 |
 | `POST` | `/api/v1/environment/requirements/probe` | 작은 시험 문서를 대기열에 추가하거나 결과 읽기 |
-| `POST` | `/api/v1/job-tickets/{jobId}/retry` | 완료된 작업의 보관된 소스와 설정으로 새 작업을 대기열에 추가 |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | 종료된 작업의 보관된 소스와 설정으로 새 작업을 대기열에 추가 |
 | `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | 진단의 일부 범위 읽기 |
 | `GET` | `/api/v1/job-tickets/{jobId}/log` | 바이트 위치나 줄 번호로 로그 읽기 |
 | `GET` | `/api/v1/job-tickets/{jobId}/manifest` | 작업의 입력, Runtime, 결과물 식별자 읽기 |

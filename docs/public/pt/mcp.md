@@ -4,9 +4,9 @@ category: IA e MCP
 title: Conectar o ChatGPT ou o Claude
 description: Conecte o Remote MCP por OAuth ou use o Local MCP para trabalhar diretamente com arquivos locais.
 navOrder: 45
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "e39623ceb2b0"
+revision: "8df80d531363"
 translatedFrom: "796241a3a226"
 ---
 
@@ -49,7 +49,7 @@ O recibo fica disponível por 24 horas após a aceitação. Se a consulta de uma
 
 ### Analisar um PDF anexo no ChatGPT {#chatgptに添付したpdfを検査する}
 
-Se a importação estiver ativa, anexe o PDF e peça a análise das dimensões, tipos de letra, texto, marcadores e estrutura. Indique a página e a zona a ampliar. Confira o SHA-256, a cobertura e os cortes no relatório. O original e o relatório ficam disponíveis uma hora após a aceitação e são eliminados automaticamente.
+Se a importação estiver ativa, anexe o PDF e peça a análise das dimensões, tipos de letra, texto, marcadores e estrutura. Indique a página e a zona a ampliar. Confira o SHA-256, a cobertura e os cortes no relatório. O original e o relatório ficam disponíveis uma hora após a aceitação e são eliminados automaticamente. Um PDF anexado não cria um projeto salvo.
 
 ## Verificar a conexão pelo ChatGPT ou por outro cliente {#chatgptなどの接続を確認する}
 
@@ -96,9 +96,9 @@ Envie o texto ao assistente para gerar PDF e SVG, diagnosticar erros, visualizar
 > - **PDF antecipado e novas tentativas de SVG.** Baixe o PDF assim que estiver finalizado. `stages.pdf` e `stages.svg` informam o resultado de cada etapa e o estado do trabalho indica o resultado geral. Se apenas o SVG falhar, `retry_svg_render` repete a extração preservando o PDF, o ID do trabalho e a entrada. Use a mesma `idempotencyKey` para retransmitir uma solicitação e uma diferente para uma nova tentativa. O limite é de 8 tentativas, incluindo a inicial, sem prolongar a retenção do PDF. Para trabalhos antigos sem ponto de controle, use `retry_render`. Em `get_render_diagnostics`, informe `stage` como `pdf` ou `svg` para consultar o registro de cada etapa. Quando omitido, a falha de SVG tem prioridade.
 > - Para `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft`, repita os dados e `idempotencyKey` em 24 h para recuperar o resultado. Depois recebe `IDEMPOTENCY_EXPIRED` até ao sétimo dia. Use outra chave para uma nova operação. `retry_render` aceita tarefas expiradas com origem disponível. Liberte espaço em caso de `STORAGE_PRESSURE` (`503`).
 > - **Prévias e recursos.** Inicialmente, a primeira página é gerada. Solicite outras páginas com `get_render_preview` ou pelo recurso de prévia. Se uma página estiver em preparação, consulte novamente o mesmo trabalho e página. Trabalhos antigos que já tenham todas as páginas também são compatíveis. `previewPages` e o `pageCount` do PDF indicam o total. A lista de arquivos retorna tamanho e SHA-256 reais apenas para arquivos existentes. Clientes compatíveis baixam PDFs, registros e SVGs completos por meio de recursos. Consulte [Resultados e recursos MCP](/pt/docs/reference/#mcpの結果とresource).
-> - **Fluxo de trabalho e pesquisa no ambiente.** Sem abrir a web, você pode seguir `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` ou `get_render_preview` → revisão da entrada → `retry_render` ou nova conversão → leitura do recurso. O link web serve para consulta humana. O motor nesse fluxo é `lualatex`, com execução de comandos e rede externa desativadas. Consultas de pacotes e fontes retornam até 50 resultados e um cursor somente quando há mais resultados.
+> - **Fluxo de trabalho e pesquisa no ambiente.** Sem abrir a web, você pode seguir `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` ou `get_render_preview` → revisão da entrada → `retry_render` ou nova conversão → leitura do recurso. O link web serve para consulta humana. Consulte os motores e formatos de saída disponíveis com `get_renderer_capabilities`. O motor padrão é `lualatex`. Consultas de pacotes e fontes retornam até 50 resultados e um cursor somente quando há mais resultados.
 > - `check_document_requirements` com `inspectEntrypoint` mostra candidatos estáticos e casos `unknown` com a linha. Repita `probe_document_requirements` sem alterações. Os resultados (`incompatible_engine`, `missing_import`, `not_checked`) dependem do ambiente, motor, entradas e `checkerVersion`. Para `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`, tente mais tarde. As sequências combinadas ficam por verificar. Local MCP usa `Prefer: document-requirements-evidence` e aceita respostas antigas.
-> - `get_render_preview_sheet` reúne até quatro páginas. `locate_render_source` usa pontos a partir do canto superior esquerdo antes da rotação e do recorte. `compare_render_quality` compara até doze páginas. Em LuaLaTeX, `reproducibility` usa a hora de cada execução (`latest`) ou uma data UTC fixa (`fixed`). Consulte `workerObservations[].appliedReproducibility` no manifesto.
+> - `get_render_preview_sheet` reúne até quatro páginas. `locate_render_source` usa pontos a partir do canto superior esquerdo antes da rotação e do recorte. `compare_render_quality` compara até doze páginas. Em LuaLaTeX, `reproducibility` usa a hora de cada execução (`latest`) ou uma data UTC fixa (`fixed`). Os trabalhos criados antes desta opção usam a hora em que foram aceitos, mesmo ao repetir apenas o SVG. Consulte `workerObservations[].appliedReproducibility` no manifesto.
 > - **Limites e erros.** Ao superar o limite por minuto de uma ferramenta, é retornado `REMOTE_MCP_RATE_LIMIT` (estado `429`), com os segundos de espera, tanto em `structuredContent` quanto no `content` padrão. Trabalhos e entradas de outra pessoa são tratados como inexistentes.
 
 ### Permissões por ligação {#接続方式ごとの操作と権限}

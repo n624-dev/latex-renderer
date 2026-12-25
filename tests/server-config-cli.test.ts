@@ -47,6 +47,7 @@ import { managerIdleConfiguration } from "../deploy/scripts/runtime-mode.mjs";
 import { workerIdleConfiguration } from "../deploy/scripts/worker-demand.mjs";
 import { setupOutputStatus, wizardSettings } from "../deploy/scripts/server-setup-wizard.mjs";
 import {
+  SERVER_SETUP_SETTINGS,
   initialServerSetupDefaults,
   patchServerSetupReview,
   serverIdleReviewEnvironment,
@@ -54,6 +55,7 @@ import {
   setupSettingsDiff,
   setupSettingsView,
   type ServerSetupReview,
+  type ServerSetupSettingSchema,
   validateServerIdleReview,
 } from "../packages/server-setup-core/src/index.mjs";
 
@@ -115,6 +117,14 @@ describe("shared typed setup settings", () => {
         effective: 24,
       }),
     );
+  });
+
+  it("declares every setting type", () => {
+    const types: ServerSetupSettingSchema["type"][] = [
+      "string", "integer", "boolean", "string[]", "percent",
+    ];
+    for (const { type } of Object.values(SERVER_SETUP_SETTINGS))
+      expect(types).toContain(type);
   });
 
   it("validates idle inputs with the runtime defaults and Compact constraints", () => {

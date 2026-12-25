@@ -813,21 +813,23 @@ if (followUpRequested && followUpWaitReasons.length === 0)
   process.exitCode = cleanupFollowUpExitStatus;
 
 // Under load the remaining backlog waits for the next hourly pass, which always
-// runs. Low storage never delays cleanup. Returns the reasons to wait.
+// runs. That pass ends the wait, so one extra pass follows it under any load.
+// Low storage never delays cleanup. Returns the reasons to wait.
 function postponeFollowUp(followUp) {
   if (!coordination) return [];
   const path = cleanupRecords(coordination);
   const work = "cleanup_follow_up";
   if (followUp) {
+    const previous = readWorkRecords(path)[work];
     const result = createStartCheck({
       environment: process.env,
       databasePath,
       storagePath: storageRoot,
-      previous: readWorkRecords(path)[work],
+      previous,
     })(work);
-    const { outcome, since, until } = decideStart(work, result);
+    const { outcome, since, until } = decideStart(work, result, previous?.since);
     if (outcome === "wait" &&
-        saveWorkRecord(path, work, { ...result, state: "waiting", since, until, checkedAt: since }))
+        saveWorkRecord(path, work, { ...result, state: "waiting", since, until, checkedAt: new Date().toISOString() }))
       return result.reasons;
   }
   saveWorkRecord(path, work, null);

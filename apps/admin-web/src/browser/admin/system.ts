@@ -51,6 +51,37 @@ interface AuditPage {
   totalPages: number;
 }
 
+const auditActorLabels: Readonly<Record<string, AdminMessage>> = {
+  user: "user",
+  password: "password",
+  oauth: "aiIntegrations",
+  api_key: "apiKeys",
+  admin_key: "auditAdminKey",
+  service_account: "serviceAccounts",
+  local: "auditLocal",
+  system: "system",
+};
+const auditTargetLabels: Readonly<Record<string, AdminMessage>> = {
+  ...auditActorLabels,
+  "auth-configuration": "authentication",
+  application_update: "applicationUpdate",
+  job: "jobs",
+  oauth_client: "auditOauthClient",
+  project: "auditProject",
+  project_revision: "auditProjectRevision",
+  remote_mcp_tool: "auditMcpTool",
+  render: "jobs",
+  source: "inputFiles",
+  system_setting: "settings",
+  tex_environment: "texEnvironment",
+  ticket_key: "auditSigningKey",
+};
+
+export function auditTypeLabel(kind: "actor" | "target", type: string) {
+  const labels = kind === "actor" ? auditActorLabels : auditTargetLabels;
+  return Object.hasOwn(labels, type) ? labels[type] : undefined;
+}
+
 export function createSystem(view: AdminView) {
   const {
     adminMessage: t,
@@ -238,7 +269,6 @@ export function createSystem(view: AdminView) {
         : "");
     const statusJson = requireElement(out, "#system-json");
     statusJson.textContent = JSON.stringify(status, null, 2);
-    if (me.role === "owner") await backups();
 
     const setConfig = (key: string, value: number | string, reason: FormDataEntryValue | null) =>
       request("/system/config", { method: "PATCH", ...view.jsonBody({ key, value, reason }) });
@@ -444,6 +474,12 @@ export function createSystem(view: AdminView) {
           },
         });
       };
+    // Backup status can take long. The page is complete without it, so other
+    // changes are confirmed and the refresh time is shown meanwhile.
+    if (me.role === "owner")
+      void backups().catch((error: unknown) => {
+        view.err.textContent = error instanceof Error ? error.message : String(error);
+      });
   }
 
   async function audit() {
@@ -486,16 +522,9 @@ export function createSystem(view: AdminView) {
       const { items, total, pageSize, totalPages } = data;
       const first = total === 0 ? 0 : (data.page - 1) * pageSize + 1;
       const last = Math.min(data.page * pageSize, total);
-      const actorLabels: Readonly<Record<string, string>> = {
-        user: t("user"),
-        api_key: t("apiKeys"),
-        service_account: t("serviceAccounts"),
-        system: t("system"),
-      };
-      const targetLabels: Readonly<Record<string, string>> = {
-        ...actorLabels,
-        job: t("jobs"),
-        source: t("inputFiles"),
+      const typeLabel = (kind: "actor" | "target", type: string) => {
+        const key = auditTypeLabel(kind, type);
+        return key ? t(key) : type;
       };
       const results = requireElement<HTMLElement>(out, "#audit-table");
       results.innerHTML =
@@ -504,15 +533,9 @@ export function createSystem(view: AdminView) {
           items,
           [
             [t("date"), (item) => view.fmt(item.created_at)],
-            [
-              t("actor"),
-              ({ actor_type }) => actorLabels[actor_type] || actor_type,
-            ],
+            [t("actor"), (item) => typeLabel("actor", item.actor_type)],
             [t("actions"), "action"],
-            [
-              t("target"),
-              ({ target_type }) => targetLabels[target_type] || target_type,
-            ],
+            [t("target"), (item) => typeLabel("target", item.target_type)],
             [t("result"), (item) => displayLabel(item.result)],
           ],
           (item) =>

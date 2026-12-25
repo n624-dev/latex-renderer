@@ -46,7 +46,7 @@ describe("gateway client file", () => {
       new Set(redirectUris),
     );
     expect(config.warnings[1]).toMatch(/dcr\[0\].*reserved OAuth response/);
-    expect(config.warnings[2]).toMatch(/cimd\[0\].*reserved OAuth response/);
+    expect(config.warnings[3]).toMatch(/cimd\[0\].*reserved OAuth response/);
     for (const mode of ["open", "restricted"]) {
       expect(() =>
         parseGatewayClientConfig({ mode, dcr: [uri] }, origin),
@@ -55,6 +55,27 @@ describe("gateway client file", () => {
         /cimd\[0\].*reserved OAuth response/,
       );
     }
+  });
+
+  it("names loopback callbacks that a file without a mode cannot use", () => {
+    const loopback = "http://127.0.0.1/callback";
+    const redirectUris = [...chatGpt.redirectUris, loopback];
+    const file = {
+      dcr: redirectUris,
+      cimd: [
+        { ...chatGpt, redirectUris },
+        { ...claude, redirectUris: [loopback] },
+      ],
+    };
+    const { warnings } = parseGatewayClientConfig(file, origin);
+    expect(warnings.slice(1)).toEqual([
+      expect.stringMatching(/^dcr\[1\] lists a loopback callback/),
+      expect.stringMatching(/^cimd\[0\] lists a loopback callback/),
+    ]);
+    expect(
+      parseGatewayClientConfig({ ...file, mode: "restricted" }, origin)
+        .warnings,
+    ).toEqual([]);
   });
 
   it("reads the shipped example as an open configuration with pinned hosted clients", async () => {

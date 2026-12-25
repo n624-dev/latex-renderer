@@ -12,22 +12,26 @@ const draftPath = `/app/api/v1/projects/${projectId}/draft`;
 
 /**
  * Build one page for each entry. A "cmap" page selects a font with a predefined
- * CMap, so PDF.js requests another asset when it draws the page.
+ * CMap and an "image" page draws a CCITT image, so PDF.js requests another
+ * asset when it draws the page.
  */
 function makePdf(pages = ["plain"]) {
   const plain = "0 0 0 rg\n10 10 50 50 re f\n";
   const cmap = "BT /F1 24 Tf 20 100 Td <3042> Tj ET\n";
-  const pageIds = pages.map((_, index) => 6 + index * 2);
+  const image = "q 50 0 0 50 20 100 cm /I1 Do Q\n";
+  const pageIds = pages.map((_, index) => 7 + index * 2);
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Count ${pages.length} /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] >>`,
     "<< /Type /Font /Subtype /Type0 /BaseFont /Fixture /Encoding /UniJIS-UTF16-H /DescendantFonts [4 0 R] >>",
     "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Fixture /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /FontDescriptor 5 0 R >>",
     "<< /Type /FontDescriptor /FontName /Fixture /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>",
+    // One V0 code for each white row, then the end of the block.
+    "<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter [/ASCIIHexDecode /CCITTFaxDecode] /DecodeParms [null << /K -1 /Columns 8 /Rows 8 >>] /Length 9 >>\nstream\nFF001001>\nendstream",
     ...pages.flatMap((page, index) => {
-      const stream = page === "cmap" ? cmap : plain;
+      const stream = { plain, cmap, image }[page];
       return [
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 250] /Resources << /Font << /F1 3 0 R >> >> /Contents ${7 + index * 2} 0 R >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 250] /Resources << /Font << /F1 3 0 R >> /XObject << /I1 6 0 R >> >> /Contents ${8 + index * 2} 0 R >>`,
         `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
       ];
     }),

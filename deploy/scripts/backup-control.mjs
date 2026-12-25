@@ -9,6 +9,7 @@ import { readFreeFilesystemBytes } from "./disk-space.mjs";
 import { readBackupSchedule } from "./backup-schedule.mjs";
 import { requestWaitingBackup } from "./management-work.mjs";
 import {
+  backupRequestPath,
   backupRetentionCandidates,
   backupRetentionNeedsConfirmation,
   backupRetentionPreviewToken,
@@ -176,7 +177,15 @@ export async function handleBackupRequest(
 
   if (action === "create") {
     systemctl(["--no-block", "start", backup]);
-    // The start has no effect on a scheduled backup that already waits.
+    // The start has no effect on a scheduled backup that already waits. One that
+    // has not recorded its wait yet reads the time of this request afterwards.
+    try {
+      await writeState(backupRequestPath(receiptPath), {
+        requestedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      log(error);
+    }
     startWaiting();
   }
   if (action === "verify") systemctl(["--no-block", "start", verify]);

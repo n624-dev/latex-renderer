@@ -43,6 +43,7 @@ import {
 } from "../deploy/scripts/update-recovery.mjs";
 import {
   assertNormalMaintenanceForDeployment,
+  holdStoppedAgent,
   wasIngressActiveBeforeSnapshot,
   withQuiescedRecovery,
 } from "../deploy/scripts/update-recovery-host.mjs";
@@ -1207,6 +1208,66 @@ async function quiescedFixture() {
     },
   };
 }
+it("explains how to end the wait of a scheduled backup", async () => {
+  const f = await quiescedFixture();
+  const action = vi.fn();
+  f.enabled.add("latex-renderer-backup.service");
+  await expect(withQuiescedRecovery(f.options, action)).rejects.toThrow(
+    /^Recovery waits for active backup\/cleanup\/export to finish\. .*`n624-latex admin backup create`/,
+  );
+  f.enabled.delete("latex-renderer-backup.service");
+  f.enabled.add("latex-renderer-audit-export.service");
+  await expect(withQuiescedRecovery(f.options, action)).rejects.toThrow(
+    /^Recovery waits for active backup\/cleanup\/export to finish$/,
+  );
+  expect(action).not.toHaveBeenCalled();
+});
+it.each([
+  { state: "inactive", file: "enabled", held: true },
+  { state: "inactive", file: "disabled", held: false },
+  { state: "active", file: "enabled", held: false },
+  { state: "failed", file: "enabled", held: false },
+  { state: "activating", file: "enabled", held: false },
+])("holds an agent with state=$state file=$file: $held", async ({ state, file, held }) => {
+  const root = await mkdtemp(join(tmpdir(), "update-recovery-"));
+  roots.push(root);
+  const directory = join(root, "agent.service.d");
+  const run = vi.fn((verb: string) =>
+    verb === "show" ? `ActiveState=${state}\nUnitFileState=${file}\n` : "",
+  );
+  const release = await holdStoppedAgent(run, directory);
+  expect(release !== undefined).toBe(held);
+  if (!release) {
+    expect(run).toHaveBeenCalledOnce();
+    return;
+  }
+  const path = join(directory, "90-recovery.conf");
+  expect(await readFile(path, "utf8")).toBe(
+    `[Unit]\nConditionPathExists=!/proc/${process.pid}\n`,
+  );
+  await release();
+  await expect(lstat(path)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(run.mock.calls.filter(([verb]) => verb === "daemon-reload")).toHaveLength(2);
+});
+it.each([true, false])("holds the agent from before the stop until after the restore, with its socket active: %s", async (listening) => {
+  const f = await quiescedFixture();
+  const remote = "latex-renderer-remote-mcp.service";
+  if (listening) f.enabled.add(remote);
+  const holdAgent = vi.fn(async () => {
+    expect(f.calls).toEqual([]);
+    return async () => {
+      expect(f.calls.at(-1)?.[0]).toBe("start");
+      expect(f.enabled.has(remote)).toBe(true);
+      f.calls.push(["released"]);
+    };
+  });
+  await expect(withQuiescedRecovery({ ...f.options, holdAgent }, async () => {
+    expect(f.calls).not.toContainEqual(["released"]);
+    throw new Error("Deployment fixture failed");
+  })).rejects.toThrow("Deployment fixture failed");
+  expect(holdAgent).toHaveBeenCalledTimes(listening ? 1 : 0);
+  expect(f.calls.some(([verb]) => verb === "released")).toBe(listening);
+});
 it("finds the custom-TLS listener in the live v1.7.2 snapshot journal", async () => {
   const f = await quiescedFixture();
   const ingress = "latex-renderer-ingress.service";

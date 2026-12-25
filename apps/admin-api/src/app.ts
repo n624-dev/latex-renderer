@@ -42,8 +42,10 @@ export function createAdminApp(deps: AdminDependencies): Hono {
   installRequestPolicy(app, deps);
   installBodyLimit(app, 64 * 1024);
   app.route("/auth", createAuthenticationRouter(deps));
-  app.route(ADMIN_API_PREFIX, createAdminV1Router(deps));
-  app.route(LEGACY_ADMIN_PREFIX, createAdminV1Router(deps));
+  // Both prefixes share one router, so its limits count the requests of both.
+  const adminRouter = createAdminV1Router(deps);
+  app.route(ADMIN_API_PREFIX, adminRouter);
+  app.route(LEGACY_ADMIN_PREFIX, adminRouter);
   app.route("/app/api/v1", createAppV1Router(deps));
   app.get("/health", (c) => c.json({ status: "ok" }));
   app.get("/health/rendering", async (c) => {

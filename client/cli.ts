@@ -3,12 +3,8 @@ import { completeLauncherUpdate } from "@latex-renderer/setup-core";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-// Released external Windows launchers send every public command to this entry.
-if (
-  process.platform === "win32" &&
-  process.env.N624_LATEX_COMMAND === "1" &&
-  process.argv[2] === "mcp"
-) {
+// latex-render and released external Windows launchers send `mcp` to this entry.
+if (process.argv[2] === "mcp") {
   delete process.env.N624_LATEX_COMMAND;
   process.argv.splice(2, 1);
   process.argv[1] = join(__dirname, "latex-renderer-mcp.cjs");

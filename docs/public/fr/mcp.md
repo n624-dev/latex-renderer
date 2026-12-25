@@ -4,9 +4,9 @@ category: IA et MCP
 title: Connecter ChatGPT ou Claude
 description: Connectez Remote MCP par OAuth ou utilisez Local MCP pour travailler directement sur des fichiers locaux.
 navOrder: 45
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "7fa0814bd547"
+revision: "06cb5b24a2f8"
 translatedFrom: "796241a3a226"
 ---
 
@@ -49,7 +49,7 @@ Le reçu reste disponible pendant 24 heures après l’acceptation. Si le résul
 
 ### Examiner un PDF joint dans ChatGPT {#chatgptに添付したpdfを検査する}
 
-Si l’import est activé, joignez un PDF et demandez de vérifier dimensions, polices, texte, signets et structure. Précisez la page et la zone à agrandir. Vérifiez le SHA-256, la couverture et les éventuelles coupures. L’original et le rapport restent accessibles une heure après acceptation, puis sont supprimés automatiquement.
+Si l’import est activé, joignez un PDF et demandez de vérifier dimensions, polices, texte, signets et structure. Précisez la page et la zone à agrandir. Vérifiez le SHA-256, la couverture et les éventuelles coupures. L’original et le rapport restent accessibles une heure après acceptation, puis sont supprimés automatiquement. Un PDF joint ne crée pas de projet enregistré.
 
 ## Vérifier la connexion depuis ChatGPT ou un autre client {#chatgptなどの接続を確認する}
 
@@ -96,9 +96,9 @@ Transmettez le texte à l’assistant pour produire un PDF et des SVG, diagnosti
 > - **PDF anticipé et nouvelles tentatives SVG.** Téléchargez le PDF dès qu’il est définitif. `stages.pdf` et `stages.svg` indiquent le résultat de chaque phase et l’état de la tâche donne le résultat global. Si seule la phase SVG échoue, `retry_svg_render` relance l’extraction en conservant le PDF, l’identifiant de tâche et les sources. Réutilisez la même `idempotencyKey` pour retransmettre une demande et une autre pour une nouvelle tentative. Huit tentatives sont admises, première comprise, sans prolongation de la conservation du PDF. Pour les anciennes tâches sans point de contrôle, utilisez `retry_render`. Dans `get_render_diagnostics`, indiquez `stage` comme `pdf` ou `svg` pour lire le journal de chaque phase. Sans ce paramètre, l’échec SVG a priorité.
 > - Pour `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft`, renvoyez les mêmes données et la même clé `idempotencyKey` sous 24 h pour retrouver le résultat. Ensuite, `IDEMPOTENCY_EXPIRED` s’applique jusqu’au septième jour. Changez de clé pour une nouvelle opération. `retry_render` accepte une tâche expirée si la source reste disponible. En cas de `STORAGE_PRESSURE` (`503`), libérez de l’espace.
 > - **Aperçus et ressources.** La première page est générée initialement. Demandez des pages supplémentaires avec `get_render_preview` ou la ressource d’aperçu. Si une page est en préparation, redemandez la même page de la même tâche. Les anciennes tâches dont toutes les pages sont déjà produites sont aussi prises en charge. `previewPages` et le `pageCount` du PDF indiquent le total. La liste des fichiers ne fournit les tailles et SHA-256 réels que des fichiers existants. Les clients compatibles téléchargent le PDF, les journaux et les SVG complets via les ressources. Consultez [Résultats et ressources MCP](/fr/docs/reference/#mcpの結果とresource).
-> - **Parcours et recherche dans l’environnement.** Sans ouvrir le web, vous pouvez suivre `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` ou `get_render_preview` → révision des sources → `retry_render` ou nouvelle conversion → lecture de la ressource. Le lien web est destiné à la consultation humaine. Le moteur de ce parcours est `lualatex`, avec exécution de commandes et réseau externe désactivés. La recherche de paquets et de polices renvoie jusqu’à 50 résultats et un curseur uniquement s’il reste d’autres résultats.
+> - **Parcours et recherche dans l’environnement.** Sans ouvrir le web, vous pouvez suivre `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` ou `get_render_preview` → révision des sources → `retry_render` ou nouvelle conversion → lecture de la ressource. Le lien web est destiné à la consultation humaine. Consultez les moteurs et formats de sortie disponibles avec `get_renderer_capabilities`. Le moteur par défaut est `lualatex`. La recherche de paquets et de polices renvoie jusqu’à 50 résultats et un curseur uniquement s’il reste d’autres résultats.
 > - `check_document_requirements` avec `inspectEntrypoint` indique les candidats statiques et les cas `unknown` avec leur ligne. Répétez `probe_document_requirements` à l’identique. Les résultats (`incompatible_engine`, `missing_import`, `not_checked`) dépendent de l’environnement, du moteur, des entrées et de `checkerVersion`. Pour `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`, réessayez plus tard. Les séquences de caractères restent à vérifier. Local MCP utilise `Prefer: document-requirements-evidence` et accepte les anciennes réponses.
-> - `get_render_preview_sheet` affiche jusqu’à quatre pages. `locate_render_source` utilise des points depuis le coin supérieur gauche avant rotation et recadrage. `compare_render_quality` compare jusqu’à douze pages. Avec LuaLaTeX, `reproducibility` définit l’heure de chaque exécution (`latest`) ou une date UTC fixe (`fixed`). Consultez `workerObservations[].appliedReproducibility` dans le manifeste.
+> - `get_render_preview_sheet` affiche jusqu’à quatre pages. `locate_render_source` utilise des points depuis le coin supérieur gauche avant rotation et recadrage. `compare_render_quality` compare jusqu’à douze pages. Avec LuaLaTeX, `reproducibility` définit l’heure de chaque exécution (`latest`) ou une date UTC fixe (`fixed`). Les tâches créées avant l’ajout de cette option utilisent leur heure d’acceptation, même si seul le SVG est relancé. Consultez `workerObservations[].appliedReproducibility` dans le manifeste.
 > - **Limites et erreurs.** Si la limite par minute d’un outil est dépassée, `REMOTE_MCP_RATE_LIMIT` (état `429`) et le délai en secondes sont renvoyés dans `structuredContent` et dans le `content` standard. Les tâches et sources d’un autre propriétaire sont traitées comme inexistantes.
 
 ### Droits par connexion {#接続方式ごとの操作と権限}

@@ -149,8 +149,8 @@ export function createGateway(options: {
     ...(options.fetchClientMetadata
       ? { fetchMetadata: options.fetchClientMetadata }
       : {}),
-    claimAssertion: (hash, expiry, now) =>
-      store.claimClientAssertion(hash, expiry, now),
+    claimAssertion: (hash, expiry, now, host) =>
+      store.claimClientAssertion(hash, expiry, now, host),
     showConsent: browser.showConsent,
     submitConsent: browser.submitConsent,
   });

@@ -4,10 +4,10 @@ category: Instalace
 title: Instalace CLI
 description: Nainstalujte CLI ve Windows, macOS nebo Linuxu a vytvořte první PDF z terminálu.
 navOrder: 15
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "de13b73042ec"
-translatedFrom: "6111a259a22d"
+revision: "9260a21c5f8e"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## Podporované platformy {#対応環境}
@@ -143,6 +143,8 @@ Spusťte níže uvedený příkaz nebo zopakujte příkaz počáteční instalac
 n624-latex setup
 ```
 
+Příkaz `latex-render setup` klienta aktualizuje bez otevření stránky nastavení.
+
 > [!DETAILS] 履歴資料　Aktualizace klientů v1.6.9 a starších
 >
 > Příkaz `n624-latex` přidáte opětovným spuštěním instalačního programu. [Ve Windows můžete aktualizovat bez nového zadání uloženého klíče](/cs/docs/windows/#更新).
@@ -182,5 +184,7 @@ n624-latex setup remove --yes
 ```
 
 Ruční registrace příkazu `n624-latex mcp` v nástroji AI zůstanou zachovány. Pokud je už nepotřebujete, odstraňte je přímo v něm.
+
+Pokud se v systému Linux nebo macOS vrátíte k verzi v1.8.1 nebo starší, odstraňte zbylý odkaz `~/.local/bin/latex-render-admin`.
 
 Pro zachování přihlašovacích údajů přidejte `--keep-credential`, pro zachování dovedností `--keep-skills`. Odinstalaci pomocí skriptu pro Windows popisují [pokyny pro Windows](/cs/docs/windows/#アンインストール).

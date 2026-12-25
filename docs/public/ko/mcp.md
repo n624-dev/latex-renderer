@@ -4,9 +4,9 @@ category: AI 및 MCP
 title: ChatGPT 또는 Claude 연결하기
 description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일을 직접 다룹니다.
 navOrder: 45
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "24c093f38502"
+revision: "57178d83d564"
 translatedFrom: "796241a3a226"
 ---
 
@@ -49,7 +49,7 @@ Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifa
 
 ### ChatGPT에 첨부한 PDF 검사하기 {#chatgptに添付したpdfを検査する}
 
-가져오기가 활성화되어 있으면 PDF를 첨부하고 페이지 크기, 글꼴, 텍스트, 책갈피와 구조 검사를 요청합니다. 확대할 페이지와 영역을 지정하세요. SHA-256과 검사 범위, 잘린 결과를 확인합니다. 접수 후 한 시간 동안 원본과 보고서에 접근할 수 있으며 파일은 자동 삭제됩니다.
+가져오기가 활성화되어 있으면 PDF를 첨부하고 페이지 크기, 글꼴, 텍스트, 책갈피와 구조 검사를 요청합니다. 확대할 페이지와 영역을 지정하세요. SHA-256과 검사 범위, 잘린 결과를 확인합니다. 접수 후 한 시간 동안 원본과 보고서에 접근할 수 있으며 파일은 자동 삭제됩니다. 첨부한 PDF로 저장된 프로젝트가 만들어지지는 않습니다.
 
 ## ChatGPT 등 클라이언트 연결 확인 {#chatgptなどの接続を確認する}
 
@@ -96,9 +96,9 @@ Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifa
 > - **PDF 먼저 받기 및 SVG 재시도.** PDF 확정 후 먼저 다운로드할 수 있습니다. `stages.pdf`와 `stages.svg`는 개별 상태를, 작업 상태는 전체 결과를 나타냅니다. SVG만 실패하면 `retry_svg_render`로 같은 확정 PDF, 작업 ID, 소스를 유지하며 SVG만 재시도합니다. 같은 요청 재전송에는 동일한 `idempotencyKey`를, 별도 시도에는 새 키를 사용합니다. 처음을 포함해 최대 8회이며 PDF 보관 기한은 늘어나지 않습니다. 이전 버전의 완료 작업에는 별도 재시도 체크포인트가 없으므로 `retry_render`를 사용하세요. `get_render_diagnostics`의 `stage`에 `pdf` 또는 `svg`를 지정하면 단계별 로그를 확인할 수 있습니다. 생략하면 SVG 실패를 우선합니다.
 > - `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` 호출은 같은 입력과 `idempotencyKey` 값으로 24시간 안에 반복하면 결과를 복구할 수 있습니다. 이후 7일째까지 `IDEMPOTENCY_EXPIRED` 오류가 반환됩니다. 새 작업에는 새 키를 사용합니다. 원본이 있으면 `retry_render` 도구로 만료된 작업도 재시도합니다. `STORAGE_PRESSURE` (`503`) 오류에는 저장 공간을 확보하세요.
 > - **미리 보기와 리소스.** 처음에는 첫 페이지만 생성합니다. `get_render_preview` 또는 미리 보기 리소스에서 페이지를 명시해 추가 생성합니다. 준비 중이면 새 작업을 만들지 말고 같은 작업의 같은 페이지를 요청하세요. 모든 페이지를 미리 생성한 구버전 작업도 사용할 수 있습니다. `previewPages`와 PDF의 `pageCount`는 총 페이지 수입니다. 결과 목록은 생성된 파일의 실제 크기와 SHA-256만 반환합니다. 지원하는 클라이언트에서는 리소스로 전체 PDF, 로그, SVG를 받을 수 있습니다. [MCP 결과와 리소스](/ko/docs/reference/#mcpの結果とresource)를 참고하세요.
-> - **작업 흐름과 환경 검색.** 웹 화면 없이 `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` 또는 `get_render_preview` → 소스 버전 수정 → `retry_render` 또는 재렌더링 → 리소스 읽기 순서로 완료할 수 있습니다. 웹 결과 링크는 사용자가 볼 때만 필요합니다. 이 흐름의 엔진은 `lualatex`이며 셸 이스케이프와 외부 통신은 비활성화됩니다. 패키지·글꼴 검색은 한 번에 최대 50개를 반환하며 다음 결과가 있을 때만 커서를 제공합니다.
+> - **작업 흐름과 환경 검색.** 웹 화면 없이 `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` 또는 `get_render_preview` → 소스 버전 수정 → `retry_render` 또는 재렌더링 → 리소스 읽기 순서로 완료할 수 있습니다. 웹 결과 링크는 사용자가 볼 때만 필요합니다. 사용할 수 있는 엔진과 출력 형식은 `get_renderer_capabilities`로 확인합니다. 기본 엔진은 `lualatex`입니다. 패키지·글꼴 검색은 한 번에 최대 50개를 반환하며 다음 결과가 있을 때만 커서를 제공합니다.
 > - `check_document_requirements` 에서 `inspectEntrypoint` 옵션으로 정적 후보와 `unknown` 항목의 줄 번호를 확인합니다. 같은 입력으로 `probe_document_requirements` 호출을 반복합니다. 결과(`incompatible_engine`, `missing_import`, `not_checked`)는 환경, 엔진, 입력과 `checkerVersion` 에 따라 달라집니다. `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` 오류는 나중에 재시도합니다. 조합 문자 시퀀스는 검사하지 않습니다. Local MCP는 `Prefer: document-requirements-evidence` 을 사용하고 이전 응답도 허용합니다.
-> - `get_render_preview_sheet` 도구는 최대 네 페이지를 표시합니다. `locate_render_source` 좌표는 회전과 자르기 전 왼쪽 위 기준의 포인트 값입니다. `compare_render_quality` 도구는 최대 열두 페이지를 비교합니다. LuaLaTeX의 `reproducibility` 옵션은 실행별 시작 시각(`latest`) 또는 고정 UTC 시각(`fixed`)을 사용합니다. 매니페스트에서 `workerObservations[].appliedReproducibility` 값을 확인하세요.
+> - `get_render_preview_sheet` 도구는 최대 네 페이지를 표시합니다. `locate_render_source` 좌표는 회전과 자르기 전 왼쪽 위 기준의 포인트 값입니다. `compare_render_quality` 도구는 최대 열두 페이지를 비교합니다. LuaLaTeX의 `reproducibility` 옵션은 실행별 시작 시각(`latest`) 또는 고정 UTC 시각(`fixed`)을 사용합니다. 이 옵션이 도입되기 전에 만든 작업은 SVG만 재시도할 때도 접수 시각을 사용합니다. 매니페스트에서 `workerObservations[].appliedReproducibility` 값을 확인하세요.
 > - **속도 제한과 오류.** 도구별 분당 한도 초과 시 `REMOTE_MCP_RATE_LIMIT`(상태 `429`)와 재시도까지의 초를 `structuredContent`와 표준 `content`에 모두 반환합니다. 다른 사용자의 소스와 작업은 존재하지 않는 것으로 처리합니다.
 
 ### 연결별 권한 {#接続方式ごとの操作と権限}

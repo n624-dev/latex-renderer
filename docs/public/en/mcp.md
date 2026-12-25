@@ -4,9 +4,9 @@ category: AI and MCP
 title: Connect ChatGPT or Claude
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "2df6c58bd4f9"
+revision: "808800eb483a"
 translatedFrom: "796241a3a226"
 ---
 
@@ -51,7 +51,7 @@ The receipt is available for 24 hours after acceptance. If the lookup returns `u
 
 When attachment import is enabled on the connected server, attach a PDF and ask LaTeX Renderer to inspect it. The report covers page dimensions, fonts, extracted text, bookmarks, and PDF structure. Ask for a close-up by page number and region to inspect a formula or figure.
 
-Use the reported SHA-256 to identify the original PDF. Access to the PDF and its inspection results expires one hour after acceptance. The server removes the files automatically. Use the report's coverage and truncation information to see which checks were performed.
+Use the reported SHA-256 to identify the original PDF. Access to the PDF and its inspection results expires one hour after acceptance. The server removes the files automatically. Inspecting an attached PDF does not create a saved project. Use the report's coverage and truncation information to see which checks were performed.
 
 ## Check a connection from ChatGPT or another client {#chatgptなどの接続を確認する}
 
@@ -100,7 +100,7 @@ Send document text to your AI client to generate PDFs and SVGs, diagnose errors,
 > - **Remote render replay.** On `create_render`, `render_project_revision`, and `retry_render`, use the same `idempotencyKey` and inputs to recover an accepted Job within 24 hours. From 24 hours until seven days after acceptance, the key returns `IDEMPOTENCY_EXPIRED` (410). At seven days the key can start a new Job, even if scheduled cleanup has yet to remove the old record. Use a fresh key for each intentional new render.
 > - **Draft preview and save replay.** Supply an optional `idempotencyKey` to `render_project_draft` or `save_project_draft`. Repeat the same input and key within 24 hours to recover the original result. The key returns `IDEMPOTENCY_EXPIRED` until day seven.
 > - **Previews and resources.** Only page 1 is generated initially. Request a specific additional page with `get_render_preview` or a preview resource. While it is being prepared, request the same job and page again. Older jobs with all previews already generated remain usable. `previewPages` and the PDF’s `pageCount` give the total number of pages. The artifact list reports actual sizes and SHA-256 hashes for generated files only. Supporting clients can retrieve full PDFs, logs, and SVGs via resources. See [MCP results and resources](/en/docs/reference/#mcpの結果とresource).
-> - **Workflow and environment search.** Complete the workflow without opening the web UI: `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` or `get_render_preview` → source revision → `retry_render` or a new render → read the resource. The web result link is for human readers. The engine documented for this workflow is `lualatex`, with shell escape and external network access disabled. Package and font searches return up to 50 results and a cursor only when more results exist.
+> - **Workflow and environment search.** Complete the workflow without opening the web UI: `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` or `get_render_preview` → source revision → `retry_render` or a new render → read the resource. The web result link is for human readers. Use `get_renderer_capabilities` to check the available engines and output formats. The default engine is `lualatex`. Package and font searches return up to 50 results and a cursor only when more results exist.
 > - **Saved entrypoint checks.** Set `inspectEntrypoint` on the saved revision in `check_document_requirements` to list literal candidates. Recognized macro-built names, conditional branches, and file inclusions are reported as `unknown` with their entrypoint line number.
 > - **PDF and source checks.** `get_render_preview_sheet` arranges up to four pages in the order you give. `locate_render_source` takes a position in points from the top left of the page before display rotation and cropping, and returns candidates from the SyncTeX data saved with the same revision. `compare_render_quality` compares up to 12 pages at the same resolution. Check fine details in single pages or crops.
 > - **Date and time used for typesetting.** With LuaLaTeX, set `reproducibility` to `latest`, or to `fixed` with a UTC date and time. For new jobs and whole-job retries, `latest` takes the time when each PDF or SVG run starts. Jobs created before this option was introduced use their acceptance time, including for SVG-only retries. Repeating a request with the same `idempotencyKey` returns the accepted operation. `workerObservations[].appliedReproducibility` in `get_render_manifest` shows the time passed to each run.

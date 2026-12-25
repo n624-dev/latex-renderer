@@ -33,7 +33,7 @@ import {
   writeAuditCheckpoint,
 } from "../deploy/scripts/audit-checkpoint.mjs";
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
-import { cleanupRecords, readWorkRecords } from "../deploy/scripts/management-work.mjs";
+import { cleanupRecords, readWorkRecords, saveWorkRecord } from "../deploy/scripts/management-work.mjs";
 import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 import { sourceLimitZip } from "./helpers/source-limit-files.js";
@@ -1591,6 +1591,28 @@ describe("scheduled cleanup", () => {
       expect(next.code).toBe(0);
       expect(JSON.parse(next.stdout)).toMatchObject({ jobsProcessed: 1, followUpWaitReasons: [] });
       expect(record()).toEqual({});
+    } finally {
+      f.db.close();
+    }
+  });
+
+  it("runs an extra pass under load once the wait reaches its limit", async () => {
+    const f = await cleanupBacklogFixture(401);
+    try {
+      const readings = join(f.coordination, "..", "readings");
+      await mkdir(readings);
+      await writeFile(join(readings, "io"), "some avg10=95.00\nfull avg10=90.00 avg60=90.00\n");
+      const environment = { HOST_READINGS_DIRECTORY: readings, MIN_FREE_STORAGE_BYTES: "1" };
+      const path = cleanupRecords(f.coordination);
+      expect((await f.runProcess({ args: scheduledCleanupArgs, environment })).code).toBe(0);
+      const waiting = readWorkRecords(path).cleanup_follow_up;
+      // The timer's random delay can shorten the hour between two passes.
+      const since = new Date(Date.now() - 55 * 60_000).toISOString();
+      saveWorkRecord(path, "cleanup_follow_up", { ...waiting, since });
+      const next = await f.runProcess({ args: scheduledCleanupArgs, environment });
+      expect(next.code).toBe(75);
+      expect(JSON.parse(next.stdout)).toMatchObject({ jobCleanupFollowUp: true, followUpWaitReasons: [] });
+      expect(readWorkRecords(path)).toEqual({});
     } finally {
       f.db.close();
     }

@@ -90,6 +90,29 @@ describe("host-provided source attachments", () => {
   });
 });
 
+it("reports a host lookup that outlasts the download", async () => {
+  const controller = new AbortController();
+  const lookedUp = new Promise<never>(() => undefined);
+  lookup.mockReturnValue(lookedUp);
+  const onPendingLookup = vi.fn();
+  const origin = "https://attachments.example.test";
+  const download = downloadAttachment(
+    origin,
+    new Set([origin]),
+    destination,
+    128,
+    "ZIP",
+    controller.signal,
+    onPendingLookup,
+  );
+  controller.abort();
+  await expect(download).rejects.toMatchObject({
+    code: "ATTACHMENT_UNAVAILABLE",
+  });
+  expect(onPendingLookup).toHaveBeenCalledExactlyOnceWith(lookedUp);
+  expect(get).not.toHaveBeenCalled();
+});
+
 it.each(["close", "abort"])(
   "settles a pending HTTPS request on %s without a response",
   async (event) => {

@@ -4,9 +4,9 @@ category: AI 和 MCP
 title: 连接 ChatGPT 或 Claude
 description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理本地文件。
 navOrder: 45
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "ca1912bdb93c"
+revision: "d03a0cfc7a9f"
 translatedFrom: "796241a3a226"
 ---
 
@@ -49,7 +49,7 @@ translatedFrom: "796241a3a226"
 
 ### 检查 ChatGPT 中的 PDF 附件 {#chatgptに添付したpdfを検査する}
 
-启用导入后，附上 PDF 并请求检查页面尺寸、字体、文本、书签和结构。指定页码和区域可放大查看。核对 SHA-256、检查范围和截断情况。原件和报告自受理起可访问一小时，文件会自动清理。
+启用导入后，附上 PDF 并请求检查页面尺寸、字体、文本、书签和结构。指定页码和区域可放大查看。核对 SHA-256、检查范围和截断情况。原件和报告自受理起可访问一小时，文件会自动清理。附加的 PDF 不会创建已保存的项目。
 
 ## 检查 ChatGPT 等客户端的连接 {#chatgptなどの接続を確認する}
 
@@ -96,9 +96,9 @@ translatedFrom: "796241a3a226"
 > - **提前发布 PDF 与重试 SVG。** PDF 完成后即可下载。`stages.pdf` 和 `stages.svg` 返回各阶段状态，作业状态表示总体结果。若仅 SVG 提取失败，可用 `retry_svg_render` 在保留已定稿的 PDF、作业 ID 和输入的情况下重试。重发同一请求使用相同的 `idempotencyKey`，另一次尝试则使用新键。含首次在内最多 8 次，不延长 PDF 保留期。旧版作业缺少独立重试检查点，应使用 `retry_render`。调用 `get_render_diagnostics` 时将 `stage` 设为 `pdf` 或 `svg` 可查看各阶段日志，默认优先显示 SVG 错误。
 > - 对于 `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft`，在 24 小时内使用相同输入和 `idempotencyKey` 重发可取回原结果。此后到第七天返回 `IDEMPOTENCY_EXPIRED`。新操作请用新键。只要源文件仍可用，`retry_render` 就能重试已过期的任务。遇到 `STORAGE_PRESSURE`（`503`）请释放空间。
 > - **预览与资源读取。** 起初仅生成第 1 页，通过 `get_render_preview` 或预览资源指定其他页面可按需生成。准备期间请重新请求同一作业的同一页。旧版已生成全部预览的作业仍可使用。`previewPages` 和 PDF 的 `pageCount` 表示总页数，输出列表只返回已生成文件的实际大小和 SHA-256。支持资源读取的客户端可获取完整 PDF、日志和 SVG。参见 [MCP 结果与资源](/zh-CN/docs/reference/#mcpの結果とresource)。
-> - **标准流程和环境查询。** 无需打开网页即可依次执行 `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` 或 `get_render_preview` → 修改输入版本 → `retry_render` 或重新渲染 → 读取资源。网页结果链接供人工查看。此流程的引擎为 `lualatex`，禁止 shell escape 和外部网络访问。查询宏包和字体时每次最多返回 50 条，只有还有后续结果时才返回游标。
+> - **标准流程和环境查询。** 无需打开网页即可依次执行 `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` 或 `get_render_preview` → 修改输入版本 → `retry_render` 或重新渲染 → 读取资源。网页结果链接供人工查看。可用的引擎和输出格式可通过 `get_renderer_capabilities` 查看。默认引擎为 `lualatex`。查询宏包和字体时每次最多返回 50 条，只有还有后续结果时才返回游标。
 > - 用 `check_document_requirements` 的 `inspectEntrypoint` 查看静态候选项及标为 `unknown` 的行。以相同参数重复调用 `probe_document_requirements`。结果（`incompatible_engine`, `missing_import`, `not_checked`）取决于环境、引擎、输入和 `checkerVersion`。遇到 `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` 请稍后重试。组合字符序列未检查。Local MCP 使用 `Prefer: document-requirements-evidence` 并接受旧版响应。
-> - `get_render_preview_sheet` 最多排列四页。`locate_render_source` 以旋转和裁剪前的左上角为原点，单位为点。`compare_render_quality` 最多比较十二页。LuaLaTeX 的 `reproducibility` 可使用每次运行的开始时间（`latest`）或固定 UTC 时间（`fixed`）。请查看清单中的 `workerObservations[].appliedReproducibility`。
+> - `get_render_preview_sheet` 最多排列四页。`locate_render_source` 以旋转和裁剪前的左上角为原点，单位为点。`compare_render_quality` 最多比较十二页。LuaLaTeX 的 `reproducibility` 可使用每次运行的开始时间（`latest`）或固定 UTC 时间（`fixed`）。在此选项推出之前创建的作业使用受理时间，仅重试 SVG 时也是如此。请查看清单中的 `workerObservations[].appliedReproducibility`。
 > - **限流与错误。** 超出单个工具每分钟的上限时，`REMOTE_MCP_RATE_LIMIT`（状态 `429`）和重试秒数会同时出现在 `structuredContent` 与标准 `content` 中。其他用户的输入和作业按不存在处理。
 
 ### 各连接方式的权限 {#接続方式ごとの操作と権限}

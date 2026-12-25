@@ -952,4 +952,11 @@ export const english = {
   stepTexSwitch: "Switch the environment",
   stepTexRestore: "Restore the previous environment",
   stepOther: "Other step ({step})",
+  auditAdminKey: "Admin key",
+  auditLocal: "Local operation",
+  auditOauthClient: "OAuth client",
+  auditProject: "Project",
+  auditProjectRevision: "Project revision",
+  auditMcpTool: "MCP tool",
+  auditSigningKey: "Signing key",
 } as const;

@@ -1,6 +1,8 @@
 [Unit]
 Description=LaTeX Renderer local backup control
 StartLimitIntervalSec=0
+# The journal keeps failures. Do not keep an instance for each connection.
+CollectMode=inactive-or-failed
 # Status and archive verification remain available without a live database.
 Wants=latex-renderer-sqlite-wal-reader.service
 After=latex-renderer-sqlite-wal-reader.service
@@ -12,7 +14,9 @@ ExecStart=/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py bac
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal
-RuntimeMaxSec=15s
+# The first start after boot or an update reads every application file.
+# Admin API waits longer than this limit.
+RuntimeMaxSec=60s
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/opt/latex-renderer/generation-locks

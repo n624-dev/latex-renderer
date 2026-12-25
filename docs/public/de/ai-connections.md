@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen
 description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe verwalten.
 navOrder: 46
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.9.0"
-revision: "56254611b7d4"
-translatedFrom: "b9a1a3ef61a5"
+revision: "44e084cfb1f2"
+translatedFrom: "893d60f9aa8c"
 ---
 
 Das gehostete Gateway leitet Anfragen weiter. Für die Verarbeitung benötigen Sie ein Konto auf einem selbst gehosteten LaTeX Renderer mit aktivierter KI-Anbindung. Ihr Renderer speichert Dokumente, Aufträge und Ergebnisse.
@@ -76,4 +76,4 @@ Das Gateway speichert Verbindungsdaten, Kontokennungen, Freigaben und verschlüs
 
 `server ai` akzeptiert weiterhin den alten Namen `server chatgpt`. `--skip` verschiebt die Einrichtung. Registrieren Sie den Agenten mit `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Richten Sie den Dienst separat ein und starten Sie ihn. Prüfen Sie ihn mit `sudo n624-latex server ai --status`.
 
-`--stop` stoppt und deaktiviert den Dienst. `--retire-key` widerruft vorher den Schlüssel. Für einen neuen Schlüssel ergänzen Sie den Registrierungsbefehl um `--rotate-agent-key`. Starten Sie nach erfolgreichem Schlüsselwechsel den Agentendienst neu.
+`--stop` stoppt und deaktiviert den Dienst. `--retire-key` widerruft zuerst den Schlüssel und stoppt und deaktiviert dann den Dienst. Für einen neuen Schlüssel ergänzen Sie den Registrierungsbefehl um `--rotate-agent-key`. Starten Sie nach erfolgreichem Schlüsselwechsel den Agentendienst neu. Wenn Sie sich nach `--retire-key` erneut registrieren, führen Sie stattdessen `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` aus.

@@ -7,6 +7,7 @@ import {
   ClientMetadataUnavailable,
   clientMetadataLimits,
   createClientMetadataFetcher,
+  lookupPublicDns,
   type ClientMetadataFetcher,
 } from "./client-metadata.js";
 import {
@@ -55,7 +56,13 @@ interface OAuthHttpOptions {
   assertionLifetimeSeconds: number;
   allowRegistration: (request: Request) => boolean;
   allowAuthorization?: (request: Request) => boolean;
-  claimAssertion: (hash: string, expiresAt: number, now: number) => boolean;
+  /** `host` identifies a client that the operator did not list. */
+  claimAssertion: (
+    hash: string,
+    expiresAt: number,
+    now: number,
+    host?: string,
+  ) => boolean;
   showConsent: (
     request: Request,
     authorization: OAuthAuthorizationRequest,
@@ -85,22 +92,41 @@ export function createGatewayOAuthHandler(options: OAuthHttpOptions) {
     throw new Error(
       "Configure approved DCR or CIMD clients before serving restricted public OAuth",
     );
-  const metadataFetch = options.fetchMetadata ?? createClientMetadataFetcher();
-  const budget = new ClientMetadataFetchBudget(tokens.clock);
-  const documents = new ClientMetadataCache<CimdClient>({
-    fetch: metadataFetch,
-    budget,
-    clock: tokens.clock,
-    maxBytes: clientMetadataLimits.documentBytes,
-    maxEntries: clientMetadataLimits.documentEntries,
-  });
-  const keySets = new ClientMetadataCache<JSONWebKeySet>({
-    fetch: metadataFetch,
-    budget,
-    clock: tokens.clock,
-    maxBytes: clientMetadataLimits.jwksBytes,
-    maxEntries: clientMetadataLimits.jwksEntries,
-  });
+  // Clients the operator listed have their own read limits and cached copies.
+  const metadataFor = (listed: boolean) => {
+    const shared = {
+      fetch:
+        options.fetchMetadata ??
+        createClientMetadataFetcher(listed ? {} : { lookup: lookupPublicDns }),
+      budget: new ClientMetadataFetchBudget(tokens.clock, {
+        ...clientMetadataLimits,
+        concurrentFetchesPerHost: listed
+          ? clientMetadataLimits.concurrentFetches
+          : clientMetadataLimits.concurrentFetchesPerHost,
+      }),
+      clock: tokens.clock,
+    };
+    return {
+      documents: new ClientMetadataCache<CimdClient>({
+        ...shared,
+        maxBytes: clientMetadataLimits.documentBytes,
+        maxEntries: clientMetadataLimits.documentEntries,
+        maxEntriesPerHost: listed
+          ? undefined
+          : clientMetadataLimits.documentsPerHost,
+      }),
+      keySets: new ClientMetadataCache<JSONWebKeySet>({
+        ...shared,
+        maxBytes: clientMetadataLimits.jwksBytes,
+        maxEntries: clientMetadataLimits.jwksEntries,
+        maxEntriesPerHost: listed ? undefined : clientMetadataLimits.jwksPerHost,
+      }),
+    };
+  };
+  const listedMetadata = metadataFor(true);
+  const otherMetadata = metadataFor(false);
+  const metadataOf = (clientId: string) =>
+    options.cimdClients.has(clientId) ? listedMetadata : otherMetadata;
   const dcrRedirectUris = new Set(
     [...options.dcrRedirectUris].filter(
       (uri) => !options.blockedHosts?.has(new URL(uri).hostname),
@@ -328,7 +354,7 @@ export function createGatewayOAuthHandler(options: OAuthHttpOptions) {
       options.blockedHosts?.has(new URL(clientId).hostname)
     )
       return undefined;
-    return documents.get(
+    return metadataOf(clientId).documents.get(
       clientId,
       (document) =>
         parseCimdDocument(
@@ -367,10 +393,18 @@ export function createGatewayOAuthHandler(options: OAuthHttpOptions) {
           audience: authorization.token_endpoint,
           now: tokens.clock(),
           maxLifetimeSeconds: options.assertionLifetimeSeconds,
-          claimAssertion: options.claimAssertion,
+          claimAssertion: (hash, expiresAt, now) =>
+            options.claimAssertion(
+              hash,
+              expiresAt,
+              now,
+              options.cimdClients.has(client.id)
+                ? undefined
+                : new URL(client.id).hostname,
+            ),
         },
         (refresh, url) =>
-          keySets.get(url, parseClientJwks, {
+          metadataOf(client.id).keySets.get(url, parseClientJwks, {
             clientId: client.id,
             allowStale,
             ...(refresh
