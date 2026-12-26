@@ -35,7 +35,7 @@ if (
 )
   throw new Error("The public client guide is missing the APT enrollment link");
 const selfHosting = await (await request("/docs/self-hosting/")).text();
-if (!selfHosting.includes("sudo n624-latex server setup"))
+if (!selfHosting.includes("sudo /usr/bin/n624-latex server setup"))
   throw new Error("The public self-hosting guide is missing the setup command");
 
 const downloads = await (await request("/downloads/")).text();
