@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.10.1-rc.1 - 2026-12-27
+
+**Before updating a server**
+
+- On v1.8.0–v1.10.0, create and verify a backup, then apply `1.10.1-rc.1` under Administration → Updates.
+- On v1.7.x or earlier, update to v1.8.2 first with the [update guide](https://latex-render.n624.jp/en/docs/updates/).
+
 - ChatGPT can finish connecting through the public MCP gateway. The document probe no longer publishes a font name pattern that ChatGPT cannot read, which made it refuse the whole tool list.
 
 ## 1.10.0 - 2026-12-26
