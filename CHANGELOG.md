@@ -117,6 +117,56 @@
 - In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
 - A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
 
+## 1.9.0 - 2026-12-26
+
+**Before updating a server**
+
+- On v1.8.0–v1.8.2, create and verify a backup, then apply `1.9.0` under Administration → Updates.
+- On v1.7.x or earlier, update to v1.8.2 first with the [update guide](https://latex-render.n624.jp/en/docs/updates/).
+- If you tried v1.9.0-rc.1, the server kept its previous version. Check that it works, then [release the protected recovery point](docs/update-recovery.md) before applying `1.9.0`.
+- **Upgraded from v1.7 using v1.8.x?** Check **Administration → Updates → Update policy** once. Earlier preflight versions left updates on notify only. Your current choice is unchanged. New preflights restore automatic updates after both the application and Updater succeed unless you save a policy or roll back manually.
+
+**Changes**
+
+- Server setup commands no longer remove the database's empty write-ahead log while a service has it open. Changes saved afterwards could be lost if that service was killed or the server lost power.
+- New TeX images include the Debian 12 security and stability updates published up to 2026-12-24.
+- The official website now provides the public plugin and gateway privacy policy and terms of service in Japanese and English.
+- The hosted gateway now accepts more MCP apps, including Claude’s public OAuth client, when open registration for client metadata is enabled. Check the app and return destination before approving access. Switch between HTTPS and the outbound agent without changing accounts. ChatGPT attachments can now travel through the agent too.
+- Follow the new AI connections guide and updated MCP instructions in all 18 languages. Operators can use `n624-latex server ai` or its earlier name `server chatgpt`.
+- Start Local MCP with `n624-latex mcp`. Existing client installations can add the new launcher after an update.
+- The `latex-render` command accepts the same commands as `n624-latex`, including `latex-render main.tex`, `admin` and `mcp`.
+- An interrupted client update can be repeated. Running setup again finishes it and refreshes the unmodified Skills.
+- Use the request ID shown on API errors to help your operator trace a failed request.
+- Changing your display name or language keeps you signed in and leaves running jobs valid.
+- Sign-in picks up updated OpenID Connect settings and signing keys without a restart. HTTP services, the gateway and the agent now have individual memory and task limits.
+- Serve the guides and interface text faster when several languages are in use at the same time (#604).
+- The guides show the date of their last change. A translation which is behind the original says so and links to the current version (#600, #610).
+- All guides are up to date in all 18 languages, including storage modes, memory limits, connection management and whole-job retries (#600).
+- Search engines find the guides in the reader's language through descriptions, language links, `robots.txt` and `sitemap.xml`. Sign-in, app and administration pages ask not to be listed (#611).
+- The hosted gateway keeps separate limits for the AI clients an operator lists and for all other clients, so sign-in for listed clients does not depend on how busy other clients are. The limit of unfinished requests per caller address now also covers sign-in renewal and connection changes.
+- The hosted gateway renews an HTTPS connection before a write when its sign-in is about to expire, so the write no longer ends with an unknown outcome.
+- The hosted gateway shows the accepted Job or the received upload bytes in its text reply too, so a lost reply can be recovered in apps that do not show structured results.
+- Render diagnostics include BibTeX, pBibTeX and upBibTeX errors, name the bibliography file and line where the tool reports them, and cover the PDF conversion step of XeLaTeX and pLaTeX documents.
+- Local MCP and the CLI state why a preview failed and whether a retry can help. Local MCP also states how long to wait where this is known.
+- The hosted gateway shows render diagnostics, log ranges and how to continue them in its text reply too.
+- The Admin and Gateway OpenAPI documents now state the required API key scope, and the owner role where it applies, for every operation.
+- If a page in an open editor needs PDF display data that a server update has removed, the editor switches to PNG instead of showing the page without some of its text. Unsaved edits stay open.
+- Set the memory and disk I/O pressure limits that postpone new renders, or turn either check off, in Admin Web, the admin CLI or server setup. The defaults stay at 10% and 50%.
+- See every reason why renders are waiting, with the measured values and their age, on the System page. Setup and the System page warn about memory, swap and storage settings that the host cannot satisfy.
+- New renders also wait when storage or the container memory limit has too little room. If pressure readings keep failing, work waits up to 30 seconds and then starts without that check.
+- The waiting message of a Job no longer contains the host's memory values. Administrators find them on the System page.
+- Attached PDFs, file cleanup and TeX runtime recovery now wait until files are saved or removed on disk before recording the result.
+- The web pages, the CLI and Local MCP check a Job less often while it waits for server resources or the page is hidden. Showing the page again or canceling the Job checks its status immediately (#539).
+- The Updates and TeX environment pages show each step of an update or rollback with its duration and the elapsed time. After a failure they name the step, the current version and what to do next. The first update from an older updater still shows the status and log only (#687).
+- The System page and `n624-latex admin system status --json` show the services, the Worker, Docker, the intake of new Jobs and the start of renders separately. A normal standby, a wait for host resources, a fault and an unknown state are no longer mixed up. Existing health routes answer as before (#540).
+- Administrators of the host can turn on Prometheus metrics on the local status socket. They are off by default and not available on public routes (#540).
+- Scheduled backups, TeX updates, image cleanup and extra file cleanup wait for a limited time while the host is under load, and avoid starting together. The System page shows the reason and the end of the wait. Security updates, recovery and work that you start manually do not wait (#542).
+- If a backup blocks an update, the error now names a waiting scheduled backup and how to start it at once.
+- Updates start a public MCP agent again that had failed or was restarting, and keep an agent that you stopped by hand stopped (#614).
+- Optionally stop accepting new Jobs when the server has been too short of resources to start any Job for a set time. Accepted Jobs keep waiting. The limit is off by default and separate from maintenance modes (#541).
+- On a host with slow storage, a delayed check of the output limits no longer stops a render and starts it again. A changed limit still stops the render at once.
+- The operations matrix explains the three web screens and how to open them, uses the same column names in every table, and lists the configuration file key and the order of precedence for each setting.
+
 ## 1.9.0-rc.3 - 2026-12-26
 
 Includes all changes of 1.9.0-rc.2.

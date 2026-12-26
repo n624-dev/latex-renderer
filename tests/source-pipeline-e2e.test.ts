@@ -44,6 +44,7 @@ import { zipStoredFiles } from "../apps/admin-web/src/browser/render/zip-writer.
 import {
   collectDocumentRequirementsInventory,
   documentRequirementsInventoryMaxBytes,
+  documentRequirementsTransferMaxBytes,
 } from "../deploy/scripts/document-requirements-inventory.mjs";
 import { diagnosticWriter } from "../deploy/scripts/service-diagnostics.mjs";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -1185,7 +1186,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
             execFileSync("docker", args, {
               encoding: "utf8",
               timeout: 30_000,
-              maxBuffer: documentRequirementsInventoryMaxBytes + 1,
+              maxBuffer: documentRequirementsTransferMaxBytes + 1,
             }),
         );
         expect(Buffer.byteLength(inventoryFile)).toBeLessThan(

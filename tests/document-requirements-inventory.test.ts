@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   collectDocumentRequirementsInventory,
   documentRequirementsInventoryMaxBytes,
+  documentRequirementsTransferMaxBytes,
 } from "../deploy/scripts/document-requirements-inventory.mjs";
 import { DocumentRequirementInventory } from "../packages/renderer-core/src/document-requirements.js";
 
@@ -62,6 +63,21 @@ function decodeInventory(file: string) {
   const data = brotliDecompressSync(Buffer.from(entries, "base64"));
   expect(crc32(data)).toBe(checksum);
   return { version, runtime, entries: data.toString("utf8") };
+}
+
+// Each family has many Unicode ranges shared across four styles, as with CJK fonts.
+function cjkFonts(families: number) {
+  return Array.from({ length: families }, (_, family) => {
+    const charset = Array.from({ length: 1800 }, (_, glyph) => {
+      const point = 0x3400 + glyph * 7 + ((family * glyph) % 5);
+      return (glyph + family) % 3 === 0
+        ? point.toString(16)
+        : `${point.toString(16)}-${(point + 1).toString(16)}`;
+    }).join(" ");
+    return ["Regular", "Bold", "Light", "Medium"]
+      .map((style) => `font\tCJK Family ${family}\t${style}\t${charset}\n`)
+      .join("");
+  }).join("");
 }
 
 async function collect(
@@ -125,7 +141,7 @@ async function collect(
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 10_000,
-      maxBuffer: documentRequirementsInventoryMaxBytes + 1,
+      maxBuffer: documentRequirementsTransferMaxBytes + 1,
       env: {
         ...process.env,
         TMPDIR: root,
@@ -303,6 +319,36 @@ describe.skipIf(process.platform !== "linux")(
       });
     });
 
+    it("indexes other faces when a font has unusual names or no coverage", async () => {
+      const inventory = await collect(root, {
+        fonts:
+          "font\tSplit\tBold\nItalic\t41\n" +
+          "font\tExtra\tTab\tRegular\t41\n" +
+          "font\tReturn\r\tRegular\t41\n" +
+          "font\tNo coverage\tRegular\t\n" +
+          "font\tBad coverage\tRegular\tunknown\n" +
+          "font\tCut\tRegular\n" +
+          listedFonts,
+      });
+      expect(decodeInventory(inventory).entries).toBe(
+        rawEntries.replace(
+          listedFonts,
+          "font\tSplit\tBold Italic\t41\nfont\tReturn\tRegular\t41\n" +
+            listedFonts,
+        ),
+      );
+      await writeFile(join(root, "document-requirements.json"), inventory);
+      await expect(
+        new DocumentRequirementInventory(root, runtime).check([
+          { kind: "font", name: "Split", style: "Bold Italic" },
+          { kind: "font", name: "Example Sans", style: "Regular" },
+        ]),
+      ).resolves.toMatchObject({
+        inventoryVersion: 3,
+        items: [{ state: "installed" }, { state: "installed" }],
+      });
+    });
+
     it("keeps a large CJK and TeX metric inventory below half the capture limit", async () => {
       const metrics = Array.from({ length: 400 }, (_, family) =>
         Array.from(
@@ -311,18 +357,7 @@ describe.skipIf(process.platform !== "linux")(
             `metric\tFamily${family}-${index.toString(16).padStart(2, "0")}.tfm\n`,
         ).join(""),
       ).join("");
-      // Each family has many Unicode ranges shared across four styles, as with CJK fonts.
-      const fonts = Array.from({ length: 100 }, (_, family) => {
-        const charset = Array.from({ length: 1800 }, (_, glyph) => {
-          const point = 0x3400 + glyph * 7 + ((family * glyph) % 5);
-          return (glyph + family) % 3 === 0
-            ? point.toString(16)
-            : `${point.toString(16)}-${(point + 1).toString(16)}`;
-        }).join(" ");
-        return ["Regular", "Bold", "Light", "Medium"]
-          .map((style) => `font\tCJK Family ${family}\t${style}\t${charset}\n`)
-          .join("");
-      }).join("");
+      const fonts = cjkFonts(100);
       expect(Buffer.byteLength(fonts)).toBeGreaterThan(
         documentRequirementsInventoryMaxBytes,
       );
@@ -349,6 +384,25 @@ describe.skipIf(process.platform !== "linux")(
       expect(files.metrics.has("Family399-ff.tfm")).toBe(true);
       expect(files.metrics.has("family399-ff.tfm")).toBe(false);
       expect(files.definitions.has("ot1cmr.fd")).toBe(true);
+    });
+
+    it("stores a scan whose uncompacted transfer exceeds the storage limit", async () => {
+      const fonts = cjkFonts(240);
+      expect(gzipSync(fonts).toString("base64").length).toBeGreaterThan(
+        documentRequirementsInventoryMaxBytes,
+      );
+      await writeFile(
+        join(root, "document-requirements.json"),
+        await collect(root, { fonts }),
+      );
+      await expect(
+        new DocumentRequirementInventory(root, runtime).check([
+          { kind: "font", name: "CJK Family 239", style: "Medium" },
+        ]),
+      ).resolves.toMatchObject({
+        inventoryVersion: 3,
+        items: [{ state: "installed" }],
+      });
     });
 
     it("reads version 2 inventories predating TeX file lookups", async () => {
@@ -454,13 +508,13 @@ describe.skipIf(process.platform !== "linux")(
       await expectRejected(storedInventory(3, rows));
     });
 
-    it("reports the capture limit when the compressed inventory exceeds it", async () => {
-      const limit = documentRequirementsInventoryMaxBytes;
+    it("reports the transfer limit when the compressed scan exceeds it", async () => {
+      const limit = documentRequirementsTransferMaxBytes;
       await expect(
         collectDocumentRequirementsInventory(runtime, () =>
           "A".repeat(limit + 1),
         ),
-      ).rejects.toThrow(`exceeding the ${limit}-byte capture limit`);
+      ).rejects.toThrow(`exceeding the ${limit}-byte transfer limit`);
     });
 
     it("rejects inventories that would exceed the reader's expansion limit", async () => {

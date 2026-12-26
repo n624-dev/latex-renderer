@@ -2,6 +2,9 @@ import { promisify } from "node:util";
 import { brotliCompress, constants, crc32, gunzipSync } from "node:zlib";
 
 export const documentRequirementsInventoryMaxBytes = 2 * 1024 * 1024;
+// The scan is compacted after the transfer from the container, so its limit
+// covers the largest scan accepted below, in base64 with gzip overhead.
+export const documentRequirementsTransferMaxBytes = 24 * 1024 * 1024;
 // Match the reader in packages/renderer-core/src/document-requirements.ts.
 const maxUncompressedBytes = 16 * 1024 * 1024;
 const maxRows = 500_000;
@@ -158,11 +161,11 @@ async function recoveryRequirements(runtime, capture) {
   return raw;
 }
 
-function checkCaptureSize(entries) {
+function checkSize(entries, limit, label) {
   const size = Buffer.byteLength(entries);
-  if (size > documentRequirementsInventoryMaxBytes) {
+  if (size > limit) {
     throw new RangeError(
-      `Compressed document requirements inventory is ${size} bytes, exceeding the ${documentRequirementsInventoryMaxBytes}-byte capture limit`,
+      `Compressed document requirements inventory is ${size} bytes, exceeding the ${limit}-byte ${label} limit`,
     );
   }
 }
@@ -204,7 +207,7 @@ async function scanRequirements(runtime, capture) {
       base64 -w0 "$scratch/entries.gz"
     `,
   );
-  checkCaptureSize(entries);
+  checkSize(entries, documentRequirementsTransferMaxBytes, "transfer");
   const compressed = Buffer.from(entries, "base64");
   if (compressed.toString("base64") !== entries)
     throw new Error("Invalid inventory encoding");
@@ -212,6 +215,21 @@ async function scanRequirements(runtime, capture) {
     maxOutputLength: maxUncompressedBytes,
     rejectGarbageAfterEnd: true,
   }).toString("utf8");
+}
+
+const rowKind = /^(?:distribution|package|class|metric|nfss|font)\t/;
+const charsetRanges =
+  /^[0-9a-f]{1,6}(?:-[0-9a-f]{1,6})?(?: [0-9a-f]{1,6}(?:-[0-9a-f]{1,6})?)*$/i;
+
+// Some font files have line breaks in their names. Rejoin rows split by them.
+function joinedRows(raw) {
+  const rows = [];
+  for (const row of inventoryRows(raw)) {
+    if (rows.at(-1)?.startsWith("font\t") && !rowKind.test(row))
+      rows[rows.length - 1] += " " + row;
+    else rows.push(row);
+  }
+  return rows;
 }
 
 // Keep the first occurrence of each face. Only adjacent faces with identical
@@ -224,7 +242,8 @@ function compactScan(raw) {
   const seen = new Set();
   const result = [];
   let previous;
-  for (const row of inventoryRows(raw)) {
+  let indexed = 0;
+  for (const row of joinedRows(raw)) {
     if (!row.startsWith("font\t")) {
       previous = undefined;
       result.push(row);
@@ -232,14 +251,21 @@ function compactScan(raw) {
     }
     if (seen.has(row)) continue;
     seen.add(row);
-    const fields = row.split("\t", 5);
-    if (fields.length !== 4) throw new Error("Invalid font inventory row");
+    const fields = row.replace(/[\0\r]/g, "").split("\t", 5);
     const [, family, styles, charset] = fields;
-    // Fontconfig can return empty properties. These faces cannot be indexed.
-    if (!family || !styles || !charset) {
+    // Fontconfig can return empty or unusual properties. The reader rejects an
+    // inventory with such a face, so leave out only that face.
+    if (
+      fields.length !== 4 ||
+      !family ||
+      !styles ||
+      !charset ||
+      !charsetRanges.test(charset)
+    ) {
       previous = undefined;
       continue;
     }
+    indexed++;
     if (previous?.[1] === family && previous[3] === charset) {
       previous[2] += "," + styles;
     } else {
@@ -247,6 +273,8 @@ function compactScan(raw) {
       result.push(fields);
     }
   }
+  if (seen.size && !indexed)
+    throw new Error("No font in the Runtime could be indexed");
   return (
     result
       .map((row) => (Array.isArray(row) ? row.join("\t") : row))
@@ -268,7 +296,7 @@ export async function collectDocumentRequirementsInventory(
     params: { [constants.BROTLI_PARAM_QUALITY]: 9 },
   });
   const entries = compressed.toString("base64");
-  checkCaptureSize(entries);
+  checkSize(entries, documentRequirementsInventoryMaxBytes, "storage");
   return (
     JSON.stringify({ version: 3, runtime, entries, crc32: crc32(data) }) + "\n"
   );

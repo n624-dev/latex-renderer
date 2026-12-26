@@ -260,13 +260,13 @@ Los ajustes propios del host y sus secretos se almacenan fuera de la aplicación
 
 ## Instalación manual desde tarball y versiones anteriores {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Con APT y `sudo /usr/bin/n624-latex server setup`, el asistente lleva a cabo o guía la extracción, la preparación del host y el registro del propietario. Abre lo siguiente si despliegas manualmente `v1.8.2` o necesitas revisar los límites de acceso o el cambio de autenticación.
+Con APT y `sudo /usr/bin/n624-latex server setup`, el asistente lleva a cabo o guía la extracción, la preparación del host y el registro del propietario. Abre lo siguiente si despliegas manualmente `v1.9.0` o necesitas revisar los límites de acceso o el cambio de autenticación.
 
-> [!DETAILS] Descargar, verificar, desplegar y registrar al propietario con v1.8.2
+> [!DETAILS] Descargar, verificar, desplegar y registrar al propietario con v1.9.0
 >
-> Para una instalación manual nueva usa la versión estable [v1.8.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.8.2), archivo `latex-renderer-server-1.8.2-managed.tar.gz`. Su etiqueta y archivos son inmutables tras publicarse. El despliegue directo desde la rama de desarrollo `main` y el `docker build` local de TeX quedan fuera de la operación admitida.
+> Para una instalación manual nueva usa la versión estable [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0), archivo `latex-renderer-server-1.9.0-managed.tar.gz`. Su etiqueta y archivos son inmutables tras publicarse. El despliegue directo desde la rama de desarrollo `main` y el `docker build` local de TeX quedan fuera de la operación admitida.
 >
-> ### Descargar y verificar v1.8.2 {#v1-6-9をダウンロードして検証}
+> ### Descargar y verificar v1.9.0 {#v1-6-9をダウンロードして検証}
 >
 > Ajusta `asset=` según `version=`. A partir de v1.8 usa `latex-renderer-server-$version-managed.tar.gz`. En versiones anteriores, omite `-managed`.
 >
@@ -275,7 +275,7 @@ Con APT y `sudo /usr/bin/n624-latex server setup`, el asistente lleva a cabo o g
 > Como usuario normal, ejecuta lo siguiente en la misma sesión Bash. Se verifican tanto el SHA-256 de GitHub Releases como la firma de procedencia de GitHub Actions. Los datos de procedencia se pasan desde la API pública a `gh`, sin cuenta ni token de GitHub. Si falla un paso, `bundle_root` queda sin definir. Corrige la causa y vuelve a intentarlo.
 >
 > ```bash
-> version=1.8.2
+> version=1.9.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

@@ -260,13 +260,13 @@ Le impostazioni specifiche dell’host e i segreti sono conservati fuori dall’
 
 ## Installazione manuale da archivio tar e versioni precedenti {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Con APT e `sudo /usr/bin/n624-latex server setup`, l’assistente esegue o guida l’estrazione, la preparazione dell’host e la registrazione del proprietario. Espandi la sezione seguente se distribuisci `v1.8.2` manualmente o devi controllare i limiti di accesso o il cambio di autenticazione.
+Con APT e `sudo /usr/bin/n624-latex server setup`, l’assistente esegue o guida l’estrazione, la preparazione dell’host e la registrazione del proprietario. Espandi la sezione seguente se distribuisci `v1.9.0` manualmente o devi controllare i limiti di accesso o il cambio di autenticazione.
 
-> [!DETAILS] Scaricare, verificare, distribuire e registrare il proprietario con v1.8.2
+> [!DETAILS] Scaricare, verificare, distribuire e registrare il proprietario con v1.9.0
 >
-> Per una nuova installazione manuale usa la versione stabile [v1.8.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.8.2), archivio `latex-renderer-server-1.8.2-managed.tar.gz`. Il tag e i file diventano immutabili dopo la pubblicazione. Il deployment diretto dal ramo di sviluppo `main` e la `docker build` locale di TeX non rientrano nell’uso operativo supportato.
+> Per una nuova installazione manuale usa la versione stabile [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0), archivio `latex-renderer-server-1.9.0-managed.tar.gz`. Il tag e i file diventano immutabili dopo la pubblicazione. Il deployment diretto dal ramo di sviluppo `main` e la `docker build` locale di TeX non rientrano nell’uso operativo supportato.
 >
-> ### Scaricare e verificare v1.8.2 {#v1-6-9をダウンロードして検証}
+> ### Scaricare e verificare v1.9.0 {#v1-6-9をダウンロードして検証}
 >
 > Adegua `asset=` a `version=`. Da v1.8 in poi usa `latex-renderer-server-$version-managed.tar.gz`. Per le versioni precedenti ometti `-managed`.
 >
@@ -275,7 +275,7 @@ Con APT e `sudo /usr/bin/n624-latex server setup`, l’assistente esegue o guida
 > Come utente normale, esegui i passaggi seguenti nella stessa sessione Bash. Vengono verificati sia lo SHA-256 di GitHub Releases sia la firma di provenienza di GitHub Actions. I dati di provenienza vengono passati dall’API pubblica a `gh` senza account o token GitHub. Se un passaggio fallisce, `bundle_root` resta non definita. Correggi la causa e riprova.
 >
 > ```bash
-> version=1.8.2
+> version=1.9.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root
