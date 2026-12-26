@@ -904,6 +904,7 @@ function consentContentSecurityPolicy(redirectUri: string): string {
   return [
     "default-src 'none'",
     "style-src 'self'",
+    "img-src 'self'",
     "base-uri 'none'",
     `form-action ${formAction.join(" ")}`,
     "frame-ancestors 'none'",

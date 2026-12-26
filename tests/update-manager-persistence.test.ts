@@ -529,7 +529,8 @@ it("persists an interrupted automatic apply on startup without resetting the sav
   }
 });
 
-const conform = responseContract("admin");
+// The administration API adds the tag to the replies of this manager.
+const conform = responseContract("admin", ["ETag"]);
 async function readSteps(
   f: Awaited<ReturnType<typeof managerFixture>>,
   id: string,

@@ -42,7 +42,8 @@ import { responseContract } from "./helpers/openapi-response.js";
 import type { OperationProgress } from "../deploy/scripts/update-manager-state.mjs";
 
 const it = baseIt.skipIf(process.platform !== "linux");
-const conform = responseContract("admin");
+// The administration API adds the tag to the replies of this manager.
+const conform = responseContract("admin", ["ETag"]);
 const repo = resolve(".");
 const manager = join(repo, "deploy/scripts/image-manager.mjs");
 const preload = new URL("./fixtures/image-manager-host.mjs", import.meta.url)

@@ -148,7 +148,9 @@ describe("concise public UI", () => {
     ]) {
       expect(html).toContain(`href="${path}"`);
     }
-    expect(html).toContain('href="/ja/">LaTeX Renderer');
+    expect(html).toMatch(
+      /<a class="brand" href="\/ja\/">[^\n]*?LaTeX Renderer/,
+    );
   });
 
   it("retains latest and exact-version downloads while moving detailed instructions to docs", () => {

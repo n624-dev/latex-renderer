@@ -1060,7 +1060,7 @@ describe("public and administrative Web", () => {
     expect(adminScript).toContain("formDialog");
     expect(adminScript).toContain("confirmDialog");
     expect(adminScript).toContain("credentialDialog");
-    expect(adminScript).toContain("showModal()");
+    expect(adminScript).toContain("openDialog(");
     expect(adminScript).toContain("renderScopes");
     expect(adminScript).toContain("adminScopes");
     expect(adminScript).toMatch(

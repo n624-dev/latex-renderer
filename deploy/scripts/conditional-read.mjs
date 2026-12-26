@@ -14,12 +14,21 @@ export function matchesReadTag(header, tag) {
   if (!header) return false;
   if (header.trim() === "*") return true;
   // Commas inside a quoted opaque tag are data. Ignore malformed conditions.
-  const member = /[ \t]*(?:W\/)?("[!#-~\x80-\xff]*")[ \t]*(?:,|$)/y;
+  const member = /(?:W\/)?("[!#-~\x80-\xff]*")/y;
   let matched = false;
-  while (member.lastIndex < header.length) {
+  let position = 0;
+  const skipBlanks = () => {
+    while (header[position] === " " || header[position] === "\t") position += 1;
+  };
+  while (position < header.length) {
+    skipBlanks();
+    member.lastIndex = position;
     const match = member.exec(header);
     if (!match) return false;
     if (match[1] === tag.slice(2)) matched = true;
+    position = member.lastIndex;
+    skipBlanks();
+    if (position < header.length && header[position++] !== ",") return false;
   }
   return matched;
 }

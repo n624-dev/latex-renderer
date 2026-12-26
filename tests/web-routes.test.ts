@@ -173,8 +173,8 @@ describe("unified web", () => {
     const adminRender = await (
       await app.request("/admin/render/?locale=en")
     ).text();
-    expect(adminRender).toContain("Register input files");
-    expect(adminRender).toContain("Render now");
+    expect(adminRender).toContain("<h1>Batch conversion</h1>");
+    expect(adminRender).toContain("1. Select files");
     expect(adminRender).toContain(
       'src="/admin/assets/render.js?locale=en&amp;v=',
     );

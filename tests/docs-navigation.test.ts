@@ -93,9 +93,8 @@ describe("documentation navigation", () => {
   it("supports keyboard-native search and code-copy controls on mobile", () => {
     expect(readBrowserAsset("site")).toContain("/assets/docs-search.json");
     expect(readBrowserAsset("site")).toContain("navigator.clipboard.writeText");
-    expect(styles).toContain(
-      ".docs-layout { grid-template-columns: minmax(0, 1fr); }",
+    expect(styles).toMatch(
+      /@media\(max-width:820px\) \{ \.docs-layout \{ grid-template-columns:minmax\(0,1fr\); \} \.docs-sidebar \{ position:static;/,
     );
-    expect(styles).toContain(".docs-sidebar { position: static;");
   });
 });

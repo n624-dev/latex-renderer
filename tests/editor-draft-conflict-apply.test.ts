@@ -11,6 +11,7 @@ interface Draft {
 class FakeElement extends EventTarget {
   static active: FakeElement | null = null;
   hidden = false;
+  readonly isConnected = true;
   disabled = false;
   textContent: string | null = "";
   readonly ownerDocument = {
@@ -20,6 +21,12 @@ class FakeElement extends EventTarget {
   };
   focus() {
     FakeElement.active = this;
+  }
+  closest() {
+    return null;
+  }
+  querySelector() {
+    return null;
   }
   click() {
     this.dispatchEvent(new Event("click"));
@@ -37,6 +44,15 @@ class FakeDialog extends FakeElement {
     this.dispatchEvent(new Event("close"));
   }
 }
+
+vi.stubGlobal("document", {
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  getElementById: () => null,
+  get activeElement() {
+    return FakeElement.active;
+  },
+});
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
