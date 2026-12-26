@@ -497,10 +497,7 @@ const probeFontName = z
   .string()
   .min(1)
   .max(100)
-  .refine((name) => probeFontNamePattern.test(name) && name.trim() === name)
-  .describe(
-    "Font family name: letters, digits, spaces and . _ + - without a leading or trailing space.",
-  );
+  .refine((name) => probeFontNamePattern.test(name) && name.trim() === name);
 // Bump when document check or probe semantics change. Wire and inventory
 // format versions are independent of this cache version.
 export const DOCUMENT_CHECKER_VERSION = 3;
@@ -509,7 +506,10 @@ export const documentProbeSchema = z
     engine: renderEngineSchema,
     documentClass: probeTeXName.default("article"),
     packages: z.array(probeTeXName).max(12).default([]),
-    font: probeFontName.optional(),
+    // Stated once for both names: the whole tool list has a size limit.
+    font: probeFontName
+      .optional()
+      .describe("Like mathFont: letters, digits, spaces, . _ + -"),
     mathFont: probeFontName.optional(),
     japanese: z.boolean().default(false),
     fontFaces: z.array(documentProbeFontFaceSchema).min(1).max(4).optional(),
