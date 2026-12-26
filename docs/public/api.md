@@ -4,9 +4,9 @@ category: API
 title: 公開API
 description: HTTP リクエストで ZIP を送り、変換の状態を確認して PDF を取得します。
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "c79f509c08fe"
+revision: "8db217d2ad48"
 ---
 
 ## 利用の流れ
@@ -110,6 +110,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 > [!DETAILS] 保存 Project API と保守モード時の挙動を表示
 >
 > - **共有下書きの試し描画**：`render:create` と `render:draft:write` を付けたAPIキーで `version` を送ります。返された `jobId` のチケットを取得すると、同じ利用者のプレビューの状態と成果物を読めます。共有プレビュー用のチケットに取消・削除権限はありません。
+> - **`POST /api/v1/projects`** `Idempotency-Key` ヘッダーは任意です。24時間以内に同じ名前とキーで再送すると、作成済みのプロジェクト ID が返ります。
 > - **保存 Project のパラメータ**：一覧・詳細・Job 履歴は `cursor` と `pageSize` でページングします。改訂保存（`POST .../revisions`）には `sourceId`、`entrypoint`（相対 `.tex` パス）、`displayName`、`originalFilename`、`outputs` を送り、同一 Project・Source・entrypoint なら既存改訂を再利用します。改訂のレンダリング（`POST .../render`）には `Idempotency-Key`（16〜200 文字）が必須で、`outputs` 省略時はその改訂の初回設定を使います。
 > - **保守モード時の制限**：
 >   - `reject-new-jobs`：Project の閲覧・改名・削除・改訂保存と Source 準備は可能ですが、新規 Job 作成は拒否されます。

@@ -4,10 +4,10 @@ category: CLI
 title: CLI ile belge dönüştürme ve sonuçları indirme
 description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "7a827f3d3944"
-translatedFrom: "3c611634d427"
+revision: "c0601e262a9a"
+translatedFrom: "a37bc94d3141"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
@@ -179,7 +179,7 @@ CLI ile sunucudaki projeleri ve revizyonları yönetip yeniden derleyebilirsiniz
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
@@ -189,6 +189,7 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Yanıt gelmezse `projects create` komutunu aynı ad ve `--idempotency-key` ile 24 saat içinde tekrarlayın. Anahtarı belirtmezseniz CLI oluşturur ve bağlantı hatasında gösterir.
 - **`save`** klasörü veya ZIP’i girdi olarak hazırlar ve projeye değişmez bir revizyon kaydeder. `--svg` ile revizyonun ilk çıktı biçimleri PDF ve SVG olur.
 - **`render`** kayıtlı bir revizyondan iş oluşturur. Yalnızca `--svg` çıktı ayarlarını geçersiz kılar. Gönderim yanıtı kaybolursa komutu 24 saat içinde aynı seçeneklerle ve hatada gösterilen `--idempotency-key` değeriyle yineleyin. Yeni bir iş istemek için yeni bir anahtar kullanın.
 - **`list`, `get` ve `jobs`** sonraki sayfayı almak için `--cursor` kabul eder.

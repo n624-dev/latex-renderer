@@ -6,8 +6,8 @@ description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotow
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "12e559f8ecfc"
-translatedFrom: "ad0b9e525434"
+revision: "b92131555b29"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Zaloguj się i utwórz PDF.** W osobnym oknie przeglądarki [sprawdź instalację](/pl/docs/self-hosting/#導入完了の確認).
 
 Jeśli przy pierwszej instalacji włączasz hasła i OIDC, najpierw zarejestruj właściciela z hasłem, a następnie dodaj do jego konta wartości OIDC `issuer` i `subject`. W limitach wykonania próg uruchomienia oznacza ilość wolnej pamięci RAM wymaganą do rozpoczęcia zadania, a limit działania oznacza ilość RAM dostępną dla kontenera.
+
+Jeśli kreator ostrzega, że nie udało się zapisać wpisu w dzienniku audytu, sprawdź wynik operacji. Błąd zapisu nie cofa wprowadzonych zmian.
 
 ## Sprawdzenie przerwanej zmiany {#中断した変更を確認する}
 

@@ -262,7 +262,14 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   r.post("/projects", async (c) => {
     const owner = actor(c.req.header("Authorization"), "render:create"),
       input = parse(projectNameRequestSchema, await c.req.json());
-    return c.json(projects.create(owner, input.displayName), 201);
+    return c.json(
+      projects.create(
+        owner,
+        input.displayName,
+        c.req.header("Idempotency-Key"),
+      ),
+      201,
+    );
   });
   r.get("/projects/:id", (c) =>
     c.json(

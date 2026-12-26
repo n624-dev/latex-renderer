@@ -59,7 +59,6 @@
   "clientVersion": "Klient {version}",
   "installCli": "Zainstaluj CLI",
   "chooseOs": "Wybierz system operacyjny. Z kluczem API od administratora utworzysz PDF od razu po instalacji.",
-  "installApt": "Zainstaluj przez APT w Debianie / Ubuntu",
   "bundledNode": "(w zestawie z Node.js)",
   "installWindows": "Zainstaluj w systemie Windows",
   "requiredNode": "(Node.js 24 lub nowszy)",

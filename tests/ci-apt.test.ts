@@ -158,8 +158,7 @@ it("restricts workflow sources before APT and prepares both hosts outside the se
 });
 
 it.each([
-  ["ci", "webkit-touch", 20],
-  ["ci", "validate", 25],
+  ["ci", "browser", 10],
   ["release-browser-validation", "webkit-touch", 20],
 ] as const)(
   "reserves test time after a slow browser install in %s %s",
@@ -178,11 +177,7 @@ it.each([
     );
     const time = install?.["timeout-minutes"] ?? 0;
     const build = job.steps.find((step) =>
-      step.run?.includes(
-        id === "validate"
-          ? "pnpm build:workspaces"
-          : "pnpm --filter @latex-renderer/web",
-      ),
+      step.run?.includes("pnpm --filter @latex-renderer/web"),
     );
     let remaining = job["timeout-minutes"];
     for (const [step, elapsed] of [
@@ -196,8 +191,8 @@ it.each([
       ).toBeGreaterThanOrEqual(elapsed);
       remaining -= elapsed;
     }
-    // Checkout and tool setup, plus validation's regression and packaging steps.
-    const overhead = id === "validate" ? 30 : 5;
+    // Checkout and tool setup.
+    const overhead = 5;
     expect(remaining).toBeGreaterThanOrEqual(overhead);
     expect(time).toBeGreaterThan(19);
     expect(job["timeout-minutes"]).toBeGreaterThanOrEqual(

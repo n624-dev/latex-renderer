@@ -731,7 +731,7 @@ async function fixture(
           document.querySelector("#error")?.textContent,
         ),
       undefined,
-      { timeout: 15_000 },
+      { timeout: 5_000 },
     );
     await page.waitForFunction(
       () =>
@@ -868,6 +868,16 @@ it.each([false, true])(
         previouslyDeletedBackup,
       );
     }
+    // The refreshed plan has warnings. Only successful pruning replaces
+    // the previous run, which then shows its own copy of the warnings.
+    await expect
+      .poll(() => summary.locator(".warning").count())
+      .toBe(failPrune ? 1 : 2);
+    expect(await summary.count()).toBe(1);
+    expect(await summary.locator("details").count()).toBe(1);
+    expect(
+      await summary.locator("details").getAttribute("open"),
+    ).not.toBeNull();
     expect(await summary.locator("[data-retention-policy]").textContent()).toBe(
       "2日 ／ 1世代 ／ 0 B",
     );
@@ -978,6 +988,24 @@ it.each([
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    if (kind === "jobs") {
+      const row = page.locator(`.list.jobs [data-row="${jobId}"]`);
+      expect(await row.locator(".main a").isVisible()).toBe(true);
+      const select = row.locator("[data-select]");
+      expect(await select.isVisible()).toBe(true);
+      await select.press("Space");
+      expect(await select.isChecked()).toBe(true);
+      const actions = row.locator(".row-options summary");
+      expect(await actions.isVisible()).toBe(true);
+      await actions.press("Enter");
+      const openMenu = row.locator(".row-options[open]");
+      await openMenu.waitFor();
+      await page.keyboard.press("Escape");
+      await openMenu.waitFor({ state: "hidden" });
+      expect(
+        await actions.evaluate((el) => document.activeElement === el),
+      ).toBe(true);
+    }
     expect(await page.locator(".eyebrow").count()).toBe(0);
     expect(errors).toEqual([]);
   },
@@ -995,11 +1023,11 @@ it("loads backup controls serially and recovers on return", async () => {
       json: { error: { code: "BACKUP_CONTROL_UNAVAILABLE", message: "x" } },
     });
   });
-  expect(await page.locator("#refresh").count()).toBe(0);
+  expect(await page.locator("#refresh").isHidden()).toBe(true);
   const backups = page.locator("#backups-content");
   await page.reload();
   await expect.poll(() => calls).toEqual(["status"]);
-  expect(await backups.textContent()).toBe("読み込み中…");
+  expect(await backups.textContent()).toBe(messages("loading"));
   expect(await page.locator("[data-config]").count()).toBe(0);
   release?.();
   await expect.poll(() => calls).toEqual(["status", "retention"]);
@@ -1039,7 +1067,7 @@ it.each(["system", "settings", "backups"])(
     expect(await page.locator("#backups-content").count()).toBe(0);
     if (kind === "backups")
       expect(await page.locator("#content").textContent()).toContain(
-        "バックアップは所有者だけが確認できます。",
+        messages("ownerBackups"),
       );
     if (kind === "system")
       expect(await page.locator("[data-maint]").count()).toBeGreaterThan(0);
@@ -2160,16 +2188,19 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
   await editPolicy.click();
   expect(await security.inputValue()).toBe("false");
   await page.keyboard.press("Escape");
-  expect(
-    await page
-      .getByRole("button", {
-        name: messages("checkForScheduledTexUpdates"),
-      })
-      .isDisabled(),
-  ).toBe(true);
-  expect(
-    await page.getByText(messages("normalTexRefreshDisabled")).isVisible(),
-  ).toBe(true);
+  await dialog.waitFor({ state: "hidden" });
+  const refresh = page.getByRole("button", {
+    name: messages("checkForScheduledTexUpdates"),
+  });
+  expect(await refresh.isDisabled()).toBe(true);
+  expect(await refresh.getAttribute("aria-describedby")).toBe(
+    "tex-refresh-disabled",
+  );
+  const explanation = page.locator("#tex-refresh-disabled");
+  expect(await explanation.isVisible()).toBe(true);
+  expect(await explanation.textContent()).toBe(
+    messages("normalTexRefreshDisabled"),
+  );
   expect(applyRequests).toEqual([
     {
       selector: { mode: "digest", value: digest },

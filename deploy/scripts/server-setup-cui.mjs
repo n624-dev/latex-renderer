@@ -340,10 +340,16 @@ function showConfirmation(io, fields, value, initial, ingress) {
 
 export async function runServerSetupCui(host, io) {
   const session = createServerSetupSession(host);
+  function warnIfUnaudited(result) {
+    if (result.audit === "failed") io.print(t("auditWriteFailed"));
+  }
   const recover = async () => {
     try {
-      return await session.recover();
+      const result = await session.recover();
+      warnIfUnaudited(result);
+      return result;
     } catch (error) {
+      warnIfUnaudited(error);
       if (error.detail) io.print(error.detail);
       throw error;
     }
@@ -553,8 +559,9 @@ export async function runServerSetupCui(host, io) {
           return { applied: false };
         }
         try {
-          await session.apply(value.confirmation, credentials);
+          warnIfUnaudited(await session.apply(value.confirmation, credentials));
         } catch (error) {
+          warnIfUnaudited(error);
           if (
             [
               "SETTINGS_CHANGED",

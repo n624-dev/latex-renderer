@@ -2,6 +2,7 @@ import { relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   defaultRenderEngine,
+  renderIdempotencyKeyPattern,
   type AuthoringProfile,
   type RenderEngine,
   type RenderOutput,
@@ -21,6 +22,12 @@ import type {
   ProjectSummaryRow,
 } from "./repositories/projects.js";
 import type { RevisionJobSummary } from "./repositories/jobs.js";
+import {
+  draftOperationActor,
+  findOperationRequest,
+  operationRequest,
+  recordOperationRequest,
+} from "./operation-requests.js";
 import { ProjectDocumentState } from "./project-document-state.js";
 import { cleanupTerminalJobStatuses } from "./cleanup-backlog.js";
 import {
@@ -130,11 +137,38 @@ export class ProjectOperations {
     };
   }
 
-  create(actor: ProjectActor, displayName: string): { id: string } {
-    const id = newId("project"),
-      timestamp = nowIso();
-    this.database.transaction(() => {
+  create(
+    actor: ProjectActor,
+    displayName: string,
+    key?: string,
+  ): { id: string } {
+    if (key !== undefined && !renderIdempotencyKeyPattern.test(key))
+      throw new AppError(
+        "INVALID_IDEMPOTENCY_KEY",
+        "Invalid Idempotency-Key",
+        400,
+      );
+    const request = operationRequest("project.create", key, { displayName });
+    const owner = draftOperationActor(actor);
+    return this.database.transaction(() => {
+      const timestamp = nowIso();
+      const previous = findOperationRequest(
+        this.database,
+        owner,
+        request,
+        timestamp,
+      );
+      if (previous) {
+        if (!this.database.projects.getOwned(previous, actor.userId))
+          throw new AppError(
+            "IDEMPOTENT_RESOURCE_GONE",
+            "Project no longer exists",
+            410,
+          );
+        return { id: previous };
+      }
       this.assertWritable();
+      const id = newId("project");
       this.database.projects.insert({
         id,
         ownerUserId: actor.userId,
@@ -149,8 +183,9 @@ export class ProjectOperations {
         targetId: id,
         result: "success",
       });
+      recordOperationRequest(this.database, owner, request, id, timestamp);
+      return { id };
     });
-    return { id };
   }
 
   rename(actor: ProjectActor, id: string, displayName: string): void {

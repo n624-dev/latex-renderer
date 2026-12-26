@@ -6,8 +6,8 @@ description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "60bfd4616876"
-translatedFrom: "228ac9fad2a3"
+revision: "aa8c15a78d92"
+translatedFrom: "a1626c875a84"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -55,6 +55,8 @@ Inicialmente só é gerada a prévia PNG da primeira página. As seguintes são 
 - Em **[Ambiente de renderização](/app/environment/)**, pesquise os pacotes LaTeX e as fontes disponíveis no servidor.
 
 O histórico é atualizado automaticamente. PDF, prévia e log podem expirar separadamente. Conversões expiradas ficam no histórico até o registro expirar. As excluídas desaparecem. Em caso de falha, veja a mensagem original. Nas revisões salvas, o link do arquivo e da linha abre o editor.
+
+Quando o resultado expirar, você poderá repetir a conversão pelo histórico se a entrada original e a tarefa ainda estiverem disponíveis e você ainda tiver permissão para converter.
 
 ## Baixar uma fonte {#source-downloads}
 

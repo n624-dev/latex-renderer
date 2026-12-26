@@ -4,10 +4,10 @@ category: CLI
 title: Konvertera dokument och hämta resultat med CLI
 description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhandsvisningar.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "742fb99a589f"
-translatedFrom: "3c611634d427"
+revision: "43ad6e4fd864"
+translatedFrom: "a37bc94d3141"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
@@ -179,7 +179,7 @@ Använd CLI för att hantera och kompilera om projekt och revisioner på servern
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
@@ -189,6 +189,7 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Om svaret uteblir, kör `projects create` igen inom 24 timmar med samma namn och nyckel (`--idempotency-key`). Utan nyckel skapar CLI en och visar den vid anslutningsfel.
 - **`save`** förbereder en mapp eller ett ZIP-arkiv som underlag och sparar en oföränderlig revision i projektet. Med `--svg` blir PDF och SVG revisionens ursprungliga utdataformat.
 - **`render`** skapar ett jobb från en sparad revision. Endast `--svg` skriver över utdatainställningarna. Om svaret på inskickningen går förlorat upprepar du kommandot inom 24 timmar med samma alternativ och det `--idempotency-key` som visas i felet. Använd en ny nyckel för att begära ett nytt jobb.
 - **`list`, `get` och `jobs`** tar emot `--cursor` för att hämta nästa sida.

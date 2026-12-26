@@ -227,12 +227,14 @@ export function createTex(view: AdminView) {
   async function texEnvironment() {
     const signal = beginManagerWatch();
     const aborted = () => signal.aborted;
+    const initialRead = { signal, retryInitialRead: true };
     const responses = await Promise.all([
-      request("/tex-environment/state", { signal }) as Promise<TexState>,
-      request("/tex-environment/images", { signal }) as Promise<TexImages>,
-      request("/tex-environment/languages", {
-        signal,
-      }) as Promise<TexLanguages>,
+      request("/tex-environment/state", initialRead) as Promise<TexState>,
+      request("/tex-environment/images", initialRead) as Promise<TexImages>,
+      request(
+        "/tex-environment/languages",
+        initialRead,
+      ) as Promise<TexLanguages>,
     ]).catch((error: unknown) => {
       if (!signal.aborted) throw error;
       return undefined;
@@ -246,7 +248,8 @@ export function createTex(view: AdminView) {
     const live = managementRefresh(view, signal);
     let last: TexOperation | undefined;
     let inventory: AbortController | undefined;
-    let editingImage = false;
+    let imageBaseline = "";
+    let imageConflict = false;
     signal.addEventListener("abort", () => inventory?.abort(), { once: true });
 
     const setBusy = (busy: boolean) => {
@@ -255,6 +258,7 @@ export function createTex(view: AdminView) {
       )) {
         button.disabled =
           busy ||
+          (button.id === "tex-apply" && imageConflict) ||
           (button.id === "tex-rollback" && !state.previous) ||
           (button.id === "tex-revalidate" && !state.current) ||
           (button.id === "tex-refresh" &&
@@ -287,18 +291,12 @@ export function createTex(view: AdminView) {
               s.updatePolicy?.securityAutoUpdateEnabled,
               s.activeOperationId,
             ];
-            if (
-              JSON.stringify(target(state)) !== JSON.stringify(target(next))
-            ) {
+            if (JSON.stringify(target(state)) !== JSON.stringify(target(next)))
               invalidateDialog(view);
-              if (
-                editingImage &&
-                JSON.stringify(state.desired) !== JSON.stringify(next.desired)
-              )
-                requireElement<HTMLElement>(out, "#tex-changed").hidden = false;
-            }
+            const desiredChanged =
+              JSON.stringify(state.desired) !== JSON.stringify(next.desired);
             state = next;
-            const applied = render(false);
+            const applied = render(false, desiredChanged);
             const id = state.activeOperationId || state.lastOperationId;
             if (id && last?.id !== id)
               monitor(id, Boolean(state.activeOperationId));
@@ -367,14 +365,17 @@ export function createTex(view: AdminView) {
       if (texOperationPending(operation)) monitor(operation.id, true);
       else watchState(true);
     }
-    function render(first: boolean) {
+    function render(first: boolean, desiredChanged = false) {
       const heavy = `<p class="warnline" data-icon="warning"><span>${label("buildingTheEnvironmentCanTakeTens")}</span></p>`;
       const owner = me.role === "owner";
       const desired = state.desired || {};
       const activeSelector =
         state.current?.periodSelector ?? state.current?.selector;
       const selector =
-        activeSelector?.mode === "monthly"
+        activeSelector?.mode === "monthly" &&
+        (!desired.selector ||
+          (desired.selector.mode === "latest" &&
+            normalModeOf(state) === "monthly"))
           ? activeSelector
           : (desired.selector ?? { mode: "latest", value: null });
       const selected = new Set(desired.languages || []),
@@ -499,7 +500,7 @@ export function createTex(view: AdminView) {
       else
         out.innerHTML = `${owner ? "" : `<p class="meta">${label("ownerChanges")}</p>`}
     <div id="tex-operation"></div><div id="tex-info">${info}</div>
-    <p id="tex-changed" class="notice" data-icon="info" hidden>${label("managementChanged")}</p>
+    <p id="tex-changed" class="notice" data-icon="warning" role="alert" hidden>${label("managementChanged")} <a href="">${label("refresh")}</a></p>
     ${
       owner
         ? `<section class="sec"><h2>${label("changeTexEnvironment")}</h2>
@@ -610,14 +611,41 @@ export function createTex(view: AdminView) {
                 .length,
             });
         };
-        if (first) {
+        // Compare actual inputs so typing before blur and undoing edits
+        // both work. Filtering or reordering languages is not an edit.
+        const imageValues = () =>
+          JSON.stringify([
+            mode.value,
+            value.value,
+            ...[
+              ...document.querySelectorAll<HTMLInputElement>(
+                "#tex-image-form input[type=checkbox]:checked",
+              ),
+            ]
+              .map((box) => box.id || box.value)
+              .sort(),
+          ]);
+        if (first || desiredChanged) {
+          const boxes = [
+            ...document.querySelectorAll<HTMLInputElement>(
+              "[name=tex-language]",
+            ),
+          ];
+          imageConflict ||=
+            (!first && imageValues() !== imageBaseline) ||
+            [...selected].some((id) => !boxes.some((box) => box.value === id));
+          requireElement<HTMLElement>(document, "#tex-changed").hidden =
+            !imageConflict;
+          if (!imageConflict) {
+            mode.value = selector.mode;
+            value.value = selector.value ?? "";
+            for (const box of boxes) box.checked = selected.has(box.value);
+            imageBaseline = imageValues();
+          }
           syncImageInput();
           count();
           requireElement<HTMLElement>(document, "#tex-image-form").onchange =
-            () => {
-              editingImage = true;
-              count();
-            };
+            count;
         }
         const languageSearch = requireElement<HTMLInputElement>(
           document,
@@ -636,7 +664,6 @@ export function createTex(view: AdminView) {
         requireElement<HTMLButtonElement>(document, "#tex-select-all").onclick =
           () => {
             if (languages.catalogUnavailable) return;
-            editingImage = true;
             document
               .querySelectorAll<HTMLInputElement>('input[name="tex-language"]')
               .forEach((x) => {
@@ -646,7 +673,6 @@ export function createTex(view: AdminView) {
           };
         requireElement<HTMLButtonElement>(document, "#tex-clear-all").onclick =
           () => {
-            editingImage = true;
             document
               .querySelectorAll<HTMLInputElement>('input[name="tex-language"]')
               .forEach((x) => {
@@ -712,7 +738,7 @@ export function createTex(view: AdminView) {
             requireElement<HTMLElement>(form, "#tex-risk").hidden =
               data.get("security") !== "false";
             requireElement<HTMLButtonElement>(form, "[type=submit]").disabled =
-              Boolean(dialog.dataset.changed) ||
+              Boolean(dialog.dataset.changed || dialog.dataset.stale) ||
               !Object.keys(changes(data)).length;
           };
           form.onchange = sync;
@@ -788,6 +814,7 @@ export function createTex(view: AdminView) {
           };
         requireElement<HTMLButtonElement>(document, "#tex-apply").onclick =
           () => {
+            if (imageConflict) return;
             try {
               const override = document.querySelector<HTMLInputElement>(
                 "#tex-override-security-update",
@@ -838,9 +865,7 @@ export function createTex(view: AdminView) {
                     }),
                   }) as Promise<TexOperation>,
                 afterSuccess: (op) => {
-                  editingImage = false;
-                  requireElement<HTMLElement>(out, "#tex-changed").hidden =
-                    true;
+                  imageBaseline = imageValues();
                   watchNewOperation(op);
                 },
               });

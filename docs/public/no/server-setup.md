@@ -6,8 +6,8 @@ description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort s
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "ddbc90fef1b7"
-translatedFrom: "ad0b9e525434"
+revision: "4166037f682a"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Logg inn og lag en PDF.** Bruk et annet nettleservindu til å [kontrollere installasjonen](/no/docs/self-hosting/#導入完了の確認).
 
 Aktiverer du både passord og OIDC i en ny installasjon, registrer først eieren med passord og legg deretter OIDC-verdiene `issuer` og `subject` til kontoen. I kjøregrensene angir oppstartsterskelen hvor mye RAM som må være ledig før jobben starter, mens kjøregrensen angir hvor mye RAM containeren kan bruke.
+
+Hvis veiviseren varsler om at den ikke kunne skrive til revisjonsloggen, må du sjekke resultatet av operasjonen. Skrivefeilen opphever ikke endringer som allerede er gjort.
 
 ## Kontroller en avbrutt endring {#中断した変更を確認する}
 

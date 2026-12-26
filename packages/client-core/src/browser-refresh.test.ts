@@ -55,6 +55,57 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("uses each source's own transport and applies the shared request options", async () => {
+  const read = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(2));
+  const change = vi.fn();
+  const page = startRefresh({
+    mode: "list",
+    event: vi.fn(),
+    sources: [
+      { url: "/public", change },
+      { url: "/ticket", read, change },
+    ],
+  });
+  await tick();
+  expect(send).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledWith(
+    "/ticket",
+    expect.objectContaining({ cache: "no-store", redirect: "error" }),
+  );
+  expect(change.mock.calls).toEqual([[1], [2]]);
+  page.stop();
+});
+
+it("uses the page transport for appended sources and reports unchanged reads separately", async () => {
+  const change = vi.fn(),
+    unchanged = vi.fn();
+  const read = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(reply(1))
+    .mockResolvedValueOnce(new Response(null, { status: 304 }))
+    .mockResolvedValueOnce(Response.json(2))
+    .mockResolvedValueOnce(reply(1))
+    .mockResolvedValueOnce(Response.json(2));
+  const sources = [{ url: "/first", change, unchanged }];
+  const page = startRefresh({ mode: "list", sources, read, event: vi.fn() });
+  await tick();
+  sources.push({ url: "/older", change, unchanged });
+  await tick(5000);
+  expect(unchanged).toHaveBeenCalledOnce();
+  await tick(5000);
+  expect(unchanged).toHaveBeenCalledTimes(3);
+  expect(change.mock.calls).toEqual([[1], [2]]);
+  expect(read.mock.calls.map(([url]) => url)).toEqual([
+    "/first",
+    "/first",
+    "/older",
+    "/first",
+    "/older",
+  ]);
+  expect(send).not.toHaveBeenCalled();
+  page.stop();
+});
+
 it("uses private validators and dispatches only accepted changes", async () => {
   send
     .mockResolvedValueOnce(reply(1))
@@ -351,7 +402,7 @@ it("retains the resource-wait interval on unchanged progress and wakes on cancel
     mode: "progress",
     event: vi.fn(),
     sources: [{ url: "/job", change: vi.fn() }],
-    progressDelay: () => 4000,
+    minimumDelay: () => 4000,
   });
   await tick();
   await tick(3999);
@@ -374,6 +425,31 @@ it("retries a deferred value on forms without another return", async () => {
   expect(page.change).toHaveBeenCalledTimes(2);
   await tick(900000);
   expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("counts an initial 503 towards backoff and respects Retry-After on return", async () => {
+  send.mockRejectedValueOnce(new TypeError("offline"));
+  const change = vi.fn();
+  const controller = startRefresh({
+    mode: "return",
+    initialFailure: new Response(null, {
+      status: 503,
+      headers: { "Retry-After": "3" },
+    }),
+    sources: [{ url: "/state", change }],
+    event: vi.fn(),
+  });
+  show(false);
+  show(true);
+  await tick(2999);
+  expect(send).not.toHaveBeenCalled();
+  await tick(1);
+  expect(send).toHaveBeenCalledTimes(1);
+  await tick(3999);
+  expect(send).toHaveBeenCalledTimes(1);
+  await tick(1);
+  expect(change).toHaveBeenCalledWith(1);
+  controller.stop();
 });
 
 it("uses a foreground read as the initial snapshot time and still checks on return", async () => {

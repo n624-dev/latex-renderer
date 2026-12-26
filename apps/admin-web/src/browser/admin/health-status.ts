@@ -133,8 +133,6 @@ export function healthStatus(
         "healthStorageLow",
       ) + row(t("healthRenderStart"), health.renderStart, startMessages),
     ) +
-    (problem
-      ? states
-      : `<details><summary>${esc(t("service"))} · ${esc(summary)}</summary>${states}</details>`)
+    `<details data-service-list${problem ? " open" : ""}><summary>${esc(t("service"))} · ${esc(summary)}</summary>${states}</details>`
   );
 }

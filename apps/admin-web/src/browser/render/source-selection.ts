@@ -32,10 +32,8 @@ class FolderSelection implements SourceSelection {
       this.files.push(selected);
       return;
     }
-    const hidden = segments.findIndex(
-      (segment, index) => index > 0 && isHidden(segment),
-    );
-    if (hidden > 0)
+    const hidden = segments.findIndex(isHidden);
+    if (hidden >= 0)
       this.omitted.add(
         segments.slice(0, hidden + 1).join("/") +
           (hidden < segments.length - 1 ? "/" : ""),
@@ -83,7 +81,7 @@ export async function droppedSourceFiles(
         });
       continue;
     }
-    if (path.includes("/") && isHidden(entry.name)) {
+    if (isHidden(entry.name)) {
       selection.omitted.add(path + "/");
       continue;
     }

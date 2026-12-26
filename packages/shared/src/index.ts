@@ -5,6 +5,7 @@ export * from "./version.js";
 export * from "./content-disposition.js";
 export * from "./pagination.js";
 export * from "./resource-limits.js";
+export * from "./retry.js";
 export * from "./standalone-proxy.js";
 export {
   ApiKeyReceiptUncertainError,

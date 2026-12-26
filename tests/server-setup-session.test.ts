@@ -1,11 +1,13 @@
 import { setupTerms } from "../deploy/scripts/server-setup-dashboard.mjs";
 import { request } from "node:http";
 import { readFile } from "node:fs/promises";
+import { Script } from "node:vm";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createServerSetupSession,
   importServerSetupReview,
+  initialServerSetupDefaults,
   patchServerSetupReview,
   type ServerSetupSessionHost,
   type ServerSetupReview,
@@ -14,7 +16,10 @@ import { runServerSetupCui } from "../deploy/scripts/server-setup-cui.mjs";
 import { createExistingSetupWizardHost } from "../deploy/scripts/server-setup-operations.mjs";
 import { startServerSetupWeb } from "../deploy/scripts/server-setup-web.mjs";
 import { authenticationEnvironmentHash } from "../deploy/scripts/authentication-change.mjs";
-import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
+import {
+  setupTexts,
+  terminalSetupText,
+} from "../deploy/scripts/setup-messages.mjs";
 import { displayLocales } from "@latex-renderer/shared/locale";
 
 const env = [
@@ -796,6 +801,44 @@ describe("CUI adapter", () => {
       );
     },
   );
+  it.each([true, false])(
+    "warns in the terminal when an audit entry is missing (apply succeeded %s)",
+    async (success) => {
+      const f = fixture();
+      const lines: string[] = [];
+      const answers = ["2", "13", "42", "", "4", "APPLY", "RECOVER"];
+      f.preview.mockImplementation((review) => ({
+        review,
+        internal: "private-adapter-data",
+        wizard: { units: [] },
+      }));
+      f.apply.mockImplementation(() => {
+        if (success) return { audit: "failed" };
+        throw new Error("private-host-error", {
+          cause: Object.assign(new Error("private-host-error"), {
+            audit: "failed",
+          }),
+        });
+      });
+      const result = await runServerSetupCui(
+        {
+          ...f.host,
+          recover: () => ({ committed: true, audit: "failed" }),
+        },
+        {
+          ask: () => Promise.resolve(answers.shift() ?? ""),
+          print: (line) => lines.push(line),
+        },
+      );
+      expect(result).toEqual({ applied: true });
+      expect(
+        lines.filter((line) => line === terminalSetupText("auditWriteFailed")),
+      ).toHaveLength(success ? 1 : 2);
+      expect(lines.join("\n")).not.toContain("private-host-error");
+      expect(f.apply).toHaveBeenCalledOnce();
+    },
+  );
+
   it("shows the host diagnostic when apply and recovery fail", async () => {
     const f = fixture();
     const lines: string[] = [];
@@ -836,9 +879,9 @@ describe("CUI adapter", () => {
   });
 });
 
-async function webFixture(options = {}) {
+async function webFixture(options = {}, host?: ServerSetupSessionHost) {
   const f = fixture(),
-    web = await startServerSetupWeb(f.host, options);
+    web = await startServerSetupWeb(host ?? f.host, options);
   webServers.push(web);
   const post = (
     path: string,
@@ -869,6 +912,115 @@ async function webFixture(options = {}) {
 }
 
 describe("short-lived loopback Web adapter", () => {
+  it.each(["apply", "recover"])(
+    "reads the committed environment during backup steps after initial %s",
+    async (action) => {
+      const saved = env
+        .replace(
+          "DEPLOYMENT_MODE=standalone",
+          "DEPLOYMENT_MODE=cloudflare\nINGRESS_ACCESS_SCOPE=internet\nINGRESS_TLS_PROVIDER=cloudflare",
+        )
+        .replaceAll("renderer.example.test", "saved.example.test");
+      const review = importServerSetupReview(saved);
+      const read = vi.fn(() => (action === "apply" ? "PARTIAL=file" : env));
+      const inventory = vi.fn(() => []);
+      let pending = false;
+      const commit = () => {
+        pending = false;
+        read.mockReturnValue(saved);
+        return action === "apply"
+          ? { installed: true }
+          : { recovered: true, committed: true };
+      };
+      // Run the long-lived adapter with isolated host operations, as in the
+      // installation transaction fixtures. No system files or services are used.
+      const source = await readFile(
+        new URL(
+          "../deploy/scripts/server-setup-initial-host.mjs",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      const factory = source.slice(
+        source.indexOf("async function createInitialServerSetupHost("),
+      );
+      const host = await (new Script(`(${factory})()`).runInNewContext({
+        process: { geteuid: () => 0, env: {} },
+        command: () => "group:x:42:",
+        account: () => 42,
+        controlledServerSetupRelease: vi.fn(),
+        systemctl: vi.fn(),
+        prepareServerSetupDirectory: vi.fn(),
+        journalRoot: "/fixture",
+        secretRoot: "/fixture",
+        ServerSetupSecrets: vi.fn(),
+        installationStore: () => ({
+          journal: () =>
+            pending ? { kind: "initial", after: { environment: saved } } : null,
+          slot: (name: string) => name,
+          read,
+        }),
+        installationSettingsUnchanged: vi.fn(),
+        acquireMutationLock: () => ({ release: vi.fn() }),
+        inspectInstallation: () => ({ envelope: {} }),
+        installationSetupUnits: () => [],
+        applyInstallation: commit,
+        recoverInstallation: commit,
+        initialServerSetupDefaults,
+        importServerSetupReview,
+        readSettingsInventory: inventory,
+        readSetupRuntimeOverrides: () => ({}),
+      }) as Promise<ServerSetupSessionHost>);
+      const setupOverview = vi.fn(() => ({}));
+      const f = await webFixture(
+        { backupRetention: vi.fn(), dashboard: { setupOverview } },
+        host,
+      );
+      const post = (path: string, body = {}) => f.post(path, body, f.headers);
+      expect(await (await post("/api/status")).json()).toMatchObject({
+        review: initialServerSetupDefaults(),
+      });
+      expect(read).not.toHaveBeenCalled();
+      expect(inventory).toHaveBeenCalledWith(null, 42, { initial: true });
+      if (action === "apply") {
+        const { confirmation } = (await (
+          await post("/api/preview", { review })
+        ).json()) as { confirmation: string };
+        const owner = {
+          displayName: "Owner",
+          loginName: "owner",
+          password: "fixture-owner-passphrase",
+        };
+        expect(
+          (await post("/api/apply", { confirmation, credentials: { owner } }))
+            .ok,
+        ).toBe(true);
+      } else {
+        pending = true;
+        expect(await host.current()).toEqual(review);
+        expect(read).not.toHaveBeenCalled();
+        expect(
+          (await post("/api/recover", { confirmation: "RECOVER" })).ok,
+        ).toBe(true);
+      }
+      expect(await (await post("/api/overview")).json()).toMatchObject({
+        review,
+      });
+      expect(setupOverview).toHaveBeenCalledWith(review);
+      expect(await (await post("/api/status")).json()).toMatchObject({
+        phase: "complete",
+        review,
+      });
+      expect(read).toHaveBeenCalledWith("environment");
+      expect(inventory).toHaveBeenLastCalledWith(saved, 42, { initial: false });
+      expect(
+        await (await post("/api/preview", { review })).json(),
+      ).toMatchObject({ code: "SESSION_COMPLETE" });
+      expect(
+        await (await post("/api/section", { section: "home" })).json(),
+      ).toMatchObject({ review });
+    },
+  );
   it("returns only the marked host diagnostic after a failed apply", async () => {
     const f = await webFixture();
     f.apply.mockImplementation(() => {

@@ -6,8 +6,8 @@ description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcze�
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "c088a0dc9df7"
-translatedFrom: "228ac9fad2a3"
+revision: "dde74001708e"
+translatedFrom: "a1626c875a84"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -55,6 +55,8 @@ Początkowo powstaje tylko podgląd PNG pierwszej strony. Kolejne są generowane
 - W sekcji **[Środowisko renderowania](/app/environment/)** możesz wyszukiwać pakiety LaTeX i czcionki dostępne na serwerze.
 
 Historia odświeża się automatycznie. PDF, podgląd i dziennik mogą wygasać osobno. Wygasłe konwersje pozostają do wygaśnięcia wpisu. Usunięte znikają. W razie błędu sprawdź oryginalny komunikat. W zapisanych wersjach odnośnik z plikiem i numerem wiersza otwiera edytor.
+
+Po wygaśnięciu wyniku możesz ponowić konwersję z historii, jeśli pierwotne dane wejściowe i zadanie są nadal dostępne i nadal masz uprawnienia do konwersji.
 
 ## Pobieranie wejścia {#source-downloads}
 

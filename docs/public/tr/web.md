@@ -6,8 +6,8 @@ description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönü�
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3f175f450362"
-translatedFrom: "228ac9fad2a3"
+revision: "17a6ee1cff0d"
+translatedFrom: "a1626c875a84"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -55,6 +55,8 @@ Başlangıçta yalnızca ilk sayfanın PNG önizlemesi oluşturulur. Diğer sayf
 - Sunucudaki LaTeX paketlerini ve yazı tiplerini **[İşleme ortamı](/app/environment/)** bölümünde arayabilirsiniz.
 
 Geçmiş otomatik güncellenir. PDF, önizleme ve günlük farklı zamanlarda sona erebilir. Süresi dolan dönüşümler kayıt süresi bitene kadar kalır. Silinenler kaybolur. Hata durumunda özgün mesajı kontrol edin. Kayıtlı sürümlerde dosya ve satır bağlantısı düzenleyiciyi açar.
+
+Sonucun süresi dolduktan sonra ilk girdi ve iş hâlâ mevcutsa ve dönüştürme yetkiniz devam ediyorsa geçmişten yeniden deneyebilirsiniz.
 
 ## Kaynağı indirme {#source-downloads}
 

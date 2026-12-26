@@ -132,7 +132,7 @@ describe("public web static build", () => {
   it("has complete site labels in every language", () => {
     expect(validateSiteCatalogs()).toEqual([]);
   });
-  it("returns only public status values and revalidates without comparing clocks", async () => {
+  it("returns only public status values to the background refresh", async () => {
     let rendering = true,
       failed = false;
     let tick = 0;
@@ -147,14 +147,12 @@ describe("public web static build", () => {
         internal: "private",
       });
     });
-    const read = (tag = "") =>
-      app.request("/status/", {
-        headers: { "X-Background-Refresh": "1", "If-None-Match": tag },
-      });
+    const read = () =>
+      app.request("/status/", { headers: { "X-Background-Refresh": "1" } });
     const first = await read();
     expect(first.headers.get("cache-control")).toContain("private, no-store");
-    const tag = first.headers.get("etag") ?? "";
-    expect(tag).toBeTruthy();
+    expect(first.headers.get("vary")).toContain("X-Background-Refresh");
+    expect(first.headers.has("etag")).toBe(false);
     expect(await first.json()).toEqual({
       api: true,
       apiIdle: true,
@@ -162,16 +160,22 @@ describe("public web static build", () => {
       downloads: true,
       checkedAt: new Date(1000).toISOString(),
     });
-    expect((await read(tag)).status).toBe(304);
+    expect(await (await read()).json()).toMatchObject({
+      rendering: true,
+      checkedAt: new Date(2000).toISOString(),
+    });
     rendering = false;
-    const changed = await read(tag);
-    expect(changed.status).toBe(200);
-    expect(changed.headers.get("etag")).not.toBe(tag);
+    expect(await (await read()).json()).toMatchObject({
+      rendering: false,
+      checkedAt: new Date(3000).toISOString(),
+    });
     const page = await (await app.request("/status/?locale=ja")).text();
-    expect(page).toContain("待機中（アクセス時に起動）");
+    expect(page).toMatch(
+      /API<\/td><td [^>]+><span class="state" data-icon="waiting"><span>待機中（アクセス時に起動）<\/span>/,
+    );
     expect(page).toContain('data-rendering-status="offline"');
     failed = true;
-    expect((await read(tag)).status).toBe(503);
+    expect((await read()).status).toBe(503);
     const fallback = await (await app.request("/status/?locale=en")).text();
     expect(fallback).toContain('data-rendering-status="offline"');
     expect(fallback).not.toContain("probe unavailable");

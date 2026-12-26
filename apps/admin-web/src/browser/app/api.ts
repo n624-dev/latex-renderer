@@ -1,3 +1,9 @@
+import { loginLink, recordSignIn } from "../login-link.js";
+import {
+  sessionRecovery,
+  sessionMatches,
+  type SessionRecovery,
+} from "../session-recovery.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { showAccount } from "../account.js";
@@ -13,7 +19,7 @@ export type Fetcher = (
 
 // Importers read the current token. Only this module changes it.
 export let csrfToken = "";
-let sessionOwner: string | undefined;
+export let recoverSession: SessionRecovery;
 
 export function clearCsrfToken(): void {
   csrfToken = "";
@@ -82,23 +88,24 @@ export async function json(
   return response.status === 204 ? null : ((await response.json()) as unknown);
 }
 
-export async function establishSession(fetcher: Fetcher, resume = false) {
+export async function establishSession(fetcher: Fetcher) {
   const response = await fetcher("/auth/session", {
     credentials: "same-origin",
     cache: "no-store",
   });
   if (response.status === 401) {
-    if (resume) return false;
-    location.replace(
-      `/login/?return_to=${encodeURIComponent(location.pathname + location.search)}`,
-    );
+    location.replace(loginLink());
     return false;
   }
   const session = (await response.json()) as {
     csrfToken?: string;
     error?: { message?: string };
   };
-  if (!response.ok || typeof session.csrfToken !== "string")
+  if (
+    !response.ok ||
+    typeof session.csrfToken !== "string" ||
+    !session.csrfToken
+  )
     throw new Error(session.error?.message ?? appMessage("couldNotSignIn"));
   const me = (await json(fetcher, "/app/api/v1/me")) as {
     isAdmin: boolean;
@@ -109,11 +116,18 @@ export async function establishSession(fetcher: Fetcher, resume = false) {
     resolvedDisplayLocale?: string;
     sourceLimits?: unknown;
   };
-  if (resume && (!sessionOwner || sessionOwner !== me.userId)) {
-    clearCsrfToken();
-    return false;
-  }
-  sessionOwner = me.userId;
+  if (!sessionMatches(me, session))
+    throw new Error(appMessage("couldNotSignIn"));
+  recordSignIn();
+  recoverSession = sessionRecovery(
+    me,
+    "/app/api/v1/me",
+    (token, profile) => {
+      csrfToken = token;
+      showAccount(profile);
+    },
+    fetcher,
+  );
   csrfToken = session.csrfToken;
   const admin = document.querySelector<HTMLElement>("#admin-link");
   if (admin) admin.hidden = !me.isAdmin;
@@ -160,6 +174,24 @@ export async function withRequestKey<T>(
       if (known === undefined) throw error;
     }
   }
+}
+
+export async function createProject(
+  fetcher: Fetcher,
+  owner: object,
+  displayName: string,
+) {
+  const body = JSON.stringify({ displayName });
+  return withRequestKey(owner, "app-project", body, async (key) => {
+    const project = (await json(fetcher, "/app/api/v1/projects", {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body,
+    })) as { id?: unknown } | null;
+    if (typeof project?.id !== "string" || !project.id)
+      throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+    return { id: project.id, displayName };
+  });
 }
 
 export async function createSource(

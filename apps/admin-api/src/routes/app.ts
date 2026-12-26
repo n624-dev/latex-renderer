@@ -611,7 +611,14 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.post("/projects", async (c) => {
     const actor = await requireAppActor(deps, c),
       input = parse(appProjectNameRequestSchema, await readJson(c));
-    return c.json(projects.create(actor, input.displayName), 201);
+    return c.json(
+      projects.create(
+        actor,
+        input.displayName,
+        c.req.header("Idempotency-Key"),
+      ),
+      201,
+    );
   });
   router.get("/projects/:id", async (c) => {
     const actor = await requireAppActor(deps, c);
@@ -1142,21 +1149,7 @@ function jobSummary(
       : null);
   const status = expiredAt ? "expired" : row.status;
   const projectId = joined ? row.project_id : (project?.id ?? null);
-  const canRetry =
-    status === "expired" && projectId
-      ? Boolean(
-          deps.writeEnabled &&
-          deps.renderTickets &&
-          (joined
-            ? row.source_ready
-            : revision &&
-              deps.database.sources.getOwnedReady(
-                revision.source_id,
-                row.user_id,
-                new Date().toISOString(),
-              )),
-        )
-      : jobs.canRetryOwnedJob(row, retryIdentities);
+  const canRetry = jobs.canRetryOwnedJob(row, retryIdentities);
   return {
     id: row.id,
     status,

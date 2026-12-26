@@ -102,6 +102,30 @@ export async function mutateConversion(
     await json(fetcher, path + "/cancel", { method: "POST", body: "{}" });
   else await json(fetcher, path, { method: "DELETE" });
 }
+
+export function retryRefused(error: unknown) {
+  const { status, code } = (error ?? {}) as { status?: number; code?: string };
+  if (code === "IDEMPOTENT_RESOURCE_GONE") return true;
+  // These checks reject new jobs before registration. Other server failures
+  // can happen after registration, while issuing the ticket.
+  if (status === 503)
+    return [
+      "QUEUE_FULL",
+      "RESOURCE_SHORTAGE",
+      "STORAGE_PRESSURE",
+      "MAINTENANCE",
+      "RENDER_TICKETS_UNAVAILABLE",
+    ].includes(code ?? "");
+  return (
+    status !== undefined &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 408 &&
+    code !== "IDEMPOTENCY_IN_PROGRESS" &&
+    code !== "IDEMPOTENCY_INCOMPLETE"
+  );
+}
+
 export function jobActions(
   fetcher: Fetcher,
   root: HTMLElement,
@@ -144,9 +168,11 @@ export function jobActions(
     b.onclick = () => {
       if (pending || b.disabled || root.closest("[data-readonly]")) return;
       const id = row.id,
-        keyName = id + kind;
+        keyName = id + kind,
+        retry = kind === "retry" || kind === "svg";
       const key = keys.get(keyName) ?? crypto.randomUUID();
-      keys.set(keyName, key);
+      // Only an uncertain outcome puts the key back for the next attempt.
+      keys.delete(keyName);
       const project =
         "/app/api/v1/projects/" + encodeURIComponent(row.projectId ?? "");
       const run = async () => {
@@ -246,9 +272,12 @@ export function jobActions(
           .forEach((item) => {
             item.disabled = value || !!root.closest("[data-readonly]");
           });
-      if (kind === "retry" || kind === "svg") disable(true);
+      if (retry) disable(true);
       void run()
-        .catch(showError)
+        .catch((error: unknown) => {
+          if (retry && !retryRefused(error)) keys.set(keyName, key);
+          showError(error);
+        })
         .finally(() => {
           pending = false;
           disable(false);

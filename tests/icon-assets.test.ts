@@ -6,6 +6,7 @@ import {
   iconNames,
   publicIcons,
 } from "../apps/admin-web/src/assets/icons.js";
+import { editor } from "../apps/admin-web/src/assets/styles/editor.js";
 import {
   disclosureIcon as client,
   setupIcons,
@@ -56,6 +57,12 @@ it("pins the approved Lucide 1.89.0 subset and licence, including offline copies
     expect(readFileSync(file, "utf8"), file).toContain("LUCIDE-LICENSE.txt");
   expect(readFileSync("deploy/scripts/release-assembly.mjs", "utf8")).toContain(
     "Lucide-LICENSE.txt",
+  );
+});
+it("marks editor errors with the approved failure icon", () => {
+  const rule = editor.match(/\.editor-error-number::before\s*\{([^}]+)\}/)?.[1];
+  expect(rule).toContain(
+    `mask:url("data:image/svg+xml,${encodeURIComponent(icon("failure"))}")`,
   );
 });
 it("keeps hand-drawn SVG out of controls", () => {

@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "5e6068f3e569"
-translatedFrom: "ad0b9e525434"
+revision: "46c90e6b3c62"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Přihlaste se a vytvořte PDF.** V jiném okně prohlížeče [ověřte instalaci](/cs/docs/self-hosting/#導入完了の確認).
 
 Pokud v nové instalaci zapínáte hesla i OIDC, nejprve zaregistrujte vlastníka s heslem a k účtu přidejte `issuer` a `subject` pro OIDC. V provozních limitech označuje spouštěcí práh volnou RAM před spuštěním úlohy, zatímco limit za běhu určuje, kolik RAM může použít kontejner.
+
+Pokud průvodce upozorní na chybu zápisu do protokolu auditu, zkontrolujte výsledek operace. Chyba zápisu nevrátí již provedené změny.
 
 ## Kontrola přerušené změny {#中断した変更を確認する}
 

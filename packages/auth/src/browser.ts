@@ -86,10 +86,15 @@ export type BrowserAuthenticationOptions = BrowserAuthenticationBaseOptions &
     | { selection: BrowserAuthenticationSelection; mode?: never }
   );
 
-function backgroundRead(request: Request) {
+function backgroundRefresh(request: Request) {
+  if (request.headers.get("X-Background-Refresh") !== "1") return false;
+  // A status poll may also POST to renew its job ticket. The normal
+  // mutation CSRF checks still apply.
   return (
-    (request.method === "GET" || request.method === "HEAD") &&
-    request.headers.get("X-Background-Refresh") === "1"
+    request.method === "GET" ||
+    request.method === "HEAD" ||
+    (request.method === "POST" &&
+      new URL(request.url).pathname.endsWith("/access-ticket"))
   );
 }
 
@@ -311,7 +316,7 @@ export class BrowserAuthenticationService {
       this.database.browserAuth.revokeSession(row.token_hash, timestamp);
       return undefined;
     }
-    if (backgroundRead(request)) {
+    if (backgroundRefresh(request)) {
       return {
         user,
         authMode: row.auth_mode,
@@ -347,7 +352,7 @@ export class BrowserAuthenticationService {
       ) {
         // Repair replaces the session and resets idle time. Only a foreground
         // request may establish or replace browser credentials.
-        if (backgroundRead(request))
+        if (backgroundRefresh(request))
           throw new AppError(
             "LOGIN_REQUIRED",
             "A browser login is required",
@@ -372,7 +377,7 @@ export class BrowserAuthenticationService {
       };
     }
     if (
-      backgroundRead(request) ||
+      backgroundRefresh(request) ||
       this.mode !== "cloudflare-access" ||
       this.access === undefined
     )

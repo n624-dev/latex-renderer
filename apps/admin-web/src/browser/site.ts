@@ -1,3 +1,4 @@
+import { installSessionHistory, finishSignOut } from "./login-link.js";
 import { installPublicStatus } from "./public-status.js";
 import { installMenus } from "./menus.js";
 import { loadAdminAccount } from "./account.js";
@@ -141,7 +142,7 @@ function installLogout(text: SiteCopy): void {
       void (async () => {
         const session = await fetch("/auth/session", defaults);
         if (session.status === 401) {
-          location.replace("/login/");
+          finishSignOut();
           return;
         }
         if (!session.ok)
@@ -158,7 +159,7 @@ function installLogout(text: SiteCopy): void {
         });
         if (!response.ok)
           throw new Error(text("signOutError", "ログアウトできませんでした。"));
-        location.replace("/login/");
+        finishSignOut();
       })().catch((error: unknown) => {
         const message = document.querySelector("#session-error");
         if (message) {
@@ -340,6 +341,7 @@ function installDocsSearch(text: SiteCopy): void {
 }
 
 if (!navigateToPreferredLocale()) {
+  installSessionHistory();
   const theme = preferredTheme();
   applyTheme(theme);
   document.addEventListener("DOMContentLoaded", () => {
@@ -386,7 +388,7 @@ if (!navigateToPreferredLocale()) {
     }
     installMenus();
     installPublicStatus();
-    if (document.querySelector("[data-admin-session]")) loadAdminAccount();
+    if (document.querySelector("[data-admin-session]")) void loadAdminAccount();
     installTheme(theme, text);
     installLogout(text);
     installCodeCopy(text);

@@ -4,10 +4,10 @@ category: API
 title: Genel API
 description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulayın ve PDF’yi indirin.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "47c7af137f14"
-translatedFrom: "c79f509c08fe"
+revision: "10d4ba904e44"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -110,6 +110,7 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 > [!DETAILS] Kayıtlı projeler ve bakım modları
 >
 > - **Paylaşılan taslak önizlemesi.** `render:create` ve `render:draft:write` izinleri olan bir API anahtarıyla `version` gönderin. Dönen `jobId` için belirteç alındığında aynı kullanıcı önizlemenin durumunu ve çıktılarını okuyabilir. Paylaşılan önizleme belirteçleri iptal etme veya silme izni vermez.
+> - **`POST /api/v1/projects`** `Idempotency-Key` başlığı isteğe bağlıdır. Proje kimliğini almak için aynı adı ve anahtarı 24 saat içinde tekrar gönderin.
 > - **Proje parametreleri.** Listelerde, ayrıntılarda ve iş geçmişinde sayfalamak için `cursor` ve `pageSize` kullanın. Revizyon kaydederken (`POST .../revisions`) `sourceId`, `entrypoint` (bir `.tex` dosyasına göreli yol), `displayName`, `originalFilename` ve `outputs` gönderin. Proje, girdi ve giriş noktası eşleşiyorsa mevcut revizyon kullanılır. Revizyonu işleme (`POST .../render`) 16–200 karakterlik bir `Idempotency-Key` gerektirir. `outputs` verilmezse ilk ayarlar kullanılır.
 > - **Bakım kısıtları**
 >   - `reject-new-jobs` projeleri görüntülemeye, yeniden adlandırıp silmeye, revizyon kaydetmeye ve girdi hazırlamaya izin verir. Yeni işler reddedilir.

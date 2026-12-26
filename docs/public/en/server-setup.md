@@ -6,8 +6,8 @@ description: Configure authentication, HTTPS, and execution limits on a prepared
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "617a73460c92"
-translatedFrom: "ad0b9e525434"
+revision: "41452c5dfdda"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Sign in and create a PDF.** Use a separate browser window to [verify the installation](/en/docs/self-hosting/#導入完了の確認).
 
 To enable both password and OIDC sign-in on a new installation, first register the owner with a password, then add the OIDC `issuer` and `subject` to that owner. In the execution limits, the memory startup threshold is the free RAM required before a job starts. The running memory limit is the RAM the container may use.
+
+If the wizard warns that it could not write to the audit log, check the operation result. A missing log entry does not undo an applied change.
 
 ## Review an interrupted change {#中断した変更を確認する}
 

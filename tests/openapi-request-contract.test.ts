@@ -1404,13 +1404,15 @@ describe("Browser App OpenAPI request contracts", () => {
         expect(validate("a".repeat(200)), path).toBe(true);
         expect(validate("a".repeat(201)), path).toBe(false);
         const window = key.description?.match(/\b\d+ (?:minutes|hours)\b/g);
-        if (!key.required) expect(key.description).toContain("seven days");
+        if (!key.required && path.startsWith(draft))
+          expect(key.description).toContain("seven days");
         return [[`${method} ${path}`, key.required ?? false, window]];
       },
     );
     expect(documented).toEqual([
       ["POST /jobs/{id}/retry", true, ["24 hours"]],
       ["POST /jobs/{id}/retry-svg", true, ["24 hours"]],
+      ["POST /projects", false, ["24 hours"]],
       [`POST ${draft}/preview`, false, ["24 hours"]],
       [`POST ${draft}/revisions`, false, ["24 hours"]],
       [`POST ${revision}/render`, true, ["24 hours"]],

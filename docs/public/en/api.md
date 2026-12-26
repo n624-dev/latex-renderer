@@ -4,10 +4,10 @@ category: API
 title: Public API
 description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "0312eb4e454f"
-translatedFrom: "c79f509c08fe"
+revision: "a7a2e26c1f82"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Workflow {#利用の流れ}
@@ -110,6 +110,7 @@ Independently issued keys receive `404` for these operations, even when they bel
 > [!DETAILS] Saved project API and maintenance modes
 >
 > - **Shared draft preview.** With an API key that has `render:create` and `render:draft:write`, send `version`. Fetching the ticket for the returned `jobId` lets the same user read the preview’s status and artifacts. Tickets for shared previews have no cancel or delete permission.
+> - **`POST /api/v1/projects`** The `Idempotency-Key` header is optional. Repeat the same name and key within 24 hours to recover the project ID.
 > - **Project parameters.** Use `cursor` and `pageSize` to page through lists, details, and job history. To save a revision (`POST .../revisions`), send `sourceId`, `entrypoint` (relative `.tex` path), `displayName`, `originalFilename`, and `outputs`. The same project, source, and entrypoint reuse the existing revision. Rendering a revision (`POST .../render`) requires an `Idempotency-Key` of 16–200 characters. Omitting `outputs` uses the revision’s initial settings.
 > - **Maintenance restrictions**
 >   - `reject-new-jobs` permits viewing, renaming, and deleting projects, saving revisions, and preparing sources. New jobs are rejected.

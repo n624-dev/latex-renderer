@@ -599,6 +599,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/BrowserCsrf"
+        - $ref: "#/components/parameters/BackgroundRefresh"
       responses:
         "200": { $ref: "#/components/responses/SourceRenderTicket" }
         "403": { $ref: "#/components/responses/Error", description: "Insufficient privileges or the Job identity was revoked" }
@@ -670,7 +671,7 @@ paths:
     get:
       x-admin-cli: [jobs download]
       summary: Stream all retained Job artifacts as a ZIP archive
-      description: Requires an administrator session or an admin API key with `admin:jobs:read`. The archive is assembled as a bounded stream; artifacts are not aggregated in browser or server memory.
+      description: Requires an administrator session or an admin API key with `admin:jobs:read`. The server checks each artifact while streaming the ZIP with bounded memory. Discard the incomplete ZIP if the transfer stops early.
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -1516,7 +1517,7 @@ components:
     BackgroundRefresh:
       name: X-Background-Refresh
       in: header
-      description: Automatic read. Does not extend the browser session idle deadline. All normal checks apply.
+      description: Automatic read or job ticket renewal. Does not extend the browser session idle deadline. All normal checks apply.
       schema: { type: string, enum: ["1"] }
     BrowserCsrf:
       in: header

@@ -63,7 +63,6 @@ export const english = {
   installCli: "Install the CLI",
   chooseOs:
     "Choose your OS. With an API key from your administrator, you can generate PDFs right after installation.",
-  installApt: "Install via APT on Debian / Ubuntu",
   bundledNode: "(Node.js bundled)",
   installWindows: "Install on Windows",
   requiredNode: "(Node.js 24 or later)",

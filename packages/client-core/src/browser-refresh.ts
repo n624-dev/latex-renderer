@@ -15,28 +15,32 @@ export type RefreshEvent = {
 };
 export interface RefreshSource {
   url: string;
-  /** Ticket-authenticated reads can renew credentials before returning a response. */
+  /** Skip this pass while another job in the batch needs more frequent reads. */
+  ready?(): boolean;
+  /** Custom transport, including reads that renew job tickets. */
   read?(url: string, init: RequestInit): Promise<Response>;
   /** A bounded monitor can release its slot on repeated transport or parse failures. */
   failed?(error: unknown): void;
   /** Validate the payload and patch changed fields synchronously. Return
    * false when a patch had to wait, to receive the same value again. */
   change(value: unknown): unknown;
+  /** Refresh related data even when the source's own snapshot is current. */
+  unchanged?(): void;
   /** Reject a version older than local state, including after a mutation. */
   accept?(value: unknown): boolean;
 }
 export interface RefreshOptions {
-  /** Use the caller’s authenticated transport for ticketed reads. */
-  fetcher?: typeof fetch;
   sources: readonly RefreshSource[];
+  /** Default transport for all sources, including those added later. */
+  read?: RefreshSource["read"];
   mode: RefreshMode;
   event(event: RefreshEvent): void;
   headers?: HeadersInit;
   timeoutMs?: number;
-  /** Override a successful poll delay for jobs waiting on host resources. */
-  progressDelay?: (normalMs: number) => number;
   /** A foreground read already supplied the initial view. */
   initialSuccess?: number;
+  /** Back off after a failed foreground read. Null denotes a network failure. */
+  initialFailure?: Response | null;
   onFocus?: boolean;
   /** Preserve a service-specific backoff such as host resource waits. */
   minimumDelay?(): number;
@@ -180,14 +184,7 @@ export function startRefresh(options: RefreshOptions) {
     const delay = interval(options.mode, steady) || (deferred ? 2000 : 0);
     if (delay) {
       const normal = (idle ? minute : delay) * (0.95 + Math.random() * 0.1);
-      schedule(
-        Math.max(
-          options.minimumDelay?.() ?? 0,
-          options.mode === "progress" && !idle
-            ? (options.progressDelay?.(normal) ?? normal)
-            : normal,
-        ),
-      );
+      schedule(Math.max(options.minimumDelay?.() ?? 0, normal));
     }
     if (previousFailures)
       notify(previousFailures >= 2 ? "recovered" : "fresh", 200);
@@ -196,9 +193,7 @@ export function startRefresh(options: RefreshOptions) {
   async function run() {
     if (stopped || document.hidden || active) return;
     if (Date.now() < retryAt) return schedule(0);
-    const controller = new AbortController(),
-      generation = version;
-    active = controller;
+    const generation = version;
     queued = false;
     let changed = false,
       deferred = false,
@@ -209,6 +204,9 @@ export function startRefresh(options: RefreshOptions) {
       pending.clear();
       for (const source of options.sources) pending.add(source);
       for (const source of pending) {
+        if (source.ready?.() === false) continue;
+        const controller = new AbortController();
+        active = controller;
         const previous = snapshots.get(source);
         const headers = new Headers(options.headers);
         headers.set("X-Background-Refresh", "1");
@@ -220,7 +218,7 @@ export function startRefresh(options: RefreshOptions) {
           options.timeoutMs ?? 30_000,
         );
         try {
-          const response = await (source.read ?? options.fetcher ?? fetch)(
+          const response = await (source.read ?? options.read ?? fetch)(
             source.url,
             {
               headers,
@@ -232,7 +230,10 @@ export function startRefresh(options: RefreshOptions) {
           );
           if (generation !== version) return;
           controller.signal.throwIfAborted();
-          if (response.status === 304 && previous?.tag) continue;
+          if (response.status === 304 && previous?.tag) {
+            source.unchanged?.();
+            continue;
+          }
           if (response.status !== 200) {
             error = response.status;
             if (error === 401 || error === 403) {
@@ -247,7 +248,10 @@ export function startRefresh(options: RefreshOptions) {
           if (generation !== version) return;
           controller.signal.throwIfAborted();
           const tag = response.headers.get("ETag");
-          if (tag ? tag === previous?.tag : body === previous?.body) continue;
+          if (tag ? tag === previous?.tag : body === previous?.body) {
+            source.unchanged?.();
+            continue;
+          }
           const value: unknown = JSON.parse(body);
           if (source.accept && !source.accept(value)) continue;
           const applied = source.change(value) !== false;
@@ -260,8 +264,12 @@ export function startRefresh(options: RefreshOptions) {
           }
           changed = true;
         } catch (caught) {
-          if (generation === version) source.failed?.(caught);
-          throw caught;
+          if (generation !== version || !source.failed) throw caught;
+          source.failed(caught);
+          if (generation !== version) return;
+          // A monitored job owns its failure budget. Continue this pass
+          // with the next job's independent deadline.
+          error = -1;
         } finally {
           clearTimeout(timeout);
         }
@@ -278,7 +286,10 @@ export function startRefresh(options: RefreshOptions) {
   document.addEventListener("visibilitychange", visibility);
   window.addEventListener("focus", focus);
   const first = interval(options.mode, 0);
-  if (lastSuccess === undefined) schedule(0);
+  if (options.initialFailure !== undefined) {
+    if (options.initialFailure) retryAt = retryTime(options.initialFailure);
+    finish(version, false, false, options.initialFailure?.status ?? -1);
+  } else if (lastSuccess === undefined) schedule(0);
   else if (first) schedule(Math.max(first, options.minimumDelay?.() ?? 0));
   return {
     refresh,

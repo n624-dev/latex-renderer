@@ -20,7 +20,7 @@ export function editorContent(projectId: string, locale: DisplayLocale) {
  <header class="editor-header">
  <a class="btn quiet icon" href="/app/projects/${escapeHtml(projectId)}/" aria-label="${label("backToProject")}" data-editor-aria="back">${icon("back")}</a>
  <div class="editor-title"><h1 id="editor-title">${label("texEditor")}</h1>
- <div class="editor-state"><span class="state" id="editor-save-status" data-editor-message="loading">${label("loading")}</span>
+ <div class="editor-state"><span class="state" id="editor-save-status" data-editor-message="loading"><span data-app-loading>${label("loading")}</span></span>
  <span class="state" id="editor-preview-status" role="status"></span></div></div>
  <div class="actions">
  <details class="menu" id="editor-source-actions" hidden><summary class="btn quiet"><span data-editor-message="symbols"></span>${icon("expand")}</summary><div>${symbols}</div></details>
@@ -85,7 +85,7 @@ export function editorContent(projectId: string, locale: DisplayLocale) {
  <p id="editor-pdf-error" role="alert" class="notice bad" data-icon="failure" hidden></p>
  <p id="editor-preview-notice" class="notice" data-icon="info" role="status" hidden></p>
  <canvas id="editor-canvas" hidden></canvas></div></div></div>
- <div id="editor-connection" role="status"><span id="editor-connection-label"></span> <a id="editor-login" hidden href="/login/?return_to=%2Fapp%2F" target="_blank" rel="noopener" data-editor-message="signIn"></a></div>
+ <div id="editor-connection" role="status"><span id="editor-connection-label"></span> <a id="editor-login" hidden target="_blank" rel="noopener" data-editor-message="signIn"></a></div>
  <dialog id="editor-settings-dialog" aria-labelledby="editor-settings-title"><form method="dialog">
  <h2 id="editor-settings-title" data-editor-message="editorSettings"></h2>
  <fieldset><legend data-editor-message="compile"></legend>

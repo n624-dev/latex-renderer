@@ -143,7 +143,10 @@ export function createSystem(view: AdminView) {
       if (!render(response.effective)) return false;
       previous = next;
     });
-    const initial = await request("/system/config", { signal });
+    const initial = await request("/system/config", {
+      signal,
+      retryInitialRead: true,
+    });
     if (signal.aborted) return;
     source.change(initial);
     live.watch("return", [source], undefined, Date.now());
@@ -381,7 +384,7 @@ export function createSystem(view: AdminView) {
           fields: field,
           reload: false,
           submitLabel: t(config.appliesToNewJobs ? "preview" : "saveChanges"),
-          onSubmit: async (form) => {
+          onSubmit: async (form, dialog) => {
             const raw = formText(form, "value");
             const value = raw === "off" ? "off" : Number(raw) * config.scale;
             if (
@@ -392,11 +395,11 @@ export function createSystem(view: AdminView) {
                   value < config.minimumEnabled))
             )
               throw new Error(config.allowOff ? t("psiLimitHelp") : range);
-            if (config.appliesToNewJobs && value !== "off")
-              return {
-                value,
-                impact: await retentionImpact(config.key, value),
-              };
+            if (config.appliesToNewJobs && value !== "off") {
+              const impact = await retentionImpact(config.key, value);
+              live.assertCurrent(dialog);
+              return { value, impact };
+            }
             await setConfig(config.key, value, form.get("reason"));
             return null;
           },
@@ -415,8 +418,8 @@ export function createSystem(view: AdminView) {
           reset.onclick = view.adminAction(async () => {
             if (config.appliesToNewJobs) {
               const impact = await retentionImpact(config.key);
-              if (dialog.open && !dialog.dataset.changed)
-                confirmRetention(config, impact);
+              live.assertCurrent(dialog);
+              confirmRetention(config, impact);
               return;
             }
             const title = t("returnToHostDefault");
@@ -441,10 +444,11 @@ export function createSystem(view: AdminView) {
   }
   async function system() {
     const signal = view.beginManagerWatch();
-    let status = (await request("/system/status", { signal })) as SystemStatus;
+    const initial = { signal, retryInitialRead: true };
+    let status = (await request("/system/status", initial)) as SystemStatus;
     let keys =
       me.role === "owner"
-        ? ((await request("/system/ticket-keys", { signal })) as TicketKeys)
+        ? ((await request("/system/ticket-keys", initial)) as TicketKeys)
         : null;
     if (signal.aborted) return;
     const live = managementRefresh(view, signal);
@@ -461,6 +465,7 @@ export function createSystem(view: AdminView) {
         const next = value as SystemStatus;
         if (
           status.maintenance !== next.maintenance ||
+          status.writeEnabled !== next.writeEnabled ||
           status.worker !== next.worker
         )
           invalidateDialog(view);
@@ -631,7 +636,7 @@ export function createSystem(view: AdminView) {
       )
       .join("")}</tbody></table>
     ${health === undefined ? "" : healthStatus(view, health)}
-    ${serviceProblem ? httpServices : httpServices ? `<details><summary>${label("httpServices")}</summary>${httpServices}</details>` : ""}</section>
+    ${httpServices ? `<details data-service-list${serviceProblem ? " open" : ""}><summary>${label("httpServices")}</summary>${httpServices}</details>` : ""}</section>
     ${admission === undefined ? "" : panel("resourceStatus", resourceStatus(view, admission, status.rendering?.shortageLimit))}
     ${status.managementWork?.length ? panel("managementWorkWaiting", managementWork(view, status.managementWork)) : ""}
     ${

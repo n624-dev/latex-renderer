@@ -144,6 +144,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     get:
       summary: Download the available outputs of an owned Job as one ZIP
+      description: The server checks each output while streaming the ZIP. Discard the incomplete ZIP if the transfer stops early.
       parameters:
         - in: query
           name: includeSource
@@ -234,13 +235,19 @@ paths:
         "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectPage" } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
-      parameters: [{ $ref: "#/components/parameters/origin" }]
+      parameters:
+        - { $ref: "#/components/parameters/origin" }
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Repeat the same name and key within 24 hours to recover the Project ID. A different name returns 409. A deleted Project returns 410.
+          schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$' }
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/ProjectNameRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
-        "201": { description: Created, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
+        "201": { description: Created or replayed, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
@@ -1056,7 +1063,7 @@ components:
         updatedAt: { type: string, format: date-time }
         errorCode: { type: [string, "null"] }
         stages: { type: object }
-        canRetry: { type: boolean, description: For expired project results use the revision render operation. }
+        canRetry: { type: boolean, description: Whole-job retry requires a retained terminal Job with an active render identity and its original Source ready. Result expiry alone does not prevent retry. For expired project results the web app uses the revision render operation. }
         expiredAt: { type: [string, "null"], format: date-time, description: Output deadline once expired. }
         retentionExpiresAt: { type: [string, "null"], format: date-time, description: Output deadline when applicable. Final outputs have no deadline. }
         historyRetentionDays: { type: [integer, "null"], description: Retention after retirement. Null for a legacy record without a snapshot. }

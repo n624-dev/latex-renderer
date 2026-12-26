@@ -168,7 +168,7 @@ export function createBackups(view: AdminView) {
       <dt>${label("retentionCurrentPolicy")}</dt><dd data-retention-policy>${status.policy ? limitsSummary(status.policy) : label("retentionUnconfirmed")}</dd>
       <dt>${label("retentionSuggestedLimits")}</dt><dd>${status.candidates ? limitsSummary(status.candidates) : label("retentionFirstBackupRequired")}</dd>
       </dl>
-      ${warnings(status.plan.warnings.filter((code) => code !== "RETENTION_CONFIRMATION_REQUIRED"))}<details${status.confirmationRequired || status.plan.delete.length ? " open" : ""}><summary>${label("retentionCurrentPlan")}</summary>${planSummary({ ...status.plan, warnings: [] })}</details>
+      <div>${warnings(status.plan.warnings.filter((code) => code !== "RETENTION_CONFIRMATION_REQUIRED"))}</div><details${status.confirmationRequired ? " open data-confirmation-required" : status.plan.delete.length ? " open" : ""}><summary>${label("retentionCurrentPlan")}</summary>${planSummary({ ...status.plan, warnings: [] })}</details>
       <h4>${label("retentionLastRun")}</h4>
       ${status.lastRun ? `<p>${label(status.lastRun.status === "succeeded" ? "succeeded" : "failed")}</p>${runDetails(status.lastRun)}` : `<p>${label("noRecord")}</p>`}`;
   }
@@ -241,11 +241,13 @@ export function createBackups(view: AdminView) {
       return `<div class="head"><div>${lead}${busy() ? `<p class="continues">${label("progressContinues")}</p>` : ""}${low() ? warn("backupSpaceRisk") : ""}</div>
       <div class="actions"><button data-backup="verify" ${busy() || (retention && !retention.latestBackup) ? "disabled" : ""}>${label("verifyLatestBackup")}</button><button class="primary" data-backup="create" ${busy() ? "disabled" : ""}>${label("createBackup")}</button></div></div>`;
     }
+    // Keep both sets of optional warnings in stable slots. A refresh must
+    // update the open plan and the focused summary controls in place.
     function html() {
       const last = status?.latestVerification;
       return `${status ? headline(status) : warn("backupStatusUnavailable")}
-      ${retention?.lastRun?.status === "failed" ? warn("retentionSavedPruneFailed") : ""}
-      ${retention?.confirmationRequired ? warn("retentionReview") : ""}
+      <div>${retention?.lastRun?.status === "failed" ? warn("retentionSavedPruneFailed") : ""}
+      ${retention?.confirmationRequired ? warn("retentionReview") : ""}</div>
       <div class="pair" id="retention-summary"><section><h2>${label("status")}</h2>
       ${status ? `<dl class="kv"><dt>${label("createBackup")}</dt><dd>${stateLabel(status.backup)}</dd><dt>${label("verifyLatestBackup")}</dt><dd>${stateLabel(status.verification)}</dd><dt>${label("lastVerification")}</dt><dd>${last ? esc(fmt(last.verifiedAt)) + " " + esc(last.archive) : label("noRecord")}</dd></dl>` : ""}
       </section><section><h2>${label("retentionTitle")}</h2>${retention ? retentionSummary(retention) : warn("retentionUnavailable")}
@@ -305,6 +307,7 @@ export function createBackups(view: AdminView) {
         ],
         undefined,
         immediate ? undefined : Date.now(),
+        120_000,
       );
     };
     watch();
@@ -338,6 +341,7 @@ export function createBackups(view: AdminView) {
           const { proposedPlan, previewToken } = (await request(
             retentionPath + "?" + query.toString(),
           )) as RetentionStatus;
+          live.assertCurrent(dialog);
           if (!proposedPlan || (proposedPlan.delete.length && !previewToken))
             throw new Error(t("theServerReturnedAnInvalidResponse"));
           if (

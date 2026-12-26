@@ -309,7 +309,9 @@ function svgControls(
     ["svg/errors.json", "svgErrorDetails"],
   ] as const) {
     const b = artifactButton(fetcher, tracker, job, file, appMessage(key));
-    if (b) actions.append(b);
+    if (!b) continue;
+    if (key === "svgLog") b.dataset.saveLog = "";
+    actions.append(b);
   }
 }
 
@@ -457,30 +459,66 @@ export function followJob(
           ? ""
           : appMessage("logExpired", { date: formatDate(log, appLanguage()) }),
       );
-      const save = root.querySelector<HTMLButtonElement>("[data-save-log]");
-      if (save && !held(save)) save.disabled = true;
+      for (const save of root.querySelectorAll<HTMLButtonElement>(
+        "[data-save-log]",
+      ))
+        if (!held(save)) save.disabled = true;
     }
+  }
+  function removeOutputs() {
+    primary.querySelector("[data-pdf]")?.remove();
+    get(".outputs").hidden = true;
+    for (const button of root.querySelectorAll<
+      HTMLButtonElement | HTMLSelectElement
+    >(
+      ".preview button,.preview select,.logs button:not([data-icon]),.svg-notice button,.svg-artifacts button",
+    ))
+      button.disabled = true;
+  }
+  function showExpired() {
+    removeOutputs();
+    get(".explanation").textContent = meta.expiredAt
+      ? appMessage("pdfExpired", {
+          date: formatDate(meta.expiredAt, appLanguage()),
+        })
+      : appMessage("thisConversionResultHasExpiredAnd");
+  }
+  function showDeleted() {
+    invalidateConfirmation(id);
+    root.setAttribute("data-readonly", "");
+    root.dataset.run = "deleted";
+    get(".wait").hidden = true;
+    menu.hidden = true;
+    primary.querySelector('[data-mutation="cancel"]')?.remove();
+    removeOutputs();
+    for (const b of root.querySelectorAll<HTMLButtonElement>("[data-mutation]"))
+      b.disabled = true;
+    patchReadout(get(".meta .state span"), appMessage("deleted"));
+    get(".meta .state").dataset.icon = statusIcon("deleted");
+    get(".explanation").textContent = appMessage(
+      "couldNotLoadConversionResult",
+    );
   }
   // After the worker stops, keep the owner's access and retention in sync.
   // The preview, diagnostics and log are local reads and stay in place.
   function observeResult(job: Job) {
     ownerRead = watchConversion({
       mode: "list",
-      async fetcher(url, init) {
-        const response = await fetcher(url, init);
-        // A 304 can cross an auxiliary deadline while the PDF is still available.
-        if (
-          (response.ok || response.status === 304) &&
-          !init?.signal?.aborted &&
-          root.isConnected
-        ) {
-          const time = Date.parse(response.headers.get("Date") ?? "");
-          reportExpiry(job, Number.isFinite(time) ? time : Date.now());
-        }
-        return response;
-      },
       sources: [
         {
+          async read(url, init) {
+            const response = await fetcher(url, init);
+            // A 304 can cross an auxiliary deadline while the PDF is still available.
+            if (
+              (response.ok || response.status === 304) &&
+              !init.signal?.aborted &&
+              root.isConnected
+            ) {
+              const time = Date.parse(response.headers.get("Date") ?? "");
+              reportExpiry(job, Number.isFinite(time) ? time : Date.now());
+            }
+            return response;
+          },
           url: path,
           change(raw) {
             const next = { ...(raw as Conversion), id };
@@ -517,19 +555,8 @@ export function followJob(
               patchReadout(project, meta.projectName ?? "");
             }
             if (!meta.projectId) primary.querySelector("[data-edit]")?.remove();
-            if (meta.status === "expired" && prior.status !== "expired") {
-              primary.querySelector("[data-pdf]")?.remove();
-              get(".outputs").hidden = true;
-              get(".explanation").textContent = meta.expiredAt
-                ? appMessage("pdfExpired", {
-                    date: formatDate(meta.expiredAt, appLanguage()),
-                  })
-                : appMessage("thisConversionResultHasExpiredAnd");
-              for (const button of root.querySelectorAll<HTMLButtonElement>(
-                ".preview button,.logs button:not([data-icon]),.svg-notice button,.svg-artifacts button",
-              ))
-                button.disabled = true;
-            }
+            if (meta.status === "expired" && prior.status !== "expired")
+              showExpired();
             if (meta.isFinal !== prior.isFinal)
               patchReadout(
                 get(".outputs p"),
@@ -558,17 +585,7 @@ export function followJob(
       event(e) {
         if (e.status !== 404) return;
         ownerRead?.stop();
-        invalidateConfirmation(id);
-        root.setAttribute("data-readonly", "");
-        for (const b of root.querySelectorAll<HTMLButtonElement>(
-          "[data-mutation]",
-        ))
-          b.disabled = true;
-        patchReadout(get(".meta .state span"), appMessage("deleted"));
-        get(".meta .state").dataset.icon = statusIcon("deleted");
-        get(".explanation").textContent = appMessage(
-          "couldNotLoadConversionResult",
-        );
+        showDeleted();
       },
     });
   }
@@ -701,11 +718,7 @@ export function followJob(
       const expired = job.status === "expired";
       const edit = editorUrl(meta);
       if (expired) {
-        get(".explanation").textContent = meta.expiredAt
-          ? appMessage("pdfExpired", {
-              date: formatDate(meta.expiredAt, appLanguage()),
-            })
-          : appMessage("thisConversionResultHasExpiredAnd");
+        showExpired();
         if (meta.canRetry) {
           add(meta, primary, "retry", true);
           get(".explanation").append(" " + appMessage("retryAvailable"));
@@ -765,98 +778,136 @@ export function followJob(
       end(true, expiredJob);
       return;
     }
-    const controller = watchConversion(
-      {
-        mode: "progress",
-        async fetcher(url, init) {
-          try {
-            const response = await tracker.read(url, init);
-            if (response.ok || response.status === 304) {
-              failures = 0;
-              lastSuccess = Date.now();
-            } else if (!init?.signal?.aborted) failures++;
-            return response;
-          } catch (error) {
-            if (!init?.signal?.aborted) failures++;
+    let ownerOnly = false;
+    async function readStatus(url: string, init: RequestInit) {
+      if (!ownerOnly) {
+        const response = await tracker
+          .read(url, init)
+          .catch((error: unknown) => {
             const status = (error as { status?: number }).status;
-            if (status === 401 || status === 403)
+            if (
+              status === 401 ||
+              status === 403 ||
+              status === 404 ||
+              status === 410
+            )
               return new Response(null, { status });
             throw error;
-          } finally {
-            if (failures >= 8 && !detail) {
-              controller.stop();
-              showError(new Error(appMessage("offline")));
-              end(false);
-            }
-          }
-        },
-        sources: [
-          {
-            url: "/api/v1/jobs/" + id,
-            change(raw) {
-              const job = parseJobStatus(raw, id);
-              if (!TERMINAL_JOB_STATUSES.has(job.status)) return render(job);
-              invalidateConfirmation(id);
-              if (
-                cancelHeld() ||
-                held(menu) ||
-                held(get(".wait")) ||
-                document.getSelection()?.containsNode(get(".meta"), true)
-              )
-                return false;
-              controller.stop();
-              void (async () => {
-                if (!detail || detail.status !== job.status) {
-                  try {
-                    const updated = (await json(fetcher, path, {
-                      headers: { "X-Background-Refresh": "1" },
-                    })) as Conversion;
-                    if (
-                      updated.status === job.status ||
-                      updated.status === "expired"
-                    )
-                      meta = { ...meta, ...updated, id };
-                  } catch (error) {
-                    showError(error);
-                  }
-                }
-                // A selection may have started while the owner metadata was in flight.
-                const apply = () => {
-                  if (!root.isConnected) {
-                    end(false);
-                    return;
-                  }
-                  if (
-                    render(meta.status === "expired" ? expiredJob : job) ===
-                    false
-                  ) {
-                    setTimeout(apply, 500);
-                    return;
-                  }
-                  end(true, job);
-                };
-                apply();
-              })().catch((error: unknown) => {
-                showError(error);
+          });
+        if (response.status !== 404 && response.status !== 410) return response;
+        init.signal?.throwIfAborted();
+        ownerOnly = true;
+      }
+      // Only history can distinguish expired outputs from a removed job.
+      // Never send a renderer validator or retry the ticket on a deferred read.
+      const headers = new Headers(init.headers);
+      headers.delete("If-None-Match");
+      const response = await fetcher(path, { ...init, headers });
+      return response.status === 404 || response.status === 410
+        ? Response.json({ status: "deleted" })
+        : response;
+    }
+    const controller = watchConversion({
+      mode: "progress",
+      sources: [
+        {
+          async read(url, init) {
+            try {
+              const response = await readStatus(url, init);
+              if (response.status === 401 || response.status === 403)
+                return response;
+              if (response.ok || response.status === 304) {
+                failures = 0;
+                lastSuccess = Date.now();
+              } else if (!init.signal?.aborted) failures++;
+              return response;
+            } catch (error) {
+              if (!init.signal?.aborted) failures++;
+              throw error;
+            } finally {
+              if (failures >= 8 && !detail) {
+                controller.stop();
+                showError(new Error(appMessage("offline")));
                 end(false);
-              });
-            },
+              }
+            }
           },
-        ],
-        event(e) {
-          lost = e.state !== "fresh" && e.state !== "recovered";
-          get(".wait .muted").hidden = lost;
-          if (lost) {
-            lastSuccess = e.lastSuccess ?? lastSuccess;
-            clock();
-          }
-          if ((detail && e.state === "signed-out") || e.state === "forbidden")
-            end(false);
+          url: "/api/v1/jobs/" + id,
+          change(raw) {
+            const owner = ownerOnly ? (raw as Conversion) : undefined;
+            const job = owner ? expiredJob : parseJobStatus(raw, id);
+            if (!TERMINAL_JOB_STATUSES.has(job.status)) return render(job);
+            invalidateConfirmation(id);
+            if (
+              cancelHeld() ||
+              held(menu) ||
+              held(get(".wait")) ||
+              document.getSelection()?.containsNode(get(".meta"), true)
+            )
+              return false;
+            controller.stop();
+            if (owner?.status === "deleted" || owner?.status === "deleting") {
+              showDeleted();
+              end(true);
+              return;
+            }
+            void (async () => {
+              if (owner) {
+                if (owner.status !== "expired")
+                  throw new Error(appMessage("couldNotLoadConversionResult"));
+                meta = { ...meta, ...owner, id };
+              } else if (!detail || detail.status !== job.status) {
+                try {
+                  const updated = (await json(fetcher, path, {
+                    headers: { "X-Background-Refresh": "1" },
+                  })) as Conversion;
+                  if (
+                    updated.status === job.status ||
+                    updated.status === "expired"
+                  )
+                    meta = { ...meta, ...updated, id };
+                } catch (error) {
+                  if ((error as { status?: number }).status === 404) {
+                    showDeleted();
+                    end(true);
+                    return;
+                  }
+                  showError(error);
+                }
+              }
+              // A selection may have started while the owner metadata was in flight.
+              const apply = () => {
+                if (!root.isConnected) {
+                  end(false);
+                  return;
+                }
+                if (
+                  render(meta.status === "expired" ? expiredJob : job) === false
+                ) {
+                  setTimeout(apply, 500);
+                  return;
+                }
+                end(true, job);
+              };
+              apply();
+            })().catch((error: unknown) => {
+              showError(error);
+              end(false);
+            });
+          },
         },
+      ],
+      event(e) {
+        lost = e.state !== "fresh" && e.state !== "recovered";
+        get(".wait .muted").hidden = lost;
+        if (lost) {
+          lastSuccess = e.lastSuccess ?? lastSuccess;
+          clock();
+        }
+        if ((detail && e.state === "signed-out") || e.state === "forbidden")
+          end(false);
       },
-      undefined,
-      fetcher,
-    );
+    });
     refresh = () => (ownerRead ?? controller).refresh();
   });
 }

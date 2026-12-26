@@ -6,7 +6,9 @@ import {
   abortable,
   AppError,
   isRetryableConnectionFailure,
+  retryAfterMs,
   retryAfterOf,
+  sleep,
 } from "@latex-renderer/shared";
 import type { ClientTransport, RenderOptions } from "./index.js";
 import { createJobTicketAccess } from "./job-ticket-access.js";
@@ -190,28 +192,7 @@ export async function readStatusWithRetry<T>(
   }
 }
 
-/**
- * Parse a Retry-After value given in seconds or as an HTTP-date. Returns the
- * delay in milliseconds, or undefined when the value is missing or invalid.
- */
-export function retryAfterMs(
-  value: string | undefined,
-  wallClock: () => number = Date.now,
-): number | undefined {
-  if (value === undefined) return undefined;
-  const text = value.trim();
-  if (/^[0-9]{1,10}$/.test(text)) return Number(text) * 1000;
-  // Accept only the RFC 9110 date forms, not arbitrary Date.parse input. The
-  // asctime form has no zone and is always GMT.
-  const asctime = /^[A-Za-z]{3} [A-Za-z]{3} [ 0-9]{2} [0-9:]{8} [0-9]{4}$/.test(
-    text,
-  );
-  if (!asctime && !/^[A-Za-z]{3,9}, [0-9A-Za-z :-]+ GMT$/.test(text))
-    return undefined;
-  const at = Date.parse(asctime ? `${text} GMT` : text);
-  if (!Number.isFinite(at)) return undefined;
-  return Math.max(0, at - wallClock());
-}
+export { retryAfterMs };
 
 /** Wait for a retry delay, ending early when the signal is aborted. */
 export async function waitFor(
@@ -259,30 +240,4 @@ export function isTransientStatusError(error: unknown): boolean {
   if (error.status === 503) return unavailableStatusCodes.has(error.code);
   if (error.status === 429) return rateLimitStatusCodes.has(error.code);
   return false;
-}
-
-function abortReason(signal: AbortSignal): Error {
-  const reason: unknown = signal.reason;
-  return reason instanceof Error ? reason : new Error("Polling aborted");
-}
-
-function sleep(
-  milliseconds: number,
-  signal: AbortSignal | undefined,
-): Promise<void> {
-  if (signal === undefined)
-    return new Promise((resolve) => setTimeout(resolve, milliseconds));
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", onAbort);
-      reject(abortReason(signal));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, milliseconds);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
 }

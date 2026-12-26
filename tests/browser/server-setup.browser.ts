@@ -95,7 +95,83 @@ async function fixture(
   return { apply, preview, web, page, errors };
 }
 
+async function changeLanguage(page: Page, locale: "en" | "ja") {
+  const menu = page.locator("header summary");
+  await menu.click();
+  await page.locator("header select").selectOption(locale);
+  await page.locator(`html[lang=${locale}]`).waitFor();
+  await menu.click();
+}
+
 describe("real server-settings Web flow", () => {
+  it("translates the existing review and a pending apply without submitting either again", async () => {
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const apply = vi.fn(() => pending);
+    const preview = vi.fn((review: ServerSetupReview) => ({ review }));
+    const { page, errors } = await fixture(false, {
+      current: model,
+      preview,
+      apply,
+    });
+    const queue = page.locator('[id="setting-runtime.maxQueueLength"]');
+    await queue.fill("42");
+    await page.locator("#review").click();
+    await page.locator("#confirmation").waitFor();
+    const english = setupText("en");
+    await changeLanguage(page, "en");
+    expect(await page.locator("#summary").textContent()).toContain(
+      english("queuedJobs"),
+    );
+    expect(await page.locator("#status").textContent()).toBe(
+      english("reviewed"),
+    );
+    expect(await queue.inputValue()).toBe("42");
+    expect(preview).toHaveBeenCalledOnce();
+    try {
+      await page.locator("#apply").click();
+      await expect.poll(() => apply.mock.calls.length).toBe(1);
+      await changeLanguage(page, "ja");
+      expect(await page.locator("#status").textContent()).toBe(
+        setupTexts("ja").applying,
+      );
+      expect(await page.locator("#close").isDisabled()).toBe(true);
+    } finally {
+      release();
+    }
+    await expect
+      .poll(() => page.locator("#status").textContent())
+      .toBe(setupTexts("ja").applied);
+    expect(apply).toHaveBeenCalledOnce();
+    expect(errors).toEqual([]);
+  });
+
+  it("shows the audit warning alongside a completed change without replaying it", async () => {
+    const { page, apply } = await fixture();
+    apply.mockResolvedValue({ audit: "failed", internal: "private-host-data" });
+    await page.locator('[id="setting-runtime.maxQueueLength"]').fill("42");
+    await page.locator("#review").click();
+    const response = page.waitForResponse((r) =>
+      r.url().endsWith("/api/apply"),
+    );
+    await page.locator("#apply").click();
+    expect(await (await response).json()).toEqual({
+      phase: "complete",
+      audit: "failed",
+    });
+    const warning = page.locator("#audit-warning");
+    await warning.waitFor();
+    expect(await warning.innerText()).toBe(setupTexts("ja").auditWriteFailed);
+    expect(await page.locator("#status").textContent()).toBe(
+      setupTexts("ja").applied,
+    );
+    await changeLanguage(page, "en");
+    expect(await warning.innerText()).toBe(setupTexts("en").auditWriteFailed);
+    expect(apply).toHaveBeenCalledOnce();
+  });
+
   it("reviews an explicit unavailable output mode in Japanese (mocked host)", async () => {
     const f = await fixture();
     await f.page
@@ -593,20 +669,20 @@ describe("real server-settings Web flow", () => {
   });
 });
 
-it("reviews a mobile LAN interface and custom local-ACME provider without PEM or secret leakage", async () => {
-  let checked: ServerSetupReview | undefined;
+async function lanFixture(
+  preview: ServerSetupSessionHost["preview"],
+  options: Parameters<typeof startServerSetupWeb>[1] = {},
+) {
   const f = await fixture(
     true,
     {
       scope: "ingress-prepared-host",
       current: model,
-      preview: (review) => {
-        checked = review;
-        return { review };
-      },
+      preview,
       apply: () => {},
     },
     {
+      ...options,
       interfaces: {
         eth0: [
           {
@@ -627,6 +703,51 @@ it("reviews a mobile LAN interface and custom local-ACME provider without PEM or
     .locator('[id="setting-ingress.tlsProvider"]')
     .selectOption("automatic");
   await f.page.locator("#lan-provider").selectOption("akebi-local-acme");
+  return f;
+}
+
+it("retries failed terms on request and enables acceptance only for a valid link", async () => {
+  const terms = vi
+    .fn<(provider: unknown, issuerId: string) => Promise<string>>()
+    .mockRejectedValueOnce(new Error("Unavailable"))
+    .mockResolvedValueOnce("http://ca.example.test/terms")
+    .mockResolvedValue("https://ca.example.test/terms");
+  const { page, errors } = await lanFixture(vi.fn(), { terms });
+  const checkbox = page.locator("#lan-terms");
+  const retry = page.locator(".terms button");
+  await retry.waitFor();
+  expect(await retry.textContent()).toBe(setupText("ja")("retry"));
+  expect(await checkbox.isDisabled()).toBe(true);
+  await page.locator("#lan-interface").dispatchEvent("change");
+  await changeLanguage(page, "en");
+  expect(await retry.textContent()).toBe(setupText("en")("retry"));
+  expect(terms).toHaveBeenCalledOnce();
+  await retry.press("Enter");
+  await retry.waitFor();
+  expect(await retry.evaluate((node) => node === document.activeElement)).toBe(
+    true,
+  );
+  expect(await checkbox.isDisabled()).toBe(true);
+  await retry.press("Enter");
+  const link = page.locator(".terms a");
+  await link.waitFor();
+  expect(await link.getAttribute("href")).toBe("https://ca.example.test/terms");
+  expect(await link.evaluate((node) => node === document.activeElement)).toBe(
+    true,
+  );
+  expect(await checkbox.isChecked()).toBe(false);
+  await checkbox.check();
+  expect(terms).toHaveBeenCalledTimes(3);
+  expect(terms.mock.calls[2]).toEqual(terms.mock.calls[0]);
+  expect(errors).toEqual([]);
+});
+
+it("reviews a mobile LAN interface and custom local-ACME provider without PEM or secret leakage", async () => {
+  let checked: ServerSetupReview | undefined;
+  const f = await lanFixture((review) => {
+    checked = review;
+    return { review };
+  });
   await f.page.locator("#lan-authority").selectOption("custom");
   await f.page.locator("#network-settings details").evaluate((details) => {
     (details as HTMLDetailsElement).open = true;
@@ -1261,6 +1382,17 @@ it("carries the managed image through setup and reviews retention after Web appl
   await page.locator("#maxAgeDays").fill("8");
   expect(await page.locator("#backup-confirm").isHidden()).toBe(true);
   await page.locator("#backup-preview").click();
+  await page.locator("#backup-confirm").waitFor();
+  const requests = backupRetention.mock.calls.length;
+  await changeLanguage(page, "en");
+  expect(await page.locator("#backup-information").textContent()).toContain(
+    setupTexts("en").daily,
+  );
+  expect(await page.locator("#backup-plan").textContent()).toBe(
+    setupText("en")("backupDeleteCount").replace("{count}", "1"),
+  );
+  expect(await page.locator("#maxAgeDays").inputValue()).toBe("8");
+  expect(backupRetention).toHaveBeenCalledTimes(requests);
   await page.locator("#backup-confirm").click();
   await page.locator("#confirm").click();
   await page.locator("#backup-retention").waitFor({ state: "hidden" });
@@ -1403,12 +1535,8 @@ it.each([
         .getByRole("spinbutton", { name: "最大キュー長", exact: true })
         .fill("42");
     if (trustLoopback) {
-      await page
-        .locator('[data-group="serviceGroup"]')
-        .evaluate((d: HTMLDetailsElement) => {
-          d.open = true;
-        });
-
+      // The heading is visible only after the requested settings have replaced the overview.
+      await page.locator('[data-group="serviceGroup"] > summary').click();
       await page.locator('[id="setting-operator.trustLoopbackProxy"]').check();
     }
     if (scenario === "automatic default") {
@@ -1657,6 +1785,74 @@ it("keeps the open status details and entered limits on background reads", async
   expect(errors).toEqual([]);
 });
 
+async function agentTools(origin: string | null, failed = false) {
+  const setupAction = vi.fn(() => Promise.resolve());
+  const { page, errors } = await fixture(false, undefined, {
+    dashboard: {
+      setupAction,
+      setupTerms: () => Promise.resolve(""),
+      setupOwners: () => [],
+      setupPoints: () => Promise.resolve({}),
+      setupOverview: () =>
+        Promise.resolve({
+          agent: {
+            origin,
+            installed: true,
+            active: false,
+            enabled: false,
+            failed,
+          },
+        }),
+    },
+  });
+  await page.locator("#home").click();
+  await page.locator("#open-agent").click();
+  const tools = page.locator("#tools");
+  await tools.locator("button").first().waitFor();
+  return { page, tools, setupAction, errors };
+}
+
+it("keeps a draft relay address when translating the registration form", async () => {
+  const { page, tools, setupAction, errors } = await agentTools(null);
+  const input = tools.locator("input");
+  await input.fill("https://draft.example");
+  await changeLanguage(page, "en");
+  expect(await input.inputValue()).toBe("https://draft.example");
+  expect(await tools.locator("label").textContent()).toBe(
+    setupTexts("en").relay,
+  );
+  expect(await tools.locator("button").textContent()).toContain(
+    setupTexts("en").register,
+  );
+  expect(setupAction).not.toHaveBeenCalled();
+  expect(errors).toEqual([]);
+});
+
+it.each(["stopped", "failed"])(
+  "offers confirmed retirement for a registered %s agent in the selected language",
+  async (state) => {
+    const origin = "https://relay.example";
+    const { page, tools, setupAction, errors } = await agentTools(
+      origin,
+      state === "failed",
+    );
+    await changeLanguage(page, "en");
+    const english = setupText("en");
+    expect(await tools.textContent()).toContain(
+      english(state === "failed" ? "operationFailed" : "healthStopped"),
+    );
+    await tools.getByRole("button", { name: english("retire") }).click();
+    expect(await page.locator("#impact").textContent()).toContain(
+      origin + " " + english("retireHelp"),
+    );
+    expect(setupAction).not.toHaveBeenCalled();
+    await page.locator("#confirm").click();
+    await expect.poll(() => setupAction.mock.calls.length).toBe(1);
+    expect(setupAction).toHaveBeenCalledWith("retire", origin);
+    expect(errors).toEqual([]);
+  },
+);
+
 it("requires confirmation for a pending recovery point and invalidates an outdated decision", async () => {
   const id = "rp-1782279060000-3f9a1c2b4d5e";
   let pending = true;
@@ -1677,6 +1873,11 @@ it("requires confirmation for a pending recovery point and invalidates an outdat
   });
   await page.locator("#home").click();
   await page.locator("#open-points").click();
+  await page.locator("#tools button").waitFor();
+  await changeLanguage(page, "en");
+  expect(await page.locator("#tools").textContent()).toContain(
+    setupTexts("en").pointWarning,
+  );
   await page.locator("#tools button").click();
   expect(await page.locator("#impact").textContent()).toContain(id);
   pending = false;

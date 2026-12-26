@@ -4,10 +4,10 @@ category: CLI
 title: Compile and download results with the CLI
 description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "9d335d35596a"
-translatedFrom: "3c611634d427"
+revision: "4f97115470f3"
+translatedFrom: "a37bc94d3141"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
@@ -179,7 +179,7 @@ Use the CLI to manage and recompile saved projects and revisions. The web app, A
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
@@ -189,6 +189,7 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** If the reply is lost, repeat `projects create` within 24 hours with the same name and `--idempotency-key`. If you omit the key, the CLI generates one and shows it on a connection error.
 - **`save`** prepares a local directory or ZIP as a source and saves an immutable revision in the specified project. Add `--svg` to set the revision’s initial outputs to PDF and SVG.
 - **`render`** creates a job from a saved revision. Only `--svg` overrides the saved output settings. If the submission reply is lost, repeat the command with the same options and the `--idempotency-key` shown in the error within 24 hours of submission. Use a fresh key to request a new Job.
 - **`list`, `get`, and `jobs`** accept `--cursor` to retrieve the next page.

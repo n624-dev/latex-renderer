@@ -4,10 +4,10 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "e8d3550f976b"
-translatedFrom: "3c611634d427"
+revision: "646a2bfe6d79"
+translatedFrom: "a37bc94d3141"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -179,7 +179,7 @@ Pomocí CLI můžete spravovat a opětovně překládat projekty a revize na ser
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
@@ -189,6 +189,7 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Pokud odpověď nedorazí, zopakujte `projects create` do 24 hodin se stejným názvem a klíčem `--idempotency-key`. Pokud klíč vynecháte, CLI ho vygeneruje a při chybě připojení zobrazí.
 - **`save`** připraví složku nebo ZIP jako vstup a uloží do projektu neměnnou revizi. S `--svg` jsou počátečními výstupy revize PDF a SVG.
 - **`render`** vytvoří úlohu z uložené revize. Nastavení výstupů přepisuje pouze `--svg`. Pokud se odpověď na odeslání ztratí, do 24 hodin zopakujte příkaz se stejnými volbami a s `--idempotency-key` uvedeným v chybě. Pro novou úlohu použijte nový klíč.
 - **`list`, `get` a `jobs`** přijímají pro další stránku `--cursor`.

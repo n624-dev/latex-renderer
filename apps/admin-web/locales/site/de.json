@@ -59,7 +59,6 @@
   "clientVersion": "Client {version}",
   "installCli": "CLI installieren",
   "chooseOs": "Wählen Sie Ihr Betriebssystem. Mit einem API-Schlüssel vom Administrator können Sie sofort PDFs erstellen.",
-  "installApt": "Per APT unter Debian / Ubuntu installieren",
   "bundledNode": "(Node.js enthalten)",
   "installWindows": "Unter Windows installieren",
   "requiredNode": "(ab Node.js 24)",

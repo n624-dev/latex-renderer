@@ -6,8 +6,8 @@ description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från ti
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "a9913dce5a24"
-translatedFrom: "228ac9fad2a3"
+revision: "2df067e9163a"
+translatedFrom: "a1626c875a84"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -55,6 +55,8 @@ Till en början skapas bara PNG-förhandsvisningen av första sidan. Övriga sid
 - I **[Renderingsmiljö](/app/environment/)** kan du söka efter LaTeX-paket och typsnitt som finns på servern.
 
 Historiken uppdateras automatiskt. PDF, förhandsvisning och logg kan löpa ut separat. Utgångna konverteringar visas tills historikposten går ut. Raderade konverteringar försvinner. Läs originalmeddelandet vid fel. För sparade versioner öppnar länken med fil och rad redigeraren.
+
+När resultatet har gått ut kan du försöka igen från historiken om ursprungliga indata och jobbet finns kvar och du fortfarande har behörighet att konvertera.
 
 ## Hämta ett underlag {#source-downloads}
 

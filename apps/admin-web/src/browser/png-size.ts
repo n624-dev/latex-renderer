@@ -1,4 +1,10 @@
+import { loginLink } from "./login-link.js";
 import { openDialog } from "./dialogs.js";
+import {
+  chosenPreviewWaitMs,
+  previewRetryDelay,
+  sleep,
+} from "@latex-renderer/shared/retry";
 import {
   defaultPreviewDpi,
   maxPreviewResolutionValue,
@@ -157,6 +163,14 @@ export function pngSizeControl({
   form.noValidate = true;
   form.append(fields, expected, status);
   let element: HTMLElement = details;
+  let pending: AbortController | undefined;
+  function cancelSave() {
+    if (!pending) return;
+    pending.abort();
+    pending = undefined;
+    fields.disabled = save.disabled = false;
+    status.replaceChildren();
+  }
   if (cancelLabel) {
     element = document.createElement("div");
     element.className = "png-size";
@@ -173,8 +187,16 @@ export function pngSizeControl({
     heading.id = list.id + "-heading";
     dialog.setAttribute("aria-labelledby", heading.id);
     cancel.textContent = cancelLabel;
-    cancel.onclick = () => dialog.close();
+    cancel.onclick = () => {
+      cancelSave();
+      dialog.close();
+    };
+    dialog.oncancel = cancelSave;
+    dialog.onclose = () => {
+      if (!dialog.open) cancelSave();
+    };
     trigger.onclick = () => {
+      cancelSave();
       update();
       openDialog(dialog, { trigger, initial: "select" });
     };
@@ -226,37 +248,50 @@ export function pngSizeControl({
   // The page or its size may have changed while the settings were closed.
   details.ontoggle = update;
 
-  async function download(name: PreviewResolutionMode, number: number) {
+  async function download(
+    name: PreviewResolutionMode,
+    number: number,
+    signal: AbortSignal,
+  ) {
+    const active = () =>
+      !signal.aborted &&
+      element.isConnected &&
+      (!cancelLabel || !!element.querySelector("dialog[open]"));
     const selected = page(),
       url = `${jobUrl}/previews/page-${selected}.png?${name}=${number}`;
-    // One conversion can take over a minute, and others may be queued first.
-    for (let attempt = 0; attempt < 12 && element.isConnected; attempt++) {
+    const deadline = Date.now() + chosenPreviewWaitMs;
+    for (let attempt = 0; Date.now() < deadline && active(); attempt++) {
       const response = await fetcher(url, {
+        signal,
         credentials: "same-origin",
         cache: "no-store",
         headers: { "Accept-Language": document.documentElement.lang || "en" },
       });
+      if (!active()) return;
       if (response.status === 503) {
         await response.body?.cancel();
+        if (!active()) return;
         status.textContent = message("waitingForPreviewGeneration");
-        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const delay = previewRetryDelay(
+          attempt,
+          response.headers.get("Retry-After"),
+          deadline,
+        );
+        if (delay === 0) break;
+        await sleep(delay, signal);
         continue;
       }
       if (response.status === 401) {
         if (signInLabel) {
           const login = document.createElement("a");
-          login.href =
-            "/login/?return_to=" +
-            encodeURIComponent(location.pathname + location.search);
+          login.href = loginLink();
           login.className = "btn";
           login.target = "_blank";
           login.rel = "noopener";
           login.textContent = signInLabel;
           return login;
         }
-        location.replace(
-          `/login/?return_to=${encodeURIComponent(location.pathname + location.search)}`,
-        );
+        location.replace(loginLink());
         return "";
       }
       if (!response.ok) {
@@ -292,6 +327,7 @@ export function pngSizeControl({
         digest !== response.headers.get("X-Artifact-SHA256")
       )
         throw new Error(message("pngSizeFailed", { status: response.status }));
+      if (!active()) return;
       const objectUrl = URL.createObjectURL(blob),
         anchor = document.createElement("a");
       anchor.href = objectUrl;
@@ -309,6 +345,7 @@ export function pngSizeControl({
   }
   form.onsubmit = (event) => {
     event.preventDefault();
+    if (pending) return;
     const name = selectedMode(),
       number = selectedValue();
     if (!number) {
@@ -321,12 +358,19 @@ export function pngSizeControl({
     // Settings stay fixed until this result is known.
     fields.disabled = save.disabled = true;
     status.textContent = message("waitingForPreviewGeneration");
-    void download(name, number)
+    pending = new AbortController();
+    const { signal } = pending;
+    const timeout = AbortSignal.timeout(chosenPreviewWaitMs);
+    void download(name, number, AbortSignal.any([signal, timeout]))
       .catch((error: unknown) =>
         error instanceof Error ? error.message : String(error),
       )
       .then((result) => {
-        status.replaceChildren(result);
+        if (signal.aborted) return;
+        pending = undefined;
+        status.replaceChildren(
+          timeout.aborted ? message("pngSizePending") : (result ?? ""),
+        );
         fields.disabled = save.disabled = false;
         if (!cancelLabel || element.querySelector("dialog[open]")) save.focus();
       });

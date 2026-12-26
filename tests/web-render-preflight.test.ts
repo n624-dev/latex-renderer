@@ -183,6 +183,53 @@ describe("admin batch bearer renewal", () => {
     expect(failures).toHaveBeenCalledTimes(2);
     expect(second).toHaveBeenCalledOnce();
   });
+  it("lets the first poll leave a shared renewal without interrupting cancellation", async () => {
+    const access = {
+      jobId: `job_${"b".repeat(32)}`,
+      jobTicket: "old",
+      expiresAt: "2000-01-01T00:00:00Z",
+    };
+    let release!: (response: Response) => void;
+    const fetcher = vi.fn<RenderFetch>().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const poll = new AbortController();
+    const read = vi.fn((ticket: string) => Promise.resolve(ticket));
+    const waiting = withAdminJobTicket(
+      fetcher,
+      ORIGIN,
+      "csrf",
+      access,
+      read,
+      undefined,
+      undefined,
+      poll.signal,
+    );
+    const cancel = withAdminJobTicket(
+      fetcher,
+      ORIGIN,
+      "csrf",
+      access,
+      (ticket) => Promise.resolve(ticket),
+    );
+    poll.abort();
+    await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+    release(
+      Response.json({
+        jobId: access.jobId,
+        jobTicket: "new",
+        expiresAt: "2099-01-01T00:00:00Z",
+      }),
+    );
+    await expect(cancel).resolves.toBe("new");
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(access).not.toHaveProperty("renewal");
+  });
   it.each([401, 403, 410])(
     "does not bypass an unavailable admin session or retained artifact boundary (HTTP %s)",
     async (status) => {

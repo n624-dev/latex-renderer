@@ -1,4 +1,5 @@
 import { statusBadge } from "../status.js";
+import { patchReadout } from "@latex-renderer/client-core/browser-refresh";
 import {
   dailyHeader,
   dailyList,
@@ -220,7 +221,12 @@ export function createKeys({
         "sub r1",
         (x) => `<code>${esc(x.prefix)}…</code>`,
       ],
-      [adminMessage("serviceAccount"), "sub", (x) => esc(accountName(x))],
+      [
+        adminMessage("serviceAccount"),
+        "sub",
+        (x) =>
+          `<span data-key-account="${esc(x.service_account_id)}">${esc(accountName(x))}</span>`,
+      ],
       [
         adminMessage("expires"),
         "sub num",
@@ -312,6 +318,21 @@ export function createKeys({
               if (previous) Object.assign(previous, item);
               else a.items.push(item);
             }
+            let applied = true;
+            for (const field of out.querySelectorAll<HTMLElement>(
+              "[data-key-account]",
+            )) {
+              const account = a.items.find(
+                (x) => x.id === field.dataset.keyAccount,
+              );
+              if (
+                account &&
+                field.textContent !== account.name &&
+                !patchReadout(field, account.name)
+              )
+                applied = false;
+            }
+            return applied;
           },
         },
       ],

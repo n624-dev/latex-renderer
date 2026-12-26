@@ -226,6 +226,7 @@ async function fixture(
         sameSite: "Strict",
       },
     ]);
+    context.setDefaultTimeout(5000);
     return context.newPage();
   }
 
@@ -320,11 +321,15 @@ async function downloaded(link: Locator, filename: string, bytes: Buffer) {
     link.page().waitForEvent("download"),
     link.click(),
   ]);
-  // Linux WebKit's bundled libsoup replaces spaces in suggested filenames.
+  // The engines sanitize suggested names after decoding Content-Disposition.
+  // Check the original header and file bytes separately.
+  const { engine } = browserSettings();
   const expectedFilename =
-    browserSettings().engine === "webkit" && process.platform === "linux"
+    engine === "webkit" && process.platform === "linux"
       ? filename.replaceAll(" ", "_")
-      : filename;
+      : engine === "firefox"
+        ? filename.replaceAll("%", "_")
+        : filename;
   expect(download.suggestedFilename().normalize()).toBe(
     expectedFilename.normalize(),
   );
@@ -390,7 +395,7 @@ it("downloads the original ZIP and nested files from a failed one-off result and
   expect(head.headers()["content-disposition"]).toBe(chapter.disposition);
   for (const file of [chapter, image]) {
     const url = await downloaded(
-      page.getByRole("link", { name: `Download ${file.path}` }),
+      page.getByRole("link", { name: `Save: ${file.path}` }),
       file.path.slice(file.path.lastIndexOf("/") + 1),
       file.bytes,
     );
@@ -490,7 +495,7 @@ it("shows a single file for a standalone Source and localizes its unavailable re
   await page.getByRole("heading", { name: "入力ファイル" }).waitFor();
   await page.getByText(/^.+まで保存$/).waitFor();
   await downloaded(
-    page.getByRole("link", { name: "main.tex をダウンロード" }),
+    page.getByRole("link", { name: "保存: main.tex" }),
     "main.tex",
     tex.bytes,
   );
@@ -629,7 +634,7 @@ it("downloads individual files from both pages for a Source backfilled by migrat
   await page.getByRole("link", { name: "Source details" }).click();
   await page.waitForURL(`${origin}/app/sources/${sourceId}/`);
   await downloaded(
-    page.getByRole("link", { name: `Download ${chapter.path}` }),
+    page.getByRole("link", { name: `Save: ${chapter.path}` }),
     "intro.tex",
     chapter.bytes,
   );
@@ -643,7 +648,9 @@ it.each(["missing", "changed"] as const)(
     const page = await openPage(userId);
     const input = await source([tex]);
     const zip = page.getByRole("link", { name: zipLabel });
-    const file = page.getByRole("link", { name: "Download main.tex" });
+    const file = page.getByRole("link", {
+      name: /^(?:Save:|Download) main\.tex$/,
+    });
     const problem = page
       .getByRole("status")
       .filter({ hasText: unavailableMessage });

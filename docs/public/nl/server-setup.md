@@ -6,8 +6,8 @@ description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbere
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "c01d77be79ce"
-translatedFrom: "ad0b9e525434"
+revision: "5ecd7ef2d0a9"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Meld je aan en maak een PDF.** [Controleer de installatie](/nl/docs/self-hosting/#導入完了の確認) in een ander browservenster.
 
 Schakel je bij een nieuwe installatie wachtwoorden en OIDC in, registreer de eigenaar dan eerst met een wachtwoord en voeg `issuer` en `subject` van OIDC toe aan dat account. Bij uitvoeringslimieten geeft de startdrempel aan hoeveel RAM vrij moet zijn voor de taak start. De limiet tijdens uitvoering bepaalt hoeveel RAM de container mag gebruiken.
+
+Als de wizard meldt dat schrijven naar het auditlogboek is mislukt, controleer dan het resultaat van de bewerking. Een schrijffout maakt een toegepaste wijziging niet ongedaan.
 
 ## Een onderbroken wijziging controleren {#中断した変更を確認する}
 

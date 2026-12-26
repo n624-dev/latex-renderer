@@ -96,13 +96,8 @@ export function applicationRuntimeGroup() {
 export function restrictMutationAccess(handle, updaterUid) {
   if (updaterUid === undefined) {
     try {
-      updaterUid = Number(
-        execFileSync("/usr/bin/id", ["-u", "latex-renderer-update"], {
-          encoding: "utf8",
-          timeout: 5000,
-          stdio: ["ignore", "pipe", "ignore"],
-        }),
-      );
+      updaterUid = Number(execFileSync("/usr/bin/id", ["-u", "latex-renderer-update"],
+        { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }));
     } catch (error) {
       if (error.status !== 1) throw error;
       updaterUid = 0; // Account creation follows initial root provisioning.
@@ -111,11 +106,9 @@ export function restrictMutationAccess(handle, updaterUid) {
   if (!Number.isSafeInteger(updaterUid) || updaterUid < 0)
     throw new Error("Expected a prepared Updater account");
   const reader = updaterUid ? "u:" + updaterUid + ":r--," : "";
-  execFileSync(
-    "/usr/bin/setfacl",
+  execFileSync("/usr/bin/setfacl",
     ["--set", "u::r--," + reader + "g::---,m::r--,o::---", "/proc/self/fd/3"],
-    { stdio: ["ignore", "ignore", "pipe", handle.fd], timeout: 5000 },
-  );
+    { stdio: ["ignore", "ignore", "pipe", handle.fd], timeout: 5000 });
 }
 
 export async function prepareRuntimeMutationLockForPath(
@@ -139,12 +132,8 @@ export async function prepareRuntimeMutationLockForPath(
   const provisioning = await acquireMutationLockOnHandle(parent);
   try {
     const info = await parent.stat(metadata);
-    if (
-      created ||
-      (info.uid === BigInt(rootUid) &&
-        (info.mode & 0o7777n) === 0o700n &&
-        [0n, BigInt(gid), BigInt(process.getgid())].includes(info.gid))
-    ) {
+    if (created || (info.uid === BigInt(rootUid) &&
+        (info.mode & 0o7777n) === 0o700n && [0n, BigInt(gid), BigInt(process.getgid())].includes(info.gid))) {
       await parent.chown(rootUid, gid);
     } else if (!trustedDirectory(info, rootUid) || info.gid !== BigInt(gid)) {
       throw new Error("Invalid mutation lock directory owner or mode");
@@ -158,15 +147,9 @@ export async function prepareRuntimeMutationLockForPath(
     ).catch(async (error) => {
       if (error.code !== "EEXIST") throw error;
       const entry = await lstat(path, metadata);
-      if (
-        !entry.isFile() ||
-        entry.uid !== BigInt(rootUid) ||
-        entry.nlink !== 1n ||
-        entry.size !== 0n ||
-        (entry.mode & 0o7777n) !== 0o600n ||
-        ![0n, BigInt(gid), BigInt(process.getgid())].includes(entry.gid)
-      )
-        return null;
+      if (!entry.isFile() || entry.uid !== BigInt(rootUid) || entry.nlink !== 1n || entry.size !== 0n ||
+          (entry.mode & 0o7777n) !== 0o600n ||
+          ![0n, BigInt(gid), BigInt(process.getgid())].includes(entry.gid)) return null;
       const existing = await open(path, constants.O_RDONLY | fileFlags);
       if (!sameInode(entry, await existing.stat(metadata))) {
         await existing.close();
@@ -185,10 +168,7 @@ export async function prepareRuntimeMutationLockForPath(
       const existing = await open(path, constants.O_RDONLY | fileFlags);
       try {
         const entry = await existing.stat(metadata);
-        if (
-          !trustedLock(entry, await parent.stat(metadata)) ||
-          !sameInode(entry, await lstat(path, metadata))
-        )
+        if (!trustedLock(entry, await parent.stat(metadata)) || !sameInode(entry, await lstat(path, metadata)))
           throw new Error("Invalid mutation lock file");
         restrictMutationAccess(existing, updaterUid);
       } finally {
@@ -277,14 +257,9 @@ export function acquireMutationLockForPath(lockPath) {
 
 // flock retains the open file description across fork. Close the handle
 // without unlocking so an inherited reference can outlive this process.
-export async function acquireMutationLockOnHandle(
-  handle,
-  { shared, waitSeconds } = {},
-) {
+export async function acquireMutationLockOnHandle(handle, { shared, waitSeconds } = {}) {
   try {
-    const inherited =
-      !shared &&
-      globalThis[Symbol.for("latex-renderer.admission")]?.(handle.fd);
+    const inherited = !shared && globalThis[Symbol.for("latex-renderer.admission")]?.(handle.fd);
     if (inherited) {
       await handle.close();
       return { fd: inherited, async release() {} };
@@ -294,9 +269,7 @@ export async function acquireMutationLockOnHandle(
         "/usr/bin/flock",
         [
           shared ? "--shared" : "--exclusive",
-          ...(waitSeconds
-            ? ["--timeout", String(waitSeconds)]
-            : ["--nonblock"]),
+          ...(waitSeconds ? ["--timeout", String(waitSeconds)] : ["--nonblock"]),
           "--conflict-exit-code",
           "75",
           "3",
@@ -317,14 +290,9 @@ export async function acquireMutationLockOnHandle(
     });
     const selected = protectedHandles.get(handle);
     if (selected) {
-      const current = await openHostMutationLockForPath(
-        selected.directory,
-        selected.rootUid,
-      );
+      const current = await openHostMutationLockForPath(selected.directory, selected.rootUid);
       try {
-        if (
-          !sameInode(await current.stat(metadata), await handle.stat(metadata))
-        )
+        if (!sameInode(await current.stat(metadata), await handle.stat(metadata)))
           throw new Error("Mutation lock identity changed during acquisition");
       } finally {
         await current.close();

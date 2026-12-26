@@ -1,3 +1,4 @@
+import { recordSignIn } from "./login-link.js";
 import { displayError } from "./errors.js";
 import { safeLoginReturnTo } from "@latex-renderer/shared/login-redirect";
 import { normalizeBrowserLoginConfiguration } from "./auth-configuration.js";
@@ -81,7 +82,10 @@ async function installLogin(): Promise<void> {
         button.disabled = true;
         message.textContent = "";
         void request("/auth/session")
-          .then(() => location.replace(target))
+          .then(() => {
+            recordSignIn();
+            location.replace(target);
+          })
           .catch((error: unknown) => {
             showError(error);
             button.disabled = false;
@@ -142,6 +146,7 @@ async function installLogin(): Promise<void> {
         })
           .then(() => {
             password.value = "";
+            recordSignIn();
             location.replace(target);
           })
           .catch((error: unknown) => {

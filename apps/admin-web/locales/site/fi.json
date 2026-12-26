@@ -59,7 +59,6 @@
   "clientVersion": "Asiakasohjelma {version}",
   "installCli": "Asenna CLI",
   "chooseOs": "Valitse käyttöjärjestelmäsi. Ylläpitäjän antamalla API-avaimella voit luoda PDF-tiedostoja heti asennuksen jälkeen.",
-  "installApt": "Asenna APT:llä Debianissa / Ubuntussa",
   "bundledNode": "(sisältää Node.js:n)",
   "installWindows": "Asenna Windowsiin",
   "requiredNode": "(Node.js 24 tai uudempi)",

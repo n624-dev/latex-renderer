@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { withRequestKey } from "../apps/admin-web/src/browser/app/api.js";
+import {
+  establishSession,
+  type Fetcher,
+  withRequestKey,
+} from "../apps/admin-web/src/browser/app/api.js";
+import { jobActions } from "../apps/admin-web/src/browser/app/job-actions.js";
 import { errorNodes } from "../apps/admin-web/src/browser/app/errors.js";
 import { appMessage } from "../apps/admin-web/src/browser/app/messages.js";
 import {
@@ -14,6 +19,83 @@ const failure = (code?: string) =>
   Object.assign(new Error("failure"), code === undefined ? {} : { code });
 
 describe("App request keys", () => {
+  it.each(["retry", "svg"] as const)(
+    "reuses a %s key only while the outcome is uncertain, even on a restored page",
+    async (kind) => {
+      const assign = vi.fn();
+      const button = { dataset: {} } as HTMLButtonElement;
+      const root = {
+        closest: () => null,
+        querySelectorAll: () => [button],
+        classList: { contains: () => false },
+        append: vi.fn(),
+      } as unknown as HTMLElement;
+      vi.stubGlobal("document", {
+        documentElement: { lang: "en" },
+        querySelector: () => null,
+        createElement: () => button,
+      });
+      vi.stubGlobal("location", { assign });
+      const id = "job_" + "a".repeat(32);
+      const refused = (status: number, code: string) =>
+        Response.json({ error: { code } }, { status });
+      const ticket = () =>
+        Response.json({
+          jobId: "job_" + "b".repeat(32),
+          retryOfJobId: id,
+          jobTicket: "ticket",
+          expiresAt: "2099-01-01T00:00:00Z",
+        });
+      const fetcher = vi
+        .fn<Fetcher>()
+        .mockResolvedValueOnce(Response.json({ csrfToken: "csrf" }))
+        .mockResolvedValueOnce(Response.json({ isAdmin: false }));
+      await establishSession(fetcher);
+      const add = jobActions(fetcher, root, vi.fn());
+      const action = add(
+        {
+          id,
+          status: "succeeded",
+          entrypoint: "main.tex",
+          projectId: "project",
+          revisionId: "revision",
+          createdAt: "",
+          updatedAt: "",
+        },
+        root,
+        kind,
+      );
+      async function attempt(reply: Response | Error) {
+        fetcher.mockClear();
+        if (reply instanceof Error) fetcher.mockRejectedValueOnce(reply);
+        else fetcher.mockResolvedValueOnce(reply);
+        action.onclick?.(new Event("click") as PointerEvent);
+        await expect.poll(() => action.disabled, { interval: 1 }).toBe(false);
+        expect(fetcher).toHaveBeenCalledOnce();
+        const key = new Headers(fetcher.mock.calls[0]?.[1]?.headers).get(
+          "Idempotency-Key",
+        );
+        expect(key).toBeTruthy();
+        return key;
+      }
+      const lost = await attempt(new TypeError("lost reply"));
+      expect(await attempt(refused(502, "HTTP_ERROR"))).toBe(lost);
+      expect(await attempt(refused(408, "TIMEOUT"))).toBe(lost);
+      expect(await attempt(refused(409, "IDEMPOTENCY_IN_PROGRESS"))).toBe(lost);
+      expect(await attempt(Response.json({}))).toBe(lost);
+      expect(await attempt(refused(410, "IDEMPOTENT_RESOURCE_GONE"))).toBe(
+        lost,
+      );
+      const denied = await attempt(refused(403, "FORBIDDEN"));
+      const full = await attempt(refused(503, "QUEUE_FULL"));
+      const accepted = await attempt(ticket());
+      // Keep the same handler across location.assign, as the back/forward cache does.
+      const restored = await attempt(ticket());
+      expect(assign).toHaveBeenCalledTimes(2);
+      expect(new Set([lost, denied, full, accepted, restored]).size).toBe(5);
+    },
+  );
+
   it("keeps the key of the same request until it is confirmed", async () => {
     const owner = {},
       keys: string[] = [];
@@ -91,6 +173,26 @@ describe("Folder selection", () => {
       DEFAULT_RESOURCE_LIMITS,
       () => true,
     );
+
+  it.each([".git", ".private", "node_modules"])(
+    "omits the root %s without reading dropped children",
+    async (name) => {
+      const createReader = vi.fn();
+      const dropped = await read({ name, isFile: false, createReader });
+      expect(createReader).not.toHaveBeenCalled();
+      const picked = pickedSourceFiles(
+        ["main.tex", "images/private.png"].map((path) =>
+          Object.assign(new File([], path), {
+            webkitRelativePath: name + "/" + path,
+          }),
+        ),
+      );
+      for (const result of [dropped, picked]) {
+        expect(result?.files).toEqual([]);
+        expect(result?.omitted).toEqual(new Set([name + "/"]));
+      }
+    },
+  );
 
   it("stops reading a folder with too many unsupported files", async () => {
     const aux = Array.from({ length: 10_001 }, (_, index) =>

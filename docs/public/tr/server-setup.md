@@ -6,8 +6,8 @@ description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalı�
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "9fd9d6745174"
-translatedFrom: "ad0b9e525434"
+revision: "cdf67d519c8a"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Giriş yapıp PDF oluşturun.** [Kurulumu doğrulamak](/tr/docs/self-hosting/#導入完了の確認) için başka bir tarayıcı penceresi kullanın.
 
 Yeni kurulumda hem parola hem OIDC etkinse önce sahibi parolayla kaydedin ve OIDC’nin `issuer` ile `subject` değerlerini o hesaba ekleyin. Çalıştırma sınırlarında başlatma eşiği iş başlamadan önce gereken boş RAM’i, çalışma sırasındaki sınır ise kapsayıcının kullanabileceği RAM’i gösterir.
+
+Sihirbaz denetim günlüğüne yazılamadığı uyarısını verirse işlemin sonucunu kontrol edin. Kayıt hatası uygulanmış değişiklikleri geri almaz.
 
 ## Kesilen bir değişikliği inceleme {#中断した変更を確認する}
 

@@ -156,7 +156,10 @@ export async function fetchAdminRenderTargets(
       headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
     },
   );
-  const value = await responseJson(response);
+  return readAdminRenderTargets(await responseJson(response));
+}
+
+export function readAdminRenderTargets(value: unknown) {
   return {
     items: parseAdminRenderTargets(value),
     sourceLimits: readSourceLimits(

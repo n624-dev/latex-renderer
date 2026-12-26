@@ -70,15 +70,6 @@ export interface SelectedSourceFile {
   file: File;
 }
 
-function validRelativePath(path: string) {
-  return (
-    !path.includes("\\") &&
-    path
-      .split("/")
-      .every((part) => part !== "" && part !== "." && part !== "..")
-  );
-}
-
 /** Creates one Source ZIP from several selected files or a folder. */
 export async function packSourceFiles(
   files: readonly SelectedSourceFile[],
@@ -95,7 +86,7 @@ export async function packSourceFiles(
   const root = commonSourceFolder(files);
   const entries = files.map(({ path, file }) => {
     const name = root === undefined ? path : path.slice(root.length + 1);
-    if (!validRelativePath(name)) throw invalidPath(file.name);
+    if (!canAddSourcePath(name)) throw invalidPath(file.name);
     return { name, size: file.size, file };
   });
   if (entries.some(({ size }) => size > limits.maxUploadBytes))

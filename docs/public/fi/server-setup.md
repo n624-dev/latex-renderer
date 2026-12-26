@@ -6,8 +6,8 @@ description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla 
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "86335f12a6a7"
-translatedFrom: "ad0b9e525434"
+revision: "c5d0ed9f8857"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Kirjaudu ja luo PDF.** [Tarkista asennus](/fi/docs/self-hosting/#導入完了の確認) toisessa selainikkunassa.
 
 Jos otat uudessa asennuksessa käyttöön salasanat ja OIDC:n, rekisteröi omistaja ensin salasanalla ja lisää samalle tilille OIDC-arvot `issuer` ja `subject`. Suoritusrajoissa käynnistyskynnys tarkoittaa ennen työn aloittamista vapaana vaadittua muistia. Ajonaikainen raja määrittää, paljonko muistia säilö voi käyttää.
+
+Jos ohjattu toiminto varoittaa, että tarkastuslokiin kirjoittaminen epäonnistui, tarkista toiminnon tulos. Kirjoitusvirhe ei kumoa jo tehtyjä muutoksia.
 
 ## Keskeytyneen muutoksen tarkistaminen {#中断した変更を確認する}
 

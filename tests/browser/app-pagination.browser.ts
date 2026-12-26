@@ -312,6 +312,50 @@ describe("App pagination retry in a real browser", () => {
   );
 });
 
+it("refreshes the latest conversion of a revision loaded on the second page", async () => {
+  const { page, errors, releaseSecond } = await fixture("revisions");
+  releaseSecond();
+  const older = pageData("revisions", true) as { revisions: object[] };
+  const job = {
+    id: "job_" + "a".repeat(32),
+    status: "succeeded",
+    createdAt: "2026-09-29T00:00:00Z",
+  };
+  let converted = false;
+  await page.route(
+    "**/app/api/v1/projects/" + projectId + "?*cursor=next",
+    (route) => {
+      const background =
+        route.request().headers()["x-background-refresh"] === "1";
+      return route.fulfill({
+        json:
+          converted && background
+            ? {
+                ...older,
+                revisions: older.revisions.map((revision) => ({
+                  ...revision,
+                  jobs: [job],
+                  jobCount: 1,
+                })),
+              }
+            : older,
+      });
+    },
+  );
+  await page.locator("#app-revisions-next").click();
+  const row = page.locator('#revisions [data-id="revision_2"]');
+  await row.waitFor();
+  const result = row.locator(".main a");
+  expect(await result.count()).toBe(0);
+  converted = true;
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  expect(await result.getAttribute("href")).toBe("/app/jobs/" + job.id + "/");
+  expect(await page.locator("#revisions tr").count()).toBe(2);
+  expect(errors).toEqual([]);
+});
+
 it("defers new conversions while focused and shows expired results without a PDF", async () => {
   const { page, errors, releaseSecond } = await fixture("jobs");
   try {
@@ -354,6 +398,85 @@ it("defers new conversions while focused and shows expired results without a PDF
     expect(await expired.textContent()).toContain("再変換できます");
     expect(await expired.locator("a[download]").count()).toBe(0);
     expect(await page.locator(".pager").textContent()).toContain("17");
+    expect(errors).toEqual([]);
+  } finally {
+    releaseSecond();
+  }
+});
+
+it("marks missing conversions deleted only through the refreshed history cursor", async () => {
+  const { page, errors, releaseSecond } = await fixture("jobs");
+  releaseSecond();
+  const next = page.locator("#app-jobs-next");
+  await next.waitFor();
+  const boundary = {
+    id: "job_" + "1".padStart(32, "0"),
+    documentName: "Boundary",
+    status: "succeeded",
+    createdAt: "2026-09-28T00:00:00.000Z",
+  };
+  const older = [
+    { ...boundary, id: "job_" + "0".repeat(32), documentName: "Same time" },
+    {
+      ...boundary,
+      id: "job_" + "f".repeat(32),
+      documentName: "Earlier",
+      createdAt: "2026-09-27T00:00:00.000Z",
+    },
+  ];
+  await page.route("**/app/api/v1/jobs?*", (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    return route.fulfill({
+      json: cursor
+        ? { items: [boundary, ...older], hasMore: false, nextCursor: null }
+        : { items: [boundary], hasMore: true, nextCursor: "changed" },
+    });
+  });
+  await next.click();
+  await next.waitFor({ state: "detached" });
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  const removed = page.locator("tbody tr").filter({ hasText: "First job" });
+  await removed.getByText("削除済み").waitFor();
+  expect(await removed.locator("a[href],button").count()).toBe(0);
+  for (const item of [boundary, ...older])
+    expect(
+      await page
+        .getByRole("link", { name: item.documentName, exact: true })
+        .isVisible(),
+    ).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+it("adds older conversions in date order when the first page loses its newest row", async () => {
+  const { page, errors, releaseSecond } = await fixture("jobs");
+  try {
+    const link = page.getByRole("link", { name: "First job" });
+    await link.waitFor();
+    const row = (digit: string, day: string) => ({
+      id: "job_" + digit.repeat(32),
+      documentName: "Document " + digit,
+      status: "succeeded",
+      createdAt: `2026-09-${day}T00:00:00.000Z`,
+    });
+    let items = [row("4", "27"), row("5", "25")];
+    await page.route("**/app/api/v1/jobs?*", (route) =>
+      route.fulfill({ json: { items, hasMore: false, nextCursor: null } }),
+    );
+    const names = () => page.locator("tbody tr td:first-child").allInnerTexts();
+    const refresh = () =>
+      page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+    await refresh();
+    await expect.poll(names).toEqual(["First job", "Document 4", "Document 5"]);
+    items = [row("4", "27"), row("6", "26"), row("5", "25")];
+    await refresh();
+    await expect
+      .poll(names)
+      .toEqual(["First job", "Document 4", "Document 6", "Document 5"]);
+    expect(await page.locator(".livebar button").isVisible()).toBe(false);
     expect(errors).toEqual([]);
   } finally {
     releaseSecond();

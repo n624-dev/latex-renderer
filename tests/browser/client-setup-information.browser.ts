@@ -6,6 +6,7 @@ import {
   newTestPage,
 } from "../helpers/browser-engine.js";
 import { createSetupWebServer } from "../../packages/setup-web/src/index.js";
+import { clientSetupMessages } from "../../packages/setup-web/src/messages.js";
 
 let browser: Browser | undefined;
 beforeAll(async () => {
@@ -13,6 +14,28 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await browser?.close();
+});
+
+it("translates the missing setup token notice when the language changes", async () => {
+  if (!browser) throw new Error("Browser not started");
+  const page = await newTestPage(browser, { locale: "ja-JP" });
+  const web = await createSetupWebServer();
+  try {
+    await page.goto(web.origin);
+    const notice = page.locator("#connection.error");
+    expect(await notice.textContent()).toBe(
+      clientSetupMessages("ja").tokenMissing,
+    );
+    await page.locator("header details.menu summary").click();
+    await page.locator("header select").selectOption("en");
+    await page.locator('html[lang="en"]').waitFor();
+    expect(await notice.textContent()).toBe(
+      clientSetupMessages("en").tokenMissing,
+    );
+    expect(await page.locator("#connection + code").count()).toBe(1);
+  } finally {
+    await Promise.all([page.close(), web.close()]);
+  }
 });
 
 it.each([

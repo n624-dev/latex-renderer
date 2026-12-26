@@ -4,10 +4,10 @@ category: CLI
 title: Convertir documentos y descargar resultados con la CLI
 description: Compila TeX en una terminal y descarga PDF, registros y vistas previas.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "289707cb7622"
-translatedFrom: "3c611634d427"
+revision: "78417ceb8493"
+translatedFrom: "a37bc94d3141"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
@@ -179,7 +179,7 @@ Usa la CLI para administrar y volver a compilar proyectos y revisiones del servi
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
@@ -189,6 +189,7 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Si se pierde la respuesta, repite `projects create` en 24 horas con el mismo nombre y la misma clave `--idempotency-key`. Si la omites, la CLI la genera y la muestra si falla la conexión.
 - **`save`** prepara la carpeta o ZIP como entrada y guarda una revisión inmutable en el proyecto. Con `--svg` la salida inicial de la revisión es PDF y SVG.
 - **`render`** crea un trabajo a partir de una revisión guardada. Solo `--svg` sobrescribe la configuración de salida. Si se pierde la respuesta del envío, repite el comando antes de 24 horas con las mismas opciones y el valor de `--idempotency-key` que aparece en el error. Usa una clave nueva para solicitar otro trabajo.
 - **`list`, `get` y `jobs`** aceptan `--cursor` para recuperar la página siguiente.

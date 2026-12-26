@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import fs from "node:fs";
+import { unlinkSync, writeFileSync } from "node:fs";
 import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { artifactStoragePath } from "@latex-renderer/database";
@@ -408,32 +408,41 @@ it("applies the Source transfer limit and releases every lease on cancellation",
   await idle(f);
 });
 
-it("does not present an interrupted transfer as a complete ZIP", async () => {
-  const f = await setup();
-  const { id } = await upload(f);
-  const jobId = await queue(f, id, "job-archive-interrupted");
-  await f.runNext();
-  const row = f.database.artifacts.listDownloadable(jobId, {
-    retentionHours: 24,
-  })[0];
-  assert.ok(row);
-  const lost = artifactStoragePath(f.storage, row);
-  // An output that is lost after the check ends the transfer with an error.
-  // The ZIP writer may open it at any time, so lose it at that very moment.
-  const { createReadStream } = fs;
-  const open = vi
-    .spyOn(fs, "createReadStream")
-    .mockImplementation((path, options) =>
-      createReadStream(path === lost ? join(f.root, "missing") : path, options),
-    );
-  onTestFinished(() => {
-    open.mockRestore();
-  });
-  const reply = await get(f, url(jobId));
-  await expect(reply.arrayBuffer()).rejects.toThrow();
-  expect(open).toHaveBeenCalledWith(lost);
-  await idle(f);
+it.each(["replaced", "removed"])(
+  "aborts the ZIP when an output is %s after verification",
+  async (change) => {
+    const f = await setup();
+    const { id } = await upload(f);
+    const jobId = await queue(f, id, "job-archive-interrupted");
+    await f.runNext();
+    const row = f.database.artifacts
+      .listDownloadable(jobId, {
+        retentionHours: 24,
+      })
+      .find(({ type }) => type === "pdf");
+    assert.ok(row);
+    const path = artifactStoragePath(f.storage, row);
+    // Leases are renewed after the preflight and before starting the ZIP.
+    const renew = f.database.artifacts.renewLease.bind(f.database.artifacts);
+    const spy = vi
+      .spyOn(f.database.artifacts, "renewLease")
+      .mockImplementationOnce((...args) => {
+        unlinkSync(path);
+        if (change === "replaced") writeFileSync(path, Buffer.alloc(row.size));
+        return renew(...args);
+      });
+    onTestFinished(() => spy.mockRestore());
+    const reply = await get(f, url(jobId));
+    expect(reply.status).toBe(200);
+    await expect(reply.arrayBuffer()).rejects.toThrow();
+    expect(spy).toHaveBeenCalled();
+    await idle(f);
+  },
+);
 
+it("does not save an interrupted transfer as a complete ZIP", async () => {
+  const f = await setup();
+  const jobId = `job_${"a".repeat(32)}`;
   const destination = join(f.root, "partial.zip");
   const download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
     new Response(

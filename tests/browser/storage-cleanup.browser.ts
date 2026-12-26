@@ -278,6 +278,51 @@ it.each(["success", "changed", "lost"])(
     ]);
   },
 );
+it("keeps a missing deletion receipt unconfirmed after expiry and links to a fresh list", async () => {
+  let applies = 0,
+    lookups = 0;
+  const path = "/app/projects/" + projectId + "/storage/";
+  const page = await fixture(path, (_request, url) => {
+    if (url.pathname.endsWith("/plan"))
+      return {
+        entries: [entry],
+        estimatedSourceBytes: 2048,
+        sharedSourceBytes: 0,
+        planHash,
+      };
+    if (url.pathname.endsWith("/apply")) {
+      applies++;
+      return "lost";
+    }
+    if (url.pathname.endsWith("/status")) {
+      lookups++;
+      return { cleanup: null };
+    }
+    return { ...project, cleanupEntries: [entry] };
+  });
+  await page.locator("#storage-rows input").check();
+  await page.locator(".sum button").click();
+  await page.locator("dialog[open] [type=submit]").click();
+  await page.getByText(text.storageUnknown).waitFor();
+  await expect.poll(() => lookups).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    const now = Date.now();
+    Date.now = () => now + 25 * 60 * 60 * 1000;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.getByText(text.storageUnconfirmed).waitFor();
+  const root = page.locator("#app-storage");
+  expect(await root.innerText()).not.toContain(text.cleanupChanged);
+  const link = root.getByRole("link", {
+    name: text.projectRevisions,
+    exact: true,
+  });
+  expect(await link.getAttribute("href")).toBe(path);
+  await link.click();
+  await page.locator("#storage-rows input").waitFor();
+  expect(applies).toBe(1);
+});
+
 it("creates once on double submit, preserves input and shows the new project", async () => {
   let writes = 0;
   const page = await fixture("/app/projects/", (request) => {

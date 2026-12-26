@@ -7,7 +7,7 @@ import type {
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
-import { launchTestBrowser } from "../helpers/browser-engine.js";
+import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 
 const origin = "https://renderer.invalid";
 const projectId = `project_${"a".repeat(32)}`;
@@ -54,7 +54,7 @@ function selection(number: number, jobId: string | null): ProjectFinalVersion {
 }
 
 it("sets, replaces and clears the Project final version only after showing the effect", async () => {
-  const page = await browser.newPage({ locale: "en" });
+  const page = await newTestPage(browser, { locale: "en" });
   const updates: ProjectFinalVersionUpdate[] = [];
   let current: ProjectFinalVersion = {
     projectId,

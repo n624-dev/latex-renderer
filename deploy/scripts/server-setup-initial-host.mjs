@@ -1734,10 +1734,15 @@ export async function createInitialServerSetupHost(
       );
     },
   };
+  // A file on disk alone cannot prove this installation committed.
+  let initialComplete = false;
   async function locked(operation) {
     const lock = await acquireMutationLock();
     try {
-      return await operation();
+      const result = await operation();
+      if (kind === "initial" && (result.installed || result.committed))
+        initialComplete = true;
+      return result;
     } finally {
       await lock.release();
     }
@@ -1831,24 +1836,24 @@ export async function createInitialServerSetupHost(
     scope:
       kind === "initial" ? "initial-prepared-host" : "ingress-prepared-host",
     current: async () => {
-      const pending = await store.journal();
+      const pending = initialComplete ? null : await store.journal();
       return pending
         ? importServerSetupReview(pending.after.environment)
-        : kind === "ingress"
+        : kind === "ingress" || initialComplete
           ? importServerSetupReview(await store.read(store.slot("environment")))
           : initialServerSetupDefaults(process.env.N624_INITIAL_RUNTIME);
     },
     settings: async () => {
-      const pending = kind === "initial" ? await store.journal() : null;
-      const contents =
-        kind === "ingress"
-          ? await store.read(store.slot("environment"))
-          : (pending?.after.environment ?? null);
+      const installed = kind === "ingress" || initialComplete;
+      const pending = installed ? null : await store.journal();
+      const contents = installed
+        ? await store.read(store.slot("environment"))
+        : (pending?.after.environment ?? null);
       return {
         inventory: await readSettingsInventory(contents, gid, {
-          initial: kind === "initial" && !pending,
+          initial: !installed && !pending,
         }),
-        ...(kind !== "ingress" || contents === null
+        ...(!installed || contents === null
           ? {}
           : {
               overrides: await readSetupRuntimeOverrides(

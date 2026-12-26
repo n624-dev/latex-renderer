@@ -16,6 +16,8 @@ import {
   artifactStoragePath,
   waitForPreview,
 } from "@latex-renderer/database";
+import { latestDatabaseMigration } from "../packages/database/src/migrations.js";
+import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 import {
   pipelineDocument,
   sourcePipelineFixture,
@@ -480,12 +482,15 @@ it("adds the table without changing existing page requests", async () => {
   try {
     const path = join(root, "renderer.sqlite3");
     const old = new RendererDatabase(path);
-    old.migrate();
-    old.raw.exec(
-      "DROP TABLE job_preview_variants; DELETE FROM schema_migrations WHERE version=50; PRAGMA foreign_keys=OFF;" +
-        "INSERT INTO job_preview_requests(job_id,page,status,created_at,updated_at) VALUES ('job',2,'succeeded','a','b')",
-    );
-    old.close();
+    try {
+      applyMigrationsThrough(old, 49);
+      old.raw.exec(
+        "PRAGMA foreign_keys=OFF;" +
+          "INSERT INTO job_preview_requests(job_id,page,status,created_at,updated_at) VALUES ('job',2,'succeeded','a','b')",
+      );
+    } finally {
+      old.close();
+    }
     const upgraded = new RendererDatabase(path);
     try {
       upgraded.migrate();
@@ -497,9 +502,13 @@ it("adds the table without changing existing page requests", async () => {
       expect(upgraded.previews.get("job", 2, dpi300)).toBeUndefined();
       expect(
         upgraded.raw
-          .prepare("SELECT MAX(version) AS version FROM schema_migrations")
-          .get(),
-      ).toEqual({ version: 50 });
+          .prepare("SELECT version FROM schema_migrations ORDER BY version")
+          .all(),
+      ).toEqual(
+        Array.from({ length: latestDatabaseMigration }, (_, index) => ({
+          version: index + 1,
+        })),
+      );
     } finally {
       upgraded.close();
     }

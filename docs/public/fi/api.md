@@ -4,10 +4,10 @@ category: API
 title: Julkinen API
 description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "1afdecf24e5b"
-translatedFrom: "c79f509c08fe"
+revision: "f7eaff7319aa"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -110,6 +110,7 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 > [!DETAILS] Tallennetut projektit ja huoltotilat
 >
 > - **Jaetun luonnoksen esikatselu.** Lähetä `version` API-avaimella, jolla on oikeudet `render:create` ja `render:draft:write`. Kun palautetun `jobId`-arvon tunniste haetaan, sama käyttäjä voi lukea esikatselun tilan ja tulokset. Jaettujen esikatselujen tunnisteilla ei voi peruuttaa eikä poistaa.
+> - **`POST /api/v1/projects`** Otsake `Idempotency-Key` on valinnainen. Saat projektin tunnuksen lähettämällä saman nimen ja avaimen uudelleen 24 tunnin kuluessa.
 > - **Projektien parametrit.** Sivuta luettelot, tiedot ja työhistoria parametreilla `cursor` ja `pageSize`. Tallenna versio (`POST .../revisions`) antamalla `sourceId`, `entrypoint` (suhteellinen polku `.tex`-tiedostoon), `displayName`, `originalFilename` ja `outputs`. Jos projekti, syöte ja aloitustiedosto täsmäävät, nykyistä versiota käytetään uudelleen. Version muunnos (`POST .../render`) vaatii 16–200 merkin pituisen `Idempotency-Key`-arvon. Jos `outputs` jätetään pois, käytetään alkuperäisiä asetuksia.
 > - **Huoltotilan rajoitukset**
 >   - `reject-new-jobs` sallii projektien tarkastelun, uudelleennimeämisen ja poistamisen, versioiden tallentamisen ja syötteiden valmistelun. Uudet työt hylätään.

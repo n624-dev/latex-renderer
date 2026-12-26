@@ -1,7 +1,7 @@
 import { icon, type IconMeaning } from "../icons.js";
 
 // CSS masks let dynamically created controls inherit text and forced colors.
-function mask(meaning: IconMeaning) {
+export function mask(meaning: IconMeaning) {
   return `url("data:image/svg+xml,${encodeURIComponent(icon(meaning))}")`;
 }
 const meanings = [

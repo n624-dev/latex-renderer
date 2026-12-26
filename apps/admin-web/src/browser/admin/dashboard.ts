@@ -151,6 +151,7 @@ export function createDashboard(view: DashboardView) {
           },
           {
             url: "/admin/api/v1/jobs?pageSize=20",
+            unchanged: () => void names(),
             change(value) {
               const page = read(value);
               jobs.count = page.count;

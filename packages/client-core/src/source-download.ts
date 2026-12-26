@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants, createReadStream } from "node:fs";
+import { constants, createReadStream, linkSync } from "node:fs";
 import { copyFile, realpath, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Writable } from "node:stream";
@@ -112,18 +112,30 @@ export async function saveRevisionSource(
       staged,
       { signal },
     );
-    // Unlike a rename, this never replaces a file created in the meantime.
-    await copyFile(staged, path, constants.COPYFILE_EXCL).catch(
-      async (error: unknown) => {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        const existing = await optionalOutputStat(path);
-        if (
-          !existing?.isFile() ||
-          (await hashFile(path, signal)) !== saved.sha256
-        )
-          throw outputConflict();
-      },
-    );
+    // Publish the complete file exclusively, with no asynchronous gap
+    // between the cancellation check and the link.
+    signal.throwIfAborted();
+    try {
+      try {
+        linkSync(staged, path);
+      } catch (error) {
+        // Some file systems, such as exFAT, have no hard links.
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+        await copyFile(staged, path, constants.COPYFILE_EXCL);
+        if (signal.aborted) {
+          await rm(path, { force: true });
+          signal.throwIfAborted();
+        }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const existing = await optionalOutputStat(path);
+      if (
+        !existing?.isFile() ||
+        (await hashFile(path, signal)) !== saved.sha256
+      )
+        throw outputConflict();
+    }
     return { path, ...saved };
   } finally {
     await rm(staged, { force: true });

@@ -6,8 +6,8 @@ description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort 
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "307bd18981ec"
-translatedFrom: "ad0b9e525434"
+revision: "e728c6dd56eb"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Log ind, og opret en PDF.** Brug et andet browservindue til at [kontrollere installationen](/da/docs/self-hosting/#導入完了の確認).
 
 Hvis du aktiverer både adgangskoder og OIDC ved nyinstallation, skal du først registrere ejeren med adgangskode og derefter føje OIDC-værdierne `issuer` og `subject` til kontoen. Under kørselsgrænser angiver startgrænsen, hvor meget RAM der skal være ledig før jobstart. Kørselsgrænsen angiver, hvor meget RAM containeren må bruge.
+
+Hvis guiden advarer om, at den ikke kunne skrive til revisionsloggen, skal du kontrollere resultatet af handlingen. Fejlen fortryder ikke en ændring, der allerede er gennemført.
 
 ## Kontroller en afbrudt ændring {#中断した変更を確認する}
 

@@ -4,10 +4,10 @@ category: CLI
 title: 通过 CLI 转换文档并获取结果
 description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3123e1620d47"
-translatedFrom: "3c611634d427"
+revision: "7ff6beba72c3"
+translatedFrom: "a37bc94d3141"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
@@ -179,7 +179,7 @@ n624-latex source download <sourceId> --file main.tex --output .render/source
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
@@ -189,6 +189,7 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** 如果未收到响应，请在 24 小时内使用相同的名称和 `--idempotency-key` 重试 `projects create`。如果省略密钥，CLI 会自动生成并在连接出错时显示。
 - **`save`** 将本地目录或 ZIP 准备为输入包，并在指定项目中保存为不可变的修订版本。添加 `--svg` 可将初始输出设为 PDF 和 SVG。
 - **`render`** 从已保存的版本创建作业。只有指定 `--svg` 才会覆盖该版本的输出设置。如果未收到提交响应，请在 24 小时内使用相同选项和错误中显示的 `--idempotency-key` 重复执行命令。要请求新作业，请使用新密钥。
 - **`list`、`get` 和 `jobs`** 可用 `--cursor` 获取下一页。

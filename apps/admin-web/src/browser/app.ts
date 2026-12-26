@@ -1,3 +1,4 @@
+import { finishSignOut } from "./login-link.js";
 import { installDialogTriggers } from "./dialogs.js";
 import { installStorage } from "./app/storage-page.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
@@ -6,6 +7,7 @@ import {
   type Fetcher,
   csrfToken,
   establishSession,
+  recoverSession,
   json,
 } from "./app/api.js";
 import { installEnvironment } from "./app/environment-page.js";
@@ -124,28 +126,12 @@ export function installApp(
         const editor = (await import(
           path
         )) as typeof import("../editor/index.js");
-        let editorToken = csrfToken;
+
         await editor.installEditor(
-          (url, init) => json(fetcher, url, init, editorToken),
+          (url, init) => json(fetcher, url, init),
           selected ?? authenticated.resolvedDisplayLocale,
           authenticated.userId,
-          async () => {
-            // Stay on the editing page and only resume the same account.
-            const session = (await json(fetcher, "/auth/session")) as {
-              csrfToken?: string;
-            };
-            const me = (await json(fetcher, "/app/api/v1/me")) as {
-              userId?: string;
-            };
-            if (
-              !session.csrfToken ||
-              !me.userId ||
-              me.userId !== authenticated.userId
-            )
-              return false;
-            editorToken = session.csrfToken;
-            return true;
-          },
+          recoverSession,
         );
       }
     })
@@ -155,7 +141,7 @@ export function installApp(
       method: "POST",
       credentials: "same-origin",
       headers: { "X-CSRF-Token": csrfToken },
-    }).finally(() => location.replace("/login/"));
+    }).finally(finishSignOut);
   });
   return startup;
 }

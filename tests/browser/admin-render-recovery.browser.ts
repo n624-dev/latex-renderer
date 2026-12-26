@@ -35,6 +35,7 @@ it.each([true, false])(
     const errors: string[] = [];
     let reservations = 0,
       jobs = 0;
+    const keys = new Set<string | undefined>();
     page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/*", async (route) => {
       const request = route.request(),
@@ -84,8 +85,9 @@ it.each([true, false])(
         });
       if (url.pathname.endsWith("/source-tickets")) {
         reservations++;
+        keys.add(request.headers()["idempotency-key"]);
         return route.fulfill(
-          failSource
+          failSource && reservations <= 4
             ? {
                 status: 503,
                 json: {
@@ -160,6 +162,11 @@ it.each([true, false])(
         })
         .toContain("Fixture reservation failure");
       expect(reservations).toBe(4);
+      await page.locator("#render-items button").first().click();
+      await expect.poll(() => jobs).toBe(2);
+      expect(reservations).toBe(5);
+      expect(keys.size).toBe(1);
+      expect(keys.has(undefined)).toBe(false);
     } else {
       expect(reservations).toBe(1);
       await expect.poll(() => jobs).toBe(2);

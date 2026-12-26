@@ -1,4 +1,7 @@
+import { sessionMatches } from "../session-recovery.js";
+import { loginLink, recordSignIn, finishSignOut } from "../login-link.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
+import { startRefresh } from "@latex-renderer/client-core/browser-refresh";
 import { readApiKeyReceipt } from "@latex-renderer/shared/api-key-receipt";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
@@ -10,7 +13,7 @@ import type { AdminBrowserPage } from "../../browser-pages.js";
 import { fillMessage } from "../message-template.js";
 import { storageDiagnosticMessage } from "../render/responses.js";
 import { createControls } from "./controls.js";
-import { registerDailySession } from "./view.js";
+import { registerAdminSession } from "./view.js";
 import { createDashboard } from "./dashboard.js";
 import { adminJobLabel, createJobs } from "./jobs.js";
 import { createKeys } from "./keys.js";
@@ -73,7 +76,11 @@ export function installAdmin(
 
   async function request(
     path: string,
-    { allowUnconfirmedOperationReceipt, ...options }: AdminRequestOptions = {},
+    {
+      allowUnconfirmedOperationReceipt,
+      retryInitialRead,
+      ...options
+    }: AdminRequestOptions = {},
     receiptGuidance?: string,
   ): Promise<unknown> {
     const method = options.method ?? "GET";
@@ -86,7 +93,8 @@ export function installAdmin(
         throw new Error(adminMessage("reloadThePageToRefreshYour"));
       headers.set("X-CSRF-Token", csrfToken);
     }
-    const pending = fetch("/admin/api/v1" + path, {
+    const url = "/admin/api/v1" + path;
+    const pending = fetch(url, {
       credentials: "same-origin",
       cache: "no-store",
       ...options,
@@ -95,6 +103,67 @@ export function installAdmin(
     });
     if (receiptGuidance !== undefined)
       return readApiKeyReceipt(pending, readResponse, receiptGuidance);
+    if (retryInitialRead && method === "GET" && options.signal) {
+      const signal = options.signal;
+      const response = await pending.catch(() => null);
+      signal.throwIfAborted();
+      if (response && response.status < 500) {
+        try {
+          return await readResponse(response);
+        } catch (error) {
+          // The connection can also close while reading the body.
+          if (!(error instanceof TypeError) || !response.ok) throw error;
+          signal.throwIfAborted();
+        }
+      }
+      // Retry only the failed GET. The page starts its normal watcher once
+      // all the initial reads have completed.
+      return new Promise<unknown>((resolve, reject) => {
+        const reader = startRefresh({
+          mode: "return",
+          headers,
+          initialFailure: response?.ok ? null : response,
+          sources: [
+            {
+              url,
+              async read(path, init) {
+                const result = await fetch(path, init);
+                // Offline notifications are coalesced, so check every reply.
+                if (
+                  !init.signal?.aborted &&
+                  result.status >= 400 &&
+                  result.status < 500
+                ) {
+                  stopRetry();
+                  reject(
+                    new Error(
+                      adminMessage("theServerReturnedHttpStatus", {
+                        status: result.status,
+                      }),
+                    ),
+                  );
+                }
+                return result;
+              },
+              change(value) {
+                stopRetry();
+                resolve(value);
+              },
+            },
+          ],
+          event: () => showError(adminMessage("reconnectingToAdminApi")),
+        });
+        function stopRetry() {
+          reader.stop();
+          signal.removeEventListener("abort", abort);
+        }
+        function abort() {
+          reader.stop();
+          reject(new DOMException("Aborted", "AbortError"));
+        }
+        signal.addEventListener("abort", abort, { once: true });
+      });
+    }
     // The server may have accepted the operation before the connection failed.
     const response = await (allowUnconfirmedOperationReceipt
       ? pending.catch(() => null)
@@ -120,9 +189,6 @@ export function installAdmin(
     return value;
   }
 
-  registerDailySession(me, (token) => {
-    csrfToken = token;
-  });
   const input: AdminInput = {
     adminMessage,
     out,
@@ -130,24 +196,6 @@ export function installAdmin(
     ok,
     me,
     request,
-    async renewSession() {
-      const response = await fetch("/auth/session", {
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-      if (!response.ok) return false;
-      const token = asRecord(await response.json())?.csrfToken;
-      const person = asRecord(await request("/me"));
-      if (
-        !token ||
-        typeof token !== "string" ||
-        person?.userId !== me.userId ||
-        person?.role !== me.role
-      )
-        return false;
-      csrfToken = token;
-      return true;
-    },
   };
   const controls = createControls({ ...input, refreshPage: () => load() });
   const context: AdminView = { ...input, ...controls };
@@ -213,10 +261,7 @@ export function installAdmin(
       });
       if (generation !== loadGeneration) return;
       if (response.status === 401) {
-        location.replace(
-          "/login/?return_to=" +
-            encodeURIComponent(location.pathname + location.search),
-        );
+        location.replace(loginLink());
         return;
       }
       const session: unknown = await response.json();
@@ -224,7 +269,7 @@ export function installAdmin(
       const token = asRecord(session)?.csrfToken;
       if (!response.ok || typeof token !== "string" || !token)
         throw new Error(messageFrom(session, adminMessage("couldNotSignIn")));
-      csrfToken = token;
+
       const person = asRecord(await request("/me"));
       if (generation !== loadGeneration) return;
       if (
@@ -233,12 +278,21 @@ export function installAdmin(
         !person.userId
       )
         throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
+      if (
+        !sessionMatches({ role: person.role, userId: person.userId }, session)
+      )
+        throw new Error(adminMessage("couldNotSignIn"));
       if (me.role === "owner" && person.role !== "owner") {
         controls.closeAdminDialog();
         out.textContent = "";
       }
       me.role = person.role;
       me.userId = person.userId;
+      csrfToken = token;
+      recordSignIn();
+      registerAdminSession(me, (next) => {
+        csrfToken = next;
+      });
       me.displayName =
         typeof person.displayName === "string" ? person.displayName : "";
       me.displayLocale =
@@ -273,12 +327,18 @@ export function installAdmin(
         : pages.dashboard;
       await render?.();
       if (generation !== loadGeneration) return;
+      if (err.textContent === adminMessage("reconnectingToAdminApi"))
+        err.textContent = "";
       updated.textContent =
         adminMessage("refresh") +
         " " +
         new Date().toLocaleTimeString(document.documentElement.lang || "en");
     } catch (error) {
-      if (generation === loadGeneration) showError(error);
+      if (generation === loadGeneration) {
+        out.querySelector("[data-admin-loading]")?.remove();
+        controls.stopManagerWatch();
+        showError(error);
+      }
     }
   };
 
@@ -289,6 +349,9 @@ export function installAdmin(
     controls.closeAdminDialog();
   };
   addEventListener("pagehide", stop);
+  addEventListener("pageshow", (event) => {
+    if (event.persisted) void load();
+  });
   try {
     sessionStorage.removeItem("issued-key");
   } catch {
@@ -301,7 +364,7 @@ export function installAdmin(
       credentials: "same-origin",
       headers: { "X-CSRF-Token": csrfToken },
     })
-      .then(() => location.replace("/login/"))
+      .then(finishSignOut)
       .catch(showError);
   });
   document.querySelector("#refresh")?.addEventListener("click", () => {

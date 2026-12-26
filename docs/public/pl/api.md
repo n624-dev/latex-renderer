@@ -4,10 +4,10 @@ category: API
 title: Publiczne API
 description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "81cb216a4f35"
-translatedFrom: "c79f509c08fe"
+revision: "a6eeabdf27df"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -110,6 +110,7 @@ Klucze wydane niezależnie otrzymują przy tych operacjach `404`, nawet jeśli n
 > [!DETAILS] Zapisane projekty i tryby konserwacji
 >
 > - **Podgląd wspólnej wersji roboczej.** Kluczem API z uprawnieniami `render:create` i `render:draft:write` wyślij `version`. Po pobraniu tokenu dla zwróconego `jobId` ten sam użytkownik może odczytać stan i wyniki podglądu. Tokeny wspólnych podglądów nie pozwalają anulować ani usuwać.
+> - **`POST /api/v1/projects`** Nagłówek `Idempotency-Key` jest opcjonalny. Wyślij ponownie tę samą nazwę i klucz w ciągu 24 godzin, aby odzyskać ID projektu.
 > - **Parametry projektu.** Polecenia listy, szczegółów i historii zadań stronicuj przez `cursor` i `pageSize`. Aby zapisać rewizję (`POST .../revisions`), prześlij `sourceId`, `entrypoint` (ścieżka względna pliku `.tex`), `displayName`, `originalFilename` i `outputs`. Jeśli projekt, wejście i plik główny są takie same, używana jest istniejąca rewizja. Renderowanie rewizji (`POST .../render`) wymaga `Idempotency-Key` o długości od 16 do 200 znaków. Po pominięciu `outputs` są używane początkowe ustawienia.
 > - **Ograniczenia konserwacji**
 >   - `reject-new-jobs` zezwala na przeglądanie i usuwanie projektów, zmianę ich nazw, zapisywanie rewizji i przygotowanie wejść. Blokuje nowe zadania.

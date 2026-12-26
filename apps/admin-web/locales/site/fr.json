@@ -59,7 +59,6 @@
   "clientVersion": "Client {version}",
   "installCli": "Installer la CLI",
   "chooseOs": "Choisissez votre système. Avec une clé API fournie par l'administrateur, vous pourrez générer des PDF immédiatement.",
-  "installApt": "Installer via APT sur Debian / Ubuntu",
   "bundledNode": "(Node.js inclus)",
   "installWindows": "Installer sur Windows",
   "requiredNode": "(Node.js 24 ou ultérieur)",

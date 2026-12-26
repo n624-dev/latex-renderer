@@ -6,8 +6,8 @@ description: Configura autenticazione, HTTPS e limiti di esecuzione su un server
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "a687904e53d4"
-translatedFrom: "ad0b9e525434"
+revision: "3f98c286c4b7"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Accedi e crea un PDF.** Usa un’altra finestra del browser per [verificare l’installazione](/it/docs/self-hosting/#導入完了の確認).
 
 Se abiliti password e OIDC in una nuova installazione, registra prima il proprietario con password e aggiungi a quell’account i valori OIDC `issuer` e `subject`. Nei limiti di esecuzione, la soglia di avvio indica la RAM libera prima di iniziare il processo, mentre il limite durante l’esecuzione indica la RAM utilizzabile dal contenitore.
+
+Se la procedura guidata segnala che non è stato possibile scrivere nel registro di controllo, verifica l’esito dell’operazione. L’errore di scrittura non annulla le modifiche già applicate.
 
 ## Verificare una modifica interrotta {#中断した変更を確認する}
 

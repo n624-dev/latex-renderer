@@ -6,8 +6,8 @@ description: Ställ in autentisering, HTTPS och körningsgränser på en förber
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "0a5ac5603622"
-translatedFrom: "ad0b9e525434"
+revision: "dea0a999edff"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Logga in och skapa en PDF.** Använd ett annat webbläsarfönster för att [verifiera installationen](/sv/docs/self-hosting/#導入完了の確認).
 
 Om du aktiverar både lösenord och OIDC vid nyinstallation, registrera först ägaren med lösenord och lägg sedan till OIDC-värdena `issuer` och `subject` på kontot. Bland körningsgränserna anger starttröskeln hur mycket RAM som måste vara ledigt innan jobbet startar. Körningsgränsen anger hur mycket RAM containern får använda.
+
+Kontrollera resultatet av åtgärden om guiden varnar för att det inte gick att skriva till granskningsloggen. Skrivfelet återställer inte ändringar som redan har genomförts.
 
 ## Granska en avbruten ändring {#中断した変更を確認する}
 

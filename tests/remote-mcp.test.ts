@@ -1738,14 +1738,12 @@ describe("Remote MCP HTTP server", () => {
       expect(consent.headers.get("Content-Security-Policy")).toBe(
         `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self' https:${loopbackSource}; frame-ancestors 'none'`,
       );
-      // The page loads only its same-origin stylesheet and logo and posts to itself.
+      // The page uses a text brand, loads only its stylesheet and posts to itself.
       const html = await consent.text();
-      expect(html).toContain(
-        '<link rel="stylesheet" href="/assets/styles.css">',
-      );
+      expect(html).toContain('<a class="brand" href="/">LaTeX Renderer</a>');
       expect(html).toContain('method="post" action="/oauth/authorize"');
-      expect(html.match(/<img[^>]*>/g)).toEqual([
-        '<img src="/favicon.svg" alt="" width="22" height="22">',
+      expect(html.match(/<(?:link|img)\b[^>]*>/gi)).toEqual([
+        '<link rel="stylesheet" href="/assets/styles.css">',
       ]);
       expect(html).not.toMatch(/<script|<style|<base|style="/);
 

@@ -15,13 +15,56 @@ const list = (...items: unknown[]) => ({
   nextCursor: "next",
 });
 
+const usage = {
+  quotaBytes: 8192,
+  quotaUsedBytes: 4096,
+  outputReservationBytes: 1024,
+  sourceBytes: 2048,
+  outputBytes: 1024,
+  reservedOutputBytes: 1024,
+  reservationCount: 1,
+};
+
 /** API answers for the user pages. Paths are relative to `/app/api/v1`. */
 const appApi: Record<string, unknown> = {
   "/me": { isAdmin: true },
+  "/storage-usage": {
+    ...usage,
+    items: [
+      {
+        id: projectId,
+        displayName: "Report",
+        revisionCount: 1,
+        sourceBytes: 2048,
+      },
+    ],
+    nextCursor: null,
+    unassigned: { count: 1, bytes: 1024 },
+    inputs: {
+      items: [
+        {
+          id: sourceId,
+          size: 1024,
+          availability: "ready",
+          createdAt: date,
+          expiresAt: later,
+        },
+      ],
+      nextCursor: null,
+    },
+  },
+  [`/projects/${projectId}/storage-usage`]: {
+    user: usage,
+    project: { ...usage, jobMetadataBytes: 0, previewReservationBytes: 0 },
+    measuredAt: date,
+  },
   "/jobs": list(
     {
       id: jobId,
       documentName: "main.tex",
+      entrypoint: "main.tex",
+      outputBytes: 1024,
+      projectId,
       projectName: "Report",
       status: "succeeded",
       createdAt: date,
@@ -29,6 +72,9 @@ const appApi: Record<string, unknown> = {
     {
       id: `job_${hex("1")}`,
       documentName: "slides.tex",
+      entrypoint: "slides.tex",
+      outputBytes: 512,
+      projectId: null,
       projectName: null,
       status: "failed",
       createdAt: date,
@@ -42,6 +88,17 @@ const appApi: Record<string, unknown> = {
   }),
   [`/projects/${projectId}`]: {
     displayName: "Report",
+    updatedAt: date,
+    revisionCount: 2,
+    reservationCount: 1,
+    cleanupEntries: [
+      {
+        revisionId: `revision_${hex("2")}`,
+        sourceId,
+        sourceBytes: 2048,
+        reasons: [],
+      },
+    ],
     revisions: [
       {
         id: `revision_${hex("2")}`,
@@ -68,7 +125,7 @@ const appApi: Record<string, unknown> = {
   },
   [`/jobs/${jobId}`]: {
     id: jobId,
-    status: "succeeded",
+    status: "failed",
     entrypoint: "main.tex",
     sourceId,
     canRetry: true,
@@ -224,8 +281,10 @@ const adminApi: Record<string, unknown> = {
     sha256: "f".repeat(64),
     paths: ["main.tex"],
     entrypoints: ["main.tex"],
-    jobs: [],
-    deletable: true,
+    owner_user_id: userId,
+    expires_at: later,
+    jobs: [job],
+    deletable: false,
   },
   "/tex-environment/state": {
     desired: { selector: { mode: "latest", value: null }, languages: ["ja"] },

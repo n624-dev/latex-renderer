@@ -4,10 +4,10 @@ category: API
 title: 공개 API
 description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF를 받습니다.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3cc100ac8ae9"
-translatedFrom: "c79f509c08fe"
+revision: "e7e7b41c6b02"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -110,6 +110,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 > [!DETAILS] 저장 프로젝트 API와 유지보수 모드
 >
 > - **공유 초안 미리보기.** `render:create`와 `render:draft:write`가 있는 API 키로 `version`을 보냅니다. 반환된 `jobId`의 토큰을 받으면 같은 사용자가 미리보기의 상태와 결과물을 읽을 수 있습니다. 공유 미리보기 토큰에는 취소·삭제 권한이 없습니다.
+> - **`POST /api/v1/projects`** `Idempotency-Key` 헤더는 선택 사항입니다. 24시간 이내에 같은 이름과 키로 다시 요청하면 기존 프로젝트 ID를 받습니다.
 > - **프로젝트 매개변수.** 목록, 상세 정보 및 작업 기록은 `cursor`와 `pageSize`로 페이지를 나눕니다. 버전 저장(`POST .../revisions`)에는 `sourceId`, `entrypoint`(상대 `.tex` 경로), `displayName`, `originalFilename`, `outputs`를 보냅니다. 프로젝트·소스·진입점이 같으면 기존 버전을 재사용합니다. 버전 렌더링(`POST .../render`)에는 16~200자의 `Idempotency-Key`가 필수이며 `outputs`을 생략하면 해당 버전의 초기 설정을 사용합니다.
 > - **유지보수 제한**
 >   - `reject-new-jobs`에서는 프로젝트 조회·이름 변경·삭제·버전 저장 및 소스 준비가 가능하며 새 작업은 거부합니다.

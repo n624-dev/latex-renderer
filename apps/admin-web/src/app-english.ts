@@ -49,6 +49,7 @@ export const english = {
   storageWorking: "Deleting revisions ({count})",
   storageDone: "Revisions deleted ({count})",
   storageUnknown: "Deletion unconfirmed. Checking the receipt.",
+  storageUnconfirmed: "Deletion unconfirmed. Open the revisions list to check.",
   storagePending: "Space pending release",
   storageDownload: "Download in progress",
   storageBackup: "Backup protection or check",
@@ -321,7 +322,7 @@ export const english = {
   taskCouldNotStartConversion: "{task}: Could not start conversion.",
   taskServerBusyWaitingToRetry: "{task}: Server busy; waiting to retry…",
   taskTheStatusCheckWasInterrupted:
-    "{task}: The status check was interrupted, so conversion did not start. Check your history.",
+    "{task} · Status unknown. Check your history.",
   taskWaitingToStart: "{task}: Waiting to start…",
   template: "Template",
   texEditor: "TeX editor",

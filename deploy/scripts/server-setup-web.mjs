@@ -518,7 +518,7 @@ export async function startServerSetupWeb(host, options = {}) {
           reuseTls: canReuseWizardTls(state),
           fields: wizardSettings(state),
           inventory: setupEnvironmentInventory(review, state.settings, {
-            initial: scope === "initial-prepared-host",
+            initial: scope === "initial-prepared-host" && !completed,
           }),
           ...(backupRetention ? { backupRetention: true } : {}),
         };
@@ -702,6 +702,10 @@ export async function startServerSetupWeb(host, options = {}) {
       if (!response.headersSent && !response.destroyed)
         send(response, status, {
           code,
+          ...(error instanceof ServerSetupSessionError &&
+          error.audit === "failed"
+            ? { audit: "failed" }
+            : {}),
           ...(field ? { field } : {}),
           ...(error instanceof ServerSetupSessionError && error.detail
             ? { detail: error.detail }

@@ -6,8 +6,8 @@ description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra ti
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "827c24222f4c"
-translatedFrom: "228ac9fad2a3"
+revision: "25b469ff099c"
+translatedFrom: "a1626c875a84"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -55,6 +55,8 @@ Til å begynne med lages bare PNG-forhåndsvisningen av den første siden. Øvri
 - Under **[Renderingsmiljø](/app/environment/)** kan du søke etter LaTeX-pakker og skrifter som finnes på serveren.
 
 Historikken oppdateres automatisk. PDF, forhåndsvisning og logg kan utløpe hver for seg. Utløpte konverteringer vises til oppføringen utløper. Slettede konverteringer forsvinner. Les den opprinnelige meldingen ved feil. For lagrede versjoner åpner lenken med fil og linje redigeringsverktøyet.
+
+Når resultatet er utløpt, kan du prøve på nytt fra historikken hvis de opprinnelige inndataene og jobben fortsatt er tilgjengelige og du fortsatt har tillatelse til å konvertere.
 
 ## Last ned inndata {#source-downloads}
 

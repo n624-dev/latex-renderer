@@ -94,7 +94,7 @@ async function fixture(
       };
     });
   let next = 0;
-  await page.route("**/*", async (route) => {
+  await page.route(/^https?:\/\//, async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (await intercept(route)) return;
@@ -196,6 +196,142 @@ async function prepare(page: (typeof pages)[number], names = ["main.tex"]) {
   await page.locator("#render-target").selectOption("key_fixture");
   await expect.poll(() => page.locator("#start-render").isEnabled()).toBe(true);
 }
+
+it("requires a verified account and retries the session before accepting a batch", async () => {
+  let profiles = 0,
+    targets = 0;
+  const { page, errors } = await fixture(async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/render-targets")) targets++;
+    if (path !== "/admin/api/v1/me" || ++profiles > 1) return false;
+    await route.fulfill({ status: 503, json: {} });
+    return true;
+  });
+  const t = adminLabels("ja");
+  await page
+    .locator("#render-error")
+    .filter({ hasText: t("couldNotSignIn") })
+    .waitFor();
+  expect(targets).toBe(0);
+  expect(await page.locator("#start-render").isDisabled()).toBe(true);
+  await page.getByRole("button", { name: t("refresh"), exact: true }).click();
+  await prepare(page);
+  expect(profiles).toBe(2);
+  expect(await page.locator("#render-error").textContent()).toBe("");
+  expect(errors).toEqual([]);
+});
+
+it("uses recovered render targets for inspection after the first read fails", async () => {
+  let reads = 0;
+  const { page, errors } = await fixture(async (route) => {
+    if (!route.request().url().endsWith("/render-targets") || ++reads > 1)
+      return false;
+    await route.fulfill({ status: 503, json: {} });
+    return true;
+  });
+  await expect
+    .poll(() => page.locator("#render-error").textContent())
+    .toContain("503");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page
+    .locator("#render-target option[value=key_fixture]")
+    .waitFor({ state: "attached" });
+  await prepare(page);
+  expect(await page.locator("#render-error").textContent()).toBe("");
+  expect(errors).toEqual([]);
+});
+
+it.each(["source-tickets", "render-tickets"])(
+  "replays only the lost %s request with its original key and body",
+  async (stage) => {
+    const attempts: { key: string | undefined; body: string | null }[] = [];
+    let sources = 0,
+      jobs = 0;
+    const { page, errors } = await fixture(async (route) => {
+      const request = route.request();
+      if (request.url().endsWith("/source-tickets")) sources++;
+      if (request.url().endsWith("/render-tickets")) jobs++;
+      if (!request.url().endsWith("/" + stage)) return false;
+      attempts.push({
+        key: request.headers()["idempotency-key"],
+        body: request.postData(),
+      });
+      if (attempts.length !== 1) return false;
+      await route.abort("connectionreset");
+      return true;
+    });
+    await prepare(page);
+    await page.locator("#render-svg").check();
+    await page.locator("#start-render").click();
+    const t = adminLabels("ja");
+    const retry = page.getByRole("button", {
+      name: t("retryWithTheSameInput"),
+    });
+    await retry.waitFor();
+    await page.evaluate(() => {
+      (document.querySelector("#render-svg") as HTMLInputElement).checked =
+        false;
+      (document.querySelector("#render-target") as HTMLSelectElement).value =
+        "";
+    });
+    await retry.click();
+    await expect
+      .poll(() => page.locator("#render-status").textContent())
+      .toBe(t("allProcessingFinished"));
+    expect(attempts[0]?.key).toBeTruthy();
+    expect(attempts).toEqual([attempts[0], attempts[0]]);
+    expect([sources, jobs]).toEqual(
+      stage === "source-tickets" ? [2, 1] : [1, 2],
+    );
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["reserve", "upload"])(
+  "stops a shared Source at %s when all documents are canceled",
+  async (stage) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = false,
+      uploads = 0,
+      jobs = 0;
+    const { page, errors } = await fixture(async (route) => {
+      const request = route.request();
+      if (request.url().endsWith("/render-tickets")) jobs++;
+      const put = request.method() === "PUT";
+      if (put) uploads++;
+      if (
+        stage === "reserve" ? request.url().endsWith("/source-tickets") : put
+      ) {
+        held = true;
+        await gate;
+        if (put) return true;
+      }
+      return false;
+    });
+    try {
+      await prepare(page, ["a.tex", "b.tex"]);
+      await page.locator("#start-render").click();
+      await expect.poll(() => held).toBe(true);
+      await page.locator("#cancel-all-render").click();
+      await page.locator("#cancel-batch .danger").click();
+      if (stage === "reserve") release();
+      await expect
+        .poll(() => page.locator("#project-files").isEnabled())
+        .toBe(true);
+      expect(uploads).toBe(stage === "reserve" ? 0 : 1);
+      expect(jobs).toBe(0);
+      const totals = await page.locator("#render-batch-summary").textContent();
+      expect(totals).toContain(adminLabels("ja")("canceled") + " 2");
+      expect(totals).toContain(adminLabels("ja")("failed") + " 0");
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+    }
+  },
+);
 
 it("shows the French ZIP limit in the admin alert and reports readiness after reselection", async () => {
   const { page, errors } = await fixture(
@@ -565,6 +701,11 @@ it.each(
         expect(await f.page.locator("#render-items").innerText()).toContain(
           adminLabels("ja")("canceled"),
         );
+        const totals = await f.page
+          .locator("#render-batch-summary")
+          .textContent();
+        expect(totals).toContain(adminLabels("ja")("canceled") + " 1");
+        expect(totals).toContain(adminLabels("ja")("failed") + " 0");
       }
       expect(uploads).toBe(0);
       expect(f.errors).toEqual([]);
@@ -653,7 +794,13 @@ it("keeps monitoring a running Job when an inspection submit is forced", async (
   expect(f.errors).toEqual([]);
 });
 
-it("resumes an existing Job after reauthentication without creating another Job", async () => {
+it("resumes an existing Job after reauthentication without creating another Job", () =>
+  checkJobResume("sign-in"));
+
+it("resumes an existing Job manually after repeated renewal failures", () =>
+  checkJobResume("manual"));
+
+async function checkJobResume(mode: "sign-in" | "manual") {
   let authenticated = false,
     reservations = 0,
     renewals = 0;
@@ -674,7 +821,9 @@ it("resumes an existing Job after reauthentication without creating another Job"
     }
     if (path.endsWith("/access-ticket")) {
       renewals++;
-      if (!authenticated)
+      if (!authenticated && mode === "manual")
+        await route.fulfill({ status: 503, json: {} });
+      else if (!authenticated)
         await route.fulfill({
           status: 401,
           json: {
@@ -714,24 +863,47 @@ it("resumes an existing Job after reauthentication without creating another Job"
     return false;
   });
   await prepare(f.page);
+  const timers = await holdLongTimers(f.page);
   await f.page.locator("#start-render").click();
-  const resume = f.page.getByRole("button", { name: "監視を再開" });
-  await expect.poll(() => resume.isEnabled(), { timeout: 8_000 }).toBe(true);
+  const resume = f.page.getByRole("button", {
+    name: adminLabels("ja")("resumeMonitoring"),
+  });
+  if (mode === "manual") {
+    for (const attempt of [1, 2]) {
+      await expect
+        .poll(
+          async () =>
+            (await timers.delays()).filter((delay) => delay < 10_000).length,
+        )
+        .toBe(attempt);
+      await timers.endLast();
+    }
+    await expect.poll(() => resume.isEnabled()).toBe(true);
+    expect(renewals).toBe(3);
+  } else {
+    await f.page.locator('[data-connection="signed-out"] a').waitFor();
+    expect(renewals).toBe(1);
+  }
   expect(await f.page.locator("#render-status").textContent()).not.toBe(
     "すべての処理が終了しました。",
   );
   authenticated = true;
-  await resume.click();
+  if (mode === "manual") await resume.click();
+  else await f.page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect
     .poll(() => f.page.locator("#render-status").textContent())
-    .toBe("Jobの終了状態を確認しました。");
+    .toBe(
+      adminLabels("ja")(
+        mode === "manual" ? "jobFinalStateConfirmed" : "allProcessingFinished",
+      ),
+    );
   expect(await f.page.locator("#render-items").innerText()).toContain(
     adminLabels("ja")("succeeded"),
   );
   expect(reservations).toBe(1);
-  expect(renewals).toBe(5);
+  expect(renewals).toBe(mode === "manual" ? 5 : 2);
   expect(f.errors).toEqual([]);
-});
+}
 
 it.each([false, true])(
   "tracks both retried Job IDs without duplicate creation (second response lost: %s)",
@@ -863,6 +1035,40 @@ it("requires a render key even with Render now cleared and no keys available", a
   expect(reads).toEqual(["/admin/api/v1/jobs/render-targets"]);
   expect(mutations).toEqual([]);
   expect(f.errors).toEqual([]);
+});
+
+it("reuses the Source reservation key when issuing a reference after a lost response", async () => {
+  const keys: (string | undefined)[] = [];
+  const { page, errors } = await fixture(async (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/source-tickets")) {
+      keys.push(request.headers()["idempotency-key"]);
+      if (keys.length === 1) {
+        await route.abort("connectionreset");
+        return true;
+      }
+    }
+    if (!request.url().endsWith("/source-refs")) return false;
+    await route.fulfill({
+      json: {
+        sourceRef: "source_ref_" + "c".repeat(32),
+        expiresAt: "2099-01-01T00:00:00Z",
+      },
+    });
+    return true;
+  });
+  await prepare(page);
+  await page.locator("#render-start details summary").click();
+  const issue = page.locator("#create-source-ref");
+  await issue.click();
+  await expect
+    .poll(() => page.locator("#render-error").textContent())
+    .not.toBe("");
+  await issue.click();
+  await page.locator("dialog .key").waitFor();
+  expect(keys[0]).toBeTruthy();
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(errors).toEqual([]);
 });
 
 it("keeps reference creation disabled when the engine capabilities arrive during issuance", async () => {
@@ -1257,15 +1463,17 @@ it.each(["completes", "fails"])(
     const row = page.locator("#render-items tr");
     await row.getByRole("button").click();
     await expect.poll(() => row.getByRole("button").count()).toBe(0);
-    const canceled = await row.innerText();
+    const state = row.locator("td").nth(1);
+    const stateText = async () =>
+      (await state.innerText()).replace(/\s+/g, " ").trim();
+    const canceled = await stateText();
     release();
+    expect(canceled).toBe(adminLabels("ja")("canceledBeforeStart"));
     await expect
       .poll(() => page.locator("#render-status").textContent())
       .toBe("すべての処理が終了しました。");
     // The Source link is added, but the document keeps its canceled state.
-    expect(await row.locator("td").nth(1).innerText()).toBe(
-      canceled.split("\t")[1],
-    );
+    expect(await stateText()).toBe(canceled);
     if (outcome === "completes") expect(errors).toEqual([]);
   },
 );

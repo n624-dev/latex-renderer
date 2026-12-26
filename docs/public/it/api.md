@@ -4,10 +4,10 @@ category: API
 title: API pubblica
 description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scarica il PDF.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "e551469178d4"
-translatedFrom: "c79f509c08fe"
+revision: "ad07e315cd6a"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -110,6 +110,7 @@ Le chiavi emesse separatamente ricevono `404` per queste operazioni, anche se ap
 > [!DETAILS] Progetti salvati e modalità di manutenzione
 >
 > - **Anteprima della bozza condivisa.** Con una chiave API che ha `render:create` e `render:draft:write`, invia `version`. Ottenendo il token del `jobId` restituito, lo stesso utente può leggere stato e output dell’anteprima. I token delle anteprime condivise non consentono di annullare o eliminare.
+> - **`POST /api/v1/projects`** L’intestazione `Idempotency-Key` è facoltativa. Reinvia lo stesso nome e la stessa chiave entro 24 ore per recuperare l’ID del progetto.
 > - **Parametri dei progetti.** Usa `cursor` e `pageSize` per impaginare elenchi, dettagli e cronologia dei processi. Per salvare una revisione (`POST .../revisions`), invia `sourceId`, `entrypoint` (percorso relativo a un file `.tex`), `displayName`, `originalFilename` e `outputs`. Se coincidono progetto, input e punto di ingresso, la revisione viene riutilizzata. Il rendering di una revisione (`POST .../render`) richiede una `Idempotency-Key` da 16 a 200 caratteri. Se ometti `outputs`, vengono usate le impostazioni iniziali.
 > - **Restrizioni di manutenzione**
 >   - `reject-new-jobs` permette di consultare, rinominare ed eliminare progetti, salvare revisioni e preparare input. I nuovi processi vengono rifiutati.

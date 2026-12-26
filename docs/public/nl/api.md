@@ -4,10 +4,10 @@ category: API
 title: Openbare API
 description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5c4ef15b3664"
-translatedFrom: "c79f509c08fe"
+revision: "47c72bd2e36c"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -110,6 +110,7 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 > [!DETAILS] Opgeslagen projecten en onderhoudsmodi
 >
 > - **Voorbeeld van het gedeelde concept.** Stuur `version` met een API-sleutel die `render:create` en `render:draft:write` heeft. Met het token voor de ontvangen `jobId` kan dezelfde gebruiker de status en uitvoer van het voorbeeld lezen. Tokens voor gedeelde voorbeelden geven geen recht om te annuleren of te verwijderen.
+> - **`POST /api/v1/projects`** De header `Idempotency-Key` is optioneel. Stuur dezelfde naam en sleutel binnen 24 uur opnieuw om de project-ID op te vragen.
 > - **Projectparameters.** Gebruik `cursor` en `pageSize` om te bladeren in lijsten, details en taakgeschiedenis. Om een revisie op te slaan (`POST .../revisions`), verstuur je `sourceId`, `entrypoint` (relatief pad naar een `.tex`), `displayName`, `originalFilename` en `outputs`. Een revisie wordt hergebruikt als project, invoer en invoerbestand overeenkomen. Renderen van een revisie (`POST .../render`) vereist een `Idempotency-Key` van 16 tot 200 tekens. Laat je `outputs` weg, dan gelden de oorspronkelijke instellingen.
 > - **Beperkingen tijdens onderhoud**
 >   - `reject-new-jobs` staat het bekijken, hernoemen en verwijderen van projecten, het opslaan van revisies en het voorbereiden van invoer toe. Nieuwe taken worden geweigerd.

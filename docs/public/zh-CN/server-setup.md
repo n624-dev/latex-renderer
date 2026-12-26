@@ -6,8 +6,8 @@ description: 从浏览器或终端为已准备好的服务器配置身份验证�
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "ab4b8a71259f"
-translatedFrom: "ad0b9e525434"
+revision: "123540a1f1d3"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **登录并生成 PDF。** 在另一个浏览器窗口中[验证安装](/zh-CN/docs/self-hosting/#導入完了の確認)。
 
 首次搭建并同时启用密码和 OIDC 时，先通过密码注册所有者，再为其注册 OIDC 的 `issuer` 和 `subject`。运行限制中的内存启动条件是作业启动前必须有的可用 RAM，运行内存上限是容器可用的 RAM。
+
+如果向导提示无法写入审计日志，请检查操作结果。写入失败不会撤销已应用的更改。
 
 ## 检查中断的变更 {#中断した変更を確認する}
 

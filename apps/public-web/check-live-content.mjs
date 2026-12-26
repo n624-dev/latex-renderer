@@ -39,10 +39,7 @@ if (!selfHosting.includes("sudo n624-latex server setup"))
   throw new Error("The public self-hosting guide is missing the setup command");
 
 const downloads = await (await request("/downloads/")).text();
-for (const text of [
-  `クライアント ${client.version}`,
-  "Debian・Ubuntu に APT でインストール",
-]) {
+for (const text of [`クライアント ${client.version}`, "Debian / Ubuntu</a>"]) {
   if (!downloads.includes(text))
     throw new Error(`Download page is missing ${text}`);
 }

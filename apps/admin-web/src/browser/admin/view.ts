@@ -1,4 +1,10 @@
-import { hasText } from "./list-responses.js";
+import { loginLink } from "../login-link.js";
+import {
+  sessionRecovery,
+  resumeControls,
+  type SessionRecovery,
+  type Identity,
+} from "../session-recovery.js";
 import { openDialog } from "../dialogs.js";
 import {
   patchReadout,
@@ -17,6 +23,7 @@ import type { createControls } from "./controls.js";
 
 export interface AdminRequestOptions extends RequestInit {
   allowUnconfirmedOperationReceipt?: boolean;
+  retryInitialRead?: boolean;
 }
 
 export interface AdminIdentity {
@@ -35,7 +42,7 @@ export interface AdminInput {
   err: HTMLElement;
   ok: HTMLElement;
   me: AdminIdentity;
-  renewSession?: () => Promise<boolean>;
+
   request: (
     path: string,
     options?: AdminRequestOptions,
@@ -152,7 +159,7 @@ export function connectionNotice(
       ?.closest("dialog");
     const editing = !!dialog || !!main.querySelector("form");
     const message = t(state === "forbidden" ? "dailyDenied" : "dailyLogin");
-    bar.innerHTML = `<div class="notice warn" data-icon="warning"><div>${state === "signed-out" ? `<a href="/login/?return_to=${encodeURIComponent(location.pathname + location.search)}" ${editing ? 'target="_blank" rel="noopener"' : ""}>${escape(message)}</a>` : escape(message)}</div></div>`;
+    bar.innerHTML = `<div class="notice warn" data-icon="warning"><div>${state === "signed-out" ? `<a href="${escape(loginLink())}" ${editing ? 'target="_blank" rel="noopener"' : ""}>${escape(message)}</a>` : escape(message)}</div></div>`;
     for (const button of document.querySelectorAll<HTMLButtonElement>(
       "main button:enabled:not(.quiet, [data-batch-reset], #log-copy),dialog[open] form button:enabled:not([data-dialog-cancel])",
     )) {
@@ -183,78 +190,22 @@ export function connectionNotice(
 }
 
 let reading: ReturnType<typeof startRefresh> | undefined;
-let session: { me: AdminIdentity; renew: (token: string) => void } | undefined;
-export function registerDailySession(
-  me: AdminIdentity,
+let recover: SessionRecovery | undefined;
+export function registerAdminSession(
+  me: Identity,
   renew: (token: string) => void,
 ) {
-  session = { me, renew };
+  recover = sessionRecovery(me, "/admin/api/v1/me", renew);
 }
 
-// On return from sign-in, only the same principal may continue a draft.
-// Re-read CSRF before enabling a mutation. A blocked receipt stays blocked.
-export function afterSignIn(
-  renew: (token: string) => void,
-  resume: () => void,
-  denied: () => void,
-  me?: AdminIdentity,
-) {
-  let token = "";
-  const wait = (): ReturnType<typeof startRefresh> =>
-    startRefresh({
-      mode: "return",
-      initialSuccess: Date.now(),
-      sources: [
-        {
-          url: "/auth/session",
-          change(value) {
-            if (!hasText(value, "csrfToken") || !value.csrfToken)
-              throw new Error("csrfToken");
-            token = value.csrfToken;
-          },
-        },
-        {
-          url: "/admin/api/v1/me",
-          change(value) {
-            if (
-              !hasText(value, "role", "userId") ||
-              !token ||
-              !["owner", "admin"].includes(value.role)
-            )
-              throw new Error("role");
-            watcher.stop();
-            if (me && (value.userId !== me.userId || value.role !== me.role)) {
-              requireElement<HTMLButtonElement>(document, "#refresh").click();
-              return;
-            }
-            renew(token);
-            for (const node of document.querySelectorAll<HTMLElement>(
-              "[data-paused]",
-            )) {
-              delete node.dataset.paused;
-              if (
-                node instanceof HTMLButtonElement &&
-                !node.closest("[data-blocked]")
-              )
-                node.disabled = false;
-            }
-            document.querySelector("[data-connection]")?.remove();
-            resume();
-          },
-        },
-      ],
-      event(e) {
-        if (e.state === "signed-out") {
-          token = "";
-          watcher = wait();
-        }
-        if (e.state === "forbidden") denied();
-      },
-    });
-  let watcher = wait();
-  return { stop: () => watcher.stop() };
+export function afterSignIn(resume: () => void, denied?: () => void) {
+  return recover?.(() => {
+    resumeControls();
+    document.querySelector("[data-connection]")?.remove();
+    resume();
+  }, denied);
 }
-let recovery: { stop: () => void } | undefined;
+let recovery: ReturnType<typeof afterSignIn>;
 export function refreshDaily() {
   reading?.refresh();
 }
@@ -282,9 +233,8 @@ export function watchDaily(
     event(event) {
       connectionNotice(main, t, event);
       onEvent?.(event);
-      if (event.state === "signed-out" && session) {
+      if (event.state === "signed-out") {
         recovery = afterSignIn(
-          session.renew,
           () => {
             watchDaily(out, t, options, onEvent);
             refreshDaily();
@@ -296,7 +246,6 @@ export function watchDaily(
               state: "forbidden",
               status: 403,
             }),
-          session.me,
         );
       }
     },
@@ -329,6 +278,9 @@ export function dailyList<T extends { id: string }>(
     newLabel?: AdminMessage;
   } = {},
 ) {
+  // Keep up to two default pages. Once the buffer overflows, offer a
+  // fresh list instead of presenting a partial set as all the new rows.
+  let pending: T[] | undefined = [];
   const row = (item: T) =>
     `<tr role="row" data-row="${escape(item.id)}">${columns.map(([label, style, html]) => `<td role="cell" data-label="${escape(label)}" class="${style}">${html(item)}</td>`).join("")}</tr>`;
   const html = `${options.dates === false ? "" : `<p class="tz">${escape(t("dailyZone", { zone: timeZoneLabel(options.locale || document.documentElement.lang || "en") }))}</p>`}<table role="table" class="list stack ${options.classes ?? ""}" data-daily ${items.length ? "" : "hidden"}><thead role="rowgroup"><tr role="row">${columns.map(([label, style]) => `<th scope="col" role="columnheader" class="${style.includes("jid") ? "jid" : style.includes(" r ") ? "r" : ""}">${style === "act" ? `<span class="sr">${escape(label)}</span>` : escape(label)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table><p class="empty" data-empty ${items.length ? "hidden" : ""}>${escape(options.empty ?? t("noData"))}</p>`;
@@ -343,7 +295,7 @@ export function dailyList<T extends { id: string }>(
       items.map((item) => item.id),
       incoming,
       {
-        atTop: window.scrollY === 0,
+        atTop: window.scrollY === 0 && pending?.length === 0,
         selected:
           !!body.querySelector(":checked") ||
           !!document.getSelection()?.toString(),
@@ -357,7 +309,9 @@ export function dailyList<T extends { id: string }>(
     for (const [index, { id, row: next }] of plan.existing.entries()) {
       const previous = required(items[index], "row data");
       const element = required(body.rows[index], "list row");
-      if (!next && !complete) continue;
+      // A rolling overview has no membership check. Filtered or paged
+      // lists can confirm absence from the result, but not deletion.
+      if (!next && complete === undefined) continue;
       if (
         next &&
         !element.hasAttribute("data-removed") &&
@@ -371,16 +325,19 @@ export function dailyList<T extends { id: string }>(
       )
         blockDialog(dialog, t("dailyChanged"));
       if (!next) {
-        if (busyField(element)) {
-          deferred = true;
-          continue;
-        }
         const field = element.querySelector(".state");
-        if (field) field.outerHTML = statusBadge("deleted", t("deleted"));
+        if (field)
+          field.outerHTML = complete
+            ? statusBadge("deleted", t("deleted"))
+            : statusBadge("warning", t("dailyChanged"));
         element.querySelector(".act")?.replaceChildren();
+        element.querySelector(".main a")?.removeAttribute("href");
         element.dataset.removed = "";
         const box = element.querySelector<HTMLInputElement>("[data-select]");
-        if (box && !box.checked) box.disabled = true;
+        if (box) {
+          box.checked = false;
+          box.disabled = true;
+        }
         continue;
       }
       let waiting = false;
@@ -421,23 +378,36 @@ export function dailyList<T extends { id: string }>(
       requireElement<HTMLElement>(document, "[data-empty]").hidden = true;
     };
     add(plan.prepend);
+    if (pending && plan.pending.length) {
+      const latest = new Map(plan.pending.map((item) => [item.id, item]));
+      for (const item of pending)
+        if (!latest.has(item.id)) latest.set(item.id, item);
+      pending = latest.size > 100 ? undefined : [...latest.values()];
+    }
     const bar =
       document.querySelector<HTMLElement>("[data-pending]") ??
       document.createElement("div");
-    if (plan.pending.length) {
+    if (pending?.length !== 0) {
       bar.dataset.pending = "";
       bar.className = "livebar only-btn";
       bar.setAttribute("role", "status");
       const button =
         bar.querySelector("button") ?? document.createElement("button");
       button.className = "btn";
-      const text = t(options.newLabel ?? "dailyNew", {
-        count: plan.pending.length,
-      });
+      const text = pending
+        ? t(options.newLabel ?? "dailyNew", { count: pending.length })
+        : t("refresh");
       if (button.textContent !== text) button.textContent = text;
       button.onclick = () => {
-        add(plan.pending);
+        if (!pending) {
+          requireElement<HTMLButtonElement>(document, "#refresh").click();
+          return;
+        }
+        add(pending);
+        pending = [];
         bar.remove();
+        // Rows outside the latest page must not regain stale actions.
+        update(incoming, complete);
         table.scrollIntoView();
       };
       if (!button.isConnected) {

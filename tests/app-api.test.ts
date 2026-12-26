@@ -59,6 +59,35 @@ describe("user Web application API", () => {
     ).toBe(0);
   });
 
+  it("replays a Project creation once for the same user and name", async () => {
+    const { app, database } = setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const initial = Date.now();
+    const create = (displayName: string) =>
+      app.request("/app/api/v1/projects", {
+        method: "POST",
+        headers: {
+          ...mutation("user"),
+          "Idempotency-Key": "app-project-replay-01",
+        },
+        body: JSON.stringify({ displayName }),
+      });
+    const first = await conform("POST /projects", await create("Paper"), 201);
+    vi.setSystemTime(initial + 24 * 60 * 60 * 1000 - 1);
+    expect(await conform("POST /projects", await create("Paper"), 201)).toEqual(
+      first,
+    );
+    expect((await create("Changed")).status).toBe(409);
+    expect(database.projects.listOwnedPage("user_one").items).toHaveLength(1);
+    vi.setSystemTime(initial + 24 * 60 * 60 * 1000);
+    expect(
+      await conform("POST /projects", await create("Paper"), 201),
+    ).not.toEqual(first);
+  });
+
   it.each(["\u0000Leading", "Embedded\u0000Name"])(
     "rejects a Project display name containing NUL (%j) without changing stored names",
     async (displayName) => {
@@ -1508,6 +1537,25 @@ describe("user Web application API", () => {
     });
     expect((await history("other")).items).toEqual([]);
     expect((await expiredDetail("other")).status).toBe(404);
+    const revokePrincipal = fixture.database.raw.prepare(
+      "UPDATE api_keys SET revoked_at=? WHERE id=?",
+    );
+    revokePrincipal.run(now, principal.api_key_id);
+    const unavailable = { ...expected, canRetry: false };
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(unavailable),
+    );
+    expect(await (await expiredDetail()).json()).toMatchObject(unavailable);
+    expect(
+      (
+        await fixture.app.request(retryPath, {
+          method: "POST",
+          headers: { ...headers, ...retryHeaders },
+          body: "{}",
+        })
+      ).status,
+    ).toBe(403);
+    revokePrincipal.run(null, principal.api_key_id);
     const expired = await fixture.app.request(
       `/app/api/v1/jobs/${rerendered.jobId}/access-ticket`,
       { method: "POST", headers, body: "{}" },
@@ -1549,9 +1597,18 @@ describe("user Web application API", () => {
     );
     retired.run(now, deadline(720), rerendered.jobId);
     expect((await history()).items).toContainEqual(
-      expect.objectContaining(expected),
+      expect.objectContaining(unavailable),
     );
-    expect(await (await expiredDetail()).json()).toMatchObject(expected);
+    expect(await (await expiredDetail()).json()).toMatchObject(unavailable);
+    expect(
+      (
+        await fixture.app.request(retryPath, {
+          method: "POST",
+          headers: { ...headers, ...retryHeaders },
+          body: "{}",
+        })
+      ).status,
+    ).toBe(409);
     expect((await expiredDetail("other")).status).toBe(404);
     expect(
       (
@@ -1564,9 +1621,6 @@ describe("user Web application API", () => {
     expect((await expiredDetail()).status).toBe(404);
 
     // Simulate a database affected by a legacy administrative operation.
-    const revokePrincipal = fixture.database.raw.prepare(
-      "UPDATE api_keys SET revoked_at=? WHERE id=?",
-    );
     revokePrincipal.run(now, principal.api_key_id);
     const revoked = await fixture.app.request(
       `/app/api/v1/jobs/${rendered.jobId}/access-ticket`,

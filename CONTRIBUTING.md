@@ -195,7 +195,8 @@ rebuild, so it needs fresh workspace output from the same checkout, for
 example straight after `pnpm check`. Use `pnpm test:browser` when the Web
 output is not fresh, such as after you edit Web sources.
 
-CI also runs the suite in WebKit with touch input in its `webkit-touch` job.
+CI runs the suite in Chromium, Firefox and WebKit with touch input, split into
+four parts per browser.
 Running it locally is recommended for UI changes, but not required. After
 `pnpm check`:
 

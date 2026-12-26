@@ -59,7 +59,6 @@
   "clientVersion": "Klient {version}",
   "installCli": "Installera CLI",
   "chooseOs": "Välj ditt operativsystem. Med en API-nyckel från administratören kan du skapa PDF-filer direkt efter installationen.",
-  "installApt": "Installera med APT på Debian / Ubuntu",
   "bundledNode": "(Node.js ingår)",
   "installWindows": "Installera på Windows",
   "requiredNode": "(Node.js 24 eller senare)",

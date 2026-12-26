@@ -95,7 +95,7 @@ export function appRenderPage(locale: DisplayLocale = "ja"): string {
       </div>
     </form>
     <div id="app-render-results" class="sec" hidden><div id="app-render-items" class="stack"></div></div>
-    <section class="sec"><div class="sec-head"><h2>${escapeHtml(t("recentConversions"))}</h2><a class="small" href="/app/history/">${escapeHtml(t("allConversionHistory"))}</a></div><div id="app-recent-jobs">${escapeHtml(t("loading"))}</div></section>`,
+    <section class="sec"><div class="sec-head"><h2>${escapeHtml(t("recentConversions"))}</h2><a class="small" href="/app/history/">${escapeHtml(t("allConversionHistory"))}</a></div><div id="app-recent-jobs">${loadingStatus(t("loading"))}</div></section>`,
     locale,
   );
 }

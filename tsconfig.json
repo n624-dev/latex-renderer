@@ -5,6 +5,7 @@
     "allowJs": true,
     "paths": {
       "@latex-renderer/shared": ["./packages/shared/src/index.ts"],
+      "@latex-renderer/shared/retry": ["./packages/shared/src/retry.ts"],
       "@latex-renderer/shared/request-diagnostics": [
         "./packages/shared/src/request-diagnostics.ts"
       ],

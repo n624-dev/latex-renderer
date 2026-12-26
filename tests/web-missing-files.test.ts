@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_RESOURCE_LIMITS as limits } from "@latex-renderer/shared/resource-limits";
 import { texTokens } from "@latex-renderer/shared/tex-tokens";
 import { missingFiles } from "../apps/admin-web/src/browser/render/missing-files.js";
-import { addSourceFile } from "../apps/admin-web/src/browser/render/source-files.js";
+import {
+  addSourceFile,
+  packSourceFiles,
+} from "../apps/admin-web/src/browser/render/source-files.js";
 import {
   zipSourceFiles,
   zipStoredFiles,
@@ -37,6 +40,41 @@ async function paths(
     (item) => item.path,
   );
 }
+
+describe("selected Source paths", () => {
+  const pack = (path: string) =>
+    packSourceFiles(
+      [
+        {
+          path: "folder/" + path,
+          file: new File(["text"], path.slice(path.lastIndexOf("/") + 1)),
+        },
+      ],
+      limits,
+      (name) => new Error("Invalid path for " + name),
+      current,
+    );
+  it.each([
+    "CON.tex",
+    "lPt9/file.tex",
+    "part./file.tex",
+    "part /file.tex",
+    "part/../file.tex",
+    "C:/file.tex",
+    "bad\tname/file.tex",
+    "a/".repeat(10) + "file.tex",
+    "a".repeat(201) + "/file.tex",
+    "あ".repeat(86) + "/file.tex",
+  ])("names the file rejected before packing %s", async (path) => {
+    await expect(pack(path)).rejects.toThrow(
+      "Invalid path for " + path.slice(path.lastIndexOf("/") + 1),
+    );
+  });
+  it("counts depth after removing the selected folder", async () => {
+    const path = "a/".repeat(9) + "a".repeat(196) + ".tex";
+    await expect(pack(path)).resolves.toMatchObject({ names: [path] });
+  });
+});
 
 describe("local file references", () => {
   it.each([
@@ -232,6 +270,24 @@ describe("local file references", () => {
       ["empty/b.tex", true, "Empty/"],
       ["last.tex", true, undefined],
     ]);
+  });
+
+  it("checks commands in alltt", async () => {
+    expect(
+      await paths(tex`\begin{alltt}
+\input{chapter}
+\end{alltt}`),
+    ).toEqual(["chapter.tex"]);
+  });
+
+  it("records the file written by VerbatimOut and ignores its literal contents", async () => {
+    expect(
+      await paths(tex`\begin{VerbatimOut}[gobble=2]{example.tex}
+  \input{literal}
+\end{VerbatimOut}
+\input{example}
+\input{missing}`),
+    ).toEqual(["missing.tex"]);
   });
 
   it("counts filecontents only once written, outside conditionals and definitions", async () => {
@@ -610,6 +666,33 @@ describe("local file references", () => {
     });
     // A search repeated from every command takes from 20 to 100 seconds.
     expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it("counts mixed line endings in a large verbatim block", () => {
+    const source =
+      tex`\begin{verbatim}` +
+      "\r\nX\rY\n".repeat(100_000) +
+      tex`\end{verbatim}\input{x}`;
+    expect(texTokens(source)[0]).toMatchObject({
+      value: "\\input",
+      line: 300_001,
+    });
+  });
+
+  it("keeps delimiter searches local to each line with many distinct unfinished commands", () => {
+    const unfinished = Array.from(
+      { length: 10_000 },
+      (_, i) => "\\verb" + String.fromCharCode(0x4e00 + i),
+    ).join("");
+    const tokens = texTokens(
+      unfinished + "\\verb!hidden!\n\\verb!open\n\\verb!hidden! visible",
+    );
+    expect(tokens).toHaveLength(20_003);
+    expect(tokens.slice(-3).map(({ value }) => value)).toEqual([
+      "\\verb",
+      "!open",
+      "visible",
+    ]);
   });
 
   it("keeps the rules for delimiters and options", () => {

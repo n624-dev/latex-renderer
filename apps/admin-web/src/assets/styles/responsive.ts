@@ -1,26 +1,4 @@
-export const responsive = `
-/* Touch: every target is 44px high. */
-@media (any-pointer: coarse), (max-width: 720px) {
-  .btn, .item, .group a, .tree a, .list .btn, .counts a, .crumb, .sec-head > a, .missing summary, .langs button { min-block-size: 2.75rem; }
-  .btn.icon, .list .btn.icon, .id .btn { inline-size: 2.75rem; min-inline-size: 2.75rem; min-block-size: 2.75rem; }
-  .crumb, .sec-head > a:not(.btn), .link, .kv a { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
-  .head .crumb { block-size: 2.75rem; margin-block: -0.5rem 0; } .head:has(.crumb) > .actions { margin-block-start: 2.25rem; } .sec-head:has(> a) { --row: 2.75rem; }
-  .dl li, .dl li > a { min-block-size: 2.75rem; }
-  .seg button { min-block-size: 2.75rem; }
-  .issue .where a { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
-}
-@media (max-width: 720px) {
-  .page { padding: 1.25rem var(--gutter) 3rem; }
-  .state { max-inline-size: 100%; white-space: normal; }
-
-  h1 { font-size: 1.375rem; }
-  .head { margin-block-end: 1.25rem; }
-  /* The buttons of a page with a back link always stand below the title. */
-  .head:has(.crumb) > .actions { inline-size: 100%; margin-block-start: 0; }
-  .lead-state:has(> .actions), .alerts li:has(> .btn) { --row: 1.75rem; }
-  .head .actions.fill { inline-size: 100%; }
-  .head .actions.fill > .btn { flex: 1 1 auto; padding-inline: 0.5rem; }
-  .files.long:not(.all) li:nth-child(n + 5) { display: none; }
+const narrowLists = `
   /* List rows: title first, state next, the rest as one quiet line. The title link covers the row. */
   .list, .list tbody { display: block; }
   .list thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -42,6 +20,33 @@ export const responsive = `
   .list .act { position: absolute; z-index: 1; inset-inline-end: -0.75rem; inset-block-start: 0.25rem; inline-size: auto; }
   .list .act:has([open]) { z-index: 5; }
   .list:has(.act) tr { padding-inline-end: 2.25rem; }
+`;
+
+export const responsive = `
+/* Touch: every target is 44px high. */
+@media (any-pointer: coarse), (max-width: 720px) {
+  .tabs a, .auth .links a, .sec-head > a, .sec-head .actions > a { min-inline-size: var(--control); justify-content: center; }
+  .btn, .item, .group a, .tree a, .list .btn, .counts a, .crumb, .sec-head > a, .missing summary, .langs button { min-block-size: 2.75rem; }
+  .btn.icon, .list .btn.icon, .id .btn { inline-size: 2.75rem; min-inline-size: 2.75rem; min-block-size: 2.75rem; }
+  .crumb, .sec-head > a:not(.btn), .sec-head .actions > a:not(.btn), .link, .kv a { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
+  .head .crumb { block-size: 2.75rem; margin-block: -0.5rem 0; } .head:has(.crumb) > .actions { margin-block-start: 2.25rem; } .sec-head:has(> a) { --row: 2.75rem; }
+  .dl li, .dl li > a { min-block-size: 2.75rem; }
+  .seg button { min-block-size: 2.75rem; }
+  .issue .where a { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
+}
+@media (max-width: 720px) {
+  .page { padding: 1.25rem var(--gutter) 3rem; }
+  .state { max-inline-size: 100%; white-space: normal; }
+
+  h1 { font-size: 1.375rem; }
+  .head { margin-block-end: 1.25rem; }
+  /* The buttons of a page with a back link always stand below the title. */
+  .head:has(.crumb) > .actions { inline-size: 100%; margin-block-start: 0; }
+  .lead-state:has(> .actions), .alerts li:has(> .btn) { --row: 1.75rem; }
+  .head .actions.fill { inline-size: 100%; }
+  .head .actions.fill > .btn { flex: 1 1 auto; padding-inline: 0.5rem; }
+  .files.long:not(.all) li:nth-child(n + 5) { display: none; }
+  ${narrowLists}
   .list.proj tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 0.75rem; padding-inline-end: 0; }
   .list.proj .main { grid-column: 1 / 3; }
   .list.proj .act { position: relative; inset: auto; grid-column: 3; grid-row: 1 / 3; align-self: center; }
@@ -51,6 +56,17 @@ export const responsive = `
   .filter .field.q { max-inline-size: none; }
   .kv { grid-template-columns: fit-content(50%) minmax(0, 1fr); gap: 0.375rem 0.75rem; }
   .alerts li { grid-template-columns: auto minmax(0, 1fr); }
+}
+/* Zoom can leave only a phone-width column beside the administration sidebar. */
+@media (min-width: 721px) {
+  #content:has(> .list.jobs) { container: job-list / inline-size; }
+  @container job-list (max-width: 40rem) {
+    ${narrowLists}
+    .list.stack { display: block; }
+    .list.stack .pick { order: 0; align-self: center; }
+    .list.jobs .sub { word-break: normal; }
+    .list .act:has(.menu) { max-inline-size: none; }
+  }
 }
 @media (max-width:360px) {
   .list.proj .act { grid-column: 1 / -1; grid-row: 3; justify-self: start; margin-inline-start: -0.5rem; }

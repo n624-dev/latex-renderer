@@ -4,10 +4,10 @@ category: API
 title: 公开 API
 description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "afb9ec5b8546"
-translatedFrom: "c79f509c08fe"
+revision: "c9061d1d86d7"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -110,6 +110,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 > [!DETAILS] 已保存项目的 API 及维护模式下的行为
 >
 > - **共享草稿预览。** 使用具有 `render:create` 和 `render:draft:write` 权限的 API 密钥发送 `version`。获取所返回 `jobId` 的令牌后，同一用户可以读取预览的状态和输出文件。共享预览的令牌没有取消或删除权限。
+> - **`POST /api/v1/projects`** `Idempotency-Key` 请求头可选。在 24 小时内使用相同的名称和密钥重试即可获取原项目 ID。
 > - **项目参数。** 列表、详情和作业历史使用 `cursor` 和 `pageSize` 分页。保存版本（`POST .../revisions`）时，发送 `sourceId`、`entrypoint`（相对 `.tex` 路径）、`displayName`、`originalFilename` 和 `outputs`。若项目、输入和入口相同，会复用已有版本。渲染版本（`POST .../render`）必须提供长度为 16 至 200 个字符的 `Idempotency-Key`。省略 `outputs` 时沿用该版本的初始设置。
 > - **维护模式限制**
 >   - `reject-new-jobs`：可查看、重命名和删除项目，保存版本并准备输入。不能创建新作业。

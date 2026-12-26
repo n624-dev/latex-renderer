@@ -222,6 +222,9 @@ export function canAddSourcePath(path: string) {
   return (
     parts.length <= maxSourceZipDepth &&
     !path.includes("\\") &&
+    !/^[A-Za-z]:/.test(path) &&
+    // eslint-disable-next-line no-control-regex -- Match ZIP intake's C0/DEL check.
+    !/[\u0000-\u001f\u007f]/.test(path) &&
     parts.every((part) => part !== "" && isSourceZipName(part))
   );
 }

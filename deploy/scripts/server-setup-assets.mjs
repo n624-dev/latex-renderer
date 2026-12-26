@@ -43,6 +43,7 @@ export function serverSetupHtml(locale) {
 <ol id="steps" hidden>${["publicExposure", "loginOwner", "advancedSettings", "installReview", "backups"].map((key) => `<li>${label(key)}</li>`).join("")}</ol>
 <p id="scope" hidden></p>
 <p id="status" role="status" aria-live="polite">${label("connecting")}</p>
+<p id="audit-warning" role="alert" class="empty setting-warning"></p>
 <div id="problem"></div>
 <div id="overview" hidden>
 <div id="health"></div><div id="issues"></div>

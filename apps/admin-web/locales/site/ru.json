@@ -59,7 +59,6 @@
   "clientVersion": "Клиент {version}",
   "installCli": "Установить CLI",
   "chooseOs": "Выберите свою ОС. С API-ключом от администратора вы сможете создавать PDF сразу после установки.",
-  "installApt": "Установка через APT в Debian / Ubuntu",
   "bundledNode": "(Node.js встроен)",
   "installWindows": "Установка в Windows",
   "requiredNode": "(Node.js 24 или новее)",

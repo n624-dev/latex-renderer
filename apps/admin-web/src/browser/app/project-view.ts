@@ -1,3 +1,5 @@
+import { loginLink } from "../login-link.js";
+import { resumeControls } from "../session-recovery.js";
 import { required } from "../admin/view.js";
 import {
   startRefresh,
@@ -7,7 +9,7 @@ import {
   type RefreshEvent,
 } from "@latex-renderer/client-core/browser-refresh";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
-import { clearCsrfToken, establishSession, type Fetcher } from "./api.js";
+import { clearCsrfToken, recoverSession, type Fetcher } from "./api.js";
 import { openDialog } from "../dialogs.js";
 import { displayError } from "../errors.js";
 import { formatDate, timeZoneLabel } from "../format.js";
@@ -69,7 +71,11 @@ export function projectDialog(
       .catch((error: unknown) => {
         dialog.oncancel = null;
         cancel.disabled = false;
-        if (options.editing && !dialog.dataset.changed)
+        if (
+          options.editing &&
+          !dialog.dataset.changed &&
+          !confirm.dataset.access
+        )
           confirm.disabled = false;
         displayError(
           required(form.querySelector(".dialog-error"), ".dialog-error"),
@@ -110,9 +116,11 @@ export function watchProjects(
   required(document.querySelector("main"), "main").append(bar);
   let timer: number | undefined;
   let controller: ReturnType<typeof startRefresh>;
+  let recovery: ReturnType<typeof recoverSession> | undefined;
   function start() {
     return startRefresh({
       sources,
+      read: fetcher,
       mode: "list",
       headers: {
         Prefer: storageDiagnosticsPreference,
@@ -138,40 +146,20 @@ export function watchProjects(
       }
       bar.className = "livebar notice warn";
       const login = document.createElement("a");
-      login.href =
-        "/login/?return_to=" +
-        encodeURIComponent(location.pathname + location.search);
+      login.href = loginLink(status);
       login.textContent = appMessage("projectSignIn");
       if (dialog || container.querySelector("input:checked")) {
         login.target = "_blank";
         login.rel = "noopener";
         dialog?.querySelector(".dialog-error")?.append(login.cloneNode(true));
-        let checking = false;
-        const resume = async () => {
-          if (checking || document.hidden) return;
-          checking = true;
-          try {
-            if (!(await establishSession(fetcher, true))) return;
-            window.removeEventListener("focus", onFocus);
-            document.removeEventListener("visibilitychange", onFocus);
+        if (state === "signed-out")
+          recovery = recoverSession(() => {
             bar.replaceChildren();
             bar.className = "";
             dialog?.querySelector(".dialog-error a")?.remove();
-            for (const button of document.querySelectorAll<HTMLButtonElement>(
-              "button[data-access]",
-            )) {
-              delete button.dataset.access;
-              if (!button.closest("dialog[data-changed]"))
-                button.disabled = false;
-            }
+            resumeControls();
             controller = start();
-          } finally {
-            checking = false;
-          }
-        };
-        const onFocus = () => void resume().catch(() => undefined);
-        window.addEventListener("focus", onFocus);
-        document.addEventListener("visibilitychange", onFocus);
+          });
       }
       bar.replaceChildren(login);
       return;
@@ -212,6 +200,7 @@ export function watchProjects(
   controller = start();
   return {
     stop: () => {
+      recovery?.stop();
       controller.stop();
       bar.remove();
     },

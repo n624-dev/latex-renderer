@@ -4,10 +4,10 @@ category: API
 title: Öffentliche API
 description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung ab und laden Sie das PDF herunter.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d33211f2855e"
-translatedFrom: "c79f509c08fe"
+revision: "19b127b38b65"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -110,6 +110,7 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 > [!DETAILS] Gespeicherte Projekte und Wartungsmodi
 >
 > - **Vorschau eines gemeinsamen Entwurfs.** Senden Sie `version` mit einem API-Schlüssel, der `render:create` und `render:draft:write` besitzt. Mit dem Token zur zurückgegebenen `jobId` kann derselbe Benutzer Status und Ausgaben der Vorschau lesen. Token für gemeinsame Vorschauen erlauben weder Abbruch noch Löschung.
+> - **`POST /api/v1/projects`** Der Header `Idempotency-Key` ist optional. Senden Sie denselben Namen und Schlüssel innerhalb von 24 Stunden erneut, um die Projekt-ID zu erhalten.
 > - **Projektparameter.** Mit `cursor` und `pageSize` blättern Sie durch Listen, Details und Auftragsverlauf. Zum Speichern einer Revision (`POST .../revisions`) senden Sie `sourceId`, `entrypoint` (relativer Pfad zu einer `.tex`), `displayName`, `originalFilename` und `outputs`. Stimmen Projekt, Quellen und Einstiegspunkt überein, wird die Revision wiederverwendet. Das Rendern einer Revision (`POST .../render`) erfordert eine `Idempotency-Key` mit 16 bis 200 Zeichen. Fehlt `outputs`, gelten die anfänglichen Einstellungen.
 > - **Einschränkungen bei Wartung**
 >   - `reject-new-jobs` erlaubt das Anzeigen, Umbenennen und Entfernen von Projekten, das Speichern von Revisionen und das Vorbereiten von Quellen. Neue Aufträge werden abgewiesen.

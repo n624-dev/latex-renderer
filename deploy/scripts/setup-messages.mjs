@@ -28,6 +28,7 @@ web_DRAFT_PREVIEW_KEEP_GENERATIONS: "Maximum generations",
 web_ADMIN_API_WRITE_ENABLED: "Writes",
 
 connectedAgain: "Connection restored",
+retry: "Try again",
 proxyStatus: "Reverse proxy",
 modeFixed: "The installation type cannot be changed here.",
 rotateHelp: "The previous key will stop working.",
@@ -499,6 +500,7 @@ language: "Display language",
   recoverInterruptedSetup: "Recover interrupted setup",
   recovered:
     "Recovery completed. HTTPS and service health were verified, and setup shut down.",
+  auditWriteFailed: "Could not write to the audit log.",
   recoveredAndVerified: "Recovered and verified.",
   recovering: "Recovering…",
   recoveryFailed:

@@ -768,7 +768,7 @@ function installCleanup(
                 success(items, plan, receipt);
               } else if (Date.now() >= expires) {
                 lookup.stop();
-                outcome(msg("cleanupChanged"), "warning");
+                outcome(msg("storageUnconfirmed"), "warning");
               } else return false;
             },
           },

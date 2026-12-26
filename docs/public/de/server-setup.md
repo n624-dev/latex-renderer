@@ -6,8 +6,8 @@ description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf eine
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "f49da349d34e"
-translatedFrom: "ad0b9e525434"
+revision: "d387bb6820ab"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Anmelden und PDF erstellen.** [Prüfen Sie die Installation](/de/docs/self-hosting/#導入完了の確認) in einem anderen Browserfenster.
 
 Aktivieren Sie bei einer Neuinstallation Passwörter und OIDC, registrieren Sie zuerst den Eigentümer per Passwort und ergänzen beim selben Konto die OIDC-Werte `issuer` und `subject`. Bei den Ausführungsgrenzen bezeichnet die Startschwelle den vor Auftragsbeginn benötigten freien RAM, das Laufzeitlimit den für den Container nutzbaren RAM.
+
+Wenn der Assistent meldet, dass er nicht ins Auditprotokoll schreiben konnte, prüfen Sie das Ergebnis des Vorgangs. Eine bereits angewendete Änderung bleibt wirksam.
 
 ## Unterbrochene Änderungen prüfen {#中断した変更を確認する}
 

@@ -119,8 +119,11 @@ export async function auditSetupChange(
   try {
     result = await operation();
   } catch (error) {
-    if (!rejected.includes(error.code))
-      await record(setupChangeAudit(change, error));
+    if (
+      !rejected.includes(error.code) &&
+      (await record(setupChangeAudit(change, error))) === "failed"
+    )
+      error.audit = "failed";
     throw error;
   }
   if (change.reviewed.unchanged) return result;

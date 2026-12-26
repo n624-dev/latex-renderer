@@ -4,10 +4,10 @@ category: API
 title: API publique
 description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et téléchargez le PDF.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "981c1708bf30"
-translatedFrom: "c79f509c08fe"
+revision: "fdede9859ecc"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -110,6 +110,7 @@ Les clés émises séparément reçoivent `404` pour ces opérations, même si e
 > [!DETAILS] Projets enregistrés et modes de maintenance
 >
 > - **Aperçu du brouillon partagé.** Avec une clé API disposant de `render:create` et `render:draft:write`, envoyez `version`. En obtenant le jeton du `jobId` renvoyé, le même utilisateur peut lire l’état et les sorties de l’aperçu. Les jetons des aperçus partagés ne permettent ni l’annulation ni la suppression.
+> - **`POST /api/v1/projects`** L’en-tête `Idempotency-Key` est facultatif. Renvoyez le même nom et la même clé dans les 24 heures pour récupérer l’ID du projet.
 > - **Paramètres de projet.** Utilisez `cursor` et `pageSize` pour paginer les listes, les détails et l’historique des tâches. Pour enregistrer une révision (`POST .../revisions`), envoyez `sourceId`, `entrypoint` (chemin relatif d’un `.tex`), `displayName`, `originalFilename` et `outputs`. La révision est réutilisée si le projet, les sources et le point d’entrée correspondent. Le rendu d’une révision (`POST .../render`) exige une `Idempotency-Key` de 16 à 200 caractères. Si vous omettez `outputs`, les réglages initiaux sont utilisés.
 > - **Restrictions de maintenance**
 >   - `reject-new-jobs` permet de consulter, renommer et supprimer des projets, d’enregistrer des révisions et de préparer des sources. Les nouvelles tâches sont refusées.

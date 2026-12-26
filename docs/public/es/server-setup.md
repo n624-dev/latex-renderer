@@ -6,8 +6,8 @@ description: Configura la autenticación, HTTPS y los límites de ejecución en 
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "57c719c6dd39"
-translatedFrom: "ad0b9e525434"
+revision: "0d1eb0512291"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Elegir un procedimiento {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Inicia sesión y crea un PDF.** Usa otra ventana del navegador para [verificar la instalación](/es/docs/self-hosting/#導入完了の確認).
 
 Si habilitas contraseñas y OIDC en una instalación nueva, registra primero al propietario con contraseña y añade a esa cuenta los valores `issuer` y `subject` de OIDC. En los límites de ejecución, el umbral de inicio indica la RAM libre antes de iniciar el trabajo y el límite en ejecución indica la RAM que puede usar el contenedor.
+
+Si el asistente indica que no se pudo escribir en el registro de auditoría, compruebe el resultado de la operación. El fallo del registro no revierte los cambios ya aplicados.
 
 ## Revisar un cambio interrumpido {#中断した変更を確認する}
 

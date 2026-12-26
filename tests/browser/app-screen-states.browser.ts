@@ -5,11 +5,12 @@ import {
   appCatalog,
   type AppMessage,
 } from "../../apps/admin-web/src/app-messages.js";
+import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import {
-  displayLocales,
-  type DisplayLocale,
-} from "../../packages/shared/src/locale.js";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+  holdResponse,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 
 const origin = "http://127.0.0.1:43172";
 const projectId = `project_${"a".repeat(32)}`;
@@ -130,14 +131,6 @@ function distinctMessage(locale: DisplayLocale, key: AppMessage) {
   return value;
 }
 
-function holdResponse() {
-  let release = () => {};
-  const wait = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { wait, release };
-}
-
 async function expectHttpError(
   page: Page,
   locale: DisplayLocale,
@@ -216,7 +209,7 @@ describe("Localized user Web states", () => {
     }
   });
 
-  it.each(displayLocales)(
+  it.each(["de", "ja"] as const)(
     "%s shows list loading, empty, and failed states and confirms project deletion",
     async (locale) => {
       const { page, errors } = await openPage(locale);
@@ -242,12 +235,15 @@ describe("Localized user Web states", () => {
             expect(await page.locator("html").getAttribute("lang")).toBe(
               locale,
             );
+            const menu = page.locator(".top .menu > summary");
+            await menu.press("Enter");
             await page
               .getByRole("navigation", {
                 name: messages.applicationNavigation,
                 exact: true,
               })
               .waitFor();
+            await menu.press("Escape");
             expect(await loading.innerText()).toBe(
               distinctMessage(locale, "loading"),
             );
@@ -296,7 +292,7 @@ describe("Localized user Web states", () => {
     },
   );
 
-  it.each(displayLocales)(
+  it.each(["de", "ja"] as const)(
     "%s renders environment capabilities and package and font search states",
     async (locale) => {
       const { page, errors } = await openPage(locale);

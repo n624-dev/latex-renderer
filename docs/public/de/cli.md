@@ -4,10 +4,10 @@ category: CLI
 title: Dokumente mit der CLI umwandeln und Ergebnisse herunterladen
 description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und Vorschauen herunter.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "57f50af53388"
-translatedFrom: "3c611634d427"
+revision: "c3718d4c6828"
+translatedFrom: "a37bc94d3141"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
@@ -179,7 +179,7 @@ Mit der CLI verwalten und kompilieren Sie Projekte und Revisionen auf dem Server
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
@@ -189,6 +189,7 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Bleibt die Antwort aus, wiederholen Sie `projects create` innerhalb von 24 Stunden mit demselben Namen und Schlüssel (`--idempotency-key`). Ohne Angabe erzeugt die CLI den Schlüssel und zeigt ihn bei Verbindungsfehlern an.
 - **`save`** bereitet Ordner oder ZIP als Eingabe vor und speichert eine unveränderliche Projektrevision. Mit `--svg` sind PDF und SVG die anfänglichen Ausgabeformate der Revision.
 - **`render`** erstellt einen Auftrag aus einer gespeicherten Revision. Nur `--svg` überschreibt die Ausgabeeinstellungen. Geht die Antwort auf das Absenden verloren, wiederholen Sie den Befehl innerhalb von 24 Stunden mit denselben Optionen und dem in der Fehlermeldung genannten `--idempotency-key`. Für einen neuen Auftrag verwenden Sie einen neuen Schlüssel.
 - **`list`, `get` und `jobs`** akzeptieren `--cursor` zum Abrufen der nächsten Seite.

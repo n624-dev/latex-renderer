@@ -59,7 +59,6 @@
   "clientVersion": "İstemci {version}",
   "installCli": "CLI'yi yükle",
   "chooseOs": "İşletim sisteminizi seçin. Yöneticinizden aldığınız API anahtarıyla kurulumdan hemen sonra PDF oluşturabilirsiniz.",
-  "installApt": "Debian / Ubuntu'da APT ile yükle",
   "bundledNode": "(Node.js dahil)",
   "installWindows": "Windows'a yükle",
   "requiredNode": "(Node.js 24 veya üzeri)",

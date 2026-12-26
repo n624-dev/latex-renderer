@@ -1,3 +1,4 @@
+import { cssPixels } from "../helpers/browser-layout.js";
 import type { Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -138,16 +139,17 @@ describe.each(["light", "dark"] as const)("control layout: %s", (theme) => {
             ).borderStyle,
           };
         });
-        for (const gap of result.gaps) expect(gap).toBeGreaterThanOrEqual(8);
-        expect(result.heightDifference).toBe(0);
+        for (const gap of result.gaps)
+          expect(cssPixels(gap)).toBeGreaterThanOrEqual(8);
+        expect(cssPixels(result.heightDifference)).toBe(0);
         expect(result.copyOutside).toBe(true);
         expect(result.copyBeforeCode).toBe(true);
         expect(result.dialog.left).toBeGreaterThanOrEqual(7);
         expect(result.dialog.right).toBeLessThanOrEqual(width - 7);
-        expect(result.close.width).toBeGreaterThanOrEqual(
+        expect(cssPixels(result.close.width)).toBeGreaterThanOrEqual(
           width <= 720 || browserSettings().hasTouch ? 44 : 36,
         );
-        expect(result.close.height).toBeGreaterThanOrEqual(
+        expect(cssPixels(result.close.height)).toBeGreaterThanOrEqual(
           width <= 720 || browserSettings().hasTouch ? 44 : 36,
         );
         expect(result.hidden).toBe("none");
@@ -161,7 +163,7 @@ describe.each(["light", "dark"] as const)("control layout: %s", (theme) => {
         expect(result.fileButtonHeight).toBeGreaterThanOrEqual(
           width <= 720 || browserSettings().hasTouch ? 44 : 36,
         );
-        expect(result.summaryHeight).toBeGreaterThanOrEqual(
+        expect(cssPixels(result.summaryHeight)).toBeGreaterThanOrEqual(
           width <= 720 || browserSettings().hasTouch ? 44 : 36,
         );
         expect(result.scopeGap).toBeGreaterThan(0);

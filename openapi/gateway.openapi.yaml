@@ -151,6 +151,12 @@ paths:
       summary: Create a saved Project
       description: Requires the render:create scope.
       security: [{ renderApiKey: [] }]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Repeat the same name and key within 24 hours to recover the Project ID. A different name returns 409. A deleted Project returns 410.
+          schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$' }
       requestBody:
         required: true
         content:
@@ -163,7 +169,7 @@ paths:
                 displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
       responses:
         "201":
-          description: Project ID created
+          description: Project ID created or replayed
           content:
             application/json:
               schema:
@@ -1445,6 +1451,7 @@ paths:
         Requires a render API key with render:read:own that owns the Job. No Job ticket is needed.
         The ZIP holds the outputs that are still available, under the paths listed in the Job status.
         Previews and logs can expire before the PDF. Every file is verified before the transfer starts.
+        The server checks each output again while streaming and stops the transfer on a size or SHA-256 mismatch.
         The whole request fails if the Job is still running (409 JOB_NOT_FINISHED), its outputs are not
         available (410 ARTIFACT_NOT_AVAILABLE), or the requested Source is not available.
         A connection that closes early leaves an incomplete ZIP, which must be discarded.

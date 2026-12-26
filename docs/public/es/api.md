@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envía un ZIP por HTTP, consulta el estado de la conversión y descarga el PDF.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "49cbe57eca7f"
-translatedFrom: "c79f509c08fe"
+revision: "51731e96accf"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Flujo de trabajo {#利用の流れ}
@@ -110,6 +110,7 @@ Las claves emitidas por separado reciben `404` en estas operaciones, aunque pert
 > [!DETAILS] Proyectos guardados y modos de mantenimiento
 >
 > - **Vista previa del borrador compartido.** Con una clave de API que tenga `render:create` y `render:draft:write`, envía `version`. Al obtener el token del `jobId` devuelto, el mismo usuario puede leer el estado y las salidas de la vista previa. Los tokens de vistas previas compartidas no permiten cancelar ni eliminar.
+> - **`POST /api/v1/projects`** La cabecera `Idempotency-Key` es opcional. Repite la solicitud con el mismo nombre y clave en 24 horas para recuperar el ID del proyecto.
 > - **Parámetros de proyecto.** Usa `cursor` y `pageSize` para paginar listas, detalles e historial de trabajos. Para guardar una revisión (`POST .../revisions`), envía `sourceId`, `entrypoint` (ruta relativa a un `.tex`), `displayName`, `originalFilename` y `outputs`. Se reutiliza la revisión si coinciden proyecto, entrada y punto de entrada. El renderizado de una revisión (`POST .../render`) requiere una `Idempotency-Key` de 16 a 200 caracteres. Si omites `outputs`, se usan los ajustes iniciales.
 > - **Restricciones de mantenimiento**
 >   - `reject-new-jobs` permite ver, renombrar y eliminar proyectos, guardar revisiones y preparar entradas. Se rechazan los trabajos nuevos.

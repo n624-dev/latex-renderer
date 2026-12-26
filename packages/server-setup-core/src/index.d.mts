@@ -5,11 +5,18 @@ export interface ValidatedProductionProfile {
   deploymentMode: "cloudflare" | "standalone";
   publicOrigin: string;
 }
+export function setupAuditWarning(value: unknown): { audit?: "failed" };
 export class ServerSetupSessionError extends Error {
   readonly code: string;
+  readonly audit?: "failed";
   /** Sanitized host diagnostic that a frontend may display. */
   readonly detail?: string;
-  constructor(code: string, detail?: string);
+  constructor(code: string, detail?: string, cause?: unknown);
+}
+interface SetupHostRecovery {
+  committed?: boolean;
+  awaitingCredentials?: boolean;
+  audit?: "recorded" | "failed";
 }
 export interface ServerSetupSessionHost {
   readonly scope?:
@@ -28,11 +35,7 @@ export interface ServerSetupSessionHost {
     envelope: unknown,
     credentials?: ServerInitialCredentials | ServerIngressCredentials,
   ): unknown | Promise<unknown>;
-  recover?(
-    this: void,
-  ):
-    | { committed?: boolean; awaitingCredentials?: boolean }
-    | Promise<{ committed?: boolean; awaitingCredentials?: boolean }>;
+  recover?(this: void): SetupHostRecovery | Promise<SetupHostRecovery>;
 }
 export interface ServerInitialCredentials {
   deploymentUser?: string;
@@ -99,8 +102,15 @@ export interface ServerSetupSession {
     readiness: ReturnType<typeof reviewServerSetupReadiness>;
     confirmation: string | null;
   }>;
-  apply(token: unknown, credentials?: unknown): Promise<{ phase: "complete" }>;
-  recover(): Promise<{ phase: string; awaitingCredentials: boolean }>;
+  apply(
+    token: unknown,
+    credentials?: unknown,
+  ): Promise<{ phase: "complete"; audit?: "failed" }>;
+  recover(): Promise<{
+    phase: string;
+    awaitingCredentials: boolean;
+    audit?: "failed";
+  }>;
   close(): void;
 }
 export function createServerSetupSession(

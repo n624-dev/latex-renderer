@@ -59,7 +59,6 @@
   "clientVersion": "クライアント {version}",
   "installCli": "CLI をインストール",
   "chooseOs": "使っているOSを選びます。管理者から受け取った API キーがあれば、導入後にすぐPDFを作れます。",
-  "installApt": "Debian・Ubuntu に APT でインストール",
   "bundledNode": "Node.js 同梱",
   "installWindows": "Windows にインストール",
   "requiredNode": "Node.js 24 以降",

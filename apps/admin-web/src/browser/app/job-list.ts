@@ -29,10 +29,14 @@ type Page = {
 const controllers = new WeakMap<HTMLElement, { refresh(): void }>();
 const badge = (item: Conversion) =>
   item.status !== "expired" &&
+  item.status !== "deleted" &&
   item.stages?.pdf.status === "succeeded" &&
   ["failed", "timeout", "canceled"].includes(item.stages.svg.status)
     ? "partial"
     : item.status;
+// The server lists conversions by date and then by ID, newest first.
+const newestFirst = (a: Conversion, b: Conversion) =>
+  b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
 function label(item: Conversion) {
   return (
     jobStatusLabel(item.status, item.stages) +
@@ -119,7 +123,10 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
     if (options.children.length) options.append(document.createElement("hr"));
     actions(item, options, "remove");
   }
-  function insert(items: Conversion[], prepend = false) {
+  function insert(
+    items: Conversion[],
+    place: "end" | "start" | "date" = "end",
+  ) {
     const fragment = document.createDocumentFragment();
     for (const item of items) {
       if (rows.has(item.id)) continue;
@@ -132,10 +139,17 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
         cell.setAttribute("role", "cell");
         menu(item, cell);
       }
+      const [next] =
+        place === "date"
+          ? [...rows.values()]
+              .filter((row) => newestFirst(item, row.item) < 0)
+              .sort((a, b) => newestFirst(a.item, b.item))
+          : [];
       rows.set(item.id, { element: tr, item });
-      fragment.append(tr);
+      if (next) next.element.before(tr);
+      else fragment.append(tr);
     }
-    if (prepend) body.prepend(fragment);
+    if (place === "start") body.prepend(fragment);
     else body.append(fragment);
     if (recent)
       while (body.rows.length > limit) {
@@ -156,16 +170,32 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
     const page = raw as Page;
     if (!Array.isArray(page.items))
       throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+    // Older conversions fill the page after a deletion. They are not news.
+    const [newest] = [...rows.values()]
+      .map((row) => row.item)
+      .sort(newestFirst);
+    if (newest && !(recent && rows.size >= limit))
+      insert(
+        page.items.filter((item) => newestFirst(newest, item) < 0),
+        "date",
+      );
     const view = planRows([...rows.keys()], page.items, {
       atTop: scrollY === 0,
       selected: document.getSelection()?.isCollapsed === false,
       focused: held(container) || held(news),
       dialogOpen: !!document.querySelector("dialog[open]"),
     });
+    // Match the history cursor. Older rows may simply have moved to another page.
+    const last = page.items.at(-1);
+    const covered = (item: Conversion) =>
+      !page.hasMore ||
+      (last !== undefined &&
+        (item.createdAt > last.createdAt ||
+          (item.createdAt === last.createdAt && item.id >= last.id)));
     let complete = true;
     for (const { id, row } of view.existing) {
       const previous = required(rows.get(id), "rows.get(id)");
-      if (!row && page.hasMore) continue;
+      if (!row && !covered(previous.item)) continue;
       const item = row ?? {
         ...previous.item,
         status: "deleted",
@@ -213,11 +243,11 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
       for (const item of view.pending) pending.set(item.id, item);
       for (const item of view.prepend)
         if (pending.has(item.id)) pending.set(item.id, item);
-      if (!page.hasMore)
-        for (const id of pending.keys())
-          if (!page.items.some((r) => r.id === id)) pending.delete(id);
+      for (const [id, item] of pending)
+        if (covered(item) && !page.items.some((r) => r.id === id))
+          pending.delete(id);
       const immediate = view.prepend.filter((item) => !pending.has(item.id));
-      if (immediate.length && !pending.size) insert(immediate, true);
+      if (immediate.length && !pending.size) insert(immediate, "start");
       else for (const item of immediate) pending.set(item.id, item);
       news.hidden = !pending.size;
       if (pending.size)
@@ -229,13 +259,7 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
     return complete;
   }
   reveal.onclick = () => {
-    insert(
-      [...pending.values()].sort(
-        (a, b) =>
-          b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id),
-      ),
-      true,
-    );
+    insert([...pending.values()].sort(newestFirst), "start");
     pending.clear();
     news.hidden = true;
     body.querySelector<HTMLAnchorElement>("a[href]")?.focus();
@@ -261,8 +285,7 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
   const controller = watchConversion(
     {
       mode: recent ? "return" : "list",
-      fetcher,
-      sources: [{ url, change: apply }],
+      sources: [{ url, read: fetcher, change: apply }],
       event(e) {
         if (e.state === "forbidden" || e.state === "signed-out")
           more.disabled = true;

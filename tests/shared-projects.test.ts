@@ -121,6 +121,36 @@ function fixture() {
 }
 
 describe("shared saved Project operations", () => {
+  it("scopes Project creation keys to the credential and keeps unkeyed creation independent", async () => {
+    const f = fixture();
+    const [token, other] = f.tokens;
+    const key = "project-create-test-01";
+    const create = (owner: string, requestKey?: string) =>
+      f.request(
+        owner,
+        "POST",
+        "/projects",
+        { displayName: "Paper" },
+        requestKey,
+      );
+    const first = await create(token, key);
+    expect(first.status).toBe(201);
+    const project = (await first.json()) as { id: string };
+    expect(await (await create(token, key)).json()).toEqual(project);
+    expect((await create(token, "short")).status).toBe(400);
+    expect((await create(token, "invalid key with spaces")).status).toBe(400);
+    expect(await (await create(other, key)).json()).not.toEqual(project);
+    expect(await (await create(token)).json()).not.toEqual(
+      await (await create(token)).json(),
+    );
+    expect(f.database.projects.listOwnedPage("user_one").items).toHaveLength(4);
+    expect(
+      (await f.request(token, "DELETE", "/projects/" + project.id)).status,
+    ).toBe(200);
+    expect((await create(token, key)).status).toBe(410);
+    expect(f.database.projects.listOwnedPage("user_one").items).toHaveLength(3);
+  });
+
   it("shares one owner history across service accounts and preserves another owner's 404", async () => {
     const f = fixture(),
       token = f.tokens[0],

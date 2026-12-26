@@ -46,6 +46,7 @@ deploy/scripts/published-release.mjs
 deploy/scripts/release-attestation.mjs
 deploy/scripts/release-version.mjs
 deploy/scripts/release-archive.mjs
+deploy/scripts/mutation-lock.mjs
 deploy/scripts/updater-socket-v1.mjs
 apps/public-mcp-gateway/testing/v178-pairing.ts
 tests/fixtures/legacy-local-mcp-storage.ts

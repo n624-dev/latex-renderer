@@ -4,10 +4,10 @@ category: API
 title: Offentlig API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og last ned PDF-filen.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3252a087b126"
-translatedFrom: "c79f509c08fe"
+revision: "d7564b2fc65c"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -110,6 +110,7 @@ Nøkler som er utstedt hver for seg, får `404` for disse handlingene, også nå
 > [!DETAILS] Lagrede prosjekter og vedlikeholdsmoduser
 >
 > - **Forhåndsvisning av delt utkast.** Send `version` med en API-nøkkel som har `render:create` og `render:draft:write`. Når tokenet for returnert `jobId` hentes, kan samme bruker lese status og utdata for forhåndsvisningen. Token for delte forhåndsvisninger gir ikke tilgang til å avbryte eller slette.
+> - **`POST /api/v1/projects`** Headeren `Idempotency-Key` er valgfri. Send samme navn og nøkkel på nytt innen 24 timer for å hente prosjektets ID.
 > - **Prosjektparametere.** Bruk `cursor` og `pageSize` til sideinndeling i lister, detaljer og jobbhistorikk. For å lagre en revisjon (`POST .../revisions`) sender du `sourceId`, `entrypoint` (relativ sti til en `.tex`), `displayName`, `originalFilename` og `outputs`. Revisjonen gjenbrukes ved samsvar i prosjekt, inndata og startfil. Rendering av en revisjon (`POST .../render`) krever `Idempotency-Key` på 16–200 tegn. Utelater du `outputs`, brukes de opprinnelige innstillingene.
 > - **Begrensninger ved vedlikehold**
 >   - `reject-new-jobs` tillater visning, endring av navn og sletting av prosjekter, lagring av revisjoner og klargjøring av inndata. Nye jobber avvises.

@@ -180,7 +180,16 @@ it.each(["application", "tex"] as const)(
       );
       await page.reload();
       await card.waitFor();
-      await page.getByText(text.ownerChanges, { exact: true }).waitFor();
+      await page
+        .locator("#content > .meta")
+        .filter({ hasText: text.ownerChanges })
+        .waitFor();
+      expect(await page.locator("#content > .meta").innerText()).toBe(
+        text.ownerChanges,
+      );
+      expect(
+        await page.locator("[data-update-action], [data-tex-action]").count(),
+      ).toBe(0);
       expect(
         await page
           .locator(
@@ -206,7 +215,7 @@ it.each(["application", "tex"] as const)(
     const { page, writes, card } = await open(kind, server);
     try {
       const status = card.getByRole("status");
-      const current = card.getByRole("heading");
+      const current = status.getByRole("heading", { level: 2 });
       await card.waitFor();
       const { ids } = kinds[kind];
       const position = (ids as readonly string[]).indexOf("verify");
@@ -501,7 +510,9 @@ it.each(
       ]);
       await card.getByText("Elapsed time: 2:05", { exact: true }).waitFor();
       // The text of the error stays in the details, below the guidance.
-      expect(await card.locator(".operation-error").isVisible()).toBe(true);
+      expect(
+        await card.locator("details[open] .operation-error").isVisible(),
+      ).toBe(true);
       expect(await card.locator(".operation-error").innerText()).toBe(
         "Internal error text",
       );
@@ -564,9 +575,16 @@ it.each(["application", "tex"] as const)(
       };
       await card.getByRole("heading", { name: "Other step (later)" }).waitFor();
       expect(
-        (await card.getByRole("listitem").allInnerTexts()).map((line) =>
-          line.replace(/\s+/g, " ").trim(),
-        ),
+        await card
+          .getByRole("listitem")
+          .evaluateAll((items) =>
+            items.map((item) =>
+              [
+                item.querySelector(".step-label")?.textContent,
+                item.querySelector(".step-state")?.textContent,
+              ].join(" "),
+            ),
+          ),
       ).toEqual([
         "Other step (constructor) Done",
         "Other step (new-step) Unknown",
@@ -636,7 +654,9 @@ it.each(["application", "tex"] as const)(
         id: "op-2",
         log: "Second log",
       };
-      await page.locator(kinds[kind].apply).focus();
+      const apply = page.locator(kinds[kind].apply);
+      await apply.waitFor();
+      await apply.focus();
       await page.evaluate(() =>
         document.dispatchEvent(new Event("visibilitychange")),
       );

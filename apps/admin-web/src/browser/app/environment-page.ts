@@ -26,11 +26,11 @@ export function installEnvironment(fetcher: Fetcher) {
   watchConversion(
     {
       mode: "return",
-      fetcher,
       event() {},
       sources: [
         {
           url: "/app/api/v1/environment",
+          read: fetcher,
           change(raw) {
             const v = raw as {
               texliveVersion: string;

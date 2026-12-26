@@ -7,7 +7,10 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { promisify } from "node:util";
-import { importServerSetupReview } from "../../packages/server-setup-core/src/index.mjs";
+import {
+  importServerSetupReview,
+  setupAuditWarning,
+} from "../../packages/server-setup-core/src/index.mjs";
 import { runServerSetupCui, runSetupBackupCui } from "./server-setup-cui.mjs";
 import {
   controlledServerSetupRelease,
@@ -127,9 +130,12 @@ export async function createPreparedServerSetupHost() {
         "Prepared host operation failed; inspect private recovery state",
       );
     }
-    if (preparedHostErrorCodes.has(reply.code))
+    if (preparedHostErrorCodes.has(reply.code) || reply.audit === "failed")
       throw Object.assign(new Error("Prepared host operation failed"), {
-        code: reply.code,
+        code: preparedHostErrorCodes.has(reply.code)
+          ? reply.code
+          : "OPERATION_FAILED",
+        ...setupAuditWarning(reply),
       });
     return reply.result;
   }
@@ -179,8 +185,16 @@ async function runPreparedHostOperation(action) {
           : await host.apply(input);
     }
   } catch (error) {
-    if (!preparedHostErrorCodes.has(error.code)) throw error;
-    process.stdout.write(JSON.stringify({ code: error.code }));
+    const warning = setupAuditWarning(error);
+    if (!preparedHostErrorCodes.has(error.code) && !warning.audit) throw error;
+    process.stdout.write(
+      JSON.stringify({
+        code: preparedHostErrorCodes.has(error.code)
+          ? error.code
+          : "OPERATION_FAILED",
+        ...warning,
+      }),
+    );
     return;
   }
   process.stdout.write(JSON.stringify({ result }));

@@ -4,10 +4,10 @@ category: CLI
 title: Преобразование документов и скачивание результатов с помощью CLI
 description: Компилируйте TeX в терминале и скачивайте PDF, журналы и изображения страниц.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "6e21f94e1850"
-translatedFrom: "3c611634d427"
+revision: "80723843fe3c"
+translatedFrom: "a37bc94d3141"
 ---
 
 В папке с файлом `main.tex` выполните `n624-latex main.tex`, чтобы сохранить там же PDF. При первом использовании [установите CLI](/ru/docs/client/) и настройте подключение.
@@ -179,7 +179,7 @@ n624-latex source download <sourceId> --file main.tex --output .render/source
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
@@ -189,6 +189,7 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Если ответ потерян, повторите `projects create` в течение 24 часов с тем же именем и ключом `--idempotency-key`. Если ключ не указан, CLI создаёт его и показывает при ошибке соединения.
 - **`save`** подготавливает каталог или ZIP в качестве входного набора и сохраняет в проекте неизменяемую ревизию. С `--svg` начальные форматы вывода ревизии — PDF и SVG.
 - **`render`** создаёт задание из сохранённой ревизии. Только `--svg` переопределяет параметры вывода. Если ответ на отправку потерян, в течение 24 часов повторите команду с теми же параметрами и значением `--idempotency-key` из сообщения об ошибке. Для нового задания используйте новый ключ.
 - **`list`, `get` и `jobs`** принимают `--cursor` для получения следующей страницы.

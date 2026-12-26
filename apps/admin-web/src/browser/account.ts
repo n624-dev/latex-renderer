@@ -1,3 +1,4 @@
+import { recordSignIn } from "./login-link.js";
 export function showAccount(person: {
   role?: string;
   displayName?: string;
@@ -22,7 +23,7 @@ export function showAccount(person: {
 }
 
 export function loadAdminAccount() {
-  void fetch("/admin/api/v1/me", {
+  return fetch("/admin/api/v1/me", {
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
@@ -34,10 +35,17 @@ export function loadAdminAccount() {
         displayName?: string;
         userId?: string;
       };
-      if (person.role === "owner" || person.role === "admin")
+      if (
+        (person.role === "owner" || person.role === "admin") &&
+        person.userId
+      ) {
+        recordSignIn();
         showAccount(person);
+        return person;
+      }
     })
     .catch(() => {
       /* Owner links stay hidden without a verified identity. */
+      return undefined;
     });
 }

@@ -195,6 +195,7 @@ it("keeps public links, direct downloads and the way home usable on a phone", as
       "/app/",
     );
     await page.locator('main a[href="/de/downloads/"]').click();
+    await page.waitForURL(origin + "/de/downloads/");
     expect(await page.locator("tbody tr").count()).toBe(4);
     expect(await page.locator('main a[href*="/mcpb/"]').count()).toBe(0);
     await page.locator("main summary").click();
@@ -207,7 +208,7 @@ it("keeps public links, direct downloads and the way home usable on a phone", as
     const response = await page.goto(origin + "/missing/?locale=de");
     expect(response?.status()).toBe(404);
     await page.locator(".back-home a").click();
-    expect(new URL(page.url()).pathname).toBe("/de/");
+    await page.waitForURL(origin + "/de/");
   } finally {
     await page.close();
   }

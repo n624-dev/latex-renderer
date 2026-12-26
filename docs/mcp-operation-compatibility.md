@@ -9,6 +9,8 @@ Webアプリの変換履歴では、所有者が保存期限の切れた変換�
 - **直接Remote MCP** はRendererのOAuthを使います。**公開MCP** はゲートウェイと選択したRendererの両方の認可に従います。公開MCPからRendererに接続するHTTPS方式と外向きエージェント方式は同じカタログを使います。
 - 公開MCPのカタログには、`create_render` の入力元や `create_source` のファイル内容の指定方法など、実行時に検証する引数の制約が含まれます。`get_profile` は引数を受け取りません。
 
+HTTP API の `POST /api/v1/projects` と CLI の `projects create` は、同じ名前とキーで24時間以内に再送すると同じProject IDを返します。MCP の `create_project` にはキーの指定がないため、応答が届かない場合は `list_projects` で確認してください。
+
 ## 保存容量の応答形式
 
 `get_project_storage_usage` と `apply_project_changes` は、ツール一覧に `storageDiagnostics` がある場合、引数に `"storageDiagnostics": "v2"` を指定できます。HTTP APIでは `Prefer: storage-diagnostics-v2` を送ります。指定を省略すると、v1.7.4の応答形式が返ります。更新前のHTTPサーバーからは、指定しても従来の応答形式が返ります。
@@ -22,6 +24,8 @@ Webアプリの変換履歴では、所有者が保存期限の切れた変換�
 ## 接続失敗と状態確認の再試行
 
 App APIと管理APIの条件付き取得（`If-None-Match`、`304`）はWeb画面向けです。MCPのツール、応答形式、再試行の条件は変わりません。
+
+公開MCPで単発Sourceのダウンロードが中断した場合は、ダウンロードを最初からやり直します。直前に終了した転送の初回リクエストが遅れて届いても、その転送は再開しません。
 
 Local MCPとCLIは、Rendererへの接続が失敗した場合（接続拒否、接続のリセット、名前解決の失敗、接続や応答待ちのタイムアウト、ダウンロード中の切断など）に、エラーコード `RENDERER_CONNECTION_FAILED`（HTTP状態503相当）を返します。原因コード（例: `ECONNREFUSED`）は、CLIのJSON出力では `details.cause`、CLIの通常出力では翻訳済みメッセージの後ろの括弧内、Local MCPではメッセージ末尾の `Cause:` に示します。これまでは、Local MCPでは `INTERNAL_ERROR`、CLIでは `INTERNAL_ERROR` と `fetch failed (原因コード)` が返っていました。利用者による中止、時間切れ、その他の想定外の例外は従来どおりです。
 
@@ -121,6 +125,8 @@ Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADM
 | `get_render_preview_crop`   | ページの指定領域を拡大                             |     ○     |       ○        |    ○    | Remote系 `mcp:read`。`compareTo` に別のJobとPDFのSHA-256を指定すると、両方から同じ物理ページ番号と正規化矩形を切り出す。Local `render:pdf:inspect` |
 | `get_render_preview_sheet`  | 複数ページを並べたプレビュー                       |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                               |
 | `locate_render_source`      | プレビュー位置に対応するTeXソース候補              |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                               |
+
+Local MCP の `download_render_artifacts` はサイズを指定した PNG の生成待ちや混雑時に、ページごとに最長100秒、サーバーの `Retry-After` に従って再試行します。呼び出しがキャンセルされた場合はその時点で停止します。
 
 ## PDF品質検査
 

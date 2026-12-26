@@ -208,6 +208,8 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
   }
 });
 
+type SearchProbe = { queries: string[]; normalizations: string[] };
+
 it("searches after a pause and announces only the result count", async () => {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser);
@@ -228,10 +230,23 @@ it("searches after a pause and announces only the result count", async () => {
     await page.addInitScript(() => {
       // eslint-disable-next-line @typescript-eslint/unbound-method
       const original = String.prototype.normalize;
-      const counter = window as unknown as { normalizations: number };
-      counter.normalizations = 0;
-      String.prototype.normalize = function (form?: string) {
-        counter.normalizations += 1;
+      const probe = window as unknown as SearchProbe;
+      probe.queries = [];
+      probe.normalizations = [];
+      for (const eventName of ["input", "compositionend"])
+        document.addEventListener(
+          eventName,
+          (event) => {
+            if (
+              event.target instanceof HTMLInputElement &&
+              event.target.id === "docs-search"
+            )
+              probe.queries.push(event.target.value);
+          },
+          true,
+        );
+      String.prototype.normalize = function (this: string, form?: string) {
+        if (form === "NFKC") probe.normalizations.push(this.valueOf());
         return Reflect.apply(original, this, [form]);
       };
     });
@@ -285,10 +300,14 @@ it("searches after a pause and announces only the result count", async () => {
       .toEqual(["Beta — About Beta"]);
     expect(await status.textContent()).toBe("Pages shown: 1");
 
-    // Loaded articles are not normalized again.
-    const before = await page.evaluate(
-      () => (window as unknown as { normalizations: number }).normalizations,
-    );
+    // Engines differ in the events sent by fill. Each search event should
+    // normalize its query once, without revisiting any article.
+    await page.evaluate(() => {
+      const probe = window as unknown as SearchProbe;
+      probe.queries.length = 0;
+      probe.normalizations.length = 0;
+    });
+    await search.press("End");
     await search.pressSequentially(" text");
     await page.clock.runFor(149);
     expect(await links.count()).toBe(1);
@@ -298,11 +317,19 @@ it("searches after a pause and announces only the result count", async () => {
     await page.clock.runFor(1);
     await expect.poll(() => links.count()).toBe(3);
     expect(await status.textContent()).toBe("Pages shown: 3");
-    expect(
-      await page.evaluate(
-        () => (window as unknown as { normalizations: number }).normalizations,
-      ),
-    ).toBe(before + " text".length + 1);
+    const { queries, normalizations } = await page.evaluate(() => {
+      const probe = window as unknown as SearchProbe;
+      return { queries: probe.queries, normalizations: probe.normalizations };
+    });
+    expect(queries.slice(0, 5)).toEqual([
+      "beta ",
+      "beta t",
+      "beta te",
+      "beta tex",
+      "beta text",
+    ]);
+    expect(queries.at(-1)).toBe("shared");
+    expect(normalizations).toEqual(queries);
 
     // Text which an IME has not confirmed is not announced.
     await search.evaluate((node: HTMLInputElement) => {

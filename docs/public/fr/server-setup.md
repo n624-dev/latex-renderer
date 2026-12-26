@@ -6,8 +6,8 @@ description: Configurez l’authentification, HTTPS et les limites d’exécutio
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "ced6244809f7"
-translatedFrom: "ad0b9e525434"
+revision: "6113037321ff"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Connectez-vous et créez un PDF.** Utilisez une autre fenêtre du navigateur pour [vérifier l’installation](/fr/docs/self-hosting/#導入完了の確認).
 
 Si vous activez les mots de passe et OIDC lors d’une nouvelle installation, inscrivez d’abord le propriétaire par mot de passe et ajoutez les valeurs OIDC `issuer` et `subject` à ce compte. Dans les limites d’exécution, le seuil de démarrage correspond à la mémoire libre requise avant de lancer une tâche, et la limite d’exécution à la mémoire utilisable par le conteneur.
+
+Si l’assistant signale un échec d’écriture dans le journal d’audit, vérifiez le résultat de l’opération. Cet échec n’annule pas une modification déjà appliquée.
 
 ## Examiner une modification interrompue {#中断した変更を確認する}
 

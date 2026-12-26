@@ -6,6 +6,7 @@ import {
   humanResourceWait,
 } from "./messages.js";
 import { connectionMenu } from "./connection-menu.js";
+import { randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -899,8 +900,33 @@ projects
 projects
   .command("create")
   .argument("<name>")
-  .action(async (name: string) => {
-    const result = await (await configuredClient()).createProject(name);
+  .option("--idempotency-key <key>", idempotencyKeyHelp)
+  .action(async (name: string, options: { idempotencyKey?: string }) => {
+    const client = await configuredClient();
+    const key = options.idempotencyKey ?? randomUUID();
+    const result = await client
+      .createProject(name, key)
+      .catch((error: unknown) => {
+        if (
+          options.idempotencyKey === undefined &&
+          (!(error instanceof AppError) ||
+            error.status >= 500 ||
+            error.status === 408)
+        ) {
+          if (isJsonMode()) {
+            writeJson({
+              success: false,
+              command: "projects.create",
+              error: { ...normalizeError(error), idempotencyKey: key },
+            });
+            process.exitCode = 1;
+            return;
+          }
+          process.stderr.write(`--idempotency-key ${key}\n`);
+        }
+        throw error;
+      });
+    if (!result) return;
     emitSuccess("projects.create", result, () =>
       process.stdout.write(`${result.id}\n`),
     );

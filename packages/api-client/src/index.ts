@@ -3,7 +3,6 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, rename, rm } from "node:fs/promises";
 import { Readable, Transform, type Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { setTimeout as delay } from "node:timers/promises";
 import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import {
   JobStatusSchema,
@@ -56,9 +55,12 @@ import {
 import {
   abortable,
   AppError,
+  chosenPreviewWaitMs,
   PUBLIC_API_PREFIX,
   credentialUrl,
   normalizeConnectionFailure,
+  previewRetryDelay,
+  sleep,
   trustedCredentialUrl,
   withRetryAfter,
   type ResourceLimits,
@@ -731,12 +733,20 @@ export class RendererClient {
     });
     return await authoringResponse(response);
   }
-  async createProject(displayName: string): Promise<{ id: string }> {
+  async createProject(
+    displayName: string,
+    idempotencyKey?: string,
+  ): Promise<{ id: string }> {
     const response = await transportFetch(
       new URL(`${PUBLIC_API_PREFIX}/projects`, this.#baseUrl),
       {
         method: "POST",
-        headers: this.headers({ "Content-Type": "application/json" }),
+        headers: this.headers({
+          "Content-Type": "application/json",
+          ...(idempotencyKey === undefined
+            ? {}
+            : { "Idempotency-Key": idempotencyKey }),
+        }),
         body: JSON.stringify({ displayName }),
         redirect: "error",
       },
@@ -980,20 +990,14 @@ export class RendererClient {
     const target = this.credentialTarget(
         this.previewUrl(jobId, `page-${page}.png`, options.resolution),
       ),
-      // The Worker can use 75 seconds for a chosen size. The server answers a
-      // pending request after 12 seconds.
-      [waitMs, attempts] = options.resolution ? [100_000, 7] : [60_000, 6],
-      deadline = Date.now() + waitMs;
+      deadline =
+        Date.now() + (options.resolution ? chosenPreviewWaitMs : 60_000);
     let waiting = new AppError(
       "PREVIEW_PENDING",
       "Preview is not ready; retry shortly",
       503,
     );
-    for (
-      let attempt = 0;
-      attempt < attempts && Date.now() < deadline;
-      attempt++
-    ) {
+    for (let attempt = 0; Date.now() < deadline; attempt++) {
       options.signal?.throwIfAborted();
       const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now())),
         signal = options.signal
@@ -1042,12 +1046,9 @@ export class RendererClient {
         ),
         retryAfter,
       );
-      if (attempt < attempts - 1 && Date.now() + 2000 < deadline)
-        await delay(
-          2000,
-          undefined,
-          options.signal ? { signal: options.signal } : undefined,
-        );
+      const delay = previewRetryDelay(attempt, retryAfter, deadline);
+      if (delay === 0) break;
+      await sleep(delay, options.signal);
     }
     throw waiting;
   }

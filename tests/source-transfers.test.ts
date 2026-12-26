@@ -49,6 +49,25 @@ it("reads one open Source in order and closes it after the last byte", async () 
   });
 });
 
+it("rejects late probes after a close or the final byte without opening a new lease", async () => {
+  const transfers = new SourceTransfers();
+  await transfers.close("early");
+  await transfers.read("closed", 0, 0, source().open);
+  await transfers.close("closed");
+  const finished = source();
+  await transfers.read("finished", 0, 0, finished.open);
+  await transfers.read("finished", 0, bytes.length, finished.open);
+  const next = source();
+  for (const key of ["early", "closed", "finished"])
+    await expect(transfers.read(key, 0, 0, next.open)).rejects.toMatchObject({
+      code: "SOURCE_DOWNLOAD_INTERRUPTED",
+    });
+  expect(next.open).not.toHaveBeenCalled();
+  await transfers.read("fresh", 0, 0, next.open);
+  await transfers.close("fresh");
+  expect(next.open).toHaveBeenCalledOnce();
+});
+
 it("never returns the last bytes of changed or shortened content", async () => {
   for (const content of ["012345678X", "01234"]) {
     const transfers = new SourceTransfers();
@@ -82,4 +101,8 @@ it("does not repeat earlier bytes, and ends an idle or closed transfer", async (
   expect(idle.stream.destroyed).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
   expect(idle.stream.destroyed).toBe(true);
+  await expect(transfers.read("idle", 0, 0, idle.open)).rejects.toMatchObject({
+    status: 503,
+  });
+  expect(idle.open).toHaveBeenCalledOnce();
 });

@@ -23,9 +23,23 @@ export function launchTestBrowser(): Promise<Browser> {
   return { chromium, webkit, firefox }[browserSettings().engine].launch();
 }
 
-export function newTestPage(
+export async function newTestPage(
   browser: Browser,
   options: BrowserContextOptions = {},
 ) {
-  return browser.newPage({ hasTouch: browserSettings().hasTouch, ...options });
+  const page = await browser.newPage({
+    hasTouch: browserSettings().hasTouch,
+    ...options,
+  });
+  // Leave time for diagnostics and cleanup before Vitest cancels the test.
+  page.setDefaultTimeout(5000);
+  return page;
+}
+
+export function holdResponse() {
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
 }

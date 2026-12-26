@@ -1,4 +1,5 @@
 import { formatDate, formatEngine, formatBytes } from "../format.js";
+import { runBoundedBatch } from "../render/batch.js";
 import { statusBadge as badge } from "../status.js";
 import type {
   JobRetryResponse,
@@ -229,34 +230,51 @@ export function jobTable(
 
 // Read only names needed by this page, including users outside the first page.
 export function jobNames(request: AdminInput["request"], out: HTMLElement) {
-  const names = new Map<string, string>();
-  return async () => {
+  const names = new Map<string, { name: string; expiresAt: number }>();
+  let pending = Promise.resolve();
+  async function fill() {
     if (!("ownerDocument" in out)) return;
-    const cells = [...out.querySelectorAll<HTMLElement>("[data-user]")];
-    const ids = [
-      ...new Set(
-        cells
-          .map((cell) => cell.dataset.user)
-          .filter((id): id is string => !!id && !names.has(id)),
-      ),
-    ];
-    for (const id of ids) {
+    const cells = new Map<string, HTMLElement[]>();
+    for (const cell of out.querySelectorAll<HTMLElement>("[data-user]")) {
+      const id = cell.dataset.user;
+      if (!id) continue;
+      const group = cells.get(id) ?? [];
+      group.push(cell);
+      cells.set(id, group);
+    }
+    await runBoundedBatch([...cells], 6, async ([id, group]) => {
       if (!out.isConnected) return;
-      const user = await request("/users/" + encodeURIComponent(id), {
-        headers: {
-          "X-Background-Refresh": "1",
-          "X-Requested-With": "XMLHttpRequest",
-        },
-        redirect: "error",
-      }).catch(() => null);
-      if (hasText(user, "display_name", "id") && user.id === id)
-        names.set(id, user.display_name);
-    }
-    for (const cell of cells) {
-      const name = names.get(cell.dataset.user ?? "");
-      if (name && cell.isConnected && !busyField(cell)) cell.textContent = name;
-    }
-  };
+      let cached = names.get(id);
+      if (!cached || cached.expiresAt <= Date.now()) {
+        const user = await request("/users/" + encodeURIComponent(id), {
+          headers: {
+            "X-Background-Refresh": "1",
+            "X-Requested-With": "XMLHttpRequest",
+          },
+          redirect: "error",
+        }).catch(() => null);
+        if (hasText(user, "display_name", "id") && user.id === id) {
+          cached = {
+            name: user.display_name,
+            expiresAt: Date.now() + 5 * 60_000,
+          };
+          names.set(id, cached);
+        }
+      }
+      const name = cached?.name;
+      if (name)
+        for (const cell of group)
+          if (
+            cell.isConnected &&
+            cell.dataset.user === id &&
+            cell.textContent !== name &&
+            !busyField(cell)
+          )
+            cell.textContent = name;
+    });
+  }
+  // A list refresh can arrive while the previous page is still resolving.
+  return () => (pending = pending.then(fill));
 }
 export function createJobs({
   adminMessage,
@@ -686,19 +704,15 @@ export function createJobs({
     if (!("ownerDocument" in out)) return;
     void names();
     const selected = () => [
-      ...out.querySelectorAll<HTMLInputElement>("[data-select]:checked"),
+      ...out.querySelectorAll<HTMLInputElement>(
+        "[data-select]:enabled:checked",
+      ),
     ];
     const remove = requireElement<HTMLButtonElement>(out, "#delete-selected");
     const sync = () => {
       const count = selected().length;
       remove.hidden = !count;
-      for (const box of out.querySelectorAll<HTMLInputElement>(
-        "[data-removed] [data-select]",
-      ))
-        box.disabled = !box.checked;
-      remove.disabled =
-        count > 100 ||
-        selected().some((box) => !!box.closest("[data-removed]"));
+      remove.disabled = count > 100;
       const label = adminMessage("deleteSelectedJobs", { count });
       if (remove.textContent !== label) remove.textContent = label;
     };
@@ -761,6 +775,7 @@ export function createJobs({
       sources: [
         {
           url: "/admin/api/v1" + path,
+          unchanged: () => void names(),
           change(value) {
             const page = parse(value);
             const updated = list.update(
@@ -1227,6 +1242,7 @@ export function createJobs({
         sources: [
           {
             url: "/admin/api/v1/jobs/" + encodeURIComponent(id),
+            unchanged: () => void names(),
             change(value) {
               const next = value as JobDetail;
               if (
@@ -1240,7 +1256,10 @@ export function createJobs({
                   adminMessage("theServerReturnedAnInvalidResponse"),
                 );
               current = next;
-              if (JSON.stringify(next) === displayedJob) return true;
+              if (JSON.stringify(next) === displayedJob) {
+                void names();
+                return true;
+              }
               const dialog =
                 document.querySelector<HTMLDialogElement>("dialog[open]");
               if (dialog) {

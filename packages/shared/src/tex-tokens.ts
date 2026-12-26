@@ -9,15 +9,22 @@ export interface TexToken {
 // many unfinished commands cannot make a scan slow. Call them with increasing
 // positions.
 function verbatimSearch(source: string) {
-  let sameCharacter: Int32Array | undefined;
+  // One position per distinct UTF-16 code unit on the current line.
+  const last = new Map<string, number>();
   let lineEnd = -1;
   let bracket = -1;
 
   const endOfLine = (from: number) => {
     if (lineEnd < from) {
+      last.clear();
       lineEnd = from;
-      while (lineEnd < source.length && !/[\r\n]/.test(source.charAt(lineEnd)))
+      while (
+        lineEnd < source.length &&
+        !/[\r\n]/.test(source.charAt(lineEnd))
+      ) {
+        last.set(source.charAt(lineEnd), lineEnd);
         lineEnd++;
+      }
     }
     return lineEnd;
   };
@@ -32,17 +39,10 @@ function verbatimSearch(source: string) {
   const delimited = (start: number, end: number, excluded = "") => {
     const delimiter = source.charAt(start);
     if (start >= end || /\s/.test(delimiter) || delimiter === excluded) return;
-    if (!sameCharacter) {
-      sameCharacter = new Int32Array(source.length);
-      const next = new Map<number, number>();
-      for (let index = source.length - 1; index >= 0; index--) {
-        const code = source.charCodeAt(index);
-        sameCharacter[index] = next.get(code) ?? source.length;
-        next.set(code, index);
-      }
-    }
-    const close = sameCharacter[start] ?? source.length;
-    return close < end ? close + 1 : undefined;
+    // Search only when a closer exists. Each successful search skips
+    // everything it scanned, even if many other delimiters are unfinished.
+    if ((last.get(delimiter) ?? -1) <= start) return;
+    return source.indexOf(delimiter, start + 1) + 1;
   };
 
   return {
@@ -127,7 +127,7 @@ export function texTokens(
     }
     if (value === "\\begin") {
       const begin = fileScan
-        ? /\{(verbatim\*?|(?:B|L)?Verbatim\*?|lstlisting\*?|minted\*?|comment|filecontents\*?|alltt|tcolorboxlisting|tcblisting|VerbatimOut|SaveVerbatim)\}/y
+        ? /\{(verbatim\*?|(?:B|L)?Verbatim\*?|lstlisting\*?|minted\*?|comment|filecontents\*?|tcolorboxlisting|tcblisting|VerbatimOut|SaveVerbatim)\}/y
         : /\{(verbatim\*?|Verbatim\*?|lstlisting|minted)\}/y;
       begin.lastIndex = skipBlank(
         source,
@@ -136,7 +136,10 @@ export function texTokens(
       );
       const environment = begin.exec(source)?.[1];
       if (environment) {
-        if (environment.startsWith("filecontents")) {
+        if (
+          environment.startsWith("filecontents") ||
+          environment === "VerbatimOut"
+        ) {
           let start = skipBlank(source, begin.lastIndex, false);
           if (source.charAt(start) === "[")
             start = skipBlank(
@@ -152,9 +155,11 @@ export function texTokens(
         const marker = "\\end{" + environment + "}";
         const end = source.indexOf(marker, begin.lastIndex);
         const next = end === -1 ? source.length : end + marker.length;
-        line +=
-          source.slice(pattern.lastIndex, next).match(/\r\n|\r|\n/g)?.length ??
-          0;
+        for (let i = pattern.lastIndex; i < next; i++) {
+          const ch = source.charAt(i);
+          if (ch === "\r" || (ch === "\n" && source.charAt(i - 1) !== "\r"))
+            line++;
+        }
         pattern.lastIndex = next;
         leading = false;
         continue;

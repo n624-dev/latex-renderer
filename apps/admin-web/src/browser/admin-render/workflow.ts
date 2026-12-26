@@ -1,5 +1,7 @@
+import type { Identity } from "../session-recovery.js";
 import {
   startRefresh,
+  type RefreshEvent,
   type RefreshSource,
 } from "@latex-renderer/client-core/browser-refresh";
 import { createStatusInterval } from "@latex-renderer/client-core/status-interval";
@@ -7,6 +9,7 @@ import { openDialog } from "../dialogs.js";
 import {
   showReference,
   afterSignIn,
+  registerAdminSession,
   requireElement,
   shortId,
   connectionNotice,
@@ -33,7 +36,7 @@ import {
   fetchAdminRenderTargets,
   fetchRenderArtifact,
   renderJobResponse,
-  parseAdminRenderTargets,
+  readAdminRenderTargets,
 } from "./api.js";
 import {
   type RenewableAdminJobTicket,
@@ -103,6 +106,7 @@ const renderDiagnosticMessages: Readonly<
 
 export function installRenderWorkflow(
   csrfToken: string,
+  me: Identity,
   message: AdminRenderText,
   upload: UploadMessages,
 ): void {
@@ -209,6 +213,7 @@ export function installRenderWorkflow(
     expiresAt?: string;
     renewal?: Promise<void>;
     retryKey?: string;
+    replay?: () => void;
     job?: BrowserJobStatus;
     message?: string;
     canceled: boolean;
@@ -233,9 +238,9 @@ export function installRenderWorkflow(
     return globalThis.fetch(input, { ...init, headers });
   };
   const origin = globalThis.location.origin,
-    renderTargets = fetchAdminRenderTargets(fetcher, origin),
     sleep = (ms: number) =>
       new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+  let renderTargets = fetchAdminRenderTargets(fetcher, origin);
   const updateStart = () => {
     const chosen = prepared.filter((item) => item.selected);
     const registerOnly = !renderNow.checked,
@@ -267,6 +272,7 @@ export function installRenderWorkflow(
   };
   const setRunning = (value: boolean) => {
     running = value;
+    if (value) monitorDenied = false;
     for (const reset of resets) reset.hidden = value;
     input.disabled = value;
     directory.disabled = value;
@@ -280,6 +286,7 @@ export function installRenderWorkflow(
   const withTicket = <T>(
     task: Task,
     operation: (ticket: string, jobId: string) => Promise<T>,
+    poll?: RequestInit,
   ) => {
     const jobId = task.jobId;
     if (!jobId || !task.jobTicket) throw new Error(message("missingJobTicket"));
@@ -292,6 +299,9 @@ export function installRenderWorkflow(
       (renewed) => {
         csrfToken = renewed;
       },
+      me,
+      poll?.signal,
+      poll !== undefined,
     );
   };
   const clearTickets = () => {
@@ -358,7 +368,13 @@ export function installRenderWorkflow(
     status.textContent = message("loading");
     inspect.disabled = true;
     updateStart();
-    // Build an isolated selection; publish it only if it is still current.
+    const omissions = () =>
+      omittedFileList(
+        message("filesNotSent", { count: omitted.size }),
+        files,
+        omitted,
+      );
+    // Publish the selection only if it is still current.
     const commitSelection = (items: Prepared[], blob: Blob | undefined) => {
       prepared = items;
       sharedBlob = blob;
@@ -475,14 +491,6 @@ export function installRenderWorkflow(
             names,
           ),
         );
-        if (omitted.size > 0)
-          details.append(
-            omittedFileList(
-              message("filesNotSent", { count: omitted.size }),
-              files,
-              omitted,
-            ),
-          );
         prepared = entrypoints.map((entrypoint) => ({
           label: entrypoint,
           entrypoint,
@@ -495,6 +503,7 @@ export function installRenderWorkflow(
       if (current !== generation) return;
       commitSelection(prepared, sharedBlob);
       prepared.forEach(addChoice);
+      if (omitted.size) details.append(omissions());
       selection.append(details);
       form.hidden = true;
       step(1);
@@ -511,6 +520,7 @@ export function installRenderWorkflow(
       if (current === generation) {
         status.textContent = "";
         error.textContent = errorText(caught);
+        if (omitted.size) error.append(omissions());
       }
     } finally {
       if (current === generation) {
@@ -528,6 +538,12 @@ export function installRenderWorkflow(
       (typeof value.status === "number" && value.status >= 500)
     );
   };
+  const ambiguous = (caught: unknown) => {
+    const status = (caught as { status?: unknown } | null)?.status;
+    return typeof status !== "number" || status === 408 || status >= 500;
+  };
+  const reserveFetch: RenderFetch = (url, init) =>
+    fetcher(url, { ...init, signal: AbortSignal.timeout(30_000) });
   const bounded = async <T>(operation: () => Promise<T>): Promise<T> => {
     let last: unknown;
     for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -617,7 +633,7 @@ export function installRenderWorkflow(
       const icon = partial
         ? "partial"
         : task.state === "failed-local"
-          ? task.jobId
+          ? task.jobId || task.replay
             ? "unconfirmed"
             : "failed"
           : task.state === "registered"
@@ -710,6 +726,20 @@ export function installRenderWorkflow(
           actions.append(button);
         }
       }
+      if (task.replay) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.textContent = message("retryWithTheSameInput");
+        button.disabled = running;
+        button.onclick = () => {
+          if (!running && task.replay) {
+            button.disabled = true;
+            task.replay();
+          }
+        };
+        actions.append(button);
+      }
       if (task.jobId) {
         if (task.state === "failed-local" && task.jobTicket) {
           const resume = document.createElement("button");
@@ -799,13 +829,17 @@ export function installRenderWorkflow(
         (task) => taskFinished(task.state) || task.state === "failed-local",
       ).length,
       unknown = tasks.filter(
-        (task) => task.state === "failed-local" && task.jobId,
+        (task) => task.state === "failed-local" && (task.jobId || task.replay),
       ).length,
-      failed = completed - succeeded - unknown,
+      canceled = tasks.filter(
+        (task) => task.state === "canceled" || task.state === "canceled-local",
+      ).length,
+      failed = completed - succeeded - unknown - canceled,
       active = tasks.length - completed;
     const totals = [
       [message("succeeded"), succeeded],
       [message("failed"), failed],
+      [message("canceled"), canceled],
       [message("processing"), active],
       [message("resourceUnverified"), unknown],
     ] as const;
@@ -819,7 +853,13 @@ export function installRenderWorkflow(
     }
     cancelAll.hidden = !running || !active;
     warning.hidden = !running && !unknown;
-    const caution = message(unknown ? "dailyUnconfirmed" : "dailyKeepOpen");
+    const caution = message(
+      tasks.some((task) => task.replay)
+        ? "retryWithTheSameInput"
+        : unknown
+          ? "dailyUnconfirmed"
+          : "dailyKeepOpen",
+    );
     if (warning.textContent !== caution && !busyField(warning))
       warning.textContent = caution;
     const confirm = main.querySelector<HTMLDialogElement>(
@@ -853,8 +893,11 @@ export function installRenderWorkflow(
     if (title.textContent !== progress && !busyField(title))
       title.textContent = progress;
   };
+  let sharedUpload: AbortController | undefined;
   const cancelTask = async (task: Task) => {
     task.canceled = true;
+    if (sharedUpload && tasks.every((item) => item.canceled))
+      sharedUpload.abort();
     if (task.jobId && task.jobTicket) {
       task.message = message("requestingCancellation");
       renderRows();
@@ -910,24 +953,36 @@ export function installRenderWorkflow(
       error.textContent = errorText(caught);
     }
   };
-  const reserveSource = async (task: Task, apiKeyId: string) => {
+  const reserveSource = async (
+    task: Task,
+    apiKeyId: string,
+    signal?: AbortSignal,
+  ) => {
     const key = `source-${task.sourceKey}`,
-      ticket = await bounded(() =>
-        createAdminSourceTicket(
-          fetcher,
+      ticket = await bounded(() => {
+        signal?.throwIfAborted();
+        return createAdminSourceTicket(
+          reserveFetch,
           origin,
           apiKeyId,
           task.size,
           task.sha256,
           key,
           csrfToken,
-        ),
-      );
+        );
+      });
     if (ticket.uploadRequired) {
+      signal?.throwIfAborted();
       // Other documents may still need the Source of a canceled one.
       if (!task.canceled) task.state = "uploading";
       renderRows();
-      await bounded(() => uploadSourceZip(fetcher, ticket, task.blob));
+      const send: RenderFetch = signal
+        ? (url, init) => fetcher(url, { ...init, signal })
+        : fetcher;
+      await bounded(() => {
+        signal?.throwIfAborted();
+        return uploadSourceZip(send, ticket, task.blob);
+      });
       if (ticket.uploadTicket) ticket.uploadTicket = "";
     }
     task.sourceId = ticket.sourceId;
@@ -951,9 +1006,41 @@ export function installRenderWorkflow(
   };
   // All active jobs share the screen's conditional reader. Each source owns
   // its renewable ticket and resolves exactly one bounded batch slot.
-  const sources: RefreshSource[] = [];
+  type JobSource = RefreshSource & { deny(): void };
+  const sources: JobSource[] = [];
+  let monitorDenied = false;
   let monitor: ReturnType<typeof startRefresh> | undefined;
-  const delays = new Map<RefreshSource, number>();
+  const waitingUntil = new Map<RefreshSource, number>();
+  let recovery: ReturnType<typeof afterSignIn>;
+  function connection(event: RefreshEvent, resume: () => void) {
+    if (event.state === "forbidden") {
+      monitorDenied = true;
+      for (const source of [...sources]) source.deny();
+    }
+    connectionNotice(main, message, event);
+    if (event.state === "signed-out")
+      recovery = afterSignIn(resume, () =>
+        connection(
+          {
+            ...event,
+            state: "forbidden",
+            status: 403,
+          },
+          resume,
+        ),
+      );
+  }
+  function watchJobs() {
+    monitor = startRefresh({
+      mode: "progress",
+      sources,
+      minimumDelay: () =>
+        waitingUntil.size < sources.length
+          ? 1200
+          : Math.max(1200, Math.min(...waitingUntil.values()) - Date.now()),
+      event: (event) => connection(event, watchJobs),
+    });
+  }
   const poll = (task: Task, current: number) =>
     new Promise<void>((resolve, reject) => {
       if (!task.jobId || !task.jobTicket || current !== generation) {
@@ -961,13 +1048,17 @@ export function installRenderWorkflow(
         return;
       }
       const id = task.jobId;
+      if (monitorDenied) {
+        reject(new Error(message("couldNotConfirmJobState")));
+        return;
+      }
       const interval = createStatusInterval();
       let failures = 0;
       function done(error?: unknown) {
         const index = sources.indexOf(source);
         if (index < 0) return;
         sources.splice(index, 1);
-        delays.delete(source);
+        waitingUntil.delete(source);
         if (!sources.length) {
           monitor?.stop();
           monitor = undefined;
@@ -980,22 +1071,43 @@ export function installRenderWorkflow(
       function failed(error: unknown) {
         if (++failures >= 3) done(error);
       }
-      const source: RefreshSource = {
+      function scheduleNext(job: BrowserJobStatus) {
+        const delay = interval(job, 1200);
+        if (delay > 1200 && !task.canceled)
+          waitingUntil.set(source, Date.now() + delay);
+        else waitingUntil.delete(source);
+      }
+      const source: JobSource = {
+        deny: () => done(new Error(message("couldNotConfirmJobState"))),
         url: "/api/v1/jobs/" + encodeURIComponent(id),
+        ready: () =>
+          task.canceled || Date.now() >= (waitingUntil.get(source) ?? 0),
         failed,
         async read(_url, init) {
-          const response = await withTicket(task, (ticket) =>
-            renderJobResponse(fetcher, origin, id, ticket, init),
-          );
+          const response = await withTicket(
+            task,
+            (ticket) => renderJobResponse(fetcher, origin, id, ticket, init),
+            init,
+          ).catch((error: unknown) => {
+            const status = (error as { status?: unknown } | null)?.status;
+            if (status === 401 || status === 403)
+              return new Response(null, { status });
+            throw error;
+          });
+          if (response.status === 401 || response.status === 403)
+            return response;
           if (!response.ok && response.status !== 304) {
             const error = new Error(
               message("theServerReturnedHttpStatus", {
                 status: response.status,
               }),
             );
-            if (response.status === 401 || response.status === 403) throw error;
             if (!init.signal?.aborted) failed(error);
-          } else if (response.status === 304) failures = 0;
+          } else {
+            if (response.status === 304) failures = 0;
+            // Unchanged bodies and 304s bypass change().
+            if (task.job && waitingUntil.has(source)) scheduleNext(task.job);
+          }
           return response;
         },
         change(value) {
@@ -1016,20 +1128,11 @@ export function installRenderWorkflow(
             done();
             return;
           }
-          delays.set(source, interval(job, 1200));
+          scheduleNext(job);
         },
       };
       sources.push(source);
-      if (!monitor)
-        monitor = startRefresh({
-          mode: "progress",
-          sources,
-          minimumDelay: () =>
-            delays.size < sources.length
-              ? 0
-              : Math.min(...delays.values(), 15000),
-          event: (e) => connectionNotice(main, message, e),
-        });
+      if (!monitor) watchJobs();
       else monitor.enqueue(source);
     });
   const resumeMonitoring = async (task: Task) => {
@@ -1061,13 +1164,18 @@ export function installRenderWorkflow(
     // Cancellation can be changed by another event handler while awaiting a
     // reservation. Read through a function instead of narrowing it once.
     const isCanceled = () => task.canceled;
-    if (isCanceled()) return;
+    const recoveringCancellation =
+      isCanceled() &&
+      task.sourceId !== undefined &&
+      task.state === "failed-local";
+    if (isCanceled() && !recoveringCancellation) return;
     try {
+      delete task.message;
       task.state = "preparing";
       renderRows();
       const sourceId =
         task.sourceId ?? (await reserveBatchSource(task, apiKeyId));
-      if (sourceId === undefined || isCanceled()) {
+      if (sourceId === undefined || (isCanceled() && !recoveringCancellation)) {
         renderRows();
         return;
       }
@@ -1078,7 +1186,7 @@ export function installRenderWorkflow(
       }
       const ticket = await bounded(() =>
         createAdminSourceRenderTicket(
-          fetcher,
+          reserveFetch,
           origin,
           apiKeyId,
           sourceId,
@@ -1105,43 +1213,83 @@ export function installRenderWorkflow(
       if (!isCanceled() || task.sourceId !== undefined) {
         task.state = "failed-local";
         task.message = errorText(caught);
+        if (!task.jobId && ambiguous(caught))
+          task.replay = () => replay([task], apiKeyId, current, render);
       }
       renderRows();
     }
   };
-  const runBatch = async (
+  const replay = (
+    selected: Task[],
     apiKeyId: string,
     current: number,
     render: RenderSettings | undefined,
   ) => {
-    const selected = tasks;
+    if (running || current !== generation) return;
+    for (const item of selected) {
+      delete item.replay;
+      if (item.canceled) continue;
+      delete item.message;
+      item.state = "waiting";
+    }
+    setRunning(true);
+    status.textContent = message("processingBatch", {
+      count: selected.length,
+      limit: 3,
+    });
+    renderRows();
+    void runBatch(selected, apiKeyId, current, render);
+  };
+  const runBatch = async (
+    selected: Task[],
+    apiKeyId: string,
+    current: number,
+    render: RenderSettings | undefined,
+  ) => {
     try {
       if (sharedBlob && selected.length > 1) {
         const shared = selected[0] as Task;
+        sharedUpload = new AbortController();
         try {
-          const sourceId = await reserveSource(shared, apiKeyId);
+          const sourceId = await reserveSource(
+            shared,
+            apiKeyId,
+            sharedUpload.signal,
+          );
           for (const item of selected) item.sourceId = sourceId;
         } catch (caught) {
           for (const item of selected) {
             if (item.canceled) continue;
             item.state = "failed-local";
             item.message = errorText(caught);
+            if (ambiguous(caught))
+              item.replay = () => replay(selected, apiKeyId, current, render);
           }
-          status.textContent = message("someResultsUnconfirmed");
+          status.textContent = message(
+            selected.every((item) => item.canceled)
+              ? "allProcessingFinished"
+              : "couldNotVerifyStatus",
+          );
           renderRows();
           return;
+        } finally {
+          sharedUpload = undefined;
         }
       }
       await runBoundedBatch(selected, 3, async (task) => {
-        if (!task.canceled) await runTask(task, apiKeyId, current, render);
+        await runTask(task, apiKeyId, current, render);
       });
       status.textContent =
         current === generation &&
-        selected.every((task) => taskFinished(task.state))
-          ? selected.every((task) => task.state === "registered")
+        tasks.every((task) => taskFinished(task.state))
+          ? tasks.every((task) => task.state === "registered")
             ? message("sourceRegistered")
             : message("allProcessingFinished")
-          : message("someResultsUnconfirmed");
+          : message(
+              tasks.some((task) => task.replay)
+                ? "couldNotVerifyStatus"
+                : "someResultsUnconfirmed",
+            );
     } finally {
       setRunning(false);
       renderRows();
@@ -1216,6 +1364,7 @@ export function installRenderWorkflow(
   target.addEventListener("change", updateStart);
   renderNow.addEventListener("change", updateStart);
   engineSelect.addEventListener("change", updateStart);
+  const referenceKeys = new WeakMap<Prepared, Map<string, string>>();
   createRef.addEventListener("click", () => {
     const apiKeyId = target.value;
     if (createRef.disabled || apiKeyId === "") return;
@@ -1226,19 +1375,26 @@ export function installRenderWorkflow(
     updateStart();
     sourceRefOutput.textContent = message("preparingSource");
     error.textContent = "";
+    const keys = referenceKeys.get(source) ?? new Map<string, string>();
+    referenceKeys.set(source, keys);
+    const key =
+      keys.get(apiKeyId) ??
+      `remote-mcp-source-${globalThis.crypto.randomUUID()}`;
+    keys.set(apiKeyId, key);
     void (async () => {
       try {
         const ticket = await createAdminSourceTicket(
-          fetcher,
+          reserveFetch,
           origin,
           apiKeyId,
           source.size,
           source.sha256,
-          `remote-mcp-source-${globalThis.crypto.randomUUID()}`,
+          key,
           csrfToken,
         );
         if (ticket.uploadRequired)
           await uploadSourceZip(fetcher, ticket, source.blob);
+        keys.delete(apiKeyId);
         // Another selection has replaced this one.
         if (prepared !== issued) return;
         const reference = await createAdminSourceRef(
@@ -1261,6 +1417,7 @@ export function installRenderWorkflow(
           createRef,
         );
       } catch (caught) {
+        if (!ambiguous(caught)) keys.delete(apiKeyId);
         if (prepared !== issued) return;
         sourceRefOutput.textContent = "";
         error.textContent = errorText(caught);
@@ -1310,7 +1467,7 @@ export function installRenderWorkflow(
     });
     renderRows();
     updateStart();
-    void runBatch(apiKeyId, current, render);
+    void runBatch(tasks, apiKeyId, current, render);
   });
   cancelAll.addEventListener("click", () => {
     const remaining = tasks.filter(
@@ -1460,7 +1617,10 @@ export function installRenderWorkflow(
     },
     true,
   );
-  globalThis.addEventListener("pagehide", () => {
+  globalThis.addEventListener("pagehide", (event) => {
+    // A cached document is suspended, not discarded. Its readers pause on
+    // visibilitychange and still own the promises awaited by the batch.
+    if (event.persisted) return;
     recovery?.stop();
     keyWatch?.stop();
     monitor?.stop();
@@ -1468,6 +1628,12 @@ export function installRenderWorkflow(
     clearTickets();
     input.value = "";
     directory.value = "";
+  });
+  globalThis.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    recovery?.refresh();
+    keyWatch?.refresh();
+    monitor?.refresh();
   });
   reset();
   void fetchRenderCapabilities(fetcher)
@@ -1478,8 +1644,15 @@ export function installRenderWorkflow(
     .catch(() => {
       // The default LuaLaTeX path remains available without Runtime discovery.
     });
-  const populate = (items: ReturnType<typeof parseAdminRenderTargets>) => {
+  const populate = ({ items, sourceLimits }: Awaited<typeof renderTargets>) => {
     if (targetsReady || running) return;
+    requireElement<HTMLElement>(main, "#batch-limits").textContent = message(
+      "dailyLimits",
+      {
+        count: sourceLimits.maxFileCount,
+        size: formatBytes(sourceLimits.maxUploadBytes),
+      },
+    );
     target.replaceChildren();
     const placeholder = new Option(
       message(items.length ? "selectSourceOwnerKey" : "noSourceOwnerKeys"),
@@ -1504,56 +1677,53 @@ export function installRenderWorkflow(
       main.querySelector("[data-connection]")?.remove();
     }
   };
-  let recovery: ReturnType<typeof afterSignIn> | undefined;
+  registerAdminSession(me, (token) => {
+    csrfToken = token;
+  });
+  let targetsFailed = false;
   const watchKeys = () => {
     keyWatch = startRefresh({
       mode: "overview",
-      initialSuccess: Date.now(),
+      ...(targetsFailed
+        ? { initialFailure: null }
+        : { initialSuccess: Date.now() }),
       onFocus: true,
       sources: [
         {
           url: "/admin/api/v1/jobs/render-targets",
-          change: (value) => populate(parseAdminRenderTargets(value)),
+          change(value) {
+            const result = readAdminRenderTargets(value);
+            renderTargets = Promise.resolve(result);
+            populate(result);
+            if (targetsFailed) {
+              targetsFailed = false;
+              error.textContent = "";
+              if (!inspect.disabled) void inspectSelected();
+            }
+          },
         },
       ],
       event(e) {
-        connectionNotice(main, message, e);
-        if (e.state === "signed-out")
-          recovery = afterSignIn(
-            (token) => {
-              csrfToken = token;
-            },
-            () => {
-              watchKeys();
-              keyWatch?.refresh();
-              updateStart();
-            },
-            () =>
-              connectionNotice(main, message, {
-                ...e,
-                state: "forbidden",
-                status: 403,
-              }),
-          );
+        connection(e, () => {
+          watchKeys();
+          keyWatch?.refresh();
+          updateStart();
+        });
       },
     });
   };
   void renderTargets
-    .then(({ items, sourceLimits }) => {
-      requireElement<HTMLElement>(main, "#batch-limits").textContent = message(
-        "dailyLimits",
-        {
-          count: sourceLimits.maxFileCount,
-          size: formatBytes(sourceLimits.maxUploadBytes),
-        },
-      );
-      populate(items);
-      if (!items.length) watchKeys();
+    .then((result) => {
+      populate(result);
+      if (!result.items.length) watchKeys();
     })
     .catch((caught: unknown) => {
       target.replaceChildren(
         new Option(message("couldNotLoadRenderTargets"), ""),
       );
       error.textContent = errorText(caught);
+      targetsFailed = true;
+      watchKeys();
     });
+  if (!inspect.disabled) void inspectSelected();
 }

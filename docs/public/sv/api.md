@@ -4,10 +4,10 @@ category: API
 title: Publikt API
 description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämta PDF-filen.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d76ddf295fb8"
-translatedFrom: "c79f509c08fe"
+revision: "70bc42fee73c"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -110,6 +110,7 @@ Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hö
 > [!DETAILS] Sparade projekt och underhållslägen
 >
 > - **Förhandsvisning av delat utkast.** Skicka `version` med en API-nyckel som har `render:create` och `render:draft:write`. När token för returnerat `jobId` hämtas kan samma användare läsa förhandsvisningens status och resultat. Token för delade förhandsvisningar ger inte behörighet att avbryta eller ta bort.
+> - **`POST /api/v1/projects`** Rubriken `Idempotency-Key` är valfri. Skicka samma namn och nyckel igen inom 24 timmar för att hämta projektets ID.
 > - **Projektparametrar.** Använd `cursor` och `pageSize` för att bläddra i listor, detaljer och jobbhistorik. För att spara en revision (`POST .../revisions`) skickar du `sourceId`, `entrypoint` (relativ sökväg till en `.tex`), `displayName`, `originalFilename` och `outputs`. Revisionen återanvänds om projekt, underlag och startfil matchar. Rendering av en revision (`POST .../render`) kräver `Idempotency-Key` med 16–200 tecken. Utelämnas `outputs` används de ursprungliga inställningarna.
 > - **Begränsningar vid underhåll**
 >   - `reject-new-jobs` tillåter att visa, byta namn på och ta bort projekt, spara revisioner och förbereda underlag. Nya jobb avvisas.

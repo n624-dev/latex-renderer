@@ -9,6 +9,7 @@ import {
   requestLanHttpsAuthorityJson,
 } from "../lan-https/authority-client.mjs";
 import { controlledServerSetupRelease } from "./server-setup-initial-host.mjs";
+import { ingressTlsHost } from "./server-ingress.mjs";
 import {
   setupDiagnostics,
   setupOperationStatus,
@@ -126,6 +127,7 @@ export async function setupAction(action, value) {
         current.origin,
         "--rotate-agent-key",
       );
+      if (!current.enabled) await systemctl("enable");
       await systemctl("restart");
       break;
     case "stop":
@@ -197,9 +199,8 @@ function certificateExpiry(origin) {
   const url = new URL(origin);
   return new Promise((resolve, reject) => {
     const socket = connect({
-      host: url.hostname.replace(/^\[|\]$/g, ""),
+      ...ingressTlsHost(url),
       port: Number(url.port || 443),
-      servername: url.hostname,
       signal: globalThis.AbortSignal.timeout(3000),
     });
     // Read the peer certificate even on an expiry error. No application data is sent.

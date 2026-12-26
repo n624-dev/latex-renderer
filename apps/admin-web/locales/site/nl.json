@@ -59,7 +59,6 @@
   "clientVersion": "Client {version}",
   "installCli": "CLI installeren",
   "chooseOs": "Kies uw besturingssysteem. Met een API-sleutel van uw beheerder maakt u direct na installatie PDF's.",
-  "installApt": "Installeren via APT op Debian / Ubuntu",
   "bundledNode": "(inclusief Node.js)",
   "installWindows": "Installeren op Windows",
   "requiredNode": "(Node.js 24 of nieuwer)",

@@ -3,6 +3,7 @@
 // Discovery I/O is explicit and shared with runtime; importing still does none.
 export {
   createServerSetupSession,
+  setupAuditWarning,
   ServerSetupSessionError,
 } from "./setup-session.mjs";
 export {

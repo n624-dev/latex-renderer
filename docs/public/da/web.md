@@ -6,8 +6,8 @@ description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fr
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "49ed957ebc0c"
-translatedFrom: "228ac9fad2a3"
+revision: "662a05e6108b"
+translatedFrom: "a1626c875a84"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -55,6 +55,8 @@ Først oprettes kun en PNG-forhåndsvisning af den første side. Øvrige sider o
 - Under **[Renderingsmiljø](/app/environment/)** kan du søge efter LaTeX-pakker og skrifttyper på serveren.
 
 Historikken opdateres automatisk. PDF, forhåndsvisning og log kan udløbe hver for sig. Udløbne konverteringer vises, indtil posten udløber. Slettede konverteringer forsvinder. Læs den oprindelige meddelelse ved fejl. For gemte versioner åbner linket med fil og linje editoren.
+
+Når resultatet er udløbet, kan du prøve igen fra historikken, hvis det oprindelige input og jobbet stadig er tilgængelige, og du stadig har tilladelse til at konvertere.
 
 ## Hent input {#source-downloads}
 

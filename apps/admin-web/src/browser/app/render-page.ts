@@ -2,6 +2,7 @@ import { required } from "../admin/view.js";
 import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
 import {
   type Fetcher,
+  createProject,
   createSource,
   json,
   parseRender,
@@ -9,6 +10,7 @@ import {
   withRequestKey,
 } from "./api.js";
 import { errorNodes, showError } from "./errors.js";
+import { retryRefused } from "./job-actions.js";
 import { loadJobs } from "./job-list.js";
 import { followJob } from "./job-result.js";
 import { appMessage } from "./messages.js";
@@ -94,14 +96,25 @@ export function installRender(
     !recent
   )
     return;
+  type Project = { id: string; displayName: string };
+  type Submission = {
+    bytes: Uint8Array<ArrayBuffer>;
+    card: HTMLElement;
+    project?: Project;
+    multiple: boolean;
+    state:
+      | { kind: "pending" }
+      | { kind: "unknown"; source: string; body: string }
+      | { kind: "accepted"; source: string; jobId: string }
+      | { kind: "finished" };
+  };
   type Task = {
     label: string;
     original: string;
     entrypoint: string;
     bytes: Uint8Array<ArrayBuffer>;
     selected: boolean;
-    /** Created for this document, whose conversion has not started yet. */
-    project?: { id: string; displayName: string };
+    submission?: Submission;
   };
   const summary = document.querySelector("#app-output-summary"),
     size = document.querySelector("#app-selection-size"),
@@ -237,6 +250,7 @@ export function installRender(
       } else {
         looseBytes += selected.file.size;
         selectionFiles?.replaceChildren(...additions.values());
+        if (selection.omitted.size) selectionFiles?.append(omissions());
       }
       addedBytes += selected.file.size;
       describeSize();
@@ -268,6 +282,12 @@ export function installRender(
     updateStart();
     return ++generation;
   };
+  const omissions = () =>
+    omittedFileList(
+      appMessage("filesNotSent", { count: selection.omitted.size }),
+      selection.files,
+      selection.omitted,
+    );
   const showSelectionError = (error: unknown) => {
     showSelection(false);
     tasks = [];
@@ -279,6 +299,7 @@ export function installRender(
       error instanceof UploadDiagnostic
         ? [document.createTextNode(upload.error(error))]
         : errorNodes(error);
+    if (selection.omitted.size) fileNotices.push(omissions());
     if (output instanceof HTMLElement) {
       displayError(output, ...fileNotices);
       fileNotices = [...output.childNodes];
@@ -374,14 +395,6 @@ export function installRender(
         }));
         packedCount = names.length;
         lists.push(listFiles(names.sort()));
-        if (omitted.size > 0)
-          lists.push(
-            omittedFileList(
-              appMessage("filesNotSent", { count: omitted.size }),
-              files,
-              omitted,
-            ),
-          );
       }
       if (current !== generation) return;
       tasks = inspectedTasks;
@@ -416,6 +429,7 @@ export function installRender(
         });
       }
       if (!lists.length) lists.push(listFiles(files.map((f) => f.path)));
+      if (omitted.size) lists.push(omissions());
       selectionFiles?.replaceChildren(...lists);
       describeSize();
       showSelection(tasks.length > 0);
@@ -451,7 +465,27 @@ export function installRender(
       select({ files: [], omitted: new Set() });
       input.focus();
     };
-  for (const mode of modes) mode.onchange = () => void inspect();
+  for (const mode of modes) {
+    mode.onchange = () => void inspect();
+    // Some browsers stop at the ends of a native radio group. Keep the
+    // selection and focus together when wrapping between the two choices.
+    mode.onkeydown = (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+        return;
+      const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
+      const backward = event.key === "ArrowUp" || event.key === "ArrowLeft";
+      const next =
+        forward && mode === modes.at(-1)
+          ? modes[0]
+          : backward && mode === modes[0]
+            ? modes.at(-1)
+            : undefined;
+      if (!next || next.disabled) return;
+      event.preventDefault();
+      next.focus();
+      next.click();
+    };
+  }
   if (directory && directoryField && !Reflect.has(directory, "webkitdirectory"))
     directoryField.hidden = true;
   // The two pickers offer alternatives. The latest selection counts.
@@ -513,7 +547,6 @@ export function installRender(
     projectNameField.hidden = projectSelect.value !== "";
     describe();
   };
-  type Project = { id: string; displayName: string };
   const projects = new Set<string>();
   const appendProject = (project: Project) => {
     if (projects.has(project.id)) return;
@@ -604,30 +637,45 @@ export function installRender(
     document.querySelector("#app-error")?.replaceChildren();
     updateStart();
     results.hidden = false;
+    // A completed batch can be converted again. An interrupted batch keeps
+    // its original requests even when the user selects only some cards.
+    const continuing = tasks.some(
+      ({ submission }) => submission && submission.state.kind !== "finished",
+    );
     items.replaceChildren();
-    const cards = selected.map((task) => {
-      const card = document.createElement("div");
-      card.className = "render-result-card";
+    const cards = selected.flatMap((task) => {
+      if (
+        !continuing ||
+        !task.submission ||
+        task.submission.bytes !== task.bytes
+      ) {
+        const card = document.createElement("div");
+        card.className = "render-result-card";
+        task.submission = {
+          bytes: task.bytes,
+          card,
+          multiple: selected.length > 1,
+          state: { kind: "pending" },
+        };
+      }
+      const submission = task.submission;
+      const { state } = submission;
+      items.append(submission.card);
+      if (state.kind === "finished") return [];
       const container = document.createElement("div");
       container.textContent = appMessage("taskWaitingToStart", {
         task: task.label,
       });
-      card.append(container);
-      items.append(card);
-      // An addition can update the selection while this card is still queued.
-      return { task, bytes: task.bytes, container };
+      submission.card.replaceChildren(container);
+      return [{ task, submission, state, container }];
     });
     // Every entrypoint from a ZIP retains the same immutable byte array.
     // Share even a rejected promise, so a failed upload cannot cause a storm.
     const sources = new Map<Uint8Array<ArrayBuffer>, Promise<string>>();
-    let trackingLost = false;
-    void runBoundedBatch(cards, 3, async ({ task, bytes, container }) => {
-      if (trackingLost) {
-        container.textContent = appMessage("taskTheStatusCheckWasInterrupted", {
-          task: task.label,
-        });
-        return;
-      }
+
+    type Card = (typeof cards)[number];
+    function upload({ task, submission, container }: Card) {
+      const { bytes } = submission;
       container.className = "wait";
       container.innerHTML =
         '<p class="clock"><span class="state big" data-icon="processing"></span></p><p></p><p class="small muted"></p>';
@@ -637,13 +685,83 @@ export function installRender(
         task.label + " · " + formatBytes(bytes.length);
       required(container.children[2], "container.children[2]").textContent =
         appMessage("keepOpen");
+
+      let sourcePromise = sources.get(bytes);
+      if (!sourcePromise) {
+        sourcePromise = createSource(fetcher, bytes);
+        sources.set(bytes, sourcePromise);
+      }
+
+      return sourcePromise;
+    }
+
+    async function renderRequest({ task, submission }: Card, source: string) {
+      // Retrying just one card must keep its original destination name.
+      const displayName = submission.multiple
+        ? `${name || appMessage("document")} - ${task.label}`
+        : name || task.label;
+      if (!projectId && submission.project?.displayName !== displayName)
+        submission.project = await createProject(
+          fetcher,
+          submission,
+          displayName,
+        );
+      return JSON.stringify({
+        sourceId: source,
+        entrypoint: task.entrypoint,
+        projectId: projectId || submission.project?.id,
+        displayName: task.label,
+        originalFilename: task.original,
+        ...(engine !== "lualatex" ? { engine } : {}),
+        outputs,
+      });
+    }
+
+    async function admit(card: Card, source: string) {
+      const { task, submission, state, container } = card;
+      if (state.kind === "accepted")
+        return { jobId: state.jobId, ticket: undefined };
+      const body =
+        state.kind === "unknown"
+          ? state.body
+          : await renderRequest(card, source);
+      submission.state = { kind: "unknown", source, body };
+      const ticket = await withRequestKey(
+        submission,
+        "app-job",
+        body,
+        async (key, forget) => {
+          const admitted = parseRender(
+            await retryRenderCapacity(
+              () =>
+                json(fetcher, "/app/api/v1/render-tickets", {
+                  method: "POST",
+                  headers: { "Idempotency-Key": key },
+                  body,
+                }),
+              () => {
+                container.textContent = appMessage(
+                  "taskServerBusyWaitingToRetry",
+                  { task: task.label },
+                );
+              },
+            ),
+          );
+          forget();
+          return admitted;
+        },
+      );
+
+      const { jobId } = ticket;
+      submission.state = { kind: "accepted", source, jobId };
+      return { jobId, ticket };
+    }
+
+    void runBoundedBatch(cards, 3, async (card) => {
+      const { task, submission, state, container } = card;
       try {
-        let sourcePromise = sources.get(bytes);
-        if (!sourcePromise) {
-          sourcePromise = createSource(fetcher, bytes);
-          sources.set(bytes, sourcePromise);
-        }
-        const source = await sourcePromise;
+        const source =
+          state.kind === "pending" ? await upload(card) : state.source;
         const downloads = document.createElement("section");
         downloads.dataset.source = "";
         container.after(downloads);
@@ -653,54 +771,10 @@ export function installRender(
           source,
           true,
         );
-        const displayName =
-          selected.length === 1
-            ? name || task.label
-            : `${name || appMessage("document")} - ${task.label}`;
-        if (!projectId && task.project?.displayName !== displayName) {
-          const { id } = (await json(fetcher, "/app/api/v1/projects", {
-            method: "POST",
-            body: JSON.stringify({ displayName }),
-          })) as { id: string };
-          task.project = { id, displayName };
-        }
-        const body = JSON.stringify({
-          sourceId: source,
-          entrypoint: task.entrypoint,
-          projectId: projectId || task.project?.id,
-          displayName: task.label,
-          originalFilename: task.original,
-          ...(engine !== "lualatex" ? { engine } : {}),
-          outputs,
-        });
-        const ticket = await withRequestKey(
-          task,
-          "app-job",
-          body,
-          async (key, forget) => {
-            const admitted = parseRender(
-              await retryRenderCapacity(
-                () =>
-                  json(fetcher, "/app/api/v1/render-tickets", {
-                    method: "POST",
-                    headers: { "Idempotency-Key": key },
-                    body,
-                  }),
-                () => {
-                  container.textContent = appMessage(
-                    "taskServerBusyWaitingToRetry",
-                    { task: task.label },
-                  );
-                },
-              ),
-            );
-            forget();
-            return admitted;
-          },
-        );
-        if (!projectId) delete task.project;
+
+        const { jobId, ticket } = await admit(card, source);
         container.className = "";
-        const detailPath = `/app/jobs/${encodeURIComponent(ticket.jobId)}/`;
+        const detailPath = `/app/jobs/${encodeURIComponent(jobId)}/`;
         const actions = document.createElement("div");
         actions.className = "actions";
         const detail = document.createElement("a");
@@ -712,25 +786,36 @@ export function installRender(
         container.after(actions);
         refreshDownloads?.();
         // A reload must not lose the other documents of a batch.
-        if (selected.length === 1) history.replaceState(null, "", detailPath);
-        if (
-          !(await followJob(
-            fetcher,
-            ticket.jobId,
-            container,
-            task.label,
-            ticket,
-          ))
-        ) {
-          trackingLost = true;
+        if (!submission.multiple && selected.length === 1)
+          history.replaceState(null, "", detailPath);
+
+        if (await followJob(fetcher, jobId, container, task.label, ticket))
+          submission.state = { kind: "finished" };
+        else {
+          const notice = document.createElement("p");
+          notice.textContent = appMessage("taskTheStatusCheckWasInterrupted", {
+            task: task.label,
+          });
+          container.append(notice);
         }
       } catch (error) {
+        if (submission.state.kind === "accepted") {
+          showError(error);
+          return;
+        }
+        if (submission.state.kind === "unknown" && retryRefused(error))
+          submission.state = { kind: "pending" };
         if ((error as { code?: string } | null)?.code === "PROJECT_NOT_FOUND")
-          delete task.project;
+          delete submission.project;
         const failed = document.createElement("p");
-        failed.textContent = appMessage("taskCouldNotStartConversion", {
-          task: task.label,
-        });
+        failed.textContent = appMessage(
+          submission.state.kind === "unknown"
+            ? "taskTheStatusCheckWasInterrupted"
+            : "taskCouldNotStartConversion",
+          {
+            task: task.label,
+          },
+        );
         container.replaceChildren(failed);
         showError(error);
         const action = document.createElement(

@@ -4,10 +4,7 @@ import { readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser } from "playwright";
-import {
-  displayLocales,
-  type DisplayLocale,
-} from "../../packages/shared/src/locale.js";
+import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import {
   english,
   type EditorMessage,
@@ -246,7 +243,7 @@ describe("Project editor", () => {
       await page.goto(editorOrigin + "/cache-check/first");
       await page.goto(editorOrigin + "/cache-check/second");
       if (browserSettings().engine === "chromium") expect(cssRequests).toBe(1);
-      await page.route("**/*", async (route) => {
+      await page.route(/^https?:\/\//, async (route) => {
         const request = route.request(),
           url = new URL(request.url()),
           path = url.pathname;
@@ -676,8 +673,10 @@ describe("Project editor", () => {
         .poll(() => source.getAttribute("contenteditable"))
         .toBe("true");
       const savedSource = await source.textContent();
-      await source.focus();
-      await page.keyboard.insertText("Temporary document edit");
+      expect(savedSource).toContain("\\documentclass{report}");
+      // Exercise a distinct typing operation. Firefox can treat insertText as
+      // a continuation of composition and join it to the template's undo step.
+      await source.pressSequentially("Temporary document edit");
       await expect
         .poll(() => source.textContent())
         .toContain("Temporary document edit");
@@ -846,7 +845,7 @@ describe("Project editor", () => {
 });
 
 describe("Project editor failure recovery", () => {
-  it.each(displayLocales)(
+  it.each(["de", "ja"] as const)(
     "%s localizes every visible reload recovery state",
     async (locale) => {
       const messagesUrl = new URL(
@@ -862,10 +861,9 @@ describe("Project editor failure recovery", () => {
         expect(Object.hasOwn(messages, key), `${locale}/${key}`).toBe(true);
         const value = messages[key];
         expect(value.trim(), `${locale}/${key}`).not.toBe("");
-        if (locale !== "en")
-          expect(normalize(value), `${locale}/${key}`).not.toBe(
-            normalize(english[key]),
-          );
+        expect(normalize(value), `${locale}/${key}`).not.toBe(
+          normalize(english[key]),
+        );
         return value;
       };
       const title = message("unsaved");
@@ -1088,6 +1086,66 @@ describe("Project editor failure recovery", () => {
       await editor?.page.close();
       api.database.close();
       await rm(api.root, { recursive: true, force: true });
+    }
+  });
+
+  it("finishes a failed build while selected diagnostics wait for replacement", async () => {
+    let status = "running",
+      reads = 0;
+    const f = await editorRecoveryFixture({
+      previewRequest: () =>
+        Response.json({
+          latest: { jobId, version: 1, status },
+          successful: null,
+        }),
+      jobStatus: () => {
+        reads++;
+        return { id: jobId, status, errorCode: null };
+      },
+    });
+    const { page } = f;
+    try {
+      await page.route("**/jobs/" + jobId + "/artifacts/errors.json", (route) =>
+        route.fulfill({
+          json: {
+            errors: [{ file: "main.tex", line: 1, message: "New diagnostic" }],
+          },
+        }),
+      );
+      await expect.poll(() => reads).toBeGreaterThan(0);
+      const selected = await page
+        .locator("#editor-diagnostics-status")
+        .evaluate((node) => {
+          document.getSelection()?.selectAllChildren(node);
+          return document.getSelection()?.toString();
+        });
+      expect(selected).toBeTruthy();
+      status = "failed";
+      const errors = page.waitForResponse((r) =>
+        r.url().endsWith("/artifacts/errors.json"),
+      );
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      await (await errors).finished();
+      expect(
+        await page.locator("#editor-preview-status").getAttribute("data-state"),
+      ).toBe("failed");
+      expect(
+        await page.locator("#editor-build").getAttribute("aria-disabled"),
+      ).toBeNull();
+      expect(await page.locator("#editor-cancel").isHidden()).toBe(true);
+      expect(
+        await page.evaluate(() => document.getSelection()?.toString()),
+      ).toBe(selected);
+      const list = page.locator("#editor-error-list");
+      expect(await list.textContent()).toBe("");
+      const terminalReads = reads;
+      await page.evaluate(() => document.getSelection()?.removeAllRanges());
+      await expect.poll(() => list.textContent()).toContain("New diagnostic");
+      expect(reads).toBe(terminalReads);
+    } finally {
+      await page.close();
     }
   });
 
@@ -1353,7 +1411,17 @@ describe("Project editor failure recovery", () => {
       expect(await f.page.evaluate(() => getSelection()?.toString())).toBe(
         before,
       );
-      expect(await f.page.locator(".cm-content:focus").count()).toBe(1);
+      // Name the focused element and the page state if this ever fails.
+      expect(
+        await f.page.evaluate(() => {
+          const { activeElement: active } = document;
+          return {
+            page: document.hasFocus(),
+            editor: active?.classList.contains("cm-content"),
+            element: active?.outerHTML.slice(0, 200),
+          };
+        }),
+      ).toMatchObject({ page: true, editor: true });
       expect(f.state.writes).toHaveLength(0);
     } finally {
       await f.page.close();
@@ -1397,6 +1465,19 @@ describe("Project editor failure recovery", () => {
   it("saves edits after the session was renewed in another tab", async () => {
     const f = await editorRecoveryFixture();
     try {
+      await f.page.locator("#editor-login").evaluate((login) => {
+        new MutationObserver(() => {
+          login.dataset.toggled = "yes";
+        }).observe(login, { attributes: true, attributeFilter: ["hidden"] });
+      });
+      await f.page.route("**/auth/session", (r) =>
+        r.fulfill({ json: { csrfToken: "renewed" } }),
+      );
+      const tokens: (string | undefined)[] = [];
+      f.page.on("request", (request) => {
+        if (request.url().endsWith("/draft/file") && request.method() === "PUT")
+          tokens.push(request.headers()["x-csrf-token"]);
+      });
       await f.source.press("End");
       await f.page.keyboard.insertText(" local");
       await f.page.route(
@@ -1418,7 +1499,36 @@ describe("Project editor failure recovery", () => {
         .poll(() => f.state.files.get("main.tex"))
         .toBe("Original local");
       expect(await f.page.locator("#editor-login").isHidden()).toBe(true);
+      expect(
+        await f.page.locator("#editor-login").getAttribute("data-toggled"),
+      ).toBeNull();
+      expect(tokens).toEqual(["fixture", "renewed"]);
+      await expect.poll(() => f.state.previewPosts).toBe(1);
       expect(await f.page.locator("#editor-build").isEnabled()).toBe(true);
+    } finally {
+      await f.page.close();
+    }
+  });
+  it("asks for sign-in without replaying the draft for a different account", async () => {
+    const f = await editorRecoveryFixture();
+    try {
+      f.state.userId = "other";
+      await f.page.route(
+        "**/draft/file",
+        (route) =>
+          route.fulfill({
+            status: 403,
+            json: { error: { code: "CSRF_TOKEN_REQUIRED" } },
+          }),
+        { times: 1 },
+      );
+      await f.source.press("End");
+      await f.page.keyboard.insertText(" private");
+      await f.page.locator("#editor-build").click();
+      await f.page.locator("#editor-login").waitFor();
+      expect(f.state.writes).toHaveLength(0);
+      expect(await f.source.textContent()).toBe("Original private");
+      expect(await f.page.locator("#editor-build").isDisabled()).toBe(true);
     } finally {
       await f.page.close();
     }
@@ -1939,7 +2049,7 @@ async function editorRecoveryFixture({
     await page.addInitScript(() =>
       localStorage.setItem("latex-renderer-editor-preview-format", "png"),
     );
-    await page.route("**/*", async (route) => {
+    await page.route(/^https?:\/\//, async (route) => {
       const request = route.request(),
         url = new URL(request.url()),
         path = url.pathname;

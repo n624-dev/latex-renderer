@@ -1,4 +1,4 @@
-import { icon } from "../icons.js";
+import { mask } from "./symbols.js";
 export const editor = `
 html:has(body[data-app-page="editor"]) { scroll-padding-block-start:.75rem; }
 body[data-app-page="editor"] #main-content { margin:0; width:100%; max-width:none; padding:0; }
@@ -37,7 +37,7 @@ body[data-app-page="editor"] #main-content { margin:0; width:100%; max-width:non
 #editor-source .cm-search input[type=text] { max-width:100%; }
 #editor-source .cm-line.editor-error-line { background:var(--danger-soft); }
 #editor-source .cm-lineNumbers .editor-error-number { color:var(--danger); font-weight:600; }
-#editor-source .editor-error-number::before { content:""; display:inline-block; width:1rem; height:1rem; vertical-align:middle; background:currentColor; margin-right:.25rem; mask:url("data:image/svg+xml,${encodeURIComponent(icon("failure"))}") center / contain no-repeat; }
+#editor-source .editor-error-number::before { content:""; display:inline-block; width:1rem; height:1rem; vertical-align:middle; background:currentColor; margin-right:.25rem; mask:${mask("failure")} center / contain no-repeat; }
 #editor-errors { overflow:auto; flex:none; max-height:45%; border-top:var(--border); padding:.5rem .75rem; }
 #editor-count { font-size:var(--font-sm); line-height:1.75rem; }
 #editor-error-list li { padding-top:.5rem; }

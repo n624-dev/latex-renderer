@@ -98,10 +98,9 @@ export function loadSourceDownloads(
     const files = source.paths
       .map((path) => {
         const url = base + "/file?path=" + encodeURIComponent(path);
-        const name = m("downloadSourceFile", { path });
         return resultPage
-          ? `<li><a aria-label="${name}" href="${url}">${escape(path)}</a></li>`
-          : `<tr role="row"><td role="cell" class="main mono">${escape(path)}</td><td role="cell" class="act"><a class="btn quiet wide" aria-label="${name}" href="${url}">${m("saveFile")}</a></td></tr>`;
+          ? `<li><a aria-label="${m("downloadSourceFile", { path })}" href="${url}">${escape(path)}</a></li>`
+          : `<tr role="row"><td role="cell" class="main mono">${escape(path)}</td><td role="cell" class="act"><a class="btn quiet wide" aria-label="${m("saveFile")}: ${escape(path)}" href="${url}">${m("saveFile")}</a></td></tr>`;
       })
       .join("");
     if (actions) actions.innerHTML = zip;
@@ -122,9 +121,8 @@ export function loadSourceDownloads(
           `<a class="crumb" data-icon="back" href="${from.pathname}">${m("conversionResult")}</a>`,
         );
     const controller = watchConversion({
-      fetcher,
       mode: "list",
-      sources: [{ url: base, change: apply }],
+      sources: [{ url: base, read: fetcher, change: apply }],
       event(e) {
         if (!e.lastSuccess)
           status.textContent = appMessage("sourceDownloadUnavailable");

@@ -70,9 +70,10 @@ normal CI. The job also runs:
   run it locally with `TMPDIR` set. It downloads both linters at pinned versions
   and verifies their SHA-256 before use. New files must be added to Git first.
 
-Separate jobs run the browser suite in WebKit with touch enabled
-(`webkit-touch`) and repeat the native tests, client checks and Debian package
-check on ARM64 (`native-arm64`). The MCPB gate, the `security` workflow and
+Separate jobs run the browser suite in Chromium, Firefox and WebKit with touch
+enabled, in four parts per browser (`browser`). The required `validate` check
+needs all of them and the checks above. Another job repeats the native tests,
+client checks and Debian package check on ARM64 (`native-arm64`). The MCPB gate, the `security` workflow and
 path-filtered workflows run separately.
 
 ### MCPB gate

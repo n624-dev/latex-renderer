@@ -4,10 +4,10 @@ category: API
 title: Veřejné API
 description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "aa2862137a5c"
-translatedFrom: "c79f509c08fe"
+revision: "17b557f4b5ac"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -110,6 +110,7 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 > [!DETAILS] Uložené projekty a režimy údržby
 >
 > - **Náhled sdíleného konceptu.** S klíčem API, který má `render:create` a `render:draft:write`, odešlete `version`. Po získání tokenu pro vrácené `jobId` může stejný uživatel číst stav a výstupy náhledu. Tokeny sdílených náhledů nemají oprávnění ke zrušení ani smazání.
+> - **`POST /api/v1/projects`** Hlavička `Idempotency-Key` je volitelná. Pro získání ID projektu odešlete stejný název a klíč znovu do 24 hodin.
 > - **Parametry projektu.** Seznamy, podrobnosti a historii úloh stránkujte pomocí `cursor` a `pageSize`. Pro uložení revize (`POST .../revisions`) odešlete `sourceId`, `entrypoint` (relativní cesta k `.tex`), `displayName`, `originalFilename` a `outputs`. Při shodě projektu, vstupu a hlavního souboru se použije existující revize. Vykreslení revize (`POST .../render`) vyžaduje `Idempotency-Key` o délce 16 až 200 znaků. Pokud vynecháte `outputs`, použijí se počáteční nastavení.
 > - **Omezení během údržby**
 >   - `reject-new-jobs` povoluje čtení, přejmenování a odstranění projektů, ukládání revizí a přípravu vstupů. Nové úlohy se odmítají.

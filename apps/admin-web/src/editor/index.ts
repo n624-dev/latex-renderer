@@ -1,3 +1,5 @@
+import { loginLink } from "../browser/login-link.js";
+import type { SessionRecovery } from "../browser/session-recovery.js";
 import { installDialogTriggers, openDialog } from "../browser/dialogs.js";
 import { Compartment, EditorState, Text } from "@codemirror/state";
 import {
@@ -117,7 +119,7 @@ export async function installEditor(
   api: Api,
   accountLocale?: string,
   userId?: string,
-  resumeSession?: () => Promise<boolean>,
+  resumeSession?: SessionRecovery,
 ): Promise<void> {
   const section = element("app-editor");
   installDialogTriggers();
@@ -269,8 +271,46 @@ export async function installEditor(
       );
     },
   );
-  const request = <T>(url: string, init?: RequestInit) =>
-    api(url, init) as Promise<T>;
+  const pageController = new AbortController();
+  let blocked = false;
+  const accessBlocked = () => blocked || pageController.signal.aborted;
+  let renewal: Promise<boolean> | undefined;
+  function refreshToken(recover: SessionRecovery) {
+    const { signal } = pageController;
+    return new Promise<boolean>((resolve) => {
+      const done = (verified: boolean) => {
+        signal.removeEventListener("abort", cancel);
+        check.stop();
+        resolve(verified);
+      };
+      const cancel = () => done(false);
+      const check = recover(() => done(true), cancel, true);
+      signal.addEventListener("abort", cancel, { once: true });
+      check.refresh();
+    }).finally(() => {
+      renewal = undefined;
+    });
+  }
+  async function request<T>(url: string, init?: RequestInit): Promise<T> {
+    try {
+      return (await api(url, init)) as T;
+    } catch (error) {
+      const failure = error as { code?: string; status?: number } | null;
+      // A sign-in in another tab can rotate the token. Replay only a
+      // rejected write, once, after verifying the original account.
+      if (
+        !init?.method ||
+        failure?.status !== 403 ||
+        failure.code !== "CSRF_TOKEN_REQUIRED" ||
+        !resumeSession ||
+        accessBlocked()
+      )
+        throw error;
+      renewal ??= refreshToken(resumeSession);
+      if (!(await renewal) || accessBlocked()) throw error;
+      return api(url, init) as Promise<T>;
+    }
+  }
   const write = <T>(url: string, method: string, data: unknown) =>
     request<T>(url, { method, body: JSON.stringify(data) });
   const uploadContent = (path: string, version: number, content: Blob) => {
@@ -434,17 +474,35 @@ export async function installEditor(
   let changing = false;
   let alive = true;
   const isAlive = () => alive;
-  const pageController = new AbortController();
   let refresh: ReturnType<typeof startRefresh> | undefined;
-  let busy = false,
-    blocked = false;
-  const accessBlocked = () => blocked;
+  let busy = false;
   const cannotEdit = () => composing || changing || blocked || conflicted;
   const activeJob = (id: string) => latest?.jobId === id && busy && !blocked;
   let cancelTimer: number | undefined;
   let diagnostics: StructuredErrors["errors"] = [];
   let diagnosticLog = "";
   let errorCount: number | undefined = 0;
+  // While the reader is copying text, keep only the latest pane update.
+  let pendingDiagnostics: (() => void) | undefined;
+  function updateDiagnostics(update: () => void) {
+    pendingDiagnostics = readingErrors() ? update : undefined;
+    if (!pendingDiagnostics) update();
+  }
+  function resumeDiagnostics() {
+    if (!pendingDiagnostics || readingErrors() || !isAlive()) return;
+    const apply = pendingDiagnostics;
+    pendingDiagnostics = undefined;
+    apply();
+  }
+  document.addEventListener("selectionchange", resumeDiagnostics, {
+    signal: pageController.signal,
+  });
+  element("editor-errors").addEventListener(
+    "focusout",
+    () => queueMicrotask(resumeDiagnostics),
+    { signal: pageController.signal },
+  );
+
   function updateCount(count: number | undefined) {
     errorCount = count;
     const label = element("editor-count");
@@ -456,8 +514,9 @@ export async function installEditor(
       errorTab.textContent =
         text("errors") +
         (count === undefined ? "" : " " + numbers.format(count));
-      label.textContent =
-        count === undefined ? text("errors") : text("errorCount", { count });
+      if (!readingErrors())
+        label.textContent =
+          count === undefined ? text("errors") : text("errorCount", { count });
       if (count) errorTab.dataset.icon = "failure";
       else delete errorTab.dataset.icon;
     }
@@ -486,6 +545,7 @@ export async function installEditor(
     showVersion();
   }
   function resetDiagnostics() {
+    pendingDiagnostics = undefined;
     diagnosticsTicket = undefined;
     diagnostics = [];
     diagnosticLog = "";
@@ -543,15 +603,17 @@ export async function installEditor(
     previewStatus.dataset.icon = statusIcon(status);
     detail.href = errorDetail.href = `/app/jobs/${encodeURIComponent(jobId)}/`;
     detail.hidden = false;
-    errorDetail.hidden = !buildFailures.has(status);
-    if (running) setText(diagnosticsStatus, "waitForResult");
-    else if (status === "succeeded") {
-      clear(diagnosticsStatus);
-      updateCount(0);
-    } else {
-      showJobStatus(diagnosticsStatus, status);
-      updateCount(undefined);
-    }
+    updateDiagnostics(() => {
+      errorDetail.hidden = !buildFailures.has(status);
+      if (running) setText(diagnosticsStatus, "waitForResult");
+      else if (status === "succeeded") {
+        clear(diagnosticsStatus);
+        updateCount(0);
+      } else {
+        showJobStatus(diagnosticsStatus, status);
+        updateCount(undefined);
+      }
+    });
     showVersion();
   }
 
@@ -642,7 +704,6 @@ export async function installEditor(
   function showError(error: unknown, target: HTMLElement) {
     const failure = error as { code?: string; status?: number } | null;
     const status = failure?.status;
-    // Signing in again in another tab replaces the token of this page.
     const renewed = failure?.code === "CSRF_TOKEN_REQUIRED";
     if (status === 401 || status === 403)
       connectionEvent({
@@ -650,7 +711,6 @@ export async function installEditor(
         status,
         lastSuccess: refresh?.lastSuccess,
       });
-    if (renewed) void resume();
     if (
       (error as { code?: string } | null)?.code === "DRAFT_VERSION_CONFLICT"
     ) {
@@ -913,35 +973,17 @@ export async function installEditor(
         selected === current().entrypoint || !/\.tex$/i.test(selected);
     }
   }
-  let resuming = false;
-  async function resume() {
-    if (login.hidden || !resumeSession || resuming || !isAlive()) return;
-    resuming = true;
-    try {
-      if (!(await resumeSession()) || !isAlive()) return;
-      blocked = false;
-      login.hidden = true;
-      setAccess(true);
-      clear(connectionText);
-      if (latest && busy) observe(latest);
-      else watchDraft();
-      if (changed()) schedule();
-    } catch {
-      setText(connectionText, "signedOut");
-    } finally {
-      resuming = false;
-    }
+  let sessionCheck: ReturnType<SessionRecovery> | undefined;
+  function resume() {
+    if (login.hidden || !isAlive()) return;
+    blocked = false;
+    login.hidden = true;
+    setAccess(true);
+    clear(connectionText);
+    if (latest && busy) observe(latest);
+    else watchDraft();
+    if (changed()) schedule();
   }
-  window.addEventListener("focus", () => void resume(), {
-    signal: pageController.signal,
-  });
-  document.addEventListener(
-    "visibilitychange",
-    () => {
-      if (!document.hidden) void resume();
-    },
-    { signal: pageController.signal },
-  );
   function connectionEvent(event: RefreshEvent) {
     clearTimeout(connectionTimer);
     if (event.state === "signed-out" || event.state === "forbidden") {
@@ -949,7 +991,12 @@ export async function installEditor(
       refresh?.stop();
       blocked = true;
       setAccess(false);
+      sessionCheck?.stop();
       login.hidden = event.state !== "signed-out";
+      if (!login.hidden) {
+        login.href = loginLink(event.status, "/app/");
+        sessionCheck = resumeSession?.(resume);
+      }
       setText(connectionText, login.hidden ? "forbidden" : "signedOut");
       return;
     }
@@ -1033,7 +1080,7 @@ export async function installEditor(
     }
     refresh = startRefresh({
       mode: "progress",
-      progressDelay: (normal) => interval(observed, normal),
+      minimumDelay: () => interval(observed, 0),
       event(event) {
         if (event.status === 404 || event.status === 410)
           finish({ id: ticket.jobId, status: "expired", errorCode: null });
@@ -1047,7 +1094,6 @@ export async function installEditor(
             if (typeof job.status !== "string")
               throw new Error("Missing job status");
             if (!building.has(job.status)) {
-              if (readingErrors()) return false;
               finish(job);
               return;
             }
@@ -1184,7 +1230,7 @@ export async function installEditor(
   }
   async function showDiagnostics(ticket: Preview, initial = false) {
     diagnosticsTicket = ticket;
-    setText(diagnosticsStatus, "loadingErrors");
+    if (!readingErrors()) setText(diagnosticsStatus, "loadingErrors");
     const signal = AbortSignal.any([
       pageController.signal,
       AbortSignal.timeout(10000),
@@ -1212,9 +1258,16 @@ export async function installEditor(
       if (diagnosticsTicket !== ticket || !isAlive()) return;
       diagnostics = errors.slice(0, 200);
       diagnosticLog = log;
-      renderDiagnostics();
       markErrors();
-      updateCount(errors.length || undefined);
+      updateDiagnostics(() => {
+        errorDetail.hidden = false;
+        renderDiagnostics();
+        updateCount(errors.length || undefined);
+        if (!errors.length) setText(diagnosticsStatus, "checkLog");
+        else if (ticket.version !== current().version || changed())
+          setText(diagnosticsStatus, "staleErrors");
+        else clear(diagnosticsStatus);
+      });
       const first = errors[0];
       if (
         initial &&
@@ -1230,12 +1283,13 @@ export async function installEditor(
           false,
         );
       }
-      if (!errors.length) setText(diagnosticsStatus, "checkLog");
-      else if (ticket.version !== current().version || changed())
-        setText(diagnosticsStatus, "staleErrors");
-      else clear(diagnosticsStatus);
     } catch {
-      if (diagnosticsTicket === ticket) setText(diagnosticsStatus, "checkLog");
+      if (diagnosticsTicket === ticket && isAlive())
+        updateDiagnostics(() => {
+          errorDetail.hidden = false;
+          updateCount(undefined);
+          setText(diagnosticsStatus, "checkLog");
+        });
     }
   }
   async function jumpToError(
@@ -1744,6 +1798,7 @@ export async function installEditor(
     if (event.persisted) return;
     alive = false;
     pageController.abort();
+    sessionCheck?.stop();
     clearTimeout(timer);
     refresh?.stop();
     watch?.abort();

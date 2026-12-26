@@ -4,9 +4,9 @@ category: CLI
 title: CLI で変換と結果取得
 description: ターミナルでTeXを変換し、PDF、ログ、プレビューを取得する方法です。
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3c611634d427"
+revision: "a37bc94d3141"
 ---
 
 `main.tex` のあるフォルダで `n624-latex main.tex` を実行すると、同じフォルダに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
@@ -178,7 +178,7 @@ n624-latex source download <sourceId> --file main.tex --output .render/source
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
@@ -188,6 +188,7 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** 応答が届かない場合は、24時間以内に同じ名前と `--idempotency-key` で `projects create` を再送します。キーを省略すると CLI が生成し、通信エラー時に表示します。
 - **`save`**：ローカルのフォルダまたは ZIP を Source として準備し、指定プロジェクトに不変の改訂として保存します。`--svg` を付けると、その改訂の初回出力設定が PDF＋SVG になります。
 - **`render`**：保存済みの改訂からジョブを作成します（`--svg` を付けた場合のみ出力設定を上書きします）。受付応答が届かなかった場合は、送信から24時間以内に、エラーに表示された `--idempotency-key` と同じオプションで再送します。新しいジョブを作るときは新しいキーを使います。
 - **`list` / `get` / `jobs`**：`--cursor` で続きのページを取得できます。

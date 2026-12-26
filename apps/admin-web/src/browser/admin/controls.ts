@@ -517,7 +517,12 @@ export function createControls({
             : String(error);
         for (const button of buttons)
           button.disabled =
-            button.type === "submit" && dialog.dataset.blocked === "true";
+            button.type === "submit" &&
+            Boolean(
+              dialog.dataset.blocked ||
+              dialog.dataset.changed ||
+              dialog.dataset.stale,
+            );
       }
     };
     return dialog;

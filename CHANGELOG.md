@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- The editor can repair a mismatched CSRF cookie after a rejected save. Background checks leave the browser session unchanged, including during batch ticket renewal.
+- Job ZIP downloads stop if an output changes during transfer. The CLI saves a revision ZIP in one step after checking for cancellation. Late requests for a recently closed Source transfer no longer reopen it.
+- The file check follows commands in `alltt`, recognizes files written by `VerbatimOut` and uses less memory for large examples.
+- Client setup translates connection notices when you change languages. Server setup checks certificates at IP addresses without sending the address as a TLS server name.
+- The editor retries a save after another tab renews the same account's session. The upload form identifies unsupported file paths before sending the files.
+- Chosen-size PNG downloads keep trying for up to 100 seconds when the preview queue is busy. They respect the server's requested wait.
+- Web and terminal setup warn when an audit entry could not be saved, including after a failed change. Applied settings stay in effect.
+- Conversion batches continue after a status check fails. Sending again resumes accepted Jobs and skips finished documents. Project creation accepts an optional `Idempotency-Key` in the API and `--idempotency-key` in the CLI for retries within 24 hours.
+- Hidden folders are listed as omitted even at the top level. Closing the PNG dialog cancels the save. The editor reports completed builds while you copy diagnostics. Storage points to the revision list when a deletion can no longer be confirmed.
+
+- After a successful retry or a refusal, choosing Convert again sends a new request even if you used Back. Project pages keep older revisions up to date as you load more. Administration refreshes user names on jobs after five minutes.
+- History offers retries for expired results only while the original input, Job and render permissions still allow them.
+- Administration can retry an interrupted batch request with the same key and resume monitoring after access returns. Canceling every document stops the shared upload. Canceled documents have a separate count.
+- Administration rechecks open confirmations after sign-in, waits longer for backup reads, opens retention plans for review and restores update actions after confirming a missing receipt. Job lists show user names as they arrive.
+- Server setup shows the saved settings after installation or recovery and lets you retry loading the certificate authority’s terms.
+- Changing the language in server setup updates the review, tools, messages and backup plan without clearing inputs. Setup also shows the key retirement action for stopped and failed agents.
+- Returning to a conversion after its files expire or it is deleted now shows its status. History marks records deleted elsewhere even when more pages are available. It keeps older records in date order when they move onto the first page.
+- Replacing a relay key in server setup now starts the agent and enables it at boot, including after a stop or key retirement.
+- Sign-in explains session expiry after a previous sign-in in the same tab. Pages with unfinished work resume only for the same user and role (#616).
+- Conversion, editor and administration pages clear the loading message when the initial session check fails. Short links in navigation, sign-in and System have larger touch targets. Zoomed job lists use the available width and Backups keeps a single summary after pruning. Arrow keys wrap between the two conversion modes for multiple TeX files (#616).
+- Administration keeps up to 100 new rows until you show them, then offers a refresh if more arrive. Readers resume when you return with Back or Forward. Jobs waiting for host resources keep their longer polling interval. Updates, Settings, System and TeX retry temporary failures on opening (#616).
+- Administration resumes batch monitoring after sign-in and keeps checking other jobs if a ticket renewal times out. Rows that leave a list lose their actions. Open key rows show account renames, and failing services expand in place. Management dialogs block stale submissions. The TeX form follows saved changes and protects unsaved edits (#616).
 - The full-width project editor keeps save status visible, offers conflict review and local copies, and opens links to specific source lines. Use the menu beside Compile to save a revision (#616).
 - The public site compares installation options, groups guides by task and shows live service status. Sign-in shows the methods enabled by the server and explains when a session has expired (#616).
 - Projects now show one row per document and group revision actions in a menu. Open Storage from your account to review large results, protect revisions and preview what a cleanup would remove. Changes to the selection block deletion (#616).
@@ -9,7 +31,6 @@
 - Administration now keeps job and input file lists up to date while you work. Select jobs for bulk deletion or prepare a batch, issue a missing key in another tab and return without losing your files. If key issuance is uncertain, the dialog blocks a repeat and explains how to check the result (#616).
 - Conversion history updates automatically and keeps expired conversions until their records expire. Deleting a conversion removes it from history. Results show previews, warnings and the original TeX errors. Follow a file and line link to edit a saved revision (#616).
 - Server setup now guides first installation in five steps. Run `sudo n624-latex server setup --web` after installation to check live status, edit one group of settings, manage relay keys or review update recovery points. The wizard warns before it closes. Client setup and both connection approval flows have been updated (#616).
-
 - App and Admin JSON reads support private conditional refreshes. Background reads with `X-Background-Refresh: 1` leave the browser session idle deadline unchanged (#616).
 - Public, sign-in, app and administration pages share a new header, phone navigation and theme controls. Open Administration → Settings for configuration and Administration → Backups for owner-only backup operations. System still shows service health and maintenance.
 - The web app checks for missing files in your browser before upload. Add a file at the referenced path or continue converting with the current selection.
@@ -30,6 +51,12 @@
 - The audit log records server settings that are changed or recovered with Setup Web, the terminal wizard or `server config apply`. Add a reason with `--reason` (#381).
 - In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
 - A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
+
+## 1.9.0-rc.2 - 2026-12-26
+
+Includes all changes of 1.9.0-rc.1.
+
+- Servers on v1.8.1 and v1.8.2 can update again. Version 1.9.0-rc.1 stopped with `Installed bootstrap v1 differs` and kept the previous version running. If you tried it, check that the server works, then [release the protected recovery point](docs/update-recovery.md) before applying a later version.
 
 ## 1.9.0-rc.1 - 2026-12-26
 

@@ -59,7 +59,6 @@
   "clientVersion": "客户端 {version}",
   "installCli": "安装 CLI",
   "chooseOs": "选择您使用的操作系统。准备好管理员发放的 API 密钥后，安装完成即可生成 PDF。",
-  "installApt": "在 Debian / Ubuntu 上通过 APT 安装",
   "bundledNode": "（内置 Node.js）",
   "installWindows": "在 Windows 上安装",
   "requiredNode": "（需 Node.js 24 及以上）",

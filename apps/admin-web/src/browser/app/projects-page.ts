@@ -3,7 +3,13 @@ import type {
   ProjectFinalVersion,
   ProjectFinalVersionUpdate,
 } from "@latex-renderer/contracts";
-import { type Fetcher, json, parseRender, withRequestKey } from "./api.js";
+import {
+  type Fetcher,
+  createProject,
+  json,
+  parseRender,
+  withRequestKey,
+} from "./api.js";
 import type { RefreshSource } from "@latex-renderer/client-core/browser-refresh";
 import { formatDate, formatEngine } from "../format.js";
 import { statusBadge } from "../status.js";
@@ -174,12 +180,11 @@ function installList(fetcher: Fetcher, list: HTMLElement) {
       nameField(),
       msg("create"),
       async (form) => {
-        await json(fetcher, base, {
-          method: "POST",
-          body: JSON.stringify({
-            displayName: new FormData(form).get("displayName"),
-          }),
-        });
+        await createProject(
+          fetcher,
+          form,
+          required(form.querySelector("input"), "displayName").value,
+        );
         controller.refresh();
       },
       { editing: true },

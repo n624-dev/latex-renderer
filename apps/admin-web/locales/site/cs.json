@@ -59,7 +59,6 @@
   "clientVersion": "Klient {version}",
   "installCli": "Instalace CLI",
   "chooseOs": "Vyberte svůj operační systém. S klíčem API od správce můžete vytvářet PDF ihned po instalaci.",
-  "installApt": "Instalace přes APT na Debianu / Ubuntu",
   "bundledNode": "(včetně Node.js)",
   "installWindows": "Instalace ve Windows",
   "requiredNode": "(Node.js 24 nebo novější)",

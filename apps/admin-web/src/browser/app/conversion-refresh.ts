@@ -1,3 +1,5 @@
+import { loginLink } from "../login-link.js";
+import { resumeControls } from "../session-recovery.js";
 import {
   startRefresh,
   type RefreshOptions,
@@ -5,41 +7,15 @@ import {
 } from "@latex-renderer/client-core/browser-refresh";
 import { appLanguage, appMessage } from "./messages.js";
 import { formatDate } from "../format.js";
-import { messageHtml as m } from "./html.js";
+import { escape, messageHtml as m } from "./html.js";
 import { showInitialLoadError } from "./errors.js";
 
-import { establishSession, type Fetcher } from "./api.js";
+import { clearCsrfToken, recoverSession } from "./api.js";
 
-let resuming: Promise<unknown> | undefined;
-function resumeOnReturn(fetcher: Fetcher) {
-  const check = () => {
-    if (document.hidden || resuming) return;
-    resuming = establishSession(fetcher, true)
-      .then((me) => {
-        if (!me) return;
-        window.removeEventListener("focus", check);
-        document.removeEventListener("visibilitychange", check);
-        const main = document.querySelector("main");
-        if (main?.dataset.readonly !== "signed-out") return;
-        main.removeAttribute("data-readonly");
-        for (const button of main.querySelectorAll<HTMLButtonElement>(
-          "[data-suspended]",
-        )) {
-          delete button.dataset.suspended;
-          button.disabled = false;
-        }
-        document.dispatchEvent(new Event("conversion-resume"));
-      })
-      .catch(() => {})
-      .finally(() => {
-        resuming = undefined;
-      });
-  };
-  window.addEventListener("focus", check);
-  document.addEventListener("visibilitychange", check);
-}
+const suspended = new Set<() => void>();
+let recovery: ReturnType<typeof recoverSession> | undefined;
 
-function connectionNotice(fetcher: Fetcher) {
+function connectionNotice() {
   const bar = document.createElement("div");
   bar.hidden = true;
   bar.setAttribute("role", "status");
@@ -69,7 +45,7 @@ function connectionNotice(fetcher: Fetcher) {
     const inputs = !!document.querySelector(
       "#app-render-form,#app-environment-search,.png-size dialog[open]",
     );
-    bar.innerHTML = `<div class="notice" data-icon="${recovered ? "success" : "warning"}"><div><strong>${m(label)}</strong>${!recovered && date ? `<br>${m("lastRead", { date })}` : ""}${login ? `<div class="actions"><a class="btn primary" ${inputs ? 'target="_blank" rel="noopener"' : ""} href="/login/?return_to=${encodeURIComponent(location.pathname + location.search)}">${m("login")}</a></div>` : ""}</div></div>`;
+    bar.innerHTML = `<div class="notice" data-icon="${recovered ? "success" : "warning"}"><div><strong>${m(label)}</strong>${!recovered && date ? `<br>${m("lastRead", { date })}` : ""}${login ? `<div class="actions"><a class="btn primary" ${inputs ? 'target="_blank" rel="noopener"' : ""} href="${escape(loginLink())}">${m("login")}</a></div>` : ""}</div></div>`;
     if (recovered)
       timer = setTimeout(() => {
         bar.hidden = true;
@@ -79,14 +55,29 @@ function connectionNotice(fetcher: Fetcher) {
         "main [data-mutation],#app-render-start,dialog button.solid",
       ))
         if (!b.disabled) {
-          if (!b.closest("dialog")) b.dataset.suspended = "";
+          if (!b.closest("dialog")) b.dataset.paused = "";
           b.disabled = true;
         }
       const main = document.querySelector("main");
       if (main && main.dataset.readonly !== "forbidden") {
-        const suspended = main.dataset.readonly;
+        clearCsrfToken();
         main.dataset.readonly = state;
-        if (login && inputs && !suspended) resumeOnReturn(fetcher);
+        if (!login) {
+          recovery?.stop();
+          recovery = undefined;
+          suspended.clear();
+        } else if (inputs) {
+          recovery ??= recoverSession(() => {
+            recovery = undefined;
+            if (main.dataset.readonly !== "signed-out") return;
+            main.removeAttribute("data-readonly");
+            resumeControls();
+            document.dispatchEvent(new Event("conversion-resume"));
+            for (const restart of suspended) restart();
+            suspended.clear();
+          });
+          return true;
+        }
       }
     }
   };
@@ -95,9 +86,9 @@ function connectionNotice(fetcher: Fetcher) {
 export function watchConversion(
   options: RefreshOptions,
   initial?: HTMLElement,
-  sessionFetcher: Fetcher = options.fetcher ?? fetch,
 ) {
-  const notice = connectionNotice(sessionFetcher);
+  const notice = connectionNotice();
+  let restart: (() => void) | undefined;
   let error: Node | null = null;
   const start = () =>
     startRefresh({
@@ -119,21 +110,12 @@ export function watchConversion(
         }
         if (e.state === "recovered" || e.state === "fresh")
           error?.parentNode?.removeChild(error);
-        notice(e);
-        if (
-          e.state === "signed-out" &&
-          document.querySelector(
-            "#app-render-form,#app-environment-search,.png-size dialog[open]",
-          )
-        ) {
-          document.addEventListener(
-            "conversion-resume",
-            () => {
-              notice({ ...e, state: "recovered" });
-              controller = start();
-            },
-            { once: true },
-          );
+        if (notice(e)) {
+          restart = () => {
+            notice({ ...e, state: "recovered" });
+            controller = start();
+          };
+          suspended.add(restart);
         }
         options.event(e);
       },
@@ -143,6 +125,10 @@ export function watchConversion(
     refresh: () => controller.refresh(),
     stop: () => {
       controller.stop();
+      if (restart && suspended.delete(restart) && !suspended.size) {
+        recovery?.stop();
+        recovery = undefined;
+      }
       notice({
         state: "fresh",
         lastSuccess: controller.lastSuccess,

@@ -6,8 +6,8 @@ description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele a
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "44f90610d9ce"
-translatedFrom: "228ac9fad2a3"
+revision: "d2e046419405"
+translatedFrom: "a1626c875a84"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -55,6 +55,8 @@ Aluksi vain ensimmäisestä sivusta luodaan PNG-esikatselu. Muiden sivujen kuvat
 - **[Renderöintiympäristö](/app/environment/)** näyttää palvelimen LaTeX-paketit ja fontit, ja voit tehdä niistä hakuja.
 
 Historia päivittyy automaattisesti. PDF, esikatselu ja loki voivat vanhentua erikseen. Vanhentuneet muunnokset näkyvät historiatiedon vanhenemiseen asti. Poistetut muunnokset katoavat heti. Tarkista virhetilanteessa alkuperäinen viesti. Tallennetun version tiedosto- ja rivilinkki avaa editorin.
+
+Kun tulos on vanhentunut, voit yrittää muunnosta uudelleen historiasta, jos alkuperäinen syöte ja työ ovat edelleen saatavilla ja sinulla on yhä oikeus muuntaa tiedostoja.
 
 ## Lataa syöte {#source-downloads}
 

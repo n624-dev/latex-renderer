@@ -963,7 +963,12 @@ export class AdminJobsService {
     row: JobRow | OwnedJobListRow,
     identities?: Map<string, boolean>,
   ): boolean {
-    if (!this.deps.writeEnabled || !this.deps.renderTickets || !row.source_id)
+    if (
+      !this.deps.writeEnabled ||
+      !this.deps.renderTickets ||
+      !row.source_id ||
+      row.history_expired_at
+    )
       return false;
     const { jobs, sources } = this.deps.database;
     const timestamp = nowIso();

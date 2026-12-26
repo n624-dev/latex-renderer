@@ -59,7 +59,6 @@
   "clientVersion": "Cliente {version}",
   "installCli": "Instalar la CLI",
   "chooseOs": "Elija su sistema operativo. Con una clave API de su administrador, podrá crear PDF enseguida.",
-  "installApt": "Instalar con APT en Debian / Ubuntu",
   "bundledNode": "(Node.js incluido)",
   "installWindows": "Instalar en Windows",
   "requiredNode": "(Node.js 24 o posterior)",

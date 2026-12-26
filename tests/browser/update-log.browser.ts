@@ -243,6 +243,7 @@ it.each([
     const catalog = adminCatalog("en");
     const id = "updop_1700000000000_recover";
     const hasId = receipt === "usable ID";
+    const previous = receipt === "missing ID" ? "updop_previous" : null;
     const readOperation = defer();
     let submissions = 0;
     let stateReads = 0;
@@ -254,11 +255,14 @@ it.each([
           return route.fulfill({
             json: {
               activeOperationId: null,
-              lastOperationId: submissions ? id : null,
+              lastOperationId:
+                submissions && (!previous || stateReads > 2) ? id : previous,
               previousReleaseId: "prior-release",
               previousRollbackCompatible: true,
             },
           });
+        case "/admin/api/v1/updates/operations/updop_previous":
+          return route.fulfill({ json: { id: previous, status: "failed" } });
         case `/admin/api/v1/updates/${action}`:
           submissions++;
           if (receipt === "lost response")
@@ -306,42 +310,30 @@ it.each([
       expect(await apply.isDisabled()).toBe(true);
       expect(await rollback.isDisabled()).toBe(true);
       expect(await page.locator("#success").textContent()).toBe("");
+      if (previous) {
+        await expect.poll(() => stateReads).toBe(2);
+        await page.locator("#update-check:enabled").waitFor();
+        expect(await warning.isVisible()).toBe(true);
+        expect(await apply.isDisabled()).toBe(true);
+        await page.evaluate(() =>
+          document.dispatchEvent(new Event("visibilitychange")),
+        );
+      }
       await expect.poll(() => operationReads, { timeout: 5_000 }).toBe(1);
-      expect(stateReads).toBe(hasId ? 1 : 2);
+      expect(stateReads).toBe(hasId ? 1 : previous ? 3 : 2);
       readOperation.resolve();
 
       const card = page.locator(`[data-operation-id="${id}"]`);
       await card
         .getByText(catalog.completedSuccessfully, { exact: true })
         .waitFor();
-      if (hasId) {
-        await page
-          .locator("#success")
-          .filter({ hasText: catalog.confirmedThatTheApplicationAndUpdater })
-          .waitFor();
-        await page.locator("#update-rollback:enabled").waitFor();
-        expect(await warning.isVisible()).toBe(false);
-      } else {
-        // Refreshing state can expose a log, but its ID did not come from the receipt.
-        await page.evaluate(() =>
-          document.dispatchEvent(new Event("visibilitychange")),
-        );
-        await expect.poll(() => stateReads).toBeGreaterThan(2);
-        await card
-          .getByText(catalog.completedSuccessfully, { exact: true })
-          .waitFor();
-        expect(await warning.isVisible()).toBe(true);
-        expect(await apply.isDisabled()).toBe(true);
-        expect(await rollback.isDisabled()).toBe(true);
-        await apply.evaluate((button: HTMLButtonElement) => button.click());
-        await rollback.evaluate((button: HTMLButtonElement) => button.click());
-        expect(await page.locator("dialog[open]").count()).toBe(0);
-
-        await page.reload();
-        await page.locator("#update-rollback:enabled").waitFor();
-        expect(await apply.isEnabled()).toBe(true);
-        expect(await warning.isVisible()).toBe(false);
-      }
+      await page
+        .locator("#success")
+        .filter({ hasText: catalog.confirmedThatTheApplicationAndUpdater })
+        .waitFor();
+      await page.locator("#update-rollback:enabled").waitFor();
+      expect(await apply.isEnabled()).toBe(true);
+      expect(await warning.isVisible()).toBe(false);
       expect(submissions).toBe(1);
     } finally {
       readOperation.resolve();

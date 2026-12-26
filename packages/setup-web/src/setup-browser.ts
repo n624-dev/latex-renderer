@@ -66,6 +66,11 @@ function installSetup(): void {
   let sessionToken = "";
   let csrfToken = "";
   let busy = false;
+  let connectionMessage: SetupMessage = "startingASecureLocalSession";
+  const showConnection = (key: SetupMessage) => {
+    connectionMessage = key;
+    connection.textContent = setupMessage(key);
+  };
 
   const show = (target: HTMLElement, value: unknown) => {
     target.textContent = JSON.stringify(value, null, 2);
@@ -370,7 +375,7 @@ function installSetup(): void {
       required("controls").remove();
       required("close").remove();
       connection.hidden = false;
-      connection.textContent = setupMessage("closed");
+      showConnection("closed");
     }
   });
   installPreferences(messages, (page) => {
@@ -381,6 +386,7 @@ function installSetup(): void {
     ) as SetupCopy;
     Object.assign(messages, copy.messages);
     Object.assign(diagnostics, copy.diagnostics);
+    if (!connection.hidden) showConnection(connectionMessage);
     if (initialized && sessionToken)
       for (const target of [status, result]) {
         if (target.textContent) show(target, JSON.parse(target.textContent));
@@ -388,7 +394,7 @@ function installSetup(): void {
   });
   void bootstrap().catch(() => {
     connection.classList.add("error");
-    connection.textContent = setupMessage("tokenMissing");
+    showConnection("tokenMissing");
     setBusy(true);
     const cmd = document.createElement("code");
     cmd.textContent = "n624-latex setup --gui";

@@ -4,10 +4,10 @@ category: CLI
 title: Konvertér dokumenter og hent resultater med CLI
 description: Kompilér TeX i terminalen, og hent PDF-filer, logfiler og forhåndsvisninger.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "6d52ff105482"
-translatedFrom: "3c611634d427"
+revision: "379fbea931b3"
+translatedFrom: "a37bc94d3141"
 ---
 
 I mappen med `main.tex` skal du køre `n624-latex main.tex` for at gemme PDF-filen i samme mappe. Er det første gang, så [installér CLI](/da/docs/client/), og konfigurer forbindelsen.
@@ -179,7 +179,7 @@ Brug CLI til at administrere og genkompilere projekter og revisioner på servere
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
@@ -189,6 +189,7 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Hvis svaret udebliver, skal du gentage `projects create` inden for 24 timer med samme navn og nøgle (`--idempotency-key`). Udelader du nøglen, opretter CLI en og viser den ved forbindelsesfejl.
 - **`save`** klargør en mappe eller et ZIP-arkiv som input og gemmer en uforanderlig revision i projektet. Med `--svg` er revisionens oprindelige output PDF og SVG.
 - **`render`** opretter et job ud fra en gemt revision. Kun `--svg` tilsidesætter outputindstillingerne. Hvis svaret på indsendelsen går tabt, skal du inden for 24 timer gentage kommandoen med samme indstillinger og den `--idempotency-key`, som vises i fejlen. Brug en ny nøgle til et nyt job.
 - **`list`, `get` og `jobs`** tager imod `--cursor` for at hente næste side.

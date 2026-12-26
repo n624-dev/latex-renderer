@@ -138,10 +138,14 @@ const ingressTlsClientOptions = {
   rejectUnauthorized: true,
 };
 
+export function ingressTlsHost(url) {
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  return { host, servername: isIP(host) ? undefined : host };
+}
+
 // Use the same Node TLS client and default CA trust as the public health
 // check. Connect to the staged certificate in memory without binding a port.
 export async function verifyStagedIngressTrust(publicOrigin, cert, key) {
-  const host = new URL(publicOrigin).hostname.replace(/^\[|\]$/g, "");
   const secureContext = createSecureContext({
     cert,
     key,
@@ -155,8 +159,7 @@ export async function verifyStagedIngressTrust(publicOrigin, cert, key) {
   const client = connect({
     ...ingressTlsClientOptions,
     socket: clientTransport,
-    host,
-    servername: isIP(host) ? undefined : host,
+    ...ingressTlsHost(new URL(publicOrigin)),
   });
   let timer;
   try {

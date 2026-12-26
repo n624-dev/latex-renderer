@@ -102,6 +102,25 @@ export function createUpdates(view: AdminView) {
       "#update-receipt-warning",
     );
     if (warning) warning.hidden = receiptRecovery === undefined;
+    const review = document.querySelector<HTMLButtonElement>(
+      "#update-policy-form [data-review]",
+    );
+    if (review && state) {
+      review.hidden = !review.closest("dialog[data-changed]");
+      review.disabled = blocked || receiptRecovery !== undefined;
+      review.textContent =
+        t("review") +
+        " · " +
+        t("currentValue") +
+        " " +
+        t(
+          !state.policy
+            ? "unknown"
+            : automatic(state)
+              ? "automaticallyUpdateToTheLatestVersion"
+              : "checkAndNotifyOnlyDefault",
+        );
+    }
   }
 
   function suspendUpdateActions() {
@@ -127,6 +146,7 @@ export function createUpdates(view: AdminView) {
       s.previousRollbackCompatible,
       s.activeOperationId,
       s.policy,
+      s.policyReason,
     ]);
   async function postOperation<Path extends "apply" | "rollback">(
     path: Path,
@@ -319,12 +339,12 @@ export function createUpdates(view: AdminView) {
     ).textContent = t(auto ? "updateFetchRisk" : "updateFetch");
   }
 
-  function display(state: UpdateState) {
+  function display(state: UpdateState, preflight = false) {
     const old = currentState;
     if (old && operationTarget(old) !== operationTarget(state)) {
       if (refreshDialog?.open && state.policy && !state.activeOperationId)
         syncRefreshDialog(state);
-      else invalidateDialog(view);
+      if (!preflight || state.activeOperationId) invalidateDialog(view);
     }
     currentState = state;
     if (!old) {
@@ -368,13 +388,22 @@ export function createUpdates(view: AdminView) {
           const id = value.activeOperationId || value.lastOperationId;
           if (
             id &&
+            receiptRecovery?.id === null &&
+            id !== receiptRecovery.previousId
+          )
+            receiptRecovery.id = id;
+          if (
+            id &&
             id !== receiptRecovery?.previousId &&
             (last?.id !== id ||
               (!value.activeOperationId && last.status === "unconfirmed") ||
               (last.status === "succeeded" &&
                 updateCompletion(last.status, last.outcome) !== "complete"))
           )
-            watchOperation(id, Boolean(value.activeOperationId));
+            watchOperation(
+              id,
+              Boolean(value.activeOperationId) || receiptRecovery?.id === id,
+            );
           else if (last && id === last.id)
             renderUpdateOperation(last, false, value);
           return done;
@@ -465,13 +494,24 @@ export function createUpdates(view: AdminView) {
     if (receiptRecovery) return;
     const reason = `<label class="wide">${label("reasonForThisActionSavedIn")}<textarea name="reason" required maxlength="500"></textarea><small>${label("doNotEnterSecretsOrApi")}</small></label>`;
     if (id === "update-policy") {
+      let reviewed = state;
       const dialog = formDialog({
         title: t("changeUpdatePolicy"),
         fields: `<label class="wide">${label("stableUpdates")}<select name="mode" autofocus><option value="notify">${label("checkAndNotifyOnlyDefault")}</option><option value="automatic" ${automatic(state) ? "selected" : ""}>${label("automaticallyUpdateToTheLatestVersion")}</option></select></label>${warning(t("withAutomaticUpdatesServicesRestartAfter"))}${reason}`,
         submitLabel: t("savePolicy"),
         reload: false,
         successMessage: t("applicationUpdatePolicySaved"),
-        onSubmit: async (form) => {
+        onSubmit: async (form, dialog) => {
+          live.assertCurrent(dialog);
+          if (
+            pending ||
+            stale ||
+            operationRequestPending ||
+            receiptRecovery ||
+            !currentState ||
+            operationTarget(reviewed) !== operationTarget(currentState)
+          )
+            throw new Error(t("managementChanged"));
           const mode = formText(form, "mode");
           if (!isUpdateMode(mode)) throw new Error(t("selectAnOption"));
           const result = await post("policy", {
@@ -491,6 +531,20 @@ export function createUpdates(view: AdminView) {
       select.onchange = change;
       change();
       requireElement(dialog, "form").id = "update-policy-form";
+      const review = document.createElement("button");
+      review.type = "button";
+      review.dataset.review = "";
+      review.onclick = () => {
+        if (!currentState || review.disabled) return;
+        reviewed = currentState;
+        delete dialog.dataset.changed;
+        requireElement(dialog, ".dialog-error").textContent = "";
+        requireElement<HTMLButtonElement>(dialog, "[type=submit]").disabled =
+          false;
+        review.hidden = true;
+      };
+      requireElement(dialog, ".dialog-actions").before(review);
+      syncUpdateActions();
       return;
     }
     if (id === "update-refresh") {
@@ -504,8 +558,9 @@ export function createUpdates(view: AdminView) {
         onSubmit: async (form, dialog) => {
           const mode = dialog.dataset.mode;
           const latest = await request("/updates/state");
+          live.assertCurrent(dialog);
           if (!isUpdateState(latest) || !latest.policy) throw invalidResponse();
-          display(latest);
+          display(latest, true);
           syncRefreshDialog(latest);
           if (latest.activeOperationId || mode !== dialog.dataset.mode)
             throw new Error(t("managementChanged"));
@@ -600,7 +655,10 @@ export function createUpdates(view: AdminView) {
     suspendUpdateActions();
     const signal = beginManagerWatch();
     live = managementRefresh(view, signal);
-    const value = await request("/updates/state", { signal });
+    const value = await request("/updates/state", {
+      signal,
+      retryInitialRead: true,
+    });
     if (signal.aborted) return;
     if (!isUpdateState(value)) throw invalidResponse();
     display(value);

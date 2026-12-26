@@ -1,3 +1,5 @@
+import { sessionMatches } from "./session-recovery.js";
+import { loginLink, recordSignIn } from "./login-link.js";
 import { loadAdminAccount } from "./account.js";
 import type { AdminRenderMessage } from "../assets/admin-render-messages.js";
 import { installRenderWorkflow } from "./admin-render/workflow.js";
@@ -16,9 +18,7 @@ async function startRenderPage(config: RenderConfig): Promise<void> {
     cache: "no-store",
   });
   if (response.status === 401) {
-    location.replace(
-      `/login/?return_to=${encodeURIComponent(location.pathname + location.search)}`,
-    );
+    location.replace(loginLink());
     return;
   }
   if (!response.ok) throw await responseError(response);
@@ -27,22 +27,37 @@ async function startRenderPage(config: RenderConfig): Promise<void> {
     typeof session !== "object" ||
     session === null ||
     !("csrfToken" in session) ||
-    typeof session.csrfToken !== "string"
+    typeof session.csrfToken !== "string" ||
+    !session.csrfToken
   )
     throw new Error(config.messages.couldNotSignIn);
-  loadAdminAccount();
+  recordSignIn();
+  const me = await loadAdminAccount();
+  if (!me || typeof me.userId !== "string" || !sessionMatches(me, session))
+    throw new Error(config.messages.couldNotSignIn);
   installRenderWorkflow(
     session.csrfToken,
+    me,
     (key, values = {}) => fillMessage(config.messages[key], values),
     uploadMessages(config.upload, document.documentElement.lang || "en"),
   );
 }
 
 export function installAdminRender(config: RenderConfig): void {
-  void startRenderPage(config).catch((error: unknown) => {
-    const output = document.querySelector("#render-error");
-    if (output)
+  const output = document.querySelector("#render-error");
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.textContent = config.messages.refresh;
+  const start = () => {
+    retry.remove();
+    if (output) output.textContent = "";
+    void startRenderPage(config).catch((error: unknown) => {
+      if (!output) return;
       output.textContent =
         error instanceof Error ? error.message : String(error);
-  });
+      output.after(retry);
+    });
+  };
+  retry.onclick = start;
+  start();
 }

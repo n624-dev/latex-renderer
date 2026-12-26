@@ -6,8 +6,8 @@ description: Configure autenticação, HTTPS e limites de execução em um servi
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "e84e0517662b"
-translatedFrom: "ad0b9e525434"
+revision: "35e47332908f"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Entre e crie um PDF.** Use outra janela do navegador para [verificar a instalação](/pt/docs/self-hosting/#導入完了の確認).
 
 Se habilitar senhas e OIDC em uma instalação nova, cadastre primeiro o proprietário com senha e acrescente a essa conta os valores `issuer` e `subject` do OIDC. Nos limites de execução, o limite para iniciar indica a RAM livre antes de começar o trabalho, e o limite durante a execução indica a RAM que o contêiner pode usar.
+
+Se o assistente avisar que não foi possível gravar no log de auditoria, verifique o resultado da operação. A falha na gravação não desfaz as alterações já aplicadas.
 
 ## Revisar uma alteração interrompida {#中断した変更を確認する}
 

@@ -1,3 +1,4 @@
+import { loginLink } from "../login-link.js";
 import {
   patchReadout,
   startRefresh,
@@ -7,7 +8,7 @@ import {
 } from "@latex-renderer/client-core/browser-refresh";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { formatDate } from "../format.js";
-import type { AdminView } from "./view.js";
+import { afterSignIn, type AdminView } from "./view.js";
 
 export const adminSource = (
   path: string,
@@ -18,7 +19,7 @@ export function invalidateDialog(view: AdminView) {
   const dialog = document.querySelector<HTMLDialogElement>(
     "dialog.admin-dialog[open]",
   );
-  if (!dialog || dialog.dataset.busy === "true") return;
+  if (!dialog) return;
   const submit = dialog.querySelector<HTMLButtonElement>(
     'button[type="submit"]',
   );
@@ -27,6 +28,32 @@ export function invalidateDialog(view: AdminView) {
   dialog.dataset.changed = "true";
   const error = dialog.querySelector(".dialog-error");
   if (error) error.textContent = view.adminMessage("managementChanged");
+}
+
+// A failed read is temporary. Only restore a submit button we disabled,
+// and never clear a separate warning about a changed target.
+function dialogConnection(message?: string) {
+  const dialog = document.querySelector<HTMLDialogElement>(
+    "dialog.admin-dialog[open]",
+  );
+  const submit = dialog?.querySelector<HTMLButtonElement>(
+    "button[type=submit]",
+  );
+  const error = dialog?.querySelector(".dialog-error");
+  if (!dialog || !submit || !error) return;
+  if (message) {
+    dialog.dataset.stale ??=
+      submit.disabled && dialog.dataset.busy !== "true" ? "disabled" : "true";
+    submit.disabled = true;
+    if (!dialog.dataset.changed) error.textContent = message;
+  } else if (dialog.dataset.stale) {
+    const disabled = dialog.dataset.stale === "disabled";
+    delete dialog.dataset.stale;
+    if (!dialog.dataset.changed) {
+      error.textContent = "";
+      submit.disabled = disabled || dialog.dataset.busy === "true";
+    }
+  }
 }
 
 // Only used for read-only sections. Keep the controls, expanded disclosures,
@@ -38,10 +65,6 @@ export function updatePanel(root: HTMLElement, html: string) {
   const selection = document.getSelection();
   function patch(current: Node, next: Node) {
     if (current.isEqualNode(next)) return;
-    if (selection?.containsNode(current, true) && !selection.isCollapsed) {
-      applied = false;
-      return;
-    }
     if (
       current instanceof HTMLElement &&
       next instanceof HTMLElement &&
@@ -52,9 +75,15 @@ export function updatePanel(root: HTMLElement, html: string) {
         if (key !== "open" && !next.hasAttribute(key))
           current.removeAttribute(key);
       }
+      const expand =
+        next.hasAttribute("data-service-list") ||
+        (next.hasAttribute("data-confirmation-required") &&
+          !current.hasAttribute("data-confirmation-required"));
       for (const attr of next.attributes) {
+        // Incoming warnings can expand a disclosure. Missing open attributes
+        // never collapse a disclosure the reader opened.
         if (
-          attr.name !== "open" &&
+          (attr.name !== "open" || expand) &&
           current.getAttribute(attr.name) !== attr.value
         )
           current.setAttribute(attr.name, attr.value);
@@ -70,6 +99,7 @@ export function updatePanel(root: HTMLElement, html: string) {
       return;
     }
     if (
+      (selection?.containsNode(current, true) && !selection.isCollapsed) ||
       current.contains(document.activeElement) ||
       (current instanceof Element &&
         (current.matches("details[open]") ||
@@ -139,10 +169,29 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
   out.after(bar);
   let controller: ReturnType<typeof startRefresh> | undefined;
   let clearTimer: ReturnType<typeof setTimeout> | undefined;
-  let locked = false,
-    signedOut = false;
+  let locked = false;
+  let verifying = false;
+  const paused = new Set<HTMLButtonElement>();
+  function pauseControls() {
+    for (const button of document.querySelectorAll<HTMLButtonElement>(
+      "#content button:enabled,dialog.admin-dialog button:enabled:not(.dialog-close,[data-dialog-cancel])",
+    )) {
+      paused.add(button);
+      button.disabled = true;
+    }
+  }
+  function restoreControls() {
+    for (const button of paused)
+      if (
+        button.isConnected &&
+        !button.closest("[data-blocked]") &&
+        !button.matches("dialog[data-changed] button[type=submit]")
+      )
+        button.disabled = false;
+    paused.clear();
+  }
   let stale = false;
-  let resume: () => void;
+  let recovery: ReturnType<typeof afterSignIn>;
   const block = (e: Event) => {
     if (!(e.target instanceof Element)) return;
     const button = e.target.closest("button");
@@ -152,10 +201,18 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
     )
       return;
     if (
-      (locked &&
+      ((locked || verifying) &&
         e.target.closest("#content,dialog.admin-dialog,#admin-title")) ||
-      e.target.closest("dialog[data-changed]")
+      (stale &&
+        (e.target.closest("dialog.admin-dialog") ||
+          (button?.closest("#content") &&
+            button.matches(
+              "[data-config],[data-maint],[data-worker],#ticket-revoke,[data-backup],#retention-edit,[data-tex-action],#tex-country,[data-update-action]",
+            )))) ||
+      (e.target.closest("dialog[data-changed]") &&
+        !button?.matches("[data-review]"))
     ) {
+      if (stale && !e.target.closest("dialog")) bar.hidden = false;
       e.preventDefault();
       e.stopImmediatePropagation();
     }
@@ -163,6 +220,7 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
   document.addEventListener("submit", block, { capture: true, signal });
   document.addEventListener("click", block, { capture: true, signal });
   signal.addEventListener("abort", () => {
+    recovery?.stop();
     controller?.stop();
     clearTimeout(clearTimer);
     bar.remove();
@@ -173,28 +231,54 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
     sources: RefreshSource[],
     onConnection?: (state: RefreshEvent["state"]) => void,
     initialSuccess?: number,
+    timeoutMs = 30_000,
   ) {
     if (signal.aborted || locked) return;
     pause();
-    resume = () => watch(mode, sources, onConnection);
+    const unread = new Set(sources);
+
     controller = startRefresh({
       mode,
+      timeoutMs,
       sources: sources.map((source) => ({
         ...source,
         change(value) {
           const before = controller;
-          const result = source.change(value);
+          // Apply the new control state synchronously, then keep it paused
+          // between reads until all targets have been checked.
+          if (verifying) restoreControls();
+          let result: unknown;
+          try {
+            result = source.change(value);
+            unread.delete(source);
+            if (verifying && !unread.size && before === controller) {
+              verifying = false;
+              stale = false;
+              dialogConnection();
+              out.classList.remove("outdated");
+              bar.hidden = true;
+            }
+          } finally {
+            if (verifying) pauseControls();
+          }
           // A completed operation can switch from progress to state reads
           // before the old controller can announce its recovery.
-          if (stale && before !== controller && !signal.aborted && !locked) {
+          if (
+            stale &&
+            before !== controller &&
+            !signal.aborted &&
+            !locked &&
+            !verifying
+          ) {
             stale = false;
+            dialogConnection();
             out.classList.remove("outdated");
             bar.hidden = true;
           }
           return result;
         },
       })),
-      ...(initialSuccess === undefined ? {} : { initialSuccess }),
+      ...(initialSuccess === undefined || verifying ? {} : { initialSuccess }),
       headers: {
         Accept: "application/json",
         "Accept-Language": document.documentElement.lang || "en",
@@ -205,9 +289,9 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
         const lost =
           state === "stale" || state === "offline" || state === "conflict";
         stale = lost;
-        signedOut = state === "signed-out";
+        const signedOut = state === "signed-out";
         locked = signedOut || state === "forbidden";
-        out.classList.toggle("outdated", lost || locked);
+        out.classList.toggle("outdated", lost || locked || verifying);
         const last = lastSuccess
           ? formatDate(
               new Date(lastSuccess).toISOString(),
@@ -215,6 +299,11 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
             )
           : "—";
         const healthy = out.querySelector<HTMLElement>("[data-healthy]");
+        const warning =
+          state === "conflict"
+            ? t("managementChanged")
+            : t("managementOffline", { time: last });
+        dialogConnection(lost || locked || verifying ? warning : undefined);
         if (healthy)
           healthy.textContent =
             lost || locked
@@ -231,18 +320,19 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
               "dialog[open] form,#tex-image-form,#audit-filter",
             ),
           );
-          const url =
-            "/login/?return_to=" +
-            encodeURIComponent(location.pathname + location.search);
+
           bar.innerHTML = signedOut
-            ? `<a href="${esc(url)}"${editing ? ' target="_blank" rel="noopener"' : ""}>${esc(t("managementSignIn"))}</a>`
+            ? `<a href="${esc(loginLink())}"${editing ? ' target="_blank" rel="noopener"' : ""}>${esc(t("managementSignIn"))}</a>`
             : `<div>${esc(t("managementDenied"))} <a href="/app/">${esc(t("convertToPdf"))}</a></div>`;
-          for (const button of document.querySelectorAll<HTMLButtonElement>(
-            "#content button:enabled,dialog.admin-dialog button:enabled:not(.dialog-close,[data-dialog-cancel])",
-          )) {
-            button.dataset.locked = "";
-            button.disabled = true;
-          }
+          pauseControls();
+          if (signedOut)
+            recovery = afterSignIn(() => {
+              locked = false;
+              verifying = true;
+              bar.hidden = true;
+              out.after(bar);
+              watch(mode, sources, onConnection, undefined, timeoutMs);
+            });
           if (dialog) {
             dialog.prepend(bar);
             dialog.addEventListener("close", () => out.after(bar), {
@@ -253,11 +343,7 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
           return;
         }
         bar.textContent =
-          state === "recovered"
-            ? t("managementRecovered")
-            : state === "conflict"
-              ? t("managementChanged")
-              : t("managementOffline", { time: last });
+          state === "recovered" ? t("managementRecovered") : warning;
         if (state === "recovered")
           clearTimer = setTimeout(() => {
             bar.hidden = true;
@@ -265,32 +351,16 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
       },
     });
   }
-  window.addEventListener(
-    "focus",
-    () => {
-      if (!signedOut || !view.renewSession) return;
-      void view
-        .renewSession()
-        .then((valid) => {
-          if (!valid || signal.aborted || !signedOut) return;
-          signedOut = locked = false;
-          bar.hidden = true;
-          out.after(bar);
-          out.classList.remove("outdated");
-          for (const button of document.querySelectorAll<HTMLButtonElement>(
-            "button[data-locked]",
-          )) {
-            delete button.dataset.locked;
-            if (!button.closest("dialog[data-changed]"))
-              button.disabled = false;
-          }
-          resume();
-        })
-        .catch(() => {
-          /* The sign-in link remains available. */
-        });
-    },
-    { signal },
-  );
-  return { watch, pause, refresh: () => controller?.refresh() };
+  function assertCurrent(dialog: HTMLDialogElement) {
+    if (stale) throw new Error(bar.textContent || t("managementChanged"));
+    if (
+      signal.aborted ||
+      locked ||
+      verifying ||
+      dialog.dataset.changed ||
+      !dialog.open
+    )
+      throw new Error(t("managementChanged"));
+  }
+  return { watch, pause, refresh: () => controller?.refresh(), assertCurrent };
 }
