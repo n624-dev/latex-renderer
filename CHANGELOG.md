@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- New TeX images include the Debian 12 security and stability updates published up to 2026-12-24.
 - **Upgraded from v1.7 using v1.8.x?** Check **Administration → Updates → Update policy** once. Earlier preflight versions left updates on notify only. Your current choice is unchanged. New preflights restore automatic updates after both the application and Updater succeed unless you save a policy or roll back manually.
 
+- New TeX images include the Debian 12 security and stability updates published up to 2026-12-24.
 - The hosted gateway now accepts more MCP apps, including Claude’s public OAuth client, when open registration for client metadata is enabled. Check the app and return destination before approving access. Switch between HTTPS and the outbound agent without changing accounts. ChatGPT attachments can now travel through the agent too.
 - Follow the new AI connections guide and updated MCP instructions in all 18 languages. Operators can use `n624-latex server ai` or its earlier name `server chatgpt`.
 - Start Local MCP with `n624-latex mcp`. Existing client installations can add the new launcher after an update.
