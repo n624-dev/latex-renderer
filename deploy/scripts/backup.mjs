@@ -207,6 +207,9 @@ async function createBackup(createOnly) {
           const version = copy
             .prepare("SELECT MAX(version) AS version FROM schema_migrations")
             .get()?.version;
+          // The copy is discarded on failure and needs no rollback journal,
+          // which would grow outside the size limit of the snapshot writer.
+          copy.exec("PRAGMA journal_mode=OFF");
           if (version >= 43)
             reconcileSnapshotJobs(copy, new Date().toISOString());
           return {

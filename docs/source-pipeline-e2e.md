@@ -71,6 +71,14 @@ fixture on its pinned Runtime. The PDF inspection tests independently observe
 which fonts appear in a saved PDF. Set `DOCUMENT_REQUIREMENTS_EVIDENCE_PATH` to
 a new file path to save the report when running the fixture locally.
 
+The full Runtime check requires `document-requirements.json` to stay below
+1 MiB and checks that TeX metric and font definition files are indexed.
+Inventory version 3 stores the same ordered rows as version 2 using Brotli
+and a CRC32 checksum. The reader also accepts plain version 1 and gzip
+version 2 files. After a rollback, older readers skip a version 3 file.
+Inventory checks return `not_checked` until the previous inventory is
+restored or the older release regenerates it for the same Runtime.
+
 For an isolated Linux development host with an **already available** compatible
 Runtime and Docker bind-mount permissions:
 

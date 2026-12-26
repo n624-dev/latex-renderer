@@ -4115,6 +4115,7 @@ chown() { :; }
             "server-setup-owner", "refresh-host-runtime", "update-manager", "update-manager-helper",
             "install-updater", "updater-slot-entry", "updater-activation", "updater-bootstrap", "upgrade-updater", "release-build-worker",
             "backup-control", "restore-test", "backup", "release-retention", "update-recovery-entry", "n624-latex-server",
+            "restore-command",
         )] + [SCRIPTS.parent / "lan-https/cli.mjs"]
         seen = set()
         while pending:
@@ -4450,18 +4451,25 @@ for (const call of [args => execFileSync(docker, args), args => execFileSync('/u
   }}
 }}
 import {{recoveryInventory, collectDocumentRequirementsInventory}} from '{scripts}/document-requirements-inventory.mjs';
-import {{gunzipSync}} from 'node:zlib';
+import {{brotliDecompressSync, crc32}} from 'node:zlib';
 const capture = args => {{
   assert.equal(execFileSync('/usr/sbin/runuser', [...worker, docker, ...args]), 'accepted');
   const tool = args[args.indexOf('--entrypoint') + 1];
   if (tool === 'tlmgr') return 'name: collection-langtest\\n';
-  if (tool === 'fc-list') return 'Example,Example\\n';
-  if (args.includes('*.sty')) return 'sample.sty\\n';
+  if (tool === 'fc-list') return args.at(-1).startsWith('font')
+    ? 'font\\tExample\\tRegular\\t41\\nfont\\tExample\\tBold\\t41\\n' : 'Example,Example\\n';
+  if (args.includes('*.sty')) return args.includes('*.cls') ? 'sample.sty\\n' : 'package\\tsample.sty\\n';
+  if (args.includes('*.tfm')) return 'metric\\tz.tfm\\nmetric\\ta.tfm\\nmetric\\ta.tfm\\n';
+  if (args.includes('*.fd')) return 'nfss\\tOT1cmr.fd\\n';
   return '';
 }};
 assert.deepEqual(await recoveryInventory('image', capture), {{packages: 'collection-langtest\\nsample\\n', fonts:'Example\\n'}});
 const document = JSON.parse(await collectDocumentRequirementsInventory('image', capture));
-assert.match(gunzipSync(Buffer.from(document.entries, 'base64')).toString(), /distribution\\tcollection-langtest/);
+assert.equal(document.version, 3);
+const rows = brotliDecompressSync(Buffer.from(document.entries, 'base64'));
+assert.equal(document.crc32, crc32(rows));
+assert.equal(rows.toString(), 'distribution\\tcollection-langtest\\npackage\\tsample\\n' +
+  'metric\\ta.tfm\\nmetric\\tz.tfm\\nnfss\\tOT1cmr.fd\\nfont\\tExample\\tRegular,Bold\\t41\\n');
 const engine = [...worker, '/usr/bin/systemctl', '--user', 'start', 'docker.service'];
 denied(() => execFileSync('/usr/sbin/runuser', engine));
 assert.equal(guarded.spawnAsUser(engine, {{}}), 'accepted');

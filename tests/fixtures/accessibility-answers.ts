@@ -343,6 +343,7 @@ const adminApi: Record<string, unknown> = {
       { id: "fr", description: "French" },
     ],
   },
+  "/tex-environment/operations": { items: [operation] },
   "/tex-environment/operations/operation": operation,
   "/updates/state": {
     installed: { version: "1.8.0" },

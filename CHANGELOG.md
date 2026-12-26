@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Full TeX Live installations now store a smaller document requirements inventory. Recovery also records TeX font metrics and font definitions.
 - `n624-latex server --help` opens the setup help. Before setup, `server restore` explains in the terminal language that the server must be configured first.
 - Font uploads interrupted by an emergency stop release their storage quota on the next cleanup without waiting for the reservation to expire.
 - Restore preview uses less memory on large databases. Backups cancel Jobs with missing inputs in the snapshot and keep Draft previews with their frozen inputs.

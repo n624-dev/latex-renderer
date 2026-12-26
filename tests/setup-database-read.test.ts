@@ -3,6 +3,7 @@ import { once } from "node:events";
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   mkdtempSync,
   readdirSync,
   rmSync,
@@ -197,7 +198,10 @@ it("waits for another process that briefly holds the database locked", async () 
       db.prepare(process.argv[2]).get();
       db.exec("PRAGMA locking_mode=EXCLUSIVE; INSERT INTO events(value) VALUES ('locked')");
       process.stdout.write("locked");
-      setTimeout(() => db.exec("PRAGMA locking_mode=NORMAL; SELECT 1 FROM events"), 700);
+      setTimeout(() => {
+        require("node:fs").writeFileSync(process.argv[1] + ".released", "");
+        db.exec("PRAGMA locking_mode=NORMAL; SELECT 1 FROM events");
+      }, 700);
       process.stdin.on("end", () => db.close()).resume();`,
       path,
       count,
@@ -207,11 +211,11 @@ it("waits for another process that briefly holds the database locked", async () 
   const exited = once(child, "exit");
   try {
     await once(child.stdout, "data");
-    const started = performance.now();
     expect(
       readSetupDatabase(path, (db: DatabaseSync) => db.prepare(count).get()),
     ).toEqual({ count: 1 });
-    expect(performance.now() - started).toBeGreaterThan(200);
+    // The read can only finish after the other process has let go.
+    expect(existsSync(`${path}.released`)).toBe(true);
   } finally {
     child.stdin.end();
     await exited;

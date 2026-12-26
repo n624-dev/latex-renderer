@@ -731,6 +731,9 @@ if (recovery) {
      '-o', '-name', '*.lua', '-o', '-name', '*.bst', ')', '-printf', '%f\\n'],
     [...tex, '-name', '*.sty', '-printf', 'package\\t%f\\n'],
     [...tex, '-name', '*.cls', '-printf', 'class\\t%f\\n'],
+    [...scan, 'find', imageRef, '/opt/texlive/2026/texmf-dist/fonts', '-type', 'f',
+     '-name', '*.tfm', '-printf', 'metric\\t%f\\n'],
+    [...tex, '-name', '*.fd', '-printf', 'nfss\\t%f\\n'],
   ];
   function checkDocker(args, cwd) {
     checkArgs(args, cwd, true);

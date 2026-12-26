@@ -404,6 +404,23 @@ it("bounds full-size exports across stores through verification, delivery, cance
   await second.body?.cancel();
   await (await peer.exportPack("admin", [small.id])).body?.cancel();
   await replacement.body?.cancel();
+
+  // Clients that stay connected without reading lose their slots.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const stalled = [
+      await store.exportPack("admin", [small.id]),
+      await peer.exportPack("admin", [small.id]),
+    ];
+    await busy();
+    vi.advanceTimersByTime(60_000);
+    for (const response of stalled)
+      await expect(response.arrayBuffer()).rejects.toThrow("stalled");
+    await (await peer.exportPack("admin", [small.id])).body?.cancel();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 }, 15000);
 
 it("rejects hostile pack entries and publishes nothing on late failure", async () => {

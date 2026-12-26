@@ -1,11 +1,12 @@
-import { gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { brotliCompress, constants, crc32, gunzipSync } from "node:zlib";
 
 export const documentRequirementsInventoryMaxBytes = 2 * 1024 * 1024;
-// Keep the uncompressed scan within the reader's version 2 expansion limit.
+// Match the reader in packages/renderer-core/src/document-requirements.ts.
 const maxUncompressedBytes = 16 * 1024 * 1024;
+const maxRows = 500_000;
+const compress = promisify(brotliCompress);
 
-// The guarded Docker policy excludes shell entrypoints. Run the same
-// inventory tools directly and combine their output in the verified module.
 function scan(runtime, capture, tool, ...args) {
   return capture([
     "run",
@@ -115,18 +116,28 @@ export async function recoveryInventory(runtime, capture) {
   };
 }
 
+function inventoryRows(raw) {
+  const rows = raw.split("\n", maxRows + 2);
+  if (rows.at(-1) === "") rows.pop();
+  if (rows.length > maxRows) throw new RangeError("Too many inventory rows");
+  return rows;
+}
+
+// Guarded recovery only permits individual tools with fixed arguments.
 async function recoveryRequirements(runtime, capture) {
   const names = await recoveryDistributions(runtime, capture);
   let raw = names.map((name) => `distribution\t${name}\n`).join("");
-  for (const [kind, ext] of [
-    ["package", "sty"],
-    ["class", "cls"],
+  for (const [kind, ext, directory] of [
+    ["package", "sty", "tex"],
+    ["class", "cls", "tex"],
+    ["metric", "tfm", "fonts"],
+    ["nfss", "fd", "tex"],
   ]) {
     const files = await scan(
       runtime,
       capture,
       "find",
-      tree + "/tex",
+      tree + "/" + directory,
       "-type",
       "f",
       "-name",
@@ -134,40 +145,35 @@ async function recoveryRequirements(runtime, capture) {
       "-printf",
       kind + "\\t%f\\n",
     );
-    raw += files.replace(/\.(?:sty|cls)$/gm, "");
+    if (kind === "metric" || kind === "nfss") {
+      const rows = [...new Set(inventoryRows(files))].sort();
+      if (rows.length) raw += rows.join("\n") + "\n";
+    } else raw += files.replace(/\.(?:sty|cls)$/gm, "");
   }
   raw += await scanFonts(
     runtime,
     capture,
     "font\\t%{family}\\t%{style}\\t%{charset}\\n",
   );
-  if (Buffer.byteLength(raw) > maxUncompressedBytes)
-    throw new RangeError(
-      "Uncompressed document requirements inventory exceeds the expansion limit",
-    );
-  return gzipSync(raw).toString("base64");
+  return raw;
 }
 
-export async function collectDocumentRequirementsInventory(
-  runtime,
-  dockerCapture,
-) {
-  const entries = globalThis[Symbol.for("latex-renderer.runRecovery")]
-    ? await recoveryRequirements(runtime, dockerCapture)
-    : await dockerCapture([
-        "run",
-        "--rm",
-        "--pull=never",
-        "--network",
-        "none",
-        "--read-only",
-        "--tmpfs",
-        "/tmp:rw,noexec,nosuid,nodev,size=64m",
-        "--entrypoint",
-        "/bin/sh",
-        runtime,
-        "-ec",
-        String.raw`
+function checkCaptureSize(entries) {
+  const size = Buffer.byteLength(entries);
+  if (size > documentRequirementsInventoryMaxBytes) {
+    throw new RangeError(
+      `Compressed document requirements inventory is ${size} bytes, exceeding the ${documentRequirementsInventoryMaxBytes}-byte capture limit`,
+    );
+  }
+}
+
+async function scanRequirements(runtime, capture) {
+  const entries = await scan(
+    runtime,
+    capture,
+    "/bin/sh",
+    "-ec",
+    String.raw`
       scratch=$(mktemp -d)
       trap 'rm -rf -- "$scratch"' EXIT
       matches="$scratch/matches"
@@ -193,38 +199,77 @@ export async function collectDocumentRequirementsInventory(
         echo "Uncompressed document requirements inventory is $size bytes, exceeding the ${maxUncompressedBytes}-byte expansion limit" >&2
         exit 1
       fi
-      # A CJK charset can exceed the gzip window. Preserve face preference
-      # order and only share a style list for identical families and coverage.
-      LC_ALL=C awk -F '\t' '
-        function flush() {
-          if (family != "") print "font", family, styles, charset
-          family = ""
-        }
-        BEGIN { OFS = FS }
-        $1 == "font" && NF == 4 && $2 != "" && $3 != "" && $4 != "" {
-          if (seen[$0]++) next
-          if ((family FS charset) == ($2 FS $4)) {
-            styles = styles "," $3
-            next
-          }
-          flush()
-          family = $2
-          styles = $3
-          charset = $4
-          next
-        }
-        { flush(); print }
-        END { flush() }
-      ' "$entries" > "$scratch/compact"
-      gzip -9 -n -c "$scratch/compact" > "$scratch/entries.gz"
+      # Bound Docker stdout using the tools already in the Runtime.
+      gzip -9 -n -c "$entries" > "$scratch/entries.gz"
       base64 -w0 "$scratch/entries.gz"
     `,
-      ]);
-  const size = Buffer.byteLength(entries);
-  if (size > documentRequirementsInventoryMaxBytes) {
+  );
+  checkCaptureSize(entries);
+  const compressed = Buffer.from(entries, "base64");
+  if (compressed.toString("base64") !== entries)
+    throw new Error("Invalid inventory encoding");
+  return gunzipSync(compressed, {
+    maxOutputLength: maxUncompressedBytes,
+    rejectGarbageAfterEnd: true,
+  }).toString("utf8");
+}
+
+// Keep the first occurrence of each face. Only adjacent faces with identical
+// families and coverage can share styles without changing lookup preference.
+function compactScan(raw) {
+  if (Buffer.byteLength(raw) > maxUncompressedBytes)
     throw new RangeError(
-      `Compressed document requirements inventory is ${size} bytes, exceeding the ${documentRequirementsInventoryMaxBytes}-byte capture limit`,
+      "Uncompressed document requirements inventory exceeds the expansion limit",
     );
+  const seen = new Set();
+  const result = [];
+  let previous;
+  for (const row of inventoryRows(raw)) {
+    if (!row.startsWith("font\t")) {
+      previous = undefined;
+      result.push(row);
+      continue;
+    }
+    if (seen.has(row)) continue;
+    seen.add(row);
+    const fields = row.split("\t", 5);
+    if (fields.length !== 4) throw new Error("Invalid font inventory row");
+    const [, family, styles, charset] = fields;
+    // Fontconfig can return empty properties. These faces cannot be indexed.
+    if (!family || !styles || !charset) {
+      previous = undefined;
+      continue;
+    }
+    if (previous?.[1] === family && previous[3] === charset) {
+      previous[2] += "," + styles;
+    } else {
+      previous = fields;
+      result.push(fields);
+    }
   }
-  return JSON.stringify({ version: 2, runtime, entries }) + "\n";
+  return (
+    result
+      .map((row) => (Array.isArray(row) ? row.join("\t") : row))
+      .join("\n") + "\n"
+  );
+}
+
+export async function collectDocumentRequirementsInventory(
+  runtime,
+  dockerCapture,
+) {
+  const raw = globalThis[Symbol.for("latex-renderer.runRecovery")]
+    ? await recoveryRequirements(runtime, dockerCapture)
+    : await scanRequirements(runtime, dockerCapture);
+  // A single CJK charset can exceed gzip's 32 KiB history. Brotli can reuse
+  // distant ranges without reordering faces or introducing row references.
+  const data = Buffer.from(compactScan(raw));
+  const compressed = await compress(data, {
+    params: { [constants.BROTLI_PARAM_QUALITY]: 9 },
+  });
+  const entries = compressed.toString("base64");
+  checkCaptureSize(entries);
+  return (
+    JSON.stringify({ version: 3, runtime, entries, crc32: crc32(data) }) + "\n"
+  );
 }

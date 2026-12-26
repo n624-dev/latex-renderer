@@ -56,6 +56,7 @@ import {
 } from "../packages/client-core/src/index.js";
 import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
+import { DocumentRequirementInventory } from "../packages/renderer-core/src/document-requirements.js";
 import { authoringExamples } from "./helpers/authoring-examples.js";
 import { sourceLimitFiles } from "./helpers/source-limit-files.js";
 import {
@@ -1196,6 +1197,12 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           join(environment, "document-requirements.json"),
           inventoryFile,
         );
+        const files = await new DocumentRequirementInventory(
+          environment,
+          runtimeDigest,
+        ).texFontFiles();
+        expect(files.metrics.has("cmr10.tfm")).toBe(true);
+        expect(files.definitions.size).toBeGreaterThan(0);
 
         const texRequirements = [
           { kind: "class", name: "ltjsarticle" },
@@ -1226,7 +1233,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           runtimeDigest,
           engine: "lualatex",
           checkerVersion: DOCUMENT_CHECKER_VERSION,
-          inventoryVersion: 2,
+          inventoryVersion: 3,
           items: [
             ...texRequirements.map(({ kind, name }) => ({
               kind,

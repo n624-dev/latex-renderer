@@ -2,7 +2,13 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
+import {
+  brotliCompressSync,
+  brotliDecompressSync,
+  constants,
+  crc32,
+  gzipSync,
+} from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   collectDocumentRequirementsInventory,
@@ -21,26 +27,50 @@ const scannedFont =
   "font\tExample Sans,例の書体\tBold,太字\t41-43 65e5 20000-20002\n";
 const rawEntries =
   "distribution\tluatexja\npackage\tluatexja-fontspec\nclass\tltjsarticle\n" +
-  "metric\tcmr10.tfm\nnfss\tot1cmr.fd\n" +
+  "metric\tcmr10.tfm\nnfss\tOT1cmr.fd\n" +
   listedFonts +
   scannedFont;
 
-function decodeInventory(file: string) {
-  const { version, runtime, entries } = JSON.parse(file) as {
-    version: number;
-    runtime: string;
-    entries: string;
-  };
+function storedInventory(version: number, data: string) {
+  if (version === 1) return { version, runtime, entries: data };
+  const compressed =
+    version === 2
+      ? gzipSync(data)
+      : brotliCompressSync(data, {
+          params: { [constants.BROTLI_PARAM_QUALITY]: 1 },
+        });
   return {
     version,
     runtime,
-    entries: gunzipSync(Buffer.from(entries, "base64")).toString("utf8"),
+    entries: compressed.toString("base64"),
+    ...(version === 3 && { crc32: crc32(data) }),
   };
+}
+
+function decodeInventory(file: string) {
+  const {
+    version,
+    runtime,
+    entries,
+    crc32: checksum,
+  } = JSON.parse(file) as {
+    version: number;
+    runtime: string;
+    entries: string;
+    crc32: number;
+  };
+  const data = brotliDecompressSync(Buffer.from(entries, "base64"));
+  expect(crc32(data)).toBe(checksum);
+  return { version, runtime, entries: data.toString("utf8") };
 }
 
 async function collect(
   root: string,
-  { failure = "", fonts = listedFonts } = {},
+  {
+    failure = "",
+    fonts = listedFonts,
+    metrics = "metric\tcmr10.tfm\nmetric\tcmr10.tfm\n",
+  } = {},
 ) {
   const commands = {
     tlmgr: String.raw`
@@ -52,8 +82,8 @@ async function collect(
     `,
     find: String.raw`
       case "$*" in
-        *'*.tfm'*) scan=metrics; printf 'metric\tcmr10.tfm\nmetric\tcmr10.tfm\n' ;;
-        *'*.fd'*) scan=nfss; printf 'nfss\tot1cmr.fd\nnfss\tot1cmr.fd\n' ;;
+        *'*.tfm'*) scan=metrics; cat "$TMPDIR/metrics.tsv" ;;
+        *'*.fd'*) scan=nfss; printf 'nfss\tOT1cmr.fd\nnfss\tOT1cmr.fd\n' ;;
         *'*.sty'*) scan=packages; printf 'package\tluatexja-fontspec.sty\n' ;;
         *'*.cls'*) scan=classes; printf 'class\tltjsarticle.cls\n' ;;
         *) scan=fonts; printf '/texmf/Example Bold.otf\000' ;;
@@ -71,6 +101,7 @@ async function collect(
   };
   await Promise.all([
     writeFile(join(root, "font-list.tsv"), fonts),
+    writeFile(join(root, "metrics.tsv"), metrics),
     ...Object.entries(commands).map(([name, body]) =>
       writeFile(join(root, name), `#!/bin/sh\n${body}\n`, { mode: 0o700 }),
     ),
@@ -118,20 +149,20 @@ describe.skipIf(process.platform !== "linux")(
 
     it("requests bounded scratch space and serializes a complete scan", async () => {
       expect(decodeInventory(await collect(root))).toEqual({
-        version: 2,
+        version: 3,
         runtime,
         entries: rawEntries,
       });
     });
 
-    it.each([1, 2])(
+    it.each([1, 2, 3])(
       "preserves requirement lookups in version %i",
       async (version) => {
         await writeFile(
           join(root, "document-requirements.json"),
-          version === 1
-            ? JSON.stringify({ version, runtime, entries: rawEntries })
-            : await collect(root),
+          version === 3
+            ? await collect(root)
+            : JSON.stringify(storedInventory(version, rawEntries)),
         );
         const reader = new DocumentRequirementInventory(root, runtime);
         await expect(reader.texFontFiles()).resolves.toEqual({
@@ -272,9 +303,16 @@ describe.skipIf(process.platform !== "linux")(
       });
     });
 
-    it("keeps a large CJK inventory below half the capture limit", async () => {
+    it("keeps a large CJK and TeX metric inventory below half the capture limit", async () => {
+      const metrics = Array.from({ length: 400 }, (_, family) =>
+        Array.from(
+          { length: 256 },
+          (_, index) =>
+            `metric\tFamily${family}-${index.toString(16).padStart(2, "0")}.tfm\n`,
+        ).join(""),
+      ).join("");
       // Each family has many Unicode ranges shared across four styles, as with CJK fonts.
-      const fonts = Array.from({ length: 50 }, (_, family) => {
+      const fonts = Array.from({ length: 100 }, (_, family) => {
         const charset = Array.from({ length: 1800 }, (_, glyph) => {
           const point = 0x3400 + glyph * 7 + ((family * glyph) % 5);
           return (glyph + family) % 3 === 0
@@ -288,7 +326,7 @@ describe.skipIf(process.platform !== "linux")(
       expect(Buffer.byteLength(fonts)).toBeGreaterThan(
         documentRequirementsInventoryMaxBytes,
       );
-      const inventoryFile = await collect(root, { fonts });
+      const inventoryFile = await collect(root, { fonts, metrics });
       expect(Buffer.byteLength(inventoryFile)).toBeLessThan(
         documentRequirementsInventoryMaxBytes / 2,
       );
@@ -302,6 +340,118 @@ describe.skipIf(process.platform !== "linux")(
             .map((style) => `font\t${family}\t${style}\t${charset}\n`);
         });
       expect(expanded.join("")).toBe(fonts);
+      await writeFile(join(root, "document-requirements.json"), inventoryFile);
+      const files = await new DocumentRequirementInventory(
+        root,
+        runtime,
+      ).texFontFiles();
+      expect(files.metrics.size).toBe(102_400);
+      expect(files.metrics.has("Family399-ff.tfm")).toBe(true);
+      expect(files.metrics.has("family399-ff.tfm")).toBe(false);
+      expect(files.definitions.has("ot1cmr.fd")).toBe(true);
+    });
+
+    it("reads version 2 inventories predating TeX file lookups", async () => {
+      await writeFile(
+        join(root, "document-requirements.json"),
+        JSON.stringify(storedInventory(2, "package\tamsmath\n" + listedFonts)),
+      );
+      const reader = new DocumentRequirementInventory(root, runtime);
+      expect(await reader.texFontFiles()).toEqual({
+        metrics: new Set(),
+        definitions: new Set(),
+      });
+      expect(
+        await reader.check([{ kind: "package", name: "amsmath" }]),
+      ).toMatchObject({
+        inventoryVersion: 2,
+        items: [{ state: "installed" }],
+      });
+    });
+
+    async function expectRejected(value: unknown) {
+      await writeFile(
+        join(root, "document-requirements.json"),
+        JSON.stringify(value),
+      );
+      const reader = new DocumentRequirementInventory(root, runtime);
+      expect(
+        await reader.check([{ kind: "package", name: "luatexja-fontspec" }]),
+      ).toMatchObject({
+        inventoryVersion: null,
+        items: [{ state: "not_checked" }],
+      });
+      expect(await reader.reference(runtime)).toBeNull();
+      expect(await reader.texFontFiles()).toEqual({
+        metrics: new Set(),
+        definitions: new Set(),
+      });
+    }
+
+    it.each([
+      "unknown\tname",
+      "package\t",
+      "class\tarticle\textra",
+      "metric\ta.fd",
+      "metric\t../a.tfm",
+      "nfss\t.fd",
+      "nfss\tBAD\0.fd",
+      "font\tSans\tRegular",
+      "font\tSans\t\t41",
+      "font\tSans\tBold\t41\textra",
+      "font\tSans\tBold\t41-40",
+      "font\tSans\tBold\t110000",
+      "font\tSans\tBold\t41-43 bad-range",
+    ])("rejects the entire inventory for a malformed row %j", async (row) => {
+      await expectRejected(storedInventory(3, rawEntries + row + "\n"));
+    });
+
+    it.each([1, 2])(
+      "keeps version %i inventories with incomplete font rows readable",
+      async (version) => {
+        await writeFile(
+          join(root, "document-requirements.json"),
+          JSON.stringify(
+            storedInventory(
+              version,
+              "font\t\t\t\nfont\tSymbols\tRegular\t\n" + rawEntries,
+            ),
+          ),
+        );
+        expect(
+          await new DocumentRequirementInventory(root, runtime).check([
+            { kind: "package", name: "luatexja-fontspec" },
+          ]),
+        ).toMatchObject({
+          inventoryVersion: version,
+          items: [{ state: "installed" }],
+        });
+      },
+    );
+
+    it("rejects corrupt encodings, trailing bytes and a mismatched checksum", async () => {
+      const valid = storedInventory(3, rawEntries);
+      await expectRejected({ ...valid, crc32: crc32(rawEntries) + 1 });
+      await expectRejected({ ...valid, entries: valid.entries + "!" });
+      const bytes = Buffer.from(valid.entries, "base64");
+      await expectRejected({
+        ...valid,
+        entries: bytes.subarray(0, -1).toString("base64"),
+      });
+      await expectRejected({
+        ...valid,
+        entries: Buffer.concat([bytes, Buffer.of(1)]).toString("base64"),
+      });
+    });
+
+    it("bounds the number of rows even for tiny duplicate entries", async () => {
+      const rows = "class\tx\n".repeat(500_001);
+      const inventory = storedInventory(2, rows);
+      await expect(
+        collectDocumentRequirementsInventory(runtime, () => inventory.entries),
+      ).rejects.toThrow(/Too many inventory rows/);
+      await expectRejected(inventory);
+      await expectRejected(storedInventory(3, rows));
     });
 
     it("reports the capture limit when the compressed inventory exceeds it", async () => {
@@ -314,24 +464,14 @@ describe.skipIf(process.platform !== "linux")(
     });
 
     it("rejects inventories that would exceed the reader's expansion limit", async () => {
-      const entries = "x".repeat(16 * 1024 * 1024 + 1);
+      // Valid 64-byte rows, one row past 16 MiB but below the row count limit.
+      const entries = ("package\t" + "x".repeat(55) + "\n").repeat(262_145);
       await expect(collect(root, { fonts: entries })).rejects.toThrow(
         /expansion limit/,
       );
-      await writeFile(
-        join(root, "document-requirements.json"),
-        JSON.stringify({
-          version: 2,
-          runtime,
-          entries: gzipSync(entries).toString("base64"),
-        }),
-      );
-      await expect(
-        new DocumentRequirementInventory(root, runtime).check([]),
-      ).resolves.toEqual({
-        items: [],
-        inventoryVersion: null,
-      });
+      for (const version of [2, 3]) {
+        await expectRejected(storedInventory(version, entries));
+      }
     });
 
     it("keeps tlmgr stderr in the failure diagnostic", async () => {

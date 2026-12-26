@@ -48,6 +48,7 @@ import { inspectFont, maxFontBytes } from "./font-parser.js";
 // Stores are request-scoped. Keep the slot until the verified bytes have
 // drained, including when a slow client stops reading the response.
 let activeExports = 0;
+const exportIdleMs = 60_000;
 
 function detail(font: FontVersion) {
   const engines = fontEngines(font.faces);
@@ -126,16 +127,27 @@ export class RendererFontStore {
       });
     activeExports++;
     let released = false;
+    let idle: ReturnType<typeof setTimeout> | undefined;
     let controller: ReadableStreamDefaultController<Uint8Array>;
     function release() {
       if (released) return;
       released = true;
+      clearTimeout(idle);
       signal?.removeEventListener("abort", abort);
       activeExports--;
     }
     function abort() {
       controller.error(signal?.reason);
       release();
+    }
+    // A connected client that stops reading must not hold the slot.
+    function watch() {
+      clearTimeout(idle);
+      idle = setTimeout(() => {
+        controller.error(new Error("Font export stalled"));
+        release();
+      }, exportIdleMs);
+      idle.unref();
     }
     try {
       const data = await this.buildPack(userId, ids, signal);
@@ -146,8 +158,10 @@ export class RendererFontStore {
           start(output) {
             controller = output;
             signal?.addEventListener("abort", abort, { once: true });
+            watch();
           },
           pull(output) {
+            watch();
             const chunk = data.slice(offset, offset + 65536);
             output.enqueue(chunk);
             offset += chunk.length;
