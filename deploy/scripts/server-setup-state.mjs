@@ -38,18 +38,21 @@ export function readSetupDatabase(path, read) {
     if (attempt > 0)
       Atomics.wait(pause, 0, 0, Math.min(200, 10 * 2 ** (attempt - 1)));
     const before = identity();
-    // Join a live WAL using normal SQLite locks. With unix-none an exclusive
-    // lock always succeeds, so closing even a reader can unlink an empty WAL
-    // still held by another connection. Only use a private index if there is
-    // no shared index to join, so inspection does not create a -shm file.
-    const shared = sqliteFileIdentity(path + "-shm") !== null;
-    url.search = shared ? "?mode=ro" : "?mode=ro&vfs=unix-none";
+    // Never use a VFS without locks here: its exclusive lock always succeeds, so
+    // closing even a reader can unlink a WAL that a service has just opened.
+    // With nothing to replay, read the main file alone. That touches neither the
+    // WAL nor the shared index, and a service starting meanwhile changes the
+    // identity. Otherwise join the WAL with normal SQLite locks.
+    const settled =
+      sqliteFileIdentity(path + "-shm") === null &&
+      sqliteFileIdentity(path + "-journal") === null &&
+      (lstatSync(path + "-wal", { throwIfNoEntry: false })?.size ?? 0) === 0;
+    url.search = settled ? "?mode=ro&immutable=1" : "?mode=ro";
     let result;
     let failure;
     let db;
     try {
       db = new DatabaseSync(url.href, { readOnly: true });
-      if (!shared) db.exec("PRAGMA locking_mode=EXCLUSIVE");
       db.exec("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;");
       result = read(db);
     } catch (error) {

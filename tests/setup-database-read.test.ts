@@ -1,7 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
 import { readSetupDatabase } from "../deploy/scripts/server-setup-state.mjs";
@@ -21,6 +28,26 @@ function fixture() {
     "PRAGMA journal_mode=WAL; CREATE TABLE events(id INTEGER PRIMARY KEY, value TEXT)",
   );
   return { path, writer };
+}
+
+const count = "SELECT COUNT(*) AS count FROM events";
+
+// Another process must see a commit, also if the service is killed now.
+function countElsewhere(path: string) {
+  const other = spawnSync(
+    process.execPath,
+    [
+      "--no-warnings",
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+      process.stdout.write(String(new DatabaseSync(process.argv[1]).prepare(process.argv[2]).get().count));`,
+      path,
+      count,
+    ],
+    { encoding: "utf8" },
+  );
+  expect(other.stderr).toBe("");
+  return other.stdout;
 }
 
 it("retries past a short burst of commits and returns a consistent read", () => {
@@ -89,7 +116,6 @@ it("keeps the empty write-ahead log of an idle service", () => {
   // A service that has started but not written yet holds an empty WAL.
   const service = new DatabaseSync(path);
   try {
-    const count = "SELECT COUNT(*) AS count FROM events";
     service.prepare(count).get();
     const wal = `${path}-wal`;
     const before = statSync(wal);
@@ -99,22 +125,59 @@ it("keeps the empty write-ahead log of an idle service", () => {
     ).toEqual({ count: 0 });
     expect(statSync(wal).ino).toBe(before.ino);
     service.prepare("INSERT INTO events(value) VALUES (?)").run("later");
-    // Another process must see the commit, also if the service is killed now.
-    const other = spawnSync(
-      process.execPath,
-      [
-        "--no-warnings",
-        "-e",
-        `const { DatabaseSync } = require("node:sqlite");
-        process.stdout.write(String(new DatabaseSync(process.argv[1]).prepare(process.argv[2]).get().count));`,
-        path,
-        count,
-      ],
-      { encoding: "utf8" },
-    );
-    expect(other.stderr).toBe("");
-    expect(other.stdout).toBe("1");
+    expect(countElsewhere(path)).toBe("1");
   } finally {
     service.close();
   }
+});
+
+it("keeps the write-ahead log of a service that starts during the read", () => {
+  const { path, writer } = fixture();
+  writer.close();
+  let service: DatabaseSync | undefined;
+  let reads = 0;
+  try {
+    const result = readSetupDatabase(path, (db: DatabaseSync) => {
+      reads += 1;
+      if (!service) {
+        service = new DatabaseSync(path);
+        service.prepare(count).get();
+      }
+      return db.prepare(count).get();
+    });
+    expect(result).toEqual({ count: 0 });
+    expect(reads).toBe(2);
+    expect(statSync(`${path}-wal`).size).toBe(0);
+    service!.prepare("INSERT INTO events(value) VALUES (?)").run("later");
+    expect(countElsewhere(path)).toBe("1");
+  } finally {
+    service?.close();
+  }
+});
+
+it("leaves no files next to a database that no service has open", () => {
+  const { path, writer } = fixture();
+  writer.prepare("INSERT INTO events(value) VALUES (?)").run("committed");
+  writer.close();
+  expect(
+    readSetupDatabase(path, (db: DatabaseSync) => db.prepare(count).get()),
+  ).toEqual({ count: 1 });
+  expect(readdirSync(dirname(path))).toEqual(["renderer.sqlite3"]);
+});
+
+it("reads commits that remain only in the write-ahead log", () => {
+  const { path, writer } = fixture();
+  const copy = join(dirname(path), "copy.sqlite3");
+  try {
+    writer.prepare("INSERT INTO events(value) VALUES (?)").run("committed");
+    // The state after a crash, without the shared index.
+    copyFileSync(path, copy);
+    copyFileSync(`${path}-wal`, `${copy}-wal`);
+  } finally {
+    writer.close();
+  }
+  expect(
+    readSetupDatabase(copy, (db: DatabaseSync) => db.prepare(count).get()),
+  ).toEqual({ count: 1 });
+  expect(statSync(`${copy}-wal`).size).toBeGreaterThan(0);
 });

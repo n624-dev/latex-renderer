@@ -561,7 +561,7 @@ describe("shared typed setup settings", () => {
     },
   );
 
-  it("reads committed WAL overrides without creating a shared-memory file", async () => {
+  it("reads committed WAL overrides when the shared-memory file is missing", async () => {
     const dir = await directory();
     const path = join(dir, "view.sqlite3");
     const writer = new DatabaseSync(path);
@@ -577,7 +577,6 @@ describe("shared typed setup settings", () => {
           (db) => db.prepare("SELECT value FROM settings").get()?.value,
         ),
       ).toBe(25);
-      await expect(rm(shm)).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       writer.close();
     }
