@@ -80,6 +80,7 @@ import {
   runUpdatePreflight,
   stageCandidateArchive,
   verifyControllerIdentity,
+  verifyInstalledEnvelope,
   verifySelectedUpdater,
   waitForInstalledController,
 } from "./installed-update-apply.mjs";
@@ -97,6 +98,7 @@ import { deploymentFailure, recordUpdateFailure } from "./release-failure.mjs";
 
 const variant = process.env.CI_UPDATE_BASELINE;
 const transitionHost = variant === "transition";
+const currentStable = variant === "current-stable";
 const predecessorTag = process.env.CI_UPDATE_PREDECESSOR_TAG;
 const predecessor = isPredecessorBaseline(variant);
 const legacy = variant === "legacy";
@@ -471,9 +473,14 @@ async function runUpdate() {
         tag: historicalTag,
       }
     : null;
+  const requestedBaseline = updateBaselineTag(
+    variant,
+    process.arch,
+    predecessorTag,
+  );
   const transitionTag = updateTransitionTag(
     variant,
-    updateBaselineTag(variant, process.arch, predecessorTag),
+    requestedBaseline,
     candidateManifest,
     candidatePolicy,
   );
@@ -482,9 +489,7 @@ async function runUpdate() {
   const policyHop =
     installedApply &&
     managedRelease(candidateManifest.version) &&
-    (transitionTag ??
-      updateBaselineTag(variant, process.arch, predecessorTag)) ===
-      `v${[1, 7, 3].join(".")}`
+    (transitionTag ?? requestedBaseline) === `v${[1, 7, 3].join(".")}`
       ? await downloadPublishedRelease(
           policyTag,
           await mkdtemp(join(root, "policy-")),
@@ -520,6 +525,9 @@ async function runUpdate() {
         },
       },
     );
+  assert.equal(baselineTag, requestedBaseline);
+  if (currentStable)
+    assert(seed, "current-stable requires the published transition seed");
   if (transitionHost) {
     const { baseline: pin } = await import("./test-hosts/transition.mjs");
     const archive = join(oldStage, serverArchive(baseline.version));
@@ -568,8 +576,8 @@ async function runUpdate() {
     );
   if (seed) {
     await stage("baseline-update");
-    // Reach the predecessor the way an installed host does: its controller
-    // applies the published release, then the new Updater is activated.
+    // Use the installed update path, including the target's own preflight
+    // and Updater bootstrap for the first managed application.
     await applyWithInstalledController({
       slots,
       run,
@@ -581,11 +589,12 @@ async function runUpdate() {
         attestationBundle: join(oldStage, "attestation.jsonl"),
       },
       // v1.7.2 verifies its published client assets over the CI HTTPS host.
-      historicalHop: true,
+      historicalHop: !currentStable,
       automatic: transitionHost,
     });
     await maintenance.deployed();
-    await activateUpdater();
+    // Preflight and bootstrap already activated Stable before its first Apply.
+    if (!currentStable) await activateUpdater();
     verifyControllerIdentity(
       await waitForInstalledController(await installedController()),
       { ...baseline, tag: baselineTag },
@@ -751,6 +760,23 @@ async function runUpdate() {
     ? readPredecessorFixture(await expectedSchema(baseline.source))
     : null;
   if (fixture) await verifyPredecessorFixture(fixture, fixture.schema);
+  if (currentStable) {
+    const { updateFromCurrentStable } = await import("./current-stable.mjs");
+    return updateFromCurrentStable({
+      root,
+      run,
+      slots,
+      target,
+      maintenance,
+      completeDeferredRuntimeRebuild,
+      baseline: { ...baseline, tag: baselineTag },
+      activationDropIn,
+      fixture,
+      passwordFile: password,
+      data,
+      sentinel,
+    });
+  }
   const compactOrigin = variant === "compact-origin";
   let compactControllerPid;
   let compactControllerReady;
@@ -1321,18 +1347,7 @@ async function runUpdate() {
     !active.previous
   )
     throw new Error("Independent Updater cutover did not finish");
-  // Compare the whole signed envelope, including the packaged host tools.
-  const signedEnvelope = await readFile(
-    join(candidate, ".latex-renderer-updater.json"),
-  );
-  for (const path of [
-    join(installed.root, "envelope.json"),
-    "/opt/latex-renderer/current/.latex-renderer-updater.json",
-  ])
-    assert(
-      (await readFile(path)).equals(signedEnvelope),
-      "Updater envelope differs from the candidate",
-    );
+  await verifyInstalledEnvelope(candidate, installed);
   const verifyCandidateController = async () => {
     const state = await waitForInstalledController(await installedController());
     verifyControllerIdentity(state, candidateRelease, active.current);

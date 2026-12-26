@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { URL } from "node:url";
 import { downloadPublishedRelease } from "./published-release.mjs";
 import { activateStandaloneHttps } from "./standalone-https.mjs";
 import { reportBaselineTransportFailure } from "./baseline-transport-diagnostics.mjs";
@@ -11,6 +13,31 @@ import {
 } from "../scripts/release-version.mjs";
 
 const receiptCutover = [1, 7, 3].join(".");
+
+function currentStableTag() {
+  // Only Stable promotion has already advanced the checkout's pointer.
+  const pointer = new URL(
+    "../../docs/self-hosting-release.json",
+    import.meta.url,
+  );
+  let version;
+  try {
+    version = validStableVersion(
+      process.env.CI_PROMOTION_STABLE ||
+        JSON.parse(readFileSync(pointer, "utf8")).version,
+    );
+  } catch (cause) {
+    throw new Error(
+      "current-stable requires a published Stable predecessor in docs/self-hosting-release.json",
+      { cause },
+    );
+  }
+  if (!managedRelease(version))
+    throw new Error(
+      `current-stable requires a managed Stable predecessor, found v${version}`,
+    );
+  return `v${version}`;
+}
 
 // Hosts take the installed transition from any release between these two.
 export function transitionBaselineTag(
@@ -32,6 +59,9 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
     installed: `v${[1, 3, 5].join(".")}-rc.1`,
     "native-arm64": `v${[1, 5, 0].join(".")}-rc.1`,
     "previous-stable": `v${[1, 5, 7].join(".")}`,
+    get "current-stable"() {
+      return currentStableTag();
+    },
     "compact-origin": `v${[1, 5, 8].join(".")}`,
     predecessor: `v${[1, 7, 2].join(".")}`,
     "managed-predecessor": `v${[1, 7, 2].join(".")}`,
@@ -69,6 +99,7 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
 // v1.7.2 by setup or by an update, so predecessor hosts start from an earlier
 // stable release and apply the predecessor through its installed controller.
 export function predecessorSeedTag(variant) {
+  if (variant === "current-stable") return transitionBaselineTag("earliest");
   // The published policy predecessor supports direct initial deployment.
   if (variant === "policy-predecessor") return null;
   // The later host is an earlier one whose automatic policy applied Latest.
@@ -81,6 +112,7 @@ export function predecessorSeedTag(variant) {
 
 export function isPredecessorBaseline(variant) {
   return [
+    "current-stable",
     "transition",
     "predecessor",
     "managed-predecessor",
@@ -132,7 +164,9 @@ export function updateTransitionTag(variant, baselineTag, manifest, policy) {
     isPredecessorBaseline(variant) &&
     compareReleaseVersions(baselineVersion, version) >= 0
   )
-    throw new Error("Predecessor must be older than the candidate");
+    throw new Error(
+      `Predecessor must be older than the candidate (${variant}: ${baselineTag} -> v${version})`,
+    );
 
   const transition = policy?.buildReceiptTransitionVersion;
   const order = compareReleaseVersions(
@@ -203,6 +237,10 @@ export async function acquireUpdateBaseline(
       intermediate = await download(transition.tag, transition.stage);
     if (seed) seedRelease = await download(seed.tag, seed.stage);
   } catch (error) {
+    if (variant === "current-stable" && !baseline)
+      console.error(
+        `current-stable could not verify published Stable predecessor ${baselineTag}`,
+      );
     // Diagnostics must never mask the original failure or turn it into a retry.
     try {
       await reportFailure(error);

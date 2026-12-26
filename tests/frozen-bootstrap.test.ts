@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { verifyBootstrap } from "../deploy/ci/current-stable.mjs";
 import { installUpdaterBootstrap } from "../deploy/scripts/install-updater-bootstrap.mjs";
 import { UpdaterSlots } from "../deploy/scripts/updater-slots.mjs";
 
@@ -65,7 +66,7 @@ it("runs the historical baseline lanes", () => {
       expect(workflow).toContain(`'["legacy","installed"]'`);
     } else {
       expect(workflow).toContain(
-        `format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}{1}]'`,
+        `format('["legacy","installed","current-stable","previous-stable","compact-origin","predecessor","managed-predecessor","policy-predecessor"{0}{1}]'`,
       );
       expect(workflow).toContain("default: all");
     }
@@ -95,6 +96,28 @@ async function fixture() {
     );
   return { root, source, slots, bootstrap };
 }
+
+it("checks the entire installed bootstrap without repairing missing or different modules", async () => {
+  const f = await fixture();
+  try {
+    for (const name of modules)
+      await writeFile(
+        join(f.bootstrap, name),
+        await readFile(join(f.source, "deploy/scripts", name)),
+      );
+    await verifyBootstrap(f.bootstrap, f.source);
+    const lock = join(f.bootstrap, "mutation-lock.mjs");
+    await writeFile(lock, "unexpected");
+    await expect(verifyBootstrap(f.bootstrap, f.source)).rejects.toThrow(
+      /differs: mutation-lock/,
+    );
+    expect(await readFile(lock, "utf8")).toBe("unexpected");
+    await rm(lock);
+    await expect(verifyBootstrap(f.bootstrap, f.source)).rejects.toThrow();
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
 
 it("resumes bootstrap installation and preserves matching installed modules", async () => {
   const f = await fixture();
