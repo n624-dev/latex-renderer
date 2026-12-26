@@ -6,8 +6,8 @@ description: Choisissez une configuration compatible, préparez l’hôte et ins
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "5a67278c80f2"
-translatedFrom: "601fe4aaed0c"
+revision: "c63e1e20d39e"
+translatedFrom: "d9ba14af9a6b"
 ---
 
 ## Options d’installation {#現在の提供状況}
@@ -79,6 +79,7 @@ Prévoyez 4 Gio libres pour l’Updater. Pour envoyer les sauvegardes, faites po
 
 Lorsque vous pouvez vous connecter en tant que propriétaire à `/admin/`, inscrivez les utilisateurs.
 
+- Pour une connexion par mot de passe, saisissez au moins 12 caractères ou choisissez **Générer un mot de passe**. Utilisez **Copier** et conservez le mot de passe généré en lieu sûr avant de créer le compte. Vous ne pourrez plus le consulter ensuite.
 - **Cloudflare Access / OIDC** — Envoyez d’abord l’URL de l’application. Après connexion, choisissez **Demander l’accès**. Dans **Administration → Utilisateurs**, vérifiez l’identité, choisissez le rôle et acceptez ou refusez. Seul le propriétaire peut choisir un compte existant par nom ou e-mail. L’association donne tous les droits du compte. Reconnectez-vous après approbation. La demande expire après 14 jours. Après un refus, attendez 7 jours. Si les demandes sont désactivées, choisissez lors de la création du compte **Ajouter avec un identifiant**.
 - **Web et Remote MCP.** Créez l’utilisateur dans **Utilisateurs**, enregistrez son identité pour la méthode de connexion choisie et transmettez-lui l’URL de l’application web.
 - **CLI, Local MCP et API HTTP.** Créez un compte de service associé à l’utilisateur. Dans **Clés d’API → Émettre une clé d’API**, émettez une clé de rendu avec `render:create` et `render:read:own` (préfixe `lrk_...`) et transmettez-la par un canal sûr.
@@ -254,7 +255,7 @@ Les paramètres propres à l’hôte et les secrets sont stockés hors de l’ap
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Liaisons et routes du Worker de production | `0600` |
 | `/etc/cloudflared/config.yml` | Règles d’entrée du Cloudflare Tunnel | `0640` |
 | `/etc/latex-renderer/secrets/` | Pepper et identifiants des gestionnaires | Selon le fichier |
-| `/etc/latex-renderer/ticket-keys/` | Clés de signature des tickets (`TICKET_SIGNING_KEY_DIR`) | `0440` |
+| `/etc/latex-renderer/ticket-keys/` | Clés de signature des tickets (`TICKET_SIGNING_KEY_DIR`) | Dossier `0750`, fichiers de clé `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Secret du client pour le profil OIDC | `0440` |
 
 > [!WARNING]

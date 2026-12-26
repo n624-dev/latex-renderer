@@ -1,4 +1,6 @@
 {
+  "showPassword": "Mostrar contraseña",
+  "hidePassword": "Ocultar contraseña",
   "requestAccess": "Solicitar acceso",
   "requestIntro": "Has iniciado sesión, pero aún no tienes acceso. Solicítalo y podrás empezar cuando lo apruebe un administrador.",
   "requestWaiting": "Hemos recibido tu solicitud. Espera a que un administrador la apruebe y vuelve a iniciar sesión.",

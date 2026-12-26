@@ -1,4 +1,6 @@
 {
+  "showPassword": "Visa lösenord",
+  "hidePassword": "Dölj lösenord",
   "requestAccess": "Begär åtkomst",
   "requestIntro": "Du är inloggad men har ännu inte åtkomst. Begär åtkomst så kan du börja när en administratör har godkänt din begäran.",
   "requestWaiting": "Vi har tagit emot din begäran. Vänta tills en administratör har godkänt den och logga sedan in igen.",

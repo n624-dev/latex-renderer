@@ -1,4 +1,6 @@
 {
+  "showPassword": "Zobrazit heslo",
+  "hidePassword": "Skrýt heslo",
   "requestAccess": "Požádat o přístup",
   "requestIntro": "Přihlášení proběhlo úspěšně. Ještě nemáte přístup. Požádejte o něj a po schválení správcem můžete začít.",
   "requestWaiting": "Žádost jsme přijali. Počkejte prosím na schválení správcem a pak se znovu přihlaste.",

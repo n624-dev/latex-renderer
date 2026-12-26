@@ -48,6 +48,12 @@ describe("complete wire tool catalog validation", () => {
   });
   it.each([
     { inputSchema: { anyOf: [] } },
+    {
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string", pattern: "^\\p{L}+$" } },
+      },
+    },
     { outputSchema: { type: "string" } },
     {
       inputSchema: {

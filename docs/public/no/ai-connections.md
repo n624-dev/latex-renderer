@@ -4,34 +4,54 @@ category: KI og MCP
 title: KI-tilkoblinger
 description: Koble ChatGPT eller Claude til din egen Renderer og administrer tilgang.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "098b32244ec8"
-translatedFrom: "893d60f9aa8c"
+revision: "62ea4745ba77"
+translatedFrom: "e7a2c84d9c54"
 ---
 
 Den sentrale gatewayen videresender forespørsler. Dokumentene behandles på din egen LaTeX Renderer. Du trenger en konto der, og KI-tilkoblinger må være aktivert. Renderer lagrer dokumenter, jobber og resultater på serveren din.
 
 ## Legg til appen {#アプリを追加する}
 
-- **ChatGPT** · Lag en egen app i appinnstillingene på nettet. Slå på utviklermodus ved behov.
-- **Claude** · Legg til en egendefinert kobling i innstillingene for koblinger.
+Administratoren trenger bare å aktivere HTTPS-releet eller agenten én gang. Adressen i begge tabellene går til **den offentlige gatewayen**.
 
-Integrasjonen står ennå ikke i noen av katalogene. Sjekk abonnementet og innstillingene for arbeidsområdet. Oppgi `https://latex-mcp.n624.jp/mcp` som MCP-server og koble til med OAuth.
+**ChatGPT** — Slå på utviklermodus i appinnstillingene på nettet og opprett en app.
 
-Kontroller domenet under **Etter godkjenning tilbake til** og eventuelt **Forespurt av**. Ikke stol på **Navn oppgitt av appen (ikke bekreftet)** alene. Velg **Avbryt** hvis du ikke ventet forespørselen eller en retur til en lokal app.
+| Felt | Verdi |
+| --- | --- |
+| Navn | Et navn du ikke har brukt før |
+| URL til MCP-serveren | `https://latex-mcp.n624.jp/mcp` |
+| Autentisering | OAuth |
+| Klient-ID og klienthemmelighet | La begge feltene stå tomme |
+
+**Claude** — Åpne menyen for å legge til en utvidelse og velg en egendefinert kobling.
+
+| Felt | Verdi |
+| --- | --- |
+| Serverens URL | `https://latex-mcp.n624.jp/mcp` |
+| Navn | Valgfritt navn |
+| Innloggingsmetode | OAuth (oppdages automatisk) |
+| OAuth-klient | `Claude's OAuth client (CIMD)` |
+| Ekstra HTTP-hoder | Ingen |
+
+Integrasjonen står ennå ikke i noen av katalogene. Sjekk abonnementet og innstillingene for arbeidsområdet.
+
+For begge appene oppgir du deretter **adressen til din egen LaTeX Renderer** på gatewayens side, for eksempel `latex.example.com`. Logg inn med LaTeX Renderer-kontoen din. Bruk en tilkoblingskode for en privat server.
+
+Sjekk hvem som ber om tilgang og hvor nettleseren går tilbake. Hvis domenene er like, vises domenet bare én gang. Ikke stol på **Navn oppgitt av appen (ikke bekreftet)** alene. Velg **Avbryt** hvis du ikke ventet forespørselen eller en retur til en lokal app.
 
 ## Velg tilkoblingsmåte {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-Hvis administratoren har satt opp offentlig HTTPS på port 443 for gatewayen, oppgir du serveradressen med `/mcp` til slutt under **HTTPS-adresse til Renderer**, for eksempel `https://renderer.example.com/mcp`. Velg **Koble til via HTTPS**, logg på Renderer og godkjenn tilgangen.
+Hvis administratoren har satt opp offentlig HTTPS på port 443, skriver du inn et vertsnavn som `latex.example.com` under **Adressen til din LaTeX Renderer** eller limer inn adressen til siden fra nettleseren. Velg **Fortsett**, logg på Renderer og godkjenn tilgangen.
 
 ### Agent {#エージェント}
 
 Sjekk at du kan åpne Renderer, for eksempel via lokalnettet eller VPN.
 
-1. For en privat server må administratoren registrere og starte en agent som kobler seg til gatewayen. Velg **Bruk en tilkoblingskode**.
+1. For en privat server må administratoren registrere og starte en agent som kobler seg til gatewayen. Velg **Serveren min er ikke tilgjengelig fra internett** → **Hent en tilkoblingskode**.
 2. Logg på Renderer og åpne **KI-tilkoblinger** på `/oauth/relay`. Oppgi de åtte sifrene under **Tilkoblingskode** og velg **Fortsett**. Som standard har du fem minutter på å godkjenne fra du åpner godkjenningssiden. Deretter utløper koden.
 3. Sjekk appen og tillatelsene. Velg **Tillat tilgang** og deretter **Sjekk godkjenningen** i den opprinnelige nettleseren.
 
@@ -39,7 +59,11 @@ Sjekk at du kan åpne Renderer, for eksempel via lokalnettet eller VPN.
 
 Standardvalgene er **Lese dokumenter** og **Opprette, redigere og rendre dokumenter**. Merk av for **Tillat avbrudd av renderingsjobber** hvis valget finnes og du trenger det. **Slette lagret innhold** krever separat godkjenning etter at du har tillatt lesing eller gjengivelse.
 
-Sjekk **Installasjon**, **Konto** og **Tillatelser** på gatewayen. Velg **Bekreft tilkoblingen**.
+Sjekk **Server**, **Konto** og **Tillatelser** på gatewayen. Velg **Bekreft tilkoblingen**.
+
+**Første melding for å sjekke tilkoblingen**
+
+> Kan jeg bruke LuaLaTeX og TikZ på denne serveren? Sjekk dette før du kompilerer noe.
 
 ## Vedlegg og nedlastinger {#添付とダウンロード}
 
@@ -61,7 +85,7 @@ Eksempeloppsettet tillater totalt 20 MiB per import via agenten og 200 MiB per n
 - **Endre tilkoblingsmetode** · Bekreft den andre metoden med samme konto på samme installasjon. Du kan ikke utvide rettighetene eller forlenge tilgangen.
 - **Logg inn på nytt** · Godkjenn de samme tillatelsene med den opprinnelige kontoen når HTTPS krever det. Velg **Bekreft innloggingen**.
 
-Gatewayen lagrer tilkoblingsdata, konto-ID-er, godkjenninger og krypterte HTTPS-opplysninger. Agentens private nøkkel blir på serveren din. Gatewayen videresender kildefiler, vedlegg og resultater uten å lagre dem permanent. Les også personvernerklæringen til KI-tjenesten.
+Gatewayen lagrer tilkoblingsdata, konto-ID-er, visningsnavn hvis Renderer oppgir dem, godkjenninger og krypterte HTTPS-opplysninger. Agentens private nøkkel blir på serveren din. Gatewayen videresender kildefiler, vedlegg og resultater uten å lagre dem permanent. Les også personvernerklæringen til KI-tjenesten.
 
 ## Feilsøking {#接続できないとき}
 

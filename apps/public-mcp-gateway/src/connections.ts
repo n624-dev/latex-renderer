@@ -20,6 +20,7 @@ export type SwitchTarget =
       id: string;
       instance: InstanceIdentity;
       localProfileId: string;
+      displayName?: string;
       localGrantId: string;
       scopes: readonly RendererMcpScope[];
       contactedAt: number;
@@ -133,6 +134,7 @@ export interface ConnectionStore {
       mcpUrl: string;
       instance: InstanceIdentity;
       localProfileId: string;
+      displayName?: string;
       localGrantId: string;
       scopes: readonly RendererMcpScope[];
       envelope: string;

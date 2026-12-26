@@ -323,7 +323,7 @@ it("respects maintenance, write policy, expiry and provider defaults", async () 
   expect((await fixture("oidc").submit()).status).toBe(404);
 });
 it("keeps verified OIDC claims server-side and consumes the opaque proof once", async () => {
-  const { app, submit, now } = fixture("oidc", true);
+  const { app, submit, now, database } = fixture("oidc", true);
   const state = "a".repeat(43);
   const callback = () =>
     app.request("/auth/oidc/callback?code=test&state=" + state, {
@@ -342,6 +342,12 @@ it("keeps verified OIDC claims server-side and consumes the opaque proof once", 
   const Cookie = defined(cookie.split(";")[0]);
   expect((await submit({ Cookie: Cookie + "x" })).status).toBe(401);
   expect((await submit({ Cookie: Cookie + "; " + Cookie })).status).toBe(401);
+  // A request that could not be saved leaves the proof usable.
+  database.raw.exec(
+    "CREATE TEMP TRIGGER refuse BEFORE INSERT ON main.sign_in_requests BEGIN SELECT RAISE(ABORT,'refused'); END",
+  );
+  expect((await submit({ Cookie })).status).toBe(500);
+  database.raw.exec("DROP TRIGGER refuse");
   expect((await submit({ Cookie })).status).toBe(200);
   expect((await submit({ Cookie })).status).toBe(401);
   expect(

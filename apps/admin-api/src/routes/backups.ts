@@ -150,7 +150,8 @@ function requestBackup(
     socket.on("data", (chunk: string) => {
       if (settled) return;
       text += chunk;
-      if (text.length > (retention ? 4 * 1024 * 1024 : 8192)) return failure();
+      if (text.length > (retention ? 4 * 1024 * 1024 : 64 * 1024))
+        return failure();
       if (!text.endsWith("\n")) return;
       try {
         const result: unknown = JSON.parse(text);

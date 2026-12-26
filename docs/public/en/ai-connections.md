@@ -4,34 +4,54 @@ category: AI and MCP
 title: AI connections
 description: Connect ChatGPT or Claude to your own Renderer and manage access.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "ebab800f7b43"
-translatedFrom: "893d60f9aa8c"
+revision: "6fee945c54c7"
+translatedFrom: "e7a2c84d9c54"
 ---
 
 The hosted gateway relays requests from your AI app. You need an account on a self-hosted LaTeX Renderer with AI connections enabled. That server processes your documents. Your Renderer stores the documents, jobs and output files.
 
 ## Add the app {#アプリを追加する}
 
-- **ChatGPT** · On the web, open the app settings, enable developer mode if needed and create a custom app.
-- **Claude** · Add a custom connector from the connectors settings.
+An administrator needs to enable the HTTPS relay or the agent once. The URL in both tables belongs to the **public gateway**.
 
-Neither directory lists the integration yet. If you cannot add it, check your plan and workspace settings. Enter `https://latex-mcp.n624.jp/mcp` as the MCP server URL and start the connection with OAuth.
+**ChatGPT** — In the web app settings, enable developer mode and create an app.
 
-Check the domain under **After approval, returns to** and, if shown, **Requested by**. The app supplies its own name under **Name given by the app (not verified)**. Choose **Cancel** if you were not expecting this request or a return to an app on this computer.
+| Field | Value |
+| --- | --- |
+| Name | Any name you haven’t used yet |
+| MCP server URL | `https://latex-mcp.n624.jp/mcp` |
+| Authentication | OAuth |
+| Client ID and secret | Leave both empty |
+
+**Claude** — Open **Plugins** → **Add** and choose a custom connector.
+
+| Field | Value |
+| --- | --- |
+| Server URL | `https://latex-mcp.n624.jp/mcp` |
+| Name | Any name |
+| Sign-in method | OAuth (detected automatically) |
+| OAuth client | `Claude's OAuth client (CIMD)` |
+| Extra headers | None |
+
+Neither directory lists the integration yet. If you cannot add it, check your plan and workspace settings.
+
+For either app, the gateway page asks for **your own LaTeX Renderer address**, for example `latex.example.com`. Sign in with your LaTeX Renderer account. For a private server, use a connection code instead.
+
+Check who is asking for access and where the browser will return. If the domains match, you’ll see the domain once. The app supplies its own name under **Name given by the app (not verified)**. Choose **Cancel** if you were not expecting this request or a return to an app on this computer.
 
 ## Choose how to reach Renderer {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-If your administrator has enabled the relay over public HTTPS on port 443, enter your server URL ending in `/mcp` under **Renderer HTTPS URL** (for example, `https://renderer.example.com/mcp`). Choose **Connect with HTTPS**, sign in to Renderer and approve access.
+If your administrator has enabled the relay over public HTTPS on port 443, enter a host like `latex.example.com` or paste the page URL from your browser under **Your LaTeX Renderer address**. Choose **Continue**, sign in to Renderer and approve access.
 
 ### Agent {#エージェント}
 
 Make sure you can open your Renderer, for example over your LAN or VPN.
 
-1. For a private server, your administrator must register and run an agent that connects out to the gateway. Choose **Use a connection code**.
+1. For a private server, your administrator must register and run an agent that connects out to the gateway. Choose **My server is not reachable from the internet** → **Get a connection code**.
 2. Sign in to your Renderer and open **AI connections** at `/oauth/relay`. Enter the eight digits under **Connection code** and choose **Continue**. By default, you have five minutes to approve access from the moment the consent page opens. The code expires at that deadline.
 3. Review the app and permissions and choose **Approve access**. Return to the original browser and choose **Check approval**.
 
@@ -39,7 +59,11 @@ Make sure you can open your Renderer, for example over your LAN or VPN.
 
 The defaults are **Read documents** and **Create, edit and render documents**. Select **Allow cancelling render jobs** only if offered and needed. **Delete saved content** requires separate approval after you have granted read or render access.
 
-At the gateway, check **Installation**, **Account** and **Permissions**. Choose **Confirm connection**. Try asking the app to turn a short document into a PDF.
+At the gateway, check **Server**, **Account** and **Permissions**. Choose **Confirm connection**.
+
+**First message to check the connection**
+
+> Can I use LuaLaTeX and TikZ on this server? Please check before compiling anything.
 
 ## Attachments and downloads {#添付とダウンロード}
 
@@ -61,7 +85,7 @@ Open [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) on the gate
 - **Change connection method** · Approve the other method on the same Renderer with the same account and confirm the switch. This cannot add permissions or extend access.
 - **Sign in again** · When prompted for HTTPS, approve the existing permissions with the original account and choose **Confirm sign-in**.
 
-The gateway stores connection details, account identifiers, authorizations and encrypted HTTPS credentials. The agent’s private key stays on your server. The gateway processes source files, attachments and results in transit without saving them permanently. Check your AI provider’s data policy as well.
+The gateway stores connection details, account IDs, display names when supplied by Renderer, authorizations and encrypted HTTPS credentials. The agent’s private key stays on your server. The gateway processes source files, attachments and results in transit without saving them permanently. Check your AI provider’s data policy as well.
 
 ## Troubleshooting {#接続できないとき}
 

@@ -89,6 +89,9 @@ describe("explicit server ingress and complete deployment review", () => {
       /cannot preserve ingress/,
     );
     expect(() =>
+      importServerSetupProfile(legacy + "\nOIDC_REQUESTS_ENABLED=true"),
+    ).toThrow(/cannot preserve access requests/);
+    expect(() =>
       importServerSetupAuthenticationReview(legacy + ingress),
     ).toThrow(/cannot preserve ingress/);
     expect(() =>

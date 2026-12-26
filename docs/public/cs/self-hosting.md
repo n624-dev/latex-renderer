@@ -6,8 +6,8 @@ description: Vyberte podporovanou konfiguraci, připravte hostitele a nainstaluj
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "65929e6a249c"
-translatedFrom: "601fe4aaed0c"
+revision: "1441d93dfa65"
+translatedFrom: "d9ba14af9a6b"
 ---
 
 ## Možnosti instalace {#現在の提供状況}
@@ -79,6 +79,7 @@ Pro Updater ponechte 4 GiB volného místa. Pokud odesíláte zálohy, nastavte 
 
 Po přihlášení vlastníka do `/admin/` zaregistrujte uživatele.
 
+- Pro přihlášení heslem zadejte alespoň 12 znaků nebo zvolte **Vygenerovat heslo**. Před vytvořením účtu klikněte na **Kopírovat** a heslo bezpečně uložte. Později ho už nepůjde zobrazit.
 - **Cloudflare Access / OIDC** — Nejprve pošlete adresu aplikace. Po přihlášení vyberte **Požádat o přístup**. Ve **Správě → Uživatelé** ověřte totožnost, vyberte roli a žádost schvalte nebo zamítněte. Jen vlastník může vybrat stávající účet podle jména nebo e-mailu. Propojením se udělí všechna práva účtu. Po schválení se znovu přihlaste. Žádost vyprší po 14 dnech. Po zamítnutí počkejte 7 dní. Pokud jsou žádosti vypnuté, při vytváření uživatele zvolte **Přidat pomocí identifikátoru**.
 - **Web a Remote MCP.** V části **Uživatelé** vytvořte uživatele, zaregistrujte jeho identitu pro zvolený způsob přihlášení a předejte mu adresu webové aplikace.
 - **CLI, Local MCP a HTTP API.** Vytvořte účet služby propojený s uživatelem. V části **Klíče API → Vydat klíč API** vydejte vykreslovací klíč s `render:create` a `render:read:own` (předpona `lrk_...`) a předejte jej bezpečným kanálem.
@@ -254,7 +255,7 @@ Konfiguraci a tajné údaje daného hostitele uchovávejte mimo aplikaci a praco
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Vazby a trasy produkčního Workeru | `0600` |
 | `/etc/cloudflared/config.yml` | Pravidla pro příchozí provoz Cloudflare Tunnel | `0640` |
 | `/etc/latex-renderer/secrets/` | Pepper a přihlašovací údaje správcovských služeb | Podle souboru |
-| `/etc/latex-renderer/ticket-keys/` | Klíče pro podepisování tiketů (`TICKET_SIGNING_KEY_DIR`) | `0440` |
+| `/etc/latex-renderer/ticket-keys/` | Klíče pro podepisování tiketů (`TICKET_SIGNING_KEY_DIR`) | Složka `0750`, soubory klíčů `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Klientské tajemství profilu OIDC | `0440` |
 
 > [!WARNING]

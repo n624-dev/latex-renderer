@@ -1,4 +1,8 @@
 export const english = {
+  generatePassword: "Generate password",
+  passwordPolicy: "Use 12–1024 characters. Leave out the login name.",
+  passwordRefused: "Password rejected. Check the length and remove the login name.",
+  savePasswordNow: "Save this password now. You won’t be able to view it again.",
   sign_in_pending: "Access requests",
   approveRequest: "Approve",
   declineRequest: "Decline",
@@ -356,6 +360,7 @@ export const english = {
   deleteSelectedJobs: "Delete selected ({count})",
   deleted: "Deleted",
   deleting: "Deleting",
+  deletedBackups: "Deleted backups",
   deletionRequested: "Deletion requested.",
   deselectAll: "Deselect all",
   detailedDataJson: "Detailed data (JSON)",
@@ -750,7 +755,7 @@ export const english = {
   servicesRestartAfterBackupAndVerification:
     "Services restart after backup and verification. They are temporarily unavailable during the operation.",
   setTicketSigningKidToThe:
-    "Rotate keys in server setup. sudo n624-latex server ticket-keys rotate --help",
+    "Rotate keys in server setup. n624-latex server ticket-keys rotate --help",
   settingReset: "Host default restored.",
   settings: "Settings",
   settingsUpdated: "Settings updated.",
@@ -849,6 +854,7 @@ export const english = {
   thisOperationAffectsExistingTokens: "This operation affects existing tokens.",
   thisValueIsShownOnlyOnce:
     "This value is shown only once. Save it somewhere secure.",
+  cannotReturnToVersion: "You cannot return to this version.",
   thisVersionCannotBeApplied: "This version cannot be applied.",
   timedOut: "Timed out",
   type: "Type",

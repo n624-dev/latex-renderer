@@ -9,6 +9,8 @@ export const iconNames = {
   menu: "menu",
   more: "ellipsis",
   copy: "copy",
+  eye: "eye",
+  eyeOff: "eye-off",
   add: "plus",
   account: "user",
   success: "circle-check",

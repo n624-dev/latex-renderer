@@ -74,7 +74,12 @@ it.each(["create", "verify"])(
         writeFile(join(root, `audit-${type}-${key}-${result}`), "");
       await marker(id, "start");
       await marker(other, "success");
-      expect(await status()).toMatchObject({ auditOperations: [] });
+      // A start without a result stays visible, a result without a start does not.
+      expect(await status()).toMatchObject({
+        auditOperations: [
+          { id: "backup_" + type + "_" + id, status: "unconfirmed" },
+        ],
+      });
       await marker(id, "exit-code");
       await marker(other, "start");
       const value = await status();

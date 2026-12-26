@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show or hide passwords and setup secrets as you type. In Administration → Users, you can also generate and copy a password when creating a user or changing a password.
+- The public MCP gateway accepts your usual Renderer address, explains private connection codes and shows the server, account and permissions for each connection.
 - Administration → Backups shows whether the latest backup passed verification, when cleanup runs, which backups it will delete and why others are kept.
 - Web, setup and consent pages now use neutral light and dark themes with underlined links and blue for the main action, progress and keyboard focus.
 - Administration now has copyable CLI and HTTP examples and a searchable API guide showing the permissions and owner requirements for each operation.
@@ -10,6 +12,8 @@
 - Web pages align related values in columns and show counts beside headings, with room for values to wrap on phones.
 - Short buttons and states in administration tables, such as **Edit** on the Settings page, no longer break into single characters.
 - Rotate ticket signing keys in server setup or with `server ticket-keys`, keep existing tickets valid and remove retired keys safely.
+- The busy symbol turns while work is running and stays still when the device asks for reduced motion or the page has lost its connection.
+- The detailed log of an update has room around its button and output, and an unavailable recovery target says that you cannot return to it.
 - The steps of software and TeX updates show their state, time and download size in aligned columns.
 - TeX language collections that cover several languages, such as Czech and Slovak, have translated names in administration.
 - Press outside a dialog to close it. Edited forms, requests in progress and newly issued keys stay open. The close button in administration dialogs has a larger symbol and press area.
@@ -82,6 +86,17 @@
 - The authoring guide has a new `troubleshooting` topic with before and after examples for gaps around formulas, blank areas, headings, lost references, figure labels, circuit diagrams and font settings. The `diagnostics` topic covers MCP connections as well as the CLI, and separates source errors from environment problems and pending previews (#363).
 - Render diagnostics keep every line of a multi-line LaTeX warning, and the input line that LaTeX adds at its end (#363).
 - The Japanese tagged PDF example no longer has extra spaces around inline formulas. If you installed `authoring-profiles.json`, run the `tagged-ja` check again. Until then the profile is shown as not checked (#363).
+
+## 1.10.1-rc.1 - 2026-12-27
+
+**Before updating a server**
+
+- On v1.8.0–v1.10.0, create and verify a backup, then apply `1.10.1-rc.1` under Administration → Updates.
+- On v1.7.x or earlier, update to v1.8.2 first with the [update guide](https://latex-render.n624.jp/en/docs/updates/).
+
+- ChatGPT can finish connecting through the public MCP gateway. The document probe no longer publishes a font name pattern that ChatGPT cannot read, which made it refuse the whole tool list.
+- Claude and other clients that read only the text of a tool result now receive the full result through the public MCP gateway instead of a reference to the structured data.
+
 ## 1.10.0 - 2026-12-26
 
 **Before updating a server**

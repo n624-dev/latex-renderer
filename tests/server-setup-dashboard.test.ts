@@ -52,6 +52,9 @@ vi.mock("../deploy/scripts/server-setup-initial-host.mjs", () => ({
 }));
 vi.mock("../deploy/scripts/update-recovery-host.mjs", () => ({
   pendingUpdatePoint: () => (host.pending ? { id: point } : null),
+  maintenance: [],
+  timers: [],
+  writers: [],
 }));
 vi.mock("../deploy/scripts/server-setup-preflight.mjs", () => ({
   controlled: (path: string) => path,

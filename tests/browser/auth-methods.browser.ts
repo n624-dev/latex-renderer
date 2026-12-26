@@ -58,6 +58,7 @@ interface FixtureOptions {
   configGate?: ReturnType<typeof gate>;
   loginGate?: ReturnType<typeof gate>;
   loginFails?: boolean;
+  rejectPassword?: boolean;
   sessionFails?: boolean;
   query?: string;
 }
@@ -147,6 +148,7 @@ async function fixture(options: FixtureOptions = {}) {
       });
     } else if (
       url.pathname === "/admin/api/v1/users" ||
+      url.pathname === "/admin/api/v1/users/user_member/password" ||
       url.pathname === "/auth/password/login"
     ) {
       writes.push({
@@ -154,6 +156,13 @@ async function fixture(options: FixtureOptions = {}) {
         body: request.postDataJSON(),
         csrf: request.headers()["x-csrf-token"],
       });
+      if (options.rejectPassword) {
+        await respond(
+          { error: { code: "PASSWORD_POLICY", message: "Rejected" } },
+          400,
+        );
+        return;
+      }
       await options.loginGate?.pending;
       await respond(
         options.loginFails
@@ -237,6 +246,225 @@ async function ready(page: Page, admin = false) {
 // No test retry: an actual application failure still fails within this bound.
 function waitFor(assertion: () => void | Promise<void>) {
   return vi.waitFor(assertion, { timeout: 10_000, interval: 50 });
+}
+
+async function checkPasswordToggle(page: Page) {
+  const input = page.locator('[name="password"]');
+  const button = page.locator(".secret-field button");
+  expect(await input.getAttribute("type")).toBe("password");
+  expect(await button.getAttribute("type")).toBe("button");
+  expect(await button.getAttribute("aria-label")).toBe("パスワードを表示");
+  expect(await button.getAttribute("aria-pressed")).toBeNull();
+  await input.fill("fixture-password-123");
+  await input.evaluate((node: HTMLInputElement) =>
+    node.setSelectionRange(2, 6),
+  );
+  const geometry = () =>
+    input.evaluate((node) => {
+      const bounds = node.getBoundingClientRect();
+      const eye = node.nextElementSibling?.getBoundingClientRect();
+      return {
+        width: bounds.width,
+        height: bounds.height,
+        separate:
+          !!eye &&
+          bounds.right <= eye.left &&
+          eye.width >= 44 &&
+          eye.height >= 44,
+      };
+    });
+  const before = await geometry();
+  expect(before.separate).toBe(true);
+  await button.click();
+  expect(await input.inputValue()).toBe("fixture-password-123");
+  expect(
+    await input.evaluate((node: HTMLInputElement) => [
+      node.type,
+      document.activeElement === node,
+      node.selectionStart,
+      node.selectionEnd,
+      // Firefox reports an empty property while the field shows its text.
+      node.getAttribute("autocomplete"),
+      node.spellcheck,
+      node.getAttribute("autocorrect"),
+      node.getAttribute("autocapitalize"),
+    ]),
+  ).toEqual([
+    "text",
+    true,
+    2,
+    6,
+    (await page.locator("dialog[open]").count())
+      ? "new-password"
+      : "current-password",
+    false,
+    "off",
+    "none",
+  ]);
+  expect(await geometry()).toEqual(before);
+  expect(await button.getAttribute("aria-label")).toBe("パスワードを隠す");
+  await button.focus();
+  await page.keyboard.press("Space");
+  expect(await button.evaluate((node) => node === document.activeElement)).toBe(
+    true,
+  );
+  expect(await input.getAttribute("type")).toBe("password");
+  expect(await input.inputValue()).toBe("fixture-password-123");
+  await page.keyboard.press("Enter");
+  expect(await input.getAttribute("type")).toBe("text");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+}
+
+it.each([320, 1200])(
+  "preserves sign-in edits and masks on page exit and submit at %ipx",
+  async (width) => {
+    const { page, writes, errors } = await fixture({ loginFails: true });
+    await page.setViewportSize({ width, height: 850 });
+    await ready(page);
+    await page.locator('[name="loginName"]').fill("member");
+    await checkPasswordToggle(page);
+    const password = page.locator('[name="password"]');
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    expect(await password.getAttribute("type")).toBe("password");
+    await page.locator(".secret-field button").click();
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        value: true,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Reflect.deleteProperty(document, "hidden");
+    });
+    expect(await password.getAttribute("type")).toBe("password");
+    await page.locator(".secret-field button").click();
+    expect(writes).toHaveLength(0);
+    await page.locator("#password-login button[type=submit]").click();
+    expect(await password.getAttribute("type")).toBe("password");
+    await expect.poll(() => writes.length).toBe(1);
+    expect(errors).toEqual([]);
+  },
+);
+
+for (const action of ["create", "reset"]) {
+  it.each([320, 1200])(
+    "generates and masks passwords in " + action + " at %ipx",
+    async (width) => {
+      const { page, writes, errors, unexpected } = await fixture({
+        admin: true,
+        config: native([password]),
+        rejectPassword: true,
+      });
+      await page.setViewportSize({ width, height: 850 });
+      await ready(page, true);
+      if (action === "create") await page.locator("#user-create").click();
+      else {
+        await page
+          .locator("details.row-options:has([data-u-password]) summary")
+          .click();
+        await page.locator("[data-u-password]").click();
+      }
+      const dialog = page.locator("dialog[open]");
+      const input = dialog.locator("#user-password");
+      await dialog.locator('[name="loginName"]').fill("member");
+      await dialog
+        .locator(
+          action === "create" ? '[name="displayName"]' : '[name="reason"]',
+        )
+        .fill("Member");
+      expect(await dialog.locator("#password-policy").textContent()).toContain(
+        "12",
+      );
+      await page.evaluate(() => {
+        let storageWrites = 0;
+        Storage.prototype.setItem = () => {
+          storageWrites++;
+        };
+        Object.defineProperty(window, "storageWrites", {
+          get: () => storageWrites,
+        });
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText(text: string) {
+              document.body.dataset.copiedCurrent = String(
+                text ===
+                  document.querySelector<HTMLInputElement>("#user-password")
+                    ?.value,
+              );
+              return Promise.resolve();
+            },
+          },
+        });
+      });
+      await input.pressSequentially("short");
+      await dialog.locator("button[type=submit]").click();
+      expect(await input.getAttribute("aria-invalid")).toBe("true");
+      expect(writes).toHaveLength(0);
+      await checkPasswordToggle(page);
+      await page.locator(".secret-field button").click();
+      await dialog.locator("[data-generate-password]").click();
+      expect(await input.getAttribute("type")).toBe("text");
+      expect(await dialog.locator("[data-save-password]").isVisible()).toBe(
+        true,
+      );
+      expect(
+        await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
+      ).toBe(true);
+      await dialog.locator("[data-copy-password]").click();
+      expect(
+        await page.evaluate(() => document.body.dataset.copiedCurrent),
+      ).toBe("true");
+      expect(
+        await input.evaluate((node: HTMLInputElement) => {
+          const value = node.value;
+          return (
+            value.length === 24 &&
+            ![
+              location.href,
+              document.body.innerText,
+              JSON.stringify(localStorage),
+              JSON.stringify(sessionStorage),
+            ].some((text) => text.includes(value)) &&
+            Reflect.get(window, "storageWrites") === 0
+          );
+        }),
+      ).toBe(true);
+      expect(writes).toHaveLength(0);
+      await dialog.locator("button[type=submit]").click();
+      await expect.poll(() => input.getAttribute("aria-invalid")).toBe("true");
+      expect(await input.getAttribute("type")).toBe("password");
+      expect(await dialog.locator("#password-error").innerText()).toContain(
+        "ログイン名",
+      );
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.csrf).toBe("fixture-csrf");
+      expect(writes[0]?.path).toBe(
+        action === "create"
+          ? "/admin/api/v1/users"
+          : "/admin/api/v1/users/user_member/password",
+      );
+      await dialog.locator("[data-generate-password]").click();
+      expect(await input.getAttribute("aria-invalid")).toBeNull();
+      expect(await input.getAttribute("type")).toBe("text");
+      const original = await input.elementHandle();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      // The dialog loses "open" before its close event clears the field.
+      await expect
+        .poll(() =>
+          original.evaluate(
+            (node) =>
+              node instanceof HTMLInputElement && [node.type, node.value],
+          ),
+        )
+        .toEqual(["password", ""]);
+      expect(errors).toEqual([]);
+      expect(unexpected).toEqual([]);
+    },
+  );
 }
 
 describe("shipped login UI", () => {
@@ -480,22 +708,22 @@ describe("shipped login UI", () => {
         loginName: "member",
         password: "fixture-password-123",
       });
-      expect(await page.locator("#password-login button").isDisabled()).toBe(
-        true,
-      );
+      expect(
+        await page.locator("#password-login button[type=submit]").isDisabled(),
+      ).toBe(true);
       expect(await page.locator("#external-login").isEnabled()).toBe(true);
     } finally {
       loginGate.release();
     }
     await waitFor(async () =>
-      expect(await page.locator("#password-login button").isEnabled()).toBe(
-        true,
-      ),
+      expect(
+        await page.locator("#password-login button[type=submit]").isEnabled(),
+      ).toBe(true),
     );
     expect(await page.locator("#login-message").textContent()).toContain(
       "fixture login denied",
     );
-    await page.locator("#password-login button").click();
+    await page.locator("#password-login button[type=submit]").click();
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(errors).toEqual([]);
   });
@@ -507,7 +735,7 @@ describe("shipped login UI", () => {
     await ready(page);
     await page.locator('[name="loginName"]').fill("member");
     await page.locator('[name="password"]').fill("fixture-password-123");
-    await page.locator("#password-login button").click();
+    await page.locator("#password-login button[type=submit]").click();
     await page.waitForURL(origin + "/app/history/");
     expect(writes).toHaveLength(1);
   });

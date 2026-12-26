@@ -148,7 +148,7 @@ export function createBackups(view: AdminView) {
       ${archiveList(plan.delete, data, confirm)}`;
   }
 
-  function runDetails(run: PruneResult) {
+  function runDetails(run: PruneResult, data: RetentionStatus) {
     const failed = run.status === "failed";
     const result = run.at
       ? esc(
@@ -162,7 +162,7 @@ export function createBackups(view: AdminView) {
       : run.deleted.length
         ? esc(t("retentionDeletedArchives", { count: run.deleted.length }))
         : label("retentionNoDeletedArchives");
-    return `${result || deleted ? `<p class="${failed ? "notice warning" : "small"}"><span>${result} ${deleted}</span></p>` : ""}${warnings(run.warnings)}`;
+    return `${result || deleted ? `<p class="${failed ? "notice warning" : "small"}"><span>${result} ${deleted}</span></p>` : ""}${run.deleted?.length ? `<details><summary>${label("deletedBackups")}</summary><ul>${run.deleted.map((name) => `<li>${archiveDate(name, data)}</li>`).join("")}</ul></details>` : ""}${warnings(run.warnings)}`;
   }
 
   function limitsTable(
@@ -194,7 +194,7 @@ export function createBackups(view: AdminView) {
       <h3>${label("backupNextCleanup")}</h3>
       <div>${deletionList(plan, data)}</div>
       ${policy && !confirmationRequired ? `<p class="small muted">${label("backupCleanupWhen")}</p>` : ""}
-      <div>${lastRun ? runDetails(lastRun) : ""}</div></section>`;
+      <div>${lastRun ? runDetails(lastRun, data) : ""}</div></section>`;
   }
 
   function archives(
@@ -474,7 +474,7 @@ export function createBackups(view: AdminView) {
                 root,
                 "#retention-result",
               );
-              result.innerHTML = `${prune.status === "failed" ? warn("retentionSavedPruneFailed") : statusBadge("success", t("retentionSavedPruneSucceeded"))}${runDetails(prune)}`;
+              result.innerHTML = `${prune.status === "failed" ? warn("retentionSavedPruneFailed") : statusBadge("success", t("retentionSavedPruneSucceeded"))}${runDetails(prune, preview)}`;
               if (retention) {
                 retention.policy = policy;
                 update();

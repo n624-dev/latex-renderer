@@ -1,4 +1,12 @@
 {
+  "showPassword": "Vis adgangskode",
+  "hidePassword": "Skjul adgangskode",
+  "showKey": "Vis nøgle",
+  "hideKey": "Skjul nøgle",
+  "showSecret": "Vis klienthemmelighed",
+  "hideSecret": "Skjul klienthemmelighed",
+  "showCode": "Vis kode",
+  "hideCode": "Skjul kode",
   "ticketKeys": "Signeringsnøgler til billetter",
   "ticketRemove": "Fjern nøgle",
   "ticketHelp": "Afsæt et par minutter til genstart af API’erne. Igangværende gengivelser fortsætter.",

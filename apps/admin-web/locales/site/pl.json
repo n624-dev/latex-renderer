@@ -1,4 +1,6 @@
 {
+  "showPassword": "Pokaż hasło",
+  "hidePassword": "Ukryj hasło",
   "requestAccess": "Poproś o dostęp",
   "requestIntro": "Logowanie się powiodło, ale nie masz jeszcze dostępu. Poproś o dostęp, aby zacząć po zatwierdzeniu prośby przez administratora.",
   "requestWaiting": "Otrzymaliśmy Twoją prośbę. Poczekaj na zatwierdzenie przez administratora, a potem zaloguj się ponownie.",

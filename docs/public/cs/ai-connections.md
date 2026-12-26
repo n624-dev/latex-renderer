@@ -4,34 +4,54 @@ category: AI a MCP
 title: Připojení k AI
 description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a spravujte přístup.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "3d57b0d544ca"
-translatedFrom: "893d60f9aa8c"
+revision: "60a1b4a4b911"
+translatedFrom: "e7a2c84d9c54"
 ---
 
 Hostovaná brána předává požadavky. Ke zpracování dokumentů potřebujete účet na vlastním serveru LaTeX Renderer s povoleným připojením k AI. Dokumenty, úlohy a výstupy ukládá připojený Renderer.
 
 ## Přidání aplikace {#アプリを追加する}
 
-- **ChatGPT** · Ve webovém nastavení aplikací podle potřeby zapněte vývojářský režim a vytvořte vlastní aplikaci.
-- **Claude** · V nastavení konektorů přidejte vlastní konektor.
+Správce musí jednou zapnout předávání přes HTTPS nebo agenta. Adresa URL v obou tabulkách patří **veřejné bráně**.
 
-Integrace zatím není v žádném z katalogů. Ověřte tarif a nastavení pracovního prostoru. Jako server MCP zadejte `https://latex-mcp.n624.jp/mcp` a zahajte připojení přes OAuth.
+**ChatGPT** — V nastavení aplikací ve webové verzi zapněte vývojářský režim a vytvořte aplikaci.
 
-Zkontrolujte doménu u položky **Po schválení návrat na** a případně údaj **Žádá**. Nespoléhejte jen na **Název uvedený aplikací (neověřeno)**. Pokud žádost nebo návrat do místní aplikace nečekáte, zvolte **Zrušit**.
+| Pole | Hodnota |
+| --- | --- |
+| Název | Libovolný název, který jste ještě nepoužili |
+| URL serveru MCP | `https://latex-mcp.n624.jp/mcp` |
+| Ověření | OAuth |
+| ID a tajný klíč klienta | Obě pole nechte prázdná |
+
+**Claude** — V části s doplňky otevřete nabídku pro přidání a vyberte vlastní konektor.
+
+| Pole | Hodnota |
+| --- | --- |
+| URL serveru | `https://latex-mcp.n624.jp/mcp` |
+| Název | Libovolný název |
+| Způsob přihlášení | OAuth (rozpozná se automaticky) |
+| Klient OAuth | `Claude's OAuth client (CIMD)` |
+| Další hlavičky | Žádné |
+
+Integrace zatím není v žádném z katalogů. Ověřte tarif a nastavení pracovního prostoru.
+
+U obou aplikací pak na stránce brány zadejte **adresu svého LaTeX Rendereru**, například `latex.example.com`. Přihlaste se svým účtem LaTeX Rendereru. U soukromého serveru použijte kód připojení.
+
+Zkontrolujte, kdo žádá o přístup a kam se prohlížeč vrátí. Pokud se domény shodují, uvidíte doménu jen jednou. Nespoléhejte jen na **Název uvedený aplikací (neověřeno)**. Pokud žádost nebo návrat do místní aplikace nečekáte, zvolte **Zrušit**.
 
 ## Volba připojení {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-Pokud správce nastavil veřejný přístup brány přes HTTPS na portu 443, zadejte do pole **Adresa HTTPS Rendereru** adresu serveru končící na `/mcp`, například `https://renderer.example.com/mcp`. Zvolte **Připojit přes HTTPS**, přihlaste se k Rendereru a povolte přístup.
+Pokud správce nastavil veřejný přístup přes HTTPS na portu 443, do pole **Adresa vašeho LaTeX Rendereru** zadejte název hostitele, například `latex.example.com`, nebo vložte adresu stránky z prohlížeče. Zvolte **Pokračovat**, přihlaste se k Rendereru a povolte přístup.
 
 ### Agent {#エージェント}
 
 Ověřte, že Renderer otevřete například přes místní síť nebo VPN.
 
-1. Pro soukromý server musí správce zaregistrovat a spustit agenta, který se připojí k bráně. Zvolte **Použít kód připojení**.
+1. Pro soukromý server musí správce zaregistrovat a spustit agenta, který se připojí k bráně. Zvolte **Můj server není dostupný z internetu** → **Získat kód připojení**.
 2. Přihlaste se k Rendereru a otevřete **Připojení k AI** na `/oauth/relay`. Do pole **Kód připojení** zadejte osm číslic a zvolte **Pokračovat**. Na schválení máte standardně pět minut od otevření stránky se žádostí. Pak kód vyprší.
 3. Ověřte aplikaci a oprávnění. Zvolte **Povolit přístup** a v původním prohlížeči **Zkontrolovat schválení**.
 
@@ -39,7 +59,11 @@ Ověřte, že Renderer otevřete například přes místní síť nebo VPN.
 
 Výchozí oprávnění jsou **Čtení dokumentů** a **Vytváření, úpravy a vykreslování dokumentů**. Pokud je k dispozici volba **Povolit rušení úloh vykreslování**, zaškrtněte ji jen podle potřeby. **Mazání uloženého obsahu** vyžaduje samostatný souhlas po povolení čtení nebo vykreslování.
 
-Na bráně zkontrolujte **Instalace**, **Účet** a **Oprávnění**. Zvolte **Potvrdit připojení**.
+Na bráně zkontrolujte **Server**, **Účet** a **Oprávnění**. Zvolte **Potvrdit připojení**.
+
+**První zpráva pro ověření připojení**
+
+> Mohu na tomto serveru používat LuaLaTeX a TikZ? Než cokoli zkompiluješ, nejprve to prosím ověř.
 
 ## Přílohy a stahování {#添付とダウンロード}
 
@@ -61,7 +85,7 @@ Otevřete [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) v proh
 - **Změnit způsob připojení** · Potvrďte druhý způsob na stejné instalaci se stejným účtem. Oprávnění nelze rozšířit ani prodloužit platnost.
 - **Přihlásit se znovu** · Na výzvu u HTTPS schvalte původní oprávnění pod stejným účtem a zvolte **Potvrdit přihlášení**.
 
-Brána ukládá údaje o připojení, identifikátory účtů, oprávnění a šifrované přihlašovací údaje HTTPS. Soukromý klíč agenta zůstává na serveru. Brána přenáší zdroje, přílohy a výsledky bez trvalého uložení. Ověřte i pravidla služby AI.
+Brána ukládá údaje o připojení, identifikátory účtů, případná zobrazovaná jména z Rendereru, oprávnění a šifrované přihlašovací údaje HTTPS. Soukromý klíč agenta zůstává na serveru. Brána přenáší zdroje, přílohy a výsledky bez trvalého uložení. Ověřte i pravidla služby AI.
 
 ## Řešení potíží {#接続できないとき}
 

@@ -1,4 +1,12 @@
 {
+  "showPassword": "비밀번호 표시",
+  "hidePassword": "비밀번호 숨기기",
+  "showKey": "키 표시",
+  "hideKey": "키 숨기기",
+  "showSecret": "클라이언트 시크릿 표시",
+  "hideSecret": "클라이언트 시크릿 숨기기",
+  "showCode": "코드 표시",
+  "hideCode": "코드 숨기기",
   "ticketKeys": "티켓 서명 키",
   "ticketRemove": "키 삭제",
   "ticketHelp": "API 재시작에 몇 분이 걸립니다. 실행 중인 렌더링은 계속됩니다.",

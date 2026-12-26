@@ -95,6 +95,38 @@ describe("Markdown public documentation", () => {
   };
 
   it.each(displayLocales)(
+    "distinguishes the two gateway setup tables from the personal server address in %s",
+    (locale) => {
+      const guide = getPublicDocs(locale).find(
+        ({ slug }) => slug === "ai-connections",
+      );
+      const markdown = guide?.markdown ?? "";
+      const tables = markdown
+        .split("\n\n")
+        .filter((block) => block.startsWith("| "));
+      expect(tables).toHaveLength(2);
+      expect(guide?.html.match(/<table\b/g)).toHaveLength(2);
+      for (const table of tables) {
+        expect(table).toContain("`https://latex-mcp.n624.jp/mcp`");
+        expect(table).toContain("| OAuth");
+        expect(table).not.toContain("`latex.example.com`");
+      }
+      expect(tables[1]).toContain("`Claude's OAuth client (CIMD)`");
+      expect(markdown.indexOf("`latex.example.com`")).toBeGreaterThan(
+        markdown.lastIndexOf("`https://latex-mcp.n624.jp/mcp`"),
+      );
+      expect(markdown).toMatch(/^> .*LuaLaTeX.*TikZ/m);
+      if (locale === "en") {
+        expect(tables[0]).toContain("Client ID and secret | Leave both empty");
+        expect(tables[1]).toContain("Extra headers | None");
+        expect(markdown).toContain(
+          "Can I use LuaLaTeX and TikZ on this server? Please check before compiling anything.",
+        );
+      }
+    },
+  );
+
+  it.each(displayLocales)(
     "documents the guarded update and recovery in %s",
     (locale) => {
       const docs = getPublicDocs(locale);

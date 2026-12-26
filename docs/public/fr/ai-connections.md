@@ -4,34 +4,54 @@ category: IA et MCP
 title: Connexions aux services d’IA
 description: Relier ChatGPT ou Claude à votre propre serveur Renderer et gérer les accès.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "3d5425a2d1f5"
-translatedFrom: "893d60f9aa8c"
+revision: "3317707dbbf2"
+translatedFrom: "e7a2c84d9c54"
 ---
 
 La passerelle hébergée transmet les demandes. Pour traiter les documents, il vous faut un compte sur une instance auto-hébergée de LaTeX Renderer où les connexions aux services d’IA sont activées. Votre instance de Renderer conserve les documents, les tâches et les résultats.
 
 ## Ajouter l’application {#アプリを追加する}
 
-- **ChatGPT** · Dans les paramètres des applications sur le Web, activez au besoin le mode développeur et créez une application personnalisée.
-- **Claude** · Ajoutez un connecteur personnalisé dans les paramètres des connecteurs.
+L’administrateur doit activer une seule fois le relais HTTPS ou l’agent. L’URL des deux tableaux est celle de la **passerelle publique**.
 
-L’intégration ne figure encore dans aucun des deux répertoires. Vérifiez au besoin votre abonnement et les paramètres de votre espace. Indiquez `https://latex-mcp.n624.jp/mcp` comme serveur MCP et lancez la connexion avec OAuth.
+**ChatGPT** — Dans les paramètres des applications sur le Web, activez le mode développeur et créez une application.
 
-Vérifiez le domaine indiqué sous **Après approbation, retour vers** et, le cas échéant, **Demandé par**. Ne vous fiez pas au seul champ **Nom indiqué par l’application (non vérifié)**. Si la demande ou le renvoi vers une application locale vous surprend, choisissez **Annuler**.
+| Champ | Valeur |
+| --- | --- |
+| Nom | Un nom que vous n’avez pas encore utilisé |
+| URL du serveur MCP | `https://latex-mcp.n624.jp/mcp` |
+| Authentification | OAuth |
+| Identifiant et secret du client | Laissez les deux champs vides |
+
+**Claude** — Dans la section des extensions, ouvrez le menu d’ajout et choisissez un connecteur personnalisé.
+
+| Champ | Valeur |
+| --- | --- |
+| URL du serveur | `https://latex-mcp.n624.jp/mcp` |
+| Nom | Nom de votre choix |
+| Mode de connexion | OAuth (détection automatique) |
+| Client OAuth | `Claude's OAuth client (CIMD)` |
+| En-têtes supplémentaires | Aucun |
+
+L’intégration ne figure encore dans aucun des deux répertoires. Vérifiez au besoin votre abonnement et les paramètres de votre espace.
+
+Dans les deux cas, la passerelle vous demande ensuite **l’adresse de votre propre LaTeX Renderer**, par exemple `latex.example.com`. Connectez-vous avec votre compte LaTeX Renderer. Pour un serveur privé, utilisez un code de connexion.
+
+Vérifiez qui demande l’accès et vers quel site le navigateur reviendra. Si le domaine est le même, il ne s’affiche qu’une fois. Ne vous fiez pas au seul champ **Nom indiqué par l’application (non vérifié)**. Si la demande ou le renvoi vers une application locale vous surprend, choisissez **Annuler**.
 
 ## Choisir le mode de connexion {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-Si votre administrateur a configuré le relais HTTPS public sur le port 443, saisissez l’URL de votre serveur se terminant par `/mcp` dans **URL HTTPS de Renderer**, par exemple `https://renderer.example.com/mcp`. Choisissez **Se connecter via HTTPS**, connectez-vous à Renderer et autorisez l’accès.
+Si l’administrateur a activé le relais HTTPS public sur le port 443, saisissez un nom comme `latex.example.com` dans **Adresse de votre LaTeX Renderer** ou collez l’adresse de la page ouverte dans votre navigateur. Choisissez **Continuer**, connectez-vous à Renderer et autorisez l’accès.
 
 ### Agent {#エージェント}
 
 Vérifiez que vous pouvez ouvrir Renderer, par exemple via le réseau local ou un VPN.
 
-1. Pour un serveur privé, l’administrateur doit enregistrer et démarrer un agent qui contacte la passerelle. Choisissez **Utiliser un code de connexion**.
+1. Pour un serveur privé, l’administrateur doit enregistrer et démarrer un agent qui contacte la passerelle. Choisissez **Mon serveur est inaccessible depuis Internet** → **Obtenir un code de connexion**.
 2. Connectez-vous à Renderer et ouvrez **Connexions aux services d’IA** sur `/oauth/relay`. Saisissez les huit chiffres dans **Code de connexion** et choisissez **Continuer**. Par défaut, vous avez cinq minutes pour autoriser l’accès à compter de l’ouverture de la page de consentement. Le code expire à la fin de ce délai.
 3. Vérifiez l’application et les droits. Choisissez **Autoriser l’accès** puis, dans le navigateur initial, **Vérifier l’approbation**.
 
@@ -39,7 +59,11 @@ Vérifiez que vous pouvez ouvrir Renderer, par exemple via le réseau local ou u
 
 Les droits par défaut sont **Lire les documents** et **Créer, modifier et effectuer le rendu des documents**. Cochez **Autoriser l’annulation des tâches de rendu** si cette option est proposée et nécessaire. **Supprimer le contenu enregistré** nécessite une autorisation distincte après celle de lecture ou de rendu.
 
-Sur la passerelle, vérifiez **Installation**, **Compte** et **Autorisations**. Choisissez **Confirmer la connexion**.
+Sur la passerelle, vérifiez **Serveur**, **Compte** et **Autorisations**. Choisissez **Confirmer la connexion**.
+
+**Premier message pour vérifier la connexion**
+
+> Puis-je utiliser LuaLaTeX et TikZ sur ce serveur ? Merci de vérifier avant de lancer la moindre compilation.
 
 ## Pièces jointes et téléchargements {#添付とダウンロード}
 
@@ -61,7 +85,7 @@ Ouvrez [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) dans le n
 - **Changer de mode de connexion** · Validez l’autre méthode sur la même instance avec le même compte. Vous ne pouvez ni élargir les droits ni prolonger la durée.
 - **Se reconnecter** · En HTTPS, si nécessaire, validez les mêmes droits avec le compte initial et choisissez **Confirmer l’identification**.
 
-La passerelle conserve les données de connexion, les identifiants de compte, les autorisations et les justificatifs d’accès HTTPS chiffrés. La clé privée de l’agent reste sur votre serveur. La passerelle relaie sources, pièces jointes et résultats sans les conserver durablement. Consultez aussi la politique du service d’IA.
+La passerelle conserve les données de connexion, les identifiants de compte, les noms d’affichage fournis par Renderer le cas échéant, les autorisations et les justificatifs d’accès HTTPS chiffrés. La clé privée de l’agent reste sur votre serveur. La passerelle relaie sources, pièces jointes et résultats sans les conserver durablement. Consultez aussi la politique du service d’IA.
 
 ## Dépannage {#接続できないとき}
 

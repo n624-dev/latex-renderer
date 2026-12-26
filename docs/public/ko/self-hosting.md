@@ -6,8 +6,8 @@ description: 지원되는 서버 구성과 준비 사항을 확인하고 초기 
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "e0243c719def"
-translatedFrom: "601fe4aaed0c"
+revision: "7e4bc94d1e19"
+translatedFrom: "d9ba14af9a6b"
 ---
 
 ## 설치 옵션 {#現在の提供状況}
@@ -79,6 +79,7 @@ Updater용 여유 공간을 4 GiB 확보하세요. 백업을 업로드한다면 
 
 소유자로 `/admin/`에 로그인할 수 있으면 사용자를 등록합니다.
 
+- 비밀번호로 로그인하려면 12자 이상 입력하거나 **비밀번호 생성**을 선택하세요. 사용자 등록 전에 **복사**를 눌러 생성한 비밀번호를 안전하게 보관하세요. 등록 후에는 다시 볼 수 없습니다.
 - **Cloudflare Access / OIDC** — 먼저 앱 주소를 안내합니다. 로그인 후 **이용 신청**을 선택하세요. **관리 → 사용자**에서 본인을 확인하고 역할을 선택해 승인하거나 거절하세요. 소유자만 이름이나 이메일로 기존 사용자를 선택할 수 있습니다. 연결하면 해당 계정의 모든 권한이 부여됩니다. 승인 후 다시 로그인하세요. 신청은 14일 후 만료되며 거절 후 7일간 다시 신청할 수 없습니다. 이용 신청이 꺼져 있으면 사용자를 만들 때 **식별자로 등록**을 선택하세요.
 - **웹 및 Remote MCP 사용자.** 관리 화면의 **사용자**에서 계정을 만들고 로그인 방식에 맞는 식별 정보를 등록한 뒤 웹 앱 URL을 안내합니다.
 - **CLI, Local MCP, HTTP API 사용자.** 사용자에게 연결된 **서비스 계정**을 만든 뒤 **API 키 → API 키 발급**에서 `render:create` 및 `render:read:own` 범위를 가진 렌더링 키(`lrk_...`)를 발급하여 안전한 경로로 전달합니다.
@@ -254,7 +255,7 @@ ZFS, Btrfs, 외부 스토리지를 사용할 때는 root가 소유하고 그룹�
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | 운영 Worker 바인딩 및 경로 | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel 인그레스 설정 | `0640` |
 | `/etc/latex-renderer/secrets/` | pepper, 관리자 자격 증명 | 파일별 지정 |
-| `/etc/latex-renderer/ticket-keys/` | 티켓 서명 키 (`TICKET_SIGNING_KEY_DIR`) | `0440` |
+| `/etc/latex-renderer/ticket-keys/` | 티켓 서명 키 (`TICKET_SIGNING_KEY_DIR`) | 폴더 `0750`, 키 파일 `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC 프로필 전용 클라이언트 시크릿 | `0440` |
 
 > [!WARNING]

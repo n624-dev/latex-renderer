@@ -171,7 +171,11 @@ describe.each(css.map((_, index) => index))("shipped stylesheet %i", (kind) => {
           expect(result.link).toBe(result.text);
           expect(result.underline).toContain("underline");
           if (result.checkbox) expect(result.checkbox).toBe(result.text);
-          expect(result.deleteColor).toBe(result.text);
+          expect(result.deleteColor).toBe(
+            theme.expected === "light"
+              ? "rgb(179, 38, 30)"
+              : "rgb(243, 161, 153)",
+          );
           expect(result.fieldContrast).toBeGreaterThanOrEqual(3);
           expect(result.fieldSize).toBe("16px");
           expect(result.radius).toBe("8px");
@@ -297,6 +301,35 @@ it("preserves focus and selection with extra contrast and forced colours", async
         expect(parseFloat(result.focus)).toBeGreaterThanOrEqual(2);
         expect(parseFloat(result.selected)).toBeGreaterThanOrEqual(1);
       }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+it("turns busy symbols unless reduced motion is requested", async () => {
+  if (!browser) throw new Error("Browser not started");
+  const page = await newTestPage(browser);
+  try {
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      await page.emulateMedia({ reducedMotion });
+      const expected = reducedMotion === "reduce" ? "none" : "turn";
+      for (const style of css) {
+        await page.setContent(`<!doctype html><style>${style}</style><body>
+          <svg class="i lucide lucide-loader-circle" viewBox="0 0 24 24"></svg></body>`);
+        expect(
+          await page
+            .locator("svg")
+            .evaluate((node) => getComputedStyle(node).animationName),
+        ).toBe(expected);
+      }
+      await page.setContent(`<!doctype html><style>${css[0]}</style><body>
+        <span class="state" data-icon="processing">Running</span></body>`);
+      expect(
+        await page
+          .locator(".state")
+          .evaluate((node) => getComputedStyle(node, "::before").animationName),
+      ).toBe(expected);
     }
   } finally {
     await page.close();

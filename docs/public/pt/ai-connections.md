@@ -4,34 +4,54 @@ category: IA e MCP
 title: Ligações a serviços de IA
 description: Ligue o ChatGPT ou o Claude ao seu Renderer e faça a gestão dos acessos.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "5f234b9391ae"
-translatedFrom: "893d60f9aa8c"
+revision: "fce11bc56f66"
+translatedFrom: "e7a2c84d9c54"
 ---
 
 O gateway alojado encaminha os pedidos. Para processar documentos, precisa de uma conta numa instalação própria do LaTeX Renderer com ligações a serviços de IA ativadas. O seu Renderer guarda os documentos, as tarefas e os resultados.
 
 ## Adicionar a aplicação {#アプリを追加する}
 
-- **ChatGPT** · Nas definições das aplicações na Web, ative o modo de programador se necessário e crie uma aplicação personalizada.
-- **Claude** · Adicione um conector personalizado nas definições dos conectores.
+O administrador só precisa de ativar uma vez a retransmissão por HTTPS ou o agente. O URL das duas tabelas é o do **gateway público**.
 
-A integração ainda não consta de nenhum dos diretórios. Verifique o plano e as definições da área de trabalho. Indique `https://latex-mcp.n624.jp/mcp` como servidor MCP e inicie a ligação com OAuth.
+**ChatGPT** — Nas definições das aplicações na Web, ative o modo de programador e crie uma aplicação.
 
-Confira o domínio em **Após a aprovação, regressa a** e, se aparecer, **Pedido por**. Não se baseie apenas em **Nome indicado pela aplicação (não verificado)**. Se não esperava o pedido ou o regresso a uma aplicação local, escolha **Cancelar**.
+| Campo | Valor |
+| --- | --- |
+| Nome | Qualquer nome que ainda não tenha usado |
+| URL do servidor MCP | `https://latex-mcp.n624.jp/mcp` |
+| Autenticação | OAuth |
+| ID e segredo do cliente | Deixe ambos em branco |
+
+**Claude** — Na área de extensões, abra o menu para adicionar uma extensão e escolha um conector personalizado.
+
+| Campo | Valor |
+| --- | --- |
+| URL do servidor | `https://latex-mcp.n624.jp/mcp` |
+| Nome | Qualquer nome |
+| Método de início de sessão | OAuth (deteção automática) |
+| Cliente OAuth | `Claude's OAuth client (CIMD)` |
+| Cabeçalhos adicionais | Nenhum |
+
+A integração ainda não consta de nenhum dos diretórios. Verifique o plano e as definições da área de trabalho.
+
+Nas duas aplicações, o gateway pede o **endereço do seu próprio LaTeX Renderer**, por exemplo `latex.example.com`. Inicie sessão com a sua conta do LaTeX Renderer. Para um servidor privado, use um código de ligação.
+
+Confira quem pede acesso e para onde o navegador regressa. Se os domínios coincidirem, o domínio só aparece uma vez. Não se baseie apenas em **Nome indicado pela aplicação (não verificado)**. Se não esperava o pedido ou o regresso a uma aplicação local, escolha **Cancelar**.
 
 ## Escolher a ligação ao Renderer {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-Se o administrador configurou o acesso público por HTTPS na porta 443 para o gateway, introduza o URL do servidor terminado em `/mcp` em **URL HTTPS do Renderer**, por exemplo `https://renderer.example.com/mcp`. Escolha **Ligar por HTTPS**, inicie sessão no Renderer e autorize o acesso.
+Se o administrador configurou o acesso público por HTTPS na porta 443, introduza um nome como `latex.example.com` em **Endereço do seu LaTeX Renderer** ou cole o endereço da página do navegador. Escolha **Continuar**, inicie sessão no Renderer e autorize o acesso.
 
 ### Agente {#エージェント}
 
 Confirme que consegue abrir o Renderer, por exemplo através da rede local ou de uma VPN.
 
-1. Num servidor privado, o administrador tem de registar e iniciar um agente que se liga ao gateway. Escolha **Usar um código de ligação**.
+1. Num servidor privado, o administrador tem de registar e iniciar um agente que se liga ao gateway. Escolha **O meu servidor não está acessível pela Internet** → **Obter um código de ligação**.
 2. Inicie sessão no Renderer e abra **Ligações a serviços de IA** em `/oauth/relay`. Introduza os oito algarismos em **Código de ligação** e escolha **Continuar**. Por predefinição, dispõe de cinco minutos para autorizar o acesso a partir da abertura da página de consentimento. O código expira no fim desse prazo.
 3. Confira a aplicação e as permissões. Escolha **Autorizar acesso** e volte ao navegador inicial para selecionar **Verificar a aprovação**.
 
@@ -39,7 +59,11 @@ Confirme que consegue abrir o Renderer, por exemplo através da rede local ou de
 
 As permissões predefinidas são **Ler documentos** e **Criar, editar e renderizar documentos**. Se disponível e necessária, selecione **Permitir o cancelamento de tarefas de renderização**. **Eliminar conteúdo guardado** exige autorização separada após permitir a leitura ou a renderização.
 
-No gateway, confira **Instalação**, **Conta** e **Permissões**. Escolha **Confirmar a ligação**.
+No gateway, confira **Servidor**, **Conta** e **Permissões**. Escolha **Confirmar a ligação**.
+
+**Primeira mensagem para verificar a ligação**
+
+> Posso usar LuaLaTeX e TikZ neste servidor? Verifique antes de compilar qualquer coisa.
 
 ## Anexos e transferências {#添付とダウンロード}
 
@@ -61,7 +85,7 @@ Abra [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) no navegado
 - **Alterar o método de conexão** · Confirme o outro método na mesma instalação e conta. Não pode aumentar as permissões nem prolongar o acesso.
 - **Iniciar sessão novamente** · Se solicitado por HTTPS, autorize as mesmas permissões com a conta original e escolha **Confirmar o início de sessão**.
 
-O gateway guarda dados de ligação, identificadores de conta, autorizações e credenciais HTTPS cifradas. A chave privada do agente fica no servidor local. O gateway encaminha originais, anexos e resultados sem os guardar permanentemente. Consulte também a política do serviço de IA.
+O gateway guarda dados de ligação, identificadores de conta, nomes de apresentação quando fornecidos pelo Renderer, autorizações e credenciais HTTPS cifradas. A chave privada do agente fica no servidor local. O gateway encaminha originais, anexos e resultados sem os guardar permanentemente. Consulte também a política do serviço de IA.
 
 ## Resolver problemas {#接続できないとき}
 

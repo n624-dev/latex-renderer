@@ -4,34 +4,54 @@ category: IA y MCP
 title: Conexiones con IA
 description: Conecta ChatGPT o Claude a tu propio Renderer y gestiona el acceso.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "980528538efb"
-translatedFrom: "893d60f9aa8c"
+revision: "c056f5b6b84b"
+translatedFrom: "e7a2c84d9c54"
 ---
 
 La pasarela alojada reenvía las solicitudes. Para procesar documentos necesitas una cuenta en una instalación propia de LaTeX Renderer con las conexiones de IA habilitadas. Tu Renderer guarda los documentos, los trabajos y los resultados.
 
 ## Añadir la aplicación {#アプリを追加する}
 
-- **ChatGPT** · En la configuración de aplicaciones de la web, activa el modo de desarrollador si hace falta y crea una aplicación personalizada.
-- **Claude** · Añade un conector personalizado en los ajustes de conectores.
+El administrador debe activar una sola vez el relé HTTPS o el agente. La URL de ambas tablas pertenece a la **pasarela pública**.
 
-La integración aún no aparece en ninguno de los dos directorios. Si no puedes añadirla, revisa el plan y los ajustes del espacio de trabajo. Introduce `https://latex-mcp.n624.jp/mcp` como servidor MCP e inicia la conexión con OAuth.
+**ChatGPT** — En los ajustes de aplicaciones de la web, activa el modo de desarrollador y crea una aplicación.
 
-Comprueba el dominio de **Tras la aprobación, vuelve a** y, si aparece, **Solicitado por**. No te fíes solo de **Nombre indicado por la aplicación (sin verificar)**. Elige **Cancelar** si no esperabas la solicitud o el retorno a una aplicación local.
+| Campo | Valor |
+| --- | --- |
+| Nombre | Cualquier nombre que aún no hayas usado |
+| URL del servidor MCP | `https://latex-mcp.n624.jp/mcp` |
+| Autenticación | OAuth |
+| ID y secreto del cliente | Deja ambos en blanco |
+
+**Claude** — Abre la sección de complementos y elige un conector personalizado en el menú para añadir complementos.
+
+| Campo | Valor |
+| --- | --- |
+| URL del servidor | `https://latex-mcp.n624.jp/mcp` |
+| Nombre | Cualquier nombre |
+| Método de inicio de sesión | OAuth (detección automática) |
+| Cliente OAuth | `Claude's OAuth client (CIMD)` |
+| Cabeceras adicionales | Ninguna |
+
+La integración aún no aparece en ninguno de los dos directorios. Si no puedes añadirla, revisa el plan y los ajustes del espacio de trabajo.
+
+Con ambas aplicaciones, la pasarela te pedirá la **dirección de tu propio LaTeX Renderer**, por ejemplo `latex.example.com`. Inicia sesión con tu cuenta de LaTeX Renderer. Si el servidor es privado, usa un código de conexión.
+
+Comprueba quién solicita acceso y adónde volverá el navegador. Si los dominios coinciden, el dominio aparece una sola vez. No te fíes solo de **Nombre indicado por la aplicación (sin verificar)**. Elige **Cancelar** si no esperabas la solicitud o el retorno a una aplicación local.
 
 ## Elegir cómo conectar con Renderer {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-Si el administrador configuró el acceso público por HTTPS en el puerto 443 para la pasarela, introduce la URL del servidor terminada en `/mcp` en **URL HTTPS de Renderer**, por ejemplo `https://renderer.example.com/mcp`. Elige **Conectar por HTTPS**, inicia sesión en Renderer y autoriza el acceso.
+Si el administrador configuró el acceso público por HTTPS en el puerto 443, introduce un nombre como `latex.example.com` en **Tu dirección de LaTeX Renderer** o pega la dirección de la página del navegador. Elige **Continuar**, inicia sesión en Renderer y autoriza el acceso.
 
 ### Agente {#エージェント}
 
 Comprueba que puedes abrir Renderer, por ejemplo desde tu red local o una VPN.
 
-1. Para un servidor privado, el administrador debe registrar e iniciar un agente que se conecta a la pasarela. Elige **Usar un código de conexión**.
+1. Para un servidor privado, el administrador debe registrar e iniciar un agente que se conecta a la pasarela. Elige **Mi servidor no es accesible desde Internet** → **Obtener un código de conexión**.
 2. Inicia sesión en Renderer y abre **Conexiones con IA** en `/oauth/relay`. Introduce las ocho cifras en **Código de conexión** y elige **Continuar**. Por defecto, tienes cinco minutos para autorizar el acceso desde que abres la página de consentimiento. Al terminar ese plazo, el código caduca.
 3. Revisa la aplicación y los permisos. Elige **Permitir el acceso** y vuelve al navegador original para seleccionar **Comprobar la aprobación**.
 
@@ -39,7 +59,11 @@ Comprueba que puedes abrir Renderer, por ejemplo desde tu red local o una VPN.
 
 Los permisos predeterminados son **Leer documentos** y **Crear, editar y renderizar documentos**. Marca **Permitir cancelar trabajos de renderizado** si aparece y lo necesitas. **Eliminar contenido guardado** requiere una autorización aparte después de permitir la lectura o el renderizado.
 
-En la pasarela, revisa **Instalación**, **Cuenta** y **Permisos**. Elige **Confirmar la conexión**.
+En la pasarela, revisa **Servidor**, **Cuenta** y **Permisos**. Elige **Confirmar la conexión**.
+
+**Primer mensaje para comprobar la conexión**
+
+> ¿Puedo usar LuaLaTeX y TikZ en este servidor? Compruébalo antes de compilar nada.
 
 ## Adjuntos y descargas {#添付とダウンロード}
 
@@ -61,7 +85,7 @@ Abre [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) en el naveg
 - **Cambiar el método de conexión** · Confirma el otro método con la misma cuenta en la misma instalación. No puedes ampliar permisos ni prolongar el acceso.
 - **Volver a iniciar sesión** · Si se solicita para HTTPS, autoriza los mismos permisos con la cuenta original y elige **Confirmar el inicio de sesión**.
 
-La pasarela guarda datos de conexión, identificadores de cuenta, autorizaciones y credenciales HTTPS cifradas. La clave privada del agente permanece en tu servidor. La pasarela transmite originales, adjuntos y resultados sin guardarlos de forma permanente. Consulta también la política del servicio de IA.
+La pasarela guarda datos de conexión, identificadores de cuenta, nombres visibles si los proporciona Renderer, autorizaciones y credenciales HTTPS cifradas. La clave privada del agente permanece en tu servidor. La pasarela transmite originales, adjuntos y resultados sin guardarlos de forma permanente. Consulta también la política del servicio de IA.
 
 ## Resolver problemas {#接続できないとき}
 

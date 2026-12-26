@@ -20,6 +20,7 @@ import {
 } from "../../packages/remote-mcp-core/src/index.js";
 import { ingressTlsFixture } from "../fixtures/server-ingress.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import { checkConsentLayout } from "../helpers/browser-layout.js";
 
 async function listen(server: Server) {
   server.listen(0, "127.0.0.1");
@@ -193,6 +194,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       const form = await page.goto(url);
       expect(form?.status()).toBe(200);
       expect(await form?.headerValue("referrer-policy")).toBe("same-origin");
+      await checkConsentLayout(page);
       const csrf = await page.locator("input[name=csrf]").first().inputValue();
 
       await page.goto(foreignOrigin);
@@ -222,6 +224,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       await page.getByLabel("Connection code").fill("12345678");
       expect((await submit("Continue", origin)).status()).toBe(200);
       await page.getByLabel("Allow cancelling render jobs").check();
+      await checkConsentLayout(page);
       expect((await submit("Approve access", origin)).status()).toBe(200);
       expect(await page.locator("body").innerText()).toContain(
         "Access approved",
@@ -232,6 +235,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
 
       await page.goto(url);
       await page.locator("details summary").click();
+      await checkConsentLayout(page);
       expect((await submit("Disconnect", origin)).status()).toBe(303);
       expect(grants.list(userId, Date.now())).toEqual([]);
       expect(agent.mock.calls.map(([input]) => agentPath(input))).toEqual([

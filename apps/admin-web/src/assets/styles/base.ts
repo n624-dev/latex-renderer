@@ -23,6 +23,8 @@ small { font-size: var(--font-sm); }
 /* Lucide icons. The line is 1.5px wide at every size. */
 svg.i { inline-size: 1.125rem; block-size: 1.125rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 svg.i * { vector-effect: non-scaling-stroke; }
+@media (prefers-reduced-motion: no-preference) { .lucide-loader-circle { animation: turn 1s linear infinite; } }
+@keyframes turn { to { transform: rotate(1turn); } }
 :focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); border-radius: var(--radius); }
 .muted { color: var(--text-muted); }
 .small { font-size: var(--font-sm); }

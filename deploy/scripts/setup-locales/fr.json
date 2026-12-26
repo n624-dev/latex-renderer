@@ -1,4 +1,12 @@
 {
+  "showPassword": "Afficher le mot de passe",
+  "hidePassword": "Masquer le mot de passe",
+  "showKey": "Afficher la clé",
+  "hideKey": "Masquer la clé",
+  "showSecret": "Afficher le secret du client",
+  "hideSecret": "Masquer le secret du client",
+  "showCode": "Afficher le code",
+  "hideCode": "Masquer le code",
   "ticketKeys": "Clés de signature des tickets",
   "ticketRemove": "Supprimer la clé",
   "ticketHelp": "Prévoyez quelques minutes pour le redémarrage des API. Les rendus en cours continuent.",

@@ -4,34 +4,54 @@ category: AI och MCP
 title: AI-anslutningar
 description: Anslut ChatGPT eller Claude till din egen Renderer och hantera åtkomsten.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "7b21da57a675"
-translatedFrom: "893d60f9aa8c"
+revision: "ccaedad9520e"
+translatedFrom: "e7a2c84d9c54"
 ---
 
 Den centrala gatewayen vidarebefordrar förfrågningar. För att bearbeta dokument behöver du ett konto på en egen installation av LaTeX Renderer med AI-anslutningar aktiverade. Din Renderer sparar dokument, jobb och resultat.
 
 ## Lägg till appen {#アプリを追加する}
 
-- **ChatGPT** · Skapa en egen app i appinställningarna på webben. Aktivera utvecklarläget vid behov.
-- **Claude** · Lägg till en anpassad anslutning i inställningarna för anslutningar.
+Administratören behöver bara aktivera HTTPS-reläet eller agenten en gång. Adressen i båda tabellerna går till **den offentliga gatewayen**.
 
-Integrationen finns ännu inte i någon av katalogerna. Kontrollera abonnemang och arbetsytans inställningar. Ange `https://latex-mcp.n624.jp/mcp` som MCP-server och anslut med OAuth.
+**ChatGPT** — Aktivera utvecklarläget i appinställningarna på webben och skapa en app.
 
-Kontrollera domänen vid **Efter godkännande tillbaka till** och, om det visas, **Begärs av**. Lita inte enbart på **Namn som appen har angett (inte verifierat)**. Välj **Avbryt** vid oväntade förfrågningar eller om du oväntat skickas till en lokal app.
+| Fält | Värde |
+| --- | --- |
+| Namn | Ett namn som du inte har använt tidigare |
+| MCP-serverns URL | `https://latex-mcp.n624.jp/mcp` |
+| Autentisering | OAuth |
+| Klient-ID och klienthemlighet | Lämna båda fälten tomma |
+
+**Claude** — Öppna menyn för att lägga till ett insticksprogram och välj en anpassad anslutning.
+
+| Fält | Värde |
+| --- | --- |
+| Serverns URL | `https://latex-mcp.n624.jp/mcp` |
+| Namn | Valfritt namn |
+| Inloggningsmetod | OAuth (identifieras automatiskt) |
+| OAuth-klient | `Claude's OAuth client (CIMD)` |
+| Extra rubrikfält | Inga |
+
+Integrationen finns ännu inte i någon av katalogerna. Kontrollera abonnemang och arbetsytans inställningar.
+
+För båda apparna anger du sedan **adressen till din egen LaTeX Renderer** på gatewayens sida, till exempel `latex.example.com`. Logga in med ditt LaTeX Renderer-konto. Använd en anslutningskod för en privat server.
+
+Kontrollera vem som begär åtkomst och vart webbläsaren återvänder. Om domänerna är samma visas domänen bara en gång. Lita inte enbart på **Namn som appen har angett (inte verifierat)**. Välj **Avbryt** vid oväntade förfrågningar eller om du oväntat skickas till en lokal app.
 
 ## Välj anslutningssätt {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-Om administratören har aktiverat offentlig HTTPS för gatewayen på port 443 anger du serveradressen med `/mcp` på slutet under **HTTPS-adress till Renderer**, till exempel `https://renderer.example.com/mcp`. Välj **Anslut via HTTPS**, logga in i Renderer och godkänn åtkomsten.
+Om administratören har aktiverat offentlig HTTPS på port 443 anger du ett värdnamn som `latex.example.com` under **Din adress till LaTeX Renderer** eller klistrar in sidans adress från webbläsaren. Välj **Fortsätt**, logga in i Renderer och godkänn åtkomsten.
 
 ### Agent {#エージェント}
 
 Se till att du kan nå Renderer, till exempel via LAN eller VPN.
 
-1. För en privat server måste administratören registrera och starta en agent som ansluter till gatewayen. Välj **Använd en anslutningskod**.
+1. För en privat server måste administratören registrera och starta en agent som ansluter till gatewayen. Välj **Min server kan inte nås från internet** → **Hämta en anslutningskod**.
 2. Logga in i Renderer och öppna **AI-anslutningar** på `/oauth/relay`. Ange de åtta siffrorna under **Anslutningskod** och välj **Fortsätt**. Som standard har du fem minuter på dig att godkänna åtkomsten från det att du öppnar sidan för samtycke. Därefter upphör koden att gälla.
 3. Kontrollera app och behörigheter. Välj **Tillåt åtkomst** och sedan **Kontrollera godkännandet** i den ursprungliga webbläsaren.
 
@@ -39,7 +59,11 @@ Se till att du kan nå Renderer, till exempel via LAN eller VPN.
 
 Standardvalen är **Läsa dokument** och **Skapa, redigera och rendera dokument**. Markera **Tillåt att renderingsjobb avbryts** om valet finns och behövs. **Ta bort sparat innehåll** kräver separat godkännande efter att du tillåtit läsning eller rendering.
 
-Kontrollera **Installation**, **Konto** och **Behörigheter** på gatewayen. Välj **Bekräfta anslutningen**.
+Kontrollera **Server**, **Konto** och **Behörigheter** på gatewayen. Välj **Bekräfta anslutningen**.
+
+**Första meddelandet för att kontrollera anslutningen**
+
+> Kan jag använda LuaLaTeX och TikZ på den här servern? Kontrollera det innan du kompilerar något.
 
 ## Bilagor och hämtningar {#添付とダウンロード}
 
@@ -61,7 +85,7 @@ Exempelinställningarna tillåter totalt 20 MiB per agentimport och 200 MiB per 
 - **Ändra anslutningssätt** · Bekräfta det andra sättet på samma installation och konto. Du kan inte utöka behörigheterna eller förlänga giltighetstiden.
 - **Logga in igen** · Godkänn vid behov samma HTTPS-behörigheter med det ursprungliga kontot och välj **Bekräfta inloggningen**.
 
-Gatewayen sparar anslutningsuppgifter, konto-ID, godkännanden och krypterade HTTPS-uppgifter. Agentens privata nyckel stannar på servern. Gatewayen förmedlar källfiler, bilagor och resultat utan att lagra dem permanent. Läs även AI-tjänstens integritetspolicy.
+Gatewayen sparar anslutningsuppgifter, konto-ID, visningsnamn om Renderer anger dem, godkännanden och krypterade HTTPS-uppgifter. Agentens privata nyckel stannar på servern. Gatewayen förmedlar källfiler, bilagor och resultat utan att lagra dem permanent. Läs även AI-tjänstens integritetspolicy.
 
 ## Felsökning {#接続できないとき}
 

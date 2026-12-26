@@ -287,7 +287,7 @@ export async function chooseAdminInvocation(
     )
       continue;
     if (path[0] === "audit") {
-      if (flag === "--result") continue;
+      if (flag === "--result" || flag === "--view") continue;
       const options = auditMenuOptions(flag);
       if (options.length) {
         terminal.write(

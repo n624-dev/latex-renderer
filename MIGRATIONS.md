@@ -475,6 +475,19 @@ and cleanup together. Older versions cannot enforce these limits. Rollback requi
 verified pre-upgrade database and corresponding storage. Resetting settings
 cannot restore deleted files.
 
+## Migration 056: Sign-in requests
+
+Migration 056 adds `sign_in_requests` and `sign_in_limits`, both empty, and a
+trigger on `user_identities` that removes a request once its identity is
+registered. A request holds the provider, issuer, subject and the display name
+and email the provider reported. It expires after 14 days. After a decline only
+a digest of the identity stays, for seven days.
+
+Deploy the application, backup, restore and cleanup scripts together. Verify
+schema 56 after startup. Existing users and sign-in identities are unchanged.
+Keep `rollbackCompatible` false and restore the pre-upgrade database to
+downgrade.
+
 ## Migration 055: Additional font storage
 
 The [font store](docs/font-manager.md) migration adds empty version and

@@ -1,4 +1,6 @@
 {
+  "showPassword": "Vis adgangskode",
+  "hidePassword": "Skjul adgangskode",
   "requestAccess": "Anmod om adgang",
   "requestIntro": "Du er logget ind, men har endnu ikke adgang. Anmod om adgang, så du kan komme i gang, når en administrator har godkendt din anmodning.",
   "requestWaiting": "Vi har modtaget din anmodning. Vent på godkendelse fra en administrator, og log så ind igen.",

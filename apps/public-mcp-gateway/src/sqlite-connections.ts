@@ -677,6 +677,12 @@ export class SqliteConnectionStore
           "UPDATE authorizations SET local_grant_id = ?, reauth_required = 0 WHERE id = ?",
         )
         .run(input.localGrantId, input.id);
+      if (input.displayName)
+        this.#profileFor(
+          grant.instanceId,
+          input.localProfileId,
+          input.displayName,
+        );
       return true;
     });
   }
@@ -834,6 +840,12 @@ export class SqliteConnectionStore
           mcpUrl: staged.mcp_url,
         }).id;
         localGrantId = target.localGrantId;
+        if (target.displayName)
+          this.#profileFor(
+            grant.instanceId,
+            target.localProfileId,
+            target.displayName,
+          );
         this.recordHttpsContact(transportId, target.contactedAt);
         db.prepare("INSERT INTO https_credentials VALUES (?, ?, 1)").run(
           grant.id,

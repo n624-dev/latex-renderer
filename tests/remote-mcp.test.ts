@@ -5359,7 +5359,7 @@ describe("Remote MCP HTTP server", () => {
       );
       const review = await post({ code: "12345678" });
       expect(review).toContain(
-        `${messages.requestedBy} · <strong>client.example.org</strong>`,
+        `${messages.requestedBy}</dt><dd><strong>client.example.org</strong>`,
       );
       expect(review).not.toContain("metadata.json");
       expect(review).toContain(messages.readScope);
@@ -5369,7 +5369,7 @@ describe("Remote MCP HTTP server", () => {
       );
       const registered = await post({ code: "33333333" });
       expect(registered).toContain(
-        `${messages.returnsTo} · <strong>Claude (claude.ai)</strong>`,
+        `${messages.returnsTo}</dt><dd><strong>Claude (claude.ai)</strong>`,
       );
       expect(await post({ action: "approve", claim: "claim" })).toContain(
         messages.approved,
@@ -5396,10 +5396,10 @@ describe("Remote MCP HTTP server", () => {
     const html = await list.text();
     expect(html).toContain("AI連携");
     expect(html).toContain(
-      "接続を要求しているアプリ · <strong>client.example.org</strong>",
+      "接続を要求しているアプリ</dt><dd><strong>client.example.org</strong>",
     );
     expect(html).toContain(
-      "承認後の戻り先 · <strong>Claude (claude.ai)</strong>",
+      "承認後の戻り先</dt><dd><strong>Claude (claude.ai)</strong>",
     );
     expect(html).toContain("<p><strong>legacy.example.org</strong></p>");
     expect(html).not.toMatch(/metadata.json|mcp:cancel/);

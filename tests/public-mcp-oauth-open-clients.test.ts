@@ -1,3 +1,4 @@
+import { connectionCode } from "./helpers/public-mcp.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1914,8 +1915,7 @@ describe("consent page", () => {
             const pairing = await submit("pair");
             const pairingCsp = pairing.headers.get("Content-Security-Policy");
             const page = await pairing.text();
-            const code = /class="code">(\d{8})</.exec(page)?.[1];
-            if (!code) throw new Error("Missing pairing code");
+            const code = connectionCode(page);
             const claim = gateway.pairing.claim(agent, "local-user", code);
             if (!claim) throw new Error("Missing pairing claim");
             gateway.pairing.approve(agent, {
@@ -1956,8 +1956,12 @@ describe("consent page", () => {
       documents: { [claudeClient]: serve(claudeDocument) },
     });
     const consent = await fixture.consent(claudeClient, claudeRedirect);
+    expect(consent.html.match(/claude\.ai/g)).toHaveLength(1);
     expect(consent.html).toContain(
-      "<dl><dt>Requested by</dt><dd><strong>claude.ai</strong></dd><dt>After approval, returns to</dt><dd><strong>claude.ai</strong></dd><dt>Name given by the app (not verified)</dt><dd>Claude</dd></dl>",
+      "<strong>claude.ai</strong> is requesting access, and your browser will return there after approval.",
+    );
+    expect(consent.html).toContain(
+      "<small>Name given by the app (not verified) <bdi>Claude</bdi></small>",
     );
     expect(consent.html).not.toContain("an app on this computer");
     expect(consent.csp).toBe(
@@ -1966,7 +1970,7 @@ describe("consent page", () => {
     const { approved, reviewHtml } = await consent.approve();
     // The final confirmation repeats who receives the connection.
     expect(reviewHtml).toContain(
-      "Requested by</dt><dd><strong>claude.ai</strong>",
+      "<strong>claude.ai</strong> is requesting access",
     );
     expect(approved.status).toBe(303);
     const connections = await fixture.gateway.fetch(
@@ -1977,7 +1981,7 @@ describe("consent page", () => {
       }),
     );
     expect(await connections.text()).toContain(
-      "Requested by · <strong>claude.ai</strong>",
+      "Requested by</dt><dd><strong>claude.ai</strong>",
     );
     const location = new URL(approved.headers.get("Location") ?? "");
     expect(`${location.origin}${location.pathname}`).toBe(claudeRedirect);
@@ -2015,10 +2019,9 @@ describe("consent page", () => {
     const { html } = await fixture.consent(clientId, redirectUri);
     // The host is shown in its ASCII form.
     expect(html).toContain(
-      "Requested by</dt><dd><strong>xn--exmple-cua.example</strong>",
+      "<strong>xn--exmple-cua.example</strong> is requesting access",
     );
-    const label =
-      /\(not verified\)<\/dt><dd>([^<]*)<\/dd>/.exec(html)?.[1] ?? "";
+    const label = /\(not verified\) <bdi>([^<]*)<\/bdi>/.exec(html)?.[1] ?? "";
     expect(label).toContain("Trusted &lt;b&gt;App&lt;/b&gt; long long");
     expect(label.endsWith("…")).toBe(true);
     expect(label).not.toMatch(/[\u202e\u200b]/);
@@ -2069,7 +2072,7 @@ describe("consent page", () => {
         ).text();
       const page = await list();
       expect(page).toContain(
-        `<strong>localhost:${port}</strong><br><small>Name given by the app (not verified) · Example</small>`,
+        `<strong>localhost:${port}</strong></dd><dt>Name given by the app (not verified)</dt><dd><small><bdi>Example</bdi></small>`,
       );
       expect(page).not.toMatch(/localhost:5000|chatgpt\.com/);
       vi.spyOn(fixture.store, "authorizationClient").mockReturnValueOnce({
@@ -2077,7 +2080,7 @@ describe("consent page", () => {
       });
       const earlier = await list();
       expect(earlier).toContain(
-        "Registered callback hosts · <strong>chatgpt.com, localhost</strong>",
+        "Registered callback hosts</dt><dd><strong>chatgpt.com, localhost</strong>",
       );
       expect(earlier).not.toContain("localhost:5000");
     },
@@ -2104,7 +2107,7 @@ describe("consent page", () => {
     };
     const { html, approve } = await fixture.consent(clientId, chatGptRedirect);
     expect(html).toContain(
-      "<dl><dt>After approval, returns to</dt><dd><strong>chatgpt.com</strong></dd><dt>Name given by the app (not verified)</dt><dd>ChatGPT</dd></dl>",
+      "<p>An app is requesting access, and your browser will return to <strong>chatgpt.com</strong> after approval.</p><p><small>Name given by the app (not verified) <bdi>ChatGPT</bdi></small></p>",
     );
     expect(html).not.toContain("Requested by");
     const { approved } = await approve();
@@ -2118,10 +2121,10 @@ describe("consent page", () => {
     const page = await list.text();
     expect(page).toContain("<h1>AI connections</h1>");
     expect(page).toContain(
-      "After approval, returns to · <strong>ChatGPT (chatgpt.com)</strong>",
+      "After approval, returns to</dt><dd><strong>ChatGPT (chatgpt.com)</strong>",
     );
     expect(page).toContain(
-      "<small>Name given by the app (not verified) · ChatGPT</small>",
+      "<dt>Name given by the app (not verified)</dt><dd><small><bdi>ChatGPT</bdi></small>",
     );
     expect(page).not.toContain(clientId);
   });
@@ -2223,9 +2226,7 @@ describe("consent page", () => {
     expect(html).toContain(
       "承認後の戻り先</dt><dd><strong>127.0.0.1:5000</strong>",
     );
-    expect(html).toContain(
-      "アプリが申告した名前（未検証）</dt><dd>Claude Code",
-    );
+    expect(html).toContain("アプリが申告した名前（未検証） <bdi>Claude Code");
     expect(html).toContain("このコンピューター上のアプリ");
   });
 

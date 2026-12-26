@@ -8,6 +8,7 @@ export const buttons = `
 :is(.btn, .button, button:where(:not(.item, .seg button))):is(.quiet,.ghost):hover { background: var(--bg-strong); }
 
 :is(.btn, .button, button:where(:not(.item, .seg button))):is(.quiet,.ghost):where(:not(.icon, [data-icon], :has(svg))) { text-decoration: underline; text-underline-offset: 0.2em; }
+:is(.btn, .button, button).danger:where(:enabled, a) { color: var(--danger); }
 dialog button.danger.solid:enabled { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
 :is(.btn, .button, button:where(:not(.item, .seg button))).icon { padding: 0; inline-size: var(--control); }
 :is(.btn, .button, button:where(:not(.item, .seg button))):disabled { color: var(--text-muted); border-style: dashed; border-color: var(--line-control); background: transparent; box-shadow: none; cursor: not-allowed; }

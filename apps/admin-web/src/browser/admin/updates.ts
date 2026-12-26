@@ -312,7 +312,7 @@ export function createUpdates(view: AdminView) {
     <section><h2>${label("version")}</h2><dl class="kv">
     <dt>${label("currentVersion")}</dt><dd><strong>${esc(current)}</strong></dd>
     <dt>${label("updateCandidate")}</dt><dd>${candidate ? esc(version) : label("none")}</dd>
-    <dt>${label("recoveryTarget")}</dt><dd><code>${esc(state.previousReleaseId || t("noPreviousWorkingVersion"))}</code>${state.previousReleaseId && !state.previousRollbackCompatible ? warning(t("thisVersionCannotBeApplied")) : ""}</dd>
+    <dt>${label("recoveryTarget")}</dt><dd><code>${esc(state.previousReleaseId || t("noPreviousWorkingVersion"))}</code>${state.previousReleaseId && !state.previousRollbackCompatible ? warning(t("cannotReturnToVersion")) : ""}</dd>
     <dt>Updater</dt><dd>${statusBadge(ready ? "success" : switching ? "running" : "warning", t(ready ? "running" : switching ? "switchInProgressNotComplete" : "couldNotVerifyStatus"))}</dd></dl>
     ${owner ? `<div class="actions after-block">${button("check", t("checkForUpdates"))}${button("refresh", t("updateFetchList"))}${button("apply", t("specifyVersion"))}${button("rollback", t("rollBackToPrevious"))}</div><p class="small muted after-block">${label("updateCheckHelp")} ${label("updateListHelp")}</p>` : ""}</section>
     <section><h2>${label("updatePolicy")}</h2><dl class="kv"><dt>${label("stableUpdates")}</dt><dd>${label(!state.policy ? "unknown" : automatic(state) ? "automaticallyUpdateToTheLatestVersion" : "checkAndNotifyOnlyDefault")}</dd><dt>${label("updateChannel")}</dt><dd>${esc(state.policy?.channel ?? "stable")}</dd></dl>

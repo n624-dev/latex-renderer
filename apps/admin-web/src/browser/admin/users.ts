@@ -1,3 +1,4 @@
+import { bindPassword, passwordError, passwordField } from "./password.js";
 import { statusBadge } from "../status.js";
 import {
   copyText,
@@ -41,6 +42,8 @@ export function createUsers({
   table,
   userDetails,
 }: AdminView) {
+  const handlePasswordError = (form: HTMLFormElement, error: unknown) =>
+    passwordError(form, error, adminMessage);
   const userLabel = (user: UserRow) =>
     user.display_name + (user.email ? " (" + user.email + ")" : "");
   const userSearch = (prefix: string, label: string) =>
@@ -281,6 +284,29 @@ export function createUsers({
             requireElement<HTMLButtonElement>(document, "#refresh").click();
           },
         },
+        ...(external
+          ? [
+              {
+                url: "/admin/api/v1/users/requests",
+                change(value: unknown) {
+                  const ids = (rows: { id: string }[]) =>
+                    rows.map((row) => row.id).join();
+                  const { items } = value as { items: { id: string }[] };
+                  if (ids(items) === ids(pending)) return;
+                  // Keep an open form and text being typed.
+                  if (
+                    document.querySelector("dialog[open]") ||
+                    document.activeElement?.matches("input,select,textarea")
+                  )
+                    return false;
+                  requireElement<HTMLButtonElement>(
+                    document,
+                    "#refresh",
+                  ).click();
+                },
+              },
+            ]
+          : []),
         {
           url: "/admin/api/v1/users" + (api.size ? "?" + api.toString() : ""),
           change(value) {
@@ -422,7 +448,7 @@ export function createUsers({
           fields: passwordEnabled
             ? `<input type="hidden" name="authenticationType" value="password">
               <label>${esc(adminMessage("loginName"))}<input name="loginName" required pattern="[a-z0-9][a-z0-9._\\-]{2,63}" autocomplete="off" autofocus></label>
-              <label>${esc(adminMessage("initialPassword"))}<input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label>${fields}`
+              ${passwordField(adminMessage("initialPassword"), adminMessage)}${fields}`
             : "",
           ...(external
             ? {
@@ -443,6 +469,7 @@ export function createUsers({
             : {}),
           submitLabel: adminMessage("create"),
           successMessage: adminMessage("userCreated"),
+          onError: handlePasswordError,
           onSubmit: (f) => {
             const type = formText(f, "authenticationType");
             if (
@@ -476,6 +503,7 @@ export function createUsers({
           },
         });
         for (const form of dialog.querySelectorAll("form")) bindRole(form);
+        bindPassword(dialog, adminMessage);
         const copy = dialog.querySelector<HTMLButtonElement>(
           "[data-copy-address]",
         );
@@ -483,7 +511,10 @@ export function createUsers({
           copy.onclick = () =>
             copyText(copy, site, adminMessage, {
               feedback: {
-                status: requireElement<HTMLElement>(dialog, "[role=status]"),
+                status: requireElement<HTMLElement>(
+                  dialog,
+                  "[data-copy-address] + [role=status]",
+                ),
                 input: requireElement<HTMLInputElement>(
                   dialog,
                   "[data-site-address]",
@@ -722,17 +753,18 @@ export function createUsers({
         d.items.find((v) => v.id === b.dataset.uPassword),
         "user row",
       );
-      formDialog({
+      const dialog = formDialog({
         title: adminMessage("changePassword"),
+        onError: handlePasswordError,
         description: x.display_name + " / " + x.id,
         fields:
           "<label>" +
           esc(adminMessage("loginName")) +
-          '<input name="loginName" required pattern="[a-z0-9][a-z0-9._-]{2,63}" value="' +
+          '<input name="loginName" required pattern="[a-z0-9][a-z0-9._\\-]{2,63}" value="' +
           esc(x.credential?.login_name ?? "") +
-          ('"></label><label>' +
-            esc(adminMessage("newPassword")) +
-            '<input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label><label class="wide">' +
+          ('"></label>' +
+            passwordField(adminMessage("newPassword"), adminMessage) +
+            '<label class="wide">' +
             esc(adminMessage("reasonForThisActionSavedIn")) +
             '<input name="reason" required maxlength="500"><small>' +
             esc(adminMessage("doNotEnterSecretsOrApi")) +
@@ -752,6 +784,7 @@ export function createUsers({
             }),
           }),
       });
+      bindPassword(dialog, adminMessage);
     });
   }
 

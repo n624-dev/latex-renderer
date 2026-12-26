@@ -6,8 +6,8 @@ description: 了解支持的部署架构，准备服务器，并完成初始设�
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "d65cff65e174"
-translatedFrom: "601fe4aaed0c"
+revision: "6563f6c2f1ea"
+translatedFrom: "d9ba14af9a6b"
 ---
 
 ## 安装方式 {#現在の提供状況}
@@ -79,6 +79,7 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 
 成功以所有者身份登录 `/admin/` 后，即可注册用户。
 
+- 使用密码登录时，请输入至少 12 个字符，或选择**生成密码**。创建用户前，选择**复制**并妥善保存生成的密码。之后将无法再次查看。
 - **Cloudflare Access / OIDC** — 先发送应用网址。登录后选择**申请访问**。在**管理 → 用户**核实身份，选择角色并批准或拒绝。只有所有者可以按姓名或邮箱选择已有用户。关联后将获得该账号的全部权限。批准后重新登录。申请 14 天后过期，拒绝后须等 7 天。如果申请已关闭，创建用户时请选择**通过标识符添加**。
 - **Web 和 Remote MCP 用户。** 在管理界面的**用户**中创建账号，登记对应登录方式的身份信息，并向用户提供 Web 应用 URL。
 - **CLI、Local MCP 和 HTTP API 用户。** 在管理界面创建与用户关联的**服务账号**。在 **API 密钥 → 签发 API 密钥**中，签发具有 `render:create` 和 `render:read:own` 权限的渲染密钥（`lrk_...`），通过安全渠道交给用户。
@@ -254,7 +255,7 @@ MemoryMax=2G
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | 生产 Worker 的绑定和路由 | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel 入口配置 | `0640` |
 | `/etc/latex-renderer/secrets/` | pepper、管理器凭据 | 分别指定 |
-| `/etc/latex-renderer/ticket-keys/` | 票据签名密钥 (`TICKET_SIGNING_KEY_DIR`) | `0440` |
+| `/etc/latex-renderer/ticket-keys/` | 票据签名密钥 (`TICKET_SIGNING_KEY_DIR`) | 文件夹 `0750`，密钥文件 `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC 模式专用客户端密钥 | `0440` |
 
 > [!WARNING]

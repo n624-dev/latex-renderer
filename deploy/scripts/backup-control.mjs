@@ -93,14 +93,14 @@ async function backupOperations(fs, directory, current) {
     const running =
       active.invocationId === invocation &&
       ["activating", "active", "deactivating"].includes(active.active);
-    if (!status && !running) continue;
-    if (operations.length < 16 || running)
+    if (operations.length < 50 || running)
       operations.push({
         id,
         type,
         startedAt,
         finishedAt,
-        status: status ?? "running",
+        // A crash can leave a start without a result.
+        status: status ?? (running ? "running" : "unconfirmed"),
       });
     else for (const path of group.files) await fs.unlink(path).catch(() => {});
   }

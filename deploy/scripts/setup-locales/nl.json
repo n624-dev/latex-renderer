@@ -1,4 +1,12 @@
 {
+  "showPassword": "Wachtwoord tonen",
+  "hidePassword": "Wachtwoord verbergen",
+  "showKey": "Sleutel tonen",
+  "hideKey": "Sleutel verbergen",
+  "showSecret": "Clientgeheim tonen",
+  "hideSecret": "Clientgeheim verbergen",
+  "showCode": "Code tonen",
+  "hideCode": "Code verbergen",
   "ticketKeys": "Ondertekeningssleutels voor tickets",
   "ticketRemove": "Sleutel verwijderen",
   "ticketHelp": "Reken op enkele minuten voor de herstart van de API’s. Lopende rendertaken gaan door.",

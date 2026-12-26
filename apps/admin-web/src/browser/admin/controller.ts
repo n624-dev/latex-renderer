@@ -14,7 +14,7 @@ import type { AdminBrowserPage } from "../../browser-pages.js";
 import { fillMessage } from "../message-template.js";
 import { storageDiagnosticMessage } from "../render/responses.js";
 import { createControls } from "./controls.js";
-import { registerAdminSession } from "./view.js";
+import { registerAdminSession, showRequestCount } from "./view.js";
 import { createDashboard } from "./dashboard.js";
 import { adminJobLabel, createJobs } from "./jobs.js";
 import { createNotifications } from "./notifications.js";
@@ -191,7 +191,12 @@ export function installAdmin(
       }
     }
     if (!response.ok)
-      throw new Error(messageFrom(value, `HTTP ${response.status}`));
+      throw Object.assign(
+        new Error(messageFrom(value, `HTTP ${response.status}`)),
+        {
+          code: asRecord(asRecord(value)?.error)?.code,
+        },
+      );
     return value;
   }
 
@@ -306,12 +311,7 @@ export function installAdmin(
       }
       me.requestCount =
         typeof person.requestCount === "number" ? person.requestCount : 0;
-      for (const badge of document.querySelectorAll<HTMLElement>(
-        "[data-request-count]",
-      )) {
-        badge.hidden = !me.requestCount;
-        badge.textContent = String(me.requestCount);
-      }
+      showRequestCount(me.requestCount);
       me.role = person.role;
       me.userId = person.userId;
       csrfToken = token;

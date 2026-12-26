@@ -1,4 +1,12 @@
 {
+  "showPassword": "パスワードを表示",
+  "hidePassword": "パスワードを隠す",
+  "showKey": "キーを表示",
+  "hideKey": "キーを隠す",
+  "showSecret": "クライアントシークレットを表示",
+  "hideSecret": "クライアントシークレットを隠す",
+  "showCode": "コードを表示",
+  "hideCode": "コードを隠す",
   "ticketKeys": "チケット署名鍵",
   "ticketRemove": "鍵を削除",
   "ticketHelp": "API の再起動に数分かかります。実行中のレンダリングは続きます。",

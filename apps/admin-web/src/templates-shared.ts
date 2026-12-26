@@ -41,6 +41,8 @@ const browserKeys = [
   "cloudflareLogin",
   "loginName",
   "password",
+  "showPassword",
+  "hidePassword",
   "signIn",
   "or",
   "providerLogin",

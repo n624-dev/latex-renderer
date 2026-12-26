@@ -38,7 +38,7 @@ const refreshEvent = z.object({
   result: z.enum(["success", "failure"]),
 });
 const history = z.object({
-  refreshEvents: z.array(z.unknown()).max(16).optional(),
+  refreshEvents: z.array(z.unknown()).max(60).optional(),
   auditOperations: z.array(z.unknown()).max(100).optional(),
   items: z.array(z.unknown()).max(100).optional(),
   activeOperationId: z.string().nullish(),
@@ -96,7 +96,9 @@ export function recordOperations(
       continue;
     if (status === "unconfirmed") {
       live.delete(id);
-      continue;
+      // A backup without a result was cut off. The other managers can still
+      // settle theirs.
+      if (manager !== "backup") continue;
     }
     const target = manager === "backup" ? "system" : manager;
     const fromVersion = progress?.fromVersion;
@@ -111,7 +113,7 @@ export function recordOperations(
       action: `${manager}.${kind}_requested`,
       target,
       startedAt,
-      ...(status !== "running" && finishedAt
+      ...((status === "succeeded" || status === "failed") && finishedAt
         ? { finishedAt, result: status }
         : {}),
       metadata: {

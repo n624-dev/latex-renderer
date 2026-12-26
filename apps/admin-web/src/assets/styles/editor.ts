@@ -22,6 +22,7 @@ body[data-app-page="editor"] #main-content { margin:0; width:100%; max-width:non
 .editor-pane-bar :is(h2,#editor-filename) { font-size:var(--font-sm); }
 #editor-tree { flex:1; overflow:auto; padding:.375rem; font-size:var(--font-sm); }
 #editor-tree button { padding-inline:.5rem; text-decoration:underline; text-underline-offset:.2em; }
+#editor-tree button[aria-current] { background:var(--selected); font-weight:600; text-decoration:none; }
 #editor-tree .nested { padding-inline-start:1.5rem; }
 #editor-tree small,#editor-tree div { color:var(--text-muted); font-weight:400; }
 #editor-tree div { padding:.25rem .5rem; }

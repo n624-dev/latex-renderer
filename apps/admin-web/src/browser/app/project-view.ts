@@ -296,7 +296,15 @@ export function rows<T extends { id: string }>(
       if (!ordered) return;
       // Place only the new rows, keeping existing controls and focus intact.
       const rows = new Map([...body.rows].map((row) => [row.dataset.id, row]));
-      let before: HTMLTableRowElement | null = null;
+      const incoming = new Set<string | undefined>(items.map(({ id }) => id));
+      const all = [...body.rows];
+      const last = all.findLastIndex(
+        ({ dataset: { id } }) => incoming.has(id) && nodes.has(id),
+      );
+      // Rows that only the earlier pages contain stay below this page.
+      let before =
+        all.slice(last + 1).find((row) => !incoming.has(row.dataset.id)) ??
+        null;
       for (const item of [...items].reverse()) {
         const row = rows.get(item.id);
         if (!row) continue;

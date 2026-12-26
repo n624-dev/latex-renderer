@@ -1,3 +1,4 @@
+import { installPasswordField } from "./secret-field.js";
 import { recordSignIn } from "./login-link.js";
 import { displayError } from "./errors.js";
 import { safeLoginReturnTo } from "@latex-renderer/shared/login-redirect";
@@ -102,7 +103,10 @@ async function installLogin(): Promise<void> {
               body: "{}",
             })
               .then(present)
-              .catch(showError);
+              .catch((error: unknown) => {
+                button.disabled = false;
+                showError(error);
+              });
           };
           methods.append(button);
         } else if (state === "linked") {
@@ -173,11 +177,12 @@ async function installLogin(): Promise<void> {
       form.id = "password-login";
 
       const field = (label: string, settings: Partial<HTMLInputElement>) => {
-        const wrapper = document.createElement("label");
-        const caption = document.createElement("span");
+        const wrapper = document.createElement("div");
+        const caption = document.createElement("label");
         caption.textContent = label;
         const input = document.createElement("input");
         Object.assign(input, settings);
+        input.id = caption.htmlFor = "login-" + input.name;
         input.required = true;
         wrapper.className = "field";
         input.className = "input";
@@ -198,6 +203,9 @@ async function installLogin(): Promise<void> {
         minLength: 12,
         maxLength: 1024,
       });
+      password.setAttribute("autocapitalize", "none");
+      password.setAttribute("autocorrect", "off");
+      password.spellcheck = false;
       const submit = document.createElement("button");
       submit.type = "submit";
       submit.className = "primary";
@@ -228,6 +236,7 @@ async function installLogin(): Promise<void> {
           });
       };
       methods.append(form);
+      installPasswordField(password);
       if (document.activeElement === document.body) loginName.focus();
     }
     if (oidc) {

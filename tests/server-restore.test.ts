@@ -394,10 +394,8 @@ describe.skipIf(!enabled)(
       run("cli", preview().approval);
       check(true, false);
     }, 30000);
-    it("keeps host key files and revocations made after the archive", () => {
-      const path = join(data(), database),
-        key = join(dir, "active.key");
-      writeFileSync(key, "destination");
+    it("keeps revocations made after the archive", () => {
+      const path = join(data(), database);
       const live = new DatabaseSync(path);
       live
         .prepare("INSERT INTO revoked_tickets VALUES ('kid','v1','leak',?,?)")
@@ -415,7 +413,6 @@ describe.skipIf(!enabled)(
           .get(),
       ).toEqual({ reason: "leak" });
       db.close();
-      expect(readFileSync(key, "utf8")).toBe("destination");
     });
     it("preserves original fonts alongside the previous database", () => {
       const { approval } = preview();

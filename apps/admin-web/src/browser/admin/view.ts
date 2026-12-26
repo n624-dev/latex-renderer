@@ -435,7 +435,7 @@ export function copyText(
     feedback,
     source,
   }: {
-    feedback?: { status: HTMLElement; input: HTMLInputElement };
+    feedback?: { status: HTMLElement; input?: HTMLInputElement };
     source?: HTMLElement;
   } = {},
 ) {
@@ -452,8 +452,8 @@ export function copyText(
           "copyError",
           t("copyFailedSelectTheTextIn"),
         );
-        feedback.input.focus();
-        feedback.input.select();
+        feedback.input?.focus();
+        feedback.input?.select();
         return;
       }
       const result = source ?? document.createElement("code");
@@ -508,17 +508,23 @@ export function showReference(
   openDialog(dialog, { trigger });
 }
 
+export function showRequestCount(count: number) {
+  for (const badge of document.querySelectorAll<HTMLElement>(
+    "[data-request-count]",
+  )) {
+    badge.hidden = !count;
+    badge.textContent = String(count);
+  }
+}
+
 export function identityCheck(me: AdminIdentity) {
   const { userId, role } = me;
   return {
     url: "/admin/api/v1/me",
     change(value: unknown) {
       const next = value as Partial<AdminIdentity>;
-      if (
-        next.userId !== userId ||
-        next.role !== role ||
-        (next.requestCount ?? 0) !== (me.requestCount ?? 0)
-      ) {
+      showRequestCount(next.requestCount ?? 0);
+      if (next.userId !== userId || next.role !== role) {
         stopDaily();
         document.querySelector("[data-primary]")?.remove();
         requireElement<HTMLElement>(document, "#content").replaceChildren();

@@ -1,4 +1,6 @@
 {
+  "showPassword": "Parolayı göster",
+  "hidePassword": "Parolayı gizle",
   "requestAccess": "Erişim iste",
   "requestIntro": "Oturum açtınız ancak henüz erişiminiz yok. Erişim isteyin. Bir yönetici onayladığında kullanmaya başlayabilirsiniz.",
   "requestWaiting": "İsteğinizi aldık. Lütfen bir yöneticinin onayını bekleyin ve ardından tekrar oturum açın.",

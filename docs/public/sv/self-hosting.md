@@ -6,8 +6,8 @@ description: Välj en konfiguration som stöds, förbered värden och installera
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "7ca3882e0df5"
-translatedFrom: "601fe4aaed0c"
+revision: "661ce6cc0f13"
+translatedFrom: "d9ba14af9a6b"
 ---
 
 ## Installationsalternativ {#現在の提供状況}
@@ -79,6 +79,7 @@ Lämna 4 GiB ledigt för Updater. Om du laddar upp säkerhetskopior ska `BACKUP_
 
 När du kan logga in som ägare i `/admin/` kan du registrera användare.
 
+- För inloggning med lösenord anger du minst 12 tecken eller väljer **Generera lösenord**. Välj **Kopiera** och spara lösenordet på en säker plats innan du skapar kontot. Du kan inte visa det senare.
 - **Cloudflare Access / OIDC** — Skicka först appens adress. Välj **Begär åtkomst** efter inloggning. Kontrollera identiteten under **Administration → Användare**, välj roll och godkänn eller avslå. Bara ägare kan välja ett befintligt konto efter namn eller e-post. Länkningen ger alla kontots rättigheter. Logga in igen efter godkännande. Begäran gäller i 14 dagar. Vänta 7 dagar efter avslag. Om begäran är avstängd väljer du följande när du skapar användaren **Lägg till med en identifierare**.
 - **Webb och Remote MCP.** Skapa användaren under **Användare**, registrera identiteten för vald metod och ge användaren webbappens adress.
 - **CLI, Local MCP och HTTP-API.** Skapa ett tjänstekonto kopplat till användaren. Utfärda under **API-nycklar → Utfärda API-nyckel** en renderingsnyckel med `render:create` och `render:read:own` (prefix `lrk_...`) och lämna den via en säker kanal.
@@ -254,7 +255,7 @@ Värdspecifika inställningar och hemligheter lagras utanför applikationen och 
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Bindningar och vägar för produktions-Workern | `0600` |
 | `/etc/cloudflared/config.yml` | Inkommande trafik för Cloudflare Tunnel | `0640` |
 | `/etc/latex-renderer/secrets/` | Pepper och inloggningsuppgifter för hanteringstjänster | Beror på filen |
-| `/etc/latex-renderer/ticket-keys/` | Signeringsnycklar för biljetter (`TICKET_SIGNING_KEY_DIR`) | `0440` |
+| `/etc/latex-renderer/ticket-keys/` | Signeringsnycklar för biljetter (`TICKET_SIGNING_KEY_DIR`) | Mapp `0750`, nyckelfiler `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Klienthemlighet för OIDC-profilen | `0440` |
 
 > [!WARNING]

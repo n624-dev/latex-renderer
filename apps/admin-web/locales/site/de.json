@@ -1,4 +1,6 @@
 {
+  "showPassword": "Passwort anzeigen",
+  "hidePassword": "Passwort verbergen",
   "requestAccess": "Zugriff anfordern",
   "requestIntro": "Sie sind angemeldet, haben aber noch keinen Zugriff. Fordern Sie Zugriff an. Nach der Freigabe durch die Administration können Sie loslegen.",
   "requestWaiting": "Ihre Anfrage ist eingegangen. Bitte warten Sie auf die Freigabe durch die Administration und melden Sie sich dann erneut an.",

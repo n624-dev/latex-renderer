@@ -1,4 +1,12 @@
 {
+  "showPassword": "Mostra password",
+  "hidePassword": "Nascondi password",
+  "showKey": "Mostra chiave",
+  "hideKey": "Nascondi chiave",
+  "showSecret": "Mostra segreto del client",
+  "hideSecret": "Nascondi segreto del client",
+  "showCode": "Mostra codice",
+  "hideCode": "Nascondi codice",
   "ticketKeys": "Chiavi di firma dei ticket",
   "ticketRemove": "Elimina chiave",
   "ticketHelp": "Il riavvio delle API richiede alcuni minuti. I rendering in corso continuano.",

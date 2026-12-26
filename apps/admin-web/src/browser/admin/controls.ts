@@ -44,6 +44,7 @@ interface DialogOptions<Result> {
   danger?: boolean;
   successMessage?: string;
   onSubmit: (form: FormData, dialog: HTMLDialogElement) => Promise<Result>;
+  onError?: (form: HTMLFormElement, error: unknown) => boolean;
   afterSuccess?: ((result: Result) => void) | undefined;
   wide?: boolean;
   reload?: boolean;
@@ -477,6 +478,7 @@ export function createControls({
     danger = false,
     successMessage = "",
     onSubmit,
+    onError,
     afterSuccess,
     wide = false,
     reload = true,
@@ -544,11 +546,12 @@ export function createControls({
         afterSuccess?.(value);
       } catch (error) {
         dialog.dataset.busy = "false";
-        localError.textContent = dialog.dataset.blocked
-          ? ""
-          : error instanceof Error
-            ? error.message
-            : String(error);
+        localError.textContent =
+          dialog.dataset.blocked || onError?.(form, error)
+            ? ""
+            : error instanceof Error
+              ? error.message
+              : String(error);
         for (const button of buttons)
           button.disabled =
             button.type === "submit" &&

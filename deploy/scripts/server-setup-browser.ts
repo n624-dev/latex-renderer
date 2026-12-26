@@ -1,3 +1,4 @@
+import { installSecretField } from "../../apps/admin-web/src/browser/secret-field.js";
 import { installPreferences } from "../../packages/setup-web/src/preferences.js";
 import {
   startRefresh,
@@ -250,6 +251,23 @@ function installSetup() {
       /\{(\w+)\}/g,
       (match, name: string) => values[name] ?? match,
     );
+  const secrets = new Map<string, ReturnType<typeof installSecretField>>();
+  for (const input of document.querySelectorAll<
+    HTMLInputElement | HTMLTextAreaElement
+  >("[data-secret]")) {
+    const kind = input.dataset.secret ?? "Password";
+    secrets.set(
+      input.id,
+      installSecretField(
+        input,
+        () => [t("show" + kind), t("hide" + kind)],
+        decorate,
+      ),
+    );
+  }
+  function hideSecrets() {
+    for (const field of secrets.values()) field.hide();
+  }
   const bootstrap = location.hash.slice(1);
   history.replaceState(null, "", "/");
   let session: SetupApi["/api/session"][1] | undefined;
@@ -441,6 +459,7 @@ function installSetup() {
   function expire(message: string) {
     if (expired) return;
     expired = true;
+    hideSecrets();
     refresh?.stop();
     activity.cancel();
     session = undefined;
@@ -540,6 +559,7 @@ function installSetup() {
     openDialog(dialog);
   }
   function screen(name: string, title: string) {
+    hideSecrets();
     if (expired) return;
     if (page !== "progress") setText(el("audit-warning"), "");
     refresh?.stop();
@@ -1762,7 +1782,8 @@ function installSetup() {
     }
   }
   function showLabel(id: string, show: boolean) {
-    const label = el(id).closest("label");
+    if (!show) secrets.get(id)?.hide();
+    const label = el(id).closest<HTMLElement>("label, [data-secret-row]");
     if (label) label.hidden = !show;
   }
   const authority = () =>
@@ -1771,6 +1792,7 @@ function installSetup() {
       draft[lanPrefix + "issuerId"],
     ]);
   function clearInvitation() {
+    secrets.get("lan-invitation")?.hide();
     el("lan-invitation").value = "";
     invitationAuthority = undefined;
   }
@@ -1784,6 +1806,7 @@ function installSetup() {
         : "password";
   }
   function clearInitialProviderCredentials() {
+    secrets.get("oidc-secret")?.hide();
     for (const id of ["owner-subject", "oidc-secret"] as const)
       el(id).value = "";
   }
@@ -1891,8 +1914,10 @@ function installSetup() {
       "prepare-confirm",
       "prepare-subject",
       "prepare-secret",
-    ] as const)
+    ] as const) {
+      secrets.get(id)?.hide();
       el(id).value = "";
+    }
     el("prepare-secret-only").checked = false;
     (el("owners") as HTMLSelectElement).value = "";
   }
@@ -2749,6 +2774,7 @@ function installSetup() {
         translated.getElementById("setup-messages")?.textContent ?? "{}",
       ),
     );
+    for (const field of secrets.values()) field.paint();
     const walker = document.createTreeWalker(
       document.body,
       NodeFilter.SHOW_TEXT,

@@ -15,6 +15,8 @@ const meanings = [
   "stopped",
   "more",
   "copy",
+  "eye",
+  "eyeOff",
   "add",
   "close",
   "back",
@@ -27,6 +29,8 @@ export const symbols = `
 [data-icon]::before { content:""; display:inline-block; flex:none; width:1.125rem; height:1.125rem; background:currentColor; mask:var(--symbol) center / contain no-repeat; vertical-align:-.2em; }
 :where(.state)[data-icon]::before { margin-block-start:calc((1lh - 1.125rem)/2); color:var(--text-muted); }
 ${meanings.map((key) => `[data-icon="${key}"] { --symbol:${mask(key)}; }`).join("\n")}
+@media(prefers-reduced-motion:no-preference){ [data-icon="processing"]::before { animation:turn 1s linear infinite; } }
+main:has(.livebar.stale:not([hidden])) [data-icon="processing"]::before { animation-play-state:paused; }
 [data-icon="success"]::before { color:var(--success); }
 [data-icon="failure"]::before { color:var(--danger); }
 [data-icon="partial"]::before,[data-icon="warning"]::before { color:var(--warning); }

@@ -24,6 +24,12 @@ Choose the identity explicitly: a local password login or the verified subject
 of the configured external provider. Email alone does not grant access or link
 an external identity automatically.
 
+In **Administration → Users**, choose **Create user** or, as an owner,
+**Change password**. For password sign-in, enter the login name and a password
+of 12–1024 characters that omits the login name, or choose **Generate password**.
+Use the eye button to check the password. Choose **Copy** for a generated
+password and store it securely before submitting. You cannot view it later.
+
 ```bash
 n624-latex admin users create \
   --email admin@example.com \

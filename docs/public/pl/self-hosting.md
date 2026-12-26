@@ -6,8 +6,8 @@ description: Wybierz obsługiwaną konfigurację, przygotuj host i zainstaluj us
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "31416b10d161"
-translatedFrom: "601fe4aaed0c"
+revision: "80d1b4f7595a"
+translatedFrom: "d9ba14af9a6b"
 ---
 
 ## Metody instalacji {#現在の提供状況}
@@ -79,6 +79,7 @@ Zostaw 4 GiB wolnego miejsca dla programu Updater. Jeśli wysyłasz kopie zapaso
 
 Po zalogowaniu jako właściciel do `/admin/` zarejestruj użytkowników.
 
+- Aby logować się hasłem, wpisz co najmniej 12 znaków lub wybierz **Wygeneruj hasło**. Przed utworzeniem konta wybierz **Kopiuj** i zapisz hasło w bezpiecznym miejscu. Później nie będzie można go wyświetlić.
 - **Cloudflare Access / OIDC** — Najpierw wyślij adres aplikacji. Po zalogowaniu wybierz **Poproś o dostęp**. W sekcji **Administracja → Użytkownicy** sprawdź tożsamość, wybierz rolę i zatwierdź lub odrzuć prośbę. Tylko właściciel może wybrać istniejące konto według nazwy lub adresu e-mail. Powiązanie daje wszystkie uprawnienia konta. Po zatwierdzeniu zaloguj się ponownie. Prośba wygasa po 14 dniach. Po odmowie odczekaj 7 dni. Jeśli prośby są wyłączone, podczas tworzenia użytkownika wybierz **Dodaj za pomocą identyfikatora**.
 - **Aplikacja internetowa i Remote MCP.** Utwórz użytkownika w sekcji **Użytkownicy**, zarejestruj tożsamość dla wybranej metody logowania i przekaż mu adres aplikacji.
 - **CLI, Local MCP i API HTTP.** Utwórz konto usługi powiązane z użytkownikiem. W **Klucze API → Wydaj klucz API** wydaj klucz renderowania z `render:create` i `render:read:own` (prefiks `lrk_...`) i przekaż go bezpiecznym kanałem.
@@ -254,7 +255,7 @@ Ustawienia i sekrety hosta są przechowywane poza aplikacją i drzewem roboczym 
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Powiązania i trasy produkcyjnego Workera | `0600` |
 | `/etc/cloudflared/config.yml` | Reguły ruchu przychodzącego Cloudflare Tunnel | `0640` |
 | `/etc/latex-renderer/secrets/` | Pepper i dane dostępowe usług zarządzających | Zależnie od pliku |
-| `/etc/latex-renderer/ticket-keys/` | Klucze podpisywania biletów (`TICKET_SIGNING_KEY_DIR`) | `0440` |
+| `/etc/latex-renderer/ticket-keys/` | Klucze podpisywania biletów (`TICKET_SIGNING_KEY_DIR`) | Folder `0750`, pliki kluczy `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Sekret klienta profilu OIDC | `0440` |
 
 > [!WARNING]

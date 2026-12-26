@@ -117,6 +117,77 @@ async function changeLanguage(page: Page, locale: "en" | "ja") {
 }
 
 describe("real server-settings Web flow", () => {
+  it.each([320, 1200])(
+    "masks multiline keys and credentials across setup steps at %ipx",
+    async (width) => {
+      const { page, errors } = await fixture(false, {
+        scope: "initial-prepared-host",
+        current: model,
+        preview: (review) => ({ review }),
+        apply: () => {},
+      });
+      await page.setViewportSize({ width, height: 850 });
+      const toggle = (id: string) =>
+        page.locator('button[aria-controls="' + id + '"]');
+      const key = page.locator("#tls-key");
+      expect(
+        await key.evaluate((node) => node.classList.contains("masked-key")),
+      ).toBe(true);
+      await key.fill("first line\nsecond line");
+      await toggle("tls-key").click();
+      expect(
+        await key.evaluate((node) => node.classList.contains("masked-key")),
+      ).toBe(false);
+      expect(await key.inputValue()).toBe("first line\nsecond line");
+      await page.locator("#review").click();
+      expect(
+        await key.evaluate((node) => node.classList.contains("masked-key")),
+      ).toBe(true);
+      await page.locator("#setup-auth").selectOption("both");
+      await changeLanguage(page, "en");
+      for (const id of ["owner-password", "owner-confirm", "oidc-secret"]) {
+        const input = page.locator("#" + id);
+        const button = toggle(id);
+        expect(await input.getAttribute("type")).toBe("password");
+        expect(await button.getAttribute("aria-label")).toBe(
+          id === "oidc-secret" ? "Show client secret" : "Show password",
+        );
+        await input.fill("fixture-value-1234");
+        await button.click();
+        expect(await input.inputValue()).toBe("fixture-value-1234");
+        expect(await input.getAttribute("type")).toBe("text");
+        expect(await button.locator("svg.lucide-eye-off").count()).toBe(1);
+        expect(
+          await button.evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            return (
+              box.height >= 44 && box.width >= 44 && box.right <= innerWidth
+            );
+          }),
+        ).toBe(true);
+      }
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await page.locator("#setup-auth").selectOption("password");
+      expect(await page.locator("#oidc-secret").getAttribute("type")).toBe(
+        "password",
+      );
+      await page.locator("#review").click();
+      expect(await page.locator("#owner-password").getAttribute("type")).toBe(
+        "password",
+      );
+      expect(await page.locator("#owner-confirm").getAttribute("type")).toBe(
+        "password",
+      );
+      expect(
+        await page.evaluate(() => localStorage.length + sessionStorage.length),
+      ).toBe(0);
+      expect(errors).toEqual([]);
+    },
+  );
   it("translates the existing review and a pending apply without submitting either again", async () => {
     let release = () => {};
     const pending = new Promise<void>((resolve) => {
@@ -789,8 +860,15 @@ it("reviews a mobile LAN interface and custom local-ACME provider without PEM or
   });
   await f.page.locator("#edit").click();
   await f.page.locator("#lan-invitation").fill("A".repeat(43));
+  await f.page.locator('button[aria-controls="lan-invitation"]').click();
+  expect(await f.page.locator("#lan-invitation").getAttribute("type")).toBe(
+    "text",
+  );
   await f.page.locator("#lan-server").fill("https://other.example.test");
   expect(await f.page.locator("#lan-invitation").inputValue()).toBe("");
+  expect(await f.page.locator("#lan-invitation").getAttribute("type")).toBe(
+    "password",
+  );
   expect(f.errors).toEqual([]);
   expect(
     await f.page.evaluate(
@@ -910,6 +988,10 @@ it.each(["success", "before preparation", "after preparation"] as const)(
     await page.locator("#prepare-login").fill("owner");
     await page.locator("#prepare-password").fill(password);
     await page.locator("#prepare-confirm").fill(password);
+    await page.locator('button[aria-controls="prepare-password"]').click();
+    expect(await page.locator("#prepare-password").getAttribute("type")).toBe(
+      "text",
+    );
     const response = page.waitForResponse((response) =>
       response.url().endsWith("/api/preview"),
     );
@@ -921,6 +1003,9 @@ it.each(["success", "before preparation", "after preparation"] as const)(
     );
     expect(await page.locator("#summary").textContent()).toContain("Access");
     expect(await page.locator("#prepare-password").inputValue()).toBe("");
+    expect(await page.locator("#prepare-password").getAttribute("type")).toBe(
+      "password",
+    );
     expect(web.prepare.mock.calls[0]?.[1]).toMatchObject({
       ownerId,
       method: "password",

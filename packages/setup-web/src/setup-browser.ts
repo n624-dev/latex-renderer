@@ -1,5 +1,10 @@
 import { installPreferences } from "./preferences.js";
-import { openDialog, installDialogTriggers, statusIcon } from "./ui.mjs";
+import {
+  installSecretField,
+  openDialog,
+  installDialogTriggers,
+  statusIcon,
+} from "./ui.mjs";
 import { decorate } from "./icons.js";
 import type { SkillTarget } from "@latex-renderer/setup-core";
 import type { SetupMessage } from "./messages.js";
@@ -334,9 +339,15 @@ function installSetup(): void {
       setBusy(false);
     }
   };
+  const keyField = installSecretField(
+    apiKey,
+    () => [setupMessage("showKey"), setupMessage("hideKey")],
+    decorate,
+  );
   onClick("refresh", checkStatus);
   onClick("save-key", () =>
     run(async () => {
+      keyField.hide();
       const value = await api("/api/auth", { apiKey: apiKey.value });
       apiKey.value = "";
       return value;
@@ -393,6 +404,7 @@ function installSetup(): void {
     }),
   );
   onClick("close", async () => {
+    keyField.hide();
     try {
       await api("/api/close");
     } finally {
@@ -410,6 +422,7 @@ function installSetup(): void {
       )?.content ?? "{}",
     ) as SetupCopy;
     Object.assign(messages, copy.messages);
+    keyField.paint();
     Object.assign(diagnostics, copy.diagnostics);
     if (!connection.hidden) showConnection(connectionMessage);
     if (initialized && sessionToken)

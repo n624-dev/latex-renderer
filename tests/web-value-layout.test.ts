@@ -55,7 +55,11 @@ it("keeps middle dots out of web labels, templates and joined values", () => {
       if (file === path) source = source.replace(literal, "");
     }
     source.split("\n").forEach((line, index) => {
-      if (/·|&(?:middot|#0*183|#x0*b7);|\\u(?:00b7|\{0*b7\})|\\xb7/i.test(line))
+      if (
+        /·|&(?:middot|#0*183(?!\d)|#x0*b7(?![\da-f]));?|\\u(?:00b7|\{0*b7\})|\\xb7|\\0{0,4}b7(?![\da-f])/i.test(
+          line,
+        )
+      )
         unexpected.push(`${file}:${index + 1}`);
     });
   }

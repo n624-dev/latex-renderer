@@ -6,8 +6,8 @@ description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön p
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "922ccaa3e695"
-translatedFrom: "601fe4aaed0c"
+revision: "a43964019a1b"
+translatedFrom: "d9ba14af9a6b"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -79,6 +79,7 @@ Varaa Updaterille 4 GiB vapaata tilaa. Jos lähetät varmuuskopioita, määritä
 
 Kun pystyt kirjautumaan omistajana kohteeseen `/admin/`, rekisteröi käyttäjät.
 
+- Jos käytät salasanakirjautumista, kirjoita vähintään 12 merkkiä tai valitse **Luo salasana**. Valitse **Kopioi** ja tallenna salasana turvalliseen paikkaan ennen käyttäjän luomista. Et voi tarkastella sitä myöhemmin.
 - **Cloudflare Access / OIDC** — Lähetä ensin sovelluksen osoite. Valitse kirjautumisen jälkeen **Pyydä käyttöoikeutta**. Tarkista henkilöllisyys kohdassa **Hallinta → Käyttäjät**, valitse rooli ja hyväksy tai hylkää pyyntö. Vain omistaja voi valita tilin nimellä tai sähköpostilla. Liittäminen antaa kaikki tilin oikeudet. Kirjaudu hyväksynnän jälkeen uudelleen. Pyyntö vanhenee 14 päivässä. Odota hylkäyksen jälkeen 7 päivää. Jos pyynnöt ovat poissa käytöstä, valitse käyttäjää luodessasi **Lisää tunnisteella**.
 - **Verkko ja etä-MCP.** Luo käyttäjä kohdassa **Käyttäjät**, rekisteröi valitun kirjautumistavan tunniste ja anna käyttäjälle verkkosovelluksen osoite.
 - **Komentorivi, paikallinen MCP ja HTTP API.** Luo käyttäjään sidottu palvelutili. Myönnä kohdassa **API-avaimet → Myönnä API-avain** käännösavain, jolla on oikeudet `render:create` ja `render:read:own` (etuliite `lrk_...`). Toimita se suojatun kanavan kautta.
@@ -254,7 +255,7 @@ Isäntäkonekohtaiset asetukset ja salaisuudet säilytetään sovelluksen ja Git
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Tuotannon Workerin sidonnat ja reitit | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnelin sisääntuloreitit | `0640` |
 | `/etc/latex-renderer/secrets/` | Pepper ja hallintapalvelujen tunnistetiedot | Tiedostokohtainen |
-| `/etc/latex-renderer/ticket-keys/` | Lippujen allekirjoitusavaimet (`TICKET_SIGNING_KEY_DIR`) | `0440` |
+| `/etc/latex-renderer/ticket-keys/` | Lippujen allekirjoitusavaimet (`TICKET_SIGNING_KEY_DIR`) | Kansio `0750`, avaintiedostot `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC-profiilin asiakassalaisuus | `0440` |
 
 > [!WARNING]

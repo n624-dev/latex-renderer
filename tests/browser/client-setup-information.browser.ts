@@ -131,6 +131,24 @@ it.each([
         expect(await page.locator("#skill-target").inputValue()).toBe("codex");
         expect(await page.locator("#mcp-target").inputValue()).toBe("none");
       }
+      const key = page.locator("#api-key");
+      const toggle = page.locator('button[aria-controls="api-key"]');
+      expect(await key.getAttribute("type")).toBe("password");
+      expect(await toggle.getAttribute("aria-label")).toBe(
+        clientSetupMessages("ja").showKey,
+      );
+      await key.fill("fixture-client-key");
+      await toggle.click();
+      expect(await key.getAttribute("type")).toBe("text");
+      expect(await key.inputValue()).toBe("fixture-client-key");
+      expect(await toggle.getAttribute("aria-label")).toBe(
+        clientSetupMessages("ja").hideKey,
+      );
+      expect(await toggle.locator("svg.lucide-eye-off").count()).toBe(1);
+      await toggle.click();
+      expect(await key.getAttribute("type")).toBe("password");
+      expect(requests.has("/api/auth")).toBe(false);
+      await key.fill("");
       expect(await page.locator("#status").isVisible()).toBe(false);
       expect(await page.locator("#status-summary").textContent()).toContain(
         "注意",

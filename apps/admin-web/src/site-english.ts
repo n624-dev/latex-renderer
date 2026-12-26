@@ -1,4 +1,6 @@
 export const english = {
+  showPassword: "Show password",
+  hidePassword: "Hide password",
   requestAccess: "Request access",
   requestIntro: "You’re signed in, but you don’t have access yet. Request access and you can start once an administrator approves your request.",
   requestWaiting: "We received your request. Please wait for an administrator to approve it, then sign in again.",

@@ -6,6 +6,12 @@ import {
   validateOAuthAuthorizationRequest,
 } from "../../apps/public-mcp-gateway/src/oauth-tokens.js";
 
+export function connectionCode(html: string): string {
+  const groups = /class="code">(\d{4})<span>(\d{4})<\/span><\/p>/.exec(html);
+  if (!groups) throw new Error("Missing grouped connection code");
+  return groups.slice(1).join("");
+}
+
 export function publicGatewayBearer(
   tokens: GatewayOAuthTokens,
   auth: ConnectionAuthorization,

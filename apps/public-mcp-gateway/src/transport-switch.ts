@@ -115,7 +115,7 @@ export function createTransportSwitch(
   }
 
   function start(request: Request, original: ConnectionAuthorization) {
-    const { page, button, text, paragraph } = browserView(request);
+    const { page, button, codePanel, addressField } = browserView(request);
     routing.prune();
     const transport = store.transport(original.transportId);
     const client = store.authorizationClient(original.id);
@@ -166,7 +166,7 @@ export function createTransportSwitch(
       entry.view = { kind: "pair", code };
       response = page(
         "connectPrivate",
-        `${paragraph("enterCode")}<p class="code">${code}</p>${form(request, entry, button("switch-status", "checkApproval"))}`,
+        `${codePanel(code, entry.expiresAt, tokens.clock())}${form(request, entry, button("switch-status", "checkApproval"))}`,
       );
     } else {
       response = page(
@@ -174,7 +174,7 @@ export function createTransportSwitch(
         form(
           request,
           entry,
-          `<label>${text("httpsUrl")} <input type="url" name="renderer" placeholder="https://renderer.example.com/mcp"></label>${button("switch-https", "connectHttps")}`,
+          addressField() + button("switch-https", "continue"),
         ),
       );
     }
@@ -216,30 +216,39 @@ export function createTransportSwitch(
     if (target.scopes.some((scope) => !original.scopes.includes(scope)))
       return refuse(request, entry, "switchPermissions");
 
-    const { text, page, permissions, button } = browserView(request);
-    const label = profile.displayName
-      ? escape(profile.displayName)
-      : old.endpoint.kind === "https"
+    const {
+      text,
+      page,
+      review: reviewRows,
+      row,
+      button,
+    } = browserView(request);
+    const label =
+      old.endpoint.kind === "https"
         ? escape(new URL(old.endpoint.mcpUrl).hostname)
         : text("privateRenderer");
     const client = store.authorizationClient(original.id);
+    const clientHost = client && URL.parse(client.id)?.hostname;
     const host =
-      client &&
-      (URL.parse(client.id)?.hostname ||
-        (client.callbackHost && registeredClientLabel(client.callbackHost)));
+      clientHost ||
+      (client?.callbackHost && registeredClientLabel(client.callbackHost));
     const registration =
       client && !host ? store.dcrClient(client.id) : undefined;
     const identity = host
-      ? escape(host)
+      ? row(clientHost ? "requestedBy" : "returnsTo", escape(host))
       : registration
-        ? `${text("registeredHosts")} · ${escape(registeredCallbackHosts(registration))}`
-        : text("unknownClient");
+        ? row("registeredHosts", escape(registeredCallbackHosts(registration)))
+        : row("requestedBy", text("unknownClient"));
     const route =
       target.kind === "agent"
         ? `HTTPS → ${text("agent")}`
         : `${text("agent")} → HTTPS`;
+    const displayName =
+      target.kind === "https"
+        ? (target.displayName ?? profile.displayName)
+        : profile.displayName;
     entry.target = target;
-    entry.summary = `<p><strong>${label}</strong> · ${identity}<br>${route}<br>${text("installation")} · ${escape(mcpUrl ?? instanceId)}<br>${text("account")} · ${escape(localProfileId)}<br>${text("permissions")} · ${permissions(target.scopes)}</p>`;
+    entry.summary = `<p><strong>${label}</strong></p><dl>${identity}${row("method", route)}</dl>${reviewRows(mcpUrl ? new URL(mcpUrl).hostname : instanceId, localProfileId, target.scopes, displayName)}`;
     return page(
       "changeMethod",
       entry.summary +
@@ -291,6 +300,7 @@ export function createTransportSwitch(
     identity: Awaited<ReturnType<typeof verifyHttpsRenderer>>,
     credentials: HttpsCredentials,
     mcpUrl: string,
+    displayName?: string,
   ) {
     return review(
       request,
@@ -300,6 +310,7 @@ export function createTransportSwitch(
         id: entry.session.id,
         instance: identity.instance,
         localProfileId: identity.profile,
+        ...(displayName ? { displayName } : {}),
         localGrantId: identity.grant,
         scopes: credentials.scopes,
         contactedAt: tokens.clock(),
@@ -327,11 +338,26 @@ export function createTransportSwitch(
     action: string,
     fields: URLSearchParams,
   ) {
-    const { page, paragraph, button, connectionsLink } = browserView(request);
+    const {
+      page,
+      paragraph,
+      button,
+      connectionsLink,
+      codePanel,
+      addressField,
+      addressError,
+    } = browserView(request);
     if (action === "switch") return start(request, grant);
     const entry = routing.get(request, fields.get("flow"));
     if (entry?.purpose !== "switch" || entry.original.id !== grant.id)
-      return page("requestExpired", "", 400);
+      return action === "switch-status" &&
+        store.transport(grant.transportId)?.endpoint.kind === "https"
+        ? page(
+            "codeExpired",
+            `<form method="post" action="/oauth/connection"><input type="hidden" name="id" value="${grant.id}">${button("switch", "useCode")}</form>${connectionsLink}`,
+            400,
+          )
+        : page("requestExpired", "", 400);
     if (action === "switch-cancel") {
       await abandon(entry);
       return redirect(`${tokens.issuer}/oauth/connection`);
@@ -339,12 +365,23 @@ export function createTransportSwitch(
     if (!current(entry, grant))
       return refuse(request, entry, "connectionUnavailable");
     if (action === "switch-https" && entry.view.kind === "choose") {
-      const renderer = fields.get("renderer");
-      if (!renderer) return page("enterUrl", "", 400);
+      const renderer = fields.get("renderer") ?? "";
       try {
         return await routing.startHttps(request, entry, renderer, grant.scopes);
-      } catch {
-        return refuse(request, entry, "rendererNotVerified");
+      } catch (error) {
+        const active = routing.get(request, entry.session.id);
+        if (active?.view.kind !== "choose" || active !== entry)
+          return page("requestExpired", "", 400);
+        return page(
+          "changeMethod",
+          form(
+            request,
+            entry,
+            addressField(renderer, addressError(error)) +
+              button("switch-https", "continue"),
+          ),
+          400,
+        );
       }
     }
     if (
@@ -359,7 +396,8 @@ export function createTransportSwitch(
       if (!approved)
         return page(
           "waiting",
-          form(request, entry, button("switch-status", "checkApproval")),
+          codePanel(entry.view.code, entry.expiresAt, tokens.clock()) +
+            form(request, entry, button("switch-status", "checkApproval")),
         );
       return review(
         request,

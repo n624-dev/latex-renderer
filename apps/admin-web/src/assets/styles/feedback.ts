@@ -80,7 +80,7 @@ main:has(.livebar.stale) .state.ok, main:has(.livebar.stale) .state.ok svg, main
 .notice:is(.warn,.warning,[data-icon=warning],[data-icon=partial]) { background:var(--warning-soft); }
 .notice:is(.ok,.success,[data-icon=success]) { background:var(--success-soft); }
 .notice:is(.bad,.error,[data-icon=failure]) { background:var(--danger-soft); }
-:is(#error,#render-error,#app-error,#login-message,#session-error,.dialog-error):not(:empty), #success:not(:empty) { color:var(--text); background:var(--danger-soft); border:var(--border); border-radius:var(--radius); padding:var(--space-3); white-space:pre-wrap; margin-block:var(--space-3); }
+:is(#error,#render-error,#app-error,#login-message,#session-error,#password-error,.dialog-error):not(:empty), #success:not(:empty) { color:var(--text); background:var(--danger-soft); border:var(--border); border-radius:var(--radius); padding:var(--space-3); white-space:pre-wrap; margin-block:var(--space-3); }
 #success:not(:empty) { background:var(--success-soft); }
 .dialog-json { max-height: min(65vh, 720px); }
 .update-log { max-height: 24rem; }

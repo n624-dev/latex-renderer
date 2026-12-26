@@ -1,4 +1,12 @@
 {
+  "showPassword": "Parolayı göster",
+  "hidePassword": "Parolayı gizle",
+  "showKey": "Anahtarı göster",
+  "hideKey": "Anahtarı gizle",
+  "showSecret": "İstemci gizli anahtarını göster",
+  "hideSecret": "İstemci gizli anahtarını gizle",
+  "showCode": "Kodu göster",
+  "hideCode": "Kodu gizle",
   "ticketKeys": "Bilet imzalama anahtarları",
   "ticketRemove": "Anahtarı sil",
   "ticketHelp": "API’lerin yeniden başlaması birkaç dakika sürebilir. Devam eden işleme görevleri sürer.",

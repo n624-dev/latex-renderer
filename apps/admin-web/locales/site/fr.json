@@ -1,4 +1,6 @@
 {
+  "showPassword": "Afficher le mot de passe",
+  "hidePassword": "Masquer le mot de passe",
   "requestAccess": "Demander l’accès",
   "requestIntro": "La connexion a réussi. Il vous manque encore l’accès. Demandez-le pour commencer dès qu’un administrateur l’aura approuvé.",
   "requestWaiting": "Nous avons reçu votre demande. Attendez qu’un administrateur l’approuve, puis reconnectez-vous.",

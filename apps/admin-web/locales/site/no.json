@@ -1,4 +1,6 @@
 {
+  "showPassword": "Vis passord",
+  "hidePassword": "Skjul passord",
   "requestAccess": "Be om tilgang",
   "requestIntro": "Du er logget inn, men har ikke tilgang ennå. Be om tilgang, så kan du begynne når en administrator har godkjent forespørselen.",
   "requestWaiting": "Vi har mottatt forespørselen din. Vent til en administrator har godkjent den, og logg inn på nytt.",

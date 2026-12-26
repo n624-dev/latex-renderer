@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, it, expect } from "vitest";
+import { afterEach, it, expect, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
 import { recordOperations } from "../apps/admin-api/src/services/audit-operations.js";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
@@ -34,6 +34,7 @@ function start() {
  INSERT INTO api_keys(id,service_account_id,name,prefix,secret_hash,pepper_id,scopes_json,created_at,created_by) VALUES ('key','service','Operations','prefix','hash','v1','[]','2026','owner')`);
 }
 afterEach(() => {
+  vi.useRealTimers();
   db.close();
   if (root) rmSync(root, { recursive: true, force: true });
 });
@@ -172,6 +173,112 @@ it("deduplicates the same manager ID across an overlapping status read and respo
   expect(db.auditLogs.search(page)).toMatchObject({
     total: 1,
     items: [{ actor_name: "Operations", outcome: "succeeded" }],
+  });
+});
+
+it("links a backup to a request made before its run was known", () => {
+  start();
+  const request = {
+    ...actor,
+    action: "backup.create_requested",
+    targetType: "system",
+    targetId: "backup",
+    result: "requested",
+  };
+  db.audit(request);
+  const begun = new Date(Date.now() + 1000).toISOString();
+  const run = {
+    id: "backup_create_" + "a".repeat(32),
+    type: "create",
+    status: "succeeded",
+    startedAt: begun,
+    finishedAt: begun,
+  };
+  for (let i = 0; i < 2; i++)
+    recordOperations(db, "backup", { auditOperations: [run] });
+  expect(db.auditLogs.search(page)).toMatchObject({
+    total: 1,
+    items: [{ actor_name: "Operations", outcome: "succeeded" }],
+  });
+});
+
+it("gives a second backup run its own entry instead of the first request", () => {
+  start();
+  const base = Date.now() - 600_000;
+  vi.useFakeTimers({ toFake: ["Date"], now: base });
+  db.audit({
+    ...actor,
+    action: "backup.create_requested",
+    targetType: "system",
+    targetId: "backup",
+    result: "requested",
+  });
+  vi.useRealTimers();
+  const run = (letter: string, minutes: number, status: string) => {
+    const at = new Date(base + minutes * 60_000 + 1000).toISOString();
+    return {
+      id: "backup_create_" + letter.repeat(32),
+      type: "create",
+      status,
+      startedAt: at,
+      finishedAt: at,
+    };
+  };
+  const runs = [run("b", 5, "failed"), run("a", 0, "succeeded")];
+  for (let i = 0; i < 2; i++)
+    recordOperations(db, "backup", { auditOperations: runs });
+  expect(db.auditLogs.search(page)).toMatchObject({
+    total: 2,
+    items: [
+      { actor_type: "system", outcome: "failed" },
+      { actor_name: "Operations", outcome: "succeeded" },
+    ],
+  });
+});
+
+it("waits for the caller before recording an operation as scheduled", () => {
+  start();
+  const run = {
+    id: "updop_fresh",
+    type: "apply",
+    status: "running",
+    startedAt: new Date().toISOString(),
+  };
+  recordOperations(db, "application_update", run);
+  expect(db.auditLogs.list()).toEqual([]);
+  db.audit({
+    ...actor,
+    action: "application_update.apply_requested",
+    targetType: "application_update",
+    targetId: run.id,
+    result: "requested",
+  });
+  recordOperations(db, "application_update", {
+    ...run,
+    status: "succeeded",
+    finishedAt: new Date().toISOString(),
+  });
+  expect(db.auditLogs.search(page)).toMatchObject({
+    total: 1,
+    items: [{ actor_name: "Operations", outcome: "succeeded" }],
+  });
+});
+
+it("shows a backup that was cut off without a result", () => {
+  start();
+  recordOperations(db, "backup", {
+    auditOperations: [
+      {
+        id: "backup_verify_" + "b".repeat(32),
+        type: "verify",
+        status: "unconfirmed",
+        startedAt,
+      },
+    ],
+  });
+  expect(db.auditLogs.search(page)).toMatchObject({
+    total: 1,
+    items: [{ actor_type: "system", outcome: "no_result" }],
   });
 });
 

@@ -7,6 +7,14 @@ import {
 } from "../../packages/shared/src/locale.ts";
 
 const english = {
+  showPassword: "Show password",
+  hidePassword: "Hide password",
+  showKey: "Show key",
+  hideKey: "Hide key",
+  showSecret: "Show client secret",
+  hideSecret: "Hide client secret",
+  showCode: "Show code",
+  hideCode: "Hide code",
   ticketKeys: "Ticket signing keys",
   ticketRemove: "Remove key",
   ticketHelp: "Allow a few minutes for API restarts. Running renders continue.",

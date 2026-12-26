@@ -9,6 +9,27 @@ export {
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+// Clients compile patterns with their own engine, some with Python's `re`. One
+// unreadable pattern makes ChatGPT refuse every tool of the server.
+function assertPortablePatterns(value: unknown): void {
+  if (Array.isArray(value)) value.forEach(assertPortablePatterns);
+  if (!object(value)) return;
+  const patterns = [
+    ...(typeof value.pattern === "string" ? [value.pattern] : []),
+    ...(object(value.patternProperties)
+      ? Object.keys(value.patternProperties)
+      : []),
+  ];
+  for (const pattern of patterns)
+    if (
+      /\\[pPcukGhHRKXzQE]|\(\?<(?![=!])|\(\?[^:=!<]|\[[^\]]*(?:&&|--)/.test(
+        pattern,
+      )
+    )
+      throw new Error(`Tool schema pattern is not portable: ${pattern}`);
+  Object.values(value).forEach(assertPortablePatterns);
+}
+
 // Test-only: compile the schemas actually serialized by the SDK, not the source
 // Zod definitions. No runtime schema cache or new dependency is added.
 export function assertCompleteWireCatalog(result: unknown): {
@@ -74,6 +95,7 @@ export function assertCompleteWireCatalog(result: unknown): {
       // Includes unresolved $ref and unsupported dialect failures. Validation
       // callbacks are compiled, but tool actions are never invoked.
       validator.compile(schema);
+      assertPortablePatterns(schema);
       schemaCount++;
     }
   }

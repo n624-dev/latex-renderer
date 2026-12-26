@@ -100,9 +100,23 @@ export class AuditLogsRepository {
               value->>'result' AS outcome,value->>'metadata' AS metadata
        FROM json_each(?)
     )`;
-    const match =
-      "a.target_type=h.kind AND a.target_id=h.operation_id AND a.action=h.verb AND a.result='requested'";
-    const missing = `NOT EXISTS(SELECT 1 FROM audit_logs a WHERE ${match})`;
+    // systemd may not know the invocation yet when a backup is requested. Such
+    // a request belongs only to the first run that starts after it. Later runs
+    // get their own entries.
+    const match = `a.target_type=h.kind AND a.action=h.verb AND a.result='requested'
+      AND (a.target_id=h.operation_id OR (h.kind='system' AND a.id=(
+        SELECT b.id FROM audit_logs b WHERE b.target_type='system' AND b.target_id='backup'
+          AND b.action=h.verb AND b.result='requested'
+          AND b.created_at<=strftime('%Y-%m-%dT%H:%M:%fZ',h.started,'+5 seconds')
+          AND b.created_at>=strftime('%Y-%m-%dT%H:%M:%fZ',h.started,'-15 minutes')
+          AND NOT EXISTS(SELECT 1 FROM history e
+            WHERE e.kind=h.kind AND e.verb=h.verb AND e.started<h.started
+              AND e.started>=strftime('%Y-%m-%dT%H:%M:%fZ',b.created_at,'-5 seconds'))
+        ORDER BY b.created_at DESC LIMIT 1)))`;
+    // Another reader can see an operation before its caller has recorded the
+    // request. Manager requests end within 30 seconds, so wait longer than that.
+    const missing = `h.started<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-45 seconds')
+      AND NOT EXISTS(SELECT 1 FROM audit_logs a WHERE ${match})`;
     const pending = `FROM history h CROSS JOIN audit_logs a ON ${match}
         WHERE h.finished IS NOT NULL AND h.outcome IS NOT NULL AND NOT EXISTS(
          SELECT 1 FROM audit_logs f WHERE f.id='${auditResultPrefix}'||a.id)`;

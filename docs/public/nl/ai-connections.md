@@ -4,34 +4,54 @@ category: AI en MCP
 title: AI-verbindingen
 description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegang.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "93ac322fe615"
-translatedFrom: "893d60f9aa8c"
+revision: "7c6340e0703c"
+translatedFrom: "e7a2c84d9c54"
 ---
 
 De beheerde gateway stuurt verzoeken door. Voor de verwerking heb je een account nodig op een zelf gehoste LaTeX Renderer waarop AI-verbindingen zijn ingeschakeld. Je Renderer bewaart de documenten, taken en resultaten.
 
 ## De app toevoegen {#アプリを追加する}
 
-- **ChatGPT** · Maak in de appinstellingen op het web een eigen app. Schakel zo nodig de ontwikkelaarsmodus in.
-- **Claude** · Voeg in de instellingen voor connectoren een aangepaste connector toe.
+De beheerder hoeft de HTTPS-relay of de agent maar één keer in te schakelen. De URL in beide tabellen hoort bij de **openbare gateway**.
 
-De koppeling staat nog in geen van beide catalogi. Controleer je abonnement en de instellingen van je werkruimte. Vul `https://latex-mcp.n624.jp/mcp` in als MCP-server en maak verbinding met OAuth.
+**ChatGPT** — Schakel in de appinstellingen op het web de ontwikkelaarsmodus in en maak een app.
 
-Controleer het domein bij **Na goedkeuring terug naar** en indien vermeld **Aangevraagd door**. Ga niet alleen af op **Naam opgegeven door de app (niet geverifieerd)**. Kies **Annuleren** bij een onverwacht verzoek of een onverwachte terugkeer naar een lokale app.
+| Veld | Waarde |
+| --- | --- |
+| Naam | Een naam die je nog niet hebt gebruikt |
+| URL van de MCP-server | `https://latex-mcp.n624.jp/mcp` |
+| Authenticatie | OAuth |
+| Client-ID en clientgeheim | Laat beide velden leeg |
+
+**Claude** — Open bij de plug-ins het menu om er een toe te voegen en kies een aangepaste connector.
+
+| Veld | Waarde |
+| --- | --- |
+| Server-URL | `https://latex-mcp.n624.jp/mcp` |
+| Naam | Een naam naar keuze |
+| Aanmeldmethode | OAuth (automatisch herkend) |
+| OAuth-client | `Claude's OAuth client (CIMD)` |
+| Extra headers | Geen |
+
+De koppeling staat nog in geen van beide catalogi. Controleer je abonnement en de instellingen van je werkruimte.
+
+Bij beide apps vraagt de gateway vervolgens om **het adres van je eigen LaTeX Renderer**, bijvoorbeeld `latex.example.com`. Meld je aan met je LaTeX Renderer-account. Gebruik voor een besloten server een verbindingscode.
+
+Controleer wie toegang vraagt en waar je browser naartoe terugkeert. Als de domeinen hetzelfde zijn, zie je het domein maar één keer. Ga niet alleen af op **Naam opgegeven door de app (niet geverifieerd)**. Kies **Annuleren** bij een onverwacht verzoek of een onverwachte terugkeer naar een lokale app.
 
 ## Een verbinding met Renderer kiezen {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-Heeft de beheerder de gateway toegang gegeven via openbare HTTPS op poort 443? Vul dan bij **HTTPS-URL van Renderer** je serveradres met `/mcp` aan het einde in, bijvoorbeeld `https://renderer.example.com/mcp`. Kies **Verbinden via HTTPS**, meld je aan bij Renderer en geef toestemming.
+Heeft de beheerder openbare HTTPS-toegang op poort 443 ingesteld? Vul dan bij **Je LaTeX Renderer-adres** een hostnaam in, zoals `latex.example.com`, of plak het adres van de pagina uit je browser. Kies **Doorgaan**, meld je aan bij Renderer en geef toestemming.
 
 ### Agent {#エージェント}
 
 Controleer of je Renderer kunt bereiken, bijvoorbeeld via je lokale netwerk of VPN.
 
-1. Voor een besloten server moet de beheerder een agent registreren en starten die verbinding maakt met de gateway. Kies **Een verbindingscode gebruiken**.
+1. Voor een besloten server moet de beheerder een agent registreren en starten die verbinding maakt met de gateway. Kies **Mijn server is niet bereikbaar via internet** → **Verbindingscode aanvragen**.
 2. Meld je aan bij Renderer en open **AI-verbindingen** op `/oauth/relay`. Vul bij **Verbindingscode** de acht cijfers in en kies **Doorgaan**. Vanaf het openen van de toestemmingspagina heb je standaard vijf minuten om toegang te verlenen. Daarna verloopt de code.
 3. Controleer de app en rechten. Kies **Toegang toestaan** en ga terug naar de oorspronkelijke browser voor **Goedkeuring controleren**.
 
@@ -39,7 +59,11 @@ Controleer of je Renderer kunt bereiken, bijvoorbeeld via je lokale netwerk of V
 
 Standaard gelden **Documenten lezen** en **Documenten maken, bewerken en renderen**. Vink **Toestaan dat rendertaken worden geannuleerd** aan als die optie beschikbaar en nodig is. Voor **Opgeslagen inhoud verwijderen** geef je apart toestemming nadat je lezen of renderen hebt toegestaan.
 
-Controleer **Installatie**, **Account** en **Machtigingen** op de gateway. Kies **Verbinding bevestigen**.
+Controleer **Server**, **Account** en **Machtigingen** op de gateway. Kies **Verbinding bevestigen**.
+
+**Eerste bericht om de verbinding te controleren**
+
+> Kan ik LuaLaTeX en TikZ op deze server gebruiken? Controleer dit voordat je iets compileert.
 
 ## Bijlagen en downloads {#添付とダウンロード}
 
@@ -61,7 +85,7 @@ Open [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) in de brows
 - **Verbindingsmethode wijzigen** · Bevestig de andere methode op dezelfde installatie met hetzelfde account. Je kunt de rechten niet uitbreiden of de looptijd verlengen.
 - **Opnieuw aanmelden** · Geef bij een HTTPS-verzoek opnieuw dezelfde rechten met het oorspronkelijke account en kies **Aanmelding bevestigen**.
 
-De gateway bewaart verbindingsgegevens, account-ID’s, toestemmingen en versleutelde HTTPS-inloggegevens. De privésleutel van de agent blijft lokaal. De gateway stuurt bronbestanden, bijlagen en resultaten door zonder ze blijvend op te slaan. Lees ook het privacybeleid van de AI-dienst.
+De gateway bewaart verbindingsgegevens, account-ID’s, eventuele weergavenamen van Renderer, toestemmingen en versleutelde HTTPS-inloggegevens. De privésleutel van de agent blijft lokaal. De gateway stuurt bronbestanden, bijlagen en resultaten door zonder ze blijvend op te slaan. Lees ook het privacybeleid van de AI-dienst.
 
 ## Problemen oplossen {#接続できないとき}
 

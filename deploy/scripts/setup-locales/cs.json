@@ -1,4 +1,12 @@
 {
+  "showPassword": "Zobrazit heslo",
+  "hidePassword": "Skrýt heslo",
+  "showKey": "Zobrazit klíč",
+  "hideKey": "Skrýt klíč",
+  "showSecret": "Zobrazit tajný klíč klienta",
+  "hideSecret": "Skrýt tajný klíč klienta",
+  "showCode": "Zobrazit kód",
+  "hideCode": "Skrýt kód",
   "ticketKeys": "Klíče pro podepisování tiketů",
   "ticketRemove": "Odstranit klíč",
   "ticketHelp": "Restart API zabere několik minut. Probíhající vykreslování pokračuje.",

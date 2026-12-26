@@ -1,4 +1,12 @@
 {
+  "showPassword": "显示密码",
+  "hidePassword": "隐藏密码",
+  "showKey": "显示密钥",
+  "hideKey": "隐藏密钥",
+  "showSecret": "显示客户端密钥",
+  "hideSecret": "隐藏客户端密钥",
+  "showCode": "显示邀请码",
+  "hideCode": "隐藏邀请码",
   "ticketKeys": "票据签名密钥",
   "ticketRemove": "删除密钥",
   "ticketHelp": "重启 API 需要几分钟。正在进行的渲染会继续。",

@@ -1,4 +1,6 @@
 {
+  "showPassword": "Näytä salasana",
+  "hidePassword": "Piilota salasana",
   "requestAccess": "Pyydä käyttöoikeutta",
   "requestIntro": "Olet kirjautunut sisään, mutta sinulla ei vielä ole käyttöoikeutta. Pyydä sitä, niin pääset alkuun ylläpitäjän hyväksyttyä pyynnön.",
   "requestWaiting": "Saimme pyyntösi. Odota ylläpitäjän hyväksyntää ja kirjaudu sitten uudelleen sisään.",

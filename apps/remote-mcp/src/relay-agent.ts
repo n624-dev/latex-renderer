@@ -272,7 +272,7 @@ export function createLocalRelay(
       if (!label) return `<p>${text("unknownClient")}</p>`;
       for (const key of ["requestedBy", "returnsTo"] as const) {
         if (label.startsWith(key + ":"))
-          return `<p>${text(key)} · <strong>${html(label.slice(key.length + 1))}</strong></p>`;
+          return `<dl><dt>${text(key)}</dt><dd><strong>${html(label.slice(key.length + 1))}</strong></dd></dl>`;
       }
       // Earlier grants stored the display text without its source.
       return `<p><strong>${html(label)}</strong></p>`;
@@ -287,7 +287,7 @@ export function createLocalRelay(
         .map((grant) =>
           form(
             csrf,
-            `${identity(grant.clientLabel)}${permissions(grant.scopes)}<input type="hidden" name="grant" value="${grant.id}"><details><summary>${text("disconnect")}…</summary><p>${text("disconnectImpact")}</p><button name="action" value="revoke">${text("disconnect")}</button></details>`,
+            `${identity(grant.clientLabel)}${permissions(grant.scopes)}<input type="hidden" name="grant" value="${grant.id}"><details><summary>${text("disconnect")}</summary><p>${text("disconnectImpact")}</p><button name="action" value="revoke">${text("disconnect")}</button></details>`,
           ),
         )
         .join("");

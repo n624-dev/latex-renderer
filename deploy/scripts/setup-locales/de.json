@@ -1,4 +1,12 @@
 {
+  "showPassword": "Passwort anzeigen",
+  "hidePassword": "Passwort verbergen",
+  "showKey": "Schlüssel anzeigen",
+  "hideKey": "Schlüssel verbergen",
+  "showSecret": "Clientgeheimnis anzeigen",
+  "hideSecret": "Clientgeheimnis verbergen",
+  "showCode": "Code anzeigen",
+  "hideCode": "Code verbergen",
   "ticketKeys": "Signaturschlüssel für Tickets",
   "ticketRemove": "Schlüssel entfernen",
   "ticketHelp": "Der API-Neustart dauert einige Minuten. Laufende Renderaufträge werden fortgesetzt.",

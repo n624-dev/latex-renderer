@@ -1700,7 +1700,7 @@ const server = createServer(
         } finally {
           const event = { id, result, at: new Date().toISOString() };
           await managerState.update(state => ({
-            refreshEvents: [...(state.refreshEvents ?? []), event].slice(-16),
+            refreshEvents: [...(state.refreshEvents ?? []), event].slice(-60),
           })).catch(() => console.warn("Could not save the scheduled update check"));
         }
       }

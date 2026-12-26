@@ -653,6 +653,7 @@ export class BrowserAuthenticationService {
         ? await this.access?.verify(assertion)
         : offer?.identity;
     const db = this.database;
+    let consumed = false as boolean;
     const act = () => {
       requireSignInWrites(db, writeEnabled);
       const now = this.now();
@@ -673,7 +674,7 @@ export class BrowserAuthenticationService {
           "A browser login is required",
           401,
         );
-      if (submit && offer) offer.used = true;
+      if (submit && offer) consumed = offer.used = true;
       const linked = db.browserAuth.findIdentity(
         identity.provider,
         identity.issuer,
@@ -728,7 +729,14 @@ export class BrowserAuthenticationService {
         offer.unavailable = state;
       return { state };
     };
-    return submit ? db.transaction(act) : db.readSnapshot(act);
+    if (!submit) return db.readSnapshot(act);
+    try {
+      return db.transaction(act);
+    } catch (error) {
+      // Nothing was saved. Let the same sign-in try again.
+      if (consumed && offer) offer.used = false;
+      throw error;
+    }
   }
 
   requireMutationCsrf(request: Request, principal: BrowserPrincipal): void {

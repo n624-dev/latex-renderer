@@ -6,8 +6,8 @@ description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "ee882c3246b7"
-translatedFrom: "601fe4aaed0c"
+revision: "6711b2cfbd6a"
+translatedFrom: "d9ba14af9a6b"
 ---
 
 ## Kurulum seçenekleri {#現在の提供状況}
@@ -79,6 +79,7 @@ Updater için 4 GiB boş alan ayırın. Yedekleri yüklüyorsanız `BACKUP_UPLOA
 
 `/admin/` üzerinde sahip olarak giriş yapabildiğinizde kullanıcıları kaydedin.
 
+- Parolayla giriş için en az 12 karakter girin veya **Parola oluştur** seçeneğini kullanın. Kullanıcıyı oluşturmadan önce **Kopyala** düğmesiyle parolayı kopyalayıp güvenli bir yerde saklayın. Daha sonra parolayı göremezsiniz.
 - **Cloudflare Access / OIDC** — Önce uygulama adresini gönderin. Oturum açınca **Erişim iste** seçeneğini kullanın. **Yönetim → Kullanıcılar** bölümünde kimliği doğrulayın, rolü seçip onaylayın veya reddedin. Mevcut bir kullanıcıyı yalnızca sahip ad veya e-posta ile seçebilir. Bağlantı, hesabın tüm yetkilerini verir. Onaydan sonra tekrar oturum açın. İstek 14 gün geçerlidir. Ret sonrası 7 gün bekleyin. İstekler kapalıysa kullanıcı oluştururken **Tanımlayıcıyla ekle** seçeneğini kullanın.
 - **Web ve Remote MCP.** **Kullanıcılar** bölümünde kullanıcıyı oluşturun, seçilen giriş yöntemi için kimliğini kaydedin ve web uygulamasının URL’sini iletin.
 - **CLI, Local MCP ve HTTP API.** Kullanıcıyla ilişkili bir hizmet hesabı oluşturun. **API anahtarları → API anahtarı ver** bölümünde `render:create` ve `render:read:own` kapsamlarıyla bir işleme anahtarı (`lrk_...` önekiyle) verip güvenli bir kanaldan iletin.
@@ -254,7 +255,7 @@ Makineye özgü ayar ve sırlar uygulamanın ve Git çalışma ağacının dış
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Üretim Worker’ının bağlamaları ve yolları | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel giriş kuralları | `0640` |
 | `/etc/latex-renderer/secrets/` | Pepper ve yönetici hizmetlerinin kimlik bilgileri | Dosyaya göre |
-| `/etc/latex-renderer/ticket-keys/` | Bilet imzalama anahtarları (`TICKET_SIGNING_KEY_DIR`) | `0440` |
+| `/etc/latex-renderer/ticket-keys/` | Bilet imzalama anahtarları (`TICKET_SIGNING_KEY_DIR`) | Klasör `0750`, anahtar dosyaları `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC profilinin istemci sırrı | `0440` |
 
 > [!WARNING]

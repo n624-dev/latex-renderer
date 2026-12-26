@@ -79,6 +79,8 @@ small { font-size: var(--font-sm); }
 /* Lucide icons. The line is 1.5px wide at every size. */
 svg.i { inline-size: 1.125rem; block-size: 1.125rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 svg.i * { vector-effect: non-scaling-stroke; }
+@media (prefers-reduced-motion: no-preference) { .lucide-loader-circle { animation: turn 1s linear infinite; } }
+@keyframes turn { to { transform: rotate(1turn); } }
 :focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); border-radius: var(--radius); }
 .muted { color: var(--text-muted); }
 .small { font-size: var(--font-sm); }
@@ -113,6 +115,7 @@ main p a:not(.btn,.button,.item),main td a:not(.button,.btn),main li a:not(.btn,
 :is(.btn, .button, button:where(:not(.item, .seg button))):is(.quiet,.ghost):hover { background: var(--bg-strong); }
 
 :is(.btn, .button, button:where(:not(.item, .seg button))):is(.quiet,.ghost):where(:not(.icon, [data-icon], :has(svg))) { text-decoration: underline; text-underline-offset: 0.2em; }
+:is(.btn, .button, button).danger:where(:enabled, a) { color: var(--danger); }
 dialog button.danger.solid:enabled { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
 :is(.btn, .button, button:where(:not(.item, .seg button))).icon { padding: 0; inline-size: var(--control); }
 :is(.btn, .button, button:where(:not(.item, .seg button))):disabled { color: var(--text-muted); border-style: dashed; border-color: var(--line-control); background: transparent; box-shadow: none; cursor: not-allowed; }
@@ -125,6 +128,18 @@ dialog button.danger.solid:enabled { background: var(--danger); border-color: va
 
 
 /* Fields */
+/* The input keeps its own end space for a password manager. */
+.secret-field { display:grid; grid-template-columns:minmax(0,1fr) auto; min-inline-size:0; max-inline-size:28rem; border:var(--border-control); border-radius:var(--radius); background:var(--bg); }
+.secret-field > :is(input,textarea) { min-inline-size:0; border:0; }
+.secret-field > input { padding-inline-end:2rem; }
+.secret-field > input::-ms-reveal { display:none; }
+.secret-field > button.icon { min-inline-size:max(44px,var(--control)); min-block-size:max(44px,var(--control)); align-self:center; }
+.secret-field > :focus-visible { outline:var(--focus-ring); outline-offset:-2px; }
+textarea.masked-key { -webkit-text-security:disc; }
+@supports not (-webkit-text-security:disc) {
+ textarea.masked-key, textarea.masked-key::selection { forced-color-adjust:none; color:transparent; caret-color:var(--text); }
+}
+
 .field { display: grid; gap: 0.25rem; min-inline-size: 0; }
 .field > span, .field > label { font-size: var(--font-sm); font-weight: 500; }
 .field > small { color: var(--text-muted); font-size: var(--font-sm); }

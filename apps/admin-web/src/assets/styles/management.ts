@@ -75,6 +75,9 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 
 .operation-progress li progress {grid-column:2/-1; width:100%}
 .operation-progress .opline {justify-content:space-between}
+.operation-progress {margin-block-end:2rem}
+.operation-progress > details {margin-block-start:.75rem}
+.operation-progress > details > :not(summary) {margin-block:.75rem 0}
 .admin .operation-progress .step-icon::before {margin-block-start:calc((1lh - 1.125rem)/2)}
 @media(max-width:720px){
 .admin .list.set .act {position:static}

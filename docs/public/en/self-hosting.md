@@ -6,8 +6,8 @@ description: Choose a supported server configuration, prepare the host, and set 
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "bbe8abb72d8f"
-translatedFrom: "601fe4aaed0c"
+revision: "faafc5902bfd"
+translatedFrom: "d9ba14af9a6b"
 ---
 
 ## Installation options {#現在の提供状況}
@@ -79,6 +79,7 @@ Allow 4 GiB free for the Updater. If you upload backups, set `BACKUP_UPLOAD_EXEC
 
 After signing in to `/admin/` as an owner, register your users.
 
+- For password sign-in, enter at least 12 characters or choose **Generate password**. Use **Copy** to save the generated password securely before creating the user. You cannot view it later.
 - **Cloudflare Access / OIDC** — Send the app URL first. After sign-in, choose **Request access**. In **Administration → Users**, verify the person, choose a role and approve or decline. Only owners can select an existing user by name or email. Linking grants all the rights of that account. Sign in again after approval. Requests expire after 14 days. After a decline, wait 7 days. If requests are off, open **Create user** and choose **Add with an identifier**.
 - **Web and Remote MCP users.** Create the account under **Users**, register the identity information required by its sign-in method, and give the user the web app URL.
 - **CLI, Local MCP, and HTTP API users.** Create a **Service account** associated with the user. Under **API keys → Issue API key**, issue a rendering key (`lrk_...`) with `render:create` and `render:read:own` and deliver it through a secure channel.
@@ -254,7 +255,7 @@ Host-specific settings and secrets are stored outside the application and Git wo
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Production Worker bindings and routes | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel ingress configuration | `0640` |
 | `/etc/latex-renderer/secrets/` | Pepper and manager credentials | Per file |
-| `/etc/latex-renderer/ticket-keys/` | Ticket signing keys (`TICKET_SIGNING_KEY_DIR`) | `0440` |
+| `/etc/latex-renderer/ticket-keys/` | Ticket signing keys (`TICKET_SIGNING_KEY_DIR`) | Folder `0750`, key files `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC client secret for the OIDC profile | `0440` |
 
 > [!WARNING]

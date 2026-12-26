@@ -911,9 +911,9 @@ it.each([false, true])(
     expect(await rows.count()).toBe(failPrune ? 3 : 2);
     if (failPrune) {
       expect(await summary.innerText()).toContain("1件（合計2 KiB）");
-      expect(await summary.locator("li time").getAttribute("datetime")).toBe(
-        "2026-11-26T02:15:00.000Z",
-      );
+      expect(
+        await summary.locator("ul.attributes li time").getAttribute("datetime"),
+      ).toBe("2026-11-26T02:15:00.000Z");
     } else {
       expect(await summary.innerText()).toContain(
         messages("retentionNoDeletions"),

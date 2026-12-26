@@ -6,8 +6,8 @@ description: Kies een ondersteunde configuratie, bereid de host voor en installe
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "8a938050591f"
-translatedFrom: "601fe4aaed0c"
+revision: "7b02e65eea15"
+translatedFrom: "d9ba14af9a6b"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -79,6 +79,7 @@ Houd 4 GiB vrij voor de Updater. Upload je back-ups, laat `BACKUP_UPLOAD_EXECUTA
 
 Registreer de gebruikers zodra je als eigenaar kunt inloggen bij `/admin/`.
 
+- Voer voor aanmelding met een wachtwoord minstens 12 tekens in of kies **Wachtwoord genereren**. Kies **Kopiëren** en bewaar het wachtwoord op een veilige plek voordat je het account aanmaakt. Daarna kun je het niet meer bekijken.
 - **Cloudflare Access / OIDC** — Stuur eerst de app-URL. Kies na aanmelding **Toegang aanvragen**. Controleer onder **Beheer → Gebruikers** de identiteit, kies een rol en keur het verzoek goed of wijs het af. Alleen eigenaren kunnen een bestaand account op naam of e-mail kiezen. De koppeling geeft alle rechten van dat account. Meld u na goedkeuring opnieuw aan. Verzoeken verlopen na 14 dagen. Wacht na afwijzing 7 dagen. Zijn aanvragen uitgeschakeld, kies dan bij het aanmaken van de gebruiker **Toevoegen met een identificatiecode**.
 - **Web en Remote MCP.** Maak een gebruiker aan onder **Gebruikers**, registreer de identiteit voor de gekozen aanmeldmethode en geef de gebruiker de URL van de webapp.
 - **CLI, Local MCP en HTTP-API.** Maak een serviceaccount dat aan de gebruiker is gekoppeld. Geef onder **API-sleutels → API-sleutel uitgeven** een rendersleutel uit met `render:create` en `render:read:own` (voorvoegsel `lrk_...`) en lever deze via een veilig kanaal.
@@ -254,7 +255,7 @@ Hostgebonden instellingen en geheimen staan buiten de applicatie en de Git-werkm
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Bindings en routes van de productie-Worker | `0600` |
 | `/etc/cloudflared/config.yml` | Inkomende routes voor Cloudflare Tunnel | `0640` |
 | `/etc/latex-renderer/secrets/` | Pepper en inloggegevens voor beheerdiensten | Afhankelijk van het bestand |
-| `/etc/latex-renderer/ticket-keys/` | Ondertekeningssleutels voor tickets (`TICKET_SIGNING_KEY_DIR`) | `0440` |
+| `/etc/latex-renderer/ticket-keys/` | Ondertekeningssleutels voor tickets (`TICKET_SIGNING_KEY_DIR`) | Map `0750`, sleutelbestanden `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Clientgeheim voor het OIDC-profiel | `0440` |
 
 > [!WARNING]

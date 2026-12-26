@@ -6,8 +6,8 @@ description: Escolha uma configuração compatível, prepare o host e instale o 
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "51d324440a7d"
-translatedFrom: "601fe4aaed0c"
+revision: "06f039b19e43"
+translatedFrom: "d9ba14af9a6b"
 ---
 
 ## Opções de instalação {#現在の提供状況}
@@ -79,6 +79,7 @@ Reserve 4 GiB para o Updater. Se enviar cópias de segurança, indique em `BACKU
 
 Assim que conseguir entrar como proprietário em `/admin/`, cadastre os usuários.
 
+- Para entrar com senha, digite pelo menos 12 caracteres ou escolha **Gerar senha**. Use **Copiar** e guarde a senha gerada em local seguro antes de criar o usuário. Depois não será possível vê-la.
 - **Cloudflare Access / OIDC** — Envie primeiro o URL da aplicação. Após iniciar sessão, escolha **Pedir acesso**. Em **Administração → Utilizadores**, confirme a identidade, escolha a função e aprove ou recuse. Só o proprietário pode escolher um utilizador existente pelo nome ou e-mail. A associação concede todas as permissões da conta. Volte a iniciar sessão após a aprovação. O pedido expira em 14 dias. Após recusa, aguarde 7 dias. Se os pedidos estiverem desativados, ao criar o utilizador escolha **Adicionar com um identificador**.
 - **Web e Remote MCP.** Crie o usuário em **Usuários**, registre a identidade para o método de login escolhido e forneça a URL da aplicação web.
 - **CLI, Local MCP e API HTTP.** Crie uma conta de serviço vinculada ao usuário. Em **Chaves de API → Emitir chave de API**, emita uma chave de renderização com `render:create` e `render:read:own` (prefixo `lrk_...`) e entregue-a por um canal seguro.
@@ -254,7 +255,7 @@ As configurações e segredos do host são armazenados fora da aplicação e da 
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Vinculações e rotas do Worker de produção | `0600` |
 | `/etc/cloudflared/config.yml` | Ingresso do Cloudflare Tunnel | `0640` |
 | `/etc/latex-renderer/secrets/` | Pepper e credenciais dos gerenciadores | Conforme o arquivo |
-| `/etc/latex-renderer/ticket-keys/` | Chaves de assinatura de tickets (`TICKET_SIGNING_KEY_DIR`) | `0440` |
+| `/etc/latex-renderer/ticket-keys/` | Chaves de assinatura de tickets (`TICKET_SIGNING_KEY_DIR`) | Pasta `0750`, ficheiros de chave `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Segredo do cliente do perfil OIDC | `0440` |
 
 > [!WARNING]

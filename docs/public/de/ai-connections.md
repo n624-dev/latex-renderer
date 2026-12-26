@@ -4,34 +4,54 @@ category: KI und MCP
 title: KI-Verbindungen
 description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe verwalten.
 navOrder: 46
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.9.0"
-revision: "44e084cfb1f2"
-translatedFrom: "893d60f9aa8c"
+revision: "b2b520c8fdd7"
+translatedFrom: "e7a2c84d9c54"
 ---
 
 Das gehostete Gateway leitet Anfragen weiter. Für die Verarbeitung benötigen Sie ein Konto auf einem selbst gehosteten LaTeX Renderer mit aktivierter KI-Anbindung. Ihr Renderer speichert Dokumente, Aufträge und Ergebnisse.
 
 ## App hinzufügen {#アプリを追加する}
 
-- **ChatGPT** · Erstellen Sie in den App-Einstellungen im Web eine eigene App. Aktivieren Sie bei Bedarf den Entwicklermodus.
-- **Claude** · Fügen Sie in den Einstellungen einen benutzerdefinierten Konnektor hinzu.
+Die Administration muss einmalig das HTTPS-Relay oder den Agenten aktivieren. Die URL in beiden Tabellen gehört zum **öffentlichen Gateway**.
 
-Die Einträge in beiden Verzeichnissen stehen noch aus. Prüfen Sie bei Bedarf Tarif und Arbeitsbereich. Geben Sie `https://latex-mcp.n624.jp/mcp` als MCP-Server an und starten Sie die Verbindung mit OAuth.
+**ChatGPT** — Aktivieren Sie in den App-Einstellungen der Webversion den Entwicklermodus und erstellen Sie eine App.
 
-Prüfen Sie **Nach der Genehmigung zurück zu** und, falls angezeigt, **Angefragt von**. Verlassen Sie sich nicht allein auf **Von der App angegebener Name (nicht überprüft)**. Wählen Sie bei unerwarteten Anfragen oder Weiterleitungen an eine lokale App **Abbrechen**.
+| Feld | Wert |
+| --- | --- |
+| Name | Ein bisher unbenutzter Name |
+| MCP-Server-URL | `https://latex-mcp.n624.jp/mcp` |
+| Authentifizierung | OAuth |
+| Client-ID und Client-Geheimnis | Beide Felder leer lassen |
+
+**Claude** — Öffnen Sie bei den Plugins das Menü zum Hinzufügen und wählen Sie einen benutzerdefinierten Konnektor.
+
+| Feld | Wert |
+| --- | --- |
+| Server-URL | `https://latex-mcp.n624.jp/mcp` |
+| Name | Beliebiger Name |
+| Anmeldeverfahren | OAuth (automatisch erkannt) |
+| OAuth-Client | `Claude's OAuth client (CIMD)` |
+| Zusätzliche Header | Keine |
+
+Die Einträge in beiden Verzeichnissen stehen noch aus. Prüfen Sie bei Bedarf Tarif und Arbeitsbereich.
+
+Bei beiden Apps fragt das Gateway anschließend nach der **Adresse Ihres eigenen LaTeX Renderers**, etwa `latex.example.com`. Melden Sie sich mit Ihrem LaTeX Renderer-Konto an. Für einen privaten Server verwenden Sie einen Verbindungscode.
+
+Prüfen Sie, wer den Zugriff anfordert und wohin der Browser zurückkehrt. Stimmen die Domains überein, erscheint die Domain nur einmal. Verlassen Sie sich nicht allein auf **Von der App angegebener Name (nicht überprüft)**. Wählen Sie bei unerwarteten Anfragen oder Weiterleitungen an eine lokale App **Abbrechen**.
 
 ## Verbindung zum Renderer wählen {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
-Bei öffentlichem HTTPS mit eingerichteter Weiterleitung über Port 443 tragen Sie unter **HTTPS-URL von Renderer** die Serveradresse mit der Endung `/mcp` ein, etwa `https://renderer.example.com/mcp`. Wählen Sie **Über HTTPS verbinden**, melden Sie sich am Renderer an und erlauben Sie den Zugriff.
+Bei öffentlichem HTTPS mit Weiterleitung über Port 443 geben Sie unter **Ihre LaTeX Renderer-Adresse** einen Namen wie `latex.example.com` ein oder fügen Sie die Seitenadresse aus dem Browser ein. Wählen Sie **Weiter**, melden Sie sich am Renderer an und erlauben Sie den Zugriff.
 
 ### Agent {#エージェント}
 
 Stellen Sie sicher, dass Sie Renderer etwa über LAN oder VPN erreichen.
 
-1. Für private Server muss die Administration einen Agenten registrieren und starten, der das Gateway kontaktiert. Wählen Sie **Verbindungscode verwenden**.
+1. Für private Server muss die Administration einen Agenten registrieren und starten, der das Gateway kontaktiert. Wählen Sie **Mein Server ist über das Internet nicht erreichbar** → **Verbindungscode anfordern**.
 2. Melden Sie sich am Renderer an. Öffnen Sie **KI-Verbindungen** unter `/oauth/relay`, geben Sie unter **Verbindungscode** die acht Ziffern ein und wählen Sie **Weiter**. Ab dem Öffnen der Zustimmungsseite haben Sie standardmäßig fünf Minuten für die Freigabe. Dann verfällt der Code.
 3. Prüfen Sie App und Rechte. Wählen Sie **Zugriff erlauben** und im ursprünglichen Browser **Genehmigung prüfen**.
 
@@ -39,7 +59,11 @@ Stellen Sie sicher, dass Sie Renderer etwa über LAN oder VPN erreichen.
 
 Voreingestellt sind **Dokumente lesen** und **Dokumente erstellen, bearbeiten und rendern**. Wählen Sie **Abbrechen von Renderaufträgen erlauben** nur bei Bedarf, sofern verfügbar. **Gespeicherte Inhalte löschen** erfordert nach der Lese- oder Renderfreigabe eine eigene Zustimmung.
 
-Prüfen Sie **Installation**, **Konto** und **Berechtigungen** am Gateway und wählen Sie **Verbindung bestätigen**.
+Prüfen Sie **Server**, **Konto** und **Berechtigungen** am Gateway und wählen Sie **Verbindung bestätigen**.
+
+**Erste Nachricht zum Prüfen der Verbindung**
+
+> Kann ich auf diesem Server LuaLaTeX und TikZ verwenden? Bitte prüfe das, bevor du etwas kompilierst.
 
 ## Anhänge und Downloads {#添付とダウンロード}
 
@@ -61,7 +85,7 @@ Die Beispielkonfiguration erlaubt insgesamt 20 MiB je Agentenimport und 200 MiB 
 - **Verbindungsart ändern** · Bestätigen Sie die andere Methode mit demselben Konto am selben Renderer. Rechte und Laufzeit lassen sich dabei nicht erweitern.
 - **Erneut anmelden** · Bestätigen Sie bei HTTPS auf Aufforderung die bisherigen Rechte mit dem ursprünglichen Konto und wählen Sie **Anmeldung bestätigen**.
 
-Das Gateway speichert Verbindungsdaten, Kontokennungen, Freigaben und verschlüsselte HTTPS-Zugangsdaten. Der private Agentenschlüssel bleibt lokal. Quellen, Anhänge und Ergebnisse werden weitergeleitet und nicht dauerhaft gespeichert. Beachten Sie auch die Datenschutzregeln des KI-Dienstes.
+Das Gateway speichert Verbindungsdaten, Kontokennungen, gegebenenfalls die von Renderer übermittelten Anzeigenamen, Freigaben und verschlüsselte HTTPS-Zugangsdaten. Der private Agentenschlüssel bleibt lokal. Quellen, Anhänge und Ergebnisse werden weitergeleitet und nicht dauerhaft gespeichert. Beachten Sie auch die Datenschutzregeln des KI-Dienstes.
 
 ## Fehler beheben {#接続できないとき}
 

@@ -1,4 +1,12 @@
 {
+  "showPassword": "Näytä salasana",
+  "hidePassword": "Piilota salasana",
+  "showKey": "Näytä avain",
+  "hideKey": "Piilota avain",
+  "showSecret": "Näytä asiakassalaisuus",
+  "hideSecret": "Piilota asiakassalaisuus",
+  "showCode": "Näytä koodi",
+  "hideCode": "Piilota koodi",
   "ticketKeys": "Lippujen allekirjoitusavaimet",
   "ticketRemove": "Poista avain",
   "ticketHelp": "Varaa rajapintojen uudelleenkäynnistykseen muutama minuutti. Käynnissä olevat renderöinnit jatkuvat.",

@@ -31,6 +31,13 @@ export const updatePolicyRequestSchema = z
   .strict();
 type OperationResponse = { id?: string };
 
+const lostAnswer = new Set([
+  "UPDATE_MANAGER_TIMEOUT",
+  "UPDATE_MANAGER_CONNECTION_LOST",
+  "UPDATE_MANAGER_INVALID_RESPONSE",
+  "UPDATE_MANAGER_UNAVAILABLE",
+]);
+
 export function createUpdatesRouter(deps: AdminDependencies): Hono {
   const router = new Hono();
   const manager = () => {
@@ -101,7 +108,10 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
           actor,
           "application_update.refresh_requested",
           "stable",
-          "failed",
+          // The check may still have finished if only its answer was lost.
+          error instanceof AppError && !lostAnswer.has(error.code)
+            ? "failed"
+            : "requested",
           { reason: input.reason },
         );
         throw error;

@@ -10,6 +10,10 @@ export interface TicketRequest {
 }
 export interface TicketResult {
   activeKid?: string;
+  previousKid?: string;
+  action?: string;
+  reason?: string;
+  units?: readonly string[];
   kid?: string;
   approval?: string;
   error?: string;

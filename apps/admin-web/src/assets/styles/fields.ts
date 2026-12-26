@@ -1,5 +1,13 @@
 export const fields = `
 /* Fields */
+/* The input keeps its own end space for a password manager. */
+.secret-field { display:grid; grid-template-columns:minmax(0,1fr) auto; min-inline-size:0; max-inline-size:28rem; border:var(--border-control); border-radius:var(--radius); background:var(--bg); }
+.secret-field > :is(input,textarea) { min-inline-size:0; border:0; }
+.secret-field > input { padding-inline-end:2rem; }
+.secret-field > input::-ms-reveal { display:none; }
+.secret-field > button.icon { min-inline-size:max(44px,var(--control)); min-block-size:max(44px,var(--control)); align-self:center; }
+.secret-field > :focus-visible { outline:var(--focus-ring); outline-offset:-2px; }
+
 .field { display: grid; gap: 0.25rem; min-inline-size: 0; }
 .field > span, .field > label { font-size: var(--font-sm); font-weight: 500; }
 .field > small { color: var(--text-muted); font-size: var(--font-sm); }

@@ -1,4 +1,6 @@
 {
+  "showPassword": "Wachtwoord tonen",
+  "hidePassword": "Wachtwoord verbergen",
   "requestAccess": "Toegang aanvragen",
   "requestIntro": "U bent aangemeld, maar hebt nog geen toegang. Vraag toegang aan om te beginnen zodra een beheerder uw aanvraag goedkeurt.",
   "requestWaiting": "We hebben uw aanvraag ontvangen. Wacht op goedkeuring van een beheerder en meld u daarna opnieuw aan.",

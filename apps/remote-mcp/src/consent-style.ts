@@ -79,6 +79,8 @@ small { font-size: var(--font-sm); }
 /* Lucide icons. The line is 1.5px wide at every size. */
 svg.i { inline-size: 1.125rem; block-size: 1.125rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 svg.i * { vector-effect: non-scaling-stroke; }
+@media (prefers-reduced-motion: no-preference) { .lucide-loader-circle { animation: turn 1s linear infinite; } }
+@keyframes turn { to { transform: rotate(1turn); } }
 :focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); border-radius: var(--radius); }
 .muted { color: var(--text-muted); }
 .small { font-size: var(--font-sm); }
@@ -113,6 +115,7 @@ main p a:not(.btn,.button,.item),main td a:not(.button,.btn),main li a:not(.btn,
 :is(.btn, .button, button:where(:not(.item, .seg button))):is(.quiet,.ghost):hover { background: var(--bg-strong); }
 
 :is(.btn, .button, button:where(:not(.item, .seg button))):is(.quiet,.ghost):where(:not(.icon, [data-icon], :has(svg))) { text-decoration: underline; text-underline-offset: 0.2em; }
+:is(.btn, .button, button).danger:where(:enabled, a) { color: var(--danger); }
 dialog button.danger.solid:enabled { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
 :is(.btn, .button, button:where(:not(.item, .seg button))).icon { padding: 0; inline-size: var(--control); }
 :is(.btn, .button, button:where(:not(.item, .seg button))):disabled { color: var(--text-muted); border-style: dashed; border-color: var(--line-control); background: transparent; box-shadow: none; cursor: not-allowed; }
@@ -173,17 +176,24 @@ main { max-width:calc(28rem + 2 * var(--gutter)); padding-block-start:clamp(2rem
 main:has(form + form) { max-width:var(--shell) }
 form { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; justify-content:flex-end }
 form > * { margin:0 }
-form > :is(p,ul,label,details) { flex:1 1 100%; max-width:none; width:100% }
+form > :is(p,ul,dl,label,details,.field) { flex:1 1 100%; max-width:none; width:100% }
 form + form { border-top:var(--border); padding-top:1rem }
 form button { flex:1 1 auto }
-.code { font:600 var(--font-figure)/1.4 var(--font-code); letter-spacing:.06em }
-button[value=deny]{order:-1}
-button[value=pair]{order:1}
-button[value=https]{order:2}
-form:has(button[value=https]) button[value=deny]{order:3;flex-basis:100%}
+.field label { margin:0 }
+.field input { max-width:100% }
+form button.quiet { flex:0 1 auto }
+[aria-invalid=true] { border-color:var(--danger) }
+[role=alert] { color:var(--danger); font-size:var(--font-sm) }
+details { border-top:var(--border); padding-block-start:var(--space-2) }
+details > * + * { margin-block-start:var(--space-2) }
+.code { font:600 var(--font-figure)/1.4 var(--font-code); letter-spacing:.06em; user-select:all; text-align:center; padding-block:var(--space-3); background:var(--bg-subtle); border:var(--border); border-radius:var(--radius) }
+.code span { margin-inline-start:.45em }
+.connection { border:var(--border); border-radius:var(--radius-lg); padding:var(--space-4); margin-block-start:var(--space-4) }
+dd ul { padding-inline-start:var(--space-4) }
+main > a, form > a { display:inline-flex; align-items:center; min-block-size:var(--control); min-inline-size:var(--control) }
 button:is([value=approve],[value=status],[value=https],[value=claim],[value=confirm-reauthentication],[value=switch-https],[value=switch-confirm],[value=switch-status]) {
   background:var(--action); color:var(--on-action); border-color:var(--action-edge);
   &:hover { background:var(--action-hover); }
 }
-details button:is([value=disconnect],[value=revoke]) { color:var(--danger); border-color:var(--danger) }
+button:is([value=disconnect],[value=revoke],[value=forget]) { color:var(--danger); border-color:var(--danger) }
 `;

@@ -13,6 +13,7 @@ import { HttpsCredentialKeys } from "../../apps/public-mcp-gateway/src/https-cre
 import { SqliteConnectionStore } from "../../apps/public-mcp-gateway/src/sqlite-connections.js";
 import { ingressTlsFixture } from "../fixtures/server-ingress.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import { checkConsentLayout } from "../helpers/browser-layout.js";
 
 const clientId = "https://client.example.com/native.json";
 
@@ -119,6 +120,31 @@ it.each([
           }).toString(),
       );
       if (decision === "approve") {
+        const input = page.getByLabel("Your LaTeX Renderer address");
+        expect(await page.locator("details").getAttribute("open")).toBeNull();
+        expect(await page.locator("button[value=pair]").isVisible()).toBe(
+          false,
+        );
+        expect(
+          await page.locator("button[value=deny]").getAttribute("class"),
+        ).toBe("quiet");
+        expect(await page.locator("form button").first().innerText()).toBe(
+          "Continue",
+        );
+        await checkConsentLayout(page);
+        await input.fill("http://latex.example.com/app/history/");
+        await input.press("Enter");
+        await page.locator("#address-error").waitFor();
+        expect(await input.inputValue()).toBe(
+          "http://latex.example.com/app/history/",
+        );
+        expect(await input.getAttribute("aria-invalid")).toBe("true");
+        await input.press("End");
+        expect(
+          await input.evaluate((el) => getComputedStyle(el).outlineStyle),
+        ).not.toBe("none");
+        await page.locator("summary").click();
+        await checkConsentLayout(page);
         store.putVerifiedInstance({
           id: "instance",
           publicKey: "instance-key",
@@ -134,6 +160,15 @@ it.each([
         };
         await page.locator('button[value="pair"]').click();
         const code = await page.locator(".code").innerText();
+        expect(code).toMatch(/^\d{8}$/);
+        expect(await page.locator(".code span").innerText()).toBe(
+          code.slice(4),
+        );
+        expect(await page.locator("time").innerText()).toBe("5 minutes");
+        expect(await page.locator("time").getAttribute("datetime")).toMatch(
+          /Z$/,
+        );
+        await checkConsentLayout(page);
         const claim = gateway.pairing.claim(agent, "local-user", code);
         if (!claim) throw new Error("Missing pairing claim");
         gateway.pairing.approve(agent, {
@@ -144,6 +179,15 @@ it.each([
           scopes: claim.scopes,
         });
         await page.locator('button[value="status"]').click();
+        await page.locator("button[value=approve]").waitFor();
+        expect(await page.locator("dd").allTextContents()).toContain(
+          "Signed-in account local-user",
+        );
+        expect(await page.locator("dd small bdi").innerText()).toBe(
+          "local-user",
+        );
+        expect(await page.locator("main br").count()).toBe(0);
+        await checkConsentLayout(page);
       }
       await page
         .locator(`button[value="${decision}"]`)
@@ -163,6 +207,26 @@ it.each([
       expect(await page.locator("body").textContent()).toContain(
         "Decision received",
       );
+      if (decision === "approve") {
+        await page.goto(origin + "/oauth/connection");
+        const connection = page.locator("section.connection");
+        expect(await connection.count()).toBe(1);
+        const labels = await connection.locator("dt").allTextContents();
+        expect(labels).toEqual(
+          expect.arrayContaining([
+            "Status",
+            "Last successful contact",
+            "Permissions",
+          ]),
+        );
+        expect(await connection.innerText()).not.toContain(" · ");
+        await checkConsentLayout(page);
+        const disconnect = connection.locator("button[value=disconnect]");
+        expect(await disconnect.isVisible()).toBe(false);
+        await connection.locator("summary").click();
+        expect(await disconnect.isVisible()).toBe(true);
+        await checkConsentLayout(page);
+      }
     } finally {
       listener.closeAllConnections();
       listener.close();

@@ -1,4 +1,6 @@
 {
+  "showPassword": "显示密码",
+  "hidePassword": "隐藏密码",
   "requestAccess": "申请访问",
   "requestIntro": "登录成功，但你还没有使用权限。提交申请后，等管理员批准就可以使用了。",
   "requestWaiting": "已收到你的申请，请等待管理员批准。批准后，重新登录即可使用。",

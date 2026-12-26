@@ -1,4 +1,12 @@
 {
+  "showPassword": "Pokaż hasło",
+  "hidePassword": "Ukryj hasło",
+  "showKey": "Pokaż klucz",
+  "hideKey": "Ukryj klucz",
+  "showSecret": "Pokaż sekret klienta",
+  "hideSecret": "Ukryj sekret klienta",
+  "showCode": "Pokaż kod",
+  "hideCode": "Ukryj kod",
   "ticketKeys": "Klucze podpisywania biletów",
   "ticketRemove": "Usuń klucz",
   "ticketHelp": "Ponowne uruchomienie API zajmie kilka minut. Trwające renderowanie będzie kontynuowane.",

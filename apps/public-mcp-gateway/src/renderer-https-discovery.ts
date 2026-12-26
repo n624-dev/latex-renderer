@@ -10,6 +10,36 @@ export interface RendererHttpsConnection {
   responseIncludesIssuer: boolean;
 }
 
+export class InvalidRendererAddress extends Error {}
+
+/** Only browser input may be a host or a page. Keep the authority intact
+ * for the strict endpoint checks in discovery. */
+export function rendererAddress(input: string): string {
+  const address = input.replace(/^https:\/\//i, "");
+  const authority = address.split(/[/?#]/, 1)[0];
+  if (
+    !authority ||
+    /^https?:/i.test(address) ||
+    /[\s\\\p{Cc}]/u.test(input) ||
+    !/^[^:@]+(?::\d+)?$/.test(authority)
+  )
+    throw new InvalidRendererAddress();
+  const url = URL.parse(`https://${address}`);
+  if (
+    !url ||
+    /(?:^|\.)(?:localhost|local)\.?$/i.test(url.hostname) ||
+    url.hostname
+      .replace(/\.$/, "")
+      .split(".")
+      .some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))
+  )
+    throw new InvalidRendererAddress();
+  url.pathname = "/mcp";
+  url.search = "";
+  url.hash = "";
+  return url.href;
+}
+
 export async function discoverRendererHttps(
   input: string,
   limits: { signal: AbortSignal; maxResponseBytes: number },
@@ -28,7 +58,9 @@ export async function discoverRendererHttps(
     isIP(parsed.hostname.replace(/^\[|\]$/g, "")) ||
     /[\s\\]/u.test(input)
   )
-    throw new Error("Use the public HTTPS /mcp URL on port 443");
+    throw new InvalidRendererAddress(
+      "Use the public HTTPS /mcp URL on port 443",
+    );
   const origin = parsed.origin,
     resource = `${origin}/mcp`;
   const requestMetadata = (path: string) =>

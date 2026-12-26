@@ -289,12 +289,7 @@ export function createPublicMcp(options: {
                   };
               }
             }
-            const content: CallToolResult["content"] = [
-              {
-                type: "text",
-                text: "See the structured result from the selected LaTeX Renderer.",
-              },
-            ];
+            const content: CallToolResult["content"] = [];
             if (
               name === "get_source_attachment_status" &&
               isRecord(structuredContent.result)
@@ -398,12 +393,24 @@ export function createPublicMcp(options: {
                     data: item.data,
                   });
               }
-            return withNativeDownloads(
+            // Some clients pass only text to the model. Build it last, from the
+            // values whose references belong to this connection. A log or
+            // diagnostics report already has its own complete text.
+            const summary = {
+              type: "text" as const,
+              text: resultText(structuredContent),
+            };
+            if (!logDetails) content.unshift(summary);
+            const response = withNativeDownloads(
               { structuredContent, content },
               links,
               ctx.mcpReq.envelope,
               options.maxDownloadBytes ?? Infinity,
             );
+            // Native files take the signed URLs out of the structured result,
+            // and the text must not repeat them.
+            summary.text = resultText(structuredContent);
+            return response;
           };
           if (native && options.uploads)
             return await options.uploads.call(
@@ -801,6 +808,17 @@ function describeRecovery(result: unknown): string | undefined {
       "After a lost reply, call get_source_upload_status with this upload ID and continue at receivedBytes.",
     );
   return lines.length ? lines.join("\n") : undefined;
+}
+
+// Lists without pages, such as the files of a large draft, must fit.
+const maxResultTextLength = 400_000;
+
+/** The structured result as JSON for clients that show the model only text. */
+function resultText(structuredContent: Record<string, unknown>): string {
+  const text = JSON.stringify(structuredContent.result ?? structuredContent);
+  return text.length <= maxResultTextLength
+    ? text
+    : `${text.slice(0, maxResultTextLength)}\n[Shortened after ${maxResultTextLength} of ${text.length} characters. The structured result is complete. Tools with pages or ranges can return less at once.]`;
 }
 
 /** Diagnostics or log range as text, with the public Job ID and cursor. */

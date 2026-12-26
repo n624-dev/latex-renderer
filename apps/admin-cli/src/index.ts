@@ -1058,6 +1058,7 @@ program
   .option("--actor <actor>")
   .option("--target <target>")
   .option("--result <result>")
+  .addOption(new Option("--view <view>").choices(["entries", "operations"]))
   .addOption(
     new Option("--outcome <outcome>").choices([
       "succeeded",
@@ -1075,7 +1076,7 @@ program
       "GET",
       withQuery(
         "/audit-logs",
-        human ? { ...filters, view: "operations" } : filters,
+        human ? { ...filters, view: filters.view ?? "operations" } : filters,
       ),
     );
     if (human)

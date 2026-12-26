@@ -9,8 +9,12 @@ export function cssPixels(value: number) {
 }
 
 export async function checkLayout(page: Page) {
-  const issues = await page.evaluate(async (touch) => {
-    await document.fonts.ready;
+  // Firefox never settles this promise in a page without JavaScript.
+  if (!(await page.evaluate(() => document.fonts.status === "loaded")))
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+  const issues = await page.evaluate((touch) => {
     const found: string[] = [];
     const root = document.documentElement;
     if (root.scrollWidth > root.clientWidth)
@@ -96,6 +100,13 @@ export async function checkLayout(page: Page) {
     issues,
     `${page.url()} at ${page.viewportSize()?.width ?? 0}px`,
   ).toEqual([]);
+}
+
+export async function checkConsentLayout(page: Page) {
+  for (const width of [320, 1200]) {
+    await page.setViewportSize({ width, height: 800 });
+    await checkLayout(page);
+  }
 }
 
 export async function checkMenu(page: Page) {

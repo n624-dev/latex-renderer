@@ -1,4 +1,12 @@
 {
+  "showPassword": "Visa lösenord",
+  "hidePassword": "Dölj lösenord",
+  "showKey": "Visa nyckel",
+  "hideKey": "Dölj nyckel",
+  "showSecret": "Visa klienthemlighet",
+  "hideSecret": "Dölj klienthemlighet",
+  "showCode": "Visa kod",
+  "hideCode": "Dölj kod",
   "ticketKeys": "Signeringsnycklar för biljetter",
   "ticketRemove": "Ta bort nyckel",
   "ticketHelp": "Räkna med några minuter för att starta om API:erna. Pågående renderingar fortsätter.",

@@ -41,7 +41,11 @@ import { zipStoredFiles } from "../apps/admin-web/src/browser/render/zip-writer.
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 import { RelayReferences } from "../apps/public-mcp-gateway/src/relay-references.js";
-import { publicGatewayBearer, switchToHttps } from "./helpers/public-mcp.js";
+import {
+  connectionCode,
+  publicGatewayBearer,
+  switchToHttps,
+} from "./helpers/public-mcp.js";
 import { hasPreviousRelay, previousRelay } from "./helpers/previous-relay.js";
 import { sourceLimitZip } from "./helpers/source-limit-files.js";
 
@@ -519,7 +523,7 @@ it.each([
   const session = start.headers.get("Set-Cookie")?.split(";")[0] ?? "";
   const flow = /^relay_consent_(.+)=/.exec(session)?.[1] ?? "";
   cookie += "; " + session;
-  const code = /class="code">([0-9]{8})/.exec(await start.text())?.[1] ?? "";
+  const code = connectionCode(await start.text());
   const csrf = "a".repeat(43);
   const post = (fields: Record<string, string>) =>
     f.local.handle(
